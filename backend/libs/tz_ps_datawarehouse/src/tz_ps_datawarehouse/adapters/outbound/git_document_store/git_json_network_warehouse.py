@@ -555,7 +555,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> None:
         _git.validate_git_installed()
         self._root = root
-        self._reader = _git.build_git_reader(root) if long_lived_reader else None
+        self._reader = (
+            _git.build_git_reader(root) if long_lived_reader and _git.can_run_git_reader() else None
+        )
         self._reads = _git.CachedReads(root, parsed_document_bytes, self._reader)
         self._index = CurrentNetworkIndex(
             root, NetworkIndex(index_path or root / STATE_DIRECTORY / INDEX_FILE_NAME), self._reads

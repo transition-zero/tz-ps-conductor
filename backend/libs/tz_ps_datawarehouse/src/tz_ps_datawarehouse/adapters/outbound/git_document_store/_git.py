@@ -165,6 +165,7 @@ def configure_git(git_path: str | None) -> None:
         launcher = os.path.abspath(launcher)
     _git_launcher = launcher
     _find_exec_path_git.cache_clear()
+    can_run_git_reader.cache_clear()
 
 
 def validate_git_installed() -> None:
@@ -172,6 +173,36 @@ def validate_git_installed() -> None:
         configured = None if _git_launcher == _PATH_GIT else _git_launcher
         raise_logged(logger, GitNotInstalledError(configured))
     logger.debug("git binary found")
+
+
+_GIT_READER_VERSION = (2, 36)
+"""The first git whose ``cat-file`` takes ``--batch-command``, which the reader runs."""
+
+_GIT_VERSION = re.compile(r"git version (\d+)\.(\d+)")
+
+
+@lru_cache(maxsize=1)
+def can_run_git_reader() -> bool:
+    """False, with a warning, on a git too old for the reader or whose version cannot be
+    read, so the warehouse starts a process for each read rather than failing every one."""
+    output = _read_git_version()
+    found = _GIT_VERSION.match(output)
+    if found is not None and (int(found[1]), int(found[2])) >= _GIT_READER_VERSION:
+        return True
+    logger.warning(
+        "%s is older than git 2.36, so every warehouse read starts a git process; "
+        "a newer git reads faster",
+        output or "this git",
+    )
+    return False
+
+
+def _read_git_version() -> str:
+    try:
+        result = subprocess.run(_build_git_command(["version"]), capture_output=True)
+    except OSError:
+        return ""
+    return result.stdout.decode("utf-8", errors="replace").strip()
 
 
 def build_git_reader(root: Path) -> GitReader:

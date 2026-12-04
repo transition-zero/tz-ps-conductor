@@ -20,7 +20,8 @@ class GitSettings(WarehouseSettings):
     long_lived_reader: bool = True
     """Whether the warehouse answers its reads of refs and objects through one git process
     it keeps running, rather than a process for each read. Off, every read starts git
-    again, as it did before the reader. The reader needs git 2.36 or later."""
+    again, as it did before the reader. On a git older than 2.36 the reader stays off
+    whatever this says."""
 
 
 class NonVersionedSettings(WarehouseSettings):

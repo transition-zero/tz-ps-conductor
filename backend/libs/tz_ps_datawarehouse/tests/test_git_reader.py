@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +32,18 @@ def reader(repo: Path) -> Iterator[GitReader]:
     held = _git.build_git_reader(repo)
     yield held
     held.stop()
+
+
+@pytest.fixture()
+def stated_git_version(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], None]]:
+    """Has ``git version`` answer the given line, as a git this machine lacks would."""
+
+    def state(output: str) -> None:
+        monkeypatch.setattr(_git, "_read_git_version", lambda: output)
+        _git.can_run_git_reader.cache_clear()
+
+    yield state
+    _git.can_run_git_reader.cache_clear()
 
 
 def _run_git_elsewhere(repo: Path, *args: str, input_bytes: bytes | None = None) -> str:
@@ -282,3 +294,47 @@ class TestTheSwitch:
         # Assert
         assert networks.reads.reader is not None
         assert calls == 0
+
+    def test_on_a_git_older_than_2_36_every_read_starts_git_again(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        stated_git_version: Callable[[str], None],
+    ) -> None:
+        # Arrange
+        stated_git_version("git version 2.34.1")
+        networks = self._build_networks(tmp_path, GitSettings())
+
+        # Act
+        calls = self._count_git_processes(monkeypatch, networks)
+
+        # Assert
+        assert networks.reads.reader is None
+        assert calls > 0
+        assert "git version 2.34.1 is older than git 2.36" in caplog.text
+
+
+class TestTheVersionCheck:
+    @pytest.mark.parametrize(
+        ("output", "can_run"),
+        [
+            ("git version 2.47.1.windows.1", True),
+            ("git version 2.39.5 (Apple Git-154)", True),
+            ("git version 2.36.0", True),
+            ("git version 2.35.9", False),
+            ("git version 1.40.0", False),
+            ("", False),
+        ],
+    )
+    def test_the_reader_runs_from_git_2_36(
+        self, output: str, can_run: bool, stated_git_version: Callable[[str], None]
+    ) -> None:
+        stated_git_version(output)
+
+        assert _git.can_run_git_reader() is can_run
+
+    def test_the_installed_git_can_run_the_reader(self) -> None:
+        _git.can_run_git_reader.cache_clear()
+
+        assert _git.can_run_git_reader()

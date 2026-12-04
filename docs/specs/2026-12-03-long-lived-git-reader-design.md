@@ -63,8 +63,9 @@ This step moves the 10 reads. The writes stay as they are.
   --verify` answered its id. Only a damaged repository holds one.
 - **A tree entry's name is the name itself.** `ls-tree` without `-z` quotes a name that is
   not ASCII. Every name the warehouse writes is ASCII, so no caller sees the difference.
-- **git 2.36 or later.** `--batch-command` arrived in 2.36. An older git fails every read;
-  the switch is the remedy.
+- **git 2.36 or later.** `--batch-command` arrived in 2.36. The warehouse asks `git version`
+  once per process, and on an older git, or one whose version it cannot read, it logs a
+  warning and starts a process for each read, as with the switch off.
 
 ## Results
 
