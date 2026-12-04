@@ -176,6 +176,22 @@ PROVING_GAS_PRICE: Final = 50.0
 
 PROVING_FIRST_GAS_MW: Final = 30.0
 
+TEN_YEAR_YEARS: Final = range(2025, 2035)
+
+TEN_YEAR_HOURS: Final = 3
+
+TEN_YEAR_LOAD_MW: Final = 100.0
+
+TEN_YEAR_GRID_MW: Final = 200.0
+
+TEN_YEAR_GRID_PRICE: Final = 50.0
+
+
+def build_ten_year_timesteps() -> tuple[str, ...]:
+    return tuple(
+        f"{year}-01-01T{hour:02d}:00" for year in TEN_YEAR_YEARS for hour in range(TEN_YEAR_HOURS)
+    )
+
 
 def save_proving_network(
     name: str,

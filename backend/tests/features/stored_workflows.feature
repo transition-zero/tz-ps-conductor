@@ -19,12 +19,12 @@ Feature: Keeping the proving workflow of milestone 1 in a project
     And the stored version is number 1
     And the stored title is "Raise gas by 20 MW"
 
-  Scenario: The stored ten-year workflow reads back as the Python code the fluent API makes
+  Scenario: The stored ten-years workflow reads back as the Python code the fluent API makes
     When the proving workflow of milestone 2 is saved as "ten-years" in project "Demo"
     Then the API answers 201
     When "ten-years" in project "Demo" is read
     Then the API answers 200
-    And the stored code is the text the fluent API writes for the ten-year workflow
+    And the stored code is the text the fluent API writes for "ten-years"
     And the stored version is number 1
 
   Scenario: A save from an out-of-date copy is refused, and tells the modeller to reload

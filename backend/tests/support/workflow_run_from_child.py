@@ -26,7 +26,11 @@ from tz_ps_runner import SolverRegistry
 from tz_ps_solver_pypsa import PyPSASolver
 from tz_ps_testing.workflow_runs import (
     RUN_PROJECT,
+    TEN_YEAR_GRID_MW,
+    TEN_YEAR_GRID_PRICE,
+    TEN_YEAR_LOAD_MW,
     build_raised_2032_workflow,
+    build_ten_year_timesteps,
     build_ten_years_workflow,
     get_finished_run,
 )
@@ -42,8 +46,6 @@ SENTINEL = "solving.sentinel"
 BLOCKED_YEAR = 2033
 _ARMED = "armed"
 _NETWORK = "ten-years"
-_YEARS = range(2025, 2035)
-_HOURS = 3
 _BLOCK_SECONDS = 600
 
 
@@ -86,24 +88,24 @@ def _read_year(handover: NetworkHandover) -> int:
     return int(read_network_handover(handover, limits).timesteps[0][:4])
 
 
-def save_ten_year_network() -> NetworkRef:
-    """Three hours of each year, a load of 100 MW and a grid of 200 MW, so a solve is short."""
-    Project.create(RUN_PROJECT)
-    network = Network(name=_NETWORK, framework=tz_ps_pypsa.FRAMEWORK_NAME)
-    network.project_name = RUN_PROJECT
-    network.timesteps = tuple(
-        f"{year}-01-01T{hour:02d}:00" for year in _YEARS for hour in range(_HOURS)
-    )
+def save_ten_year_network(*, project: str = RUN_PROJECT, name: str = _NETWORK) -> NetworkRef:
+    """Three hours of each year, so each year's solve is short. The project must exist."""
+    network = Network(name=name, framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.project_name = project
+    network.timesteps = build_ten_year_timesteps()
     network.add_component("Bus", "bus")
-    network.add_component("Load", "demand", bus="bus", p_set=100.0)
-    network.add_component("Generator", "grid", bus="bus", p_nom=200.0, marginal_cost=50.0)
+    network.add_component("Load", "demand", bus="bus", p_set=TEN_YEAR_LOAD_MW)
+    network.add_component(
+        "Generator", "grid", bus="bus", p_nom=TEN_YEAR_GRID_MW, marginal_cost=TEN_YEAR_GRID_PRICE
+    )
     network.save(title="v1")
-    return NetworkRef(project=RUN_PROJECT, name=_NETWORK)
+    return NetworkRef(project=project, name=name)
 
 
 def main(state_dir: Path, seconds: float) -> None:
     solvers = build_year_noting_solvers(state_dir, "child", BLOCKED_YEAR)
     with patch.object(dependencies, "build_solvers", solvers):
+        Project.create(RUN_PROJECT)
         base = save_ten_year_network()
         earlier = build_ten_years_workflow().run(project=RUN_PROJECT, base=base)
         get_finished_run(earlier, seconds=seconds)

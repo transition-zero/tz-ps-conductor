@@ -11,6 +11,7 @@ from tz_ps_testing.workflow_runs import (
     RUN_PROJECT,
     build_raised_2032_workflow,
     build_ten_years_workflow,
+    create_run_project,
     get_finished_run,
 )
 from tz_ps_workflow import WorkflowRun
@@ -80,6 +81,7 @@ def _read_solved_load(run: WorkflowRun, pass_number: int) -> float:
 
 @given("the ten-year network")
 def _(run_from_context: RunFromContext) -> None:
+    create_run_project()
     run_from_context.base = save_ten_year_network()
 
 

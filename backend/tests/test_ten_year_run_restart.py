@@ -1,9 +1,7 @@
 """The ten-year run continues after the service restarts, and solves no earlier year again.
 
-The last "Done when" line of #1849: a service stopped during year 5 continues at year 5,
-and solves years 1 to 4 no more. It needs a real restart, so this test runs
-`tz-ps-composer serve` in a child process, stops it while year 5 solves, and starts it
-again on the same storage, as `test_workflow_run_restart.py` does for milestone 1.
+The test runs `tz-ps-conductor serve` in a child process, stops it while year 5 solves, and
+starts it again on the same storage.
 """
 
 from __future__ import annotations
@@ -16,8 +14,17 @@ from typing import Any, Final
 import httpx
 import pytest
 import tz_ps_pypsa
+from tz_ps_datawarehouse import StorageConfig, WarehouseDependencies, build_persistence
 from tz_ps_http.workflow_forms import build_workflow_form
-from tz_ps_testing.workflow_runs import build_ten_years_workflow
+from tz_ps_models import StepStatus, WorkflowRunStatus
+from tz_ps_testing.workflow_runs import (
+    TEN_YEAR_GRID_MW,
+    TEN_YEAR_GRID_PRICE,
+    TEN_YEAR_LOAD_MW,
+    TEN_YEAR_YEARS,
+    build_ten_year_timesteps,
+    build_ten_years_workflow,
+)
 
 from tests.acceptance.support.server import (
     ConductorServer,
@@ -25,6 +32,7 @@ from tests.acceptance.support.server import (
     start_server,
 )
 from tests.support.waits import wait_until
+from tz_ps_conductor.dependencies import build_object_store
 
 pytestmark = pytest.mark.slow
 
@@ -34,18 +42,16 @@ _NETWORK: Final = "data-centre"
 
 _WORKFLOW: Final = "ten-years"
 
-_YEARS: Final = range(2025, 2035)
-
-_HOURS: Final = 3
-
 _YEAR_THAT_IS_STOPPED: Final = 5
 
 _EARLIER_YEARS: Final = (1, 2, 3, 4)
 
 
 @pytest.fixture
-def storage(tmp_path: Path, versioned_storage: dict[str, object]) -> Mapping[str, str]:
-    return {"root_path": str(tmp_path), **{k: str(v) for k, v in versioned_storage.items()}}
+def storage(tmp_path: Path, versioned_storage: dict[str, object]) -> Mapping[str, object]:
+    """The settings stay a mapping: on PostgreSQL they carry the warehouse URL under
+    ``url``."""
+    return {"root_path": str(tmp_path), **versioned_storage}
 
 
 @contextmanager
@@ -61,22 +67,25 @@ def _post(client: httpx.Client, path: str, body: Mapping[str, Any]) -> Any:
 
 
 def _create_the_ten_year_network(client: httpx.Client) -> None:
-    """Three hours of each of ten years, a load of 100 MW and a grid of 200 MW, so each
-    year's solve is short."""
+    """The network `save_ten_year_network` builds, written over HTTP, because this test owns
+    no process that could build it in Python."""
     _post(client, "/projects", {"name": _PROJECT})
     networks = f"/projects/{_PROJECT}/networks"
-    timesteps = [f"{year}-01-01T{hour:02d}:00" for year in _YEARS for hour in range(_HOURS)]
     _post(
         client,
         networks,
-        {"name": _NETWORK, "framework": tz_ps_pypsa.FRAMEWORK_NAME, "timesteps": timesteps},
+        {
+            "name": _NETWORK,
+            "framework": tz_ps_pypsa.FRAMEWORK_NAME,
+            "timesteps": list(build_ten_year_timesteps()),
+        },
     )
     components = f"{networks}/{_NETWORK}/components"
     _post(client, f"{components}/buses", {"component_type": "Bus", "name": "bus"})
     _post(
         client,
         f"{components}/loads",
-        {"component_type": "Load", "name": "demand", "bus": "bus", "p_set": 100.0},
+        {"component_type": "Load", "name": "demand", "bus": "bus", "p_set": TEN_YEAR_LOAD_MW},
     )
     _post(
         client,
@@ -85,8 +94,8 @@ def _create_the_ten_year_network(client: httpx.Client) -> None:
             "component_type": "Generator",
             "name": "grid",
             "bus": "bus",
-            "p_nom": 200.0,
-            "marginal_cost": 50.0,
+            "p_nom": TEN_YEAR_GRID_MW,
+            "marginal_cost": TEN_YEAR_GRID_PRICE,
         },
     )
 
@@ -127,6 +136,23 @@ def _build_solve_key(number: int) -> str:
     return f"years/{number}/solve"
 
 
+def _read_the_stopped_run(
+    storage: Mapping[str, object], run_id: str
+) -> tuple[WorkflowRunStatus, dict[str, StepStatus]]:
+    """Reads the storage with no server running. The connections close again, because a
+    PostgreSQL warehouse opens a pool and a loop thread that nothing else here ends."""
+    settings = StorageConfig.model_validate(dict(storage))
+    persistence = build_persistence(
+        WarehouseDependencies(storage=settings, object_store=build_object_store(settings))
+    )
+    try:
+        store = persistence.workflow_run_store
+        steps = {step.step_key: step.status for step in store.list_steps(run_id)}
+        return store.get(run_id).status, steps
+    finally:
+        persistence.stop()
+
+
 def _count_runs(client: httpx.Client) -> int:
     answered = client.get("/runs", params={"limit": 200})
     assert answered.status_code == 200, answered.text
@@ -146,10 +172,18 @@ def test_a_restart_during_year_5_continues_at_year_5_and_solves_no_earlier_year_
             f"year {_YEAR_THAT_IS_STOPPED} to start solving",
         )
         before = _read_steps(client, run_id)
-        # Without these, a run that finished before the stop would pass the asserts below
-        # while proving nothing about the restart.
-        assert _read_status(client, run_id) in ("queued", "running")
-        assert _build_solve_key(len(_YEARS)) not in before
+        # Without this the solve can end, and the whole run with it, before the stop below.
+        # Every assertion then passes on a run that no restart ever touched.
+        assert before[_build_solve_key(_YEAR_THAT_IS_STOPPED)]["status"] == "running", before
+        assert _read_status(client, run_id) == "running"
+        assert _build_solve_key(len(TEN_YEAR_YEARS)) not in before
+
+    # The first server is gone, so this state cannot change. A run that ended in it, or a
+    # year that ended, would make every assertion below pass with no restart behind them.
+    status, step_statuses = _read_the_stopped_run(storage, run_id)
+    assert not status.is_terminal, status
+    stopped_key = _build_solve_key(_YEAR_THAT_IS_STOPPED)
+    assert step_statuses[stopped_key] is StepStatus.RUNNING, step_statuses
 
     # Act: the server stopped cleanly above, and a second one starts on the same storage.
     with start_server(storage) as second, _build_client(second) as client:
@@ -168,4 +202,4 @@ def test_a_restart_during_year_5_continues_at_year_5_and_solves_no_earlier_year_
             assert after[key] == before[key], key
         # One network run for each year: a replayed solve sends the idempotency key
         # `workflow:<run id>:<step key>`, so it gets the first run again.
-        assert _count_runs(client) == len(_YEARS)
+        assert _count_runs(client) == len(TEN_YEAR_YEARS)
