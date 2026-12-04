@@ -34,8 +34,9 @@ defaults:
 #
 # Nothing is built unless the backend's drift checks pass and its tests pass first on
 # every platform: Linux on every Python requires-python admits, with the Calliope tests on
-# the floor Python, and Windows and the self-hosted Mac on the floor (owner, 2026-10-26). A Mac offline as the nightly
-# starts counts as a failure. A failure opens or updates the tracking issue, labelled
+# the floor Python, and Windows and macOS on the floor (owner, 2026-10-26). The macOS tests
+# run on GitHub's macos-15, and wait for the self-hosted Mac, which signs the app: a Mac
+# offline as the nightly starts counts as a failure. A failure opens or updates the tracking issue, labelled
 # nightly-tests and carrying a hidden marker, and comments on it each night it still fails;
 # backend/ci_scripts/nightly_tests_issue.py plans the change. A passing night closes it.
 # Only a real nightly from main touches the issue: a dry run, from any branch, runs the
@@ -162,7 +163,7 @@ jobs:
     uses: ./.github/workflows/backend-tests.yml
     with:
       memory: true
-      os: macos-self-hosted
+      os: macos-15
       pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
 
   # Every drift check; a pull request runs only those its change could break.

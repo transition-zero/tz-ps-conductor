@@ -1154,7 +1154,7 @@ def test_a_nightly_tests_the_backend_on_linux_windows_and_the_mac() -> None:
     jobs = _load("nightly-release.yml")["jobs"]
 
     assert sorted(_test_legs(jobs).values()) == [
-        "macos-self-hosted",
+        "macos-15",
         "ubuntu-latest",
         "windows-latest",
     ]
@@ -1162,7 +1162,7 @@ def test_a_nightly_tests_the_backend_on_linux_windows_and_the_mac() -> None:
 
 def test_a_nightly_checks_the_mac_before_its_tests_and_tests_it_only_when_online() -> None:
     jobs = _load("nightly-release.yml")["jobs"]
-    [mac_leg] = [name for name, os in _test_legs(jobs).items() if os == "macos-self-hosted"]
+    [mac_leg] = [name for name, os in _test_legs(jobs).items() if os == "macos-15"]
     plan = _job_running(jobs, "ci_scripts/nightly_release.py")
 
     assert _needs(jobs["mac"]) == [plan]
