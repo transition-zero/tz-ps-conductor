@@ -7,7 +7,6 @@ import type {
 	ValueQuery,
 	ViewPreset,
 } from "@tz-ps-conductor/sdk/generated/model";
-import type { ChartWindow } from "@/components/chart";
 import type {
 	DataGridColumnFilter,
 	DataGridFilters,
@@ -387,14 +386,12 @@ export function metricQuery(
 
 /**
  * The one request a table reads all its columns with: `expressions` for two or more,
- * over its rows' grouping, under its filter on a framework that takes one. One
- * formula reads the page's window only when it varies over time.
+ * over its rows' grouping, under its filter on a framework that takes one.
  */
 export function tableQuery(
 	card: TableCard,
 	framework: string,
-	page: { conditions: readonly FilterCondition[]; window: ChartWindow | null },
-	overTime = false,
+	page: { conditions: readonly FilterCondition[] },
 ): ValueQuery | undefined {
 	const [first, ...more] = card.columns;
 	if (first === undefined || card.group_by === "") return undefined;
@@ -403,10 +400,6 @@ export function tableQuery(
 		...(more.length === 0
 			? { expression: first.expression }
 			: { expressions: card.columns.map(({ expression }) => expression) }),
-		...(page.window &&
-			(more.length > 0 || overTime) && {
-				time: { offset: page.window.offset, limit: page.window.length },
-			}),
 		group_by: [card.group_by],
 		...(filtered && { filter: filtered }),
 		...(page.conditions.length > 0 && {

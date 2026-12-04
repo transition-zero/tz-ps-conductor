@@ -4970,7 +4970,7 @@ test("a card's filter counts carry the page's conditions too", async () => {
 		expect(body.page_conditions).toEqual([CARRIER_WIND]);
 });
 
-test("the page filter and window are in the address, kept across dashboards and never saved", async () => {
+test("the page filter is in the address, kept across dashboards and never saved, and an old link's window is dropped", async () => {
 	// Arrange
 	dashboards = dashboardsServer([
 		{
@@ -4994,124 +4994,14 @@ test("the page filter and window are in the address, kept across dashboards and 
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe(`${PAGE}/d2`),
 	);
-	expect(router.state.location.search).toEqual({
-		filter: [CARRIER_WIND],
-		window,
-	});
+	expect(router.state.location.search).toEqual({ filter: [CARRIER_WIND] });
 	await choose("Marginal cost by carrier", "Duplicate");
 	await pastSavePause();
 	expect(puts()).toHaveLength(1);
 	expect(JSON.stringify(puts()[0]?.body)).not.toMatch(/wind|window|filter":\[/);
 });
 
-test("the page's window sets a chart over time's window, and Reset zoom returns to it", async () => {
-	// Arrange
-	current = { ...current, component_counts: { loads: 5 } };
-	serve([presetCard("demand")]);
-	const window = { offset: 6, length: 12 };
-
-	// Act
-	await renderWithRouter({ initialLocation: filtered([], window) });
-
-	// Assert
-	await card("Demand over time");
-	await waitFor(() =>
-		expect(
-			windowsSent("Load.p_set").map(({ body }) => body.time),
-		).toContainEqual({ offset: 6, limit: 12 }),
-	);
-	expect(
-		within(await card("Demand over time")).queryByRole("button", {
-			name: "Reset zoom",
-		}),
-	).toBeNull();
-});
-
-test("a new page window replaces a chart's own zoom", async () => {
-	// Arrange
-	current = { ...current, component_counts: { loads: 5 } };
-	serve([presetCard("demand")]);
-	const { router } = await renderWithRouter({
-		initialLocation: filtered([], { offset: 6, length: 12 }),
-	});
-	const chart = await card("Demand over time");
-	await userEvent.click(
-		await within(chart).findByRole("button", { name: /^Time window/ }),
-	);
-	setWindow("2011-01-02T02:00", "2011-01-02T05:00");
-	await waitFor(() =>
-		expect(
-			windowsSent("Load.p_set").map(({ body }) => body.time),
-		).toContainEqual({ offset: 26, limit: 6 }),
-	);
-
-	// Act
-	await act(() =>
-		router.navigate({ href: filtered([], { offset: 30, length: 6 }) }),
-	);
-
-	// Assert
-	await waitFor(() =>
-		expect(
-			windowsSent("Load.p_set").map(({ body }) => body.time),
-		).toContainEqual({ offset: 30, limit: 6 }),
-	);
-	expect(
-		within(await card("Demand over time")).queryByRole("button", {
-			name: "Reset zoom",
-		}),
-	).toBeNull();
-});
-
-test("a page window set to, then cleared from, the chart's first week replaces its own zoom each time", async () => {
-	// Arrange
-	asModelled(
-		Array.from({ length: 720 }, (_, hour) =>
-			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
-		),
-	);
-	const { router } = await renderWithRouter({ initialLocation: filtered([]) });
-	const title = "p_max_pu over time, coloured by carrier";
-	const timeWindow = async () =>
-		within(await card(title)).getByRole("button", { name: /^Time window/ });
-	const zoom = async () => {
-		await waitFor(async () =>
-			expect(await timeWindow()).toHaveTextContent("1 Jan – 7 Jan 2011"),
-		);
-		await userEvent.click(await timeWindow());
-		setWindow("2011-01-02T02:00", "2011-01-02T05:00");
-		await waitFor(async () =>
-			expect(await timeWindow()).not.toHaveTextContent("1 Jan – 7 Jan 2011"),
-		);
-	};
-	const firstWeekShown = () =>
-		waitFor(async () =>
-			expect(await timeWindow()).toHaveTextContent("1 Jan – 7 Jan 2011"),
-		);
-	await zoom();
-
-	// Act
-	await act(() =>
-		router.navigate({ href: filtered([], { offset: 0, length: 168 }) }),
-	);
-
-	// Assert
-	await firstWeekShown();
-	expect(
-		within(await card(title)).queryByRole("button", { name: "Reset zoom" }),
-	).toBeNull();
-
-	// Arrange
-	await zoom();
-
-	// Act
-	await act(() => router.navigate({ href: filtered([]) }));
-
-	// Assert
-	await firstWeekShown();
-});
-
-test("on a Calliope network the page's conditions are hidden and send nothing, and the time window shows", async () => {
+test("on a Calliope network the page's conditions are hidden and send nothing", async () => {
 	// Arrange
 	current = { ...current, framework: "calliope" };
 	serve([presetCard("installed-capacity", { preset: null })]);
@@ -5121,7 +5011,6 @@ test("on a Calliope network the page's conditions are hidden and send nothing, a
 
 	// Assert
 	await card("p_nom by carrier");
-	expect(screen.getByRole("button", { name: /^Time window/ })).toBeVisible();
 	expect(
 		screen.queryByRole("button", { name: /^Filter all cards/ }),
 	).toBeNull();
@@ -5305,35 +5194,6 @@ test("a table of three formulas loads with one request, sorted by its first, lar
 			],
 			group_by: ["carrier"],
 		},
-	]);
-});
-
-test("a table of one formula over time reads the page's window, and one of a static formula does not", async () => {
-	// Arrange
-	respond = tableAnswer;
-	serve([
-		{ ...TABLE, columns: [attribute("Generator.p_max_pu")], sort: null },
-		{
-			...TABLE,
-			id: "static",
-			columns: [attribute("Generator.p_nom")],
-			sort: null,
-		},
-	]);
-
-	// Act
-	await renderWithRouter({
-		initialLocation: filtered([], { offset: 6, length: 12 }),
-	});
-
-	// Assert
-	await findGrid(await card("p_max_pu by carrier"));
-	await findGrid(await card("p_nom by carrier"));
-	expect(sent("Generator.p_max_pu").map(({ body }) => body.time)).toEqual([
-		{ offset: 6, limit: 12 },
-	]);
-	expect(sent("Generator.p_nom").map(({ body }) => body.time)).toEqual([
-		undefined,
 	]);
 });
 
@@ -6364,31 +6224,4 @@ test("a table is at least half the grid wide: the Width menu offers nothing narr
 		["3/4", false],
 		["Full", false],
 	]);
-});
-
-test("a chart over time whose page window holds no values says so, and keeps the window", async () => {
-	// Arrange
-	current = { ...current, component_counts: { loads: 5 } };
-	serve([presetCard("demand")]);
-	respond = (body) => ({
-		...answer(body),
-		series: answer(body).series.map((series) => ({
-			...series,
-			values: series.values.map(() => null),
-		})),
-	});
-
-	// Act
-	await renderWithRouter({
-		initialLocation: filtered([], { offset: 6, length: 12 }),
-	});
-
-	// Assert
-	const chart = await card("Demand over time");
-	expect(await within(chart).findByText("Nothing to chart")).toBeVisible();
-	expect(
-		windowsSent("Load.p_set").every(
-			({ body }) => body.time?.offset === 6 && body.time.limit === 12,
-		),
-	).toBe(true);
 });

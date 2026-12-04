@@ -296,7 +296,7 @@ export function ChartCard({
 	const panels = fullHeight === undefined ? FACET_LIMIT : FULL_PANELS;
 	const inGrid = fullHeight === undefined;
 	const groups = inGrid ? GROUPS_KEPT[settings.cols] : X_LIMIT;
-	const { conditions, window: pageWindow } = usePageFilter();
+	const { conditions } = usePageFilter();
 	const expression = settings.value?.expression;
 	const formulaShape = useMemo(
 		() =>
@@ -315,17 +315,11 @@ export function ChartCard({
 			catalogue.builtIns,
 		],
 	);
-	// A chart by a category of a value over time reads the page's window, reduced.
-	const reducedWindow =
-		!overTime && pageWindow && formulaShape?.time
-			? { offset: pageWindow.offset, limit: pageWindow.length }
-			: undefined;
 	// A resolution steps down only once the server refuses it: the series an answer
 	// holds are known only to the server, and differ by window.
 	const shape = JSON.stringify([
-		valueQuery(settings, network.framework, reducedWindow, panels, groups),
+		valueQuery(settings, network.framework, undefined, panels, groups),
 		conditions,
-		pageWindow,
 	]);
 	// The chart whose first week held no values, which opens on the whole period instead.
 	const [emptyWeek, setEmptyWeek] = useState<string>();
@@ -336,48 +330,25 @@ export function ChartCard({
 				: null,
 		[overTime, settings.resolution, period],
 	);
-	// The page's window, where it sets one, takes the place of the first week.
-	const opening =
-		overTime && pageWindow
-			? pageWindow
-			: emptyWeek === shape
-				? null
-				: firstWeek;
-	const home = overTime ? pageWindow : null;
+	const opening = emptyWeek === shape ? null : firstWeek;
 	const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
-	// A new page window replaces the card's own zoom.
-	const pageKey = JSON.stringify(pageWindow);
-	const [zoomedIn, setZoomedIn] = useState(pageKey);
-	if (zoomedIn !== pageKey) {
-		setZoomedIn(pageKey);
-		clearTimeout(pause.current);
-		setAsked(undefined);
-		setShown(undefined);
-	}
 	// A change from outside the card asks for a zoom the answer held had covered.
 	const [askedShape, setAskedShape] = useState(shape);
 	if (askedShape !== shape) {
 		setAskedShape(shape);
-		if (
-			zoomedIn === pageKey &&
-			askedZoom === undefined &&
-			shownZoom !== undefined
-		)
-			setAsked(shownZoom);
+		if (askedZoom === undefined && shownZoom !== undefined) setAsked(shownZoom);
 	}
-	const asked =
-		askedZoom === undefined || zoomedIn !== pageKey ? opening : askedZoom;
-	const shown =
-		shownZoom === undefined || zoomedIn !== pageKey ? opening : shownZoom;
+	const asked = askedZoom === undefined ? opening : askedZoom;
+	const shown = shownZoom === undefined ? opening : shownZoom;
 	// The chart reads its window only when it mounts, so each mount gets a store of its own.
-	const chartKey = `${resets}:${pageKey}:${opening?.offset}:${opening?.length}`;
+	const chartKey = `${resets}:${opening?.length}`;
 	const [mounted, setMounted] = useState(() => ({
 		key: chartKey,
-		store: createChartStore(shown, home),
+		store: createChartStore(shown),
 	}));
 	let store = mounted.store;
 	if (mounted.key !== chartKey) {
-		store = createChartStore(shown, home);
+		store = createChartStore(shown);
 		setMounted({ key: chartKey, store });
 	}
 	const [caps, setCaps] = useState<{
@@ -403,7 +374,7 @@ export function ChartCard({
 			network.framework,
 			overTime
 				? timeQuery(period, settings.resolution, window, capOf(window))
-				: reducedWindow,
+				: undefined,
 			panels,
 			groups,
 		),
@@ -485,12 +456,10 @@ export function ChartCard({
 	);
 	const refreshing = useRefreshRetired(project, name, current, query.error);
 	const error = refreshing ? null : query.error;
-	// A page's window is kept even where it holds no values: the card says so.
 	if (
 		askedZoom === undefined &&
 		shownZoom === undefined &&
 		opening !== null &&
-		opening !== pageWindow &&
 		emptyWeek !== shape &&
 		!query.isPlaceholderData &&
 		view?.empty &&

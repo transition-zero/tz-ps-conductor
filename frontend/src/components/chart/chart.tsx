@@ -25,7 +25,6 @@ import {
 	ChartStoreContext,
 	createChartStore,
 	entryId,
-	sameWindow,
 	useChartStore,
 } from "@/components/chart/store";
 import {
@@ -119,7 +118,6 @@ function ChartLayout({
 	const highlighted = useChartStore((state) => state.highlighted);
 	const hover = useChartStore((state) => state.hover);
 	const timeWindow = useChartStore((state) => state.window);
-	const home = useChartStore((state) => state.home);
 	const zoom = useChartStore((state) => state.zoom);
 	const shareY = useChartStore((state) => state.shareY);
 	const pie = type === "pie";
@@ -546,7 +544,7 @@ function ChartLayout({
 					>
 						{caption}
 					</p>
-					{timeWindow && !sameWindow(timeWindow, home) && (
+					{timeWindow && (
 						<Button variant="ghost" size="xs" onClick={() => zoom(null)}>
 							{t`Reset zoom`}
 						</Button>

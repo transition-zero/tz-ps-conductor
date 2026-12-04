@@ -348,28 +348,6 @@ test("Whole period is disabled while no window is set", async () => {
 	).toBe(true);
 });
 
-test("a chart with a window of its own to return to offers it in place of the whole period", async () => {
-	// Arrange
-	stubPlotRect(WIDTH, HEIGHT);
-	const store = createChartStore(
-		{ offset: 2, length: 10 },
-		{ offset: 6, length: 12 },
-	);
-	render(
-		<ChartStoreContext value={store}>
-			<Chart {...CHART} />
-		</ChartStoreContext>,
-	);
-	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
-
-	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Page window" }));
-
-	// Assert
-	expect(store.getState().window).toEqual({ offset: 6, length: 12 });
-	expect(screen.queryByRole("button", { name: "Whole period" })).toBeNull();
-});
-
 test("a chart over groups has no time window", () => {
 	// Act
 	renderChart({
