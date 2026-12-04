@@ -23,6 +23,12 @@ class GitSettings(WarehouseSettings):
     again, as it did before the reader. On a git older than 2.36 the reader stays off
     whatever this says."""
 
+    in_process_writes: bool = True
+    """Whether the warehouse writes its objects from this process and its ref transactions
+    through one git process it keeps running, rather than a process for each write. Off,
+    every write starts git again. On a git older than 2.36, or in a repository whose
+    objects are not SHA-1, they stay off whatever this says."""
+
 
 class NonVersionedSettings(WarehouseSettings):
     pass

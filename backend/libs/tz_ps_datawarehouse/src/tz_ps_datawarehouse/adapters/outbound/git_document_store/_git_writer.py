@@ -9,6 +9,7 @@ import threading
 import weakref
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import IO
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_objects import (
@@ -41,6 +42,7 @@ class GitWriter:
         self._unset = tuple(unset)
         self._lock = threading.Lock()
         self._process: subprocess.Popen[bytes] | None = None
+        self._errors: IO[bytes] | None = None
         self._finalizer: weakref.finalize[..., GitWriter] | None = None
 
     def write_blob(self, content: bytes) -> str:
@@ -90,28 +92,36 @@ class GitWriter:
         environment = {name: value for name, value in os.environ.items() if name not in self._unset}
         environment["GIT_DIR"] = str(self._git_dir)
         logger.debug("starting git update-ref --stdin (GIT_DIR=%s)", self._git_dir)
-        # A working directory outside the repository, because Windows cannot remove a
-        # directory that is a process's working directory.
-        process = subprocess.Popen(
-            self._build_command(_COMMAND),
-            cwd=tempfile.gettempdir(),
-            env=environment,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        self._process = process
-        self._finalizer = weakref.finalize(self, _stop_git_process, process)
+        # A file, not a pipe: a warning git writes while it runs could fill a pipe nobody
+        # reads until the process ends, and block it.
+        errors = tempfile.TemporaryFile()  # noqa: SIM115 - it lives as long as the process
+        try:
+            # A working directory outside the repository, because Windows cannot remove a
+            # directory that is a process's working directory.
+            process = subprocess.Popen(
+                self._build_command(_COMMAND),
+                cwd=tempfile.gettempdir(),
+                env=environment,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=errors,
+            )
+        except BaseException:
+            errors.close()
+            raise
+        self._process, self._errors = process, errors
+        self._finalizer = weakref.finalize(self, _stop_git_process, process, errors)
         return process
 
     def _discard_process(self) -> str:
         process, self._process = self._process, None
+        errors, self._errors = self._errors, None
         if self._finalizer is not None:
             self._finalizer.detach()
             self._finalizer = None
-        if process is None:
+        if process is None or errors is None:
             return ""
-        return _stop_git_process(process)
+        return _stop_git_process(process, errors)
 
 
 def _read_reply(process: subprocess.Popen[bytes], line: bytes, reply: bytes) -> None:
@@ -123,17 +133,15 @@ def _read_reply(process: subprocess.Popen[bytes], line: bytes, reply: bytes) -> 
         raise BrokenPipeError(f"git update-ref answered {answer!r} to {line!r}")
 
 
-def _stop_git_process(process: subprocess.Popen[bytes]) -> str:
-    """Git writes to stderr only when it fails, and then exits, so stderr is read once the
-    process has ended."""
+def _stop_git_process(process: subprocess.Popen[bytes], errors: IO[bytes]) -> str:
     with contextlib.suppress(OSError):
         process.kill()
     process.wait()
     message = ""
-    if process.stderr is not None:
-        with contextlib.suppress(OSError):
-            message = process.stderr.read().decode("utf-8", errors="replace").strip()
-    for stream in (process.stdin, process.stdout, process.stderr):
+    with contextlib.suppress(OSError):
+        errors.seek(0)
+        message = errors.read().decode("utf-8", errors="replace").strip()
+    for stream in (process.stdin, process.stdout, errors):
         if stream is not None:
             with contextlib.suppress(OSError):
                 stream.close()

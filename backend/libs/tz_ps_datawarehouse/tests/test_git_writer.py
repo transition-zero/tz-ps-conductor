@@ -4,14 +4,23 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
+from tz_ps_datawarehouse import ComponentsChange, PutComponent, StorageConfig, build_persistence
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_writer import GitWriter
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
+    GitJsonNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import GitSettings
 from tz_ps_datawarehouse.errors import GitCommandError
+from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 _FIRST = "refs/tz-ps-warehouse/networks/acme/baseline/current"
 _SECOND = "refs/tz-ps-warehouse/networks/acme/baseline/versions/1"
+_KEY = NetworkKey(project="acme", name="baseline")
 _ENDS_BEFORE_COMMIT = r"""
 import sys
 for line in sys.stdin.buffer:
@@ -191,3 +200,129 @@ def test_a_flat_tree_written_with_ls_tree_modes_matches_mktree(
         check=True,
     )
     assert written == expected.stdout.decode().strip()
+
+
+class TestTheWriteSwitch:
+    @staticmethod
+    def _build_networks(root: Path, settings: GitSettings) -> GitJsonNetworkWarehouse:
+        storage = StorageConfig(root_path=str(root), warehouse_settings=settings)
+        warehouse = build_persistence(build_warehouse_dependencies(storage)).warehouse
+        warehouse.projects.create(ProjectModel(name="acme"))
+        networks = warehouse.networks
+        assert isinstance(networks, GitJsonNetworkWarehouse)
+        networks.add(
+            NetworkModel(project_name="acme", name="baseline", framework_name="pypsa"), "create"
+        )
+        return networks
+
+    @staticmethod
+    def _save_a_component(networks: GitJsonNetworkWarehouse) -> None:
+        change = ComponentsChange(
+            put_components=(PutComponent(ComponentModel(name="north", component_type="Bus")),)
+        )
+        networks.update(_KEY, change, "add north")
+
+    @classmethod
+    def _count_git_processes_of_a_save(
+        cls, monkeypatch: pytest.MonkeyPatch, networks: GitJsonNetworkWarehouse
+    ) -> int:
+        calls = 0
+        real_run = _git._run_git
+
+        def counting_run(*args: Any, **kwargs: Any) -> bytes:
+            nonlocal calls
+            calls += 1
+            return real_run(*args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(_git, "_run_git", counting_run)
+            cls._save_a_component(networks)
+        return calls
+
+    def test_on_a_save_that_writes_no_series_starts_no_git(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        networks = self._build_networks(tmp_path / "root", GitSettings())
+        writer = networks.reads.writer
+        assert writer is not None
+        process = writer._process
+
+        # Act
+        calls = self._count_git_processes_of_a_save(monkeypatch, networks)
+
+        # Assert
+        assert calls == 0
+        assert process is not None and writer._process is process
+
+    def test_off_a_save_starts_git_again(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        networks = self._build_networks(tmp_path / "root", GitSettings(in_process_writes=False))
+
+        # Act
+        calls = self._count_git_processes_of_a_save(monkeypatch, networks)
+
+        # Assert
+        assert networks.reads.writer is None
+        assert calls > 0
+
+    def test_a_sha256_repository_gets_no_writer(self, tmp_path: Path) -> None:
+        # Arrange
+        root = tmp_path / "root"
+        root.mkdir()
+        initialized = subprocess.run(
+            _git._build_git_command(["init", "--quiet", "--object-format=sha256"]),
+            cwd=root,
+            capture_output=True,
+        )
+        if initialized.returncode != 0:
+            pytest.skip("this git cannot make a SHA-256 repository")
+        storage = StorageConfig(root_path=str(root), warehouse_settings=GitSettings())
+
+        # Act
+        networks = build_persistence(build_warehouse_dependencies(storage)).warehouse.networks
+
+        # Assert
+        assert isinstance(networks, GitJsonNetworkWarehouse)
+        assert networks.reads.writer is None
+
+    def test_the_saved_version_reads_back_and_passes_fsck(self, tmp_path: Path) -> None:
+        # Arrange
+        root = tmp_path / "root"
+        networks = self._build_networks(root, GitSettings())
+
+        # Act
+        self._save_a_component(networks)
+
+        # Assert
+        assert networks.reads.writer is not None
+        read = networks.get_version(_KEY)
+        assert read.version.title == "add north"
+        assert [component.name for component in read.network.components] == ["north"]
+        checked = subprocess.run(
+            _git._build_git_command(["fsck", "--strict"]), cwd=root, capture_output=True
+        )
+        assert (checked.returncode, checked.stderr) == (0, b"")
+
+    def test_gc_stops_the_ref_writer(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Arrange
+        networks = self._build_networks(tmp_path / "root", GitSettings())
+        writer = networks.reads.writer
+        assert writer is not None and writer._process is not None
+        real_gc = _git.run_garbage_collection_when_due
+        held_when_gc_started: list[object] = []
+
+        def gc_noting_the_writer(root: Path, marker: Path) -> None:
+            held_when_gc_started.append(writer._process)
+            real_gc(root, marker)
+
+        monkeypatch.setattr(_git, "run_garbage_collection_when_due", gc_noting_the_writer)
+
+        # Act
+        networks.run_garbage_collection_when_due()
+
+        # Assert
+        assert held_when_gc_started == [None]
+        assert writer._process is None
