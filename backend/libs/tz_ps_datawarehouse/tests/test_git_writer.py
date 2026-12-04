@@ -446,6 +446,28 @@ class TestTheWriteSwitch:
         assert isinstance(networks, GitJsonNetworkWarehouse)
         assert networks.reads.writer is None
 
+    def test_a_root_whose_git_is_a_file_gets_no_writer(self, tmp_path: Path) -> None:
+        # Arrange
+        root = tmp_path / "root"
+        root.mkdir()
+        subprocess.run(
+            _git._build_git_command(
+                ["init", "--quiet", f"--separate-git-dir={tmp_path / 'elsewhere.git'}"]
+            ),
+            cwd=root,
+            capture_output=True,
+            check=True,
+        )
+        assert (root / ".git").is_file()
+        storage = StorageConfig(root_path=str(root), warehouse_settings=GitSettings())
+
+        # Act
+        networks = build_persistence(build_warehouse_dependencies(storage)).warehouse.networks
+
+        # Assert
+        assert isinstance(networks, GitJsonNetworkWarehouse)
+        assert networks.reads.writer is None
+
     def test_the_saved_version_reads_back_and_passes_fsck(self, tmp_path: Path) -> None:
         # Arrange
         root = tmp_path / "root"

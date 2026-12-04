@@ -224,8 +224,9 @@ def build_git_writer(root: Path) -> GitWriter:
 
 def can_write_in_process(root: Path) -> bool:
     """Call once ``root`` holds a repository. The writer names objects by SHA-1, which a
-    repository of another object format does not read."""
-    if not can_run_git_reader():
+    repository of another object format does not read, and writes under ``.git``, which
+    a linked worktree or a separate git directory holds as a file."""
+    if not (root / ".git").is_dir() or not can_run_git_reader():
         return False
     found = _read_config_values(root, r"^extensions\.objectformat$")
     return found.get("extensions.objectformat", "sha1") == "sha1"
