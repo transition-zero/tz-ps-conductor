@@ -20,7 +20,7 @@ def write_loose_object(git_dir: Path, kind: str, content: bytes) -> str:
     raw = f"{kind} {len(content)}\0".encode() + content
     object_id = hashlib.sha1(raw).hexdigest()
     target = git_dir / "objects" / object_id[:2] / object_id[2:]
-    if target.exists():
+    if _is_freshened(target):
         return object_id
     target.parent.mkdir(parents=True, exist_ok=True)
     handle, scratch = tempfile.mkstemp(prefix="tmp_obj_", dir=git_dir / "objects")
@@ -33,13 +33,23 @@ def write_loose_object(git_dir: Path, kind: str, content: bytes) -> str:
         except OSError:
             # Another writer stored the same object first, and Windows will not replace a
             # read-only file.
-            if not target.exists():
+            if not _is_freshened(target):
                 raise
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.chmod(scratch, 0o644)
             os.unlink(scratch)
     return object_id
+
+
+def _is_freshened(target: Path) -> bool:
+    """Git bumps the modified time of an object it is asked to write again, so that a gc
+    beside the write cannot prune it as old and unreachable before a ref reaches it."""
+    try:
+        os.utime(target)
+    except OSError:
+        return False
+    return True
 
 
 def build_tree_content(entries: Sequence[tuple[str, str, str]]) -> bytes:

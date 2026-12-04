@@ -170,11 +170,13 @@ def test_a_commit_gets_the_id_commit_tree_gives(repo: Path, has_parent: bool) ->
     assert written == _commit_with_git(repo, tree, parent, 1_765_000_000)
 
 
-def test_writing_an_object_already_held_leaves_it(
+def test_writing_an_object_already_held_leaves_it_and_freshens_its_time(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
     first = write_loose_object(_git_dir(repo), "blob", _DOCUMENT)
+    held = _git_dir(repo) / "objects" / first[:2] / first[2:]
+    os.utime(held, (1_000_000_000, 1_000_000_000))
     scratch_files: list[str] = []
     real_mkstemp = tempfile.mkstemp
 
@@ -191,7 +193,36 @@ def test_writing_an_object_already_held_leaves_it(
     # Assert
     assert first == second
     assert scratch_files == []
-    assert [path.name for path in (_git_dir(repo) / "objects" / first[:2]).iterdir()] == [first[2:]]
+    assert [path.name for path in held.parent.iterdir()] == [first[2:]]
+    assert held.stat().st_mtime > 1_000_000_000
+
+
+def test_an_object_another_writer_stores_first_is_freshened_and_leaves_no_scratch_file(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    first = write_loose_object(_git_dir(repo), "blob", _DOCUMENT)
+    held = _git_dir(repo) / "objects" / first[:2] / first[2:]
+    os.utime(held, (1_000_000_000, 1_000_000_000))
+    real_utime = os.utime
+    utimes = 0
+
+    def absent_on_the_first_check(*args: Any, **kwargs: Any) -> None:
+        nonlocal utimes
+        utimes += 1
+        if utimes == 1:
+            raise FileNotFoundError(args[0])
+        real_utime(*args, **kwargs)
+
+    monkeypatch.setattr(os, "utime", absent_on_the_first_check)
+
+    # Act
+    second = write_loose_object(_git_dir(repo), "blob", _DOCUMENT)
+
+    # Assert
+    assert second == first
+    assert list((_git_dir(repo) / "objects").glob("tmp_obj_*")) == []
+    assert held.stat().st_mtime > 1_000_000_000
 
 
 def test_every_object_passes_fsck(repo: Path) -> None:
