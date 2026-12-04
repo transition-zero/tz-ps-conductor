@@ -564,6 +564,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         limits: DuckdbLimits | None = None,
         index_path: Path | None = None,
         parsed_document_bytes: int = PARSED_DOCUMENT_CACHE_BYTES,
+        hash_process_count: int | None = None,
     ) -> None:
         _git.validate_git_installed()
         self._root = root
@@ -576,6 +577,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             before_the_scan=partial(_git_rename.finish_every_pending_rename, index=self._index),
         )
         self._records = RecordCache()
+        self._hash_process_count = hash_process_count or _git.build_default_hash_process_count()
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.build_default(root)
         self._mirror = NetworkMirror(root, max_inline_length, self._limits)
@@ -1073,6 +1075,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             save.run_values,
             aggregates,
             save.carried_files,
+            self._hash_process_count,
         )
         return tree_sha, version_to_write.document
 

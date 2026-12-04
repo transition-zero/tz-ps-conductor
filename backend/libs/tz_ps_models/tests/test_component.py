@@ -29,6 +29,7 @@ from tz_ps_models.parameter import (
     ValueKind,
     ValueType,
 )
+from tz_ps_models.values import normalise_series
 
 
 def _build_parameter_type(
@@ -747,3 +748,131 @@ class TestPairedInput:
             "spores",
             "results",
         ]
+
+
+class TestTheSeriesNameCache:
+    """``_series_field_names`` answers from a cache. Each test here changes a component by
+    one path and reads the answer before and after, so a path that does not clear the cache
+    fails."""
+
+    @staticmethod
+    def _build_component() -> _SeriesCapable:
+        component = _SeriesCapable(name="gas", component_type="Generator")
+        component.p_max_pu = (0.1, 0.2)
+        return component
+
+    def test_a_series_written_over_a_static_is_answered(self) -> None:
+        # Arrange
+        component = _SeriesCapable(name="gas", component_type="Generator")
+        assert component._series_field_names() == frozenset()
+
+        # Act
+        component.p_max_pu = (0.1, 0.2)
+
+        # Assert
+        assert component._series_field_names() == frozenset({"p_max_pu"})
+
+    def test_a_static_written_over_a_series_is_answered(self) -> None:
+        # Arrange
+        component = self._build_component()
+        assert component._series_field_names() == frozenset({"p_max_pu"})
+
+        # Act
+        component.p_max_pu = 0.5
+
+        # Assert
+        assert component._series_field_names() == frozenset()
+
+    def test_a_series_cleared_by_an_empty_one_is_answered(self) -> None:
+        # Arrange
+        component = self._build_component()
+        assert component._series_field_names() == frozenset({"p_max_pu"})
+
+        # Act
+        component.p_max_pu = ()
+
+        # Assert
+        assert component._series_field_names() == frozenset()
+
+    def test_a_removed_parameter_is_answered(self) -> None:
+        # Arrange
+        component = self._build_component()
+        assert component._series_field_names() == frozenset({"p_max_pu"})
+
+        # Act
+        component.remove_parameter("p_max_pu")
+
+        # Assert
+        assert component._series_field_names() == frozenset()
+
+    def test_a_series_held_as_an_extra_and_then_deleted_is_answered(self) -> None:
+        # ``_drop_every_output`` deletes an output an extra holds, which no parameter store
+        # sees.
+        # Arrange
+        component = ComponentModel(name="gas", component_type="Generator")
+        component._write_field("p", normalise_series((1.0, 2.0)))
+        assert component._series_field_names() == frozenset({"p"})
+
+        # Act
+        delattr(component, "p")
+
+        # Assert
+        assert component._series_field_names() == frozenset()
+
+    def test_a_metadata_extra_written_over_a_series_extra_is_answered(self) -> None:
+        # Arrange
+        component = ComponentModel(name="gas", component_type="Generator")
+        component._write_field("p", normalise_series((1.0, 2.0)))
+        assert component._series_field_names() == frozenset({"p"})
+
+        # Act
+        component.p = "offline"
+
+        # Assert
+        assert component._series_field_names() == frozenset()
+
+    def test_a_model_built_by_validation_is_answered(self) -> None:
+        # Act
+        component = _SeriesCapable.model_validate(
+            {"name": "gas", "component_type": "Generator", "p_max_pu": [0.1, 0.2]}
+        )
+
+        # Assert
+        assert component._series_field_names() == frozenset({"p_max_pu"})
+
+    def test_a_model_built_by_construct_is_answered(self) -> None:
+        # ``model_construct`` runs no validator, so nothing fills the cache on the way in.
+        # Act
+        component = _SeriesCapable.model_construct(
+            name="gas", component_type="Generator", p_max_pu=normalise_series((0.1, 0.2))
+        )
+
+        # Assert
+        assert component._series_field_names() == frozenset({"p_max_pu"})
+
+    def test_a_copy_updated_to_a_static_answers_for_itself_and_leaves_the_source_alone(
+        self,
+    ) -> None:
+        # Arrange
+        component = self._build_component()
+        assert component._series_field_names() == frozenset({"p_max_pu"})
+
+        # Act
+        copied = component.model_copy(update={"p_max_pu": 0.5})
+
+        # Assert
+        assert copied._series_field_names() == frozenset()
+        assert component._series_field_names() == frozenset({"p_max_pu"})
+
+    def test_a_copy_that_drops_the_series_answers_for_itself(self) -> None:
+        # Arrange
+        component = self._build_component()
+        copied = component.model_copy()
+        assert copied._series_field_names() == frozenset({"p_max_pu"})
+
+        # Act
+        copied.remove_parameter("p_max_pu")
+
+        # Assert
+        assert copied._series_field_names() == frozenset()
+        assert component._series_field_names() == frozenset({"p_max_pu"})

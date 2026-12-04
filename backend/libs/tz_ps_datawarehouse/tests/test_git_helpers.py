@@ -5,11 +5,14 @@ warehouse adapters.
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Thread
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
@@ -563,7 +566,7 @@ class TestWriteObjectsFromFiles:
         # Arrange
         # More paths than one process takes, so the answers come back from several.
         files = []
-        for index in range(_git.HASH_PROCESS_COUNT * 8):
+        for index in range(_git.HASH_PROCESS_CAP * 8):
             path = tmp_path / "files" / f"part-{index}.bin"
             path.parent.mkdir(exist_ok=True)
             path.write_bytes(f"part {index}".encode())
@@ -575,15 +578,15 @@ class TestWriteObjectsFromFiles:
         # Assert
         assert hashes == [_git.write_object(repo, path.read_bytes()) for path in files]
 
-    def test_many_paths_are_shared_over_several_processes_in_order(self) -> None:
+    def test_many_paths_are_shared_over_the_processes_asked_for_in_order(self) -> None:
         # Arrange
         paths = [Path(f"/files/part-{index}.bin") for index in range(100)]
 
         # Act
-        chunks = _git._build_hash_chunks(paths)
+        chunks = _git._build_hash_chunks(paths, 5)
 
         # Assert
-        assert len(chunks) == _git.HASH_PROCESS_COUNT
+        assert len(chunks) == 5
         assert [path for chunk in chunks for path in chunk] == paths
 
     def test_a_few_paths_go_to_one_process(self) -> None:
@@ -591,7 +594,59 @@ class TestWriteObjectsFromFiles:
         paths = [Path(f"/files/part-{index}.bin") for index in range(4)]
 
         # Act
-        chunks = _git._build_hash_chunks(paths)
+        chunks = _git._build_hash_chunks(paths, 4)
 
         # Assert
         assert chunks == [paths]
+
+    def test_the_count_asked_for_is_the_one_the_paths_are_shared_over(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        # Arrange
+        files = []
+        for index in range(24):
+            path = tmp_path / "files" / f"part-{index}.bin"
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(f"part {index}".encode())
+            files.append(path)
+        listings: list[int] = []
+        original = _git._write_objects_in_one_process
+
+        def record(root: Path, paths: Sequence[Path]) -> list[str]:
+            listings.append(len(paths))
+            return original(root, paths)
+
+        # Act
+        # Two, which no default this machine could answer gives for 24 paths.
+        with patch.object(_git, "_write_objects_in_one_process", record):
+            hashes = _git.write_objects_from_files(repo, files, 2)
+
+        # Assert
+        assert len(listings) == 2
+        assert hashes == [_git.write_object(repo, path.read_bytes()) for path in files]
+
+
+class TestBuildDefaultHashProcessCount:
+    def test_it_takes_one_process_for_each_cpu_this_process_may_use(self) -> None:
+        # Act
+        with patch.object(os, "process_cpu_count", return_value=2):
+            count = _git.build_default_hash_process_count()
+
+        # Assert
+        assert count == 2
+
+    def test_it_takes_no_more_than_the_cap_on_a_machine_of_many_cores(self) -> None:
+        # Act
+        with patch.object(os, "process_cpu_count", return_value=64):
+            count = _git.build_default_hash_process_count()
+
+        # Assert
+        assert count == _git.HASH_PROCESS_CAP
+
+    def test_it_takes_one_process_where_the_cpu_count_is_unknown(self) -> None:
+        # Act
+        with patch.object(os, "process_cpu_count", return_value=None):
+            count = _git.build_default_hash_process_count()
+
+        # Assert
+        assert count == 1

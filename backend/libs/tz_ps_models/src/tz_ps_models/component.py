@@ -272,6 +272,13 @@ class ComponentModel(NamedModel):
     """Set while a ``NetworkModel`` holds the component under its key, which a new
     ``name`` would leave stale."""
 
+    _series_names: frozenset[str] | None = PrivateAttr(default=None)
+    """What ``_series_field_names`` last answered, or None where it must work the answer out
+    again. Every write that could change the answer clears this; nothing keeps it up to
+    date, so a new write path must clear it too. One save of a network of 43,788 components
+    asks 306,516 times, seven for each component, and the walk behind the answer cost about
+    0.5 s of that save."""
+
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Any:
         """A copy with its own parameter stores.
 
@@ -296,6 +303,10 @@ class ComponentModel(NamedModel):
         copied._is_attached = False
         copied._set_held_arrays_read_only()
         return copied
+
+    def __delattr__(self, name: str) -> None:
+        super().__delattr__(name)
+        self._series_names = None
 
     def __setstate__(self, state: dict[Any, Any]) -> None:
         super().__setstate__(state)
@@ -433,6 +444,7 @@ class ComponentModel(NamedModel):
         if self._is_an_attribute_name(name) and name not in type(self).model_fields:
             value = normalise_metadata_value(value)
         super().__setattr__(name, value)
+        self._series_names = None
         self._release_explicit_slot(name)
 
     def _validate_no_displaced_curve(self, name: str, value: Any) -> None:
@@ -948,12 +960,17 @@ class ComponentModel(NamedModel):
         ]
         return [*self._series_field_names(), *explicit]
 
-    def _series_field_names(self) -> list[str]:
+    def _series_field_names(self) -> frozenset[str]:
         """The attributes whose current value is a series."""
+        if self._series_names is None:
+            self._series_names = self._build_series_field_names()
+        return self._series_names
+
+    def _build_series_field_names(self) -> frozenset[str]:
         names = [f for f in self._list_set_fields() if is_series_value(getattr(self, f, None))]
         extra = self.__pydantic_extra__ or {}
         names += [k for k, v in extra.items() if is_series_value(v)]
-        return names
+        return frozenset(names)
 
     def _list_set_fields(self) -> list[str]:
         # An unset field holds its default, which is never a series. ``model_fields`` is
@@ -985,6 +1002,7 @@ class ComponentModel(NamedModel):
         # an extra (undeclared) attribute, which pydantic does not validate.
         # ``value`` None means "unset the field" (remove series / revert to no
         # scalar); a scalar reverts to a static; an array stores a series.
+        self._series_names = None
         if attribute in type(self).model_fields:
             self.__dict__[attribute] = value
             if value is None:

@@ -152,6 +152,7 @@ class GitBackend(_FileWarehouseBackend):
             storage.duckdb_limits,
             index_path=storage.state_path / _network_index.INDEX_FILE_NAME,
             parsed_document_bytes=settings.parsed_document_bytes,
+            hash_process_count=settings.hash_process_count,
         )
         workflows = git_json_workflow_warehouse.GitJsonWorkflowWarehouse(
             root,
