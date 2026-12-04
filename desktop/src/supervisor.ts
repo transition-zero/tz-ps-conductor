@@ -84,6 +84,12 @@ export class BackendStartError extends Error {
 
 export class BackendCrashedError extends Error {}
 
+/** Not the message, whose detail can echo a database URL with its password. */
+export function describeFailure(error: Error): string {
+	const exit = error instanceof BackendStartError ? error.exit : undefined;
+	return `The backend failed: ${error.constructor.name}${exit === undefined ? "" : ` (${describeExit(exit)})`}`;
+}
+
 /** An exit by which the backend refused its configuration, in its flags or its
  * lifespan, rather than crashed. */
 export function isRefusalExit(exit: BackendExit | undefined): boolean {

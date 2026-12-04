@@ -13,7 +13,6 @@ import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
-import { useChartLists } from "@/features/visualisation/use-chart-lists";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -484,11 +483,10 @@ test("ticking three and deleting them removes all three at once, and the pager's
 
 const anyDraft = { baseVersion: "v1", entries: [], series: {} };
 
-test("deleting a network forgets its draft and charts, and an untouched neighbour keeps its own", async () => {
+test("deleting a network forgets its draft, and an untouched neighbour keeps its own", async () => {
 	// Arrange
 	for (const name of ["n001", "n002"])
 		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", name), anyDraft);
-	useChartLists.setState({ lists: { gb: { n001: [], n002: [] } } });
 	server.use(
 		getDeleteNetworkMockHandler(({ params }) => {
 			networks = networks.filter((n) => n.name !== params.name);
@@ -510,7 +508,6 @@ test("deleting a network forgets its draft and charts, and an untouched neighbou
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "n002")),
 	).toBeDefined();
-	expect(useChartLists.getState().lists).toEqual({ gb: { n002: [] } });
 });
 
 test("a network already gone counts as deleted, with no error, and its draft goes, but only the one the server deleted is sent", async () => {

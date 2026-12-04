@@ -18,6 +18,8 @@ on:
       - "!docs/examples/**/*.md"
       # backend/tests/test_install_git_hooks_script.py checks it.
       - ".claude/settings.json"
+      # backend/tests/test_starting_layouts.py checks it against the presets.
+      - "frontend/src/features/visualisation/starting-layouts.json"
       # backend/tests/test_package_licences.py checks these against each other.
       - "LICENSE"
       - "NOTICE"

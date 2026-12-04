@@ -8,9 +8,9 @@ import type {
 	MeasureDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { calmColour } from "@/features/networks/utils";
-import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
+import { chartPresets } from "@/features/visualisation/cards";
 import { filterCaption } from "@/features/visualisation/filters";
 import {
 	availableCharts,
@@ -18,7 +18,9 @@ import {
 	carrierLooks,
 	chartView,
 	dataTable,
+	dropLineSide,
 	isCustomised,
+	markdownName,
 	readableMeasures,
 	readsResults,
 	shapeOf,
@@ -28,13 +30,48 @@ import {
 } from "@/features/visualisation/utils";
 import { i18n } from "@/i18n";
 import { field } from "@/test/components";
+import { PRESETS } from "@/test/dashboards";
+
+const parses = vi.hoisted(() => ({
+	names: [] as string[],
+	calls: [] as string[],
+}));
+vi.mock("@tz-ps-conductor/sdk/expressions/names", async (importOriginal) => {
+	const actual =
+		await importOriginal<
+			typeof import("@tz-ps-conductor/sdk/expressions/names")
+		>();
+	return {
+		...actual,
+		namedReferences: (expression: string) => {
+			parses.names.push(expression);
+			return actual.namedReferences(expression);
+		},
+	};
+});
+vi.mock("@tz-ps-conductor/sdk/expressions/calls", async (importOriginal) => {
+	const actual =
+		await importOriginal<
+			typeof import("@tz-ps-conductor/sdk/expressions/calls")
+		>();
+	return {
+		...actual,
+		calledFunctions: (expression: string) => {
+			parses.calls.push(expression);
+			return actual.calledFunctions(expression);
+		},
+	};
+});
+
+const CHARTS = chartPresets(PRESETS);
 
 const PERIOD = ["2011-01-01 00:00", "2011-01-01 01:00"];
 
 function preset(id: string, changes: Partial<ChartSettings> = {}) {
-	const found = DEFAULT_CHARTS.find((chart) => chart.id === id);
+	const found = CHARTS.find((chart) => chart.id === id);
 	if (!found) throw new Error(`no preset ${id}`);
-	return { ...found, ...changes };
+	const { title: _, ...settings } = found;
+	return { ...settings, ...changes };
 }
 
 function key(by: string, values: string[], has_other = false): GroupKey {
@@ -661,6 +698,7 @@ const WORDS = {
 		{ component_type: "Carrier", name: "solar", nice_name: "Solar" },
 	]),
 	framework: "pypsa",
+	presets: CHARTS,
 };
 
 function reference(type: string): FieldDescription["references"] {
@@ -953,7 +991,10 @@ test("a card with no row applied sends no filter", () => {
 
 test("filters do not make a preset customised", () => {
 	// Act
-	const customised = isCustomised(filtered([["carrier", "in", "solar"]]));
+	const customised = isCustomised(
+		filtered([["carrier", "in", "solar"]]),
+		CHARTS,
+	);
 
 	// Assert
 	expect(customised).toBe(false);
@@ -1383,6 +1424,7 @@ test("a built-in named like an inherited property is readable and offered", () =
 		new Set(["constructor"]),
 		[],
 		true,
+		[],
 	);
 
 	// Assert
@@ -1392,4 +1434,75 @@ test("a built-in named like an inherited property is readable and offered", () =
 			items.map(({ formula }) => formula.expression),
 		),
 	).toEqual(["constructor(Generator)"]);
+});
+
+// Every card checks and captions its formula on every render, and a dashboard draws
+// every card again on each change: parsing each formula each time held the page.
+test("a formula is parsed once, however often the charts that read it are checked", () => {
+	// Arrange
+	const chart = preset("availability", {
+		componentType: "Link",
+		value: {
+			id: "statistic:once",
+			name: "once",
+			expression: "Link.p_nom_once",
+			unit: null,
+		},
+	});
+
+	// Act
+	for (let render = 0; render < 3; render++) {
+		availableCharts([chart], true, [], []);
+		readsResults("Link.p_nom_once", []);
+	}
+
+	// Assert
+	expect(
+		parses.names.filter((each) => each === "Link.p_nom_once"),
+	).toHaveLength(1);
+	expect(
+		parses.calls.filter((each) => each === "Link.p_nom_once"),
+	).toHaveLength(1);
+});
+
+test.each([
+	[
+		"the first heading",
+		"Intro line\n\n## **Key** findings\n\n# Later",
+		"Key findings",
+	],
+	[
+		"the first line where there is no heading",
+		"\n\n- [x] See [the *plan*](https://example.org)",
+		"See the plan",
+	],
+	["nothing for an empty card", "  \n", ""],
+])(
+	"a Markdown card is named by %s, without its Markdown",
+	(_, markdown, name) => {
+		expect(markdownName(markdown)).toBe(name);
+	},
+);
+
+test("a Markdown card's name is cut to 80 characters with an ellipsis", () => {
+	// Act
+	const name = markdownName(`# ${"a".repeat(100)}`);
+
+	// Assert
+	expect([...name]).toHaveLength(80);
+	expect(name.endsWith("a…")).toBe(true);
+});
+
+test("the drop line sits in the gap the dragged tab would land in", () => {
+	// Arrange
+	const ids = ["overview", "dispatch", "storage"];
+	const sides = (id: string, at: number) =>
+		ids.map((each) => dropLineSide(ids, { id, at }, each));
+
+	// Act and assert
+	expect(sides("dispatch", 2)).toEqual([undefined, undefined, "end"]);
+	expect(sides("dispatch", 0)).toEqual(["start", undefined, undefined]);
+	expect(sides("overview", 1)).toEqual([undefined, "end", undefined]);
+	expect(sides("storage", 1)).toEqual(["end", undefined, undefined]);
+	expect(dropLineSide(ids, undefined, "overview")).toBeUndefined();
 });

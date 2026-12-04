@@ -109,12 +109,10 @@ def client(
 ) -> Iterator[TestClient]:
     # The root must be seeded before the app opens it, and a test names `client` before
     # `solved`, so `solved` cannot seed it itself.
-    is_seeded = (
-        "solved" in request.fixturenames and request.getfixturevalue("seeded_run_id") is not None
-    )
+    if "solved" in request.fixturenames:
+        request.getfixturevalue("seeded_run_id")
     use_storage(monkeypatch, default_storage)
-    if is_seeded:
-        _start_runner_without_backfills()
+    _start_runner_without_backfills()
     with ExitStack() as stack:
         yield build_client(stack)
 
@@ -150,7 +148,9 @@ def seeded_run_id(
 
 def _start_runner_without_backfills() -> None:
     # A fresh solve holds every measure and figure, so the start-up's backfills would only
-    # read the warehouse to find that, which takes minutes on a loaded Windows runner.
+    # read the warehouse to find that, which takes minutes on a loaded Windows runner. One
+    # still running when its test ends outlives the runner's stop, and builds storage again
+    # under the next test's home, where a seeded root is then copied.
     start_runner(submits_the_backfills=False)
 
 
@@ -2873,3 +2873,158 @@ def test_the_top_of_a_several_formula_answer_says_whether_any_formula_varies_ove
     assert static_first["varies_over_time"] is True
     assert static_first["time"] == {**window, "reduced_by": "mean", "starts": None}
     assert (all_static["varies_over_time"], all_static["time"]) == (False, None)
+
+
+@pytest.fixture
+def every_preset(client: TestClient) -> TestClient:
+    """The three-node network with a carrier for each generator, a line cheaper to build
+    than the link, a storage unit and a built wind farm, so each PyPSA preset has
+    components to read; solved."""
+    _expect_ok(create_project(client))
+    _expect_ok(create_network(client, timesteps=THREE_NODE_TIMESTEPS))
+    added = (
+        *build_three_node_components(),
+        *(
+            {"component_type": "Carrier", "name": name, "co2_emissions": co2}
+            for name, co2 in (("gas", 0.2), ("wind", 0.0), ("solar", 0.0), ("hydro", 0.0))
+        ),
+        {
+            "component_type": "Line",
+            "name": "vic_sa_line",
+            "bus0": "VIC",
+            "bus1": "SA",
+            "x": 0.1,
+            "s_nom_extendable": True,
+            "capital_cost": 0.1,
+        },
+        {
+            "component_type": "Generator",
+            "name": "sa_wind",
+            "bus": "SA",
+            "carrier": "wind",
+            "p_nom": 50.0,
+            "p_max_pu": [0.2, 0.9, 0.4],
+        },
+        {
+            "component_type": "StorageUnit",
+            "name": "sa_pumped",
+            "bus": "SA",
+            "carrier": "hydro",
+            "p_nom": 10.0,
+            "max_hours": 4.0,
+        },
+    )
+    series: dict[str, dict[str, dict[str, Any]]] = {}
+    for held in added:
+        for attribute, value in held.items():
+            if isinstance(value, list):
+                token = URL_TOKENS[held["component_type"]]
+                series.setdefault(token, {}).setdefault(attribute, {})[held["name"]] = value
+    bodies = tuple(
+        {key: value for key, value in held.items() if not isinstance(value, list)} for held in added
+    )
+    for response in add_components(client, bodies):
+        _expect_ok(response)
+    _expect_ok(patch(client, f"{network_url()}/series", series))
+    _write_weightings(client, _THREE_NODE_WEIGHTS)
+    run_id: str = post(client, f"{network_url()}/runs", {}).json()["id"]
+    assert poll_until_terminal(client, run_id).json()["status"] == "succeeded"
+    return client
+
+
+def _preset_body(preset_id: str) -> dict[str, Any]:
+    preset = next(held for held in PyPSAFramework().view_presets if held.id == preset_id)
+    return preset.query.model_dump(mode="json", exclude_none=True, exclude={"component_type"})
+
+
+def test_every_pypsa_preset_answers_a_number_on_a_solved_network(every_preset: TestClient) -> None:
+    # Act
+    answered = {
+        preset.id: _answer(every_preset, _preset_body(preset.id))
+        for preset in PyPSAFramework().view_presets
+    }
+
+    # Assert
+    blank = [
+        preset_id
+        for preset_id, answer in answered.items()
+        if not any(
+            value is not None
+            for held in answer["columns"] or [answer]
+            for series in held["series"]
+            for value in series["values"]
+        )
+    ]
+    assert blank == []
+
+
+@pytest.mark.parametrize(
+    ("preset_id", "collapsed"),
+    [
+        (
+            "co2",
+            "sum(where(Generator.efficiency > 0, "
+            "supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions))",
+        ),
+        (
+            "total-curtailment",
+            "sum(where(max(Generator.p_max_pu, over=time) > min(Generator.p_max_pu, over=time),"
+            " curtailment(Generator)))",
+        ),
+    ],
+)
+def test_a_trended_metric_preset_answers_over_time_and_its_number_is_the_collapsed_formulas(
+    every_preset: TestClient, preset_id: str, collapsed: str
+) -> None:
+    # Arrange
+    body = _preset_body(preset_id)
+
+    # Act
+    number = _answer(every_preset, body)["series"][0]["values"]
+    over_time = _answer(every_preset, {**body, "group_by": ["time"]})["series"][0]["values"]
+    before = _answer(every_preset, {"expression": collapsed})["series"][0]["values"]
+
+    # Assert
+    assert number == pytest.approx(before)
+    assert len(over_time) == len(THREE_NODE_TIMESTEPS)
+
+
+def test_a_table_preset_s_total_column_counts_investment_once(every_preset: TestClient) -> None:
+    # Act
+    columns = _answer(every_preset, _preset_body("cost-by-carrier"))["columns"]
+
+    # Assert
+    investment, operating, total = (column["series"][0]["values"] for column in columns)
+    assert total == pytest.approx([a + b for a, b in zip(investment, operating, strict=True)])
+
+
+@pytest.mark.parametrize("preset_id", ["capture-price", "curtailment-by-bus"])
+def test_a_preset_by_varying_availability_reads_no_generator_whose_availability_is_flat(
+    every_preset: TestClient, preset_id: str
+) -> None:
+    # Act
+    answer = _answer(every_preset, _preset_body(preset_id))
+
+    # Assert
+    carriers = next(key for key in answer["keys"] if key["by"] == "carrier")["values"]
+    read = {
+        carriers[series["groups"][0]]
+        for series in answer["series"]
+        if any(value is not None for value in series["values"])
+    }
+    assert read == {"solar", "wind"}
+
+
+def test_curtailment_by_carrier_leaves_out_a_generator_whose_availability_is_flat(
+    every_preset: TestClient,
+) -> None:
+    # Act
+    answer = _answer(every_preset, _preset_body("curtailment"))
+
+    # Assert
+    carriers = answer["keys"][0]["values"]
+    values = dict(zip(carriers, answer["series"][0]["values"], strict=True))
+    assert {carrier for carrier, value in values.items() if value is not None} == {
+        "solar",
+        "wind",
+    }

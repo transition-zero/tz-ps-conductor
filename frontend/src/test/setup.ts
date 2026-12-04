@@ -74,7 +74,8 @@ afterAll(() => {
 });
 
 // jsdom lacks these. The theme provider reads matchMedia, and Base UI popups observe
-// sizes, scroll their active item into view and poll running animations.
+// sizes, scroll their active item into view and poll running animations; the rich
+// text editor measures its selection to scroll it into view.
 window.matchMedia ??= (query: string) =>
 	({
 		matches: false,
@@ -94,6 +95,7 @@ globalThis.ResizeObserver ??= class {
 Element.prototype.scrollIntoView ??= () => {};
 Element.prototype.getAnimations ??= () => [];
 Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
 // jsdom defines scrollTo but only to report it is not implemented; the router
 // calls it on every navigation.
 window.scrollTo = () => {};
