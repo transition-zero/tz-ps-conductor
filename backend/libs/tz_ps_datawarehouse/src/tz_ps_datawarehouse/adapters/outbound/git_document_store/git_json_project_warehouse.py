@@ -108,7 +108,9 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         held_refs = _git.read_project_refs(self._root)
         mirror_root = self._root / PROJECTS_DIRECTORY
         markers = _git.read_published_mirror_markers(
-            self._root, [((segment,), refs) for segment, refs in held_refs.items()]
+            self._root,
+            [((segment,), refs) for segment, refs in held_refs.items()],
+            reader=self._reads.reader,
         )
         # See GitJsonNetworkWarehouse: operator signal only, since by the time this
         # runs the network pass may have recreated the root by publishing a record of
@@ -224,7 +226,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         return stored
 
     def _commit_project_onto(self, ref: str, tree_sha: str, title: str) -> str:
-        parent_sha = _git.find_ref_sha(self._root, ref)
+        parent_sha = _git.find_ref_sha(self._root, ref, reader=self._reads.reader)
         version_number = 1
         if parent_sha is not None:
             version_number = self._reads.read_commit_metadata(parent_sha).version_number + 1
@@ -253,7 +255,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         """Read the ref back rather than parse git's message. Returning means git failed
         for its own reasons, and the caller rethrows.
         """
-        found = _git.find_ref_sha(self._root, ref) or _git.UNBORN
+        found = _git.find_ref_sha(self._root, ref, reader=self._reads.reader) or _git.UNBORN
         # The caller asserted the project was absent and it is now present, so another
         # writer created it. Without this the race is a 500 rather than a 409.
         if found != expected and expected == _git.UNBORN:
@@ -277,7 +279,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         with self._mirror.hold(project.name):
             if _git_rename.is_a_rename_pending_naming(self._root, project.name):
                 return None
-            if _git.find_ref_sha(self._root, ref) is not None:
+            if _git.find_ref_sha(self._root, ref, reader=self._reads.reader) is not None:
                 raise_logged(logger, ProjectAlreadyExistsError(project.name))
             return self._commit_project(project, title="Create project", expected=_git.UNBORN)
 
@@ -291,7 +293,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             encode_project_segment(project.name)
         )
         with self._mirror.hold(project.name):
-            if _git.find_ref_sha(self._root, ref) is None:
+            if _git.find_ref_sha(self._root, ref, reader=self._reads.reader) is None:
                 raise_logged(logger, ProjectNotFoundError(project.name))
             stored = self._commit_project(project, title="Update project", expected=None)
         logger.info("updated project %r", project.name)
@@ -335,7 +337,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         refuse it. Finishing it takes both projects' locks, so the caller does that
         outside this one, as ``delete`` does.
         """
-        moves = _git_rename.build_network_moves(self._root, old, new_name)
+        moves = _git_rename.build_network_moves(self._root, old, new_name, reads=self._reads)
         with _json_rename.hold_both_projects(self._root, old, new_name):
             if _git_rename.is_a_rename_pending_naming(self._root, old, new_name):
                 return None
@@ -364,7 +366,9 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
     def get(self, name: str) -> ProjectRecord:
         segment = encode_project_segment(name)
         current_sha = _git.find_ref_sha(
-            self._root, GitJsonProjectWarehouse.build_project_current_ref(segment)
+            self._root,
+            GitJsonProjectWarehouse.build_project_current_ref(segment),
+            reader=self._reads.reader,
         )
         if current_sha is None:
             raise_logged(logger, ProjectNotFoundError(name))
@@ -405,7 +409,12 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         # concurrent create/update cannot move current in between this deciding
         # what to remove and this removing it.
         with self._mirror.hold(name):
-            if _git.find_ref_sha(self._root, _git_rename.build_intent_ref(name)) is not None:
+            if (
+                _git.find_ref_sha(
+                    self._root, _git_rename.build_intent_ref(name), reader=self._reads.reader
+                )
+                is not None
+            ):
                 return False
             ref = self._get_current_ref(name)
             remaining = self._networks.list(name)
@@ -427,7 +436,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
 
     def _get_current_ref(self, name: str) -> str:
         ref = GitJsonProjectWarehouse.build_project_current_ref(encode_project_segment(name))
-        if _git.find_ref_sha(self._root, ref) is None:
+        if _git.find_ref_sha(self._root, ref, reader=self._reads.reader) is None:
             raise_logged(logger, ProjectNotFoundError(name))
         return ref
 
@@ -437,7 +446,12 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         its roll-forward expects every one. Finishing it takes the project locks, so the
         caller does that above this one."""
         with self._mirror.hold(name):
-            if _git.find_ref_sha(self._root, _git_rename.build_intent_ref(name)) is not None:
+            if (
+                _git.find_ref_sha(
+                    self._root, _git_rename.build_intent_ref(name), reader=self._reads.reader
+                )
+                is not None
+            ):
                 return False
             self._get_current_ref(name)
             with _git_rename.hold_every_network(self._root, name) as records:
@@ -486,7 +500,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
 
     def exists(self, name: str) -> bool:
         ref = GitJsonProjectWarehouse.build_project_current_ref(encode_project_segment(name))
-        found = _git.find_ref_sha(self._root, ref) is not None
+        found = _git.find_ref_sha(self._root, ref, reader=self._reads.reader) is not None
         logger.debug("exists check for project %r: %s", name, found)
         return found
 

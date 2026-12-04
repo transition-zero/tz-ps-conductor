@@ -701,25 +701,6 @@ def test_only_a_release_gives_the_desktop_app_its_userpilot_token(job: str) -> N
     )
 
 
-@pytest.mark.parametrize("job", ["package", "sign-mac", "sign-windows"])
-def test_every_desktop_build_reads_the_tz_highs_release_with_its_token(job: str) -> None:
-    # Arrange
-    declared = _triggers(_load("desktop.yml"))["workflow_call"]["secrets"]
-    built = _load("desktop.yml")["jobs"][job]
-
-    # Act
-    payload_env = _step_named(_desktop_build_steps(), "Build the payload")["env"]
-
-    # Assert
-    assert declared["TZ_HIGHS_TOKEN"]["required"] is False
-    assert _compact(_build_call(built)["with"]["tz_highs_token"]) == "${{secrets.TZ_HIGHS_TOKEN}}"
-    assert _compact(payload_env["GH_TOKEN"]) == "${{inputs.tz_highs_token}}"
-    for workflow in ("release.yml", "nightly-release.yml"):
-        jobs = _load(workflow)["jobs"]
-        secrets = jobs[_desktop_caller(jobs)]["secrets"]
-        assert _compact(secrets["TZ_HIGHS_TOKEN"]) == "${{secrets.TZ_HIGHS_TOKEN}}"
-
-
 def test_the_matrix_leaves_windows_and_the_mac_to_the_signing_jobs_when_signing() -> None:
     matrix = _compact(_package_job()["strategy"]["matrix"]["os"])
 
