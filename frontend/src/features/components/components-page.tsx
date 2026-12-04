@@ -67,6 +67,7 @@ import {
 	readOnlyNames,
 	referenceFields,
 	referenceRowsQueryOptions,
+	seriesChangedNames,
 	stepsOf,
 	tableOf,
 	tickId,
@@ -135,6 +136,7 @@ import {
 	XIcon,
 } from "@/ui/icons";
 import { toast, useToastContainer } from "@/ui/toast";
+import { Toggle } from "@/ui/toggle";
 
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
@@ -366,8 +368,6 @@ export function ComponentsPageCard({
 	});
 	const only = useMemo(() => new Set(readOnlyNames(typed)), [typed]);
 	const askedToAdd = new URLSearchParams(typed).has("add");
-	// `only` names saved names, so a row the draft renames stays shown.
-	const rowFilter = useCallback((row: DraftRow) => only.has(row.key), [only]);
 	const counts = network.data?.component_counts ?? {};
 	const summary = typeItems?.find((each) => each.url_token === type);
 	const label = typeLabel(type);
@@ -496,6 +496,21 @@ export function ComponentsPageCard({
 		network: network.data,
 		versionId: current?.version,
 	});
+	const changedOnly = new URLSearchParams(typed).has("changed");
+	const changedKeys = useMemo(() => {
+		const keys = seriesChangedNames(savedSeries, draftSeries, series);
+		for (const row of draftRows)
+			if (row.status !== undefined) keys.add(row.key);
+		return keys;
+	}, [savedSeries, draftSeries, series, draftRows]);
+	const filtersRows = only.size > 0 || changedOnly;
+	// `only` names saved names, so a row the draft renames stays shown.
+	const rowFilter = useCallback(
+		(row: DraftRow) =>
+			(only.size === 0 || only.has(row.key)) &&
+			(!changedOnly || changedKeys.has(row.key)),
+		[only, changedOnly, changedKeys],
+	);
 	const fields = useMemo(
 		() =>
 			description.data === undefined
@@ -1182,6 +1197,7 @@ export function ComponentsPageCard({
 		new Set(columnFields.map((each) => each.name)),
 	);
 	const onlyCount = i18n.number(only.size);
+	const changedCount = i18n.number(changedKeys.size);
 	const exportCsv = (allColumns: boolean) =>
 		exportShown(grid.current, {
 			type,
@@ -1226,27 +1242,59 @@ export function ComponentsPageCard({
 								onQuickFilterChange={setQuickFilter}
 								listCovered={full}
 								filterEnd={
-									only.size > 0 && (
-										<span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm">
-											{t`Only ${onlyCount} ${lower}`}
-											<button
-												type="button"
-												aria-label={t`Show every row`}
-												onClick={() =>
-													void navigate({
-														to: ".",
-														search: ({
-															only: _,
-															...rest
-														}: Record<string, unknown>) => rest,
-													})
-												}
-												className="flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-											>
-												<XIcon className="size-3" />
-											</button>
-										</span>
-									)
+									<>
+										{version === undefined &&
+											(changedKeys.size > 0 || changedOnly) && (
+												<Toggle
+													size="sm"
+													pressed={changedOnly}
+													onPressedChange={(pressed) =>
+														void navigate({
+															to: ".",
+															search: ({
+																changed: _,
+																...rest
+															}: Record<string, unknown>) =>
+																pressed ? { ...rest, changed: true } : rest,
+														})
+													}
+													title={t`Changed only`}
+													className="shrink-0 gap-1.5 rounded-full border border-border-strong text-foreground-secondary data-pressed:border-brand/40 data-pressed:bg-brand/10 data-pressed:text-brand data-pressed:shadow-none"
+												>
+													<PencilIcon className="size-3.5" />
+													<span className="@max-5xl/toolbar:sr-only">
+														{t`Changed · ${changedCount}`}
+													</span>
+													<span
+														aria-hidden
+														className="hidden tabular-nums @max-5xl/toolbar:inline"
+													>
+														{changedCount}
+													</span>
+												</Toggle>
+											)}
+										{only.size > 0 && (
+											<span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm">
+												{t`Only ${onlyCount} ${lower}`}
+												<button
+													type="button"
+													aria-label={t`Show every row`}
+													onClick={() =>
+														void navigate({
+															to: ".",
+															search: ({
+																only: _,
+																...rest
+															}: Record<string, unknown>) => rest,
+														})
+													}
+													className="flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+												>
+													<XIcon className="size-3" />
+												</button>
+											</span>
+										)}
+									</>
 								}
 							>
 								{behind && !error && (
@@ -1380,7 +1428,7 @@ export function ComponentsPageCard({
 										nameNote: globals.nameNote,
 									})}
 									quickFilter={quickFilter}
-									rowFilter={only.size > 0 ? rowFilter : undefined}
+									rowFilter={filtersRows ? rowFilter : undefined}
 									onShownChange={onShownChange}
 									noRows={
 										addsRows ? undefined : !summary?.description ? null : (

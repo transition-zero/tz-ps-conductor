@@ -272,6 +272,33 @@ test("an edit lands in the draft, survives a reload, and shows in the chip, the 
 	).toBeVisible();
 });
 
+test("Changed shows only the rows the draft changes, and pressed again shows every row", async () => {
+	// Arrange
+	await open();
+	expect(screen.queryByRole("button", { name: /^Changed/ })).toBeNull();
+	await editCell("Z1 gas", "p_nom", "P nom", "2000");
+	const changed = await screen.findByRole("button", { name: "Changed · 1" });
+
+	// Act
+	await userEvent.click(changed);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z2 wind", "name"))).toBeNull(),
+	);
+	expect(cell("Z1 gas", "name")).toBeVisible();
+	expect(changed).toHaveAttribute("aria-pressed", "true");
+
+	// Act
+	await userEvent.click(changed);
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("Z2 wind", "name")),
+	).toBeVisible();
+	expect(changed).toHaveAttribute("aria-pressed", "false");
+});
+
 test("a value that does not parse stays in the editor with the reason", async () => {
 	// Arrange
 	await open();
