@@ -51,6 +51,48 @@ function failOnUnhandled(running: string | undefined) {
 	}
 }
 
+const navigations: (string | undefined)[] = [];
+
+function failOnNavigation() {
+	const tests = [...new Set(navigations.splice(0))];
+	if (tests.length > 0) {
+		throw new Error(
+			`jsdom was asked to load another document while ${tests.map((test) => `"${test}"`).join(", ")} ran`,
+		);
+	}
+}
+
+(
+	globalThis as unknown as {
+		jsdom: {
+			virtualConsole: {
+				on(event: "jsdomError", listener: (error: Error) => void): void;
+			};
+		};
+	}
+).jsdom.virtualConsole.on("jsdomError", (error) => {
+	if (error.message === "Not implemented: navigation to another Document") {
+		navigations.push(expect.getState().currentTestName);
+	}
+});
+
+// jsdom cannot load another document, but drops a link that opens a new browsing
+// context, as a browser opens a link clicked with Ctrl. Only while that click is
+// dispatched, so a plain click still follows a fragment. Cancelling the click instead
+// would skip the app's handlers on a TanStack Link.
+const newTab = Object.assign(document.createElement("base"), {
+	target: "_blank",
+});
+window.addEventListener(
+	"click",
+	(event) => {
+		if (!(event.ctrlKey || event.metaKey || event.shiftKey)) return;
+		document.head.append(newTab);
+		queueMicrotask(() => newTab.remove());
+	},
+	true,
+);
+
 beforeAll(() => {
 	server.listen({ onUnhandledFrame: "error" });
 	server.events.on("request:unhandled", ({ request }) => {
@@ -65,6 +107,7 @@ beforeAll(() => {
 afterAll(() => {
 	server.close();
 	failOnUnhandled(undefined);
+	failOnNavigation();
 });
 
 // jsdom lacks these. The theme provider reads matchMedia, and Base UI popups observe
@@ -119,4 +162,5 @@ afterEach(async () => {
 	forgetLoadedDrafts();
 	document.documentElement.className = "";
 	failOnUnhandled(expect.getState().currentTestName);
+	failOnNavigation();
 });
