@@ -675,7 +675,7 @@ def _read_commit_identity(root: Path) -> CommitIdentity:
     fall back together.
     """
     held = _read_config_values(root, r"^user\.(name|email)$")
-    name, email = held.get("user.name"), held.get("user.email")
+    name, email = held.get("user.name", "").strip(), held.get("user.email", "").strip()
     if name and email:
         logger.debug("using configured git identity %s <%s>", name, email)
         return CommitIdentity(name, email)
