@@ -1265,21 +1265,21 @@ def test_a_measure_of_one_named_component_has_no_component_key(
 def test_split_by_sign_on_a_measure_is_worked_out_in_storage(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Storage answers each group's whole figure and the part of it below zero beside it,
-    so one statement splits by sign. No generator supplies less than nothing here, so the
-    part below zero is zero and the whole figure is what the query answers unsplit."""
+    """Storage answers each group's whole figure and the part of it below zero beside it, so
+    one statement splits by sign. A measure written on its own must split as the same measure
+    inside a formula splits, both columns alike. No generator supplies less than nothing
+    here, so the part below zero is zero; the test above splits a value that goes below it."""
     # Arrange
-    body = {"expression": "supply(Generator)"}
+    body = {"split_by_sign": True}
 
     # Act
-    split = _answer_in_storage(client, {**body, "split_by_sign": True}, monkeypatch)
-    whole = _answer(client, body)
+    measure = _answer_in_storage(client, {"expression": "supply(Generator)", **body}, monkeypatch)
+    formula = _answer(client, {"expression": "supply(Generator) * 1", **body})
 
     # Assert
-    ((_, values),) = _series(whole)
-    assert split["series"] == [
-        {"groups": [], "values": [pytest.approx(values[0])], "negative": [pytest.approx(0.0)]}
-    ]
+    assert measure["series"] == formula["series"]
+    ((_, values),) = _series(measure)
+    assert values[0] > 0
 
 
 def test_a_yes_no_key_on_a_measure_reads_as_its_spelling(client: TestClient, solved: str) -> None:
@@ -1512,9 +1512,14 @@ def test_a_read_of_more_numbers_than_the_cap_is_refused_before_it_runs(
     generators, snapshots = 4, len(_SNAPSHOTS)
     monkeypatch.setattr(grouped_values, "MAX_READ_NUMBERS", generators * snapshots - 1)
     answered = _record_statements(monkeypatch)
+    # A window the cap would fit, which the read still exceeds because it covers them all.
+    window = {"offset": 0, "limit": 1}
 
     # Act
-    response = _query(inputs, {"expression": _AVAILABLE, "group_by": ["time", "component"]})
+    response = _query(
+        inputs,
+        {"expression": _AVAILABLE, "group_by": ["time", "component"], "time": window},
+    )
 
     # Assert
     _assert_problem(response, 422, "query-too-large")
@@ -1551,6 +1556,37 @@ def test_a_time_window_narrows_what_the_answer_cap_counts(
 
     # Assert
     assert answer["time"]["limit"] == snapshots - 1
+
+
+def test_an_answer_with_no_time_key_counts_one_number_for_each_group(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chart with no time key reduces every timestep away, so its answer holds one number
+    for each group. The cap counts that, and not the timesteps the read covered, so a cap
+    below the read still draws the chart."""
+    # Arrange
+    generators, snapshots = 4, len(_SNAPSHOTS)
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", generators * snapshots - 1)
+
+    # Act
+    answer = _answer(inputs, {"expression": _AVAILABLE, "group_by": ["component"]})
+
+    # Assert
+    assert len(answer["keys"][0]["values"]) == generators
+    assert len(_series(answer)) == 1
+
+
+def test_an_answer_of_one_number_for_each_group_past_the_cap_is_refused(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", 3)
+
+    # Act
+    response = _query(inputs, {"expression": _AVAILABLE, "group_by": ["component"]})
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
 
 
 def test_a_grid_of_two_keys_past_the_cap_is_refused(

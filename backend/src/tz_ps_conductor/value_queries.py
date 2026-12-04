@@ -263,8 +263,8 @@ def _find_grouped_plan(
 
     The formula states no reduction of its own here: the query reduces it, over the
     components of each group and then over time. Storage adds the components of a group
-    together and answers one row for each group and timestep, so the answer's own size
-    bounds the read, and nothing grows with the network.
+    together and answers one row for each group and timestep, so the rows grow with the
+    groups and with the horizon, and ``validate_read_size`` bounds them.
 
     Each row also carries how many cells it counts and the part of it below zero, so a
     caller that folds several rows into one group still answers the mean of their cells
@@ -350,7 +350,7 @@ def _read_grouped_plan(
     found: _GroupedRead, query: ValueQuery, read_aggregate: ReadAggregate
 ) -> tuple[Groups, tuple[str, ...], bool]:
     """The figures storage worked out for each group, reduced over time and narrowed by the
-    query's limits here, where the answer's own size bounds the work."""
+    query's limits here."""
     plan = found.plan
     grouping = plan.grouping
     assert grouping is not None, "a grouped read carries its grouping"
@@ -686,15 +686,12 @@ def _list_keys(query: ValueQuery) -> list[str]:
     return [key for key in query.group_by if key != TIME_KEY]
 
 
-def _find_measure_call(
-    expression: Expression, framework: Framework, *, with_built_ins: bool = False
-) -> Measure | None:
+def _find_measure_call(expression: Expression, framework: Framework) -> Measure | None:
+    """A built-in the framework declares over other values answers here too, because a
+    caller reads its unit as it reads a measure's own."""
     if not isinstance(expression, Call) or expression.over is not None:
         return None
-    declared = find_declared(framework, expression.function)
-    if declared is None:
-        return None
-    measure = declared if with_built_ins else framework.find_measure(expression.function)
+    measure = find_declared(framework, expression.function)
     if measure is None:
         return None
     arguments = expression.arguments
@@ -748,7 +745,7 @@ def _get_group_key(key: str, component_type: str, values: VersionValues, framewo
 
 
 def _find_unit(expression: Expression, values: VersionValues, framework: str) -> str | None:
-    measure = _find_measure_call(expression, values.framework, with_built_ins=True)
+    measure = _find_measure_call(expression, values.framework)
     if measure is not None:
         return measure.unit
     if not isinstance(expression, Quantity):

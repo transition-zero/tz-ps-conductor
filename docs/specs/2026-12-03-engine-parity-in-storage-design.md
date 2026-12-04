@@ -223,7 +223,9 @@ what the caller receives, because the two differ by the whole time window.
 
 - `validate_read_size` refuses a read of more than 25,000,000 numbers, which is its groups
   times the whole horizon. `main` refused a grid of more than 25,000,000 cells, the same
-  figure for the same quantity, so no read `main` allowed is refused here.
+  figure for the same quantity, wherever it counted cells at all. The one request it
+  answered without counting is the measure with no time axis, which the section below
+  records.
 - `validate_answer_size` refuses an answer of more than 3,500,000 numbers, counted after
   the time window narrows it. `main` refused an answer of more than 200,000, so this is 17
   times what the product allowed. It runs where the answer is built, and again before the
@@ -239,7 +241,9 @@ of 3,500,000 counted against the read would have refused that chart, and the fro
 have asked again at a coarser resolution and been refused again, because the refusal did not
 depend on the window.
 
-**What a read of 25,000,000 numbers costs is the open problem.** The process holds about 317
+**What a read of 25,000,000 numbers costs is the open problem, and nothing limits how many
+run at once.** The deleted lock let one grid read run at a time. The visualisation tab runs
+two charts at a time, so a page can now hold twice whatever one read holds. The process holds about 317
 bytes for each one at its peak: 164 for the row the read fetches, 128 for the cell it
 becomes, and 25 for its place in the four arrays, which are built first and fill as the rows
 arrive. So the read ceiling stands for about 7.9 GB. The engine this part deletes held the
@@ -328,10 +332,15 @@ number for each component and timestep where it used to read one for each compon
 solved network of 3,000 generators over a year of hourly timesteps that is 26,280,000
 numbers instead of 3,000, and `validate_read_size` refuses it just above 2,853 components.
 
-`main` refused the same request at the same figure, because its cell limit counted the same
-quantity, so the limit is not the change. The change is that the request now costs 317 bytes
-a number where it cost nothing at all: the read holds every timestep, and the answer throws
-every one of them away.
+**`main` answered that request at any size, and this branch refuses it above 2,853
+components.** `main`'s `_find_plain_measure` took the request, and `_read_measure_groups`
+counted cells only where the read was by timestep, which needs a time key, a window or a
+mean over time. None of those is set here, so `main` read one stored total for each
+component and counted nothing. The frontend sends no `time` for a chart that is not over
+time, so a chart reaches this.
+
+Below the refusal the request still answers, and it reads 8,760 times the rows it read on
+`main`, at 317 bytes each.
 
 The fix is for the statement to reduce over time itself where the query asks for no time
 axis, so the answer holds one number for each group. That is about 100 to 200 lines in
@@ -357,11 +366,24 @@ is right for arithmetic, where a missing operand should leave the cell a gap. A 
 branch the condition did not pick is the case it reads wrongly, and section 4 of this
 document decided that such a branch must not take a cell away from the branch beside it.
 
-**Not fixed here, and not measured against the engine.** The engine is deleted and this
-shape is not in `captured_answers.json`, so no record says what it answered. Two readings
-are open: a missing value gaps the formula wherever it sits, or a `where` branch scopes it
-as every other optional leaf is scoped. The second is about 20 to 40 lines in
-`_plan.py`'s condition scoping, with the captured answers as the net for the rest.
+**The engine answered 0.75, and its source says why.** `_build_one_name` gave a name no
+component holds a row of gap cells and dropped the component axis, rather than gapping the
+formula. `_build_where` then took each cell's held flag from the branch its condition
+picked: `is_held = condition.is_held & where(holds, chosen.is_held, otherwise.is_held)`.
+So the unpicked branch could hold nothing without costing the cell. Read it at
+`git show 5cd7fa8dd^:backend/libs/tz_ps_expressions/src/tz_ps_expressions/evaluation.py`.
+
+**The obvious fix is wrong, and the captured answers prove it.** Taking the never-held
+condition off the whole formula and leaving it on its own node alone fails five of them:
+`max(Generator.p + objective())` and `sum(Generator.p / (objective() - objective()))` on a
+version with no objective, and `mean(opex(Generator['nothing']))`. A missing number must
+gap every cell it reaches through arithmetic, which the engine's `is_held &` did and a
+condition on one node does not.
+
+So the fix must carry the condition through an operation and let a `where` scope it, which
+is the machinery section 4 added for an optional leaf. That is about 40 to 80 lines in
+`_plan.py`, with the captured answers as the net. **Not made here, because it needs the
+owner to confirm that the engine's answer is the one to keep.**
 
 ## What this part leaves to a later one
 

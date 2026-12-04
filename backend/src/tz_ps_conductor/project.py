@@ -943,11 +943,11 @@ class Project:
         then grouped and reduced over time as ``query`` says. A formula of inputs alone
         answers on any version.
 
-        Storage works every formula out, so no read builds a cell for each component in
-        this process. A request for one number whose formula states its own reduction
-        compiles to one aggregate. Every other formula compiles to one row for each group
-        and timestep, which this process holds as one number for each. A count of a filter
-        reads no formula, only the filter's keys.
+        Storage works every formula out. A request for one number whose formula states its
+        own reduction compiles to one aggregate. Every other formula compiles to one row
+        for each group and timestep, which this process holds as one number for each, so a
+        group for each component holds as many as the engine's own grid did. A count of a
+        filter reads no formula, only the filter's keys.
 
         ``grouped_values`` bounds both: ``validate_read_size`` the rows a statement
         answers, and ``validate_answer_size`` the numbers the caller receives.
