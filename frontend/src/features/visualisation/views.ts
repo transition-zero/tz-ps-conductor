@@ -150,7 +150,9 @@ function readTable(display: Fields, query: PanelQuery | null) {
 		total,
 		filter: query.filter ?? null,
 		...(row_filter !== undefined && {
-			row_filter: row_filter as NonNullable<TableCard["row_filter"]>,
+			row_filter: (row_filter as NonNullable<TableCard["row_filter"]>).map(
+				({ column, operator, values }) => ({ column, operator, values }),
+			),
 		}),
 	} satisfies Omit<TableCard, "id" | "cols" | "rows">;
 }

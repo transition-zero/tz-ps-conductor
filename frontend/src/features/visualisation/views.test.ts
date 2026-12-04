@@ -71,7 +71,7 @@ const CARDS: Card[] = [
 		filter: null,
 		row_filter: [
 			{ column: "a", operator: ">", values: ["10"] },
-			{ column: "b", operator: "<", values: ["5"], grid: true },
+			{ column: "b", operator: "<", values: ["5"] },
 		],
 	},
 	{
@@ -195,12 +195,15 @@ test("a table of several formulas sends them as expressions, and a run fact no q
 	});
 });
 
-test("a table's column conditions saved without a grid mark read back as the Filters tab's", () => {
+test("a table's old column conditions, marked as the grid's or not, read back as grid filters without the mark", () => {
 	// Arrange
 	const panel = writePanel(CARDS[2] as Card);
 	const display = {
 		...panel.display,
-		row_filter: [{ column: "b", operator: "<", values: ["5"] }],
+		row_filter: [
+			{ column: "a", operator: ">", values: ["10"] },
+			{ column: "b", operator: "<", values: ["5"], grid: true },
+		],
 	};
 
 	// Act
@@ -208,9 +211,13 @@ test("a table's column conditions saved without a grid mark read back as the Fil
 
 	// Assert
 	expect(read.row_filter).toEqual([
+		{ column: "a", operator: ">", values: ["10"] },
 		{ column: "b", operator: "<", values: ["5"] },
 	]);
-	expect(tableGridFilters(read)).toEqual({});
+	expect(tableGridFilters(read)).toEqual({
+		a: { filterType: "number", type: "greaterThan", filter: 10 },
+		b: { filterType: "number", type: "lessThan", filter: 5 },
+	});
 });
 
 const unreadable: [string, Panel][] = [

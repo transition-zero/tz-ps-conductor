@@ -117,13 +117,24 @@ export interface TableCardProps {
 	onChange: (card: TableCardContent) => void;
 }
 
-/** A column's values, laid out along the answer's one grouping. */
-const columnValues = (answer: GroupedValues, index: number) =>
-	(
-		(answer.columns.length > 0
-			? answer.columns[index]?.series
-			: answer.series)?.[0]?.values ?? []
-	).map((value) => answeredNumber(value ?? null));
+/**
+ * The answer's part for a formula, found by its expression: an earlier answer, kept
+ * while a new one is read, may hold other formulas.
+ */
+const answerFor = (answer: GroupedValues | undefined, expression: string) =>
+	!answer
+		? undefined
+		: answer.columns.length > 0
+			? answer.columns.find((column) => column.expression === expression)
+			: answer.expression === expression
+				? answer
+				: undefined;
+
+/** A formula's values, laid out along the answer's one grouping. */
+const columnValues = (answer: GroupedValues, expression: string) =>
+	(answerFor(answer, expression)?.series?.[0]?.values ?? []).map((value) =>
+		answeredNumber(value ?? null),
+	);
 
 export function TableCard({
 	network,
@@ -156,18 +167,9 @@ export function TableCard({
 	const query = useQuery({
 		...valuesQueryOptions(network.project, network.name, network, body ?? {}),
 		enabled: near && body !== undefined,
-		// A filter set in the grid asks again; the grid stays, with its filter open. An
-		// answer for other columns would put its values under the wrong headers.
+		// A column added or moved shows at once, its values found by formula.
 		placeholderData: (previous) =>
-			previous &&
-			previous.keys[0]?.by === card.group_by &&
-			JSON.stringify(
-				previous.columns.length > 0
-					? previous.columns.map(({ expression }) => expression)
-					: [previous.expression],
-			) === JSON.stringify(card.columns.map(({ expression }) => expression))
-				? previous
-				: undefined,
+			previous?.keys[0]?.by === card.group_by ? previous : undefined,
 	});
 	const answer = query.data;
 	const type = catalogue.types.find(
@@ -190,14 +192,9 @@ export function TableCard({
 	);
 	const headers = useMemo(
 		() =>
-			card.columns.map((formula, index) => {
+			card.columns.map((formula) => {
 				const unit =
-					formula.unit ??
-					(answer?.columns.length
-						? answer.columns[index]?.unit
-						: index === 0
-							? answer?.unit
-							: null);
+					formula.unit ?? answerFor(answer, formula.expression)?.unit;
 				const name = nameOf(i18n, formula);
 				return unit ? i18n._(msg`${name} (${unit})`) : name;
 			}),
@@ -215,7 +212,9 @@ export function TableCard({
 		const key = answer?.keys[0];
 		if (!answer || !key) return [];
 		const labels = groupLabels(i18n, key, carriers);
-		const values = card.columns.map((_, index) => columnValues(answer, index));
+		const values = card.columns.map(({ expression }) =>
+			columnValues(answer, expression),
+		);
 		const made = key.values.map((value, at) => ({
 			id: value === null ? EMPTY : value,
 			label: labels[at] ?? "",
@@ -227,7 +226,10 @@ export function TableCard({
 			values: values.map((column) => column[at] ?? null),
 		}));
 		const kept = made.filter((row) =>
-			keepsRow(card.row_filter ?? [], card.columns, row.values),
+			keepsRow(card.row_filter ?? [], card.columns, {
+				key: row.empty ? null : row.id,
+				values: row.values,
+			}),
 		);
 		const sort = card.sort;
 		if (!sort) return kept;
@@ -246,7 +248,7 @@ export function TableCard({
 		);
 	}, [answer, card.columns, card.sort, card.row_filter, carriers, i18n]);
 	const gridFilters = useMemo(() => tableGridFilters(card), [card]);
-	const filtered = Object.keys(gridFilters).length > 0;
+	const filtered = (card.row_filter ?? []).length > 0;
 	const totalLabel = t`Total`;
 	const total = useMemo(
 		(): TableRow[] =>
@@ -278,7 +280,7 @@ export function TableCard({
 				suppressMovable: true,
 				filter: "text",
 				filterOptions: ROWS_FILTER_OPTIONS,
-				// The server narrows by the rows' key, so the grid compares the key.
+				// The saved filter compares the rows' key, so the grid does too.
 				filterValueGetter: ({ data }) => (data?.empty ? null : data?.id),
 				cellClass: "font-medium",
 				sortingOrder: ["asc", "desc"],

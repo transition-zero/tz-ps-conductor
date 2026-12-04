@@ -980,6 +980,40 @@ test("a grid with a foot keeps room for its message when a filter hides every ro
 	await waitFor(() => expect(heightOf()).toBe("30px"));
 });
 
+test("a grid with pinned bottom rows shrinks to its rows and them, so they follow the last row", async () => {
+	// Arrange
+	vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+		function (this: HTMLElement) {
+			return this.classList.contains("ag-header") ? 30 : 0;
+		},
+	);
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
+	const [first, second, total] = PLANTS as [Plant, Plant, Plant];
+
+	// Act
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={[first, second]}
+			pinnedBottomRows={[total]}
+		/>,
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen
+				.getByRole("grid", { name: "Plants" })
+				.closest<HTMLElement>('[style*="flex: 0 1 auto"]')?.style.height,
+			// The 30px header, then two rows and the pinned one, 42px each.
+		).toBe("156px"),
+	);
+});
+
 function CapacityEditor({ row, close }: DataGridEditorProps<Plant>) {
 	const edit = useContext(PlantEdit);
 	const input = useRef<HTMLInputElement>(null);

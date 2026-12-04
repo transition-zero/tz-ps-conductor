@@ -140,7 +140,6 @@ export function ColumnChecklistList({
 	groups,
 	onCheck,
 	lead,
-	onLeave,
 	className,
 	viewportClassName,
 	contentClassName,
@@ -149,8 +148,6 @@ export function ColumnChecklistList({
 	groups: readonly ColumnChecklistGroup[];
 	onCheck: (items: readonly ColumnChecklistItem[], checked: boolean) => void;
 	lead?: { label: string; children: ReactNode };
-	/** When the pointer leaves the list, or the focus does. */
-	onLeave?: () => void;
 	className?: string;
 	viewportClassName?: string;
 	contentClassName?: string;
@@ -167,14 +164,7 @@ export function ColumnChecklistList({
 	});
 	const sections = lead ? [lead, ...shown] : shown;
 	return (
-		<ScrollArea
-			className={className}
-			viewportClassName={viewportClassName}
-			onPointerLeave={onLeave}
-			onBlur={(event) => {
-				if (!event.currentTarget.contains(event.relatedTarget)) onLeave?.();
-			}}
-		>
+		<ScrollArea className={className} viewportClassName={viewportClassName}>
 			<div className={contentClassName}>
 				{sections.length === 0 && needle !== "" && (
 					<p className="px-3 py-4 text-muted-foreground">
