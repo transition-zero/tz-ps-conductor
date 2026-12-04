@@ -156,8 +156,7 @@ export function TableCard({
 	const query = useQuery({
 		...valuesQueryOptions(network.project, network.name, network, body ?? {}),
 		enabled: near && body !== undefined,
-		// A filter set in the grid asks again; the grid stays, with its filter open. An
-		// answer for other columns would put its values under the wrong headers.
+		// An answer for other columns would put its values under the wrong headers.
 		placeholderData: (previous) =>
 			previous &&
 			previous.keys[0]?.by === card.group_by &&
@@ -227,7 +226,10 @@ export function TableCard({
 			values: values.map((column) => column[at] ?? null),
 		}));
 		const kept = made.filter((row) =>
-			keepsRow(card.row_filter ?? [], card.columns, row.values),
+			keepsRow(card.row_filter ?? [], card.columns, {
+				key: row.empty ? null : row.id,
+				values: row.values,
+			}),
 		);
 		const sort = card.sort;
 		if (!sort) return kept;
@@ -246,7 +248,7 @@ export function TableCard({
 		);
 	}, [answer, card.columns, card.sort, card.row_filter, carriers, i18n]);
 	const gridFilters = useMemo(() => tableGridFilters(card), [card]);
-	const filtered = Object.keys(gridFilters).length > 0;
+	const filtered = (card.row_filter ?? []).length > 0;
 	const totalLabel = t`Total`;
 	const total = useMemo(
 		(): TableRow[] =>
@@ -278,7 +280,7 @@ export function TableCard({
 				suppressMovable: true,
 				filter: "text",
 				filterOptions: ROWS_FILTER_OPTIONS,
-				// The server narrows by the rows' key, so the grid compares the key.
+				// The saved filter compares the rows' key, so the grid does too.
 				filterValueGetter: ({ data }) => (data?.empty ? null : data?.id),
 				cellClass: "font-medium",
 				sortingOrder: ["asc", "desc"],

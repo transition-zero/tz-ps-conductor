@@ -403,8 +403,8 @@ export function withColumns(
 	return {
 		...card,
 		columns,
-		row_filter: (card.row_filter ?? []).filter(({ column }) =>
-			kept.has(column),
+		row_filter: (card.row_filter ?? []).filter(
+			({ column }) => column === ROWS_COLUMN || kept.has(column),
 		),
 		sort:
 			columns.length === 0
@@ -499,12 +499,14 @@ function numberFilter(
 		: { filterType: "number", type: "inRange", filter: from, filterTo: to };
 }
 
-// A condition on the rows' key as the grid's text filter, or undefined where it needs more.
+// A condition on the rows as the grid's text filter, or undefined where it needs more.
 function rowsFilter(
-	condition: FilterCondition,
+	conditions: readonly TableRowCondition[],
 ): DataGridColumnFilter | undefined {
-	const [value, ...others] = condition.values;
-	if (value === undefined || others.length > 0) return undefined;
+	const [condition, ...more] = conditions;
+	const [value, ...others] = condition?.values ?? [];
+	if (!condition || more.length > 0 || value === undefined || others.length > 0)
+		return undefined;
 	if (condition.operator === "in")
 		return value === null
 			? { filterType: "text", type: "blank" }
@@ -516,58 +518,40 @@ function rowsFilter(
 	return undefined;
 }
 
-const onColumn = (card: TableCard, column: string, grid: boolean) =>
-	(card.row_filter ?? []).filter(
-		(condition) => condition.column === column && !!condition.grid === grid,
-	);
+const onColumn = (card: TableCard, column: string) =>
+	(card.row_filter ?? []).filter((condition) => condition.column === column);
 
-// The grid's rows filter narrows, so it joins a filter that matches any only alone.
-const narrows = (card: TableCard, kept: readonly FilterCondition[]) =>
-	card.filter?.match !== "any" || kept.length === 0;
+const gridColumns = (card: TableCard) => [
+	ROWS_COLUMN,
+	...card.columns.map(({ id }) => id),
+];
 
-/**
- * The last condition on the rows' key, which the grid's rows column shows where one
- * filter can, and the conditions kept beside it. The grid writes its own last, so it
- * finds it again among conditions it cannot show.
- */
-function splitRows(card: TableCard): {
-	shown?: DataGridColumnFilter;
-	kept: FilterCondition[];
-} {
-	const all = card.filter?.conditions ?? [];
-	const at = all.map(({ key }) => key).lastIndexOf(card.group_by);
-	const shown = at < 0 ? undefined : rowsFilter(all[at] as FilterCondition);
-	const kept = all.filter((_, index) => index !== at);
-	return shown && narrows(card, kept) ? { shown, kept } : { kept: [...all] };
-}
-
-/**
- * A table's filters as its grid shows them: a condition on the rows' key in its rows
- * column, and each value column's conditions the grid wrote in its own. The rest is
- * left to the Filters tab.
- */
+/** A table's `row_filter` as its grid shows it, leaving out a column whose conditions no one filter can show. */
 export function tableGridFilters(card: TableCard): DataGridFilters {
 	const filters: DataGridFilters = {};
-	const { shown } = splitRows(card);
-	if (shown) filters[ROWS_COLUMN] = shown;
-	for (const { id } of card.columns) {
-		const filter = numberFilter(onColumn(card, id, true));
+	for (const id of gridColumns(card)) {
+		const conditions = onColumn(card, id);
+		const filter =
+			id === ROWS_COLUMN ? rowsFilter(conditions) : numberFilter(conditions);
 		if (filter) filters[id] = filter;
 	}
 	return filters;
 }
 
-function rowsCondition(
-	key: string,
-	{ type, filter }: DataGridColumnFilter,
-): FilterCondition | undefined {
+function rowsConditions({
+	type,
+	filter,
+}: DataGridColumnFilter): TableRowCondition[] {
+	const column = ROWS_COLUMN;
 	const value = filter == null || filter === "" ? undefined : String(filter);
-	if (type === "blank") return { key, operator: "in", values: [null] };
-	if (type === "notBlank") return { key, operator: "not in", values: [null] };
-	if (value === undefined) return undefined;
-	if (type === "equals") return { key, operator: "in", values: [value] };
-	if (type === "notEqual") return { key, operator: "not in", values: [value] };
-	return undefined;
+	if (type === "blank") return [{ column, operator: "in", values: [null] }];
+	if (type === "notBlank")
+		return [{ column, operator: "not in", values: [null] }];
+	if (value === undefined) return [];
+	if (type === "equals") return [{ column, operator: "in", values: [value] }];
+	if (type === "notEqual")
+		return [{ column, operator: "not in", values: [value] }];
+	return [];
 }
 
 function columnConditions(
@@ -595,53 +579,45 @@ function columnConditions(
 }
 
 /**
- * The table with its grid's filters written to it: the rows column's to `filter`, as a
- * condition on the rows' key the server narrows by, and each value column's to
- * `row_filter`, marked as the grid's. Conditions the grid did not write stay as they were;
- * a rows filter that would widen a filter matching any is not written.
+ * The table with its grid's filters written to `row_filter`. A column the grid shows no
+ * filter for, before and after, keeps the conditions it held.
  */
 export function withGridFilters(
 	card: TableCard,
 	filters: DataGridFilters,
 ): TableCard {
-	const { kept } = splitRows(card);
-	const set = filters[ROWS_COLUMN];
-	const fromGrid =
-		set && narrows(card, kept) && rowsCondition(card.group_by, set);
-	const conditions = [...kept, ...(fromGrid ? [fromGrid] : [])];
+	const shown = tableGridFilters(card);
 	return {
 		...card,
-		filter:
-			conditions.length === 0
-				? null
-				: {
-						component_type: card.component_type,
-						match: card.filter?.match ?? "all",
-						conditions,
-					},
-		row_filter: card.columns.flatMap(({ id }) => {
+		row_filter: gridColumns(card).flatMap((id) => {
 			const filter = filters[id];
-			return [
-				...onColumn(card, id, false),
-				...(filter ? columnConditions(id, filter) : []).map((condition) => ({
-					...condition,
-					grid: true as const,
-				})),
-			];
+			if (!filter) return shown[id] === undefined ? onColumn(card, id) : [];
+			return id === ROWS_COLUMN
+				? rowsConditions(filter)
+				: columnConditions(id, filter);
 		}),
 	};
 }
 
 /**
- * Whether a row's values, one per column in order, meet every condition. A condition
- * with no value yet is not applied.
+ * Whether a row, by its rows' key and its values one per column in order, meets every
+ * condition. A condition with no value yet is not applied.
  */
 export function keepsRow(
 	conditions: readonly TableRowCondition[],
 	columns: readonly Formula[],
-	values: readonly (number | null)[],
+	{ key, values }: { key: string | null; values: readonly (number | null)[] },
 ): boolean {
 	return conditions.every(({ column, operator, values: wanted }) => {
+		if (column === ROWS_COLUMN) {
+			if (wanted.length === 0) return true;
+			const listed = wanted.includes(key);
+			return operator === "in"
+				? listed
+				: operator === "not in"
+					? !listed
+					: true;
+		}
 		const at = columns.findIndex(({ id }) => id === column);
 		if (at < 0) return true;
 		const value = values[at] ?? null;

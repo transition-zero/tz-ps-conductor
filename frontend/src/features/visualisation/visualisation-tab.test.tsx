@@ -4,7 +4,6 @@ import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/com
 import type {
 	Capabilities,
 	ComponentBody,
-	FilterCondition,
 	GroupedValues,
 	Network,
 	TypeGlyph,
@@ -5392,7 +5391,7 @@ async function filterColumn(
 	await userEvent.keyboard("{Escape}");
 }
 
-test("a value column's grid filter is saved to the card: it narrows the rows, the total and the CSV, outlasts a reload, and shows in the Filters tab", async () => {
+test("a value column's grid filter is saved with the card's display: it narrows the rows, the total and the CSV, outlasts a reload, and stays out of the Filters tab", async () => {
 	// Arrange
 	respond = tableAnswer;
 	serve([TABLE]);
@@ -5428,22 +5427,18 @@ test("a value column's grid filter is saved to the card: it narrows the rows, th
 		"gas,20,2,0.75",
 		"Total,20,2,",
 	]);
-	await userEvent.click(
-		await screen.findByRole("tab", { name: "Filters" }).catch(async () => {
-			await tableEditor();
-			return screen.findByRole("tab", { name: "Filters" });
-		}),
-	);
-	const values = await screen.findByRole("region", { name: "Column values" });
+	const panel = await tableEditor();
+	await userEvent.click(within(panel).getByRole("tab", { name: "Filters" }));
 	expect(
-		within(values).getByRole("group", { name: "Column filter 1" }),
-	).toHaveTextContent("p_nom");
+		await within(panel).findByRole("combobox", { name: "Add filter" }),
+	).toBeVisible();
 	expect(
-		within(values).getByRole("textbox", { name: "p_nom value" }),
-	).toHaveValue("20");
+		within(panel).queryByRole("region", { name: "Column values" }),
+	).toBeNull();
+	expect(within(panel).queryByRole("group", { name: "Filter 1" })).toBeNull();
 });
 
-test("a filter on the rows column is saved as a condition on the rows' key, which the request carries and the Filters tab shows", async () => {
+test("a filter on the rows column is saved with the card's display, never in its query's filter or the Filters tab", async () => {
 	// Arrange
 	respond = tableAnswer;
 	serve([TABLE]);
@@ -5456,57 +5451,64 @@ test("a filter on the rows column is saved as a condition on the rows' key, whic
 	// Assert
 	await waitFor(() => expect(rowLabels(grid)).toEqual(["wind", "Total"]));
 	await pastSavePause();
-	const filter = {
-		component_type: "Generator",
-		match: "all",
-		conditions: [{ key: "carrier", operator: "in", values: ["wind"] }],
-	};
-	expect(savedCard("table")).toMatchObject({ filter, row_filter: [] });
-	await waitFor(() => expect(bodies.at(-1)?.body).toMatchObject({ filter }));
-	const panel = await tableEditor();
-	await userEvent.click(within(panel).getByRole("tab", { name: "Filters" }));
-	expect(
-		await within(panel).findByRole("group", { name: "Filter 1" }),
-	).toHaveTextContent(/carrier/);
-});
-
-test("a column filter added in the Filters tab narrows the rows and stays out of that column's grid filter", async () => {
-	// Arrange
-	respond = tableAnswer;
-	serve([TABLE]);
-	await renderWithRouter({ initialLocation: PAGE });
-	const panel = await tableEditor();
-	await userEvent.click(within(panel).getByRole("tab", { name: "Filters" }));
-	const values = await within(panel).findByRole("region", {
-		name: "Column values",
+	expect(savedCard("table")).toMatchObject({
+		filter: null,
+		row_filter: [{ column: "group", operator: "in", values: ["wind"] }],
 	});
+	expect(bodies.every(({ body }) => body.filter === undefined)).toBe(true);
+	cleanup();
 
 	// Act
-	await userEvent.click(
-		within(values).getByRole("button", { name: "Add a column filter" }),
-	);
-	await userEvent.type(
-		within(values).getByRole("textbox", { name: "p_nom value" }),
-		"15",
-	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const again = await findGrid(await card("p_nom and 2 more by carrier"));
 
 	// Assert
-	const grid = await findGrid(
-		screen.getByRole("region", { name: "p_nom and 2 more by carrier" }),
+	await waitFor(() => expect(rowLabels(again)).toEqual(["wind", "Total"]));
+	expect(again.querySelector('.ag-header-cell[col-id="group"]')).toHaveClass(
+		"ag-header-cell-filtered",
 	);
-	await waitFor(() =>
-		expect(rowLabels(grid)).toEqual(["solar", "gas", "Total"]),
-	);
+	const panel = await tableEditor();
+	await userEvent.click(within(panel).getByRole("tab", { name: "Filters" }));
 	expect(
-		grid.querySelector('.ag-header-cell[col-id="attribute:Generator.p_nom"]'),
-	).not.toHaveClass("ag-header-cell-filtered");
-	await pastSavePause();
-	expect((savedCard("table") as TableCard).row_filter).toEqual([
-		{ column: "attribute:Generator.p_nom", operator: ">", values: ["15"] },
-	]);
+		await within(panel).findByRole("combobox", { name: "Add filter" }),
+	).toBeVisible();
+	expect(within(panel).queryByRole("group", { name: "Filter 1" })).toBeNull();
 });
 
-test("a grid filter on a column whose own conditions it cannot show joins them", async () => {
+test("an old display's column conditions, marked as the grid's or not, read as grid filters", async () => {
+	// Arrange
+	respond = tableAnswer;
+	const cost = "attribute:Generator.marginal_cost";
+	serve([
+		{
+			...TABLE,
+			row_filter: [
+				{ column: cost, operator: ">", values: ["1"] },
+				{
+					column: "attribute:Generator.p_nom",
+					operator: "<",
+					values: ["25"],
+					grid: true,
+				} as TableRowCondition,
+			],
+		},
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const grid = await findGrid(await card("p_nom and 2 more by carrier"));
+
+	// Assert
+	await waitFor(() =>
+		expect(rowLabels(grid)).toEqual(["gas", "wind", "Total"]),
+	);
+	for (const column of [cost, "attribute:Generator.p_nom"])
+		expect(
+			grid.querySelector(`.ag-header-cell[col-id="${column}"]`),
+		).toHaveClass("ag-header-cell-filtered");
+});
+
+test("a grid filter on a column whose saved conditions it cannot show replaces them, and leaves other columns' alone", async () => {
 	// Arrange
 	respond = tableAnswer;
 	const cost = "attribute:Generator.marginal_cost";
@@ -5519,92 +5521,48 @@ test("a grid filter on a column whose own conditions it cannot show joins them",
 	const grid = await findGrid(await card("p_nom and 2 more by carrier"));
 
 	// Act
-	await filterColumn(grid, cost, "number", "3");
+	await filterColumn(grid, "attribute:Generator.p_nom", "number", "20");
 
 	// Assert
 	await pastSavePause();
-	expect(savedCard("table")).toMatchObject({
-		row_filter: [
-			...hidden,
-			{ column: cost, operator: "=", values: ["3"], grid: true },
+	expect((savedCard("table") as TableCard).row_filter).toEqual([
+		{ column: "attribute:Generator.p_nom", operator: "=", values: ["20"] },
+		...hidden,
+	]);
+});
+
+test("a table whose global filter matches any narrows its rows by a grid filter too", async () => {
+	// Arrange
+	respond = tableAnswer;
+	const filter = {
+		component_type: "Generator",
+		match: "any" as const,
+		conditions: [
+			{ key: "carrier", operator: "in" as const, values: ["wind"] },
+			{ key: "bus", operator: "in" as const, values: ["north"] },
 		],
-	});
-	const panel = await tableEditor();
-	await userEvent.click(within(panel).getByRole("tab", { name: "Filters" }));
-	const values = await within(panel).findByRole("region", {
-		name: "Column values",
-	});
-	expect(within(values).getAllByRole("group")).toHaveLength(3);
-});
-
-test("a grid filter on the rows whose saved conditions it cannot show joins them", async () => {
-	// Arrange
-	respond = tableAnswer;
-	const hidden: FilterCondition = {
-		key: "carrier",
-		operator: "in",
-		values: ["wind", "solar"],
 	};
-	serve([
-		{
-			...TABLE,
-			filter: {
-				component_type: "Generator",
-				match: "all",
-				conditions: [hidden],
-			},
-		},
-	]);
+	serve([{ ...TABLE, filter }]);
 	await renderWithRouter({ initialLocation: PAGE });
 	const grid = await findGrid(await card(/^p_nom and 2 more by carrier/));
-
-	// Act
-	await filterColumn(grid, "group", "text", "wind");
-
-	// Assert
-	await pastSavePause();
-	expect(savedCard("table")).toMatchObject({
-		filter: {
-			match: "all",
-			conditions: [
-				hidden,
-				{ key: "carrier", operator: "in", values: ["wind"] },
-			],
-		},
-	});
-});
-
-test("a table whose filter matches any of several keys hides no row in its grid", async () => {
-	// Arrange
-	respond = tableAnswer;
-	serve([
-		{
-			...TABLE,
-			filter: {
-				component_type: "Generator",
-				match: "any",
-				conditions: [
-					{ key: "carrier", operator: "in", values: ["wind"] },
-					{ key: "bus", operator: "in", values: ["north"] },
-				],
-			},
-		},
-	]);
-	await renderWithRouter({ initialLocation: PAGE });
-
-	// Act
-	const grid = await findGrid(await card(/^p_nom and 2 more by carrier/));
-
-	// Assert
 	await waitFor(() =>
 		expect(rowLabels(grid)).toEqual(["solar", "gas", "wind", "Total"]),
 	);
-	expect(grid.querySelector('.ag-header-cell[col-id="group"]')).not.toHaveClass(
-		"ag-header-cell-filtered",
-	);
+
+	// Act
+	await filterColumn(grid, "group", "text", "gas");
+
+	// Assert
+	await waitFor(() => expect(rowLabels(grid)).toEqual(["gas", "Total"]));
+	await pastSavePause();
+	expect(savedCard("table")).toMatchObject({
+		filter,
+		row_filter: [{ column: "group", operator: "in", values: ["gas"] }],
+	});
+	expect(bodies.at(-1)?.body).toMatchObject({ filter });
 });
 
-test("a condition on the rows' key set in the Filters tab shows in the grid's rows column", async () => {
+test("a condition on the rows' key set in the Filters tab never shows in the grid", async () => {
 	// Arrange
 	respond = tableAnswer;
 	serve([
@@ -5623,10 +5581,9 @@ test("a condition on the rows' key set in the Filters tab shows in the grid's ro
 	const grid = await findGrid(await card(/^p_nom and 2 more by carrier/));
 
 	// Assert
-	await waitFor(() =>
-		expect(grid.querySelector('.ag-header-cell[col-id="group"]')).toHaveClass(
-			"ag-header-cell-filtered",
-		),
+	await waitFor(() => expect(rowLabels(grid).length).toBeGreaterThan(0));
+	expect(grid.querySelector('.ag-header-cell[col-id="group"]')).not.toHaveClass(
+		"ag-header-cell-filtered",
 	);
 	await userEvent.click(
 		within(grid).getByTestId(gridTestId.headerFilterButton("group")),
@@ -5635,8 +5592,7 @@ test("a condition on the rows' key set in the Filters tab shows in the grid's ro
 		await screen.findByTestId(
 			gridTestId.textFilterInstanceInput({ source: "column-filter" }),
 		),
-	).toHaveValue("gas");
-	await waitFor(() => expect(rowLabels(grid)).not.toContain("gas"));
+	).toHaveValue("");
 });
 
 test("a table heads its value columns as the Components grid does: name first, its filter and sort arrow after it", async () => {
@@ -5982,24 +5938,21 @@ test("a table sorted by nothing offers no order until a sort is chosen", async (
 	expect(within(panel).getByLabelText("Order")).toBeEnabled();
 });
 
-test("on a Calliope network a table's Filters tab keeps its column conditions, without the component filter", async () => {
+test("on a Calliope network a table has no Filters tab to open", async () => {
 	// Arrange
 	current = { ...current, framework: "calliope" };
 	respond = tableAnswer;
 	serve([TABLE]);
 	await renderWithRouter({ initialLocation: PAGE });
-	const panel = await tableEditor();
 
 	// Act
-	await userEvent.click(within(panel).getByRole("tab", { name: "Filters" }));
+	const panel = await tableEditor();
 
 	// Assert
-	expect(
-		await within(panel).findByRole("region", { name: "Column values" }),
-	).toBeVisible();
-	expect(
-		within(panel).queryByRole("button", { name: /^Add a filter/ }),
-	).toBeNull();
+	expect(within(panel).getByRole("tab", { name: "Filters" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 });
 
 test("a table keeps a group with no key apart from one named null", async () => {

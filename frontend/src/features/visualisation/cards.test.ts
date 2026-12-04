@@ -42,45 +42,30 @@ const on = (
 	values: (string | null)[],
 ): TableRowCondition => ({ column: column.id, operator, values });
 
-const fromGrid = (condition: TableRowCondition): TableRowCondition => ({
-	...condition,
-	grid: true,
-});
+const ROWS = (
+	operator: TableRowCondition["operator"],
+	values: (string | null)[],
+): TableRowCondition => ({ column: ROWS_COLUMN, operator, values });
 
 test.each([
-	["equals", { key: "carrier", operator: "in", values: ["wind"] }, "wind"],
-	[
-		"notEqual",
-		{ key: "carrier", operator: "not in", values: ["wind"] },
-		"wind",
-	],
-	["blank", { key: "carrier", operator: "in", values: [null] }, undefined],
-	[
-		"notBlank",
-		{ key: "carrier", operator: "not in", values: [null] },
-		undefined,
-	],
+	["equals", ROWS("in", ["wind"]), "wind"],
+	["notEqual", ROWS("not in", ["wind"]), "wind"],
+	["blank", ROWS("in", [null]), undefined],
+	["notBlank", ROWS("not in", [null]), undefined],
 ] as const)(
-	"the rows column's %s is a condition on the rows' key, and back",
+	"the rows column's %s is a row condition on the rows column, never the query's filter, and back",
 	(type, condition, filter) => {
 		// Arrange
 		const grid = {
-			[ROWS_COLUMN]: {
-				filterType: "text",
-				type,
-				...(filter && { filter }),
-			},
+			[ROWS_COLUMN]: { filterType: "text", type, ...(filter && { filter }) },
 		};
 
 		// Act
 		const card = withGridFilters(TABLE, grid);
 
 		// Assert
-		expect(card.filter).toEqual({
-			component_type: "Generator",
-			match: "all",
-			conditions: [condition],
-		});
+		expect(card.row_filter).toEqual([condition]);
+		expect(card.filter).toBeNull();
 		expect(tableGridFilters(card)).toEqual(grid);
 	},
 );
@@ -102,9 +87,7 @@ test.each([
 		const card = withGridFilters(TABLE, grid);
 
 		// Assert
-		expect(card.row_filter).toEqual([
-			fromGrid(on(P_NOM, operator, ["1500.5"])),
-		]);
+		expect(card.row_filter).toEqual([on(P_NOM, operator, ["1500.5"])]);
 		expect(card.filter).toBeNull();
 		expect(tableGridFilters(card)).toEqual(grid);
 	},
@@ -127,55 +110,21 @@ test("a value column's range is two conditions, both ends kept, and blank is in 
 
 	// Assert
 	expect(card.row_filter).toEqual([
-		fromGrid(on(P_NOM, ">=", ["5"])),
-		fromGrid(on(P_NOM, "<=", ["9"])),
-		fromGrid(on(COST, "in", [null])),
+		on(P_NOM, ">=", ["5"]),
+		on(P_NOM, "<=", ["9"]),
+		on(COST, "in", [null]),
 	]);
 	expect(tableGridFilters(card)).toEqual(grid);
 });
 
-test("conditions one grid filter cannot show stay in the Filters tab, kept through a grid change", () => {
+test("the query's filter is the Filters tab's alone: the grid neither shows nor writes it", () => {
 	// Arrange
-	const held: TableCard = {
-		...TABLE,
-		filter: {
-			component_type: "Generator",
-			match: "all",
-			conditions: [
-				{ key: "carrier", operator: "in", values: ["wind", "solar"] },
-				{ key: "bus", operator: "in", values: ["north"] },
-			],
-		},
-		row_filter: [on(COST, ">", ["1"]), on(COST, "!=", ["4"])],
+	const filter = {
+		component_type: "Generator",
+		match: "any" as const,
+		conditions: [{ key: "carrier", operator: "in" as const, values: ["wind"] }],
 	};
-
-	// Act
-	const card = withGridFilters(held, {
-		[P_NOM.id]: { filterType: "number", type: "lessThan", filter: 30 },
-	});
-
-	// Assert
-	expect(tableGridFilters(held)).toEqual({});
-	expect(card.filter).toEqual(held.filter);
-	expect(card.row_filter).toEqual([
-		fromGrid(on(P_NOM, "<", ["30"])),
-		on(COST, ">", ["1"]),
-		on(COST, "!=", ["4"]),
-	]);
-});
-
-test("a rows filter the grid sets is not written to a filter matching any that holds other conditions", () => {
-	// Arrange
-	const held: TableCard = {
-		...TABLE,
-		filter: {
-			component_type: "Generator",
-			match: "any",
-			conditions: [
-				{ key: "carrier", operator: "in", values: ["wind", "solar"] },
-			],
-		},
-	};
+	const held: TableCard = { ...TABLE, filter };
 
 	// Act
 	const card = withGridFilters(held, {
@@ -183,172 +132,43 @@ test("a rows filter the grid sets is not written to a filter matching any that h
 	});
 
 	// Assert
-	expect(card.filter).toEqual(held.filter);
-	expect(tableGridFilters(card)).toEqual({});
+	expect(tableGridFilters(held)).toEqual({});
+	expect(card.filter).toBe(filter);
+	expect(card.row_filter).toEqual([ROWS("in", ["gas"])]);
 });
 
-test("a filter matching any whose one condition the grid shows takes the grid's in its place", () => {
+test("conditions one grid filter cannot show apply unseen until the grid sets that column", () => {
+	// Arrange
+	const hidden = [on(COST, ">", ["1"]), on(COST, "!=", ["4"])];
+	const rows = [ROWS("in", ["wind", "solar"])];
+	const held: TableCard = { ...TABLE, row_filter: [...rows, ...hidden] };
+
+	// Act
+	const other = withGridFilters(held, {
+		[P_NOM.id]: { filterType: "number", type: "equals", filter: 2 },
+	});
+	const same = withGridFilters(held, {
+		[COST.id]: { filterType: "number", type: "equals", filter: 3 },
+	});
+
+	// Assert
+	expect(tableGridFilters(held)).toEqual({});
+	expect(other.row_filter).toEqual([...rows, on(P_NOM, "=", ["2"]), ...hidden]);
+	expect(same.row_filter).toEqual([...rows, on(COST, "=", ["3"])]);
+});
+
+test("clearing a filter the grid shows drops its conditions", () => {
 	// Arrange
 	const held: TableCard = {
 		...TABLE,
-		filter: {
-			component_type: "Generator",
-			match: "any",
-			conditions: [{ key: "carrier", operator: "in", values: ["wind"] }],
-		},
-	};
-	const grid = {
-		[ROWS_COLUMN]: { filterType: "text", type: "notEqual", filter: "gas" },
-	};
-
-	// Act
-	const card = withGridFilters(held, grid);
-
-	// Assert
-	expect(card.filter?.conditions).toEqual([
-		{ key: "carrier", operator: "not in", values: ["gas"] },
-	]);
-	expect(tableGridFilters(card)).toEqual(grid);
-});
-
-test("a rows filter set beside conditions the grid cannot show stays in the grid, through an edit and a clear", () => {
-	// Arrange
-	const hidden = [
-		{ key: "carrier", operator: "in" as const, values: ["wind", "solar"] },
-		{ key: "bus", operator: "in" as const, values: ["north"] },
-	];
-	const held: TableCard = {
-		...TABLE,
-		filter: { component_type: "Generator", match: "all", conditions: hidden },
-	};
-	const set = {
-		[ROWS_COLUMN]: { filterType: "text", type: "equals", filter: "wind" },
-	};
-	const edited = {
-		[ROWS_COLUMN]: { filterType: "text", type: "notEqual", filter: "solar" },
-	};
-
-	// Act
-	const added = withGridFilters(held, set);
-	const changed = withGridFilters(added, edited);
-	const cleared = withGridFilters(changed, {});
-
-	// Assert
-	expect(added.filter?.conditions).toEqual([
-		...hidden,
-		{ key: "carrier", operator: "in", values: ["wind"] },
-	]);
-	expect(tableGridFilters(added)).toEqual(set);
-	expect(changed.filter?.conditions).toEqual([
-		...hidden,
-		{ key: "carrier", operator: "not in", values: ["solar"] },
-	]);
-	expect(tableGridFilters(changed)).toEqual(edited);
-	expect(cleared.filter).toEqual(held.filter);
-	expect(tableGridFilters(cleared)).toEqual({});
-});
-
-test("a value column's filter set beside conditions the grid cannot show stays in the grid, through an edit and a clear", () => {
-	// Arrange
-	const held: TableCard = {
-		...TABLE,
-		row_filter: [on(COST, "in", ["1", "4"])],
-	};
-	const set = {
-		[COST.id]: { filterType: "number", type: "greaterThan", filter: 5 },
-	};
-	const edited = {
-		[COST.id]: {
-			filterType: "number",
-			type: "inRange",
-			filter: 2,
-			filterTo: 9,
-		},
-	};
-
-	// Act
-	const added = withGridFilters(held, set);
-	const changed = withGridFilters(added, edited);
-	const cleared = withGridFilters(changed, {});
-
-	// Assert
-	expect(added.row_filter).toEqual([
-		on(COST, "in", ["1", "4"]),
-		fromGrid(on(COST, ">", ["5"])),
-	]);
-	expect(tableGridFilters(added)).toEqual(set);
-	expect(changed.row_filter).toEqual([
-		on(COST, "in", ["1", "4"]),
-		fromGrid(on(COST, ">=", ["2"])),
-		fromGrid(on(COST, "<=", ["9"])),
-	]);
-	expect(tableGridFilters(changed)).toEqual(edited);
-	expect(cleared.row_filter).toEqual(held.row_filter);
-	expect(tableGridFilters(cleared)).toEqual({});
-});
-
-test("a hidden condition before a grid filter on the same column survives an edit to the grid filter", () => {
-	// Arrange
-	const hidden = on(COST, ">=", ["5"]);
-	const held: TableCard = { ...TABLE, row_filter: [hidden] };
-	const set = {
-		[COST.id]: { filterType: "number", type: "equals", filter: 7 },
-	};
-	const edited = {
-		[COST.id]: { filterType: "number", type: "equals", filter: 5 },
-	};
-
-	// Act
-	const added = withGridFilters(held, set);
-	const changed = withGridFilters(added, edited);
-
-	// Assert
-	expect(tableGridFilters(added)).toEqual(set);
-	expect(changed.row_filter).toEqual([hidden, fromGrid(on(COST, "=", ["5"]))]);
-	expect(tableGridFilters(changed)).toEqual(edited);
-});
-
-test("a condition from the Filters tab never shows in the grid, even one a grid filter could show", () => {
-	// Arrange
-	const held: TableCard = {
-		...TABLE,
-		row_filter: [
-			on(P_NOM, "=", ["7"]),
-			on(COST, ">=", ["2"]),
-			on(COST, "<=", ["9"]),
-		],
-	};
-
-	// Act
-	const filters = tableGridFilters(held);
-
-	// Assert
-	expect(filters).toEqual({});
-});
-
-test("clearing the grid's filters drops the conditions it showed and keeps the others", () => {
-	// Arrange
-	const held: TableCard = {
-		...TABLE,
-		filter: {
-			component_type: "Generator",
-			match: "all",
-			conditions: [
-				{ key: "carrier", operator: "in", values: ["wind"] },
-				{ key: "bus", operator: "in", values: ["north"] },
-			],
-		},
-		row_filter: [fromGrid(on(P_NOM, ">", ["1"])), on(P_NOM, "<", ["9"])],
+		row_filter: [ROWS("not in", ["gas"]), on(P_NOM, ">", ["1"])],
 	};
 
 	// Act
 	const card = withGridFilters(held, {});
 
 	// Assert
-	expect(card.filter?.conditions).toEqual([
-		{ key: "bus", operator: "in", values: ["north"] },
-	]);
-	expect(card.row_filter).toEqual([on(P_NOM, "<", ["9"])]);
+	expect(card.row_filter).toEqual([]);
 });
 
 test.each([
@@ -360,9 +180,12 @@ test.each([
 	[on(P_NOM, ">=", ["1,000"]), [1000, 1], true],
 	[on(P_NOM, "<", []), [null, 1], true],
 	[on(formula("gone"), "<", ["0"]), [5, 1], true],
+	[ROWS("in", ["wind"]), [1, 1], true],
+	[ROWS("in", ["gas"]), [1, 1], false],
+	[ROWS("not in", [null]), [1, 1], true],
 ] as const)("%o keeps the row %o: %s", (condition, values, kept) => {
 	// Act
-	const keeps = keepsRow([condition], TABLE.columns, values);
+	const keeps = keepsRow([condition], TABLE.columns, { key: "wind", values });
 
 	// Assert
 	expect(keeps).toBe(kept);

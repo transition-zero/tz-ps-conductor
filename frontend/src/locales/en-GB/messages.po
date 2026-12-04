@@ -1527,10 +1527,6 @@ msgstr "{name} changed since you opened this, and could not be read again."
 msgid "{name} changed since you opened this, so nothing was solved."
 msgstr "{name} changed since you opened this, so nothing was solved."
 
-#: src/features/visualisation/table-settings.tsx
-msgid "{name} column"
-msgstr "{name} column"
-
 #: src/features/projects/new-project-dialog.tsx
 msgid "{name} created"
 msgstr "{name} created"
@@ -1611,10 +1607,6 @@ msgstr "{name} no longer exists, so it was not renamed."
 #: src/features/runs/solve-form.tsx
 msgid "{name} now has a newer version, so nothing was solved."
 msgstr "{name} now has a newer version, so nothing was solved."
-
-#: src/features/visualisation/table-settings.tsx
-msgid "{name} value"
-msgstr "{name} value"
 
 #: src/features/components/utils.ts
 msgid "{name}: {error}"
@@ -2268,10 +2260,6 @@ msgstr "Add a card"
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Add a card to start this dashboard."
 msgstr "Add a card to start this dashboard."
-
-#: src/features/visualisation/table-settings.tsx
-msgid "Add a column filter"
-msgstr "Add a column filter"
 
 #: src/features/visualisation/chart-filters.tsx
 msgid "Add a condition"
@@ -3111,10 +3099,6 @@ msgstr "Column {shown}"
 msgid "Column filter"
 msgstr "Column filter"
 
-#: src/features/visualisation/table-settings.tsx
-msgid "Column filter {position}"
-msgstr "Column filter {position}"
-
 #: src/components/data-grid/locale-text.ts
 msgid "Column filtered"
 msgstr "Column filtered"
@@ -3122,10 +3106,6 @@ msgstr "Column filtered"
 #: src/components/data-grid/locale-text.ts
 msgid "Column of ticks"
 msgstr "Column of ticks"
-
-#: src/features/visualisation/table-settings.tsx
-msgid "Column values"
-msgstr "Column values"
 
 #: src/features/components/column-chooser.tsx
 #: src/features/series/import-sheet-columns.tsx
@@ -5334,10 +5314,6 @@ msgstr "Keep the old name of {entryName}"
 msgid "Keep this tab open until every file is uploaded."
 msgstr "Keep this tab open until every file is uploaded."
 
-#: src/features/visualisation/table-settings.tsx
-msgid "Keeps the rows whose values meet every condition."
-msgstr "Keeps the rows whose values meet every condition."
-
 #. placeholder {0}: describeWeighting(weightings[each] ?? [])
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Kept as is · {0}"
@@ -7105,10 +7081,6 @@ msgstr "Remove the {label} filter"
 #: src/features/component-panel/series-field.tsx
 msgid "Remove the {label} series"
 msgstr "Remove the {label} series"
-
-#: src/features/visualisation/table-settings.tsx
-msgid "Remove the {name} column filter"
-msgstr "Remove the {name} column filter"
 
 #: src/features/drafts/draft-change-list.tsx
 #: src/features/history/compare-table.tsx
