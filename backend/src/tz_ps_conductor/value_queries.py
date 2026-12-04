@@ -11,6 +11,7 @@ from typing import NamedTuple
 import numpy as np
 from tz_ps_datawarehouse import AggregateCell, AggregateOutOfMemoryError, ExpressionAggregate
 from tz_ps_expression_sql import (
+    AggregateGrouping,
     AggregatePlan,
     UnsupportedPart,
     build_aggregate_plan,
@@ -50,6 +51,7 @@ from tz_ps_models import (
     NetworkDocument,
     NetworkRecord,
     ParameterType,
+    TimeWindow,
     ValueFilter,
     ValueQuery,
     ValueType,
@@ -86,6 +88,7 @@ from tz_ps_conductor.grouped_values import (
     Groups,
     PreCombined,
     build_grouped_values,
+    build_time_window,
     validate_read_size,
     validate_value_query,
 )
@@ -196,8 +199,9 @@ def _build_out_of_memory(refusal: AggregateOutOfMemoryError) -> QueryTooLargeErr
     """One compiled formula asked DuckDB for more memory than this warehouse's cap allows.
     Storage is the one way a value query is answered, so the request fails here."""
     return QueryTooLargeError(
-        "the formula needs more memory than one query may take; narrow it with a "
-        f"selection or a filter ({refusal})"
+        "the formula needs more memory than one query may take. Narrow the time window, "
+        f"which the read follows, or narrow the components with a selection or a filter "
+        f"({refusal})"
     )
 
 
@@ -289,6 +293,7 @@ def _find_grouped_plan(
             _build_grouped_aggregate(query),
             [index[row] for row in rows],
             len(combinations),
+            window=_find_read_window(plan, query),
             is_split_by_sign=query.split_by_sign,
         ),
         {
@@ -297,6 +302,15 @@ def _find_grouped_plan(
         },
         tuple(sorted(set(component_types))),
     )
+
+
+def _find_read_window(plan: AggregatePlan, query: ValueQuery) -> tuple[int, int] | None:
+    """The timesteps the statement reads, where the query asks for fewer than the horizon.
+    None where the formula varies over no time, because then there is nothing to narrow."""
+    if not plan.has_time or query.time == TimeWindow():
+        return None
+    start, stop, _ = build_time_window(query.time, plan.timestep_count, TIME_KEY in query.group_by)
+    return (start, stop)
 
 
 def _build_grouped_aggregate(query: ValueQuery) -> str:
@@ -318,7 +332,12 @@ def _build_shared_read(plan: AggregatePlan, query: ValueQuery, keys: Sequence[st
         raise InvalidValueQueryError("group_by", "the formula has no components to group")
     return _GroupedRead(
         build_grouped_plan(
-            plan, _build_grouped_aggregate(query), (), 1, is_split_by_sign=query.split_by_sign
+            plan,
+            _build_grouped_aggregate(query),
+            (),
+            1,
+            window=_find_read_window(plan, query),
+            is_split_by_sign=query.split_by_sign,
         ),
         {},
         (),
@@ -392,11 +411,20 @@ class _Answered(NamedTuple):
 def _read_answered(found: _GroupedRead, read_aggregate: ReadAggregate, width: int) -> _Answered:
     grouping = found.plan.grouping
     assert grouping is not None, "a grouped read carries its grouping"
-    validate_read_size(grouping.count, width)
+    validate_read_size(grouping.count, _calculate_read_timesteps(grouping, width))
     answered = _build_empty_answer(grouping.count, width)
     for cell in _read_aggregate(found.plan, read_aggregate).cells:
         _write_cell(answered, cell)
     return answered
+
+
+def _calculate_read_timesteps(grouping: AggregateGrouping, width: int) -> int:
+    """The timesteps the statement reads, which a window narrows and the arrays do not: the
+    arrays hold a column for every timestep of the horizon, and the window fills its own."""
+    if grouping.window is None:
+        return width
+    start, stop = grouping.window
+    return stop - start
 
 
 def _build_empty_answer(group_count: int, width: int) -> _Answered:

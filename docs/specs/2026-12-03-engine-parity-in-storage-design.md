@@ -244,9 +244,9 @@ depend on the window.
 **What a read of 25,000,000 numbers costs is the open problem.** The process holds about
 317 bytes for each number at its peak. The read fetches each row, at 164 bytes. It builds
 one cell from each row, at 128 bytes. Each number also takes 25 bytes in the four arrays,
-which are built first and fill as the rows arrive. So the read ceiling stands for about 7.9 GB. The engine this part deletes held
-the same numbers in numpy, at 25 bytes each. A columnar read of the answer would cost that
-again, and the section below sizes it.
+which are built first and fill as the rows arrive. So the read ceiling stands for about
+7.9 GB. The engine this part deletes held the same numbers in numpy, at 25 bytes each. A
+columnar read of the answer would cost that again, and the section below sizes it.
 
 **Three things multiply that figure, and the guards bound none of them.**
 
@@ -360,11 +360,10 @@ Below the refusal the request still answers, and it reads 8,760 times the rows i
 `main`, at 317 bytes each.
 
 The fix is for the statement to reduce over time itself where the query asks for no time
-axis, so the answer holds one number for each group. That is about 100 to 200 lines in
-`tz_ps_expression_sql`, plus the reader. Reading the answer as columns rather than one
-Python object for each row would cut the 317 bytes a number to the 25 the arrays cost, and
-raise the cap twelvefold for every shape. That is about 80 to 150 lines over 5 or 6 files,
-in `_expression_answer.py` and each of its four readers.
+axis, so the answer holds one number for each group. Reading the answer as columns rather
+than one Python object for each row would cut the 317 bytes a number to the 25 the arrays
+cost, and raise the cap twelvefold for every shape. That is about 80 to 150 lines over 5 or
+6 files, in `_expression_answer.py` and each of its four readers.
 
 ## Two wrong answers with one cause, in how a branch scopes its conditions
 
@@ -405,11 +404,57 @@ engine's own answer for these shapes is readable at
 `_build_one_name` gave a name no component holds a row of gaps, and `_build_where` took
 each cell's held flag from the branch its condition picked.
 
+## 11. The time window reaches the statement
+
+A chart of a value over time opens on a window of the horizon, and the statement read every
+timestep of the horizon whatever the window asked for. The window narrowed the answer alone,
+in this process, so the availability chart refused 422 for a window of 24 timesteps as
+surely as for the whole year, and in the same time.
+
+**Decided: the grouping carries the window, and the statement reads it alone.**
+`AggregateGrouping.window` holds the first timestep and one past the last, and the statement
+narrows three things with it: the time axis, the weighting every answered cell joins, and
+the `WHERE` of each stored read. Each answered row still names its own place in the whole
+horizon, so the reader and `build_grouped_values` are unchanged.
+
+**A reduction written inside the formula reads the whole horizon, so a plan that holds one
+takes no read window.** `Generator.p / sum(Generator.p, over=time)` must divide by the
+year's total, not the window's, and the cells of such a reduction read the same leaves. The
+answer still narrows, because the weighting narrows it, and only the read stays wide.
+
+Two reads stay wide on purpose. The scan that names which components store a series reads
+every timestep, because a component whose series lies outside the window still stores one
+and must not fall back to its one number there. The buckets stay in this process, because
+they reshape what the window already holds.
+
+What it measures, on `Demo/elec`, which holds 26,803 generators over 8,760 timesteps. The
+chart is `Generator.p_max_pu` grouped by time and carrier, with aggregate mean.
+
+| Window | Values in the window | Before | After |
+| --- | --- | --- | --- |
+| 24 | 643,272 | 422 after 3.35 s | 2.66 s, 12 series |
+| 168 | 4,502,904 | 422 after 3.94 s | 1.30 s, 12 series |
+| 744 | 19,941,432 | not measured | 2.15 s, 12 series |
+| 8,760 | 234,794,280 | 422 after 3.67 s | 422 after 6.73 s |
+
+So every window a user views now draws, and the whole year still refuses, because nothing
+narrows it.
+
+The first measurement showed no change at all, and the statement said why: a leaf with a
+framework default crossed its fallback components with the whole time axis, which is
+234,794,280 rows before any filter. The axis carries the read window for that reason.
+
+**`validate_read_size` counts the window now,** because that is what the statement reads.
+Its docstring said that a window does not narrow a read, which this section makes false.
+
 ## What this part leaves to a later one
 
 - The two wrong answers above, once the owner settles what the first one should answer.
 - The two fixes above: a reduction over time inside the statement, and a columnar read of
   the answer.
+- **A reduction over time inside the statement,** so a chart with no time axis answers one
+  number for each group rather than one for each group and timestep. Section 11 narrows
+  what such a chart reads; it still reads one row for each timestep of the window.
 - **A check that both reads of a request met one network.** `ExpressionAggregate` carries
   the record the statement read, so the caller can compare it with the document's record
   before it answers. Take care: the two reads build the record by different code, so a

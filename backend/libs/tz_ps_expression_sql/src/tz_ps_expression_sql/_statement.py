@@ -125,10 +125,13 @@ class AggregateStatement:
 def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
     parameters: list[object] = []
     parts = [
-        _build_axis(plan.timestep_count, parameters),
+        _build_axis(plan, parameters),
         *(_build_given(leaf, parameters) for leaf in plan.given),
-        *(_build_stored(leaf, parameters) for leaf in plan.stored),
-        *(_build_by_timestep(leaf, parameters) for leaf in plan.by_timestep),
+        *(_build_stored(leaf, parameters, _find_read_window(plan)) for leaf in plan.stored),
+        *(
+            _build_by_timestep(leaf, parameters, _find_read_window(plan))
+            for leaf in plan.by_timestep
+        ),
         *(_build_reduced(leaf, plan, parameters) for leaf in plan.reduced),
         _build_components(
             _COMPONENTS,
@@ -137,7 +140,7 @@ def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
             plan.grouping,
             is_typed=_is_read_typed(plan),
         ),
-        _build_weights(_WEIGHTS, plan.weighting, parameters),
+        _build_weights(_WEIGHTS, plan.weighting, parameters, _find_window(plan)),
         _build_cells(plan),
         *(_build_divisor_cells(plan, divisor, parameters) for divisor in plan.divisors),
     ]
@@ -213,11 +216,17 @@ def _build_given(leaf: GivenLeaf, parameters: list[object]) -> str:
     return f"{leaf.alias} AS (SELECT {', '.join(columns)})"
 
 
-def _build_stored(leaf: StoredLeaf, parameters: list[object]) -> str:
+def _build_stored(
+    leaf: StoredLeaf, parameters: list[object], window: tuple[int, int] | None = None
+) -> str:
     """A series' gaps stay in, so a leaf that falls back can tell a series of nothing but
     gaps from a component that stores no series. That leaf takes a second part naming the
     components the version stores it for: reading its own rows again instead would make
-    DuckDB hold every one of them."""
+    DuckDB hold every one of them.
+
+    A window narrows the rows this leaf reads, and never the rows that name those
+    components: a component whose series lies outside the window still stores one, so it
+    must not fall back to its one number there."""
     table, column = (MEASURES_TABLE, "name") if leaf.is_measure else (SERIES_TABLE, "attribute")
     step = f"{_TIMESTEP} IS NOT NULL" if leaf.is_over_time else f"{_TIMESTEP} IS NULL"
     if leaf.component_type is None:
@@ -227,7 +236,8 @@ def _build_stored(leaf: StoredLeaf, parameters: list[object]) -> str:
         held = f"WHERE lower({_COMPONENT_TYPE}) = lower(?) AND {column} = ? AND {step}"
         parameters.extend([leaf.component_type, leaf.name])
     columns = f"{_build_component_columns(leaf)}, {_TIMESTEP}"
-    parts = [f"{leaf.alias} AS (SELECT {columns}, value FROM {table} {held})"]
+    read = held if not leaf.is_over_time else held + _build_window_filter(window, parameters)
+    parts = [f"{leaf.alias} AS (SELECT {columns}, value FROM {table} {read})"]
     if leaf.targets is not None:
         parameters.extend([[key.name for key in leaf.components], list(leaf.targets)])
         parts.append(
@@ -263,31 +273,80 @@ def _build_names(leaf: StoredLeaf) -> str:
     return f"{leaf.alias}_names"
 
 
-def _build_by_timestep(leaf: TimestepLeaf, parameters: list[object]) -> str:
+def _build_by_timestep(
+    leaf: TimestepLeaf, parameters: list[object], window: tuple[int, int] | None = None
+) -> str:
     """One value per timestep that every component shares. The list arrives whole and is
     indexed from one, as the weighting is."""
     parameters.append(list(leaf.numbers))
     return (
         f"{leaf.alias} AS (SELECT {_TIMESTEP}, held[{_TIMESTEP} + 1] AS value "
-        f"FROM (SELECT ?::DOUBLE[] AS held), {_AXIS})"
+        f"FROM (SELECT ?::DOUBLE[] AS held), {_build_axis_rows(window, parameters)})"
     )
 
 
-def _build_axis(timestep_count: int, parameters: list[object]) -> str:
+def _find_window(plan: AggregatePlan) -> tuple[int, int] | None:
+    """The timesteps the answer keeps, where the caller asked for fewer than the horizon."""
+    return None if plan.grouping is None else plan.grouping.window
+
+
+def _find_read_window(plan: AggregatePlan) -> tuple[int, int] | None:
+    """The window a leaf may read alone. A reduction written inside the formula reads the
+    whole horizon, and its cells read the same leaves, so a plan that holds one reads every
+    timestep and lets the weighting narrow the answer."""
+    return None if plan.reduced else _find_window(plan)
+
+
+def _build_axis(plan: AggregatePlan, parameters: list[object]) -> str:
     """The time axis, declared before every leaf: a value a component falls back to is read
-    at each of these timesteps, and a leaf can be read before any weighting is."""
-    parameters.append(timestep_count)
+    at each of these timesteps, and a leaf can be read before any weighting is.
+
+    A read window narrows it, which is what keeps a fallback from crossing every component
+    with every timestep of the horizon. That is safe because a plan holding a reduction
+    written inside the formula takes no read window, and such a reduction is the one reader
+    of this axis that needs the whole horizon."""
+    window = _find_read_window(plan)
+    if window is not None:
+        parameters.extend(window)
+        return f"{_AXIS} AS (SELECT * FROM range(?, ?) AS axis({_TIMESTEP}))"
+    parameters.append(plan.timestep_count)
     return f"{_AXIS} AS (SELECT * FROM range(?) AS axis({_TIMESTEP}))"
 
 
-def _build_weights(alias: str, weighting: Sequence[float], parameters: list[object]) -> str:
+def _build_weights(
+    alias: str,
+    weighting: Sequence[float],
+    parameters: list[object],
+    window: tuple[int, int] | None = None,
+) -> str:
     """The weighting as one row per timestep. The list arrives whole and is indexed from
-    one."""
+    one, so a window takes its own rows from the list by the same index.
+
+    Every cell of the answer joins these rows, so a window here is what narrows the answer
+    to the timesteps the caller asked for."""
     parameters.append(list(weighting))
     return (
         f"{alias} AS (SELECT {_TIMESTEP}, held[{_TIMESTEP} + 1] AS {_WEIGHT} "
-        f"FROM (SELECT ?::DOUBLE[] AS held), {_AXIS})"
+        f"FROM (SELECT ?::DOUBLE[] AS held), {_build_axis_rows(window, parameters)})"
     )
+
+
+def _build_window_filter(window: tuple[int, int] | None, parameters: list[object]) -> str:
+    """What narrows a stored read to the window, so the scan reads the window's rows alone
+    rather than every row of the horizon."""
+    if window is None:
+        return ""
+    parameters.extend(window)
+    return f" AND {_TIMESTEP} >= ? AND {_TIMESTEP} < ?"
+
+
+def _build_axis_rows(window: tuple[int, int] | None, parameters: list[object]) -> str:
+    """The whole time axis, or a window's own rows of it, named by their place in the
+    whole."""
+    if window is None:
+        return _AXIS
+    parameters.extend(window)
+    return f"(SELECT * FROM range(?, ?) AS axis({_TIMESTEP}))"
 
 
 def _build_reduced(leaf: ReducedLeaf, plan: AggregatePlan, parameters: list[object]) -> str:
