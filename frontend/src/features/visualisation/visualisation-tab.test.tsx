@@ -1,4 +1,4 @@
-import { focusManager } from "@tanstack/react-query";
+import { focusManager, type QueryClient } from "@tanstack/react-query";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
@@ -22,9 +22,11 @@ import {
 	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 	getListFrameworkMethodsMockHandler,
+	getListFrameworkViewPresetsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetRunResponseMock } from "@tz-ps-conductor/sdk/generated/runs/runs.faker";
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { getListNetworkViewsQueryKey } from "@tz-ps-conductor/sdk/generated/views/views";
 import axe from "axe-core";
 import { delay, HttpResponse } from "msw";
 import {
@@ -38,17 +40,33 @@ import {
 import { HOURS, setWindow, stubPlotRect } from "@/components/chart/testing";
 import { editField } from "@/features/drafts/draft";
 import { updateDraft } from "@/features/drafts/store";
-import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
+import { blankChart, cardOf } from "@/features/visualisation/cards";
 import {
-	updateChart,
-	useChartLists,
-} from "@/features/visualisation/use-chart-lists";
+	CARD_GAP,
+	CARD_ROW,
+	GROUPS_KEPT,
+	PREFERRED_PLOT,
+	SAVE_PAUSE,
+	ZOOM_STRIP_ROWS,
+} from "@/features/visualisation/constants";
+import { rowsFor, cardWidth as widthOf } from "@/features/visualisation/grid";
+import type { Card, ChartCard } from "@/features/visualisation/model";
 import type { ChartSettings } from "@/features/visualisation/utils";
 import { clipEvery } from "@/test/clipping";
+import {
+	ALL_ON_ONE,
+	DEFAULT_CARDS,
+	dashboardsServer,
+	INPUT_CARDS,
+	OBJECTIVE_CARD,
+	presetCard,
+	RESULT_CARDS,
+} from "@/test/dashboards";
 import { captureDownloads } from "@/test/download";
 import {
 	act,
 	cleanup,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -60,11 +78,38 @@ import { startUserpilot } from "@/test/usage-events";
 
 const downloads = captureDownloads();
 
+const chartRenders = vi.hoisted(() => new Map<string, number>());
+vi.mock("@/features/visualisation/chart-card", async (importOriginal) => {
+	const actual =
+		await importOriginal<
+			typeof import("@/features/visualisation/chart-card")
+		>();
+	return {
+		...actual,
+		ChartCard(props: Parameters<typeof actual.ChartCard>[0]) {
+			const { id } = props.settings;
+			chartRenders.set(id, (chartRenders.get(id) ?? 0) + 1);
+			return <actual.ChartCard {...props} />;
+		},
+	};
+});
+
 // The most positions over time the server answers; only its refusal steps a
 // chart's resolution down.
 let answerCap = Number.POSITIVE_INFINITY;
 
 const PAGE = "/projects/gb/networks/zonal/visualisation";
+// The default's charts that read results, first in its list, each kept in its place on
+// an unsolved version.
+const RESULT_TITLES = [
+	"Dispatch over time by carrier",
+	"Generation share by carrier",
+	"Nodal prices over time by bus",
+	"Curtailment by carrier",
+	"Emissions by carrier",
+	"Investment cost by carrier",
+	"Operating cost by carrier",
+];
 const LABELS = HOURS.snapshots.map(({ label }) => label);
 const TYPES: Record<string, string> = {
 	generators: "Generator",
@@ -83,6 +128,29 @@ let bodies: { body: ValueQuery; version: string | null }[];
 let respond: (body: ValueQuery) => Promise<GroupedValues> | GroupedValues;
 let cardWidth: number;
 let resizers: { callback: ResizeObserverCallback; target: Element }[];
+let dashboards: ReturnType<typeof dashboardsServer>;
+
+function serve(cards: readonly Card[]) {
+	dashboards = dashboardsServer([
+		{ id: "default", name: "Overview", cards: [...cards] },
+	]);
+	server.use(...dashboards.handlers);
+}
+
+const savedIds = () =>
+	dashboards.state.dashboards[0]?.cards.map(({ id }) => id);
+
+function changeElsewhere(queryClient: QueryClient, cards: readonly Card[]) {
+	dashboards.state.dashboards = dashboards.state.dashboards.map((each) => ({
+		...each,
+		cards: [...cards],
+	}));
+	return act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getListNetworkViewsQueryKey("gb", "zonal"),
+		}),
+	);
+}
 
 function stubIntersection() {
 	const observers: {
@@ -257,6 +325,35 @@ function stubDrag() {
 	});
 }
 
+// jsdom lays nothing out, so the grid is 0px wide unless this says otherwise. The
+// returned function widens or narrows it, as a window resize would.
+function stubGridWidth(width: number) {
+	let now = width;
+	const stubbed = Object.getOwnPropertyDescriptor(
+		Element.prototype,
+		"clientWidth",
+	) as PropertyDescriptor;
+	Object.defineProperty(Element.prototype, "clientWidth", {
+		configurable: true,
+		get(this: Element) {
+			return this.matches("[data-dashboard-grid]")
+				? now
+				: stubbed.get?.call(this);
+		},
+	});
+	onTestFinished(() => {
+		Object.defineProperty(Element.prototype, "clientWidth", stubbed);
+	});
+	return (next: number) => {
+		now = next;
+		act(() => {
+			for (const { callback, target } of resizers)
+				if (target.matches("[data-dashboard-grid]"))
+					callback([{ target } as ResizeObserverEntry], {} as ResizeObserver);
+		});
+	};
+}
+
 async function pickUp(title: string) {
 	const handle = within(await card(title)).getByRole("button", {
 		name: `Drag ${title}`,
@@ -267,13 +364,16 @@ async function pickUp(title: string) {
 	await userEvent.keyboard(" ");
 }
 
-// dnd-kit writes an announcement on the animation frame after the drag event.
+// dnd-kit writes an announcement on the animation frame after the drag event. The
+// dashboard tabs have a live region of their own.
 async function announced(text: string) {
 	await waitFor(async () => {
 		await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
 		expect(
-			document.querySelector('[id^="dnd-kit-announcement"]'),
-		).toHaveTextContent(text);
+			[...document.querySelectorAll('[id^="dnd-kit-announcement"]')].map(
+				({ textContent }) => textContent,
+			),
+		).toContainEqual(expect.stringContaining(text));
 	});
 }
 
@@ -296,7 +396,7 @@ function windowsSent(expression: string) {
 function titles() {
 	return screen
 		.getAllByRole("heading", { level: 2 })
-		.filter((heading) => !heading.closest('[role="dialog"]'))
+		.filter((heading) => !heading.closest("section[aria-label]"))
 		.map((heading) => heading.textContent);
 }
 
@@ -306,7 +406,8 @@ function card(title: string | RegExp) {
 
 beforeEach(() => {
 	answerCap = Number.POSITIVE_INFINITY;
-	useChartLists.setState(useChartLists.getInitialState(), true);
+	dashboards = dashboardsServer(ALL_ON_ONE);
+	server.use(...dashboards.handlers);
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -438,19 +539,48 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-test("an unsolved network shows the input charts for the types it has, and no result chart", async () => {
+test("an unsolved network keeps its result charts in their places, each asking for a solve and reading nothing", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
 	await screen.findByRole("heading", { name: "Installed capacity by carrier" });
 	expect(titles()).toEqual([
+		...RESULT_TITLES,
 		"Installed capacity by carrier",
 		"Capacity by bus, coloured by carrier",
 		"Availability over time by carrier",
 		"Marginal cost by carrier",
 		"Capital cost by carrier",
 	]);
+	for (const title of RESULT_TITLES)
+		expect(
+			within(await card(title)).getByText("Solve the network to see results."),
+		).toBeVisible();
+	expect(
+		screen.queryByRole("status", {
+			name: "Loading Dispatch over time by carrier",
+		}),
+	).toBeNull();
+	await settle();
+	expect(sent("Generator.p")).toEqual([]);
+	expect(screen.queryByText(/hidden until this version is solved/)).toBeNull();
+});
+
+test("an unsolved network's result charts read no values and export nothing", async () => {
+	// Arrange
+	serve(RESULT_CARDS);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	for (const title of RESULT_TITLES)
+		expect(
+			within(await card(title)).getByRole("button", { name: "Export" }),
+		).toBeDisabled();
+	await settle();
+	expect(bodies).toEqual([]);
 });
 
 test("a version with results shows its result charts first", async () => {
@@ -561,9 +691,6 @@ test("a chart over time on a network with no snapshots sends nothing and says wh
 	const chart = await card("Availability over time by carrier");
 	await within(chart).findByText("Nothing to chart");
 	expect(chart).toHaveTextContent("This network has no snapshots.");
-	expect(
-		within(chart).getByRole("button", { name: "Show data" }),
-	).toBeDisabled();
 	expect(within(chart).getByRole("button", { name: "Export" })).toBeDisabled();
 	await waitFor(() => expect(sent("Generator.marginal_cost")).toHaveLength(1));
 	expect(sent("Generator.p_max_pu")).toEqual([]);
@@ -892,17 +1019,19 @@ test("a card sends the request its settings describe, and prints its caption and
 
 	// Assert
 	const chart = await card("Capacity by bus, coloured by carrier");
-	await within(chart).findByText("Sum of p_nom by bus, coloured by carrier");
+	await within(chart).findByText(
+		"Sum of p_nom by bus, coloured by carrier · largest 50 of 585",
+	);
 	expect(sent("Generator.p_nom").map(({ body }) => body)).toContainEqual({
 		expression: "Generator.p_nom",
 		group_by: ["bus", "carrier"],
 		aggregate: "sum",
-		limits: { bus: { count: 100 } },
+		limits: { bus: { count: GROUPS_KEPT[6] } },
 		split_by_sign: true,
 	});
 	expect(
-		within(chart).getByText("Top 100 of 585 bus groups, by p_nom"),
-	).toBeTruthy();
+		within(chart).getByRole("button", { name: "Show all 585" }),
+	).toBeVisible();
 	expect(within(chart).queryByText(/^Largest .* by carrier$/)).toBeNull();
 	expect(within(chart).getByText("Generators")).toBeTruthy();
 	expect(within(chart).queryByText("1,423")).toBeNull();
@@ -940,20 +1069,12 @@ test("a chart over time asks as modelled first, and steps down only once the ser
 		),
 	};
 	answerCap = 100;
-	const [chart] = DEFAULT_CHARTS.filter(({ id }) => id === "availability");
-	useChartLists.setState({
-		lists: {
-			gb: {
-				zonal: [
-					{
-						...(chart as ChartSettings),
-						type: "stacked-area",
-						resolution: "as-modelled",
-					},
-				],
-			},
-		},
-	});
+	serve([
+		presetCard("availability", {
+			type: "stacked-area",
+			resolution: "as-modelled",
+		}),
+	]);
 
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
@@ -970,16 +1091,11 @@ test("a chart over time asks as modelled first, and steps down only once the ser
 	expect(screen.queryByText("Too much data")).toBeNull();
 });
 
+const AS_MODELLED = presetCard("availability", { resolution: "as-modelled" });
+
 function asModelled(timesteps: string[]) {
 	current = { ...current, timesteps };
-	const [chart] = DEFAULT_CHARTS.filter(({ id }) => id === "availability");
-	useChartLists.setState({
-		lists: {
-			gb: {
-				zonal: [{ ...(chart as ChartSettings), resolution: "as-modelled" }],
-			},
-		},
-	});
+	serve([AS_MODELLED]);
 }
 
 test("a chart over hourly snapshots opens on the first week, and Reset zoom shows the whole period", async () => {
@@ -1084,23 +1200,14 @@ test("a chart changed from outside after an empty first week tries the first wee
 				}
 			: answered;
 	};
-	const [settings] = useChartLists.getState().lists.gb?.zonal ?? [];
-	await renderWithRouter({ initialLocation: PAGE });
+	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("p_max_pu over time, coloured by carrier");
 	const dates = () =>
 		within(chart).getByRole("button", { name: /^Time window/ });
 	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 30 Jan 2011"));
 
 	// Act
-	act(() =>
-		useChartLists.setState({
-			lists: {
-				gb: {
-					zonal: [{ ...(settings as ChartSettings), aggregate: "sum" }],
-				},
-			},
-		}),
-	);
+	await changeElsewhere(queryClient, [{ ...AS_MODELLED, aggregate: "sum" }]);
 
 	// Assert
 	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 7 Jan 2011"));
@@ -1125,8 +1232,7 @@ test("a zoom stays on a chart changed from outside after an empty first week", a
 				}
 			: answered;
 	};
-	const [settings] = useChartLists.getState().lists.gb?.zonal ?? [];
-	await renderWithRouter({ initialLocation: PAGE });
+	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("p_max_pu over time, coloured by carrier");
 	const dates = () =>
 		within(chart).getByRole("button", { name: /^Time window/ });
@@ -1140,15 +1246,7 @@ test("a zoom stays on a chart changed from outside after an empty first week", a
 	await delay(400);
 
 	// Act
-	act(() =>
-		useChartLists.setState({
-			lists: {
-				gb: {
-					zonal: [{ ...(settings as ChartSettings), aggregate: "sum" }],
-				},
-			},
-		}),
-	);
+	await changeElsewhere(queryClient, [{ ...AS_MODELLED, aggregate: "sum" }]);
 
 	// Assert
 	const summed = () =>
@@ -1175,25 +1273,18 @@ test("a chart moved back to As modelled from outside the card opens on its first
 			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
 		),
 	);
-	const [settings] = useChartLists.getState().lists.gb?.zonal ?? [];
-	const at = (resolution: ChartSettings["resolution"]) =>
-		act(() =>
-			useChartLists.setState({
-				lists: {
-					gb: { zonal: [{ ...(settings as ChartSettings), resolution }] },
-				},
-			}),
-		);
-	await renderWithRouter({ initialLocation: PAGE });
+	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
+	const at = (resolution: ChartCard["resolution"]) =>
+		changeElsewhere(queryClient, [{ ...AS_MODELLED, resolution }]);
 	const chart = await card("p_max_pu over time, coloured by carrier");
 	const dates = () =>
 		within(chart).getByRole("button", { name: /^Time window/ });
 	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 7 Jan 2011"));
-	at("daily");
+	await at("daily");
 	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 30 Jan 2011"));
 
 	// Act
-	at("as-modelled");
+	await at("as-modelled");
 
 	// Assert
 	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 7 Jan 2011"));
@@ -1660,26 +1751,18 @@ test("a card sends the filter its applied rows describe, for its type, and says 
 	carriers = [
 		{ component_type: "Carrier", name: "onwind", nice_name: "Onshore wind" },
 	];
-	useChartLists.setState({
-		lists: {
-			gb: {
-				zonal: [
-					{
-						...(DEFAULT_CHARTS.find(
-							({ id }) => id === "installed-capacity",
-						) as ChartSettings),
-						filter: {
-							match: "all",
-							conditions: [
-								{ id: "a", key: "carrier", operator: "in", values: ["onwind"] },
-								{ id: "b", key: "bus", operator: "in", values: [] },
-							],
-						},
-					},
+	serve([
+		presetCard("installed-capacity", {
+			filter: {
+				component_type: "Generator",
+				match: "all",
+				conditions: [
+					{ key: "carrier", operator: "in", values: ["onwind"] },
+					{ key: "bus", operator: "in", values: [] },
 				],
 			},
-		},
-	});
+		}),
+	]);
 
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
@@ -1730,249 +1813,21 @@ const PER_BUS: ChartSettings = {
 	aggregate: "sum",
 	resolution: "as-modelled",
 	type: "column",
-	width: "full",
+	cols: 12,
+	rows: 7,
 	xLimit: "largest",
 	filter: { match: "all", conditions: [] },
 };
 
 function withPerBus() {
-	useChartLists.setState({
-		lists: { gb: { zonal: [...DEFAULT_CHARTS, PER_BUS] } },
-	});
-}
-
-// 20 buses when the request limits them, else 21; c0 holds the bus's number, c1 100.
-function byBus(body: ValueQuery): GroupedValues {
-	if (body.expression !== "Generator.p_nom" || body.group_by?.[0] !== "bus")
-		return answer(body);
-	const count = body.limits?.bus ? 20 : 21;
-	return {
-		...answer(body),
-		keys: [
-			{
-				by: "bus",
-				values: Array.from({ length: count }, (_, index) => `bus ${index}`),
-				total: 21,
-				has_other: false,
-			},
-			{ by: "carrier", values: ["c0", "c1"], total: 2, has_other: false },
-		],
-		series: [
-			{
-				groups: [0],
-				values: Array.from({ length: count }, (_, index) => index + 1),
-				negative: null,
-			},
-			{
-				groups: [1],
-				values: Array.from({ length: count }, () => 100),
-				negative: null,
-			},
-		],
-	};
-}
-
-function tableRequests() {
-	return sent("Generator.p_nom").filter(
-		({ body }) =>
-			body.group_by?.[0] === "bus" && body.limits?.bus === undefined,
-	);
+	serve([...DEFAULT_CARDS, cardOf(PER_BUS)]);
 }
 
 function texts(elements: HTMLElement[]) {
 	return elements.map((element) => element.textContent);
 }
 
-// The grid's role is on the page before its rows and headers are drawn.
-async function findGrid(container: HTMLElement, name?: string) {
-	const grid = await within(container).findByRole(
-		"grid",
-		name === undefined ? undefined : { name },
-	);
-	await within(grid).findAllByRole("gridcell");
-	return grid;
-}
-
-function headers(grid: HTMLElement) {
-	return within(grid)
-		.getAllByRole("columnheader")
-		.map((header) => header.textContent?.trim());
-}
-
-function gridRows(grid: HTMLElement) {
-	return within(grid)
-		.getAllByRole("row")
-		.filter((row) => within(row).queryAllByRole("gridcell").length > 0)
-		.map((row) => texts(within(row).getAllByRole("gridcell")));
-}
-
-test("Show data lists every group, from its own request sent only when opened", async () => {
-	// Arrange
-	respond = byBus;
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Capacity by bus, coloured by carrier");
-	await within(chart).findByRole("img", {
-		name: "Capacity by bus, coloured by carrier",
-	});
-	expect(tableRequests()).toEqual([]);
-
-	// Act
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-
-	// Assert
-	const table = await findGrid(chart, "Capacity by bus, coloured by carrier");
-	expect(tableRequests().map(({ body }) => body)).toEqual([
-		{
-			expression: "Generator.p_nom",
-			group_by: ["bus", "carrier"],
-			aggregate: "sum",
-			limits: {},
-			split_by_sign: true,
-		},
-	]);
-	expect(headers(table)).toEqual(["bus", "c0 MW", "c1 MW"]);
-	const rows = gridRows(table);
-	expect(rows).toHaveLength(21);
-	expect(rows[20]).toEqual(["bus 20", "21", "100"]);
-	const button = within(chart).getByRole("button", { name: "Hide data" });
-	expect(button).toHaveAttribute("aria-expanded", "true");
-	expect(
-		document.getElementById(button.getAttribute("aria-controls") ?? ""),
-	).toContainElement(table);
-});
-
-test("Show data's label columns do not sort, as text would put bus 10 before bus 2", async () => {
-	// Arrange
-	respond = byBus;
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Capacity by bus, coloured by carrier");
-
-	// Act
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-
-	// Assert
-	const table = await findGrid(chart);
-	const [bus, ...values] = within(table).getAllByRole("columnheader");
-	expect(bus).not.toHaveAttribute("aria-sort");
-	expect(values[0]).toHaveAttribute("aria-sort", "none");
-});
-
-test("a table refused as too large says so, and keeps the chart", async () => {
-	// Arrange
-	respond = (body) => {
-		if (body.group_by?.[0] === "bus" && body.limits?.bus === undefined)
-			throw problem(
-				422,
-				"/problems/query-too-large",
-				"This formula reads 23.2 million values.",
-			);
-		return byBus(body);
-	};
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Capacity by bus, coloured by carrier");
-	await within(chart).findByRole("img", {
-		name: "Capacity by bus, coloured by carrier",
-	});
-
-	// Act
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-
-	// Assert
-	expect(await within(chart).findByRole("alert")).toHaveTextContent(
-		"Too much data",
-	);
-	expect(chart).toHaveTextContent("This formula reads 23.2 million values.");
-	expect(
-		within(chart).getByRole("img", {
-			name: "Capacity by bus, coloured by carrier",
-		}),
-	).toBeTruthy();
-});
-
-test("a faceted chart's table leads with the facet, lists the panels the chart left out, and one column of the value when nothing colours it", async () => {
-	// Arrange
-	withPerBus();
-	respond = (body) => {
-		if (body.group_by?.join() !== "carrier,bus") return answer(body);
-		const count = body.limits?.bus ? 12 : 13;
-		return {
-			...answer(body),
-			keys: [
-				{ by: "carrier", values: ["carrier a"], total: 1, has_other: false },
-				{
-					by: "bus",
-					values: Array.from({ length: count }, (_, bus) => `bus ${bus}`),
-					total: 13,
-					has_other: false,
-				},
-			],
-			series: Array.from({ length: count }, (_, bus) => ({
-				groups: [bus],
-				values: [bus + 1],
-				negative: null,
-			})),
-		};
-	};
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("p_nom by carrier, per bus");
-
-	// Act
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-
-	// Assert
-	const table = await findGrid(chart);
-	expect(headers(table)).toEqual(["bus", "carrier", "Sum p_nom MW"]);
-	const rows = gridRows(table);
-	expect(rows).toHaveLength(13);
-	expect(rows[12]).toEqual(["bus 12", "carrier a", "13"]);
-	expect(
-		sent("Generator.p_nom")
-			.filter(({ body }) => body.group_by?.join() === "carrier,bus")
-			.map(({ body }) => body.limits),
-	).toContainEqual({});
-});
-
-test("Show data on a chart over time lists its snapshots, and follows a zoom", async () => {
-	// Arrange
-	current = {
-		...current,
-		results_run_id: "run-1",
-		component_counts: { buses: 585 },
-	};
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Nodal prices over time by bus");
-	await within(chart).findByRole("img", {
-		name: "Nodal prices over time by bus",
-	});
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-	const table = await findGrid(chart);
-	expect(headers(table)[0]).toBe("Time");
-	expect(gridRows(table).map(([time]) => time)).toEqual(LABELS);
-	await userEvent.click(
-		within(chart).getByRole("button", { name: /^Time window/ }),
-	);
-
-	// Act
-	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
-
-	// Assert
-	await waitFor(() =>
-		expect(gridRows(table).map(([time]) => time)).toEqual(LABELS.slice(2, 12)),
-	);
-	expect(sent("Bus.marginal_price")).toHaveLength(1);
-});
-
-test("Full view shows the type and title, and Esc exits to its button", async () => {
+test("Full view shows the type and title, and Esc returns to the card's menu", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Installed capacity by carrier");
@@ -1982,19 +1837,23 @@ test("Full view shows the type and title, and Esc exits to its button", async ()
 	await userEvent.click(button);
 
 	// Assert
-	const dialog = await screen.findByRole("dialog", {
+	const dialog = await screen.findByRole("region", {
 		name: "Generators · Installed capacity by carrier",
 	});
 	await within(dialog).findByRole("img", {
 		name: "Installed capacity by carrier",
 	});
-	expect(
-		within(dialog).getByRole("button", { name: "Exit full view" }),
-	).toBeTruthy();
+	expect(within(dialog).getByRole("button", { name: "Done" })).toBeTruthy();
 	expect(within(dialog).queryByRole("button", { name: /actions$/ })).toBeNull();
 	await userEvent.keyboard("{Escape}");
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	expect(document.activeElement).toBe(button);
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: / · / })).toBeNull(),
+	);
+	expect(document.activeElement).toBe(
+		within(await card("Installed capacity by carrier")).getByRole("button", {
+			name: "Installed capacity by carrier actions",
+		}),
+	);
 });
 
 test("a Customise change in full view shows on the card in the list", async () => {
@@ -2005,129 +1864,32 @@ test("a Customise change in full view shows on the card in the list", async () =
 			name: "Full view",
 		}),
 	);
-	const dialog = await screen.findByRole("dialog", {
+	const dialog = await screen.findByRole("region", {
 		name: "Generators · Installed capacity by carrier",
 	});
 	await userEvent.click(
 		within(dialog).getByRole("button", { name: /^Customise/ }),
 	);
-	const popover = await screen.findByRole("dialog", { name: "Customise" });
+	const popover = await screen.findByRole("complementary", {
+		name: "Customise",
+	});
 
 	// Act
 	await userEvent.click(within(popover).getByLabelText("Aggregation"));
 	await userEvent.click(await screen.findByRole("option", { name: "Average" }));
 	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
-	await userEvent.keyboard("{Escape}");
-	await screen.findByRole("dialog", { name: "Generators · p_nom by carrier" });
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Exit full view" }),
-	);
+	await screen.findByRole("region", { name: "Generators · p_nom by carrier" });
+	await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
 
 	// Assert
 	await waitFor(() =>
-		expect(screen.queryByRole("dialog", { name: /Generators/ })).toBeNull(),
+		expect(screen.queryByRole("region", { name: / · / })).toBeNull(),
 	);
 	const listed = await card("p_nom by carrier");
 	await within(listed).findByText("Average of p_nom by carrier");
 });
 
-test("the table prints a small value in full beside a measured 0, and others to 3 decimals", async () => {
-	// Arrange
-	respond = (body) =>
-		body.expression === "Generator.p_nom" && body.group_by?.join() === "carrier"
-			? {
-					...answer(body),
-					keys: [
-						{
-							by: "carrier",
-							values: ["wind", "gas", "coal"],
-							total: 3,
-							has_other: false,
-						},
-					],
-					series: [
-						{ groups: [], values: [0.0004, 0, 3166.98030901], negative: null },
-					],
-				}
-			: answer(body);
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Installed capacity by carrier");
-
-	// Act
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-
-	// Assert
-	const table = await findGrid(chart);
-	expect(gridRows(table).map((row) => row.at(-1))).toEqual([
-		"0.0004",
-		"0",
-		"3,166.98",
-	]);
-});
-
-test("Show data controls its region before the table can be read", async () => {
-	// Arrange
-	stubIntersection();
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Installed capacity by carrier");
-
-	// Act
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-
-	// Assert
-	const button = within(chart).getByRole("button", { name: "Hide data" });
-	expect(
-		document.getElementById(button.getAttribute("aria-controls") ?? ""),
-	).not.toBeNull();
-	expect(bodies).toEqual([]);
-});
-
-test("an open table whose version was retired reads the network again, without its error", async () => {
-	// Arrange
-	let release = () => {};
-	const reread = new Promise<void>((resolve) => {
-		release = resolve;
-	});
-	respond = (body) => {
-		const table =
-			body.expression === "Generator.p_nom" &&
-			body.limits?.carrier === undefined;
-		if (table && current.version_id === "v7") {
-			current = { ...current, version_id: "v8" };
-			throw problem(404, "/problems/version-not-found", "No such version.");
-		}
-		return answer(body);
-	};
-	server.use(
-		getGetNetworkMockHandler(async () => {
-			if (current.version_id === "v8") await reread;
-			return current;
-		}),
-	);
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Installed capacity by carrier");
-	await within(chart).findByRole("img", {
-		name: "Installed capacity by carrier",
-	});
-
-	// Act
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-
-	// Assert
-	await waitFor(() => expect(current.version_id).toBe("v8"));
-	await delay(100);
-	expect(screen.queryByText("No such version.")).toBeNull();
-	await act(async () => release());
-	await waitFor(() => expect(bodies.at(-1)?.version).toBe("v8"));
-});
-
-test("full view names the types its formula spans, and its header runs Customise, Show data, Export, Full view, then the menu", async () => {
+test("full view names the types its formula spans, and its header runs Customise, Export, Full view, then the menu", async () => {
 	// Arrange
 	respond = (body) => ({
 		...answer(body),
@@ -2137,250 +1899,27 @@ test("full view names the types its formula spans, and its header runs Customise
 	const chart = await card("Installed capacity by carrier");
 	await within(chart).findByText("Several types");
 
-	// Act
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Full view" }),
-	);
-
-	// Assert
-	const dialog = await screen.findByRole("dialog", {
-		name: "Several types · Installed capacity by carrier",
-	});
-	expect(within(dialog).getByRole("button", { name: "Export" })).toBeVisible();
 	const actions = within(chart)
 		.getAllByRole("button", { hidden: true })
 		.map((button) => button.getAttribute("aria-label") ?? button.textContent)
 		.filter((name) => name !== null && !name.startsWith("Drag"));
-	expect(actions.slice(0, 5)).toEqual([
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Full view" }),
+	);
+
+	// Assert
+	const dialog = await screen.findByRole("region", {
+		name: "Several types · Installed capacity by carrier",
+	});
+	expect(within(dialog).getByRole("button", { name: "Export" })).toBeVisible();
+	expect(actions.slice(0, 4)).toEqual([
 		expect.stringMatching(/^Customise/),
-		"Show data",
 		"Export",
 		"Full view",
 		"Installed capacity by carrier actions",
 	]);
-});
-
-test("a Customise change in full view starts the card in the list over", async () => {
-	// Arrange
-	current = {
-		...current,
-		results_run_id: "run-1",
-		component_counts: { buses: 585 },
-	};
-	answerCap = 40;
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Nodal prices over time by bus");
-	await within(chart).findByRole("img", {
-		name: "Nodal prices over time by bus",
-	});
-	await userEvent.click(
-		within(chart).getByRole("button", { name: /^Time window/ }),
-	);
-	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
-	await waitFor(() =>
-		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
-	);
-	await userEvent.keyboard("{Escape}");
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Full view" }),
-	);
-	const dialog = await screen.findByRole("dialog", { name: /Nodal prices/ });
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: /^Customise/ }),
-	);
-	const popover = await screen.findByRole("dialog", { name: "Customise" });
-
-	// Act
-	await userEvent.click(within(popover).getByLabelText("Aggregation"));
-	await userEvent.click(await screen.findByRole("option", { name: "Maximum" }));
-	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
-	await userEvent.keyboard("{Escape}");
-	await userEvent.click(
-		await within(dialog).findByRole("button", { name: "Exit full view" }),
-	);
-
-	// Assert
-	await waitFor(() =>
-		expect(screen.queryByRole("dialog", { name: /Bus/ })).toBeNull(),
-	);
-	await card(/over time, coloured by component$/);
-	await waitFor(() =>
-		expect(
-			windowsSent("Bus.marginal_price").filter(
-				({ body }) => body.aggregate === "max",
-			).length,
-		).toBeGreaterThan(0),
-	);
-	expect(
-		windowsSent("Bus.marginal_price")
-			.filter(({ body }) => body.aggregate === "max")
-			.map(({ body }) => body.time?.offset),
-	).not.toContain(2);
-});
-
-test("a long table holds every row in the grid", async () => {
-	// Arrange
-	respond = (body) => {
-		if (body.group_by?.[0] !== "bus" || body.limits?.bus) return byBus(body);
-		const buses = Array.from({ length: 600 }, (_, bus) => `bus ${bus}`);
-		return {
-			...answer(body),
-			keys: [
-				{ by: "bus", values: buses, total: 600, has_other: false },
-				{ by: "carrier", values: ["c0"], total: 1, has_other: false },
-			],
-			series: [
-				{ groups: [0], values: buses.map((_, bus) => bus), negative: null },
-			],
-		};
-	};
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Capacity by bus, coloured by carrier");
-
-	// Act
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-
-	// Assert
-	const table = await findGrid(chart);
-	// The header row and 600 rows; AG Grid draws at most 500 of them at once.
-	await waitFor(() => expect(table).toHaveAttribute("aria-rowcount", "601"));
-});
-
-test("a zoom the drawn answer covers keeps the table at the drawn resolution while the finer answer is asked for", async () => {
-	// Arrange
-	current = {
-		...current,
-		results_run_id: "run-1",
-		component_counts: { buses: 585 },
-	};
-	answerCap = 40;
-	let release = () => {};
-	respond = async (body) => {
-		if (body.time?.offset === 2)
-			await new Promise<void>((resolve) => {
-				release = resolve;
-			});
-		return answer(body);
-	};
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Nodal prices over time by bus");
-	await within(chart).findByRole("img", {
-		name: "Nodal prices over time by bus",
-	});
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-	await findGrid(chart);
-	await userEvent.click(
-		within(chart).getByRole("button", { name: /^Time window/ }),
-	);
-
-	// Act
-	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
-	await waitFor(() =>
-		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
-	);
-
-	// Assert
-	expect(
-		gridRows(within(chart).getByRole("grid")).map(([time]) => time),
-	).toEqual(["2011-01-01 00:00"]);
-	await act(async () => release());
-});
-
-test("a Customise change asks the table for the new chart, and shows none of the old values", async () => {
-	// Arrange
-	respond = (body) =>
-		body.aggregate === "max" ? { ...answer(body), series: [] } : answer(body);
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Installed capacity by carrier");
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-	const table = await findGrid(chart);
-	expect(gridRows(table).map((row) => row.at(-1))).toEqual(["10"]);
-	await userEvent.click(
-		within(chart).getByRole("button", { name: /^Customise/ }),
-	);
-	const popover = await screen.findByRole("dialog", { name: "Customise" });
-
-	// Act
-	await userEvent.click(within(popover).getByLabelText("Aggregation"));
-	await userEvent.click(await screen.findByRole("option", { name: "Maximum" }));
-	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
-
-	// Assert
-	await waitFor(() =>
-		expect(
-			sent("Generator.p_nom").map(({ body }) => [body.aggregate, body.limits]),
-		).toContainEqual(["max", {}]),
-	);
-	const changed = await card("p_nom by carrier");
-	await waitFor(() =>
-		expect(
-			within(changed).queryByRole("status", { name: "Loading data" }),
-		).toBeNull(),
-	);
-	expect(within(changed).queryAllByRole("gridcell", { hidden: true })).toEqual(
-		[],
-	);
-});
-
-// The table's own request for Installed capacity: no limit on the carriers.
-const installedTable = (body: ValueQuery) =>
-	body.expression === "Generator.p_nom" &&
-	body.group_by?.join() === "carrier" &&
-	body.limits?.carrier === undefined;
-
-test("a table with no values says there is nothing to chart", async () => {
-	// Arrange
-	respond = (body) =>
-		installedTable(body) ? { ...answer(body), series: [] } : answer(body);
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Installed capacity by carrier");
-	await within(chart).findByRole("img", {
-		name: "Installed capacity by carrier",
-	});
-
-	// Act
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-
-	// Assert
-	await within(chart).findByText("Nothing to chart");
-	expect(chart).toHaveTextContent("No component gives this formula a value.");
-	expect(within(chart).queryByRole("grid")).toBeNull();
-});
-
-test("a table the language refuses shows its message, with no Try again", async () => {
-	// Arrange
-	respond = (body) => {
-		if (installedTable(body))
-			throw problem(
-				422,
-				"/problems/invalid-derived-values",
-				"p_nom is divided by zero.",
-			);
-		return answer(body);
-	};
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Installed capacity by carrier");
-	await within(chart).findByRole("img", {
-		name: "Installed capacity by carrier",
-	});
-
-	// Act
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-
-	// Assert
-	await within(chart).findByText("This formula could not be worked out");
-	expect(chart).toHaveTextContent("p_nom is divided by zero.");
-	expect(within(chart).queryByRole("button", { name: "Try again" })).toBeNull();
 });
 
 test("a faceted chart in full view asks for up to 40 panels", async () => {
@@ -2398,7 +1937,7 @@ test("a faceted chart in full view asks for up to 40 panels", async () => {
 	);
 
 	// Assert
-	await screen.findByRole("dialog");
+	await screen.findByRole("region", { name: / · / });
 	await waitFor(() =>
 		expect(
 			sent("Generator.p_nom").map(({ body }) => body.limits),
@@ -2409,14 +1948,13 @@ test("a faceted chart in full view asks for up to 40 panels", async () => {
 	);
 });
 
-test("the table and full view have no accessibility violations", async () => {
+test("the card and full view have no accessibility violations", async () => {
 	// Arrange
 	const { container } = await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Installed capacity by carrier");
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-	await findGrid(chart);
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
 	expect((await axe.run(container)).violations).toEqual([]);
 
 	// Act
@@ -2425,7 +1963,7 @@ test("the table and full view have no accessibility violations", async () => {
 	);
 
 	// Assert
-	const dialog = await screen.findByRole("dialog");
+	const dialog = await screen.findByRole("region", { name: / · / });
 	await within(dialog).findByRole("img", {
 		name: "Installed capacity by carrier",
 	});
@@ -2445,64 +1983,52 @@ async function choose(title: string, action: string) {
 	);
 }
 
-test("Add chart appends a blank full-width card, scrolls to it and asks for nothing", async () => {
+async function widthMenu(title: string) {
+	await userEvent.click(
+		within(await cardMenu(title)).getByRole("menuitem", { name: "Width" }),
+	);
+	await waitFor(() => expect(screen.getAllByRole("menu")).toHaveLength(2));
+	return screen.getAllByRole("menu")[1] as HTMLElement;
+}
+
+const frameOf = (chart: HTMLElement) =>
+	chart.closest<HTMLElement>("[data-chart-id]");
+
+// A card's place in the grid, in columns or rows, as its style holds it.
+const spans = (count: number) => `span ${count}`;
+
+// The dashboard tabs scroll their open tab into view too.
+test("Add chart appends a blank half-width card, opens it in its editor and asks for nothing", async () => {
 	// Arrange
-	const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
-	onTestFinished(() => scrolled.mockRestore());
-	await renderWithRouter({ initialLocation: PAGE });
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
 
 	// Assert
-	expect(titles().at(-1)).toBe("New chart");
-	const added = await card("New chart");
+	await waitFor(() =>
+		expect(router.state.location.pathname).toMatch(
+			new RegExp(`^${PAGE}/default/cards/[^/]+$`),
+		),
+	);
 	await waitFor(() =>
 		expect(
-			within(screen.getByRole("dialog", { name: "Customise" })).getByLabelText(
-				"Component",
-			),
+			within(
+				screen.getByRole("complementary", { name: "Customise" }),
+			).getByLabelText("Component"),
 		).toHaveFocus(),
 	);
-	expect(within(added).getByText("Set up this chart")).toBeVisible();
-	expect(scrolled.mock.contexts.at(-1)).toBe(added.parentElement);
+	expect(await screen.findByText("Set up this chart")).toBeVisible();
+	await userEvent.click(screen.getByRole("button", { name: "Done" }));
+	expect(titles().at(-1)).toBe("New chart");
 	expect(
-		within(await cardMenu("New chart")).getByRole("menuitem", {
-			name: "Half width",
+		within(await widthMenu("New chart")).getByRole("menuitemradio", {
+			name: "1/2",
 		}),
-	).toBeVisible();
+	).toHaveAttribute("aria-checked", "true");
 	await settle();
 	expect(sent("")).toEqual([]);
-});
-
-test("a new card opens Customise and scrolls once, not again when it remounts on a new version", async () => {
-	// Arrange
-	const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
-	onTestFinished(() => scrolled.mockRestore());
-	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
-	await screen.findByRole("heading", { name: "Capital cost by carrier" });
-	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
-	await screen.findByRole("dialog", { name: "Customise" });
-	await userEvent.keyboard("{Escape}");
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	const before = document.querySelector('[data-chart-id="installed-capacity"]');
-
-	// Act
-	current = { ...current, version_id: "v8" };
-	await act(() => queryClient.invalidateQueries());
-	await waitFor(() => {
-		const remounted = document.querySelector(
-			'[data-chart-id="installed-capacity"]',
-		);
-		expect(remounted).not.toBe(null);
-		expect(remounted).not.toBe(before);
-	});
-	await settle();
-
-	// Assert
-	expect(screen.queryByRole("dialog")).toBeNull();
-	expect(scrolled).toHaveBeenCalledTimes(1);
 });
 
 test("Add chart opens Customise on Component, and the blank card's Customise opens it again", async () => {
@@ -2514,11 +2040,15 @@ test("Add chart opens Customise on Component, and the blank card's Customise ope
 	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
 
 	// Assert
-	const popover = await screen.findByRole("dialog", { name: "Customise" });
+	const popover = await screen.findByRole("complementary", {
+		name: "Customise",
+	});
 	expect(within(popover).getByLabelText("Component")).toBeVisible();
 	expect(within(popover).queryByLabelText("X axis")).toBeNull();
 	await userEvent.keyboard("{Escape}");
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: / · / })).toBeNull(),
+	);
 	const added = await card("New chart");
 	await userEvent.click(
 		within(added)
@@ -2526,17 +2056,23 @@ test("Add chart opens Customise on Component, and the blank card's Customise ope
 			.at(-1) as HTMLElement,
 	);
 	expect(
-		await screen.findByRole("dialog", { name: "Customise" }),
+		await screen.findByRole("complementary", { name: "Customise" }),
 	).toBeVisible();
 });
 
+function withDefaultChanged(change: Partial<ChartCard>) {
+	serve(
+		DEFAULT_CARDS.map((each) =>
+			each.id === "installed-capacity"
+				? presetCard("installed-capacity", change)
+				: each,
+		),
+	);
+}
+
 test("Reset to preset is in the menu of a changed default only, and a duplicate is not one", async () => {
 	// Arrange
-	updateChart(
-		{ project: "gb", name: "zonal", framework: "pypsa" },
-		"installed-capacity",
-		{ aggregate: "mean" },
-	);
+	withDefaultChanged({ aggregate: "mean" });
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 	const changed = "p_nom by carrier";
@@ -2567,23 +2103,18 @@ test("Reset to preset is in the menu of a changed default only, and a duplicate 
 			name: "Reset to preset",
 		}),
 	);
-	expect(titles()[0]).toBe("Installed capacity by carrier");
+	expect(titles()[RESULT_TITLES.length]).toBe("Installed capacity by carrier");
 });
 
 test("Reset to preset is in the menu of a default whose only change is a filter, and clears it", async () => {
 	// Arrange
-	updateChart(
-		{ project: "gb", name: "zonal", framework: "pypsa" },
-		"installed-capacity",
-		{
-			filter: {
-				match: "all",
-				conditions: [
-					{ id: "a", key: "carrier", operator: "in", values: ["x"] },
-				],
-			},
+	withDefaultChanged({
+		filter: {
+			component_type: "Generator",
+			match: "all",
+			conditions: [{ key: "carrier", operator: "in", values: ["x"] }],
 		},
-	);
+	});
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 
@@ -2591,24 +2122,62 @@ test("Reset to preset is in the menu of a default whose only change is a filter,
 	await choose("Installed capacity by carrier for x", "Reset to preset");
 
 	// Assert
-	expect(titles()[0]).toBe("Installed capacity by carrier");
+	expect(titles()[RESULT_TITLES.length]).toBe("Installed capacity by carrier");
 });
 
-test("Duplicate, Move up, Move down and Half width change the list, and the change survives a reload", async () => {
+test("Duplicate and Width change the list, and save it", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 
 	// Act
 	await choose("Capacity by bus, coloured by carrier", "Duplicate");
-	await choose("Marginal cost by carrier", "Move up");
-	await choose("Installed capacity by carrier", "Move down");
-	await choose("Capital cost by carrier", "Full width");
-	const saved = localStorage.getItem("conductor:chart-lists");
+	const widths = await widthMenu("Capital cost by carrier");
+	await userEvent.click(
+		within(widths).getByRole("menuitemradio", { name: "Full" }),
+	);
+
+	// Assert
+	expect(titles()).toEqual([
+		...RESULT_TITLES,
+		"Installed capacity by carrier",
+		"Capacity by bus, coloured by carrier",
+		"p_nom by bus, coloured by carrier",
+		"Availability over time by carrier",
+		"Marginal cost by carrier",
+		"Capital cost by carrier",
+	]);
+	expect(
+		within(widths).getByRole("menuitemradio", { name: "Full" }),
+	).toHaveAttribute("aria-checked", "true");
+	await waitFor(() => {
+		const cards = dashboards.state.dashboards[0]?.cards ?? [];
+		expect(cards).toHaveLength(DEFAULT_CARDS.length + 1);
+		expect(cards.find(({ id }) => id === "capital-cost")?.cols).toBe(12);
+	});
+});
+
+test("a card moved in one browser is in its new place after a reload in another", async () => {
+	// Arrange
+	serve(INPUT_CARDS);
+	stubDrag();
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	await pickUp("Installed capacity by carrier");
+	await announced(
+		"Picked up Installed capacity by carrier, at position 1 of 5.",
+	);
+	await userEvent.keyboard("{ArrowDown}");
+	await announced("Installed capacity by carrier is at position 2 of 5.");
+	await userEvent.keyboard(" ");
+	await waitFor(() =>
+		expect(savedIds()?.indexOf("installed-capacity")).toBeGreaterThan(
+			savedIds()?.indexOf("capacity-by-bus") ?? Number.POSITIVE_INFINITY,
+		),
+	);
 	cleanup();
-	act(() => useChartLists.setState(useChartLists.getInitialState(), true));
-	localStorage.setItem("conductor:chart-lists", saved ?? "");
-	await act(() => useChartLists.persist.rehydrate());
+
+	// Act
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
@@ -2616,68 +2185,810 @@ test("Duplicate, Move up, Move down and Half width change the list, and the chan
 	expect(titles()).toEqual([
 		"Capacity by bus, coloured by carrier",
 		"Installed capacity by carrier",
-		"p_nom by bus, coloured by carrier",
-		"Marginal cost by carrier",
 		"Availability over time by carrier",
+		"Marginal cost by carrier",
 		"Capital cost by carrier",
 	]);
-	expect(
-		within(await cardMenu("Capital cost by carrier")).getByRole("menuitem", {
-			name: "Half width",
-		}),
-	).toBeVisible();
 });
 
-test("moving a card past one the version hides leaves the hidden card in its slot", async () => {
+test("moving a card past one the network cannot draw leaves the hidden card in its slot", async () => {
 	// Arrange
-	const chart = (id: string) =>
-		DEFAULT_CHARTS.find((each) => each.id === id) as ChartSettings;
-	useChartLists.setState({
-		lists: {
-			gb: {
-				zonal: [
-					chart("installed-capacity"),
-					chart("dispatch"),
-					chart("marginal-cost"),
-				],
-			},
-		},
-	});
+	serve([
+		presetCard("installed-capacity"),
+		presetCard("state-of-charge"),
+		presetCard("marginal-cost"),
+	]);
+	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Marginal cost by carrier" });
 
 	// Act
-	await choose("Marginal cost by carrier", "Move up");
+	await pickUp("Installed capacity by carrier");
+	await announced(
+		"Picked up Installed capacity by carrier, at position 1 of 2.",
+	);
+	await userEvent.keyboard("{ArrowDown}");
+	await announced("Installed capacity by carrier is at position 2 of 2.");
+	await userEvent.keyboard(" ");
 
 	// Assert
-	expect(useChartLists.getState().lists.gb?.zonal?.map(({ id }) => id)).toEqual(
-		["marginal-cost", "dispatch", "installed-capacity"],
+	await waitFor(() =>
+		expect(savedIds()).toEqual([
+			"marginal-cost",
+			"state-of-charge",
+			"installed-capacity",
+		]),
 	);
 });
 
-test("Move up is off on the first card and Move down on the last", async () => {
+test("a right-click on a card opens its menu there, with the header's actions first", async () => {
 	// Arrange
+	serve([presetCard("installed-capacity"), presetCard("marginal-cost")]);
 	await renderWithRouter({ initialLocation: PAGE });
-	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	const installed = await card("Installed capacity by carrier");
+	await card("Marginal cost by carrier");
 
 	// Act
-	const first = await cardMenu("Installed capacity by carrier");
+	fireEvent.contextMenu(
+		within(installed).getByRole("heading", {
+			name: "Installed capacity by carrier",
+		}),
+		{ clientX: 200, clientY: 120 },
+	);
+
+	// Assert
+	const menu = await screen.findByRole("menu");
+	expect(
+		within(menu)
+			.getAllByRole("menuitem")
+			.map((each) => each.textContent),
+	).toEqual([
+		"Customise",
+		"Export",
+		"Full view",
+		"Width",
+		"Taller",
+		"Shorter",
+		"Fit height",
+		"Duplicate",
+		"Remove",
+	]);
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+});
+
+test.each([
+	["Shift+F10", "{Shift>}{F10}{/Shift}"],
+	["the context menu key", "{ContextMenu}"],
+])("%s on a card's focused control opens its menu", async (_, keys) => {
+	// Arrange
+	serve([presetCard("installed-capacity")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const installed = await card("Installed capacity by carrier");
+	act(() =>
+		within(installed)
+			.getByRole("button", { name: "Drag Installed capacity by carrier" })
+			.focus(),
+	);
+
+	// Act
+	await userEvent.keyboard(keys);
 
 	// Assert
 	expect(
-		within(first).getByRole("menuitem", { name: "Move up" }),
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Fit height",
+		}),
+	).toBeVisible();
+});
+
+test("an item of a card's right-click menu acts on that card", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity"), presetCard("marginal-cost")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const marginal = await card("Marginal cost by carrier");
+
+	// Act
+	fireEvent.contextMenu(marginal, { clientX: 700, clientY: 300 });
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Remove",
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Marginal cost by carrier" }),
+		).toBeNull(),
+	);
+	expect(await card("Installed capacity by carrier")).toBeVisible();
+	await pastSavePause();
+	expect(savedIds()).toEqual(["installed-capacity"]);
+});
+
+test("Shorter is off at 5 rows, and Width lists the six widths with the card's own checked", async () => {
+	// Arrange
+	serve([
+		presetCard("installed-capacity", { rows: 5 }),
+		presetCard("marginal-cost", { rows: 6, cols: 4 }),
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Marginal cost by carrier" });
+
+	// Act
+	const shortest = await cardMenu("Installed capacity by carrier");
+
+	// Assert
+	expect(
+		within(shortest).getByRole("menuitem", { name: "Shorter" }),
 	).toHaveAttribute("aria-disabled", "true");
 	await userEvent.keyboard("{Escape}");
 	expect(
-		within(await cardMenu("Capital cost by carrier")).getByRole("menuitem", {
-			name: "Move down",
+		within(await cardMenu("Marginal cost by carrier")).getByRole("menuitem", {
+			name: "Shorter",
 		}),
-	).toHaveAttribute("aria-disabled", "true");
+	).not.toHaveAttribute("aria-disabled");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+	const widths = within(
+		await widthMenu("Marginal cost by carrier"),
+	).getAllByRole("menuitemradio");
+	expect(texts(widths)).toEqual(["1/4", "1/3", "1/2", "2/3", "3/4", "Full"]);
+	expect(
+		widths
+			.filter((item) => item.getAttribute("aria-checked") === "true")
+			.map(({ textContent }) => textContent),
+	).toEqual(["1/3"]);
 });
 
-test("Remove acts at once, and an empty list offers Restore default charts", async () => {
+const puts = () =>
+	dashboards.state.requests.filter(({ method }) => method === "PUT");
+
+const savedCard = (id: string) =>
+	dashboards.state.dashboards[0]?.cards.find((each) => each.id === id);
+
+const heightOf = (rows: number) =>
+	`${rows * CARD_ROW + (rows - 1) * CARD_GAP}px`;
+
+async function pastSavePause() {
+	await act(() => new Promise((resolve) => setTimeout(resolve, SAVE_PAUSE)));
+	await settle();
+}
+
+test("Width from the menu saves the new width once, and Taller and Shorter change the height a row at a time, from the keyboard", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity")]);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const slot = frameOf(await card("Installed capacity by carrier"));
+	act(() =>
+		screen
+			.getByRole("button", { name: "Installed capacity by carrier actions" })
+			.focus(),
+	);
+	await user.keyboard("{Enter}");
+	const menu = await screen.findByRole("menu");
+
+	// Act
+	act(() => within(menu).getByRole("menuitem", { name: "Width" }).focus());
+	await user.keyboard("{ArrowRight}");
+	await waitFor(() => expect(screen.getAllByRole("menu")).toHaveLength(2));
+	const widths = screen.getAllByRole("menu")[1] as HTMLElement;
+	act(() => within(widths).getByRole("menuitemradio", { name: "2/3" }).focus());
+	await user.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() => expect(puts()).toHaveLength(1));
+	await pastSavePause();
+	expect(puts()).toHaveLength(1);
+	expect(savedCard("installed-capacity")).toMatchObject({ cols: 8, rows: 7 });
+	await user.keyboard("{Escape}{Escape}");
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+	act(() =>
+		screen
+			.getByRole("button", { name: "Installed capacity by carrier actions" })
+			.focus(),
+	);
+	await user.keyboard("{Enter}");
+	const again = await screen.findByRole("menu");
+	act(() => within(again).getByRole("menuitem", { name: "Taller" }).focus());
+	await user.keyboard("{Enter}");
+	expect(slot).toHaveAttribute("data-rows", "8");
+	await user.keyboard("{Enter}");
+	expect(slot).toHaveAttribute("data-rows", "9");
+	act(() => within(again).getByRole("menuitem", { name: "Shorter" }).focus());
+	await user.keyboard("{Enter}");
+	expect(slot).toHaveAttribute("data-rows", "8");
+	await waitFor(() =>
+		expect(savedCard("installed-capacity")).toMatchObject({
+			cols: 8,
+			rows: 8,
+		}),
+	);
+});
+
+test("a card's height is its rows, and stays when its width changes and when its data loads", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity", { rows: 7 })]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	const slot = frameOf(chart);
+	expect(slot?.style.gridRow).toBe(spans(7));
+
+	// Act
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+	const drawn = slot?.style.gridRow;
+	await userEvent.click(
+		within(await widthMenu("Installed capacity by carrier")).getByRole(
+			"menuitemradio",
+			{ name: "Full" },
+		),
+	);
+
+	// Assert
+	expect(drawn).toBe(spans(7));
+	expect(slot).toHaveAttribute("data-cols", "12");
+	expect(slot?.style.gridRow).toBe(spans(7));
+});
+
+test("a chart by a category asks for as many groups as its width keeps, never for Other, and says so in its caption", async () => {
+	// Arrange
+	current = {
+		...current,
+		component_counts: { generators: 1423, buses: 37, carriers: 2 },
+	};
+	serve([presetCard("capacity-by-bus", { cols: 3 })]);
+	respond = (body) =>
+		body.expression === "Generator.p_nom"
+			? {
+					...answer(body),
+					keys: [
+						{
+							by: "bus",
+							values: Array.from(
+								{ length: Math.min(body.limits?.bus?.count ?? 37, 37) },
+								(_, index) => `bus ${index}`,
+							),
+							total: 37,
+							has_other: false,
+						},
+						{ by: "carrier", values: ["c0"], total: 1, has_other: false },
+					],
+					series: [
+						{
+							groups: [0],
+							values: Array.from(
+								{ length: Math.min(body.limits?.bus?.count ?? 37, 37) },
+								() => 5,
+							),
+							negative: null,
+						},
+					],
+				}
+			: answer(body);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Capacity by bus, coloured by carrier");
+	await within(chart).findByText(
+		"Sum of p_nom by bus, coloured by carrier · largest 25 of 37",
+	);
+
+	// Act
+	await userEvent.click(
+		within(await widthMenu("Capacity by bus, coloured by carrier")).getByRole(
+			"menuitemradio",
+			{ name: "1/2" },
+		),
+	);
+
+	// Assert
+	// Half width keeps 50, so all 37 show and the caption says nothing of a limit.
+	await within(chart).findByText("Sum of p_nom by bus, coloured by carrier");
+	const limits = sent("Generator.p_nom").map(({ body }) => body.limits?.bus);
+	expect(limits).toContainEqual({ count: 25 });
+	expect(limits).toContainEqual({ count: 50 });
+	expect(limits).not.toContainEqual(expect.objectContaining({ other: true }));
+});
+
+test("a chart over time too short for its overview strip draws none, and draws one once it is tall enough", async () => {
+	// Arrange
+	serve([presetCard("availability", { rows: ZOOM_STRIP_ROWS - 1 })]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Availability over time by carrier");
+	await within(chart).findByRole("img", {
+		name: "Availability over time by carrier",
+	});
+	expect(chart.querySelector('[data-slot="chart-overview"]')).toBeNull();
+	expect(
+		within(chart).getByRole("button", { name: /^Time window/ }),
+	).toBeVisible();
+
+	// Act
+	const menu = await cardMenu("Availability over time by carrier");
+	for (let step = 0; step < 3; step++)
+		await userEvent.click(
+			within(menu).getByRole("menuitem", { name: "Taller" }),
+		);
+
+	// Assert
+	expect(frameOf(chart)).toHaveAttribute("data-rows", "9");
+	await waitFor(() =>
+		expect(chart.querySelector('[data-slot="chart-overview"]')).not.toBeNull(),
+	);
+	expect(
+		within(chart).getByRole("button", { name: /^Time window/ }),
+	).toBeVisible();
+});
+
+// A 1240px grid from x 0: a half-width card is 612px wide, and 7 rows are 404px tall.
+// The card's left edge is at `left`; at 628 it is the right half of its row.
+function stubResizable(left: number, grid = 1240, wide = 612) {
+	stubGridWidth(grid);
+	const stubbed = Element.prototype.getBoundingClientRect;
+	Element.prototype.getBoundingClientRect = function (this: Element) {
+		if (this.matches("[data-dashboard-grid]"))
+			return new DOMRect(0, 0, grid, 2000);
+		return this.matches("[data-chart-id]")
+			? new DOMRect(left, 0, wide, 404)
+			: stubbed.call(this);
+	};
+	onTestFinished(() => {
+		Element.prototype.getBoundingClientRect = stubbed;
+	});
+}
+
+async function resizable(title: string, left = 628) {
+	stubResizable(left);
+	serve([presetCard("installed-capacity", { cols: 6, rows: 7 })]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const slot = frameOf(await card(title)) as HTMLElement;
+	const handle = (edge: string) =>
+		slot.querySelector(`[data-resize="${edge}"]`) as HTMLElement;
+	return { slot, handle };
+}
+
+test("dragging a card's corner shows the size it snaps to, and saves that size once on release", async () => {
+	// Arrange
+	const { slot, handle } = await resizable("Installed capacity by carrier");
+
+	// Act
+	fireEvent.pointerDown(handle("se"), { clientX: 612, clientY: 404 });
+	fireEvent.pointerMove(handle("se"), { clientX: 812, clientY: 464 });
+
+	// Assert
+	expect(screen.getByText("2/3 wide · 8 rows")).toHaveAttribute(
+		"role",
+		"status",
+	);
+	expect(slot.querySelector(".border-dashed")).toHaveStyle({
+		height: heightOf(8),
+	});
+	expect(puts()).toEqual([]);
+	fireEvent.pointerUp(handle("se"), { clientX: 812, clientY: 464 });
+	expect(screen.queryByText("2/3 wide · 8 rows")).toBeNull();
+	expect(slot).toHaveAttribute("data-cols", "8");
+	expect(slot.style.gridRow).toBe(spans(8));
+	await waitFor(() => expect(puts()).toHaveLength(1));
+	await pastSavePause();
+	expect(puts()).toHaveLength(1);
+	expect(savedCard("installed-capacity")).toMatchObject({ cols: 8, rows: 8 });
+});
+
+test("a quick drag released past its last pointer move saves the size the pointer is released at", async () => {
+	// Arrange
+	stubResizable(0, 1240, 1240);
+	serve([presetCard("installed-capacity", { cols: 12, rows: 7 })]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const slot = frameOf(await card("Installed capacity by carrier"));
+	const edge = slot?.querySelector('[data-resize="e"]') as HTMLElement;
+
+	// Act
+	fireEvent.pointerDown(edge, { clientX: 1240, clientY: 200 });
+	fireEvent.pointerMove(edge, { clientX: 1200, clientY: 200 });
+	fireEvent.pointerUp(edge, { clientX: 612, clientY: 200 });
+
+	// Assert
+	expect(slot).toHaveAttribute("data-cols", "6");
+	await waitFor(() =>
+		expect(savedCard("installed-capacity")).toMatchObject({
+			cols: 6,
+			rows: 7,
+		}),
+	);
+});
+
+test("dragging a card's corner straight down where it is drawn full width keeps its saved width", async () => {
+	// Arrange
+	stubResizable(0, 600, 600);
+	serve([presetCard("installed-capacity", { cols: 6, rows: 7 })]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const slot = frameOf(await card("Installed capacity by carrier"));
+	const corner = slot?.querySelector('[data-resize="se"]') as HTMLElement;
+
+	// Act
+	fireEvent.pointerDown(corner, { clientX: 600, clientY: 404 });
+	fireEvent.pointerMove(corner, { clientX: 600, clientY: 464 });
+	fireEvent.pointerUp(corner, { clientX: 600, clientY: 464 });
+
+	// Assert
+	await waitFor(() =>
+		expect(savedCard("installed-capacity")).toMatchObject({
+			cols: 6,
+			rows: 8,
+		}),
+	);
+});
+
+test("a second pointer on another handle leaves the resize to the first", async () => {
+	// Arrange
+	const { slot, handle } = await resizable("Installed capacity by carrier");
+
+	// Act
+	fireEvent.pointerDown(handle("se"), {
+		pointerId: 1,
+		clientX: 612,
+		clientY: 404,
+	});
+	fireEvent.pointerDown(handle("s"), {
+		pointerId: 2,
+		clientX: 300,
+		clientY: 900,
+	});
+	fireEvent.pointerMove(handle("s"), {
+		pointerId: 2,
+		clientX: 300,
+		clientY: 1200,
+	});
+	fireEvent.pointerMove(handle("se"), {
+		pointerId: 1,
+		clientX: 812,
+		clientY: 464,
+	});
+	fireEvent.pointerUp(handle("s"), {
+		pointerId: 2,
+		clientX: 300,
+		clientY: 1200,
+	});
+	expect(screen.getByText("2/3 wide · 8 rows")).toBeVisible();
+	fireEvent.pointerUp(handle("se"), {
+		pointerId: 1,
+		clientX: 812,
+		clientY: 464,
+	});
+
+	// Assert
+	expect(slot).toHaveAttribute("data-cols", "8");
+	await waitFor(() =>
+		expect(savedCard("installed-capacity")).toMatchObject({
+			cols: 8,
+			rows: 8,
+		}),
+	);
+});
+
+test("dragging a card's left edge to the left widens it", async () => {
+	// Arrange
+	const { slot, handle } = await resizable("Installed capacity by carrier");
+
+	// Act
+	fireEvent.pointerDown(handle("w"), { clientX: 628, clientY: 200 });
+	fireEvent.pointerMove(handle("w"), { clientX: 428, clientY: 260 });
+
+	// Assert
+	expect(screen.getByText("2/3 wide · 7 rows")).toBeVisible();
+	fireEvent.pointerUp(handle("w"), { clientX: 428, clientY: 260 });
+	expect(slot).toHaveAttribute("data-cols", "8");
+	await waitFor(() =>
+		expect(savedCard("installed-capacity")).toMatchObject({
+			cols: 8,
+			rows: 7,
+		}),
+	);
+});
+
+test("dragging a card's left edge draws it growing leftwards from its right edge", async () => {
+	// Arrange
+	const { slot, handle } = await resizable("Installed capacity by carrier");
+	const floating = slot.firstElementChild as HTMLElement;
+
+	// Act
+	fireEvent.pointerDown(handle("w"), { clientX: 628, clientY: 200 });
+	fireEvent.pointerMove(handle("w"), { clientX: 428, clientY: 260 });
+
+	// Assert
+	const outline = slot.querySelector(".border-dashed") as HTMLElement;
+	expect(outline.style.right).toBe("0px");
+	expect(outline.style.left).toBe("");
+	expect(Number.parseFloat(outline.style.width)).toBeCloseTo(
+		widthOf(8, 1240),
+		2,
+	);
+	expect(floating.style.right).toBe("0px");
+	expect(floating.style.left).toBe("");
+	expect(floating.style.width).toBe("812px");
+});
+
+test("a resized card follows the pointer, and its content lays out again every step and when the pointer rests", async () => {
+	// Arrange
+	stubResizable(628);
+	serve([
+		presetCard("installed-capacity", { cols: 6, rows: 7 }),
+		presetCard("marginal-cost", { cols: 6, rows: 7 }),
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const slot = frameOf(
+		await card("Installed capacity by carrier"),
+	) as HTMLElement;
+	await card("Marginal cost by carrier");
+	await settle();
+	const handle = slot.querySelector('[data-resize="se"]') as HTMLElement;
+	const floating = slot.firstElementChild as HTMLElement;
+	const content = () =>
+		floating.firstElementChild?.firstElementChild as HTMLElement;
+	chartRenders.clear();
+	const boxes = new Set<string>();
+	const layouts = new Set<string>();
+
+	// Act
+	fireEvent.pointerDown(handle, { clientX: 1240, clientY: 404 });
+	for (let move = 1; move <= 10; move++) {
+		fireEvent.pointerMove(handle, {
+			clientX: 1240 - move * 4,
+			clientY: 404 + move * 4,
+		});
+		boxes.add(`${floating.style.width} × ${floating.style.height}`);
+		layouts.add(`${content().style.width} × ${content().style.height}`);
+	}
+
+	// Assert
+	expect(boxes.size).toBe(10);
+	expect(floating.style.width).toBe("572px");
+	expect(layouts.size).toBe(2);
+	expect(content().style.width).toBe("588px");
+	expect(Object.fromEntries(chartRenders)).toEqual({});
+	expect(screen.getByText("1/2 wide · 8 rows")).toBeVisible();
+	const outline = slot.querySelector(".border-dashed") as HTMLElement;
+	expect(outline.style.height).toBe(heightOf(8));
+	await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+	expect(content().style.width).toBe("572px");
+	expect(content().style.height).toBe("444px");
+	fireEvent.pointerUp(handle, { clientX: 1200, clientY: 444 });
+	await settle();
+	expect(chartRenders.get("installed-capacity")).toBeGreaterThan(0);
+});
+
+test("dragging a card's left edge stops at the grid's left edge", async () => {
+	// Arrange
+	const { slot, handle } = await resizable(
+		"Installed capacity by carrier",
+		316,
+	);
+	const floating = slot.firstElementChild as HTMLElement;
+
+	// Act
+	fireEvent.pointerDown(handle("nw"), { clientX: 316, clientY: 0 });
+	fireEvent.pointerMove(handle("nw"), { clientX: -500, clientY: 0 });
+
+	// Assert
+	expect(screen.getByText("3/4 wide · 7 rows")).toBeVisible();
+	const outline = slot.querySelector(".border-dashed") as HTMLElement;
+	expect(Number.parseFloat(outline.style.width)).toBeCloseTo(
+		widthOf(9, 1240),
+		2,
+	);
+	expect(floating.style.width).toBe("928px");
+});
+
+test("dragging a card's top edge draws it growing upwards from its bottom edge", async () => {
+	// Arrange
+	const { slot, handle } = await resizable("Installed capacity by carrier");
+	const floating = slot.firstElementChild as HTMLElement;
+
+	// Act
+	fireEvent.pointerDown(handle("n"), { clientX: 900, clientY: 0 });
+	fireEvent.pointerMove(handle("n"), { clientX: 900, clientY: -60 });
+
+	// Assert
+	const outline = slot.querySelector(".border-dashed") as HTMLElement;
+	expect(outline.style.bottom).toBe("0px");
+	expect(outline.style.top).toBe("");
+	expect(outline.style.height).toBe(heightOf(8));
+	expect(outline.style.left).toBe("0px");
+	expect(floating.style.bottom).toBe("0px");
+	expect(floating.style.height).toBe("464px");
+});
+
+test.each([
+	["Escape", () => fireEvent.keyDown(document.body, { key: "Escape" })],
+	[
+		"a cancelled pointer",
+		(handle: HTMLElement) => fireEvent.pointerCancel(handle),
+	],
+	[
+		"a pointer the handle lost",
+		(handle: HTMLElement) => fireEvent.lostPointerCapture(handle),
+	],
+])(
+	"%s during a resize puts the card back and saves nothing",
+	async (_, stop) => {
+		// Arrange
+		const { slot, handle } = await resizable("Installed capacity by carrier");
+		const width = slot.style.gridColumn;
+		fireEvent.pointerDown(handle("se"), { clientX: 612, clientY: 404 });
+		fireEvent.pointerMove(handle("se"), { clientX: 812, clientY: 464 });
+		expect(screen.getByText("2/3 wide · 8 rows")).toBeVisible();
+
+		// Act
+		act(() => stop(handle("se")));
+		fireEvent.pointerUp(handle("se"), { clientX: 812, clientY: 464 });
+
+		// Assert
+		expect(screen.queryByText("2/3 wide · 8 rows")).toBeNull();
+		expect(slot.style.gridColumn).toBe(width);
+		expect(slot.style.gridRow).toBe(spans(7));
+		expect(slot).toHaveAttribute("data-cols", "6");
+		await pastSavePause();
+		expect(puts()).toEqual([]);
+	},
+);
+
+test("double-clicking a card's bottom edge and Fit height both give the plot its preferred height", async () => {
+	// Arrange
+	const HEADER = 45;
+	const CONTENT = 600;
+	serve([presetCard("installed-capacity"), presetCard("marginal-cost")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const fitted = async (title: string) => {
+		const chart = await card(title);
+		await within(chart).findByRole("img", { name: title });
+		Object.defineProperty(chart.querySelector("header"), "offsetHeight", {
+			value: HEADER,
+		});
+		Object.defineProperty(
+			chart.querySelector(
+				'[data-slot="chart-card-body"] [data-slot="scroll-area-viewport"] > div > div',
+			),
+			"offsetHeight",
+			{ value: CONTENT },
+		);
+		return frameOf(chart) as HTMLElement;
+	};
+	const installed = await fitted("Installed capacity by carrier");
+	const marginal = await fitted("Marginal cost by carrier");
+	const chrome = CONTENT - PREFERRED_PLOT;
+	const rows = rowsFor(HEADER + chrome + PREFERRED_PLOT + 2, 5);
+
+	// Act
+	fireEvent.doubleClick(
+		installed.querySelector('[data-resize="s"]') as HTMLElement,
+	);
+	await choose("Marginal cost by carrier", "Fit height");
+
+	// Assert
+	expect(rows).not.toBe(7);
+	expect(installed).toHaveAttribute("data-rows", String(rows));
+	expect(marginal).toHaveAttribute("data-rows", String(rows));
+	await waitFor(() => {
+		expect(savedCard("installed-capacity")?.rows).toBe(rows);
+		expect(savedCard("marginal-cost")?.rows).toBe(rows);
+	});
+});
+
+test("a metric card, which this build does not draw, keeps its place and says it needs a newer Conductor", async () => {
+	// Arrange
+	serve([OBJECTIVE_CARD, presetCard("installed-capacity")]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await card("Installed capacity by carrier");
+	const placeholder = document.querySelector(
+		`[data-chart-id="${OBJECTIVE_CARD.id}"]`,
+	) as HTMLElement;
+	expect(within(placeholder).getByText("Objective")).toBeVisible();
+	expect(
+		within(placeholder).getByText(
+			"This card needs a newer version of Conductor.",
+		),
+	).toBeVisible();
+	expect(placeholder.style.gridRow).toBe(spans(OBJECTIVE_CARD.rows));
+	expect(screen.queryByRole("alert")).toBeNull();
+});
+
+const PRESETS_DOWN = getListFrameworkViewPresetsMockHandler(() => {
+	throw problem(503, "/problems/store-unavailable", "The store is down.");
+});
+
+test("a dashboard of cards this build does not draw shows them though the chart presets cannot be read", async () => {
+	// Arrange
+	serve([OBJECTIVE_CARD]);
+	server.use(PRESETS_DOWN);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByText("This card needs a newer version of Conductor."),
+	).toBeVisible();
+	expect(screen.queryByText("The store is down.")).toBeNull();
+});
+
+test("a read that fails under a card's editor address leaves Retry within reach", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity")]);
+	server.use(PRESETS_DOWN);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${PAGE}/default/cards/installed-capacity`,
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Try again" }),
+	).toBeVisible();
+});
+
+test("an editor's address for a chart this version does not draw goes back to the dashboard", async () => {
+	// Arrange
+	current = {
+		...current,
+		component_counts: { generators: 1423, carriers: 2 },
+	};
+	serve([presetCard("installed-capacity"), presetCard("line-capacity")]);
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}/default/cards/line-capacity`,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+	expect(await card("Installed capacity by carrier")).toBeVisible();
+});
+
+test.each([3, 4] as const)(
+	"a card %i twelfths wide and under 448px folds Customise into its menu",
+	async (cols) => {
+		// Arrange
+		cardWidth = 400;
+		serve([presetCard("installed-capacity", { cols })]);
+		await renderWithRouter({ initialLocation: PAGE });
+		const chart = await card("Installed capacity by carrier");
+
+		// Act
+		const menu = await cardMenu("Installed capacity by carrier");
+
+		// Assert
+		expect(
+			within(chart.querySelector("header") as HTMLElement).getByRole("button", {
+				name: "Customise",
+			}),
+		).toHaveClass("@max-md:hidden");
+		expect(texts(within(menu).getAllByRole("menuitem")).slice(0, 3)).toEqual([
+			"Customise",
+			"Export",
+			"Full view",
+		]);
+		await userEvent.click(
+			within(menu).getByRole("menuitem", { name: "Customise" }),
+		);
+		expect(
+			await screen.findByRole("complementary", { name: "Customise" }),
+		).toBeVisible();
+	},
+);
+
+test("Remove acts at once, and an empty dashboard offers Add chart", async () => {
 	// Arrange
 	current = { ...current, component_counts: { loads: 5 } };
+	serve([presetCard("demand")]);
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Demand over time" });
 
@@ -2685,58 +2996,16 @@ test("Remove acts at once, and an empty list offers Restore default charts", asy
 	await choose("Demand over time", "Remove");
 
 	// Assert
-	expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
-	await waitFor(() =>
-		expect(screen.getByRole("button", { name: "Add chart" })).toHaveFocus(),
-	);
-	await userEvent.click(
-		screen.getByRole("button", { name: "Restore default charts" }),
-	);
-	expect(titles()).toEqual(["Demand over time"]);
-	await waitFor(() =>
-		expect(
-			screen.getByRole("button", { name: "Demand over time actions" }),
-		).toHaveFocus(),
-	);
-});
-
-test("Restore default charts is offered beside Add chart while a default is missing, though cards remain", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: PAGE });
-	await screen.findByRole("heading", { name: "Capital cost by carrier" });
-
-	// Act
-	await choose("Installed capacity by carrier", "Remove");
-	await userEvent.click(
-		screen.getByRole("button", { name: "Restore default charts" }),
-	);
-
-	// Assert
-	await screen.findByRole("heading", { name: "Installed capacity by carrier" });
 	expect(
-		screen.queryByRole("button", { name: "Restore default charts" }),
+		screen.queryByRole("heading", { name: "Demand over time" }),
 	).toBeNull();
-});
-
-test("Restore moves focus to the restored card's menu, not the first card's", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: PAGE });
-	await screen.findByRole("heading", { name: "Capital cost by carrier" });
-	await choose("Capacity by bus, coloured by carrier", "Remove");
-
-	// Act
-	await userEvent.click(
-		screen.getByRole("button", { name: "Restore default charts" }),
-	);
-
-	// Assert
+	expect(screen.getByRole("heading", { name: "No cards yet" })).toBeVisible();
 	await waitFor(() =>
 		expect(
-			screen.getByRole("button", {
-				name: "Capacity by bus, coloured by carrier actions",
-			}),
+			screen.getAllByRole("button", { name: "Add chart" })[0],
 		).toHaveFocus(),
 	);
+	await waitFor(() => expect(savedIds()).toEqual([]));
 });
 
 test("Remove moves focus to the next card's menu", async () => {
@@ -2757,85 +3026,98 @@ test("Remove moves focus to the next card's menu", async () => {
 	);
 });
 
-test("Restore default charts keeps a saved card the version hides", async () => {
+test("Remove says which card went, and Undo puts it back in its place with its id and size", async () => {
 	// Arrange
-	useChartLists.setState({
-		lists: {
-			gb: {
-				zonal: [
-					{ ...(DEFAULT_CHARTS[0] as ChartSettings), id: "mine", preset: null },
-				],
-			},
-		},
-	});
+	serve([
+		presetCard("installed-capacity"),
+		presetCard("marginal-cost", { id: "kept", cols: 4, rows: 9 }),
+		presetCard("capital-cost"),
+	]);
 	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Marginal cost by carrier" });
 
 	// Act
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Restore default charts" }),
+	await choose("Marginal cost by carrier", "Remove");
+	await waitFor(() =>
+		expect(savedIds()).toEqual(["installed-capacity", "capital-cost"]),
 	);
-	await screen.findByRole("heading", { name: "Capital cost by carrier" });
-	cleanup();
-	current = {
-		...current,
-		status: "succeeded",
-		results_run_id: "run-1",
-	};
-	await renderWithRouter({ initialLocation: PAGE });
-
-	// Assert
-	await screen.findByRole("heading", { name: "Dispatch over time by carrier" });
-	expect(titles()).toContain("p over time, coloured by carrier");
-});
-
-test("a network with no default charts offers Add chart and no Restore", async () => {
-	// Arrange
-	current = { ...current, framework: "calliope" };
-
-	// Act
-	await renderWithRouter({ initialLocation: PAGE });
-
-	// Assert
 	expect(
-		await screen.findByRole("button", { name: "Add chart" }),
+		await screen.findByText("Removed Marginal cost by carrier"),
 	).toBeVisible();
-	expect(
-		screen.queryByRole("button", { name: "Restore default charts" }),
-	).toBeNull();
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	expect(titles()).toEqual([
+		"Installed capacity by carrier",
+		"Marginal cost by carrier",
+		"Capital cost by carrier",
+	]);
+	await waitFor(() =>
+		expect(
+			dashboards.state.dashboards[0]?.cards.map(({ id, cols, rows }) => [
+				id,
+				cols,
+				rows,
+			]),
+		).toEqual([
+			["installed-capacity", 6, 7],
+			["kept", 4, 9],
+			["capital-cost", 6, 7],
+		]),
+	);
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", { name: "Marginal cost by carrier actions" }),
+		).toHaveFocus(),
+	);
 });
 
-test("Restore is not offered while the list holds every default", async () => {
+test("a card's content is skipped off screen, and its handles and ring stay outside what is skipped", async () => {
 	// Arrange
-	current = { ...current, component_counts: {} };
-
-	// Act
+	serve([presetCard("installed-capacity")]);
 	await renderWithRouter({ initialLocation: PAGE });
 
+	// Act
+	const chart = await card("Installed capacity by carrier");
+
 	// Assert
-	expect(
-		await screen.findByRole("button", { name: "Add chart" }),
-	).toBeVisible();
-	expect(
-		screen.queryByRole("button", { name: "Restore default charts" }),
-	).toBeNull();
+	const skipped = chart.closest<HTMLElement>(
+		'[style*="content-visibility: auto"]',
+	);
+	expect(skipped).not.toBeNull();
+	const slot = frameOf(chart) as HTMLElement;
+	expect(slot.contains(skipped)).toBe(true);
+	for (const handle of slot.querySelectorAll("[data-resize]"))
+		expect(skipped?.contains(handle)).toBe(false);
 });
 
-test("two half-width cards share a row only where the list itself is wide enough", async () => {
-	// Act
+test("a card is drawn at its own width only where the grid is wide enough, and keeps it", async () => {
+	// Arrange
+	const resizeGrid = stubGridWidth(1240);
+	serve([
+		presetCard("installed-capacity", { cols: 3 }),
+		presetCard("marginal-cost", { cols: 8 }),
+	]);
 	await renderWithRouter({ initialLocation: PAGE });
-	const half = await card("Installed capacity by carrier");
-	const full = await card("Availability over time by carrier");
+	const quarter = frameOf(await card("Installed capacity by carrier"));
+	const twoThirds = frameOf(await card("Marginal cost by carrier"));
+	const widths = () => [quarter?.style.gridColumn, twoThirds?.style.gridColumn];
+	expect(widths()).toEqual([spans(3), spans(8)]);
+
+	// Act
+	resizeGrid(900);
 
 	// Assert
-	const grid = half.parentElement?.parentElement;
-	expect(grid).toHaveClass("@3xl:grid-cols-2");
-	expect(grid?.parentElement).toHaveClass("@container");
-	expect(half.parentElement).not.toHaveClass("@3xl:col-span-2");
-	expect(full.parentElement).toHaveClass("@3xl:col-span-2");
+	expect(widths()).toEqual([spans(6), spans(12)]);
+	resizeGrid(600);
+	expect(widths()).toEqual([spans(12), spans(12)]);
+	expect(quarter).toHaveAttribute("data-cols", "3");
+	expect(twoThirds).toHaveAttribute("data-cols", "8");
 });
 
 test("a card is moved by keyboard from its drag handle, and each step is announced", async () => {
 	// Arrange
+	serve(INPUT_CARDS);
 	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
 
@@ -2856,16 +3138,50 @@ test("a card is moved by keyboard from its drag handle, and each step is announc
 			"Installed capacity by carrier",
 		]),
 	);
-	expect(
-		within(await cardMenu("Installed capacity by carrier")).getByRole(
-			"menuitem",
-			{ name: "Move up" },
+	await waitFor(() =>
+		expect(savedIds()?.indexOf("installed-capacity")).toBeGreaterThan(
+			savedIds()?.indexOf("capacity-by-bus") ?? Number.POSITIVE_INFINITY,
 		),
-	).not.toHaveAttribute("aria-disabled");
+	);
+});
+
+test("a dragged card lifts as a frozen copy of the whole card, without asking for its values again", async () => {
+	// Arrange
+	serve(INPUT_CARDS);
+	stubDrag();
+	const intersect = stubIntersection();
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await intersect();
+	await waitFor(() =>
+		expect(chart.querySelector('[data-slot="chart-panel"]')).not.toBeNull(),
+	);
+	// One request for each of its five charts.
+	await waitFor(() => expect(bodies).toHaveLength(5));
+
+	// Act
+	await pickUp("Installed capacity by carrier");
+	await announced(
+		"Picked up Installed capacity by carrier, at position 1 of 5.",
+	);
+
+	// Assert
+	const lifted = document.querySelector<HTMLElement>("[data-card-lift]");
+	expect(lifted).not.toBeNull();
+	expect(lifted).toHaveAttribute("inert");
+	expect(lifted).toHaveClass("pointer-events-none");
+	expect(lifted).toHaveStyle({ width: "600px", height: "380px" });
+	expect(lifted?.textContent).toContain("Installed capacity by carrier");
+	expect(lifted?.querySelector('[data-slot="chart-panel"]')).not.toBeNull();
+	expect(lifted?.querySelector("[data-resize]")).toBeNull();
+	expect(lifted?.querySelector(".invisible")).toBeNull();
+	expect(bodies).toHaveLength(5);
+	await userEvent.keyboard("{Escape}");
 });
 
 test("Escape puts a dragged card back, and says where", async () => {
 	// Arrange
+	serve(INPUT_CARDS);
 	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
 	await pickUp("Installed capacity by carrier");
@@ -2884,13 +3200,16 @@ test("Escape puts a dragged card back, and says where", async () => {
 
 test("a drag after Add chart and after Remove announces the list as it is then", async () => {
 	// Arrange
+	serve(INPUT_CARDS);
 	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
-	await screen.findByRole("dialog", { name: "Customise" });
+	await screen.findByRole("complementary", { name: "Customise" });
 	await userEvent.keyboard("{Escape}");
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: / · / })).toBeNull(),
+	);
 
 	// Act
 	await pickUp("New chart");
@@ -2929,16 +3248,12 @@ test("the tab has no accessibility violations", async () => {
 	expect((await axe.run(container)).violations).toEqual([]);
 });
 
-test("a version without results says how many result charts are hidden, and shows no run summary", async () => {
+test("a version without results shows no run summary", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	expect(
-		await screen.findByText(
-			"7 result charts are hidden until this version is solved",
-		),
-	).toBeInTheDocument();
+	await card("Dispatch over time by carrier");
 	expect(screen.queryByRole("figure", { name: "Objective" })).toBeNull();
 });
 
@@ -2987,7 +3302,7 @@ test("while the draft has unsaved changes, one notice says the charts show the s
 	).toHaveLength(1);
 });
 
-test("on an unsolved version a failed measures read holds up no input chart, only the hidden count", async () => {
+test("on an unsolved version a failed measures read holds up no input chart, and leaves out only the charts that read a measure", async () => {
 	// Arrange
 	server.use(
 		getGetFrameworkMeasuresMockHandler(() => {
@@ -3000,8 +3315,16 @@ test("on an unsolved version a failed measures read holds up no input chart, onl
 
 	// Assert
 	await card("Installed capacity by carrier");
-	expect(screen.queryByText("The store is down.")).toBeNull();
-	expect(screen.queryByText(/result charts? (is|are) hidden/)).toBeNull();
+	expect(screen.getByText("The store is down.")).toBeVisible();
+	expect(titles()).toEqual([
+		"Dispatch over time by carrier",
+		"Nodal prices over time by bus",
+		"Installed capacity by carrier",
+		"Capacity by bus, coloured by carrier",
+		"Availability over time by carrier",
+		"Marginal cost by carrier",
+		"Capital cost by carrier",
+	]);
 });
 
 test("an earlier version shows no unsaved-changes notice", async () => {
@@ -3032,42 +3355,19 @@ test("an earlier version shows no unsaved-changes notice", async () => {
 	).toBeNull();
 });
 
-test("a version whose every chart reads results still says how many are hidden", async () => {
-	// Arrange
-	fields.generators = ["p", "carrier"];
-	current = { ...current, component_counts: { generators: 1423, carriers: 2 } };
-
-	// Act
-	await renderWithRouter({ initialLocation: PAGE });
-
-	// Assert
-	expect(
-		await screen.findByText(
-			/result charts? (is|are) hidden until this version is solved/,
-		),
-	).toBeInTheDocument();
-	expect(screen.getByRole("button", { name: "Add chart" })).toBeInTheDocument();
-});
-
-test("Show all on a bar chart grows it a row at a time, and scrolls it inside the card past 560px under a value axis that stays in view", async () => {
+test("Show all on a bar chart grows it a row at a time, and scrolls it inside its plot under a value axis that stays in view", async () => {
 	// Arrange
 	const buses = Array.from({ length: 40 }, (_, index) => `bus ${index}`);
-	useChartLists.setState({
-		lists: {
-			gb: {
-				zonal: [
-					{
-						...PER_BUS,
-						id: "bars",
-						x: "bus",
-						facet: null,
-						type: "bar",
-						xLimit: "all",
-					},
-				],
-			},
-		},
-	});
+	serve([
+		cardOf({
+			...PER_BUS,
+			id: "bars",
+			x: "bus",
+			facet: null,
+			type: "bar",
+			xLimit: "all",
+		}),
+	]);
 	respond = (body) => ({
 		...answer(body),
 		keys: [{ by: "bus", values: buses, total: 40, has_other: false }],
@@ -3083,7 +3383,7 @@ test("Show all on a bar chart grows it a row at a time, and scrolls it inside th
 		await within(chart).findByRole("img", { name: "p_nom by bus" }),
 	).toHaveAttribute("viewBox", "0 0 600 680");
 	expect(chart.querySelector('[data-slot="chart-scroll"]')).toHaveStyle({
-		maxHeight: "560px",
+		maxHeight: `${PREFERRED_PLOT}px`,
 	});
 	const axis = chart.querySelector('[data-slot="chart-pinned-axis"]');
 	expect(axis).toHaveClass("sticky");
@@ -3095,36 +3395,18 @@ test("a filtered title the header cuts off shows its every clause on hover", asy
 	clipEvery(HTMLSpanElement);
 	const words =
 		"Installed capacity by carrier for coal, gas and oil, excluding x and y";
-	useChartLists.setState({
-		lists: {
-			gb: {
-				zonal: [
-					{
-						...(DEFAULT_CHARTS.find(
-							({ id }) => id === "installed-capacity",
-						) as ChartSettings),
-						filter: {
-							match: "all",
-							conditions: [
-								{
-									id: "a",
-									key: "carrier",
-									operator: "in",
-									values: ["coal", "gas", "oil"],
-								},
-								{
-									id: "b",
-									key: "bus",
-									operator: "not in",
-									values: ["x", "y"],
-								},
-							],
-						},
-					},
+	serve([
+		presetCard("installed-capacity", {
+			filter: {
+				component_type: "Generator",
+				match: "all",
+				conditions: [
+					{ key: "carrier", operator: "in", values: ["coal", "gas", "oil"] },
+					{ key: "bus", operator: "not in", values: ["x", "y"] },
 				],
 			},
-		},
-	});
+		}),
+	]);
 	const user = userEvent.setup();
 	await renderWithRouter({ initialLocation: PAGE });
 	const heading = await screen.findByRole("heading", { name: words });
@@ -3184,26 +3466,7 @@ test("a card title the header cuts off shows in full on hover, and takes the key
 	);
 });
 
-test("in full view Show data's grid is taller than in the card", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Installed capacity by carrier");
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Full view" }),
-	);
-	const dialog = await screen.findByRole("dialog");
-
-	// Act
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Show data" }),
-	);
-
-	// Assert
-	const table = await findGrid(dialog);
-	expect(table.closest(".h-160")).not.toBeNull();
-});
-
-test("a card under 448px wide moves Show data and Full view into its menu, and its glyph names the type and count", async () => {
+test("a card under 448px wide moves Full view into its menu, and its glyph names the type and count", async () => {
 	// Arrange
 	cardWidth = 400;
 	const user = userEvent.setup();
@@ -3211,20 +3474,11 @@ test("a card under 448px wide moves Show data and Full view into its menu, and i
 	const chart = await card("Installed capacity by carrier");
 
 	// Act
-	await user.click(
-		within(await cardMenu("Installed capacity by carrier")).getByRole(
-			"menuitem",
-			{ name: "Show data" },
-		),
-	);
+	const menu = await cardMenu("Installed capacity by carrier");
 
 	// Assert
-	expect(await findGrid(chart)).toBeTruthy();
 	expect(
-		within(await cardMenu("Installed capacity by carrier")).getByRole(
-			"menuitem",
-			{ name: "Full view" },
-		),
+		within(menu).getByRole("menuitem", { name: "Full view" }),
 	).toBeVisible();
 	await user.keyboard("{Escape}");
 	const glyph = within(chart).getByRole("img", {
@@ -3244,7 +3498,6 @@ test("Full view opened from a narrow card's menu gives the focus back to the men
 	cardWidth = 400;
 	const user = userEvent.setup();
 	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Installed capacity by carrier");
 
 	// Act
 	await user.click(
@@ -3253,20 +3506,20 @@ test("Full view opened from a narrow card's menu gives the focus back to the men
 			{ name: "Full view" },
 		),
 	);
-	await screen.findByRole("button", { name: "Exit full view" });
+	await screen.findByRole("button", { name: "Done" });
 	await user.keyboard("{Escape}");
 
 	// Assert
-	await waitFor(() =>
+	await waitFor(async () =>
 		expect(
-			within(chart).getByRole("button", {
+			within(await card("Installed capacity by carrier")).getByRole("button", {
 				name: "Installed capacity by carrier actions",
 			}),
 		).toHaveFocus(),
 	);
 });
 
-test("a card 448px wide or more keeps Show data and Full view in its header, not its menu", async () => {
+test("a card 448px wide or more keeps Full view in its header, not its menu", async () => {
 	// Arrange
 	cardWidth = 448;
 	await renderWithRouter({ initialLocation: PAGE });
@@ -3276,9 +3529,6 @@ test("a card 448px wide or more keeps Show data and Full view in its header, not
 
 	// Assert
 	expect(
-		within(menu).queryByRole("menuitem", { name: "Show data" }),
-	).toBeNull();
-	expect(
 		within(menu).queryByRole("menuitem", { name: "Full view" }),
 	).toBeNull();
 });
@@ -3286,14 +3536,7 @@ test("a card 448px wide or more keeps Show data and Full view in its header, not
 test("a card under 672px wide names its icon-only Customise in a tooltip, with its change from the preset", async () => {
 	// Arrange
 	cardWidth = 600;
-	const [chart] = DEFAULT_CHARTS.filter(
-		({ id }) => id === "installed-capacity",
-	);
-	useChartLists.setState({
-		lists: {
-			gb: { zonal: [{ ...(chart as ChartSettings), aggregate: "mean" }] },
-		},
-	});
+	serve([presetCard("installed-capacity", { aggregate: "mean" })]);
 	const user = userEvent.setup();
 	await renderWithRouter({ initialLocation: PAGE });
 	const customise = await screen.findByRole("button", {
@@ -3308,27 +3551,6 @@ test("a card under 672px wide names its icon-only Customise in a tooltip, with i
 		expect(
 			document.querySelector("[data-slot=tooltip-content]"),
 		).toHaveTextContent("Customise · changed from preset"),
-	);
-});
-
-test("a card under 672px wide keeps Show data named, with its tooltip", async () => {
-	// Arrange
-	cardWidth = 600;
-	const user = userEvent.setup();
-	await renderWithRouter({ initialLocation: PAGE });
-	const show = within(await card("Installed capacity by carrier")).getByRole(
-		"button",
-		{ name: "Show data" },
-	);
-
-	// Act
-	await user.hover(show);
-
-	// Assert
-	await waitFor(() =>
-		expect(
-			document.querySelector("[data-slot=tooltip-content]"),
-		).toHaveTextContent("Show data"),
 	);
 });
 
@@ -3349,26 +3571,14 @@ test("a card 672px wide or more gives its labelled Customise no tooltip", async 
 	expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
 });
 
+const CARRIER_FILTER: ChartCard["filter"] = {
+	component_type: "Generator",
+	match: "all",
+	conditions: [{ key: "carrier", operator: "in", values: ["x"] }],
+};
+
 function withCarrierFilter() {
-	useChartLists.setState({
-		lists: {
-			gb: {
-				zonal: [
-					{
-						...(DEFAULT_CHARTS.find(
-							({ id }) => id === "installed-capacity",
-						) as ChartSettings),
-						filter: {
-							match: "all",
-							conditions: [
-								{ id: "a", key: "carrier", operator: "in", values: ["x"] },
-							],
-						},
-					},
-				],
-			},
-		},
-	});
+	serve([presetCard("installed-capacity", { filter: CARRIER_FILTER })]);
 }
 
 test("a full-width card's Customise says in its tooltip how many filters are on", async () => {
@@ -3403,7 +3613,9 @@ test("a network that holds no carriers still offers the fields through a generat
 			{ name: /^Customise/ },
 		),
 	);
-	const drawer = await screen.findByRole("dialog", { name: "Customise" });
+	const drawer = await screen.findByRole("complementary", {
+		name: "Customise",
+	});
 	await userEvent.click(within(drawer).getByRole("tab", { name: /^Filters/ }));
 
 	// Act
@@ -3441,7 +3653,7 @@ async function exportAs(chart: HTMLElement, item: string) {
 	await userEvent.click(await screen.findByRole("menuitem", { name: item }));
 }
 
-test("Download CSV saves every row of the Show data table, with plain numbers and ISO times, named for the network, title and day", async () => {
+test("Download CSV saves every row of the chart's data, with plain numbers and ISO times, named for the network, title and day", async () => {
 	// Arrange
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(new Date(2026, 10, 30, 9));
@@ -3564,7 +3776,7 @@ test("a card under 448px wide moves Export into its menu, as a submenu of the sa
 
 	// Assert
 	expect(texts(within(menu).getAllByRole("menuitem")).slice(0, 3)).toEqual([
-		"Show data",
+		"Customise",
 		"Export",
 		"Full view",
 	]);
@@ -3700,7 +3912,9 @@ test("Download SVG of a chart limited to its largest groups says so under the pl
 			: answer(body);
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Capacity by bus, coloured by carrier");
-	await within(chart).findByText("Top 100 of 585 bus groups, by p_nom");
+	await within(chart).findByText(
+		"Sum of p_nom by bus, coloured by carrier · largest 50 of 585",
+	);
 
 	// Act
 	await exportAs(chart, "Download SVG");
@@ -3716,10 +3930,11 @@ test("Download SVG of a chart limited to its largest groups says so under the pl
 	);
 	expect(lines).toEqual(
 		expect.arrayContaining([
-			"Top 100 of 585 bus groups, by p_nom",
+			"Generators · Sum of p_nom by bus, coloured by carrier · largest 50 of 585",
 			"Largest 1 of 13 by carrier",
 		]),
 	);
+	expect(lines.filter((line) => line?.startsWith("Top "))).toEqual([]);
 });
 
 test("Download SVG leaves out an entry hidden on the card", async () => {
@@ -3834,4 +4049,88 @@ test("a PNG the browser cannot draw says so, and points to the SVG", async () =>
 		),
 	).toBeVisible();
 	expect(downloads).toEqual([]);
+});
+
+test("Customise opens the card's editor at its own address, and Back returns to the dashboard where it was scrolled", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	const scrolled = vi.spyOn(window, "scrollTo");
+	onTestFinished(() => scrolled.mockRestore());
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: /^Customise/ }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			`${PAGE}/default/cards/installed-capacity`,
+		),
+	);
+	const editor = await screen.findByRole("region", {
+		name: "Generators · Installed capacity by carrier",
+	});
+	expect(
+		await screen.findByRole("complementary", { name: "Customise" }),
+	).toBeVisible();
+	expect(within(editor).queryByRole("button", { name: /actions$/ })).toBeNull();
+	expect(
+		within(editor).queryByRole("button", { name: "Full view" }),
+	).toBeNull();
+	expect(screen.queryByRole("dialog")).toBeNull();
+
+	// Act
+	await userEvent.click(
+		within(editor).getByRole("button", { name: "Overview" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+	expect(await card("Installed capacity by carrier")).toBeVisible();
+	expect(scrolled).not.toHaveBeenCalled();
+});
+
+test("Set up this chart opens the editor, and Full view opens it with the panel hidden until Customise brings it back", async () => {
+	// Arrange
+	serve([{ ...blankChart(), id: "blank" }, presetCard("installed-capacity")]);
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(
+		within(await card("New chart"))
+			.getAllByRole("button", { name: "Customise" })
+			.at(-1) as HTMLElement,
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default/cards/blank`),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Done" }));
+
+	// Act
+	await userEvent.click(
+		within(await card("Installed capacity by carrier")).getByRole("button", {
+			name: "Full view",
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ panel: "hidden" }),
+	);
+	await screen.findByRole("region", {
+		name: "Generators · Installed capacity by carrier",
+	});
+	expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
+	expect(screen.queryByRole("complementary", { name: "Customise" })).toBeNull();
+	await userEvent.click(screen.getByRole("button", { name: "Customise" }));
+	expect(
+		await screen.findByRole("complementary", { name: "Customise" }),
+	).toBeVisible();
+	expect(router.state.location.search).toEqual({});
 });

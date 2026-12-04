@@ -134,9 +134,6 @@ const buckets = (page: Page) =>
 		),
 	);
 
-const hidden =
-	/^\d+ result charts? (is|are) hidden until this version is solved$/;
-
 const order = (page: Page) =>
 	page
 		.locator("[data-chart-id]")
@@ -148,7 +145,7 @@ async function customise(page: Page, id: string) {
 	await card(page, id)
 		.getByRole("button", { name: /^Customise/ })
 		.click();
-	return page.getByRole("dialog", { name: "Customise" });
+	return page.getByRole("complementary", { name: "Customise" });
 }
 
 async function choose(
@@ -162,8 +159,10 @@ async function choose(
 }
 
 async function close(page: Page) {
-	await page.keyboard.press("Escape");
-	await expect(page.getByRole("dialog", { name: "Customise" })).toBeHidden();
+	await page.getByRole("button", { name: "Done" }).click();
+	await expect(
+		page.getByRole("complementary", { name: "Customise" }),
+	).toBeHidden();
 }
 
 test("the Visualisation tab charts a network before and after a real solve, and keeps what the modeller changes", async ({
@@ -183,7 +182,7 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		).toBeVisible();
 		await card(page, "demand").scrollIntoViewIfNeeded();
 		await expect(plot(page, "demand", "Demand over time")).toBeVisible();
-		await expect(page.getByText(hidden)).toBeVisible();
+		await expect(page.getByRole("tab", { name: "Results" })).toBeHidden();
 		await expect(
 			page.getByRole("region", { name: "Run summary" }),
 		).toBeHidden();
@@ -202,6 +201,7 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		await expect(
 			summary.getByRole("figure", { name: "Objective" }),
 		).toContainText(/\d/);
+		await page.getByRole("tab", { name: "Results" }).click();
 		const dispatch = card(page, "dispatch");
 		await expect(
 			dispatch.getByRole("heading", { name: "Dispatch over time by carrier" }),
@@ -210,10 +210,10 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 			plot(page, "dispatch", "Dispatch over time by carrier"),
 		).toBeVisible();
 		await expect(dispatch.getByRole("button", { name: "gas" })).toBeVisible();
-		await expect.poll(async () => (await order(page))[0]).toBe("dispatch");
 	});
 
 	await test.step("Customise with a reload", async () => {
+		await page.getByRole("tab", { name: "Overview" }).click();
 		const options = await customise(page, "installed-capacity");
 		await choose(page, options, "Chart type", "Bar");
 		await close(page);
@@ -222,6 +222,8 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 				name: "Customise, changed from its preset",
 			}),
 		).toBeVisible();
+		// A change saves once changes pause, the first one after the starting views.
+		await expect(page.getByText(/cards · Saved$/)).toBeVisible();
 
 		await page.reload();
 
@@ -238,6 +240,7 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 	});
 
 	await test.step("facets with a shared legend", async () => {
+		await page.getByRole("tab", { name: "Results" }).click();
 		const options = await customise(page, "dispatch");
 		await choose(page, options, "Facet by", "Bus");
 		await close(page);
@@ -313,17 +316,17 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		const target = page.locator(`[data-chart-id="${first}"]`);
 		await target.scrollIntoViewIfNeeded();
 		await expect(handle).toBeInViewport();
-		const from = await handle.boundingBox();
-		const to = await target.boundingBox();
-		if (!from || !to) throw new Error("The cards are not laid out.");
-		await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-		await page.mouse.down();
-		await page.mouse.move(to.x + 40, to.y + 10, { steps: 20 });
-		await page.mouse.up();
+		await handle.focus();
+		await page.keyboard.press("Space");
+		await expect(page.getByText(/^Picked up /)).toBeAttached();
+		await page.keyboard.press("ArrowLeft");
+		await expect(page.getByText(/ is at position 1 of /)).toBeAttached();
+		await page.keyboard.press("Space");
 
 		await expect
 			.poll(() => order(page))
 			.toEqual([second, first, ...before.slice(2)]);
+		await expect(page.getByText(/cards · Saved$/)).toBeVisible();
 		await page.reload();
 		await expect
 			.poll(() => order(page))
@@ -331,12 +334,12 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 	});
 
 	await test.step("a written formula", async () => {
-		await page.getByRole("button", { name: "Add chart" }).click();
-		const options = page.getByRole("dialog", { name: "Customise" });
+		await page.getByRole("button", { name: "Add chart" }).first().click();
+		const options = page.getByRole("complementary", { name: "Customise" });
 		await choose(page, options, "Component", "Generators");
 		await options.getByLabel("Value", { exact: true }).click();
 		await page.getByRole("button", { name: "Write a formula…" }).click();
-		const formula = page.getByRole("dialog", { name: "Write a formula" });
+		const formula = options;
 		await formula
 			.getByRole("textbox", { name: "Expression" })
 			.fill("Generator.p_nom * 2");
@@ -346,6 +349,7 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		await close(page);
 
 		const added = page.locator("[data-chart-id]").last().getByRole("region");
+		await added.scrollIntoViewIfNeeded();
 		await expect(added.getByText("ƒ Generator.p_nom * 2")).toBeVisible();
 		await expect(
 			added.getByRole("img", { name: "Generator.p_nom * 2 by component" }),
@@ -353,16 +357,17 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 	});
 
 	await test.step("full view", async () => {
+		await page.getByRole("tab", { name: "Overview" }).click();
 		await card(page, "demand")
 			.getByRole("button", { name: "Full view" })
 			.click();
 
-		const full = page.getByRole("dialog", { name: "Loads · Demand over time" });
+		const full = page.getByRole("region", { name: "Loads · Demand over time" });
 		await expect(full).toBeVisible();
 		await expect(
 			full.getByRole("img", { name: "Demand over time" }),
 		).toBeVisible();
-		await full.getByRole("button", { name: "Exit full view" }).click();
+		await full.getByRole("button", { name: "Done" }).click();
 		await expect(full).toBeHidden();
 	});
 
@@ -371,11 +376,10 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 			`/projects/${project}/networks/${network}/versions/${unsolved}/visualisation`,
 		);
 
-		await expect(page.getByText(hidden)).toBeVisible();
 		await expect(
 			page.getByRole("region", { name: "Run summary" }),
 		).toBeHidden();
-		await expect(card(page, "dispatch")).toBeHidden();
+		await expect(page.getByRole("tab", { name: "Results" })).toBeHidden();
 		await card(page, "demand").scrollIntoViewIfNeeded();
 		await expect(plot(page, "demand", "Demand over time")).toBeVisible();
 	});

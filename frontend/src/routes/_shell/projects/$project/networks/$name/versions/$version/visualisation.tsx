@@ -1,6 +1,5 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
-import { VisualisationTab } from "@/features/visualisation/visualisation-tab";
 import { isApiNotFound } from "@/lib/errors";
 
 export const Route = createFileRoute(
@@ -21,9 +20,5 @@ export const Route = createFileRoute(
 
 			throw error;
 		}
-	},
-	component: function VersionVisualisation() {
-		const { project, name, version } = Route.useParams();
-		return <VisualisationTab project={project} name={name} version={version} />;
 	},
 });
