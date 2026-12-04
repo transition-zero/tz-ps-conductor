@@ -38,27 +38,28 @@ const { setImmediate: nextTurn } = globalThis;
 
 const unhandled: { test: string | undefined; request: string }[] = [];
 
-function failOnUnhandled(running: string | undefined) {
+const navigations: { test: string | undefined; error: Error }[] = [];
+
+// Both records are emptied before either fails, so neither falls to the next test.
+function failOnStray(running: string | undefined) {
 	const requests = unhandled
 		.splice(0)
 		.map(({ test, request }) =>
 			test === running ? request : `${request} (from "${test}")`,
 		);
-	if (requests.length > 0) {
-		throw new Error(
-			`No handler answered: ${[...new Set(requests)].join(", ")}`,
-		);
-	}
-}
-
-const navigations: (string | undefined)[] = [];
-
-function failOnNavigation() {
-	const tests = [...new Set(navigations.splice(0))];
-	if (tests.length > 0) {
-		throw new Error(
-			`jsdom was asked to load another document while ${tests.map((test) => `"${test}"`).join(", ")} ran`,
-		);
+	const loads = navigations.splice(0);
+	const problems = [
+		...(requests.length > 0
+			? [`No handler answered: ${[...new Set(requests)].join(", ")}`]
+			: []),
+		...(loads.length > 0
+			? [
+					`jsdom was asked to load another document while ${[...new Set(loads.map(({ test }) => `"${test}"`))].join(", ")} ran`,
+				]
+			: []),
+	];
+	if (problems.length > 0) {
+		throw new Error(problems.join("; "), { cause: loads[0]?.error });
 	}
 }
 
@@ -72,21 +73,25 @@ function failOnNavigation() {
 	}
 ).jsdom.virtualConsole.on("jsdomError", (error) => {
 	if (error.message === "Not implemented: navigation to another Document") {
-		navigations.push(expect.getState().currentTestName);
+		navigations.push({ test: expect.getState().currentTestName, error });
 	}
 });
 
-// jsdom cannot load another document, but drops a link that opens a new browsing
-// context, as a browser opens a link clicked with Ctrl. Only while that click is
-// dispatched, so a plain click still follows a fragment. Cancelling the click instead
-// would skip the app's handlers on a TanStack Link.
+// jsdom drops a link that opens a new browsing context instead of loading it. Present
+// only while a modified click on a link is dispatched, so a plain click still follows a
+// fragment; cancelling the click instead would skip a TanStack Link's handlers.
 const newTab = Object.assign(document.createElement("base"), {
 	target: "_blank",
 });
 window.addEventListener(
 	"click",
 	(event) => {
-		if (!(event.ctrlKey || event.metaKey || event.shiftKey)) return;
+		const modified =
+			event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+		const onLink =
+			event.target instanceof Element &&
+			event.target.closest("a[href]") !== null;
+		if (!modified || !onLink) return;
 		document.head.append(newTab);
 		queueMicrotask(() => newTab.remove());
 	},
@@ -106,8 +111,7 @@ beforeAll(() => {
 
 afterAll(() => {
 	server.close();
-	failOnUnhandled(undefined);
-	failOnNavigation();
+	failOnStray(undefined);
 });
 
 // jsdom lacks these. The theme provider reads matchMedia, and Base UI popups observe
@@ -161,6 +165,5 @@ afterEach(async () => {
 	clearIndexedDb();
 	forgetLoadedDrafts();
 	document.documentElement.className = "";
-	failOnUnhandled(expect.getState().currentTestName);
-	failOnNavigation();
+	failOnStray(expect.getState().currentTestName);
 });
