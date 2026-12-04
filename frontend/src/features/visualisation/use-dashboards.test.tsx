@@ -232,7 +232,7 @@ test("a save refused for another reason keeps the change on screen and offers Re
 
 	// Assert
 	expect(await screen.findByText("The dashboard was not saved")).toBeVisible();
-	expect(screen.getByText("Not saved")).toBeVisible();
+	expect(await screen.findByText("Not saved")).toBeVisible();
 	server.use(...dashboards.handlers);
 	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
 	await waitFor(() =>
