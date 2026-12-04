@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Final, cast
 
 import pytest
-from tz_ps_datawarehouse import WorkflowRunStore
+from tz_ps_datawarehouse import StorageTimeoutError, WorkflowRunStore
 from tz_ps_models import Outcome
 from tz_ps_ports import ObjectStore
 from tz_ps_runner import (
@@ -48,6 +48,7 @@ class _StandInRunner:
 
     outcome: Outcome | None = None
     refusal: Exception | None = None
+    read_failure: Exception | None = None
     cancels: list[str] = field(default_factory=list)
     started: list[str] = field(default_factory=list)
     discarded: list[str] = field(default_factory=list)
@@ -58,6 +59,8 @@ class _StandInRunner:
         return AttemptCompletion(job_id=_JOB, future=self.completion)
 
     def find_outcome(self, run_id: str) -> Outcome | None:
+        if self.read_failure is not None and self.cancels:
+            raise self.read_failure
         return self.outcome
 
     def discard_waiter(self, job_id: str) -> None:
@@ -127,6 +130,20 @@ def test_a_cancel_of_the_run_cancels_the_solve_and_stops_the_step() -> None:
     # Assert
     assert runner.cancels == [_RUN]
     assert "'solve'" in str(stopped.value)
+
+
+def test_a_cancelled_solve_that_cannot_report_its_end_still_stops_the_step() -> None:
+    """``Runner.cancel`` recorded the cancel, so a read of the run that fails after it must
+    not end the step, and the run, as failed."""
+    # Arrange
+    runner = _StandInRunner(read_failure=StorageTimeoutError())
+
+    # Act
+    with pytest.raises(RunCancelledError):
+        _wait(runner, is_cancel_requested=True)
+
+    # Assert
+    assert runner.cancels == [_RUN]
 
 
 def test_a_solve_that_began_to_write_its_results_runs_to_its_end() -> None:
