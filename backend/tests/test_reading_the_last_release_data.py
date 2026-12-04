@@ -1,11 +1,12 @@
-"""A person who already has data takes the next build: everything must still open.
+"""A person who already holds data takes the next build: every value must still read back.
 
 ``scripts/seed-with-the-last-release.sh`` installs the last published release and fills a
-storage root through its Python API, for each of the three warehouse kinds. The release
-writes a manifest of what it left behind, and this branch's code opens that root and
-reads it back.
+storage root through its Python API, once for each of the three warehouse kinds. The
+release writes a manifest of what it left behind, and this build opens that root and
+compares what it reads with that manifest.
 
-The tests skip unless ``--last-release`` is given.
+The tests skip unless ``--last-release-data`` is given, so every other CI job collects
+them and skips them.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_persis
 from tz_ps_conductor.series_patch import SeriesItem
 
 pytestmark = [
-    pytest.mark.last_release,
+    pytest.mark.last_release_data,
     # A component holding an attribute this build declares nothing about loads as the
     # generic ComponentModel and warns, which is how a renamed attribute would otherwise
     # read back unnoticed.
@@ -52,7 +53,7 @@ class _Seeded:
 
 @pytest.fixture(scope="session")
 def last_release_work(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return tmp_path_factory.mktemp("last-release")
+    return tmp_path_factory.mktemp("last-release-data")
 
 
 @pytest.fixture(scope="session", params=list(WarehouseKind), ids=lambda kind: kind.value)

@@ -128,7 +128,7 @@ markers = [
     "python_only: an acceptance scenario for the Python API only; skipped under ACCEPTANCE_PROTOCOL=http",
     "http_only: an acceptance scenario for the HTTP API only; skipped under ACCEPTANCE_PROTOCOL=python",
     "own_server: an acceptance scenario that starts its own server on a warehouse it names",
-    "last_release: reads a storage root the last published release filled; skipped unless --last-release is given",
+    "last_release_data: reads a storage root the last published release filled, to prove this build still reads what it wrote; skipped unless --last-release-data is given",
 ]
 
 [tool.ruff]

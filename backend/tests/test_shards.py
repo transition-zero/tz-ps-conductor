@@ -105,27 +105,27 @@ def test_only_the_nightly_runs_the_memory_tests() -> None:
 
 
 def test_only_the_nightly_reads_a_root_the_last_release_filled() -> None:
-    """It downloads and installs the last release's wheel, which costs minutes, so no
-    pull request runs it and only the nightly does (owner, 2026-12-03)."""
+    """The job installs the last release's wheel, which costs minutes, so no pull request
+    runs it and only the nightly does (owner, 2026-12-03)."""
     # Act
-    job = _load_jobs("backend-tests.yml")["last-release"]
+    job = _load_jobs("backend-tests.yml")["last-release-data"]
 
     # Assert
-    assert job["if"] == "inputs.last_release"
-    assert _list_inputs("backend.yml", "last_release") == [False, False, False]
-    assert _list_inputs("nightly-release.yml", "last_release") == [False, False, False, True]
+    assert job["if"] == "inputs.last_release_data"
+    assert _list_inputs("backend.yml", "last_release_data") == [False, False, False]
+    assert _list_inputs("nightly-release.yml", "last_release_data") == [False, False, False, True]
 
 
-def test_the_nightly_release_does_not_wait_on_reading_the_last_release() -> None:
+def test_the_nightly_release_does_not_wait_on_reading_the_last_release_data() -> None:
     """The seeding runs the release's own code, so a night that cannot fill a root must
     say so without holding tonight's release back."""
     # Act
     jobs = _load_jobs("nightly-release.yml")
 
     # Assert
-    assert "last-release" not in jobs["build"]["needs"]
-    assert "last-release" in jobs["tracking-issue"]["needs"]
-    assert "last-release" in jobs["alert"]["needs"]
+    assert "last-release-data" not in jobs["build"]["needs"]
+    assert "last-release-data" in jobs["tracking-issue"]["needs"]
+    assert "last-release-data" in jobs["alert"]["needs"]
 
 
 def test_every_test_in_a_file_named_for_calliope_is_a_calliope_test() -> None:

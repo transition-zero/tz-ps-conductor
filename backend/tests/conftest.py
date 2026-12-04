@@ -45,7 +45,7 @@ class TwiceSolvedNetwork(NamedTuple):
 
 VERSIONED_WAREHOUSE_OPTION = "--versioned-warehouse"
 PYPSA_COVERAGE_OPTION = "--pypsa-coverage"
-LAST_RELEASE_OPTION = "--last-release"
+LAST_RELEASE_DATA_OPTION = "--last-release-data"
 POSTGRESQL = "postgresql"
 POSTGRESQL_EXPECTED_FAILURES = Path(__file__).parent / "postgresql_expected_failures.txt"
 SCENARIOS_MODULE = "test_features.py"
@@ -64,7 +64,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="run the PyPSA coverage notebooks under docs/examples/pypsa/, skipped by default",
     )
     parser.addoption(
-        LAST_RELEASE_OPTION,
+        LAST_RELEASE_DATA_OPTION,
         action="store_true",
         help=(
             "run the upgrade tests, which download the last published release's wheel; "
@@ -81,8 +81,8 @@ def pytest_collection_modifyitems(
         _mark_postgresql_expected_failures(session, items)
     if not config.getoption(PYPSA_COVERAGE_OPTION):
         _skip_the_pypsa_coverage_ports(items)
-    if not config.getoption(LAST_RELEASE_OPTION):
-        _skip_the_last_release_tests(items)
+    if not config.getoption(LAST_RELEASE_DATA_OPTION):
+        _skip_the_last_release_data_tests(items)
 
 
 def _skip_the_pypsa_coverage_ports(items: list[pytest.Item]) -> None:
@@ -94,10 +94,12 @@ def _skip_the_pypsa_coverage_ports(items: list[pytest.Item]) -> None:
             item.add_marker(skip)
 
 
-def _skip_the_last_release_tests(items: list[pytest.Item]) -> None:
-    skip = pytest.mark.skip(reason=f"an upgrade test: pass {LAST_RELEASE_OPTION}")
+def _skip_the_last_release_data_tests(items: list[pytest.Item]) -> None:
+    skip = pytest.mark.skip(
+        reason=f"it reads a root the last release filled: pass {LAST_RELEASE_DATA_OPTION}"
+    )
     for item in items:
-        if item.get_closest_marker("last_release"):
+        if item.get_closest_marker("last_release_data"):
             item.add_marker(skip)
 
 

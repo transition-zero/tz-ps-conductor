@@ -79,12 +79,13 @@ docker-postgresql-stop:
 # second kind reuses both, and the target unpins the release so this run reads the newest.
 # A POSTGRESQL run needs SEED_DATABASE_URL, an empty database as an asyncpg url, which the
 # recipe does not print.
-# backend/tests/test_last_release_upgrade.py calls the same script.
+# backend/tests/test_reading_the_last_release_data.py calls the same script, and the
+# nightly's last-release-data job runs those tests.
 WORK ?= .context/last-release
 KIND ?= NON_VERSIONED
 SEED_DATABASE_URL ?=
 
-seed-with-the-last-release:
+seed-with-the-last-release-data:
 	rm -f "$(WORK)"/*/release
 	@scripts/seed-with-the-last-release.sh --work "$(WORK)" --kind "$(KIND)" \
 		$(if $(SEED_DATABASE_URL),--database-url "$(SEED_DATABASE_URL)",)
