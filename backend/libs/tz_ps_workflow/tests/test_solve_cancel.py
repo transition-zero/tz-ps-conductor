@@ -1,8 +1,7 @@
-"""A cancel of a workflow run stops the solve that the run waits on.
+"""A cancel of a workflow run stops the solve that the run waits on (decision 6 of #1439).
 
-Decision 6 of #1439 refines decision 29 of #956, which let a solve in progress run to its
-end. The stand-in runner answers the three calls that awaiting a `SolveRun` makes, so the
-test names no solver and runs no solve.
+The stand-in runner answers the three calls that awaiting a `SolveRun` makes, so the test
+names no solver and runs no solve.
 """
 
 from __future__ import annotations
@@ -144,9 +143,9 @@ def test_a_solve_that_began_to_write_its_results_runs_to_its_end() -> None:
     assert runner.outcome == Outcome.build_success()
 
 
-def test_a_cancel_of_the_step_itself_stops_the_solve() -> None:
+def test_a_cancel_of_the_step_itself_stops_its_wait_and_leaves_the_solve_running() -> None:
     """A take-over or a shutdown cancels the step task. ``asyncio.wait`` does not stop the
-    task it watches, so the solve outlives the step and polls the runner for good. Stopping
+    task it watches, so the wait outlives the step and polls the runner for good. Stopping
     it discards its waiter, which is the signal this test waits for. The network run keeps
     going on purpose: another process can take the run over."""
     # Arrange
