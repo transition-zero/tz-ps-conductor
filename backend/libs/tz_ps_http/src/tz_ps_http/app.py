@@ -67,6 +67,7 @@ from tz_ps_workflow import (
     DuplicateStepNameError,
     EarlierOutputNotFoundError,
     EarlierRunNotEndedError,
+    EarlierRunNotStoredError,
     EarlierRunOfAnotherWorkflowError,
     InvalidRunValuesError,
     NetworkNotInOutputError,
@@ -794,6 +795,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         422, "earlier-run-of-another-workflow", "Earlier run is a run of another workflow"
     ),
     EarlierRunNotEndedError: Problem(409, "earlier-run-not-ended", "Earlier run has not ended"),
+    EarlierRunNotStoredError: Problem(
+        422, "earlier-run-not-stored", "Earlier run is not a run of a stored workflow"
+    ),
     EarlierOutputNotFoundError: Problem(
         422, "earlier-output-not-found", "Earlier run holds no output that the start needs"
     ),

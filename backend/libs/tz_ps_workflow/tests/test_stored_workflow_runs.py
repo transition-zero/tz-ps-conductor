@@ -11,6 +11,7 @@ from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunInProgressE
 from tz_ps_models import NetworkRef, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import (
+    EarlierRunNotStoredError,
     EarlierRunOfAnotherWorkflowError,
     InvalidRunValuesError,
     ProjectWorkflows,
@@ -397,8 +398,8 @@ def test_a_step_that_this_process_does_not_install_is_refused_before_the_run_is_
 def test_a_keyed_retry_with_a_different_stop_is_a_different_request(
     workflows: ProjectWorkflows, base: NetworkRef
 ) -> None:
-    """The identity a key is compared on left out the start and the stop, so a retry that
-    asked to stop somewhere else answered the first run instead of refusing."""
+    """The identity a key is compared on holds where the run stops, so a retry that asks to
+    stop somewhere else is another request."""
     # Arrange
     stored = _store(workflows)
     get_finished_run(stored.run(base=base, idempotency_key="stop-1"))
@@ -411,9 +412,8 @@ def test_a_keyed_retry_with_a_different_stop_is_a_different_request(
 def test_a_run_from_another_project_workflow_of_the_same_name_is_refused(
     workflows: ProjectWorkflows, base: NetworkRef
 ) -> None:
-    """Two projects can each hold a workflow of one name. The check compared the name alone,
-    so the other project's run passed it, and the new run was then recorded under that
-    project rather than this one."""
+    """Two projects can each hold a workflow of one name, so the name alone is not the
+    workflow."""
     # Arrange
     Project.create("Other")
     other = ProjectWorkflows.get("Other").add(_build(), title="First")
@@ -428,8 +428,8 @@ def test_a_run_from_another_project_workflow_of_the_same_name_is_refused(
 def test_a_run_from_an_earlier_version_is_recorded_on_the_version_it_runs(
     workflows: ProjectWorkflows, base: NetworkRef
 ) -> None:
-    """The run took its version from the earlier run, so a start from a version 1 run on a
-    version 2 workflow ran version 2's graph and recorded version 1."""
+    """A run from a step runs the graph of the version it starts, so it records that
+    version, not the version the earlier run ran."""
     # Arrange
     first = _store(workflows)
     earlier = get_finished_run(first.run(base=base))
@@ -445,6 +445,162 @@ def test_a_run_from_an_earlier_version_is_recorded_on_the_version_it_runs(
     # Assert
     record = get_workflow_run_store().get(run.run_id)
     assert record.request.workflow_version_id == second.version.version_id
+
+
+def test_a_run_from_a_step_names_each_inherited_value_the_new_version_refuses(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A continuation takes the earlier run's value for a variable the caller leaves out, and
+    the new version can give that variable another type. Every refused value comes back in one
+    error, as a start's values do, so the caller sees which variable to give a value."""
+    # Arrange
+    first = _store(workflows)
+    earlier = get_finished_run(first.run(base=base))
+    second = workflows.save(
+        _build_with_text_step_mw(), title="Second", expected_version_id=first.version.version_id
+    )
+
+    # Act, Assert
+    with pytest.raises(InvalidRunValuesError) as refused:
+        second.run_from(earlier, "save")
+
+    assert [failure.variable for failure in refused.value.failures] == ["step_mw"]
+    assert "20.0" in str(refused.value)
+
+
+def test_a_run_from_a_step_names_a_refused_inherited_value_beside_a_refused_given_one(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """Every refused value of a start comes back in one error, so a form shows each one at
+    once. The inherited value and the given value are read in one pass for that reason."""
+    # Arrange
+    first = _store(workflows)
+    earlier = get_finished_run(first.run(base=base))
+    second = workflows.save(
+        _build_with_text_step_mw(), title="Second", expected_version_id=first.version.version_id
+    )
+
+    # Act, Assert
+    with pytest.raises(InvalidRunValuesError) as refused:
+        second.run_from(earlier, "save", stepmw="twenty")
+
+    assert [failure.variable for failure in refused.value.failures] == ["stepmw", "step_mw"]
+
+
+def test_a_run_from_a_run_of_a_builder_of_the_same_name_is_refused(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A builder that a notebook ran names no stored version, and its code is not this
+    version's even where the two share a project and a name."""
+    # Arrange
+    stored = _store(workflows)
+    elsewhere = get_finished_run(_build().run(project=RUN_PROJECT, base=base))
+
+    # Act, Assert
+    with pytest.raises(EarlierRunNotStoredError):
+        stored.run_from(elsewhere, "save", base=base)
+
+
+def test_a_keyed_retry_that_names_another_version_of_a_network_is_a_different_request(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A continuation can name a version that is not current, so the version a caller gives
+    is part of the request, where a start that gives none takes whatever is current."""
+    # Arrange
+    stored = _store(workflows)
+    earlier = get_finished_run(stored.run(base=base))
+    pinned = earlier.values["base"]
+    assert isinstance(pinned, NetworkRef)
+    current = pinned.model_copy(update={"version_id": _read_current_version(base)})
+    assert current != pinned
+    get_finished_run(stored.run_from(earlier, "save", base=pinned, idempotency_key="version-1"))
+
+    # Act, Assert
+    with pytest.raises(IdempotencyConflictError):
+        stored.run_from(earlier, "save", base=current, idempotency_key="version-1")
+
+
+def test_a_run_from_a_step_refuses_an_inherited_network_of_another_framework(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """The value the earlier run gave is read by this version's rules, so a version that asks
+    the variable for another framework refuses the network that run pinned."""
+    # Arrange
+    first = _store(workflows)
+    earlier = get_finished_run(first.run(base=base))
+    second = workflows.save(
+        _build_with_a_calliope_base(), title="Second", expected_version_id=first.version.version_id
+    )
+
+    # Act, Assert
+    with pytest.raises(InvalidRunValuesError) as refused:
+        second.run_from(earlier, "save")
+
+    assert [failure.variable for failure in refused.value.failures] == ["base"]
+    assert "must be a calliope network" in str(refused.value)
+
+
+def test_a_keyed_retry_that_leaves_out_a_value_the_first_start_gave_is_a_different_request(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A variable the body leaves out takes the earlier run's value, so a retry that leaves
+    out what the first start gave asks to run another value."""
+    # Arrange
+    stored = _store(workflows)
+    earlier = get_finished_run(stored.run(base=base, step_mw=20.0))
+    get_finished_run(stored.run_from(earlier, "save", step_mw=30.0, idempotency_key="value-1"))
+
+    # Act, Assert
+    with pytest.raises(IdempotencyConflictError):
+        stored.run_from(earlier, "save", idempotency_key="value-1")
+
+
+def test_a_keyed_retry_that_names_a_stop_this_version_lost_answers_the_first_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """The comparison reads the stop key the caller gave, and not the graph: a save between a
+    start and its retry is not a change the caller made."""
+    # Arrange
+    first = _store(workflows)
+    started = first.run(base=base, up_to="save", idempotency_key="stop-2")
+    workflows.save(
+        _build_without_a_save(), title="Second", expected_version_id=first.version.version_id
+    )
+
+    # Act
+    retried = workflows.open(_NAME).run(base=base, up_to="save", idempotency_key="stop-2")
+
+    # Assert
+    assert retried.run_id == started.run_id
+
+
+def _build_with_a_calliope_base() -> Workflow:
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="calliope")
+        .add_variable("step_mw", float, default=20.0)
+        .add_step("load", load, Var("base"))
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def _build_without_a_save() -> Workflow:
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        .add_variable("step_mw", float, default=20.0)
+        .add_step("load", load, Var("base"))
+    )
+
+
+def _build_with_text_step_mw() -> Workflow:
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        .add_variable("step_mw", str, default="twenty")
+        .add_step("load", load, Var("base"))
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
 
 
 def test_a_run_from_a_step_keeps_the_version_that_the_earlier_run_pinned(

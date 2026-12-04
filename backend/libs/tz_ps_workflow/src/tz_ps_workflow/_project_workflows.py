@@ -87,7 +87,10 @@ class StoredWorkflow:
         """Start a run of this version from the step, the pass or the loop that ``step_key``
         names, reusing what ``earlier`` recorded before it. ``Workflow.run_from`` holds the
         rules. This call adds that the run is of this stored version, and that ``earlier``
-        must be a run of this workflow."""
+        must be a run of a version of this workflow: it raises
+        ``EarlierRunOfAnotherWorkflowError`` for a run of another project's workflow of this
+        name, and ``EarlierRunNotStoredError`` for a run of a builder that no project
+        stores."""
         arguments = RunFromArguments(
             step_key,
             values,

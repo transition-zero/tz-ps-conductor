@@ -56,10 +56,10 @@ import type { WorkflowRunCreateSolveParams } from './workflowRunCreateSolveParam
 import type { WorkflowRunCreateValues } from './workflowRunCreateValues.ts';
 
 /**
- * What a run starts with. A variable the body leaves out takes the workflow's own default.
+ * What a run starts with. A variable the body leaves out takes the workflow's own default, or, where the body names an earlier run, the value that run gave it.
  */
 export interface WorkflowRunCreate {
-  /** The value of each variable of the workflow, as JSON. A variable of type NetworkRef takes an object of `project`, `name` and an optional `version_id`, which must be the network's current version. */
+  /** The value of each variable of the workflow, as JSON. A variable of type NetworkRef takes an object of `project`, `name` and an optional `version_id`. A start takes the network's current version, and a `version_id` that names another version is refused. A run from a step may name any version the network still holds, because the run reuses outputs that were worked out from the version the earlier run pinned. */
   values?: WorkflowRunCreateValues;
   /**
      * Under a framework's name, the params each solve of a network on that framework takes for an option that the step leaves unchosen. A framework's entry is an object, so a scalar under a framework name is refused. A run from a step of an earlier run reuses that run's when this is left out, and clears them when this is an empty object.

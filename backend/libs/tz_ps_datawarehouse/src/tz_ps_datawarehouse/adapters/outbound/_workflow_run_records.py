@@ -160,6 +160,9 @@ def _build_comparable(request: WorkflowRunRequest) -> tuple[object, ...]:
         _build_sorted(serialize_values(request.values)),
         _build_sorted(serialize_steps(request.steps)),
         _build_sorted(serialize_solve_params(request.solve_params)),
+        request.up_to_step_key,
+        request.from_run_id,
+        request.from_step_key,
     )
 
 

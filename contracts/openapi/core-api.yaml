@@ -4248,7 +4248,7 @@ components:
       additionalProperties: false
       description: >-
         What a run starts with. A variable the body leaves out takes the workflow's own
-        default.
+        default, or, where the body names an earlier run, the value that run gave it.
       properties:
         values:
           type: object
@@ -4256,8 +4256,11 @@ components:
           additionalProperties: true
           description: >-
             The value of each variable of the workflow, as JSON. A variable of type
-            NetworkRef takes an object of `project`, `name` and an optional `version_id`,
-            which must be the network's current version.
+            NetworkRef takes an object of `project`, `name` and an optional `version_id`.
+            A start takes the network's current version, and a `version_id` that names
+            another version is refused. A run from a step may name any version the network
+            still holds, because the run reuses outputs that were worked out from the
+            version the earlier run pinned.
         solve_params:
           type: [object, "null"]
           additionalProperties:
@@ -9969,6 +9972,12 @@ paths:
 
         One workflow has one run in progress. A second start while a run is queued or
         running is refused with 409, and the problem names the live run.
+
+        `up_to` names the step, the pass or the loop to stop after, and the run then ends
+        `stopped`. `from_run_id` and `from_step_key`, which go together, start the run
+        from a step of an earlier run of this workflow: each recorded step before that
+        step is reused, and a variable the body leaves out takes the value the earlier run
+        gave it, where a start with no `from_run_id` takes the workflow's default.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/IfMatch'
@@ -9989,8 +9998,9 @@ paths:
               schema: {$ref: '#/components/schemas/WorkflowRun'}
         '404':
           description: |
-            Project not found (`project-not-found`), or the project holds no workflow of
-            that name (`workflow-not-found`).
+            Project not found (`project-not-found`), the project holds no workflow of
+            that name (`workflow-not-found`), or `from_run_id` names no run
+            (`workflow-run-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10016,8 +10026,9 @@ paths:
             entry at `body.values.<name>` for each; the workflow calls a step this server
             does not install (`step-not-available`); `up_to` or `from_step_key` names no
             step, loop or pass of the workflow (`step-key-not-found`); `from_run_id` names
-            a run of another workflow (`earlier-run-of-another-workflow`); that run holds
-            no output the start needs (`earlier-output-not-found`); or the body is
+            a run of another workflow (`earlier-run-of-another-workflow`) or a run of no
+            stored workflow (`earlier-run-not-stored`); that run holds no output the start
+            needs (`earlier-output-not-found`); or the body is
             malformed (`validation-failed`), which covers one of `from_run_id` and
             `from_step_key` without the other.
           content:
