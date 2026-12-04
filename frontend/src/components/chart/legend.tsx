@@ -79,6 +79,7 @@ export const ChartLegend = memo(function ChartLegend({
 								className={cn(
 									"font-normal",
 									pie && "w-full min-w-0 justify-start",
+									whole && "h-auto min-h-6 whitespace-normal text-start",
 								)}
 								onClick={(event) =>
 									event.altKey
@@ -140,7 +141,7 @@ export const ChartLegend = memo(function ChartLegend({
 								<span
 									data-export-text
 									className={cn(
-										"truncate",
+										whole ? "min-w-0 break-words" : "truncate",
 										!shown && "text-muted-foreground line-through",
 									)}
 								>

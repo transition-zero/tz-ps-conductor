@@ -313,6 +313,7 @@ test("a narrow column chart over many groups drops labels evenly, keeping the fi
 	// Assert
 	const shown = tickTexts(container).filter((text) => text?.startsWith("GB"));
 	expect(shown.length).toBeLessThan(names.length);
+	expect(shown.length).toBeGreaterThan(2);
 	expect(shown[0]).toBe("GB0");
 	expect(shown.at(-1)).toBe("GB24");
 	const xs = [...plot(container).querySelectorAll("text")]
