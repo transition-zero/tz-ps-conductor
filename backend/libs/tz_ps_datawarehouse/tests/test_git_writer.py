@@ -61,6 +61,11 @@ for line in sys.stdin.buffer:
 """
 
 
+_NEEDS_THE_WRITER = pytest.mark.skipif(
+    not _git.can_run_git_reader(), reason="a warehouse writes in process from git 2.36"
+)
+
+
 @pytest.fixture()
 def repo(tmp_path: Path) -> Path:
     root = tmp_path / "repo"
@@ -280,26 +285,6 @@ def test_a_prepare_that_fails_with_packed_refs_unchanged_raises_git_s_error(
     assert _git.find_ref_sha(repo, _FIRST) == second
 
 
-def test_a_broken_process_raises_and_the_next_transaction_runs(
-    repo: Path, writer: GitWriter
-) -> None:
-    # Arrange
-    first = _commit(repo, writer, b"one")
-    writer.run_ref_transaction([f"update {_FIRST} {first} {_git.UNBORN}"])
-    broken = _held_process(writer)
-    broken.kill()
-    broken.wait()
-
-    # Act
-    with pytest.raises(GitCommandError):
-        writer.run_ref_transaction([f"delete {_FIRST} {first}"])
-    writer.run_ref_transaction([f"delete {_FIRST} {first}"])
-
-    # Assert
-    assert _git.find_ref_sha(repo, _FIRST) is None
-    assert _held_process(writer) is not broken
-
-
 def test_an_interrupt_after_prepare_leaves_no_lock_and_the_next_transaction_runs(
     repo: Path, writer: GitWriter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -396,6 +381,48 @@ def test_git_waits_on_packed_refs_no_longer_than_the_writer_whatever_the_environ
 
     # Assert
     assert waited < 10
+
+
+def test_a_process_that_ended_while_idle_is_replaced_before_the_next_transaction(
+    repo: Path, writer: GitWriter
+) -> None:
+    # Arrange
+    first = _commit(repo, writer, b"one")
+    writer.run_ref_transaction([f"update {_FIRST} {first} {_git.UNBORN}"])
+    ended = writer._process
+    assert ended is not None
+    ended.kill()
+    ended.wait()
+    second = _commit(repo, writer, b"two")
+
+    # Act
+    writer.run_ref_transaction([f"update {_FIRST} {second} {first}"])
+
+    # Assert
+    assert writer._process is not ended
+    assert _git.find_ref_sha(repo, _FIRST) == second
+
+
+def test_a_process_that_ends_before_answering_start_is_replaced_once(repo: Path) -> None:
+    # Arrange
+    commands = [[sys.executable, "-c", "pass"]]
+
+    def build_command(args: list[str]) -> list[str]:
+        return commands.pop() if commands else _git._build_git_command(args)
+
+    writer = GitWriter(repo, build_command, _git._REPOSITORY_SELECTION_VARIABLES)
+    blob = _git.write_object(repo, b"one")
+    commit = _git.commit_tree(repo, _git.write_tree(repo, {"doc.json": blob}), None, "v", "", 1)
+
+    # Act
+    try:
+        writer.run_ref_transaction([f"update {_FIRST} {commit} {_git.UNBORN}"])
+    finally:
+        writer.stop()
+
+    # Assert
+    assert commands == []
+    assert _git.find_ref_sha(repo, _FIRST) == commit
 
 
 def test_a_process_that_ends_before_its_commit_reply_raises(repo: Path) -> None:
@@ -610,6 +637,7 @@ class TestTheWriteSwitch:
             cls._save_a_component(networks)
         return started
 
+    @_NEEDS_THE_WRITER
     def test_on_a_save_that_writes_no_series_starts_no_git(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -683,7 +711,12 @@ class TestTheWriteSwitch:
 
     @pytest.mark.parametrize(
         ("encoding", "can_write"),
-        [("ISO-8859-1", False), ("UTF-8 ", False), ("UTF8", True), ("Utf-8", True)],
+        [
+            ("ISO-8859-1", False),
+            ("UTF-8 ", False),
+            pytest.param("UTF8", True, marks=_NEEDS_THE_WRITER),
+            pytest.param("Utf-8", True, marks=_NEEDS_THE_WRITER),
+        ],
     )
     def test_only_a_utf_8_commit_encoding_can_write_in_process(
         self, repo: Path, encoding: str, can_write: bool
@@ -720,6 +753,41 @@ class TestTheWriteSwitch:
         # Assert
         assert found is False
 
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            ("core.fsync", "loose-object"),
+            ("core.fsyncObjectFiles", "true"),
+            ("core.sharedRepository", "group"),
+        ],
+    )
+    def test_a_repository_that_syncs_or_shares_objects_its_own_way_cannot_write_in_process(
+        self, repo: Path, key: str, value: str
+    ) -> None:
+        # Arrange
+        _run_git_elsewhere(repo, "config", key, value)
+
+        # Act
+        found = _git.can_write_in_process(repo)
+
+        # Assert
+        assert found is False
+
+    def test_a_git_config_file_commit_tree_ignores_cannot_hide_the_repository_s_encoding(
+        self, tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        _run_git_elsewhere(repo, "config", "i18n.commitEncoding", "ISO-8859-1")
+        elsewhere = tmp_path / "elsewhere.gitconfig"
+        elsewhere.write_bytes(b"[user]\n\tname = Ada\n")
+        monkeypatch.setenv("GIT_CONFIG", str(elsewhere))
+
+        # Act
+        found = _git.can_write_in_process(repo)
+
+        # Assert
+        assert found is False
+
     def test_a_compatibility_object_format_cannot_write_in_process(
         self, repo: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -736,6 +804,7 @@ class TestTheWriteSwitch:
         # Assert
         assert found is False
 
+    @_NEEDS_THE_WRITER
     def test_the_saved_version_reads_back_and_passes_fsck(self, tmp_path: Path) -> None:
         # Arrange
         root = tmp_path / "root"
@@ -754,6 +823,7 @@ class TestTheWriteSwitch:
         )
         assert (checked.returncode, checked.stderr) == (0, b"")
 
+    @_NEEDS_THE_WRITER
     def test_gc_stops_the_ref_writer(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         # Arrange
         networks = self._build_networks(tmp_path / "root", GitSettings())

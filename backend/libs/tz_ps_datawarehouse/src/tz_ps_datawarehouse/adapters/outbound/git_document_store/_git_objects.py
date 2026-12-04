@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
-import tempfile
+import secrets
 import time
 import zlib
 from collections.abc import Mapping, Sequence
@@ -28,17 +28,28 @@ def write_loose_object(git_dir: Path, kind: str, content: bytes) -> str:
         return object_id
     compressed = zlib.compress(raw, _LOOSE_COMPRESSION)
     target.parent.mkdir(parents=True, exist_ok=True)
-    handle, scratch = tempfile.mkstemp(prefix="tmp_obj_", dir=git_dir / "objects")
+    handle, scratch = _open_scratch_file(git_dir / "objects")
     try:
         with os.fdopen(handle, "wb") as sink:
             sink.write(compressed)
-        os.chmod(scratch, 0o444)
         _write_into_place(scratch, target)
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.chmod(scratch, 0o644)
             os.unlink(scratch)
     return object_id
+
+
+def _open_scratch_file(objects: Path) -> tuple[int, str]:
+    """Read-only through the umask, as git creates a loose object; the handle still
+    writes."""
+    while True:
+        scratch = str(objects / f"tmp_obj_{secrets.token_hex(8)}")
+        try:
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+            return os.open(scratch, flags, 0o444), scratch
+        except FileExistsError:
+            continue
 
 
 def _write_into_place(scratch: str, target: Path) -> None:

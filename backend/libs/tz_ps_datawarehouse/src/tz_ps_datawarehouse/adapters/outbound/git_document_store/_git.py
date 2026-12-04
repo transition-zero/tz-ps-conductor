@@ -231,17 +231,25 @@ def can_write_in_process(root: Path) -> bool:
     a linked worktree or a separate git directory holds as a file. It writes a commit with
     no ``encoding`` header, which ``commit-tree`` adds under any ``i18n.commitEncoding`` but
     UTF-8, and maps no object to a second hash, which ``extensions.compatObjectFormat``
-    keeps. The object format is asked of the repository, because a config read answers a
-    value the environment sets over the repository's own."""
+    keeps. It syncs and shares objects as git does by default, so any ``core.fsync``,
+    ``core.fsyncObjectFiles`` or ``core.sharedRepository`` leaves the writes to git. The
+    object format is asked of the repository, because a config read answers a value the
+    environment sets over the repository's own, and the config is read without
+    ``GIT_CONFIG``, which ``commit-tree`` ignores."""
     if not (root / ".git").is_dir() or not can_run_git_reader():
         return False
     object_format = _run_git(
         ["rev-parse", "--show-object-format"], cwd=root, on_error_raise=False
     ).decode("utf-8")
-    found = _read_config_values(root, r"^(extensions\.compatobjectformat|i18n\.commitencoding)$")
+    found = _read_config_values(
+        root,
+        r"^(extensions\.compatobjectformat|i18n\.commitencoding"
+        r"|core\.(fsync|fsyncobjectfiles|sharedrepository))$",
+        unset=("GIT_CONFIG",),
+    )
     return (
         object_format.strip() == "sha1"
-        and "extensions.compatobjectformat" not in found
+        and not found.keys() - {"i18n.commitencoding"}
         and found.get("i18n.commitencoding", "utf-8").lower() in ("utf-8", "utf8")
     )
 
@@ -697,12 +705,12 @@ def _find_config_value(root: Path, key: str) -> str | None:
     return value or None
 
 
-def _read_config_values(root: Path, pattern: str) -> dict[str, str]:
+def _read_config_values(root: Path, pattern: str, *, unset: Sequence[str] = ()) -> dict[str, str]:
     """Each key matching ``pattern`` with its last value, which is the one ``git config
     --get`` answers, in one call. Git names a key in lower case, and leaves out the
     newline when the key holds no value."""
     output = _run_git(
-        ["config", "-z", "--get-regexp", pattern], cwd=root, on_error_raise=False
+        ["config", "-z", "--get-regexp", pattern], cwd=root, on_error_raise=False, unset=unset
     ).decode("utf-8")
     values: dict[str, str] = {}
     for entry in output.split("\0"):

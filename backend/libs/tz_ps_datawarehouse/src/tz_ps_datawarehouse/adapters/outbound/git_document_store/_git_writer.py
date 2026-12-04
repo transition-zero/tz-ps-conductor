@@ -103,7 +103,14 @@ class GitWriter:
             process = self._process or self._start()
             assert self._errors is not None
             self._errors_start = os.fstat(self._errors.fileno()).st_size
-            _read_reply(process, b"start\n", b"start: ok\n")
+            try:
+                _read_reply(process, b"start\n", b"start: ok\n")
+            except (OSError, ValueError):
+                # No ref change has been sent yet, so a fresh process can run it all.
+                if can_retry:
+                    self._discard_process()
+                    return False
+                raise
             updates = "".join(f"{command}\n" for command in commands).encode()
             try:
                 _read_reply(process, updates + b"prepare\n", b"prepare: ok\n")

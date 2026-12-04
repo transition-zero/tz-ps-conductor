@@ -14,7 +14,9 @@ and on Windows each costs 30–100 ms, more under load:
 | `update-ref --stdin` ×2 | the version and current refs, then the mirror marker (`_run_ref_transaction`) |
 | `hash-object -w --stdin-paths` | partition files, only when a save writes series (`write_objects_from_files`) |
 
-This step takes a save that writes no series to no process at all.
+This step takes a save that writes no series to no process at all, once the warehouse's
+`update-ref` is running, in a repository and with a commit the writer takes (decision 6).
+The first save after a start or a `gc` starts that `update-ref` again.
 
 ## Decisions (owner, 2026-12-04)
 
@@ -58,12 +60,14 @@ This step takes a save that writes no series to no process at all.
 6. **What the Python writer refuses.** A git older than 2.36, or one whose version cannot be
    read, writes through `_run_git`, as it reads for the reader. So does a repository whose
    object format, as `git rev-parse --show-object-format` answers it, is not SHA-1, which
-   the warehouse never creates, or whose `.git` is a file. So is one whose git config sets `i18n.commitEncoding` to anything but UTF-8,
-   under which `commit-tree` writes an `encoding` header the Python writer leaves out, or
-   sets `extensions.compatObjectFormat`, whose map of each object to a second hash a Python
-   object would miss. Each is checked once per warehouse, as the git version is for the
-   reader, and the config in one `git config` call. So is any write while the off switch
-   is off. A commit still goes through `commit-tree` when its message holds a NUL, when the
+   the warehouse never creates, or whose `.git` is a file. So does one whose git config
+   sets `i18n.commitEncoding` to anything but UTF-8, under which `commit-tree` writes an
+   `encoding` header the Python writer leaves out; sets `extensions.compatObjectFormat`,
+   whose map of each object to a second hash a Python object would miss; or sets
+   `core.fsync`, `core.fsyncObjectFiles` or `core.sharedRepository`, since the writer syncs
+   and shares objects only as git does by default. Each is checked once per warehouse, as
+   the git version is for the reader, and the config in one `git config` call made without
+   `GIT_CONFIG`, which `commit-tree` ignores. So is any write while the off switch is off. A commit still goes through `commit-tree` when its message holds a NUL, when the
    environment holds `GIT_AUTHOR_DATE` or `GIT_COMMITTER_DATE` and no date is pinned, or
    when git would trim the identity.
 7. **Durability as git's default.** Git's default `core.fsync` leaves loose objects
@@ -71,7 +75,8 @@ This step takes a save that writes no series to no process at all.
    still syncs as git does, because git writes the refs.
 8. **Proof.** A test writes the same blob, nested tree and commit through the Python writer
    and through git's own commands, and requires the same ids and a clean `git fsck`. A save
-   that writes no series starts no git process. `backend/ci_scripts/measure_git_reader.py`
+   that writes no series, after one that started the warehouse's `update-ref`, starts no
+   git process. `backend/ci_scripts/measure_git_reader.py`
    also times saves with the new switch on and off, and the Windows numbers go in the pull
    request.
 

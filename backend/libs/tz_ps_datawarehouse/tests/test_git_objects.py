@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _git_objects
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_objects import (
     build_commit_content,
     build_tree_content,
@@ -179,14 +179,14 @@ def test_writing_an_object_already_held_leaves_it_and_freshens_its_time(
     held = _git_dir(repo) / "objects" / first[:2] / first[2:]
     os.utime(held, (1_000_000_000, 1_000_000_000))
     scratch_files: list[str] = []
-    real_mkstemp = tempfile.mkstemp
+    real_open_scratch_file = _git_objects._open_scratch_file
 
-    def counting_mkstemp(*args: Any, **kwargs: Any) -> tuple[int, str]:
-        handle, path = real_mkstemp(*args, **kwargs)
+    def counting_open_scratch_file(objects: Path) -> tuple[int, str]:
+        handle, path = real_open_scratch_file(objects)
         scratch_files.append(path)
         return handle, path
 
-    monkeypatch.setattr(tempfile, "mkstemp", counting_mkstemp)
+    monkeypatch.setattr(_git_objects, "_open_scratch_file", counting_open_scratch_file)
 
     # Act
     second = write_loose_object(_git_dir(repo), "blob", _DOCUMENT)
@@ -196,6 +196,22 @@ def test_writing_an_object_already_held_leaves_it_and_freshens_its_time(
     assert scratch_files == []
     assert [path.name for path in held.parent.iterdir()] == [first[2:]]
     assert held.stat().st_mtime > 1_000_000_000
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no umask over file modes")
+def test_an_object_is_written_read_only_through_the_umask(repo: Path) -> None:
+    # Arrange
+    previous = os.umask(0o077)
+
+    # Act
+    try:
+        written = write_loose_object(_git_dir(repo), "blob", _DOCUMENT)
+    finally:
+        os.umask(previous)
+
+    # Assert
+    held = _git_dir(repo) / "objects" / written[:2] / written[2:]
+    assert held.stat().st_mode & 0o777 == 0o400
 
 
 def test_an_object_another_writer_stores_first_is_freshened_and_leaves_no_scratch_file(
