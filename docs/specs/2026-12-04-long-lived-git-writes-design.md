@@ -22,10 +22,11 @@ This step takes a save that writes no series to no process at all.
    a tree and a commit are each `<kind> <size>\0<content>`, named by the SHA-1 of those bytes
    and stored zlib-compressed at `objects/<2 hex>/<38 hex>`. `_git_objects.py` writes them:
    the compressed bytes go to a temporary file in `objects/`, which is renamed into place,
-   and an object already present is left alone, as git leaves it. That replaces
+   and an object already present is left alone but for its modified time, which git bumps
+   so that a gc beside the write does not prune it. That replaces
    `hash-object --stdin`, `update-index` + `write-tree`, `mktree` and `commit-tree`.
    Ref transactions go through one `git update-ref --stdin` per warehouse
-   (`_git_ref_writer.py`), sending `start`, the `update`/`delete` lines, `prepare` and
+   (`_git_writer.py`), sending `start`, the `update`/`delete` lines, `prepare` and
    `commit`, and reading each `<command>: ok` reply. Every update keeps its expected old
    value, so a ref another writer moved still fails the transaction. `git fast-import` was
    ruled out: its objects are invisible to other processes, the reader among them, until a
@@ -45,11 +46,17 @@ This step takes a save that writes no series to no process at all.
    One transaction runs at a time under a leaf lock. `update-ref --stdin` exits on a failed
    transaction, a moved ref included: the writer reads that as the failure, raises
    `GitCommandError` as the process for each transaction did, and the next transaction
-   starts a fresh process. A reply that breaks kills the process the same way.
+   starts a fresh process. A reply that breaks ends the process the same way. Git keeps
+   `packed-refs` until its size or modified time changes, as the reader found, so the
+   writer starts a fresh process when `packed-refs` changed since its last transaction, and
+   when it changed across `prepare` sends `abort` and runs the transaction once more in a
+   fresh process.
 6. **What the Python writer refuses.** A repository whose `extensions.objectformat` is not
-   SHA-1, which the warehouse never creates, is written through `_run_git`, checked once per
-   warehouse as the git version is for the reader. So is any write while the off switch is
-   off.
+   SHA-1, which the warehouse never creates, or whose `.git` is a file, is written through
+   `_run_git`, checked once per warehouse as the git version is for the reader. So is any
+   write while the off switch is off. A commit still goes through `commit-tree` when its
+   message holds a NUL, when the environment holds `GIT_AUTHOR_DATE` or
+   `GIT_COMMITTER_DATE` and no date is pinned, or when git would trim the identity.
 7. **Durability as git's default.** Git's default `core.fsync` leaves loose objects
    unsynced, so the Python writer writes and renames without an `fsync`. A ref transaction
    still syncs as git does, because git writes the refs.
