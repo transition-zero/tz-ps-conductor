@@ -493,7 +493,7 @@ what the attribute may hold.** `VersionValues.build_as_read` answers the first, 
 `find_attribute` the second. The source is `NetworkDocument.series`, which the warehouse
 already lists, so the read costs one pass over the held series and never touches parquet.
 
-Three limits on the rule, each with a reason.
+Five limits on the rule, each with a reason.
 
 - **An input only.** That list names input series, and a solve writes a variable or a
   result, so neither may be read as static.
@@ -504,6 +504,19 @@ Three limits on the rule, each with a reason.
 - **A plan only.** A key is refused for what an attribute may hold, so a version that
   happens to store no series must not turn that attribute into a key. Without the split, a
   filter on `p_max_pu` would have become legal on a version that stores none of it.
+- **A value query's plan only.** The cells route, the reference preview and the constraints
+  preview publish the cells themselves, so the time axis is part of the body they answer. A
+  preview of an input the version holds no series for answered one row for each component
+  and timestep before this part, and must go on doing so. Only `read_grouped_values` takes
+  the shorter read, and no number disagrees between the two: a mean over time of one number
+  repeated is that number.
+- **A formula that does not count the timesteps only.** A sum over time of one number
+  repeated over the horizon is that number times the horizon's weighting, and a count over
+  time counts one cell for each timestep. Each answer grows with the horizon, so neither may
+  read one static number. A mean, a maximum and a minimum of one number repeated are that
+  number, so those three read what the version holds. `_build_plan_values` in
+  `value_queries` decides it, and it reads a built-in through the built-in's own formula,
+  because that is what the plan compiles.
 
 What it measures, on `Demo/elec`:
 
@@ -515,6 +528,21 @@ What it measures, on `Demo/elec`:
 
 So the chart lands near the static attribute's own time, as the fallback expansion is what
 it waited for.
+
+The last two limits arrived late, and the acceptance suite found both rather than a
+review. Neither the contract tests nor the captured engine answers caught either, because
+every formula they sum reads a version that stores the series.
+
+Without the fourth, five preview scenarios failed: a constraints preview of an input the
+version holds no series for answered the dimension `components` and a total for each
+component, where it answers `components, time` and a row of values.
+
+Without the fifth, `sum(Generator[carrier="gas"].p) / sum(Load.p_set)` answered 18.0 where
+it answers 0.75. The wind network stores no series for `Load.p_set`, so the denominator read
+one load's 100 MW once rather than over all 24 hours.
+`test_a_reduction_that_counts_the_timesteps_reads_an_input_with_no_series_over_time` now
+pins both reductions: it writes a series of the same number at every snapshot and asserts
+that the two versions answer alike.
 
 **One answer changes.** `Generator.marginal_cost` grouped by time answered twelve series of
 8,760 numbers, every one of them the same, and answers 422 now: a value that does not vary

@@ -1308,6 +1308,36 @@ def _assert_same_numbers(left: Sequence[Any] | None, right: Sequence[Any] | None
     )
 
 
+@pytest.mark.parametrize(
+    ("formula", "number"),
+    [
+        # Four generators costing 10, 20, 30 and 5, over snapshots whose weights add to 8.
+        pytest.param("sum(Generator.marginal_cost)", 65.0 * 8.0, id="a-sum"),
+        pytest.param("count(Generator.marginal_cost)", 4.0 * 8.0, id="a-count"),
+    ],
+)
+def test_a_reduction_that_counts_the_timesteps_reads_an_input_with_no_series_over_time(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch, formula: str, number: float
+) -> None:
+    """A plan reads an input the version holds no series for as one number for each
+    component, which is what makes a chart of such a value fast. A sum and a count over time
+    must not read it that way, because each answer counts the timesteps. One number repeated
+    over the horizon and a stored series of that same number must therefore answer alike.
+    """
+    # Arrange
+    body = {"expression": formula}
+    static = _answer_in_storage(inputs, body, monkeypatch)
+    costs = {name: [cost] * len(_SNAPSHOTS) for name, _, _, cost, _ in _GENERATORS}
+
+    # Act
+    _expect_ok(patch(inputs, f"{network_url()}/series", {"generators": {"marginal_cost": costs}}))
+    stored = _answer_in_storage(inputs, body, monkeypatch)
+
+    # Assert
+    assert _series(static) == _series(stored)
+    assert _series(static) == [([], [number])]
+
+
 def test_a_mean_over_two_keys_ranks_each_carrier_by_the_cells_behind_it(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
