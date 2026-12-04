@@ -109,12 +109,10 @@ def client(
 ) -> Iterator[TestClient]:
     # The root must be seeded before the app opens it, and a test names `client` before
     # `solved`, so `solved` cannot seed it itself.
-    is_seeded = (
-        "solved" in request.fixturenames and request.getfixturevalue("seeded_run_id") is not None
-    )
+    if "solved" in request.fixturenames:
+        request.getfixturevalue("seeded_run_id")
     use_storage(monkeypatch, default_storage)
-    if is_seeded:
-        _start_runner_without_backfills()
+    _start_runner_without_backfills()
     with ExitStack() as stack:
         yield build_client(stack)
 
@@ -150,7 +148,9 @@ def seeded_run_id(
 
 def _start_runner_without_backfills() -> None:
     # A fresh solve holds every measure and figure, so the start-up's backfills would only
-    # read the warehouse to find that, which takes minutes on a loaded Windows runner.
+    # read the warehouse to find that, which takes minutes on a loaded Windows runner. One
+    # still running when its test ends outlives the runner's stop, and builds storage again
+    # under the next test's home, where a seeded root is then copied.
     start_runner(submits_the_backfills=False)
 
 
