@@ -60,7 +60,9 @@ _STDIN_CHUNK_BYTES = 1 << 16
 _STD_INPUT_HANDLE = -10
 _LOOPBACK_HOSTS = {"0.0.0.0": "127.0.0.1", "::": "::1"}
 
-logger = logging.getLogger(__name__)
+# Not __name__: run as `python -m tz_ps_app`, as the desktop app runs it, that is
+# "__main__", which no logging config names.
+logger = logging.getLogger("tz_ps_app.__main__")
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -297,17 +299,17 @@ def _stop_when_stdin_closes(server: uvicorn.Server, watched: int) -> None:
 def _stop_process_now(server: uvicorn.Server) -> None:
     """os._exit, as sys.exit on this thread would end only the thread. The log line gets
     a bounded wait: a handler stuck on a lock or a dead stderr must not hold the exit."""
-    stage = "stop" if server.started else "startup and the stop"
-    writer = threading.Thread(
-        target=logger.error,
-        args=(
-            "the %s took longer than %.0f seconds, so the process is ending without finishing",
-            stage,
-            STOP_DEADLINE_SECONDS,
-        ),
-        daemon=True,
-    )
     try:
+        stage = "stop" if server.started else "startup and the stop"
+        writer = threading.Thread(
+            target=logger.error,
+            args=(
+                "the %s took longer than %.0f seconds, so the process is ending without finishing",
+                stage,
+                STOP_DEADLINE_SECONDS,
+            ),
+            daemon=True,
+        )
         writer.start()
         writer.join(_STOP_LOG_WAIT_SECONDS)
     finally:

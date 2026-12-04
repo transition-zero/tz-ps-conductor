@@ -59,10 +59,12 @@ runs:
           exit 0
         fi
         # A failed or stalled lookup costs only the recovery message and the issue link; it
-        # must not stop a failure from being posted. gh sets no timeout of its own.
+        # must not stop a failure from being posted. gh sets no timeout of its own, and the
+        # lookups together stop at 300 s, well inside the caller's job timeout.
         retry_gh() {
           local attempt out
           for attempt in 1 2 3; do
+            [ "$SECONDS" -lt 300 ] || return 1
             if out=$(timeout 30 gh "$@"); then
               printf '%s\n' "$out"
               return 0

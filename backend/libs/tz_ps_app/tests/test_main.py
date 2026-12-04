@@ -694,6 +694,13 @@ def _freeze(server: PostgresServer) -> Iterator[None]:
     try:
         postmaster.suspend()
         frozen.append(postmaster)
+        if sys.platform != "win32":
+            # SIGSTOP lands asynchronously; a fork still in flight would escape the listing.
+            # A suspended process on Windows never reports itself stopped.
+            stopped_by = time.monotonic() + _STARTUP_TIMEOUT_SECONDS
+            while postmaster.status() != psutil.STATUS_STOPPED:
+                assert time.monotonic() < stopped_by, "the postmaster did not stop"
+                time.sleep(0.01)
         for process in postmaster.children(recursive=True):
             with contextlib.suppress(psutil.NoSuchProcess):
                 process.suspend()
@@ -734,7 +741,7 @@ def test_closing_stdin_stops_serve_while_its_postgresql_warehouse_does_not_answe
 
             # Assert
             assert served.process.poll() == STOP_OVERRAN_EXIT_CODE
-    assert "the stop took longer than" in _read_log_file(tmp_path / "root")
+    assert "ERROR tz_ps_app.__main__ the stop took longer than" in _read_log_file(tmp_path / "root")
 
 
 def test_serve_reports_listening_as_one_json_event_on_stdout(

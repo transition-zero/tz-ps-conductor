@@ -41,7 +41,7 @@ _WEBHOOK = "https://hooks.slack.com/services/T0/B0/xyz"
 
 def _gh_answering(runs: str, jobs: str) -> str:
     """A gh that answers each lookup as gh's --jq would have shaped it; `fail` fails it,
-    and `fail-once` fails its first call and then answers `1`."""
+    and `fail-once:<reply>` fails its first call and then answers `<reply>`."""
 
     def answer(reply: str, name: str) -> str:
         if reply == "fail":
@@ -179,3 +179,23 @@ def test_a_failed_run_is_posted_when_reading_an_earlier_runs_jobs_fails(
     message = json.loads((tmp_path / "alert.json").read_text("utf-8"))
     assert message["text"].startswith(":x: *Nightly release* failed")
     assert "Reading the jobs of run 41 failed" in output
+
+
+def test_a_failed_run_is_posted_without_lookups_once_their_time_is_spent(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    called = tmp_path / "gh-called"
+    gh = f'#!/bin/sh\ntouch "{called}"\necho "41 failure"\n'
+
+    # Act
+    args, output = _post(
+        "alert", _WEBHOOK, tmp_path, gh=gh, extra_env={**_LOOKED_UP, "SECONDS": "500"}
+    )
+
+    # Assert
+    assert args is not None
+    message = json.loads((tmp_path / "alert.json").read_text("utf-8"))
+    assert message["text"].startswith(":x: *Nightly release* failed")
+    assert not called.exists()
+    assert "Listing the earlier runs of Nightly release failed" in output
