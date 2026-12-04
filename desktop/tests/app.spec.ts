@@ -745,6 +745,84 @@ test("a page whose load back onto the backend fails when the backend restarts is
 	expect(restored).toBe(true);
 });
 
+test("a window opened just before a quit, with nothing committed yet, is stopped before the runs are counted", async () => {
+	// Arrange
+	const { app, page, output } = await launchOnFakeBackend({});
+	const home = page.url();
+	const other = createHttpServer((_request, response) =>
+		response.end("<p>other</p>"),
+	);
+	servers.add(other);
+	await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+	const port = (other.address() as AddressInfo).port;
+	const openedKeeper = app.waitForEvent("window");
+	await app.evaluate(
+		({ BrowserWindow }, address) => void new BrowserWindow().loadURL(address),
+		`http://127.0.0.1:${port}/`,
+	);
+	const keeper = await openedKeeper;
+	await keeper.waitForLoadState();
+	await keepUntilReleased(keeper);
+	// A page with no user gesture cannot keep itself.
+	await keeper.mouse.click(1, 1);
+	const hold = path.join(scratch, "fake-backend-state", "hold-page");
+	writeFileSync(hold, "");
+	await page.close();
+	// As a second launch does when the main window is closed.
+	await app.evaluate(({ app }) => app.emit("second-instance"));
+	const otherOrigin = `http://127.0.0.1:${port}`;
+	// Playwright reports a window only once it commits, so this reads it in the app.
+	const reopenedUrl = () =>
+		app.evaluate(
+			({ BrowserWindow }, keeperOrigin) =>
+				BrowserWindow.getAllWindows()
+					.map((shown) => shown.webContents.getURL())
+					.find((url) => !url.startsWith(keeperOrigin)),
+			otherOrigin,
+		);
+	const committed = await reopenedUrl();
+
+	// Act
+	await app.evaluate(({ app }) => app.quit());
+	rmSync(hold);
+	const liveWhileQuitting = await expect
+		.poll(reopenedUrl, { timeout: 1_500 })
+		.toBe(home)
+		.then(
+			() => true,
+			() => false,
+		);
+	await release(app, 1);
+	const calledOff = await expect
+		.poll(output, { timeout: 15_000 })
+		.toContain("A page is still saving, so Conductor did not quit")
+		.then(
+			() => true,
+			() => false,
+		);
+	const restored = await expect
+		.poll(reopenedUrl, { timeout: 10_000 })
+		.toBe(home)
+		.then(
+			() => true,
+			() => false,
+		);
+	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
+
+	// Assert
+	expect({
+		nothingCommitted: committed === "",
+		liveWhileQuitting,
+		calledOff,
+		restored,
+	}).toEqual({
+		nothingCommitted: true,
+		liveWhileQuitting: false,
+		calledOff: true,
+		restored: true,
+	});
+});
+
 test("serves the next launch from the same origin, so the page keeps its storage", async () => {
 	// Arrange
 	const first = await launch();

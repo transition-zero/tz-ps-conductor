@@ -1340,11 +1340,25 @@ test("an update that is no longer ready once the runs are counted is not install
 	});
 });
 
-test("on a Mac, a version macOS refused before ends in an error with its release page, and a newer one becomes ready", async () => {
+test("on a Mac, a version macOS refused before ends in an error with its release page as soon as the check finds it, and a newer one becomes ready", async () => {
 	// Arrange
 	let offer = "1.3.0";
+	let downloaded: Promise<void> = Promise.resolve();
+	// As AppUpdater does: `update-available`, then the download in the background.
 	const updater = new FakeUpdater((it) => {
-		it.emit("update-downloaded", { version: offer });
+		const version = offer;
+		it.emit("update-available", { version });
+		it.emit("download-progress", { percent: 10 });
+		downloaded = new Promise<void>((resolve) =>
+			setImmediate(() => {
+				it.emit("update-downloaded", { version });
+				resolve();
+			}),
+		);
+		return {
+			cancellationToken: { cancel: () => {} },
+			downloadPromise: downloaded,
+		};
 	});
 	const { updates, logged } = controller({
 		platform: "darwin",
@@ -1355,8 +1369,10 @@ test("on a Mac, a version macOS refused before ends in an error with its release
 	// Act
 	await updates.check();
 	const refusedAgain = updates.state;
+	await downloaded;
 	offer = "1.3.1";
 	await updates.check();
+	await downloaded;
 
 	// Assert
 	expect({ refusedAgain, now: updates.state, logged }).toMatchObject({
@@ -1369,6 +1385,32 @@ test("on a Mac, a version macOS refused before ends in an error with its release
 		logged: [
 			"macOS refused 1.3.0 before, so it is not installed: its signature check failed (SQRLCodeSignatureErrorDomain -1)",
 		],
+	});
+});
+
+test("a channel switch answers before its update check ends", async () => {
+	// Arrange
+	const updater = new FakeUpdater(upToDate);
+	let checked = () => {};
+	updater.checkForUpdates = () =>
+		new Promise((resolve) => {
+			checked = () => resolve({});
+		});
+	const { updates } = controller({ updater });
+
+	// Act
+	const answer = await Promise.race([
+		updates.setChannel("nightly"),
+		new Promise((resolve) =>
+			setTimeout(() => resolve("waited for the check"), 500),
+		),
+	]);
+	checked();
+
+	// Assert
+	expect({ answer, channel: updates.state.channel }).toEqual({
+		answer: true,
+		channel: "nightly",
 	});
 });
 
@@ -1457,6 +1499,7 @@ test("on an unsigned Mac switching to nightly offers the newest nightly", async 
 
 	// Act
 	await updates.setChannel("nightly");
+	await updates.check();
 
 	// Assert
 	expect(onStable).toBe("idle");

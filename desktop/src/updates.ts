@@ -171,18 +171,29 @@ export class UpdateController {
 			this.#setState({ status: "checking" }),
 		);
 		updater.on("update-available", (info: { version: string }) =>
-			this.#setState({ status: "available", version: info.version }),
+			this.#setState(
+				this.#options.refusedVersions?.includes(info.version)
+					? {
+							status: "error",
+							version: info.version,
+							downloadUrl: this.#releasePage(info.version),
+						}
+					: { status: "available", version: info.version },
+			),
 		);
 		updater.on("update-not-available", () =>
 			this.#setState({ status: "idle" }),
 		);
-		updater.on("download-progress", (progress: { percent: number }) =>
+		updater.on("download-progress", (progress: { percent: number }) => {
+			if (this.#state.status === "error") {
+				return;
+			}
 			this.#setState({
 				status: "downloading",
 				version: this.#state.version,
 				percent: progress.percent,
-			}),
-		);
+			});
+		});
 		updater.on("update-downloaded", (info: { version: string }) => {
 			if (!this.#takes(info.version)) {
 				this.#options.log(
@@ -263,7 +274,8 @@ export class UpdateController {
 		}
 		this.#channel = channel;
 		this.#setState({ status: "idle" });
-		await this.check();
+		// Answers before the check, which a later check() joins.
+		void this.check();
 		return true;
 	}
 

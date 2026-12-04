@@ -609,6 +609,7 @@ function run(): void {
 	async function chooseChannel(channel: UpdateChannel): Promise<void> {
 		if (await updates.setChannel(channel)) {
 			preferences.updateChannel = channel;
+			await updates.check();
 		} else {
 			buildMenu();
 		}
@@ -762,9 +763,11 @@ function run(): void {
 		for (const page of BrowserWindow.getAllWindows()) {
 			const target = page.isDestroyed() ? undefined : loadingBackend.get(page);
 			// One that has committed its backend page is asked below, as it can keep itself.
+			// A new window has committed nothing yet: its status page was cancelled.
+			const committed = target === undefined ? "" : page.webContents.getURL();
 			if (
 				target !== undefined &&
-				page.webContents.getURL().startsWith("data:")
+				(committed === "" || committed.startsWith("data:"))
 			) {
 				page.webContents.stop();
 				void page.loadURL(statusPage(message)).catch(() => {});
@@ -787,7 +790,12 @@ function run(): void {
 				continue;
 			}
 			const contents = page.webContents;
-			const url = new URL(contents.getURL());
+			// A crash or settings apply during an earlier page's wait can have moved it.
+			const current = contents.getURL();
+			if (current === "" || current.startsWith("data:")) {
+				continue;
+			}
+			const url = new URL(current);
 			let kept = false;
 			const keep = () => {
 				kept = true;
