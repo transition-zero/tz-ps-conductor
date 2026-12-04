@@ -36,8 +36,6 @@ const FALLBACK_PATH_DIRECTORIES = ["/opt/homebrew/bin", "/usr/local/bin"];
 
 export interface DesktopSettings {
 	readonly backend: BackendLaunch;
-	/** The backend's environment, read without the document or the storage folder. */
-	readonly env: NodeJS.ProcessEnv;
 	/** Whether the backend finds a git on its PATH. */
 	isGitInstalled(): boolean;
 	/** Read from the document as it is now, as each launch is. */
@@ -123,7 +121,6 @@ export function readSettings(
 		};
 	};
 	return {
-		env: backendEnv,
 		isGitInstalled: () =>
 			isGitOnPath(backendEnv.PATH ?? "", installation.platform),
 		backend: (port) => {

@@ -1,7 +1,8 @@
 name: Post a scheduled run's failure or recovery to Slack
 description: >-
   Posts when the run failed, and when it passed after the workflow's last real run on main
-  failed. With no webhook it only says so; a failed post warns and does not fail the run.
+  failed. With no webhook it only says so; a failed post, or a GitHub API call that still
+  fails after retries, warns and does not fail the run.
   The caller has actions: read, checks out the repository, and runs only on main.
 
 inputs:
@@ -57,22 +58,45 @@ runs:
           echo "::notice::SLACK_NIGHTLY_WEBHOOK_URL is not set, so $WORKFLOW was not checked for Slack."
           exit 0
         fi
+        # A failed or stalled lookup costs only the recovery message and the issue link; it
+        # must not stop a failure from being posted. gh sets no timeout of its own, and no
+        # attempt starts after 300 s, so the last one ends near 350 s, inside the caller's
+        # job timeout. --kill-after ends a gh that ignores the timeout's SIGTERM.
+        retry_gh() {
+          local attempt out
+          for attempt in 1 2 3; do
+            [ "$SECONDS" -lt 300 ] || return 1
+            if out=$(timeout --kill-after=5 30 gh "$@"); then
+              printf '%s\n' "$out"
+              return 0
+            fi
+            [ "$attempt" = 3 ] || [ "$SECONDS" -ge 300 ] || sleep $((attempt * 10))
+          done
+          return 1
+        }
         previous=""
-        gh api "repos/$GH_REPO/actions/workflows/$FILE/runs?branch=main&status=completed&per_page=30" \
+        if ! retry_gh api "repos/$GH_REPO/actions/workflows/$FILE/runs?branch=main&status=completed&per_page=30" \
           --jq ".workflow_runs[] | select(.id != $RUN_ID and (.conclusion == \"success\" or .conclusion == \"failure\")) | \"\(.id) \(.conclusion)\"" \
-          > "$RUNNER_TEMP/runs"
+          > "$RUNNER_TEMP/runs"; then
+          echo "::warning::Listing the earlier runs of $WORKFLOW failed or ran out of time, so a recovery cannot be recognised."
+          : > "$RUNNER_TEMP/runs"
+        fi
         while read -r id conclusion; do
           if [ "$conclusion" = success ] && [ -n "$REAL_JOB" ]; then
-            ran=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" \
-              --jq "[.jobs[] | select(.name == \"$REAL_JOB\" and .conclusion != \"skipped\")] | length")
+            if ! ran=$(retry_gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" \
+              --jq "[.jobs[] | select(.name == \"$REAL_JOB\" and .conclusion != \"skipped\")] | length"); then
+              echo "::warning::Reading the jobs of run $id failed or ran out of time, so a recovery cannot be recognised."
+              break
+            fi
             [ "$ran" = 0 ] && continue
           fi
           previous=$conclusion
           break
         done < "$RUNNER_TEMP/runs"
         issues='[]'
-        if [ -n "$LABEL" ]; then
-          issues=$(gh issue list --label "$LABEL" --state all --limit 10 --json number,url,state)
+        if [ -n "$LABEL" ] && ! issues=$(retry_gh issue list --label "$LABEL" --state all --limit 10 --json number,url,state); then
+          echo "::warning::Listing the $LABEL issues failed or ran out of time, so the message links no issue."
+          issues='[]'
         fi
         flags=()
         if [ "$SKIPPED" = true ]; then

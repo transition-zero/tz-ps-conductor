@@ -34,7 +34,6 @@ import {
 	gridFields,
 	referenceFields,
 } from "@/features/components/utils";
-import { ViewPicker } from "@/features/components/view-picker";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import type { DraftRecord } from "@/features/drafts/record";
 import { useDraft } from "@/features/drafts/use-draft";
@@ -436,19 +435,16 @@ export function MapTable({
 				</ToggleGroup>
 				<div className="min-w-2 flex-1 @max-xl/toolbar:min-w-0" />
 				{open && (
-					<ViewPicker
-						{...picker}
-						disabled={!viewsReady}
-						disabledReason={
-							typeItems === undefined && types.error
-								? t`Couldn't read the component types.`
-								: undefined
-						}
-						crowded
-					/>
-				)}
-				{open && (
 					<ColumnChooser
+						views={{
+							...picker,
+							disabled: !viewsReady,
+							disabledReason:
+								typeItems === undefined && types.error
+									? t`Couldn't read the component types.`
+									: undefined,
+						}}
+						crowded
 						fields={chosen}
 						visible={visible}
 						disabled={loading || Boolean(error)}

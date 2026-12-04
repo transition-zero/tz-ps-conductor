@@ -275,7 +275,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         every component the prefix keeps; pass ``next_offset`` back as ``offset`` while it
         is not null. ``version_id`` omitted reads the
         current version, whose id an edit takes as ``expected_version_id``. ``advanced``
-        says Conductor's UI shows the type under Advanced fields, beneath the type
+        says Conductor's UI shows the type under Show advanced types, beneath the type
         ``listed_under`` names when it is set.
         """
         held = as_version_id(version_id)
@@ -642,12 +642,12 @@ def _build_advanced_types_note() -> str:
         return ""
     return (
         "Conductor's UI lists a network's component types by default, except those under "
-        f"Advanced fields. Under Advanced fields: {'; '.join(by_framework)}. A field "
+        f"Show advanced types. Under Show advanced types: {'; '.join(by_framework)}. A field "
         "belongs where the type holding it is listed: a line's `type` is an edit under "
         "Line, while a LineType's own values, or a new LineType, are an edit under "
-        "Advanced fields. A line `type` naming no LineType the network holds is one of the "
+        "Show advanced types. A line `type` naming no LineType the network holds is one of the "
         "framework's standard types, which no table lists. When the user's words could "
-        "mean a field the UI lists by default or one under Advanced fields, such as "
+        "mean a field the UI lists by default or one under Show advanced types, such as "
         '"change the line type", ask the user which they mean before you write.'
     )
 
