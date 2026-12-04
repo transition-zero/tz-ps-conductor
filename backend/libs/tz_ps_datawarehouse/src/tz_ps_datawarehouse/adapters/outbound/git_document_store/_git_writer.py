@@ -17,6 +17,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_objects impor
     write_loose_object,
     write_nested_tree,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_reader import (
+    FileStamp,
+    read_file_stamp,
+)
 from tz_ps_datawarehouse.errors import GitCommandError
 
 logger = logging.getLogger(__name__)
@@ -28,16 +32,22 @@ class GitWriter:
     """Writes objects as loose files from this process, and runs ref transactions through
     one long-lived ``git update-ref --stdin`` for one repository.
 
-    One transaction runs at a time under a lock that is never held while another lock is
-    taken. ``update-ref --stdin`` exits on a transaction that fails, a moved ref included,
-    so a failure or a broken reply kills the process and raises, and the next transaction
-    starts a fresh one. The process ends on ``stop``, or when the writer is garbage
-    collected."""
+    Git keeps ``packed-refs`` until its size or modified time changes, and would check an
+    expected value against a rewrite of the same size within the same second as the old
+    file, so the writer starts a fresh process when ``packed-refs`` changed since its last
+    transaction, and aborts a transaction and runs it again in a fresh process when
+    ``packed-refs`` changed while it was prepared. One transaction runs at a time under a
+    lock that is never held while another lock is taken. ``update-ref --stdin`` exits on a
+    transaction that fails, a moved ref included, so a failure or a broken reply kills the
+    process and raises, and the next transaction starts a fresh one. The process ends on
+    ``stop``, or when the writer is garbage collected."""
 
     def __init__(
         self, root: Path, build_command: Callable[[list[str]], list[str]], unset: Sequence[str]
     ) -> None:
         self._git_dir = (root / ".git").absolute()
+        self._packed_refs = self._git_dir / "packed-refs"
+        self._packed_refs_seen: FileStamp | None = None
         self._build_command = build_command
         self._unset = tuple(unset)
         self._lock = threading.Lock()
@@ -67,22 +77,42 @@ class GitWriter:
             raise ValueError("a ref command cannot hold a line break")
         logger.debug("running a ref transaction of %d commands", len(commands))
         with self._lock:
-            try:
-                process = self._process or self._start()
-                _read_reply(process, b"start\n", b"start: ok\n")
-                assert process.stdin is not None
-                process.stdin.write("".join(f"{command}\n" for command in commands).encode())
-                _read_reply(process, b"prepare\n", b"prepare: ok\n")
-                _read_reply(process, b"commit\n", b"commit: ok\n")
-            except BaseException as failure:
-                message = self._discard_process()
-                if isinstance(failure, (OSError, ValueError)):
-                    raise_logged(
-                        logger,
-                        GitCommandError([*_COMMAND, *commands], 1, message or str(failure)),
-                        failure,
-                    )
-                raise
+            for _ in range(2):
+                if self._run_transaction_once(commands):
+                    return
+            raise_logged(
+                logger,
+                GitCommandError(
+                    [*_COMMAND, *commands], 1, "packed-refs changed while it was prepared"
+                ),
+            )
+
+    def _run_transaction_once(self, commands: Sequence[str]) -> bool:
+        before = read_file_stamp(self._packed_refs)
+        if before != self._packed_refs_seen:
+            self._discard_process()
+        self._packed_refs_seen = before
+        try:
+            process = self._process or self._start()
+            _read_reply(process, b"start\n", b"start: ok\n")
+            assert process.stdin is not None
+            process.stdin.write("".join(f"{command}\n" for command in commands).encode())
+            _read_reply(process, b"prepare\n", b"prepare: ok\n")
+            if read_file_stamp(self._packed_refs) != before:
+                _read_reply(process, b"abort\n", b"abort: ok\n")
+                self._discard_process()
+                return False
+            _read_reply(process, b"commit\n", b"commit: ok\n")
+        except BaseException as failure:
+            message = self._discard_process()
+            if isinstance(failure, (OSError, ValueError)):
+                raise_logged(
+                    logger,
+                    GitCommandError([*_COMMAND, *commands], 1, message or str(failure)),
+                    failure,
+                )
+            raise
+        return True
 
     def stop(self) -> None:
         with self._lock:

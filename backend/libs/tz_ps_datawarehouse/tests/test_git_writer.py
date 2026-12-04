@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -8,7 +9,11 @@ from typing import Any
 
 import pytest
 from tz_ps_datawarehouse import ComponentsChange, PutComponent, StorageConfig, build_persistence
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _git_writer
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_reader import (
+    FileStamp,
+    read_file_stamp,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_writer import GitWriter
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
@@ -49,6 +54,10 @@ def writer(repo: Path) -> Iterator[GitWriter]:
 def _commit(repo: Path, writer: GitWriter, content: bytes) -> str:
     tree = writer.write_tree({"doc.json": writer.write_blob(content)})
     return _git.commit_tree(repo, tree, None, "v", "", 1)
+
+
+def _run_git_elsewhere(repo: Path, *args: str) -> None:
+    subprocess.run(_git._build_git_command(list(args)), cwd=repo, capture_output=True, check=True)
 
 
 def _held_process(writer: GitWriter) -> subprocess.Popen[bytes]:
@@ -118,6 +127,60 @@ def test_transactions_share_one_process(repo: Path, writer: GitWriter) -> None:
 
     # Assert
     assert _held_process(writer) is process
+    assert _git.find_ref_sha(repo, _FIRST) == second
+
+
+def test_a_ref_moved_and_packed_at_the_same_size_and_time_fails_the_transaction(
+    repo: Path, writer: GitWriter
+) -> None:
+    # Arrange
+    packed_refs = repo / ".git" / "packed-refs"
+    first = _commit(repo, writer, b"one")
+    second = _commit(repo, writer, b"two")
+    third = _commit(repo, writer, b"three")
+    writer.run_ref_transaction([f"update {_FIRST} {first} {_git.UNBORN}"])
+    _run_git_elsewhere(repo, "pack-refs", "--all")
+    size = packed_refs.stat().st_size
+    second_started = packed_refs.stat().st_mtime_ns // 1_000_000_000 * 1_000_000_000
+    os.utime(packed_refs, ns=(second_started, second_started + 1_000))
+    writer.run_ref_transaction([f"verify {_FIRST} {first}"])
+    _run_git_elsewhere(repo, "update-ref", _FIRST, second)
+    _run_git_elsewhere(repo, "pack-refs", "--all")
+    os.utime(packed_refs, ns=(second_started, second_started + 2_000))
+    assert packed_refs.stat().st_size == size
+
+    # Act
+    with pytest.raises(GitCommandError):
+        writer.run_ref_transaction([f"update {_FIRST} {third} {first}"])
+
+    # Assert
+    assert _git.find_ref_sha(repo, _FIRST) == second
+
+
+def test_packed_refs_changed_while_prepared_runs_the_transaction_again_in_a_fresh_process(
+    repo: Path, writer: GitWriter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    first = _commit(repo, writer, b"one")
+    second = _commit(repo, writer, b"two")
+    writer.run_ref_transaction([f"update {_FIRST} {first} {_git.UNBORN}"])
+    warmed = _held_process(writer)
+    reads = 0
+
+    def read_a_change_after_the_first_prepare(path: Path) -> FileStamp | None:
+        nonlocal reads
+        reads += 1
+        return FileStamp(-1, -1) if reads == 2 else read_file_stamp(path)
+
+    monkeypatch.setattr(_git_writer, "read_file_stamp", read_a_change_after_the_first_prepare)
+
+    # Act
+    writer.run_ref_transaction([f"update {_FIRST} {second} {first}"])
+
+    # Assert
+    assert reads == 4
+    assert _held_process(writer) is not warmed
+    assert warmed.poll() is not None
     assert _git.find_ref_sha(repo, _FIRST) == second
 
 
