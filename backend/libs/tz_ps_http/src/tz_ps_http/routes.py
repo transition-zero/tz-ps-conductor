@@ -10,6 +10,7 @@ from collections.abc import (
     AsyncIterator,
     Callable,
     Coroutine,
+    Generator,
     Iterable,
     Iterator,
     Mapping,
@@ -1405,7 +1406,7 @@ def _find_unchanged_series_response(
 
 def _build_series_json_response(
     read: NetworkSeriesRead,
-    body: Iterator[bytes],
+    body: Generator[bytes],
     etag: str,
     if_none_match: str | None = None,
     *,
@@ -1417,6 +1418,10 @@ def _build_series_json_response(
     # cannot answer a body answers that problem rather than 304.
     first_chunk = next(body)
     if _is_any_tag_offered(if_none_match):
+        # The body holds its DuckDB connection open over that first chunk, and the
+        # connection holds the staged parquet, which Windows cannot remove while it is
+        # open. Closing the body first ends the connection and runs the body's own discard.
+        body.close()
         read.discard()
         return _build_not_modified(etag, cache_control)
     return StreamingResponse(

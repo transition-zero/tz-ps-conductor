@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Generator, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -115,9 +115,11 @@ class NetworkSeriesRead:
         """Whether the warehouse staged a series, whatever the window left of it."""
         return bool(self.index.series)
 
-    def iterate_json(self) -> Iterator[bytes]:
+    def iterate_json(self) -> Generator[bytes]:
         """The whole body, one series to a chunk. The query runs before the first chunk is
-        yielded, so taking that chunk is what surfaces a failing query."""
+        yielded, so taking that chunk is what surfaces a failing query. A caller that takes
+        that chunk and then answers without the body closes this, which ends the connection
+        the chunk left open and discards the staging."""
         try:
             with open_limited_connection(self.staging.limits) as connection:
                 found = _query_series(connection, self)
@@ -164,7 +166,7 @@ class NetworkSeriesRead:
             for token, by_attribute in self.read_single_values().items()
         }
 
-    def iterate_item_json(self) -> Iterator[bytes]:
+    def iterate_item_json(self) -> Generator[bytes]:
         """The body of a read of one series: its values beside the timesteps, never keyed.
         A read that staged no series answers its values as ``[]``."""
         try:

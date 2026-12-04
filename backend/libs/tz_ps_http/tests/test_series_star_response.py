@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from typing import Any, cast
 
 import pytest
@@ -9,16 +9,22 @@ from tz_ps_http.routes import _build_series_json_response
 
 
 class _StagedRead:
-    def __init__(self) -> None:
+    def __init__(self, order: list[str] | None = None) -> None:
         self.is_discarded = False
+        self._order = order if order is not None else []
 
     def discard(self) -> None:
         self.is_discarded = True
+        self._order.append("the staging was discarded")
 
 
-def _iterate_a_failing_body() -> Iterator[bytes]:
+def _iterate_a_failing_body() -> Generator[bytes]:
     raise RuntimeError("the query could not run")
     yield b""
+
+
+def _iterate_a_whole_body() -> Generator[bytes]:
+    yield b"{}"
 
 
 def test_a_star_answers_the_failure_of_a_query_that_cannot_run() -> None:
@@ -38,9 +44,31 @@ def test_a_star_answers_304_where_the_read_holds_a_body() -> None:
 
     # Act
     response = _build_series_json_response(
-        cast(Any, read), iter([b"{}"]), '"a-tag"', "*", cache_control="no-cache"
+        cast(Any, read), _iterate_a_whole_body(), '"a-tag"', "*", cache_control="no-cache"
     )
 
     # Assert
     assert response.status_code == status.HTTP_304_NOT_MODIFIED
     assert read.is_discarded
+
+
+def test_a_star_closes_the_body_before_it_discards_the_staging() -> None:
+    """The body holds the staged parquet open over its first chunk, and Windows cannot
+    remove an open file."""
+    # Arrange
+    order: list[str] = []
+    read = _StagedRead(order)
+
+    def _iterate_a_body() -> Generator[bytes]:
+        try:
+            yield b"{}"
+        finally:
+            order.append("the body was closed")
+
+    # Act
+    _build_series_json_response(
+        cast(Any, read), _iterate_a_body(), '"a-tag"', "*", cache_control="no-cache"
+    )
+
+    # Assert
+    assert order == ["the body was closed", "the staging was discarded"]
