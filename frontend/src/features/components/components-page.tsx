@@ -558,8 +558,24 @@ export function ComponentsPageCard({
 						type,
 						timesteps: axis,
 						axisError,
+						run:
+							statisticSource !== undefined
+								? statisticSource.results_run_id
+								: atRows.isError
+									? null
+									: undefined,
 					},
-		[shownVersion, project, name, version, type, axis, axisError],
+		[
+			shownVersion,
+			project,
+			name,
+			version,
+			type,
+			axis,
+			axisError,
+			statisticSource,
+			atRows.isError,
+		],
 	);
 	// The Global constraints' results sit beside mu, so only an export holding mu waits.
 	const allColumnsWait = statisticsWait || globals?.loading === true;

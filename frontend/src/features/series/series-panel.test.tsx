@@ -937,6 +937,48 @@ test("a series only the draft holds says so when its version's time axis cannot 
 	expect(await within(shown).findByRole("grid")).toBeInTheDocument();
 });
 
+test("an output's series an earlier solve left in the cache is read again for the latest run", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		outputs: { generators: SOLVED },
+		columns: { generators: FIELDS.map((each) => each.name) },
+		status: "succeeded",
+		resultsRunId: "run12345678",
+		timesteps: LABELS,
+	});
+	const outputs = countReads(
+		getGetNetworkOutputSeriesMockHandler,
+		[100, 200, 300],
+	);
+	const { queryClient } = await open();
+	queryClient.setQueryData(
+		seriesQueryOptions({
+			project: "gb",
+			network: "zonal",
+			type: "generators",
+			attribute: "p",
+			component: "Z2 wind",
+			version: "v7",
+			steps: 3,
+			output: true,
+			run: "run00000000",
+		}).queryKey,
+		{ version_id: "v7", timesteps: LABELS, values: [1, 2, 3] },
+	);
+
+	// Act
+	await user.click(chip("Z2 wind", "p"));
+
+	// Assert
+	const shown = await panel();
+	await within(shown).findByRole("grid", { name: "Values of p" });
+	expect(statistic(shown, "Max")).toBe("300");
+	expect(outputs).toHaveLength(1);
+});
+
 test("an output whose run cannot be read still shows its values", async () => {
 	// Arrange
 	const user = userEvent.setup();

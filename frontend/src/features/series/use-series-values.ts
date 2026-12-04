@@ -35,6 +35,8 @@ export interface SeriesValuesSource {
 	timesteps: readonly string[] | undefined;
 	// An earlier version or an output has no draft.
 	readOnly: boolean;
+	// The solve that wrote an output; undefined while it is read, null when unknown.
+	run?: string | null;
 }
 
 const asNumber = (value: ExtendedFloat | undefined) =>
@@ -56,6 +58,7 @@ export function useSeriesValues({
 	savedSteps,
 	timesteps,
 	readOnly,
+	run,
 }: SeriesValuesSource) {
 	const component = row.key;
 	const read = useQuery({
@@ -68,8 +71,10 @@ export function useSeriesValues({
 			version,
 			steps: savedSteps ?? 0,
 			output: field.is_output,
+			run,
 		}),
-		enabled: savedSteps !== undefined,
+		enabled:
+			savedSteps !== undefined && !(field.is_output && run === undefined),
 	});
 	const record = useDraftRecord(project, network, !readOnly);
 	const address = useMemo(
