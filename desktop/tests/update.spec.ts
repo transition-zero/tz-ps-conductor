@@ -55,7 +55,7 @@ test.beforeAll(() => {
 	);
 	test.skip(
 		process.platform === "darwin",
-		"An unsigned Mac app does not update in place",
+		"A Mac app updates in place only when a release signed it, and a CI build is signed ad hoc",
 	);
 });
 
