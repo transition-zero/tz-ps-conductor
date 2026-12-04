@@ -208,8 +208,7 @@ def no_demo_data_is_seeded(monkeypatch: pytest.MonkeyPatch) -> None:
 def no_release_lookup_reaches_github(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Generator[None]:
-    """A scenario that serves a release list points these at its own fakes."""
-    monkeypatch.setattr(update_check, "GH_EXECUTABLE", "tz-ps-conductor-test-no-such-gh")
+    """A scenario that serves a release list points it at its own fake."""
     monkeypatch.setattr(update_check, "RELEASES_URL", "http://127.0.0.1:9/releases")
     update_check.forget_cached_releases()
     yield
