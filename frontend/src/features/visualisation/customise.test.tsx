@@ -208,6 +208,8 @@ function answer(body: ValueQuery): GroupedValues {
 				negative: null,
 			},
 		],
+		ignored_page_keys: [],
+		columns: [],
 	};
 }
 
@@ -2761,6 +2763,8 @@ function counted(body: ValueQuery): GroupedValues | undefined {
 				negative: null,
 			},
 		],
+		ignored_page_keys: [],
+		columns: [],
 	};
 }
 

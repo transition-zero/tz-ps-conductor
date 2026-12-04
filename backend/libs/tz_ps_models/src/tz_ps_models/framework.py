@@ -25,6 +25,7 @@ from tz_ps_models.run_method import MethodPrecondition, RunMethod
 from tz_ps_models.solve_options import SolveOptions
 from tz_ps_models.types import NamedModel
 from tz_ps_models.values import is_series_value
+from tz_ps_models.view import ViewPreset
 
 if TYPE_CHECKING:
     from tz_ps_models.network import NetworkModel
@@ -224,6 +225,7 @@ class Framework(Protocol):
             "measures": [measure.serialize() for measure in self.measures],
             "built_ins": [built_in.serialize() for built_in in self.built_ins],
             "money_unit": self.money_unit,
+            "view_presets": [preset.model_dump(mode="json") for preset in self.view_presets],
             "standard_types": {
                 component_type.name: [
                     standard_type.model_dump(mode="json")
@@ -319,6 +321,11 @@ class Framework(Protocol):
     def money_unit(self) -> str | None:
         """The unit of ``objective()``, or None for a framework whose solves report none."""
         return None
+
+    @property
+    def view_presets(self) -> tuple[ViewPreset, ...]:
+        """The ready-made panels a view of this framework's networks may add."""
+        return ()
 
     def find_figure(self, name: str) -> Figure | None:
         return next((figure for figure in self.figures if figure.name == name), None)
