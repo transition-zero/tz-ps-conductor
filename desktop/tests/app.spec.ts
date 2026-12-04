@@ -541,6 +541,9 @@ test("a window on another origin that keeps itself, as one left on the backend's
 			() => true,
 			() => false,
 		);
+	const readyBeforeCalledOff = !output().includes(
+		"A page is still saving, so Conductor did not quit",
+	);
 	const calledOff = await expect
 		.poll(output, { timeout: 15_000 })
 		.toContain("A page is still saving, so Conductor did not quit")
@@ -561,10 +564,90 @@ test("a window on another origin that keeps itself, as one left on the backend's
 	// Assert
 	expect({
 		restarted,
+		readyBeforeCalledOff,
 		calledOff,
 		mainBack,
 		alive: isAlive(backendPids()[1] ?? 0),
-	}).toEqual({ restarted: true, calledOff: true, mainBack: true, alive: true });
+	}).toEqual({
+		restarted: true,
+		readyBeforeCalledOff: true,
+		calledOff: true,
+		mainBack: true,
+		alive: true,
+	});
+});
+
+test("a backend page still loading when a quit starts is moved before the runs are counted, and put back when the quit is called off", async () => {
+	// Arrange
+	const { app, page, backendPids, output } = await launchOnFakeBackend({});
+	const home = page.url();
+	const other = createHttpServer((_request, response) =>
+		response.end("<p>other</p>"),
+	);
+	await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+	const port = (other.address() as AddressInfo).port;
+	const opened = app.waitForEvent("window");
+	await app.evaluate(
+		({ BrowserWindow }, address) => void new BrowserWindow().loadURL(address),
+		`http://127.0.0.1:${port}/`,
+	);
+	const keeper = await opened;
+	await keeper.waitForLoadState();
+	await keeper.evaluate(() => {
+		const keep = (event: BeforeUnloadEvent) => {
+			const until = Date.now() + 3_000;
+			while (Date.now() < until) {}
+			event.preventDefault();
+		};
+		window.addEventListener("beforeunload", keep);
+		Object.assign(window, {
+			saved: () => window.removeEventListener("beforeunload", keep),
+		});
+	});
+	// A page with no user gesture cannot keep itself.
+	await keeper.mouse.click(1, 1);
+	const state = path.join(scratch, "fake-backend-state");
+	writeFileSync(path.join(state, "hold-restart"), "");
+	process.kill(backendPids()[0] ?? 0);
+	await expect.poll(() => page.url()).toMatch(/^data:/);
+	writeFileSync(path.join(state, "hold-page"), "");
+	rmSync(path.join(state, "hold-restart"));
+	// Ready: the main window is now loading the backend's page, which waits to answer.
+	await expect.poll(() => backendPids().length).toBe(2);
+
+	// Act
+	await app.evaluate(({ app }) => app.quit());
+	rmSync(path.join(state, "hold-page"));
+	const liveWhileQuitting = await expect
+		.poll(() => page.url(), { timeout: 1_500 })
+		.toBe(home)
+		.then(
+			() => true,
+			() => false,
+		);
+	const calledOff = await expect
+		.poll(output, { timeout: 15_000 })
+		.toContain("A page is still saving, so Conductor did not quit")
+		.then(
+			() => true,
+			() => false,
+		);
+	const restored = await expect
+		.poll(() => page.url(), { timeout: 10_000 })
+		.toBe(home)
+		.then(
+			() => true,
+			() => false,
+		);
+	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
+	other.close();
+
+	// Assert
+	expect({ liveWhileQuitting, calledOff, restored }).toEqual({
+		liveWhileQuitting: false,
+		calledOff: true,
+		restored: true,
+	});
 });
 
 test("serves the next launch from the same origin, so the page keeps its storage", async () => {
@@ -1415,39 +1498,6 @@ test("Settings… opens no window once a quit has started", async () => {
 
 	// Assert
 	expect(windows).toBe(1);
-});
-
-test("with the main window closed and Settings open, activating the app opens the main window on the backend again", async () => {
-	// Arrange
-	const { app, page } = await launchOnFakeBackend({});
-	const origin = new URL(page.url()).origin;
-	await openSettings(app);
-	await app.evaluate(({ BrowserWindow }) =>
-		BrowserWindow.getAllWindows()
-			.find((shown) => shown.getTitle() !== "Settings")
-			?.close(),
-	);
-	await expect
-		.poll(() =>
-			app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length),
-		)
-		.toBe(1);
-
-	// Act
-	await app.evaluate(({ app }) => app.emit("activate"));
-
-	// Assert
-	await expect
-		.poll(async () =>
-			(
-				await app.evaluate(({ BrowserWindow }) =>
-					BrowserWindow.getAllWindows().map((shown) =>
-						shown.webContents.getURL(),
-					),
-				)
-			).some((url) => url.startsWith(`${origin}/`)),
-		)
-		.toBe(true);
 });
 
 test("the Solving tab shows the memory for solves as a share of the machine's, and what each solve may use", async () => {

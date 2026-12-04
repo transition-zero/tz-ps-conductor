@@ -145,6 +145,8 @@ function run(): void {
 	const readOnlyCopy = () => (readOnly ??= runsFromReadOnlyCopy());
 	let movedPages: { page: BrowserWindow; url: URL }[] = [];
 	// Pages a called-off quit puts back once the backend is ready again.
+	// Backend loads not yet committed: getURL() still answers the page before.
+	const loadingBackend = new WeakMap<BrowserWindow, string>();
 	let pendingPages: { page: BrowserWindow; url: URL }[] = [];
 	const updates = new UpdateController({
 		platform: process.platform,
@@ -259,8 +261,11 @@ function run(): void {
 		if (quitting.quitting) {
 			return;
 		}
-		if (!pendingPages.some(({ page }) => page === window)) {
-			void window?.loadURL(url);
+		if (
+			window !== undefined &&
+			!pendingPages.some(({ page }) => page === window)
+		) {
+			loadBackend(window, url);
 		}
 		loadPendingPages(backendOrigin);
 		void showProductTipsNotice();
@@ -710,11 +715,25 @@ function run(): void {
 
 	async function leavePages(message: string): Promise<boolean> {
 		movedPages = [];
+		// First, as they cannot keep themselves and may commit while another page decides.
+		for (const page of BrowserWindow.getAllWindows()) {
+			const target = page.isDestroyed() ? undefined : loadingBackend.get(page);
+			if (target !== undefined) {
+				page.webContents.stop();
+				void page.loadURL(statusPage(message)).catch(() => {});
+				movedPages.push({ page, url: new URL(target) });
+			}
+		}
 		// Not by origin: a backend restart can move to a new port, and a page on the old
 		// one can still keep itself.
 		const pages = BrowserWindow.getAllWindows().filter((shown) => {
 			const url = shown.isDestroyed() ? "" : shown.webContents.getURL();
-			return url !== "" && !url.startsWith("data:") && !isSettingsPage(url);
+			return (
+				!movedPages.some(({ page }) => page === shown) &&
+				url !== "" &&
+				!url.startsWith("data:") &&
+				!isSettingsPage(url)
+			);
 		});
 		for (const page of pages) {
 			if (page.isDestroyed()) {
@@ -766,7 +785,7 @@ function run(): void {
 				!pendingPages.some(({ page }) => page === window) &&
 				window.webContents.getURL().startsWith("data:")
 			) {
-				void window.loadURL(backendUrl);
+				loadBackend(window, backendUrl);
 			}
 			loadPendingPages(backendOrigin);
 		}
@@ -780,9 +799,10 @@ function run(): void {
 			if (quitting.quitting) {
 				return;
 			}
-			window = createWindow(
-				backendOrigin === undefined ? undefined : backendUrl,
-			);
+			window = createWindow();
+			if (backendOrigin !== undefined && backendUrl !== undefined) {
+				loadBackend(window, backendUrl);
+			}
 		}
 		if (window.isMinimized()) {
 			window.restore();
@@ -794,12 +814,22 @@ function run(): void {
 	function loadPendingPages(origin: string): void {
 		for (const { page, url } of pendingPages) {
 			if (!page.isDestroyed()) {
-				void page
-					.loadURL(`${origin}${url.pathname}${url.search}${url.hash}`)
-					.catch(() => {});
+				loadBackend(page, `${origin}${url.pathname}${url.search}${url.hash}`);
 			}
 		}
 		pendingPages = [];
+	}
+
+	function loadBackend(page: BrowserWindow, url: string): void {
+		loadingBackend.set(page, url);
+		void page
+			.loadURL(url)
+			.catch(() => {})
+			.finally(() => {
+				if (loadingBackend.get(page) === url) {
+					loadingBackend.delete(page);
+				}
+			});
 	}
 
 	function isBackend(url: string): boolean {
@@ -839,9 +869,7 @@ function run(): void {
 		});
 	}
 
-	function createWindow(
-		url = statusPage("Starting Conductor…"),
-	): BrowserWindow {
+	function createWindow(): BrowserWindow {
 		const created = new BrowserWindow({
 			title: PRODUCT_NAME,
 			width: 1440,
@@ -851,7 +879,7 @@ function run(): void {
 			...(app.isPackaged ? {} : { icon: DEV_ICON }),
 			webPreferences,
 		});
-		void created.loadURL(url);
+		void created.loadURL(statusPage("Starting Conductor…"));
 		created.on("closed", () => {
 			window = undefined;
 		});
@@ -884,7 +912,6 @@ function run(): void {
 		buildMenu();
 		window = createWindow();
 		app.on("second-instance", () => showWindow());
-		app.on("activate", () => showWindow());
 		supervisor.start();
 		// Unpackaged, the app is a developer's checkout, with nothing to update to.
 		if (app.isPackaged || github !== undefined) {

@@ -216,8 +216,17 @@ const server = createServer((request, response) => {
 		);
 		return;
 	}
-	response.end("fake backend");
+	answerPage(response);
 });
+
+// A page waits to answer while a `hold-page` file is in FAKE_BACKEND_STATE.
+function answerPage(response) {
+	if (state !== undefined && existsSync(path.join(state, "hold-page"))) {
+		setTimeout(() => answerPage(response), 50);
+		return;
+	}
+	response.end("fake backend");
+}
 
 // The line uvicorn logs, and its exit code, when the port cannot be bound.
 server.on("error", (error) => {
