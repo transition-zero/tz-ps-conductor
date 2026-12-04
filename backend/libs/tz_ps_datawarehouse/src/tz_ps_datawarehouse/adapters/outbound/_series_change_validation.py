@@ -58,8 +58,7 @@ class ValidatedSeriesReader:
     they are written onto.
 
     ``build_version_with_incoming_series`` asks its reader for the lengths and tags the
-    document from that answer, so the merge has to see exactly what was validated. Reading
-    them twice would also run the query twice.
+    document from that answer, so the merge has to see exactly what was validated.
     """
 
     reader: ParquetSeriesReader

@@ -323,3 +323,44 @@ def test_a_handover_series_with_a_null_value_is_not_published(
 
     with pytest.raises(IncompleteSeriesError, match="gas"):
         build_version_with_incoming_series(VersionToWrite(document, {}, None, []), reader)
+
+
+def test_a_reader_scans_the_parquet_once_for_its_lengths_and_its_gaps(
+    store: InMemoryObjectStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A write asks one reader for the lengths and then for the incomplete series, and the
+    query behind both groups over every row of the object."""
+    import duckdb
+    from tz_ps_datawarehouse.adapters.outbound import _series_codec
+    from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
+
+    # Arrange
+    handover = NetworkHandover(store, topology=TOPOLOGY, series=SERIES)
+    connection = duckdb.connect()
+    connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
+    connection.execute(
+        "CREATE TABLE s AS SELECT * FROM (VALUES ('Generator', 'gas', 'p', 0, 1.0), "
+        "('Generator', 'gas', 'p', 1, 2.0)) AS t"
+        "(component_type, component_name, attribute, timestep_index, value)"
+    )
+    connection.execute(f"COPY s TO {SERIES_URL!r} (FORMAT parquet)")
+    opened: list[None] = []
+    opener = _series_codec._open_connection
+
+    def _count_each_opened(*arguments: Any, **keywords: Any) -> Any:
+        opened.append(None)
+        return opener(*arguments, **keywords)
+
+    monkeypatch.setattr(_series_codec, "_open_connection", _count_each_opened)
+    reader = _series_codec.ParquetSeriesReader(
+        handover.series, DuckdbLimits.build_default(tmp_path)
+    )
+
+    # Act
+    lengths = reader.read_lengths()
+    incomplete = reader.read_incomplete_series()
+
+    # Assert
+    assert lengths == {SeriesIdentity("Generator", "gas", "p"): 2}
+    assert incomplete == {}
+    assert len(opened) == 1

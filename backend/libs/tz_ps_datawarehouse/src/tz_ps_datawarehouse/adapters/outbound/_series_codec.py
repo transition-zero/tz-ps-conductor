@@ -7,6 +7,7 @@ from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path, PurePosixPath
 from shutil import copytree, rmtree
 from tempfile import TemporaryDirectory
@@ -771,7 +772,7 @@ class ParquetSeriesReader:
 
     def read_lengths(self) -> dict[SeriesIdentity, int]:
         """Without reading one of the numbers."""
-        return {length.identity: length.rows for length in self._read_series_lengths()}
+        return {length.identity: length.rows for length in self._series_lengths}
 
     def read_incomplete_series(self) -> dict[SeriesIdentity, IncompleteSeries]:
         """Each series holding a NULL value, with its rows and the rows holding a number.
@@ -782,12 +783,17 @@ class ParquetSeriesReader:
         """
         return {
             length.identity: IncompleteSeries(length.rows, length.values)
-            for length in self._read_series_lengths()
+            for length in self._series_lengths
             if length.values < length.rows
         }
 
-    def _read_series_lengths(self) -> list[_SeriesLength]:
-        """``count(value)`` counts the rows holding a number, beside the rows themselves."""
+    @cached_property
+    def _series_lengths(self) -> list[_SeriesLength]:
+        """Read once: the query groups over every row of the object, and a write asks for
+        the lengths and then for the incomplete series of the same object.
+
+        ``count(value)`` counts the rows holding a number, beside the rows themselves.
+        """
         with _open_connection(self.limits, self.parquet) as connection:
             found = connection.execute(
                 f"SELECT {', '.join(_IDENTITY_COLUMNS)}, count(*), "
