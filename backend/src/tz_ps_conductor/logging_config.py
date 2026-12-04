@@ -32,6 +32,7 @@ _OWN_LOGGER_NAMES = (
     "tz_ps_durable_runner",
     "tz_ps_http",
     "tz_ps_workflow",
+    "tz_ps_app",
 )
 _THIRD_PARTY_LOGGER_NAMES = (
     "uvicorn",

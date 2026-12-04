@@ -726,7 +726,7 @@ def test_closing_stdin_stops_serve_while_its_postgresql_warehouse_does_not_answe
 
             # Assert
             assert served.process.poll() == STOP_OVERRAN_EXIT_CODE
-    assert "the stop took longer than" in served.read_stderr()
+    assert "the stop took longer than" in _read_log_file(tmp_path / "root")
 
 
 def test_serve_reports_listening_as_one_json_event_on_stdout(

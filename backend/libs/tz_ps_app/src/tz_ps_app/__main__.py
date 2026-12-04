@@ -285,12 +285,12 @@ def _stop_when_stdin_closes(server: uvicorn.Server, watched: int) -> None:
     while os.read(watched, _STDIN_CHUNK_BYTES):
         pass
     server.should_exit = True
-    deadline = threading.Timer(STOP_DEADLINE_SECONDS, _force_exit)
+    deadline = threading.Timer(STOP_DEADLINE_SECONDS, _stop_process_now)
     deadline.daemon = True
     deadline.start()
 
 
-def _force_exit() -> None:
+def _stop_process_now() -> None:
     """os._exit, not sys.exit: sys.exit waits on the threads the stop is stuck behind."""
     logger.error(
         "the stop took longer than %.0f seconds, so the process is ending without finishing it",
