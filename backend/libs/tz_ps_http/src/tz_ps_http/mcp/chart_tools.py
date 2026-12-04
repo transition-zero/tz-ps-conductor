@@ -200,6 +200,7 @@ def _build_window(timestep_count: int, max_points: int) -> TimeWindow:
 
 
 def _build_limits(group_by: list[str]) -> dict[str, GroupLimit]:
+    # As valueQuery in the frontend: the colour key takes no limit, after time or not.
     limits: dict[str, GroupLimit] = {}
     if group_by and group_by[0] != TIME_KEY:
         limits[group_by[0]] = GroupLimit(_X_LIMIT)

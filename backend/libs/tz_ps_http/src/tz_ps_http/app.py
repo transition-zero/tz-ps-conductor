@@ -4,7 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Final, Protocol, cast, override
 
 from fastapi import FastAPI, Request
@@ -1057,7 +1057,8 @@ def build_app(
     them from the config when ``mcp`` is absent. ``mcp_own_address`` serves MCP on a
     listener of its own, opened by the lifespan, and leaves its routes off this app, so
     publishing the API's port does not publish MCP. ``chart_view`` is the HTML of the view
-    show_chart binds, on either of the two."""
+    show_chart binds, on either of the two; given beside ``mcp``, it takes the place of
+    those settings' own."""
     app = FastAPI(
         title="TransitionZero Open Core API",
         version=get_release().version,
@@ -1092,7 +1093,11 @@ def build_app(
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected)
     _set_openapi_description(app)
-    settings = mcp if mcp is not None else (build_mcp_settings(chart_view) if serves_mcp else None)
+    settings: McpSettings | None
+    if mcp is not None:
+        settings = mcp if chart_view is None else replace(mcp, chart_view=chart_view)
+    else:
+        settings = build_mcp_settings(chart_view) if serves_mcp else None
     app.state.serves_mcp = settings is not None or mcp_own_address is not None
     app.state.mcp_own_address = mcp_own_address
     app.state.mcp_own_port = None

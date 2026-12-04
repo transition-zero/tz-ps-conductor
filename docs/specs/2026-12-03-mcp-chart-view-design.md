@@ -39,7 +39,7 @@ The server draws nothing: the tool answers numbers, and the view decides the pix
 - A `pie` takes one key that is not `time`, as the Visualisation tab offers. Any other `group_by` is refused, because the chart system draws a pie's slices from its first key alone.
 - `aggregate` is `sum`, `mean`, `max` or `min`. The tool's schema offers no `count`, because no chart draws it.
 - With `time` first, the period is cut into at most `max_points` buckets (default 120, at most 500). Each bucket is reduced by `over_time`. The buckets split the timesteps by count, so they cover unequal spans of time when the snapshot weightings differ.
-- The first key that is not `time` keeps its 100 largest groups, and a panel key its 12 largest. These are the frontend's own limits.
+- The first key, when it is not `time`, keeps its 100 largest groups, and a panel key its 12 largest. The colour key takes no limit. These are the limits of the Visualisation tab's own query.
 - `version_id` omitted reads the current version. A formula that reads a result needs a version with results, and the conductor's refusal says so.
 
 ### The answer
