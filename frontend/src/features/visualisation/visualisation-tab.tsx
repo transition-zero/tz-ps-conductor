@@ -924,14 +924,7 @@ function VisualisationTabCharts({
 				viewportClassName="*:flex *:min-h-full"
 			>
 				<div className="flex flex-1 flex-col items-center justify-center p-4">
-					<div
-						className="max-w-full"
-						style={{
-							width: area
-								? cardWidth(drawnCols(target.cols, area), area)
-								: undefined,
-						}}
-					>
+					<div className="w-full max-w-4xl">
 						<Suspense>
 							<MarkdownCardEditor
 								key={target.id}
