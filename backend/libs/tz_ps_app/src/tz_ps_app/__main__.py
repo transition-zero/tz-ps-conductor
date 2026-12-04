@@ -53,9 +53,13 @@ ROOT_IN_USE_EXIT_CODE = 4
 BACKFILL_FAILED_EXIT_CODE = 1
 SEED_FOUND_NO_DEMO_DATA_EXIT_CODE = 1
 MCP_PROXY_FAILED_EXIT_CODE = 1
+STOP_OVERRAN_EXIT_CODE = 5
+STOP_DEADLINE_SECONDS = 15.0
 _STDIN_CHUNK_BYTES = 1 << 16
 _STD_INPUT_HANDLE = -10
 _LOOPBACK_HOSTS = {"0.0.0.0": "127.0.0.1", "::": "::1"}
+
+logger = logging.getLogger(__name__)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -281,6 +285,20 @@ def _stop_when_stdin_closes(server: uvicorn.Server, watched: int) -> None:
     while os.read(watched, _STDIN_CHUNK_BYTES):
         pass
     server.should_exit = True
+    deadline = threading.Timer(STOP_DEADLINE_SECONDS, _force_exit)
+    deadline.daemon = True
+    deadline.start()
+
+
+def _force_exit() -> None:
+    """os._exit, not sys.exit: sys.exit waits on the threads the stop is stuck behind."""
+    logger.error(
+        "the stop took longer than %.0f seconds, so the process is ending without finishing it",
+        STOP_DEADLINE_SECONDS,
+    )
+    for handler in logging.getLogger().handlers:
+        handler.flush()
+    os._exit(STOP_OVERRAN_EXIT_CODE)
 
 
 def run_seed(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

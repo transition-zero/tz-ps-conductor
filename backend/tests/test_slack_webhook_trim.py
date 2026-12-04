@@ -33,12 +33,22 @@ def _announce_script() -> str:
 _SCRIPTS = {"alert": _alert_script, "announce": _announce_script}
 
 
-def _post(kind: str, webhook: str, tmp_path: Path) -> tuple[list[str] | None, str]:
+_GH_DOWN = "#!/bin/sh\necho 'gh: Server Error (HTTP 502)' >&2\nexit 1\n"
+
+
+def _post(
+    kind: str,
+    webhook: str,
+    tmp_path: Path,
+    gh: str | None = None,
+    extra_env: dict[str, str] | None = None,
+) -> tuple[list[str] | None, str]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     called = tmp_path / "curl-args"
     (bin_dir / "curl").write_text(f'#!/bin/sh\nprintf \'%s\\000\' "$@" > "{called}"\n')
-    (bin_dir / "gh").write_text(f"#!/bin/sh\ncat <<'JSON'\n{_RELEASE}\nJSON\n")
+    (bin_dir / "gh").write_text(gh or f"#!/bin/sh\ncat <<'JSON'\n{_RELEASE}\nJSON\n")
+    (bin_dir / "sleep").write_text("#!/bin/sh\n")
     for tool in bin_dir.iterdir():
         tool.chmod(0o755)
     env = {
@@ -53,6 +63,7 @@ def _post(kind: str, webhook: str, tmp_path: Path) -> tuple[list[str] | None, st
         "RUN_ID": "7",
         "GH_REPO": "acme/repo",
         "TAG": "t",
+        **(extra_env or {}),
     }
     completed = subprocess.run(
         ["bash", "-eo", "pipefail", "-c", _SCRIPTS[kind]()],
@@ -93,3 +104,24 @@ def test_an_unset_or_blank_webhook_posts_nothing_and_does_not_fail(
     # Assert
     assert args is None
     assert "::notice::" in output
+
+
+def test_a_failed_run_is_posted_when_every_github_api_call_fails(tmp_path: Path) -> None:
+    # Arrange
+    url = "https://hooks.slack.com/services/T0/B0/xyz"
+
+    # Act
+    args, output = _post(
+        "alert",
+        url,
+        tmp_path,
+        gh=_GH_DOWN,
+        extra_env={"LABEL": "nightly-tests", "REAL_JOB": "tracking-issue"},
+    )
+
+    # Assert
+    assert args is not None
+    assert args[-1] == url
+    message = json.loads((tmp_path / "alert.json").read_text("utf-8"))
+    assert message["text"].startswith(":x: *Nightly release* failed")
+    assert "::warning::" in output
