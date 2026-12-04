@@ -9,8 +9,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { inspect } from "node:util";
 import { expect, test } from "@playwright/test";
-import { LogFile, teeConsole } from "../src/desktop-log.ts";
+import { LogFile, updaterLogger } from "../src/desktop-log.ts";
+import { BackendStartError, describeFailure } from "../src/supervisor.ts";
+
+const STAMP = /^(\S+) /;
 
 let scratch: string;
 let file: string;
@@ -24,16 +28,52 @@ test.afterEach(() => {
 	rmSync(scratch, { recursive: true, force: true });
 });
 
-test("appends each line to the file, making its folder", () => {
+function lines(at = file): string[] {
+	return readFileSync(at, "utf8")
+		.split("\n")
+		.filter((line) => line !== "")
+		.map((line) => line.replace(STAMP, ""));
+}
+
+function printer() {
+	const printed: [string, unknown][] = [];
+	const print = {
+		info: (message?: unknown) => printed.push(["info", message]),
+		debug: (message?: unknown) => printed.push(["debug", message]),
+		warn: (message?: unknown) => printed.push(["warn", message]),
+		error: (message?: unknown) => printed.push(["error", message]),
+	};
+	return { printed, print };
+}
+
+test("appends each line after its level, making its folder", () => {
 	// Arrange
 	const log = new LogFile(() => file);
 
 	// Act
-	log.append("first");
-	log.append("second");
+	log.append("INFO", "first");
+	log.append("ERROR", "second");
 
 	// Assert
-	expect(readFileSync(file, "utf8")).toBe("first\nsecond\n");
+	expect(lines()).toEqual(["INFO first", "ERROR second"]);
+});
+
+test("stamps each line with the local time and its offset", () => {
+	// Arrange
+	const now = new Date("2026-12-04T09:15:02.123Z");
+	const log = new LogFile(() => file, { now: () => now });
+
+	// Act
+	log.append("INFO", "stamped");
+
+	// Assert
+	const [stamp] = readFileSync(file, "utf8").split(" ");
+	expect(stamp).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d\d:\d\d$/);
+	expect(new Date(stamp ?? "").getTime()).toBe(now.getTime());
+	const offset = -now.getTimezoneOffset();
+	expect(stamp?.slice(-6)).toBe(
+		`${offset < 0 ? "-" : "+"}${String(Math.trunc(Math.abs(offset) / 60)).padStart(2, "0")}:${String(Math.abs(offset) % 60).padStart(2, "0")}`,
+	);
 });
 
 test("writes to the folder the getter names at each line", () => {
@@ -41,43 +81,68 @@ test("writes to the folder the getter names at each line", () => {
 	const moved = path.join(scratch, "moved", "desktop.log");
 	let current = file;
 	const log = new LogFile(() => current);
-	log.append("before");
+	log.append("INFO", "before");
 
 	// Act
 	current = moved;
-	log.append("after");
+	log.append("INFO", "after");
 
 	// Assert
-	expect(readFileSync(file, "utf8")).toBe("before\n");
-	expect(readFileSync(moved, "utf8")).toBe("after\n");
+	expect(lines(file)).toEqual(["INFO before"]);
+	expect(lines(moved)).toEqual(["INFO after"]);
 });
 
 test("moves the file to .1 before a line would take it past the cap, keeping one copy", () => {
 	// Arrange
-	const log = new LogFile(() => file, { maxBytes: 15 });
+	new LogFile(() => file).append("INFO", "aaaaaaaa");
+	const lineBytes = statSync(file).size;
+	rmSync(file);
+	const log = new LogFile(() => file, { maxBytes: 2 * lineBytes - 1 });
 
 	// Act
 	for (const line of ["aaaaaaaa", "bbbbbbbb", "cccccccc", "dddddddd"]) {
-		log.append(line);
+		log.append("INFO", line);
 	}
 
 	// Assert
-	expect(readFileSync(`${file}.1`, "utf8")).toBe("cccccccc\n");
-	expect(readFileSync(file, "utf8")).toBe("dddddddd\n");
+	expect(lines(`${file}.1`)).toEqual(["INFO cccccccc"]);
+	expect(lines()).toEqual(["INFO dddddddd"]);
 	expect(existsSync(`${file}.2`)).toBe(false);
 });
 
-test("cuts a line longer than the cap to it", () => {
+test("a file that cannot be moved aside, as a Windows lock blocks, is written past the cap", () => {
 	// Arrange
-	const log = new LogFile(() => file, { maxBytes: 10 });
-	log.append("short");
+	const warnings: string[] = [];
+	const log = new LogFile(() => file, {
+		maxBytes: 10,
+		warn: (message) => warnings.push(message),
+	});
+	log.append("INFO", "first");
+	// A folder that is not empty where the copy goes, so the move fails.
+	mkdirSync(path.join(`${file}.1`, "locked"), { recursive: true });
 
 	// Act
-	log.append("x".repeat(50));
+	log.append("INFO", "second");
 
 	// Assert
-	expect(statSync(file).size).toBe(10);
-	expect(readFileSync(`${file}.1`, "utf8")).toBe("short\n");
+	expect(lines()).toEqual(["INFO first", "INFO second"]);
+	expect(warnings).toEqual([]);
+});
+
+test("cuts a line at 64 KiB, on a character boundary", () => {
+	// Arrange
+	const log = new LogFile(() => file);
+
+	// Act
+	log.append("INFO", "€".repeat(30_000));
+
+	// Assert
+	const written = readFileSync(file);
+	expect(written.length).toBeLessThanOrEqual(64 * 1024);
+	expect(written.length).toBeGreaterThan(64 * 1024 - 4);
+	const text = written.toString("utf8");
+	expect(text).not.toContain("\uFFFD");
+	expect(text.endsWith("€\n")).toBe(true);
 });
 
 test("a write that fails throws nothing and is reported once, and a later write that can succeed does", () => {
@@ -90,54 +155,104 @@ test("a write that fails throws nothing and is reported once, and a later write 
 	writeFileSync(path.dirname(file), "");
 
 	// Act
-	log.append("lost");
-	log.append("lost too");
+	log.append("INFO", "lost");
+	log.append("INFO", "lost too");
 	rmSync(path.dirname(file));
 	mkdirSync(path.dirname(file));
-	log.append("kept");
+	log.append("INFO", "kept");
 
 	// Assert
 	expect(warnings).toHaveLength(1);
 	expect(warnings[0]).toContain(file);
-	expect(readFileSync(file, "utf8")).toBe("kept\n");
+	expect(lines()).toEqual(["INFO kept"]);
 });
 
-test("the console still prints each line, and the file gets it with its time and level", () => {
+test("nothing escapes a warning that fails, as on a closed stderr, or a value that cannot be formatted", () => {
 	// Arrange
-	const printed: unknown[][] = [];
-	const target = {
-		debug: (...args: unknown[]) => printed.push(args),
-		info: (...args: unknown[]) => printed.push(args),
-		log: (...args: unknown[]) => printed.push(args),
-		warn: (...args: unknown[]) => printed.push(args),
-		error: (...args: unknown[]) => printed.push(args),
+	const log = new LogFile(() => file, {
+		warn: () => {
+			throw Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+		},
+	});
+	const unprintable = {
+		[inspect.custom]() {
+			throw new Error("cannot be shown");
+		},
 	};
-	const log = new LogFile(() => file);
-	teeConsole(target, log, () => new Date("2026-12-04T09:30:00.000Z"));
+	writeFileSync(path.dirname(file), "");
 
 	// Act
-	target.log("Backend %d listening at %s", 42, "http://127.0.0.1:8000/");
-	target.info("info");
-	target.debug("debug");
-	target.warn({ domain: "SQRLCodeSignatureErrorDomain", code: -1 });
-	target.error("error");
+	const failing = () => log.append("INFO", "lost");
+	const formatting = () => log.append("ERROR", unprintable);
 
 	// Assert
-	expect(printed).toEqual([
-		["Backend %d listening at %s", 42, "http://127.0.0.1:8000/"],
-		["info"],
-		["debug"],
-		[{ domain: "SQRLCodeSignatureErrorDomain", code: -1 }],
-		["error"],
+	expect(failing).not.toThrow();
+	expect(formatting).not.toThrow();
+});
+
+test("the updater's info and debug reach the console only, and its warnings and errors the file too", () => {
+	// Arrange
+	const { printed, print } = printer();
+	const logger = updaterLogger(new LogFile(() => file), print);
+	const refusal = Object.assign(new Error("Code signature did not pass"), {
+		domain: "SQRLCodeSignatureErrorDomain",
+		code: -1,
+	});
+
+	// Act
+	logger.info("Checking for update");
+	logger.debug?.("Proxy server for native Squirrel.Mac is created");
+	logger.warn(refusal);
+	logger.error("Error: Code signature did not pass");
+
+	// Assert
+	expect(printed.map(([level]) => level)).toEqual([
+		"info",
+		"debug",
+		"warn",
+		"error",
 	]);
-	expect(readFileSync(file, "utf8")).toBe(
-		[
-			"2026-12-04T09:30:00.000Z INFO Backend 42 listening at http://127.0.0.1:8000/",
-			"2026-12-04T09:30:00.000Z INFO info",
-			"2026-12-04T09:30:00.000Z DEBUG debug",
-			"2026-12-04T09:30:00.000Z WARN { domain: 'SQRLCodeSignatureErrorDomain', code: -1 }",
-			"2026-12-04T09:30:00.000Z ERROR error",
-			"",
-		].join("\n"),
+	const written = readFileSync(file, "utf8");
+	expect(written).not.toContain("Checking for update");
+	expect(written).not.toContain("Proxy server");
+	expect(written).toMatch(
+		/ WARN Error: Code signature did not pass[\s\S]*domain: 'SQRLCodeSignatureErrorDomain'/,
 	);
+	expect(written).toContain(" ERROR Error: Code signature did not pass");
+});
+
+test("the updater's proxy path never reaches the file", () => {
+	// Arrange
+	const { print } = printer();
+	const logger = updaterLogger(new LogFile(() => file), print);
+	const proxyPath = `/${"0123456789abcdef".repeat(8)}.zip`;
+
+	// Act
+	logger.info(`${proxyPath} requested by Squirrel.Mac, pipe /cache/update.zip`);
+	logger.warn(`${proxyPath}x requested, but not supported`);
+	logger.error(new Error(`Cannot download http://127.0.0.1:5123${proxyPath}`));
+
+	// Assert
+	const written = readFileSync(file, "utf8");
+	expect(written).not.toContain("0123456789abcdef");
+	expect(written).toContain("requested, but not supported");
+	expect(written).toContain("Cannot download http://127.0.0.1:5123/");
+});
+
+test("a backend start failure is written as its kind and exit, never its detail", () => {
+	// Arrange
+	const log = new LogFile(() => file);
+	const failure = new BackendStartError(
+		"validation error for StorageSettings: input_value='postgresql://u:secret@h/db'", // trufflehog:ignore
+		{ code: 3, signal: null },
+	);
+
+	// Act
+	log.append("ERROR", describeFailure(failure));
+
+	// Assert
+	expect(readFileSync(file, "utf8")).not.toContain("secret");
+	expect(lines()).toEqual([
+		"ERROR The backend failed: BackendStartError (code 3)",
+	]);
 });

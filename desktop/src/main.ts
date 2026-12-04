@@ -17,7 +17,7 @@ import {
 } from "electron";
 import electronUpdater from "electron-updater";
 import { saveMovedConfigFile } from "./config-document.ts";
-import { DESKTOP_LOG, LogFile, teeConsole } from "./desktop-log.ts";
+import { LogFile, updaterLogger } from "./desktop-log.ts";
 import {
 	findGurobiPin,
 	GUROBI_STAND_IN_VARIABLE,
@@ -43,6 +43,7 @@ import { isSettingsPage, SettingsWindow } from "./settings-window/window.ts";
 import { isSignedBuild } from "./signed-build.ts";
 import {
 	BackendSupervisor,
+	describeFailure,
 	type ReadyBackend,
 	RootInUseError,
 } from "./supervisor.ts";
@@ -108,14 +109,19 @@ function run(): void {
 			app.getVersion(),
 		),
 	});
-	teeConsole(
-		console,
-		new LogFile(() => path.join(settings.logDirectory, DESKTOP_LOG)),
-	);
+	const desktopLog = new LogFile(() => settings.desktopLog);
+	const log = (message: string) => {
+		console.log(message);
+		desktopLog.append("INFO", message);
+	};
+	const logError = (message: string) => {
+		console.error(message);
+		desktopLog.append("ERROR", message);
+	};
 	try {
 		saveMovedConfigFile(process.env, homedir());
 	} catch (error) {
-		console.error(`The config file was not saved: ${(error as Error).message}`);
+		logError(`The config file was not saved: ${(error as Error).message}`);
 	}
 	const solversFolder = path.join(app.getPath("userData"), SOLVERS_FOLDER);
 	sweepSolversAtStartUp(process.env, homedir(), solversFolder);
@@ -142,7 +148,7 @@ function run(): void {
 		},
 	);
 	let showingNotice = false;
-	const updater = createUpdater();
+	const updater = createUpdater(desktopLog);
 	const downloadsByHand =
 		process.platform === "darwin" && updater === undefined;
 	let askedToMove = false;
@@ -167,7 +173,7 @@ function run(): void {
 		onRefused: (version) => {
 			preferences.refusedUpdate = version;
 		},
-		log: (message) => console.log(message),
+		log,
 	});
 	const quitting = new QuitSequence({
 		hold: () => updates.hold(),
@@ -192,7 +198,7 @@ function run(): void {
 		askInstallAnyway,
 		relaunch: () => app.relaunch(),
 		exit: () => app.quit(),
-		log: (message) => console.log(message),
+		log,
 	});
 
 	const supervisor = new BackendSupervisor(settings.backend, {
@@ -205,7 +211,7 @@ function run(): void {
 		listener: {
 			ready: (backend) => showBackend(backend),
 			crashed: (exit, restartInMs) => {
-				console.error(
+				logError(
 					`Backend stopped (code ${exit.code}, signal ${exit.signal}); restarting in ${restartInMs} ms`,
 				);
 				backendOrigin = undefined;
@@ -260,7 +266,7 @@ function run(): void {
 	);
 
 	function showBackend({ url, pid }: ReadyBackend): void {
-		console.log(`Backend ${pid} listening at ${url}`);
+		log(`Backend ${pid} listening at ${url}`);
 		backendOrigin = new URL(url).origin;
 		backendUrl = url;
 		// A quit that is called off loads the pages itself.
@@ -316,6 +322,7 @@ function run(): void {
 
 	async function failed(error: Error): Promise<void> {
 		console.error(error.message);
+		desktopLog.append("ERROR", describeFailure(error));
 		const rootInUse = error instanceof RootInUseError;
 		const options = {
 			type: "error" as const,
@@ -431,7 +438,7 @@ function run(): void {
 					}) === 0,
 			});
 		} catch (error) {
-			console.error(
+			logError(
 				`Conductor was not moved to Applications: ${(error as Error).message}`,
 			);
 		}
@@ -978,17 +985,19 @@ function gurobiOptions(
 /** Squirrel.Mac installs only an update signed as the running app is, so a Mac build
  * the release workflows did not sign downloads by hand. A Linux build that is not an
  * AppImage has nothing to replace. */
-function createUpdater(): Updater | undefined {
-	if (process.platform === "darwin" && isSignedBuild(app.getAppPath())) {
-		return new electronUpdater.MacUpdater();
+function createUpdater(log: LogFile): Updater | undefined {
+	const updater =
+		process.platform === "darwin" && isSignedBuild(app.getAppPath())
+			? new electronUpdater.MacUpdater()
+			: process.platform === "win32" && app.isPackaged
+				? new electronUpdater.NsisUpdater()
+				: process.platform === "linux" && process.env.APPIMAGE
+					? new electronUpdater.AppImageUpdater()
+					: undefined;
+	if (updater !== undefined) {
+		updater.logger = updaterLogger(log);
 	}
-	if (process.platform === "win32" && app.isPackaged) {
-		return new electronUpdater.NsisUpdater();
-	}
-	if (process.platform === "linux" && process.env.APPIMAGE) {
-		return new electronUpdater.AppImageUpdater();
-	}
-	return undefined;
+	return updater;
 }
 
 function runsFromReadOnlyCopy(): boolean {

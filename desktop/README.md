@@ -50,10 +50,12 @@ Download one from the [Releases page](https://github.com/transition-zero/tz-ps-c
 - Logs are in `<root>/logs`, normally `~/tz-ps-conductor/logs/tz-ps-conductor.log`. **Help →
   Open Logs** opens the folder, and the app offers to open it in the dialog it shows when
   the backend stops unexpectedly or fails to start.
-- The app writes its own lines, such as the updater's and why an update did not install,
-  to `desktop.log` in the same folder, as well as to stdout. The folder follows a
-  `logging.file.path` in the config. At 1 MiB the file moves to `desktop.log.1`, replacing
-  the copy there.
+- The app writes its own messages, the updater's warnings and errors (such as why an
+  update did not install) and a one-line summary of a backend that failed to start to
+  `desktop.log` in the same folder, each stamped in local time, whether or not the backend
+  writes its own file. The folder follows a `logging.file.path` in the config; if that
+  file is itself named `desktop.log`, the app's is `conductor-desktop.log`. At 1 MiB the
+  file moves to `desktop.log.1`, replacing the copy there.
 - The app keeps its own small files in Electron's `userData` folder, apart from the Conductor
   data: `preferences.json` (your update channel and product tips choice), `backend.json` (the port) and, on macOS,
   `login-path.json` (see Git). The folder is `tz-ps-conductor`, not the app's name, which

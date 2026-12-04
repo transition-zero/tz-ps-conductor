@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import electronUpdater from "electron-updater";
+import { LogFile, updaterLogger } from "../src/desktop-log.ts";
 import { QuitSequence } from "../src/quitting.ts";
 import { PublicChannelProvider } from "../src/update-providers.ts";
 import {
@@ -783,6 +784,64 @@ test("on a Mac, a cancelled administrator prompt shows the failure and logs it, 
 			"macOS did not install 1.3.0: The operation couldn't be completed. (OSStatus error -60006.)",
 		],
 	});
+});
+
+test("on a Mac, a refusal, a timeout and a failure each leave their line in the desktop log, with Squirrel.Mac's own error", async () => {
+	// Arrange
+	const file = path.join(scratch, "logs", "desktop.log");
+	const log = new LogFile(() => file);
+	const logger = updaterLogger(log, {
+		info: () => {},
+		debug: () => {},
+		warn: () => {},
+		error: () => {},
+	});
+	const nativeErrors = {
+		refused: Object.assign(
+			new Error("Code signature did not pass"),
+			SIGNATURE_REJECTED,
+		),
+		failed: Object.assign(
+			new Error(
+				"The operation couldn't be completed. (OSStatus error -60006.)",
+			),
+			{ domain: "NSOSStatusErrorDomain", code: -60006 },
+		),
+		"timed-out": undefined,
+	};
+
+	// Act
+	for (const nativeError of Object.values(nativeErrors)) {
+		const updater = macUpdater();
+		updater.onInstall = () =>
+			setImmediate(() => {
+				if (nativeError !== undefined) {
+					// As MacUpdater does with Squirrel.Mac's error.
+					logger.warn(nativeError);
+					updater.emit("error", nativeError);
+				}
+			});
+		const { updates } = controller({
+			platform: "darwin",
+			updater,
+			installTimeoutMs: 20,
+			log: (message) => log.append("INFO", message),
+		});
+		await updates.check();
+		updates.hold();
+		await updates.install(false).catch(() => {});
+	}
+
+	// Assert
+	const written = readFileSync(file, "utf8");
+	expect(written).toContain(
+		"INFO macOS refused the update to 1.3.0: Code signature did not pass",
+	);
+	expect(written).toContain("domain: 'SQRLCodeSignatureErrorDomain'");
+	expect(written).toContain(
+		"INFO macOS did not install 1.3.0: The operation couldn't be completed. (OSStatus error -60006.)",
+	);
+	expect(written).toContain("INFO macOS did not install 1.3.0 within 0.02 s");
 });
 
 test("on a Mac, a refusal that cannot be saved still rejects", async () => {

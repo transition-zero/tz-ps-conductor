@@ -221,6 +221,32 @@ test("the log folder is the folder of a log file the document names", () => {
 	expect(logDirectory).toBe(path.join(home, "logs"));
 });
 
+test("the desktop log is desktop.log beside the backend's, under another name when the backend's file takes it", () => {
+	// Arrange
+	const named = (file: string | undefined) => {
+		writeDefaultConfig(
+			file === undefined ? {} : { logging: { file: { path: file } } },
+		);
+		return readSettings({}, { resourcesPath, home, platform }).desktopLog;
+	};
+
+	// Act
+	const logs = [
+		named(undefined),
+		named("~/logs/conductor.log"),
+		named("~/logs/desktop.log"),
+		named("~/logs/Desktop.log.1"),
+	];
+
+	// Assert
+	expect(logs).toEqual([
+		path.join(home, "tz-ps-conductor", "logs", "desktop.log"),
+		path.join(home, "logs", "desktop.log"),
+		path.join(home, "logs", "conductor-desktop.log"),
+		path.join(home, "logs", "conductor-desktop.log"),
+	]);
+});
+
 test("starts the backend in the storage folder, which it creates and which a folder change moves", () => {
 	// Arrange
 	writeDefaultConfig({});

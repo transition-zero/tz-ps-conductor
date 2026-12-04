@@ -33,9 +33,10 @@
 
 ## Conventions
 
-- **The main process logs through `console`,** which `desktop-log.ts` copies to
-  `desktop.log` in the folder **Open Logs** opens (1 MiB, one `.1` copy). A line written
-  any other way, such as `process.stdout.write`, reaches stdout only; never log a token.
+- **The main process logs through `main.ts`'s `log` and `logError`, and the updater
+  through `updaterLogger`,** which reach `desktop.log` in the folder **Open Logs** opens.
+  A plain `console` call reaches stdout only. Never log a token, a password or the
+  updater's proxy path: a backend failure goes to the file as `describeFailure`.
 
 ## Dependencies
 

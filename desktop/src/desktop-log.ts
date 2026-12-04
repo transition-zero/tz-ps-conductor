@@ -1,86 +1,139 @@
-import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
+import {
+	appendFileSync,
+	mkdirSync,
+	renameSync,
+	statSync,
+	writeSync,
+} from "node:fs";
 import path from "node:path";
 import { format } from "node:util";
 
 export const DESKTOP_LOG = "desktop.log";
-// 1 MiB.
-const MAX_BYTES = 1_048_576;
-const LEVELS = {
-	debug: "DEBUG",
-	info: "INFO",
-	log: "INFO",
-	warn: "WARN",
-	error: "ERROR",
-} as const;
+const OTHER_DESKTOP_LOG = "conductor-desktop.log";
+const MAX_BYTES = 1024 * 1024;
+const MAX_LINE_BYTES = 64 * 1024;
+// MacUpdater serves the update to Squirrel.Mac at a random path of 128 hex digits.
+const PROXY_PATH = /\/[0-9a-f]{32,}\.zip/gi;
+const NEWLINE = Buffer.from("\n");
 
-type Level = keyof typeof LEVELS;
+export type Level = "INFO" | "WARN" | "ERROR";
 
 export interface LogFileOptions {
 	readonly maxBytes?: number;
-	/** Not `console`, which `teeConsole` sends back here. */
+	now?(): Date;
 	warn?(message: string): void;
 }
 
-/** A file that is moved to `<file>.1`, replacing the copy there, before a line would
- * take it past `maxBytes`. A line that cannot be written is dropped. */
+/** Of electron-updater's `Logger`. */
+export interface UpdaterLogger {
+	info(message?: unknown): void;
+	warn(message?: unknown): void;
+	error(message?: unknown): void;
+	debug?(message: string): void;
+}
+
+/** The backend's file, when the config names one, may take the desktop's name. */
+export function desktopLogName(backendLog: string | undefined): string {
+	const name =
+		backendLog === undefined ? "" : path.basename(backendLog).toLowerCase();
+	return name === DESKTOP_LOG || name.startsWith(`${DESKTOP_LOG}.`)
+		? OTHER_DESKTOP_LOG
+		: DESKTOP_LOG;
+}
+
+/** Before a line would take the file past `maxBytes`, it moves to `<file>.1`, replacing
+ * the copy there. A line that cannot be written is dropped. */
 export class LogFile {
 	readonly #file: () => string;
 	readonly #maxBytes: number;
+	readonly #now: () => Date;
 	readonly #warn: (message: string) => void;
 	#failing = false;
 
 	constructor(file: () => string, options: LogFileOptions = {}) {
 		this.#file = file;
 		this.#maxBytes = options.maxBytes ?? MAX_BYTES;
-		this.#warn =
-			options.warn ?? ((message) => process.stderr.write(`${message}\n`));
+		this.#now = options.now ?? (() => new Date());
+		this.#warn = options.warn ?? toStderr;
 	}
 
-	append(line: string): void {
-		let file: string | undefined;
+	append(level: Level, ...args: unknown[]): void {
+		let file = "";
 		try {
 			file = this.#file();
-			const entry = this.#entry(line);
+			const entry = entryOf(
+				`${localTime(this.#now())} ${level} ${format(...args).replace(PROXY_PATH, "/<redacted>.zip")}`,
+			);
 			mkdirSync(path.dirname(file), { recursive: true });
 			const size = statSync(file, { throwIfNoEntry: false })?.size ?? 0;
 			if (size > 0 && size + entry.length > this.#maxBytes) {
-				renameSync(file, `${file}.1`);
+				try {
+					renameSync(file, `${file}.1`);
+				} catch {
+					// Locked, as Windows can hold it: past the cap until the lock goes.
+				}
 			}
 			appendFileSync(file, entry);
 			this.#failing = false;
 		} catch (error) {
-			if (!this.#failing) {
-				this.#failing = true;
-				this.#warn(
-					`The desktop log ${file ?? ""} was not written: ${(error as Error).message}`,
-				);
-			}
+			this.#report(file, error);
 		}
 	}
 
-	#entry(line: string): Buffer {
-		const entry = Buffer.from(`${line}\n`);
-		if (entry.length <= this.#maxBytes) {
-			return entry;
+	#report(file: string, error: unknown): void {
+		if (this.#failing) {
+			return;
 		}
-		return Buffer.concat([
-			entry.subarray(0, this.#maxBytes - 1),
-			Buffer.from("\n"),
-		]);
+		this.#failing = true;
+		try {
+			this.#warn(
+				`The desktop log ${file} was not written: ${(error as Error).message}`,
+			);
+		} catch {}
 	}
 }
 
-/** Each line the console prints also goes to `file`, after its time and level. */
-export function teeConsole(
-	target: Pick<Console, Level>,
+/** Its info and debug, which carry the proxy's path and every download step, reach the
+ * console only. */
+export function updaterLogger(
 	file: LogFile,
-	now: () => Date = () => new Date(),
-): void {
-	for (const level of Object.keys(LEVELS) as Level[]) {
-		const print = target[level].bind(target);
-		target[level] = (...args: unknown[]) => {
-			print(...args);
-			file.append(`${now().toISOString()} ${LEVELS[level]} ${format(...args)}`);
-		};
+	print: Required<UpdaterLogger> = console,
+): UpdaterLogger {
+	return {
+		info: (message) => print.info(message),
+		debug: (message) => print.debug(message),
+		warn: (message) => {
+			print.warn(message);
+			file.append("WARN", message);
+		},
+		error: (message) => {
+			print.error(message);
+			file.append("ERROR", message);
+		},
+	};
+}
+
+function entryOf(line: string): Buffer {
+	const bytes = Buffer.from(line);
+	if (bytes.length < MAX_LINE_BYTES) {
+		return Buffer.concat([bytes, NEWLINE]);
 	}
+	let end = MAX_LINE_BYTES - 1;
+	while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) {
+		end -= 1;
+	}
+	return Buffer.concat([bytes.subarray(0, end), NEWLINE]);
+}
+
+function localTime(date: Date): string {
+	const pad = (value: number, width = 2) =>
+		String(Math.abs(value)).padStart(width, "0");
+	const offset = -date.getTimezoneOffset();
+	return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}${offset < 0 ? "-" : "+"}${pad(Math.trunc(offset / 60))}:${pad(offset % 60)}`;
+}
+
+function toStderr(message: string): void {
+	try {
+		writeSync(2, `${message}\n`);
+	} catch {}
 }
