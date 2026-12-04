@@ -4,12 +4,16 @@ import contextlib
 import hashlib
 import os
 import tempfile
+import time
 import zlib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 # git's default core.loosecompression.
 _LOOSE_COMPRESSION = 1
+
+# Seconds, about 100 ms in all.
+_SHARING_PAUSES = (0.01, 0.02, 0.03, 0.04)
 
 # What git strips from either end of a name or email, with every byte up to space. Git 2.56
 # keeps a "."; an older git strips it.
@@ -22,24 +26,44 @@ def write_loose_object(git_dir: Path, kind: str, content: bytes) -> str:
     target = git_dir / "objects" / object_id[:2] / object_id[2:]
     if _is_freshened(target):
         return object_id
+    compressed = zlib.compress(raw, _LOOSE_COMPRESSION)
     target.parent.mkdir(parents=True, exist_ok=True)
     handle, scratch = tempfile.mkstemp(prefix="tmp_obj_", dir=git_dir / "objects")
     try:
         with os.fdopen(handle, "wb") as sink:
-            sink.write(zlib.compress(raw, _LOOSE_COMPRESSION))
+            sink.write(compressed)
         os.chmod(scratch, 0o444)
-        try:
-            os.replace(scratch, target)
-        except OSError:
-            # Another writer stored the same object first, and Windows will not replace a
-            # read-only file.
-            if not _is_freshened(target):
-                raise
+        _write_into_place(scratch, target)
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.chmod(scratch, 0o644)
             os.unlink(scratch)
     return object_id
+
+
+def _write_into_place(scratch: str, target: Path) -> None:
+    pauses = iter(_SHARING_PAUSES)
+    made_the_directory_again = False
+    while True:
+        try:
+            os.replace(scratch, target)
+            return
+        except FileNotFoundError:
+            # git prune-packed removes an empty objects/xx directory, this one included.
+            if made_the_directory_again:
+                raise
+            target.parent.mkdir(exist_ok=True)
+            made_the_directory_again = True
+        except OSError as failure:
+            # Another writer stored the same object first, and Windows will not replace a
+            # read-only file.
+            if _is_freshened(target):
+                return
+            pause = next(pauses, None)
+            if pause is None or not isinstance(failure, PermissionError):
+                raise
+            # A virus scanner or indexer can hold the scratch file open for a moment.
+            time.sleep(pause)
 
 
 def _is_freshened(target: Path) -> bool:

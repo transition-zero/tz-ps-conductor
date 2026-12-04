@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -223,6 +224,56 @@ def test_an_object_another_writer_stores_first_is_freshened_and_leaves_no_scratc
     assert second == first
     assert list((_git_dir(repo) / "objects").glob("tmp_obj_*")) == []
     assert held.stat().st_mtime > 1_000_000_000
+
+
+def test_an_object_directory_pruned_before_the_rename_is_made_again(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    real_replace = os.replace
+    replaces = 0
+
+    def prune_the_directory_first(scratch: str, target: Path) -> None:
+        nonlocal replaces
+        replaces += 1
+        if replaces == 1:
+            Path(target).parent.rmdir()
+        real_replace(scratch, target)
+
+    monkeypatch.setattr(os, "replace", prune_the_directory_first)
+
+    # Act
+    written = write_loose_object(_git_dir(repo), "blob", _DOCUMENT)
+
+    # Assert
+    assert replaces == 2
+    assert _run_git(repo, "cat-file", "-p", written).stdout == _DOCUMENT
+
+
+def test_a_scratch_file_held_for_a_moment_is_renamed_once_it_is_free(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    real_replace = os.replace
+    replaces = 0
+    pauses: list[float] = []
+
+    def refuse_twice(scratch: str, target: Path) -> None:
+        nonlocal replaces
+        replaces += 1
+        if replaces <= 2:
+            raise PermissionError(scratch)
+        real_replace(scratch, target)
+
+    monkeypatch.setattr(os, "replace", refuse_twice)
+    monkeypatch.setattr(time, "sleep", pauses.append)
+
+    # Act
+    written = write_loose_object(_git_dir(repo), "blob", _DOCUMENT)
+
+    # Assert
+    assert pauses == [0.01, 0.02]
+    assert _run_git(repo, "cat-file", "-p", written).stdout == _DOCUMENT
 
 
 def test_every_object_passes_fsck(repo: Path) -> None:
