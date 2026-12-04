@@ -2582,7 +2582,7 @@ test("an existing metric opens in the editor from its menu, and saves as it chan
 	expect(savedCard("objective")).toMatchObject({ label: "System cost" });
 });
 
-test("before a solve, a new metric opens on Formula and offers no run fact", async () => {
+test("before a solve, a new metric opens at Component with no Source control", async () => {
 	// Arrange
 	serve([presetCard("installed-capacity")]);
 	await renderWithRouter({ initialLocation: PAGE });
@@ -2594,8 +2594,12 @@ test("before a solve, a new metric opens on Formula and offers no run fact", asy
 	// Assert
 	const panel = await screen.findByRole("complementary", { name: "Customise" });
 	expect(within(panel).getByLabelText("Value")).toBeVisible();
+	expect(within(panel).queryByText("Source")).toBeNull();
 	expect(within(panel).queryByText("Run fact")).toBeNull();
-	expect(within(panel).queryByLabelText("Run fact")).toBeNull();
+	expect(within(panel).queryByRole("button", { name: "Formula" })).toBeNull();
+	expect(
+		within(panel).queryByText(/Calculated when the card loads/),
+	).toBeNull();
 });
 
 test("before a solve, a metric already reading a run fact keeps Run fact, named by the fact's display name", async () => {
@@ -2620,6 +2624,7 @@ test("before a solve, a metric already reading a run fact keeps Run fact, named 
 
 	// Assert
 	const panel = await screen.findByRole("complementary", { name: "Customise" });
+	expect(within(panel).getByText("Source")).toBeVisible();
 	expect(within(panel).getByLabelText("Run fact")).toHaveTextContent(
 		"Solve time",
 	);

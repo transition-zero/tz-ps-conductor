@@ -32,7 +32,6 @@ import {
 	valueChoices,
 	writtenFormula,
 } from "@/features/visualisation/utils";
-import { cn } from "@/lib/utils";
 import { Blocks, Hash, Sigma, Tag } from "@/ui/icons";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
@@ -167,53 +166,50 @@ export function MetricSettings({
 			? [{ value: source.name, label: factLabel(i18n, source.name, facts) }]
 			: []),
 	];
-	// Before a solve a fact has no value, so only a card already reading one offers it.
+	// Before a solve a fact has no value, so Source shows only for a card already reading one.
 	const offersFacts = solved || source.kind === "run_fact";
 	const form = (
 		<ScrollArea className="h-full">
 			<div className="flex flex-col gap-3.5 p-4">
-				<div className="flex flex-col gap-1.5">
-					<span id={`${id}-source`} className="font-medium text-sm">
-						{t`Source`}
-					</span>
-					<ToggleGroup
-						aria-labelledby={`${id}-source`}
-						className={cn(
-							"grid w-full",
-							offersFacts ? "grid-cols-2" : "grid-cols-1",
-						)}
-						disabled={readOnly}
-						value={[source.kind]}
-						onValueChange={([next]) => {
-							if (next === undefined || next === source.kind) return;
-							change(
-								next === "formula"
-									? {
-											source: blankFormula(
-												catalogue.types[0]?.component_type ?? null,
-											),
-										}
-									: {
-											source: {
-												kind: "run_fact",
-												name: facts[0]?.name ?? "objective",
+				{offersFacts && (
+					<div className="flex flex-col gap-1.5">
+						<span id={`${id}-source`} className="font-medium text-sm">
+							{t`Source`}
+						</span>
+						<ToggleGroup
+							aria-labelledby={`${id}-source`}
+							className="grid w-full grid-cols-2"
+							disabled={readOnly}
+							value={[source.kind]}
+							onValueChange={([next]) => {
+								if (next === undefined || next === source.kind) return;
+								change(
+									next === "formula"
+										? {
+												source: blankFormula(
+													catalogue.types[0]?.component_type ?? null,
+												),
+											}
+										: {
+												source: {
+													kind: "run_fact",
+													name: facts[0]?.name ?? "objective",
+												},
+												trend: false,
 											},
-											trend: false,
-										},
-							);
-						}}
-					>
-						{offersFacts && (
+								);
+							}}
+						>
 							<ToggleGroupItem value="run_fact">{t`Run fact`}</ToggleGroupItem>
-						)}
-						<ToggleGroupItem value="formula">{t`Formula`}</ToggleGroupItem>
-					</ToggleGroup>
-					<p className="text-muted-foreground text-xs">
-						{formula
-							? t`Calculated when the card loads. It can take a while on a large model.`
-							: t`Read from the solve, so it shows at once on any size of model.`}
-					</p>
-				</div>
+							<ToggleGroupItem value="formula">{t`Formula`}</ToggleGroupItem>
+						</ToggleGroup>
+						<p className="text-muted-foreground text-xs">
+							{formula
+								? t`Calculated when the card loads. It can take a while on a large model.`
+								: t`Read from the solve, so it shows at once on any size of model.`}
+						</p>
+					</div>
+				)}
 				{source.kind === "run_fact" && (
 					<CustomiseSelect
 						id={`${id}-fact`}
