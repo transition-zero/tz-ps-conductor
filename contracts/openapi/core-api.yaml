@@ -1893,7 +1893,7 @@ components:
       properties:
         version_id:
           type: string
-          description: The version the series were read at, as the `ETag` repeats it.
+          description: The version the series were read at, as the `ETag` digests it.
         timesteps:
           type: array
           items: {type: string}
@@ -2029,7 +2029,7 @@ components:
       properties:
         version_id:
           type: string
-          description: The version the series were listed at, as the `ETag` repeats it.
+          description: The version the series were listed at, as the `ETag` digests it.
         series:
           type: object
           description: |
@@ -2051,7 +2051,7 @@ components:
       properties:
         version_id:
           type: string
-          description: The version the series was read at, as the `ETag` repeats it.
+          description: The version the series was read at, as the `ETag` digests it.
         timesteps:
           type: array
           items: {type: string}
