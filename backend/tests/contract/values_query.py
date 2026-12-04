@@ -1609,6 +1609,27 @@ def test_a_split_answer_counts_each_column_twice(
     _assert_problem(split, 422, "query-too-large")
 
 
+def test_a_split_grid_of_two_keys_counts_each_column_twice(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The grid of two keys with no time key holds the first key's values against every
+    combination of the rest, and a split by sign holds each of those twice. The cap that
+    runs before that grid counts both, where the cap on the rows storage answered does
+    not reach it."""
+    # Arrange
+    generators, buses = 4, 2
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", generators * buses * 2 - 1)
+    body = {"expression": f"{_AVAILABLE} - 10", "group_by": ["component", "bus"]}
+
+    # Act
+    whole = _answer(inputs, body)
+    split = _query(inputs, {**body, "split_by_sign": True})
+
+    # Assert
+    assert len(_series(whole)) == buses
+    _assert_problem(split, 422, "query-too-large")
+
+
 def test_an_answer_of_no_groups_still_counts_its_columns(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

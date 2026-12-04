@@ -17,7 +17,7 @@ from tz_ps_datawarehouse import DuckdbLimits, ExpressionRows, read_rows_aggregat
 from tz_ps_expression_sql import AggregatePlan, StoredLeaf, build_series_components
 from tz_ps_models import Measure, SeriesSelection
 
-from tz_ps_conductor.derived_value_results import ReadAggregate, VersionValues
+from tz_ps_conductor.derived_value_results import ReadCells, VersionValues
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -37,7 +37,7 @@ _TIMESTEP = "timestep_index"
 _VALUE = "value"
 
 
-def build_held_aggregate_reader(values: VersionValues, limits: DuckdbLimits) -> ReadAggregate:
+def build_held_aggregate_reader(values: VersionValues, limits: DuckdbLimits) -> ReadCells:
     """Each plan answered over the values ``values`` reads, within ``limits``."""
     return lambda plan: read_rows_aggregate(plan, _build_rows(plan, values), limits)
 

@@ -73,7 +73,7 @@ if TYPE_CHECKING:
 
 SeriesReader = Callable[[SeriesSelection], Mapping[SeriesIdentity, "npt.NDArray[np.float64]"]]
 RunValuesReader = Callable[[RunValuesQuery], RunValueTable]
-ReadAggregate = Callable[["AggregatePlan"], tuple["AggregateCell", ...]]
+ReadCells = Callable[["AggregatePlan"], tuple["AggregateCell", ...]]
 """One plan answered where the version keeps its values, as the cells it held."""
 
 _NO_MEASURES = "This server keeps no measures, so this can't be calculated."
@@ -155,7 +155,7 @@ class VersionValues:
     def read_series(
         self, selection: SeriesSelection
     ) -> Mapping[SeriesIdentity, npt.NDArray[np.float64]]:
-        """Every series this version holds that ``selection`` keeps, one array each."""
+        """A series the version holds none of is left out, rather than answered as gaps."""
         return self._read_series(selection)
 
     def read_values(
@@ -351,7 +351,7 @@ def build_derived_value_results(
     derived_values: Sequence[DerivedValue],
     framework_name: str,
     values: VersionValues | None,
-    read_aggregate: ReadAggregate,
+    read_aggregate: ReadCells,
 ) -> tuple[DerivedValueResult, ...]:
     """Each derived value's cells, or the problem that leaves it with none; one problem
     never costs another derived value its cells. ``values`` None is a framework whose
@@ -367,7 +367,7 @@ def _build_result(
     held: DerivedValue,
     framework_name: str,
     values: VersionValues | None,
-    read_aggregate: ReadAggregate,
+    read_aggregate: ReadCells,
 ) -> DerivedValueResult:
     if values is None:
         message = f"Derived values can't be calculated on {framework_name} yet."
@@ -392,7 +392,7 @@ def _build_result(
 
 
 def read_derived_value_cells(
-    expression: Expression, values: VersionValues, read_aggregate: ReadAggregate
+    expression: Expression, values: VersionValues, read_aggregate: ReadCells
 ) -> Cells:
     """``expression`` worked out where the version keeps its values, as one value for each
     component and each timestep.
@@ -498,7 +498,7 @@ def build_reference_preview(
     values: VersionValues | None,
     framework_name: str,
     limit: int,
-    read_aggregate: ReadAggregate,
+    read_aggregate: ReadCells,
 ) -> tuple[int, tuple[tuple[str, str], ...], Cells | None, ConstraintProblem | None]:
     """The matches, the first ``limit`` of them, the cells of the first ``limit``
     components and timesteps where the mode reads a value, and the problem in its place.
@@ -548,7 +548,7 @@ def _build_first_cells(
     names: list[str],
     values: VersionValues,
     limit: int,
-    read_aggregate: ReadAggregate,
+    read_aggregate: ReadCells,
 ) -> Cells:
     """Only the first components are read, by naming them in the selection."""
     if not is_one_name(quantity.filters):
