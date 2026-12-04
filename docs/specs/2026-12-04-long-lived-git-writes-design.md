@@ -48,7 +48,9 @@ The first save after a start or a `gc` starts that `update-ref` again.
    One transaction runs at a time under a leaf lock. `update-ref --stdin` exits on a failed
    transaction, a moved ref included: the writer reads that as the failure, raises
    `GitCommandError` as the process for each transaction did, and the next transaction
-   starts a fresh process. A reply that breaks ends the process the same way. Git keeps
+   starts a fresh process. A reply that breaks ends the process the same way. Git's stderr
+   goes to a file the writer empties at the start of each transaction, so a long-lived
+   process holds only the last transaction's. Git keeps
    `packed-refs` until its size or modified time changes, as the reader found, so the
    writer starts a fresh process when `packed-refs` changed since its last transaction, its
    file identity included, since `pack-refs` replaces it by a rename. When it changed across
@@ -65,7 +67,9 @@ The first save after a start or a `gc` starts that `update-ref` again.
    `encoding` header the Python writer leaves out; sets `extensions.compatObjectFormat`,
    whose map of each object to a second hash a Python object would miss; or sets
    `core.fsync`, `core.fsyncObjectFiles` or `core.sharedRepository`, since the writer syncs
-   and shares objects only as git does by default. Each is checked once per warehouse, as
+   and shares objects only as git does by default; or sets a relative `core.hooksPath`,
+   which names no hook from the directory outside the repository where the writer runs
+   `update-ref`. Each is checked once per warehouse, as
    the git version is for the reader, and the config in one `git config` call made without
    `GIT_CONFIG`, which `commit-tree` ignores. So is any write while the off switch is off. A commit still goes through `commit-tree` when its message holds a NUL, when the
    environment holds `GIT_AUTHOR_DATE` or `GIT_COMMITTER_DATE` and no date is pinned, or

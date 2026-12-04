@@ -59,6 +59,16 @@ for line in sys.stdin.buffer:
         sys.stdout.buffer.write(line.rstrip(b"\n") + b": ok\n")
         sys.stdout.buffer.flush()
 """
+_WARNS_ON_EVERY_COMMIT = r"""
+import sys
+for line in sys.stdin.buffer:
+    if line == b"commit\n":
+        sys.stderr.write("warning: a ref\n")
+        sys.stderr.flush()
+    if line in (b"start\n", b"prepare\n", b"commit\n"):
+        sys.stdout.buffer.write(line.rstrip(b"\n") + b": ok\n")
+        sys.stdout.buffer.flush()
+"""
 
 
 _NEEDS_THE_WRITER = pytest.mark.skipif(
@@ -457,6 +467,25 @@ def test_a_failure_carries_git_s_exit_code_and_only_its_own_transaction_s_stderr
     assert (raised.value.returncode, raised.value.stderr) == (3, "fatal: the second")
 
 
+def test_a_long_lived_process_keeps_only_its_last_transaction_s_stderr(repo: Path) -> None:
+    # Arrange
+    writer = GitWriter(repo, lambda _: [sys.executable, "-c", _WARNS_ON_EVERY_COMMIT], ())
+    try:
+        writer.run_ref_transaction([f"delete {_FIRST}"])
+        writer.run_ref_transaction([f"delete {_FIRST}"])
+
+        # Act
+        writer.run_ref_transaction([f"delete {_FIRST}"])
+
+        # Assert
+        errors = writer._errors
+        assert errors is not None
+        # Text-mode stderr writes the platform's line ending.
+        assert os.fstat(errors.fileno()).st_size == len(f"warning: a ref{os.linesep}")
+    finally:
+        writer.stop()
+
+
 def test_a_failure_names_how_many_commands_it_held_rather_than_each(repo: Path) -> None:
     # Arrange
     writer = GitWriter(repo, lambda _: [sys.executable, "-c", _ENDS_BEFORE_COMMIT], ())
@@ -772,6 +801,27 @@ class TestTheWriteSwitch:
 
         # Assert
         assert found is False
+
+    def test_a_relative_hooks_path_cannot_write_in_process(self, repo: Path) -> None:
+        # Arrange
+        _run_git_elsewhere(repo, "config", "core.hooksPath", "hooks")
+
+        # Act
+        found = _git.can_write_in_process(repo)
+
+        # Assert
+        assert found is False
+
+    @_NEEDS_THE_WRITER
+    def test_an_absolute_hooks_path_can_write_in_process(self, repo: Path, tmp_path: Path) -> None:
+        # Arrange
+        _run_git_elsewhere(repo, "config", "core.hooksPath", str(tmp_path / "hooks"))
+
+        # Act
+        found = _git.can_write_in_process(repo)
+
+        # Assert
+        assert found is True
 
     def test_a_git_config_file_commit_tree_ignores_cannot_hide_the_repository_s_encoding(
         self, tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch

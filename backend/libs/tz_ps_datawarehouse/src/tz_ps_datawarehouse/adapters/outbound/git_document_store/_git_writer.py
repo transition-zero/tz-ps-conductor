@@ -57,7 +57,6 @@ class GitWriter:
         self._lock = threading.Lock()
         self._process: subprocess.Popen[bytes] | None = None
         self._errors: IO[bytes] | None = None
-        self._errors_start = 0
         self._finalizer: weakref.finalize[..., GitWriter] | None = None
 
     def write_blob(self, content: bytes) -> str:
@@ -102,7 +101,10 @@ class GitWriter:
         try:
             process = self._process or self._start()
             assert self._errors is not None
-            self._errors_start = os.fstat(self._errors.fileno()).st_size
+            # Git shares the file's offset, so it writes the next transaction's stderr from
+            # the start, and a long-lived process keeps one transaction's worth.
+            self._errors.seek(0)
+            self._errors.truncate()
             try:
                 _read_reply(process, b"start\n", b"start: ok\n")
             except (OSError, ValueError):
@@ -180,7 +182,7 @@ class GitWriter:
             self._finalizer = None
         if process is None or errors is None:
             return 1, ""
-        return _stop_git_process(process, errors, self._errors_start)
+        return _stop_git_process(process, errors)
 
 
 def _read_reply(process: subprocess.Popen[bytes], request: bytes, reply: bytes) -> None:
@@ -195,9 +197,7 @@ def _read_reply(process: subprocess.Popen[bytes], request: bytes, reply: bytes) 
         raise BrokenPipeError(f"git update-ref answered {answer!r} where it owed {reply!r}")
 
 
-def _stop_git_process(
-    process: subprocess.Popen[bytes], errors: IO[bytes], errors_start: int = 0
-) -> tuple[int, str]:
+def _stop_git_process(process: subprocess.Popen[bytes], errors: IO[bytes]) -> tuple[int, str]:
     # Git aborts an open transaction and removes its lock files when its input ends. A
     # killed git leaves them, and they refuse every later update of those refs.
     if process.stdin is not None:
@@ -211,7 +211,7 @@ def _stop_git_process(
         returncode = process.wait()
     message = ""
     with contextlib.suppress(OSError):
-        errors.seek(errors_start)
+        errors.seek(0)
         message = errors.read().decode("utf-8", errors="replace").strip()
     for stream in (process.stdout, errors):
         if stream is not None:

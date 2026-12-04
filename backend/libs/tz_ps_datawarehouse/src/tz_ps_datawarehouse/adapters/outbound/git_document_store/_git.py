@@ -232,10 +232,11 @@ def can_write_in_process(root: Path) -> bool:
     no ``encoding`` header, which ``commit-tree`` adds under any ``i18n.commitEncoding`` but
     UTF-8, and maps no object to a second hash, which ``extensions.compatObjectFormat``
     keeps. It syncs and shares objects as git does by default, so any ``core.fsync``,
-    ``core.fsyncObjectFiles`` or ``core.sharedRepository`` leaves the writes to git. The
-    object format is asked of the repository, because a config read answers a value the
-    environment sets over the repository's own, and the config is read without
-    ``GIT_CONFIG``, which ``commit-tree`` ignores."""
+    ``core.fsyncObjectFiles`` or ``core.sharedRepository`` leaves the writes to git. Its
+    ``update-ref`` runs outside the repository, where a relative ``core.hooksPath`` would
+    name no hook. The object format is asked of the repository, because a config read
+    answers a value the environment sets over the repository's own, and the config is read
+    without ``GIT_CONFIG``, which ``commit-tree`` ignores."""
     if not (root / ".git").is_dir() or not can_run_git_reader():
         return False
     object_format = _run_git(
@@ -244,13 +245,14 @@ def can_write_in_process(root: Path) -> bool:
     found = _read_config_values(
         root,
         r"^(extensions\.compatobjectformat|i18n\.commitencoding"
-        r"|core\.(fsync|fsyncobjectfiles|sharedrepository))$",
+        r"|core\.(fsync|fsyncobjectfiles|sharedrepository|hookspath))$",
         unset=("GIT_CONFIG",),
     )
     return (
         object_format.strip() == "sha1"
-        and not found.keys() - {"i18n.commitencoding"}
+        and not found.keys() - {"i18n.commitencoding", "core.hookspath"}
         and found.get("i18n.commitencoding", "utf-8").lower() in ("utf-8", "utf8")
+        and Path(found.get("core.hookspath", root)).expanduser().is_absolute()
     )
 
 
