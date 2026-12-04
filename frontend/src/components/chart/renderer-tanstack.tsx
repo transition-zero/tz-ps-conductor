@@ -135,6 +135,7 @@ export function ChartPanel({
 	yTicks,
 	labelRoom,
 	pinAxis = false,
+	pinYAxis = false,
 	width,
 	height = HEIGHT,
 	hovered = null,
@@ -286,6 +287,33 @@ export function ChartPanel({
 				keyed.current = false;
 			}}
 		>
+			{pinYAxis && scene && (
+				// Sticks to the scroller's left edge; its own height is none, so it moves nothing.
+				<div
+					aria-hidden
+					data-slot="chart-pinned-y-axis"
+					className="sticky start-0 z-20 h-0"
+					style={{ width: scene.chart.x }}
+				>
+					<div
+						className="absolute inset-x-0 top-0 bg-card"
+						// The plot's own tick labels are 11px; ending at the plot's foot leaves the
+						// group labels below uncovered.
+						style={{ height: scene.chart.y + scene.chart.height, fontSize: 11 }}
+					>
+						{scene.scales.y?.ticks.map((tick) => (
+							<span
+								key={tick.position}
+								className="absolute end-1 -translate-y-1/2 tabular-nums"
+								style={{ top: tick.position }}
+							>
+								{tick.label}
+							</span>
+						))}
+						{unit && <span className="absolute top-0 start-0">{unit}</span>}
+					</div>
+				</div>
+			)}
 			{chart}
 			{pinAxis && scene && (
 				<div
