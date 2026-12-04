@@ -138,7 +138,7 @@ def rename(
     held = _read_record_refs(root, intent.old_key)
     if held.current is None:
         raise RuntimeError(f"git holds no network {intent.old!r} in project {intent.project!r}")
-    commit_sha = _commit_the_rename(_git.CachedReads(root), intent, held.current)
+    commit_sha = _commit_the_rename(index.reads, intent, held.current)
     starting = intent_sha is None
     written = _write_the_intent_ref(root, intent) if intent_sha is None else intent_sha
     _json_network_rename.write_intent(root, intent)
@@ -218,7 +218,7 @@ def _commit_the_rename(reads: _git.CachedReads, intent: NetworkRenameIntent, tip
     # The figures the filling job added live in a ref keyed by the old commit, and this
     # makes a new one, so they go into the document the rename writes.
     document = _git.read_document_with_added_figures(
-        root, tip, json.loads(reads.read_blob_at_path(tip, old_entry))
+        root, tip, json.loads(reads.read_blob_at_path(tip, old_entry)), reader=reads.reader
     )
     document["name"] = intent.new
     blob_sha = _git.write_object(root, (json.dumps(document, indent=2) + "\n").encode("utf-8"))

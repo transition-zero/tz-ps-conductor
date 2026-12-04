@@ -255,10 +255,12 @@ class TestWritingTheInputHandover:
         stored.update(KEY, _input_network(LONG), "the input the solve reads")
         real_read = _git.read_blob_at_path
 
-        def _refuse_a_partition(root: Path, commit_sha: str, entry_name: str) -> bytes:
+        def _refuse_a_partition(
+            root: Path, commit_sha: str, entry_name: str, **named: Any
+        ) -> bytes:
             if entry_name.startswith(f"{_git.SERIES_DIRECTORY}/"):
                 raise AssertionError(f"{entry_name} was read into memory")
-            return real_read(root, commit_sha, entry_name)
+            return real_read(root, commit_sha, entry_name, **named)
 
         monkeypatch.setattr(_git, "read_blob_at_path", _refuse_a_partition)
         handover = _handover(InMemoryObjectStore())

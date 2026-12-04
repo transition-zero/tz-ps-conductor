@@ -206,12 +206,16 @@ def _build_current_ref(project: str) -> str:
 
 
 def build_network_moves(
-    root: Path, old: str, new: str, refs: dict[tuple[str, str], _git.RecordRefs] | None = None
+    root: Path,
+    old: str,
+    new: str,
+    refs: dict[tuple[str, str], _git.RecordRefs] | None = None,
+    *,
+    reads: _git.CachedReads,
 ) -> NetworkMoves:
     """No partition is extracted: each commit reuses its parent's tree but for the
     document, which is the one entry naming the project."""
     held = refs if refs is not None else _read_the_network_refs(root, old)
-    reads = _git.CachedReads(root)
     return NetworkMoves(
         held,
         [
@@ -238,7 +242,7 @@ def _commit_the_network(
     # The figures the filling job added live in a ref keyed by the old commit, and this
     # makes a new one, so they go into the document the rename writes.
     document = _git.read_document_with_added_figures(
-        root, tip, json.loads(reads.read_blob_at_path(tip, document_name))
+        root, tip, json.loads(reads.read_blob_at_path(tip, document_name)), reader=reads.reader
     )
     document["project_name"] = new
     blob_sha = _git.write_object(root, (json.dumps(document, indent=2) + "\n").encode("utf-8"))
@@ -279,8 +283,8 @@ def rename(
     with _hold_every_network_and_the_aliases(root, intent.old):
         held = _read_the_network_refs(root, intent.old)
         if moves is None or moves.refs != held:
-            moves = build_network_moves(root, intent.old, intent.new, held)
-        project = _build_project_move(root, intent)
+            moves = build_network_moves(root, intent.old, intent.new, held, reads=index.reads)
+        project = _build_project_move(root, intent, index.reads)
         starting = intent_sha is None
         # Before the intent ref, as the network payloads are read before the JSON intent:
         # a workflow this move cannot read would otherwise leave a ref that every later
@@ -398,12 +402,11 @@ def hold_every_network(root: Path, project: str) -> Iterator[None]:
         yield
 
 
-def _build_project_move(root: Path, intent: RenameIntent) -> _ProjectMove:
+def _build_project_move(root: Path, intent: RenameIntent, reads: _git.CachedReads) -> _ProjectMove:
     old_segment = encode_project_segment(intent.old)
     tip = _git.find_ref_sha(root, build_project_current_ref(old_segment))
     if tip is None:
         raise_logged(logger, ProjectNotFoundError(intent.old))
-    reads = _git.CachedReads(root)
     old_stored = _git.read_stored_project(reads, old_segment, tip)
     kept = old_stored.project.description
     project = ProjectModel(

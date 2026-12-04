@@ -6,13 +6,17 @@ from __future__ import annotations
 
 import logging
 import subprocess
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Thread
-from typing import Any
 
 import pytest
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _git_reader
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_reader import (
+    GitObject,
+    GitReader,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
@@ -82,17 +86,25 @@ class TestNoRaiseHelpersLogAtDebug:
             for record in caplog.records
         )
 
-    def test_resolve_ref_logs_around_the_subprocess_call(
+    def test_resolve_ref_logs_around_the_reader_call(
         self, repo: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
-        with caplog.at_level(logging.DEBUG, logger=_git.__name__):
-            _git.find_ref_sha(repo, "refs/tz-ps-warehouse/networks/acme/baseline/current")
+        reader = _git.build_git_reader(repo)
+        try:
+            with caplog.at_level(logging.DEBUG, logger=_git_reader.__name__):
+                _git.find_ref_sha(
+                    repo, "refs/tz-ps-warehouse/networks/acme/baseline/current", reader=reader
+                )
+        finally:
+            reader.stop()
         assert any(
-            record.levelno == logging.DEBUG and "running git rev-parse" in record.message
+            record.levelno == logging.DEBUG and "asking git cat-file info" in record.message
             for record in caplog.records
         )
         assert any(
-            record.levelno == logging.DEBUG and "git rev-parse exited" in record.message
+            record.levelno == logging.DEBUG
+            and "git cat-file info" in record.message
+            and "answered" in record.message
             for record in caplog.records
         )
 
@@ -397,30 +409,37 @@ class TestCachedDocumentsStayWithinTheirByteBudget:
         tree_sha = _git.write_tree(repo, {"doc.json": _git.write_object(repo, content)})
         return _git.commit_tree(repo, tree_sha, None, "v1", "", 1)
 
+    @pytest.fixture()
+    def reader(self, repo: Path) -> Iterator[GitReader]:
+        held = _git.build_git_reader(repo)
+        yield held
+        held.stop()
+
     @staticmethod
     def _git_calls_reading(
         monkeypatch: pytest.MonkeyPatch, reads: _git.CachedReads, commit_sha: str
     ) -> tuple[int, bytes]:
         calls = 0
-        real_run = _git._run_git
+        assert reads.reader is not None
+        real_read = reads.reader.read_object
 
-        def counting_run(*args: Any, **kwargs: Any) -> bytes:
+        def counting_read(revision: str) -> GitObject | None:
             nonlocal calls
             calls += 1
-            return real_run(*args, **kwargs)
+            return real_read(revision)
 
         with monkeypatch.context() as patch:
-            patch.setattr(_git, "_run_git", counting_run)
+            patch.setattr(reads.reader, "read_object", counting_read)
             content = reads.read_blob_at_path(commit_sha, "doc.json")
         return calls, content
 
     @pytest.mark.usefixtures("small_budget")
     def test_reading_past_the_budget_lets_the_least_recent_documents_go(
-        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+        self, repo: Path, reader: GitReader, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # Arrange
         commits = [self._commit_document(repo, bytes([65 + index]) * 100) for index in range(5)]
-        reads = _git.CachedReads(repo)
+        reads = _git.CachedReads(repo, reader=reader)
 
         # Act
         for commit_sha in commits:
@@ -436,11 +455,11 @@ class TestCachedDocumentsStayWithinTheirByteBudget:
 
     @pytest.mark.usefixtures("small_budget")
     def test_a_document_over_the_largest_cached_size_is_read_from_git_every_time(
-        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+        self, repo: Path, reader: GitReader, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # Arrange
         commit_sha = self._commit_document(repo, b"Z" * 200)
-        reads = _git.CachedReads(repo)
+        reads = _git.CachedReads(repo, reader=reader)
 
         # Act
         first = self._git_calls_reading(monkeypatch, reads, commit_sha)
