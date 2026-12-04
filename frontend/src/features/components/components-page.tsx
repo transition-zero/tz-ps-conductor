@@ -495,11 +495,12 @@ export function ComponentsPageCard({
 		network: network.data,
 		versionId: current?.version,
 	});
-	const changedOnly = new URLSearchParams(typed).has("changed");
+	const changedOnly =
+		version === undefined && new URLSearchParams(typed).has("changed");
 	const changedKeys = useMemo(() => {
 		const keys = seriesChangedNames(savedSeries, draftSeries, series);
 		for (const row of draftRows)
-			if (row.status !== undefined) keys.add(row.key);
+			if (row.status !== undefined || row.changed.length > 0) keys.add(row.key);
 		return keys;
 	}, [savedSeries, draftSeries, series, draftRows]);
 	const filtersRows = only.size > 0 || changedOnly;
