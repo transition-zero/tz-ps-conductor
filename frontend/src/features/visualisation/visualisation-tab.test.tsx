@@ -4913,6 +4913,54 @@ test("a new page window replaces a chart's own zoom", async () => {
 	).toBeNull();
 });
 
+test("a page window set to, then cleared from, the chart's first week replaces its own zoom each time", async () => {
+	// Arrange
+	asModelled(
+		Array.from({ length: 720 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	);
+	const { router } = await renderWithRouter({ initialLocation: filtered([]) });
+	const title = "p_max_pu over time, coloured by carrier";
+	const timeWindow = async () =>
+		within(await card(title)).getByRole("button", { name: /^Time window/ });
+	const zoom = async () => {
+		await waitFor(async () =>
+			expect(await timeWindow()).toHaveTextContent("1 Jan – 7 Jan 2011"),
+		);
+		await userEvent.click(await timeWindow());
+		setWindow("2011-01-02T02:00", "2011-01-02T05:00");
+		await waitFor(async () =>
+			expect(await timeWindow()).not.toHaveTextContent("1 Jan – 7 Jan 2011"),
+		);
+	};
+	const firstWeekShown = () =>
+		waitFor(async () =>
+			expect(await timeWindow()).toHaveTextContent("1 Jan – 7 Jan 2011"),
+		);
+	await zoom();
+
+	// Act
+	await act(() =>
+		router.navigate({ href: filtered([], { offset: 0, length: 168 }) }),
+	);
+
+	// Assert
+	await firstWeekShown();
+	expect(
+		within(await card(title)).queryByRole("button", { name: "Reset zoom" }),
+	).toBeNull();
+
+	// Arrange
+	await zoom();
+
+	// Act
+	await act(() => router.navigate({ href: filtered([]) }));
+
+	// Assert
+	await firstWeekShown();
+});
+
 test("on a Calliope network the page's conditions are hidden and send nothing, and the time window shows", async () => {
 	// Arrange
 	current = { ...current, framework: "calliope" };

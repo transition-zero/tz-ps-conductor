@@ -370,7 +370,7 @@ export function ChartCard({
 	const shown =
 		shownZoom === undefined || zoomedIn !== pageKey ? opening : shownZoom;
 	// The chart reads its window only when it mounts, so each mount gets a store of its own.
-	const chartKey = `${resets}:${opening?.offset}:${opening?.length}`;
+	const chartKey = `${resets}:${pageKey}:${opening?.offset}:${opening?.length}`;
 	const [mounted, setMounted] = useState(() => ({
 		key: chartKey,
 		store: createChartStore(shown, home),
