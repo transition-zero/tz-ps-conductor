@@ -43,6 +43,7 @@ import {
 	type UpdateState,
 } from "../src/updates.ts";
 import { USER_DATA_FOLDER } from "../src/user-data.ts";
+import { installFailingGh } from "./fixtures/failing-gh.ts";
 import { type FakeGitHub, startFakeGitHub } from "./fixtures/fake-github.ts";
 
 const require = createRequire(import.meta.url);
@@ -664,10 +665,24 @@ function withoutGitOrPython(): NodeJS.ProcessEnv {
 	return withoutTools(["git", "python", "python3"]);
 }
 
-/** A PATH without these tools. On macOS the app takes the login shell's PATH, so the
- * login shell is a stand-in that has this one. */
+/** A PATH without these tools. */
 function withoutTools(names: readonly string[]): NodeJS.ProcessEnv {
-	const bare = withoutOnPath(names);
+	return asLoginPath(withoutOnPath(names));
+}
+
+/** A PATH with this directory first. */
+function withFirstOnPath(directory: string): NodeJS.ProcessEnv {
+	const key =
+		Object.keys(process.env).find((name) => name.toUpperCase() === "PATH") ??
+		"PATH";
+	return asLoginPath({
+		[key]: `${directory}${path.delimiter}${process.env[key] ?? ""}`,
+	});
+}
+
+/** On macOS the app takes the login shell's PATH, so the login shell is a stand-in that
+ * has this one. */
+function asLoginPath(bare: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 	if (process.platform !== "darwin") {
 		return bare;
 	}
@@ -919,6 +934,51 @@ test("on macOS shows one dialog when Check for Updates finds a release", async (
 	expect((await recorded(app)).offered).toEqual([
 		`Conductor ${stable} is available`,
 	]);
+	await app.close();
+});
+
+test("on macOS checks for updates without running gh or sending a token", async () => {
+	test.skip(
+		process.platform !== "darwin",
+		"Only macOS reaches GitHub from an unpackaged build",
+	);
+	// Arrange
+	github = await startFakeGitHub({ releases: [] });
+	const gh = installFailingGh(path.join(scratch, "gh-bin"));
+	const { app, page } = await launch({
+		[GITHUB_VARIABLE]: github.url,
+		GH_TOKEN: "gho_fakeTokenTheUpdateCheckMustNotSend",
+		GITHUB_TOKEN: "ghp_fakeTokenTheUpdateCheckMustNotSend",
+		...withFirstOnPath(gh.directory),
+	});
+	await expectHomePage(page);
+	await recordDialogs(app);
+	await page.evaluate(() =>
+		(
+			window as unknown as {
+				desktop: { updates: { setChannel(c: string): Promise<void> } };
+			}
+		).desktop.updates.setChannel("stable"),
+	);
+	const current = await app.evaluate(({ app }) => app.getVersion());
+	const [major, minor, patch] = current.split(/[.-]/).map(Number);
+	const stable = `${major}.${minor}.${(patch ?? 0) + 1}`;
+	github.publish({ tag: `v${stable}`, assets: macDownload(stable) });
+
+	// Act
+	await app.evaluate(({ Menu }) =>
+		Menu.getApplicationMenu()?.getMenuItemById("check-for-updates")?.click(),
+	);
+
+	// Assert
+	await expect
+		.poll(async () => (await updateState(page)).status)
+		.toBe("available");
+	expect(gh.ran()).toBe(false);
+	expect(github.requests.length).toBeGreaterThan(0);
+	expect(
+		github.requests.filter((request) => request.sentAuthorization),
+	).toEqual([]);
 	await app.close();
 });
 
