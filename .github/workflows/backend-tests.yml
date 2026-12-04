@@ -16,7 +16,8 @@ name: Backend tests
 # The `last-release` job runs nightly and on no pull request (owner, 2026-12-03): the
 # last published release fills a storage root and this branch's code reads it back. It
 # downloads and installs a wheel, so only a caller that passes `last_release: true`
-# runs it, and only the nightly's Linux leg does. Its tests skip unless
+# runs it, and only the nightly's `last-release` job does, which the release does not
+# wait on. Its tests skip unless
 # `--last-release` is given, so every other job collects and skips them.
 #
 # The `memory` tests run in a job of their own, and only when the caller asks for it:

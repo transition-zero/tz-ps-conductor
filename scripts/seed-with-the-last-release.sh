@@ -93,27 +93,26 @@ validate_the_config_value() {
   fi
 }
 
-# The listing's answer, kept beside the wheel it names. A listing this run could not read
-# falls back to that kept answer, so one kind's failed request does not cost the kinds
-# after it the release they already share. A listing that was read decides by itself, so a
-# repository that has published no wheel answers nothing however warm the cache is.
+# The release the work directory is pinned to, and the listing's answer when it holds
+# none. Every warehouse kind of one run reads one release, because a release published
+# between two kinds would leave the run with no answer about either release, and because
+# a listing one kind cannot read would otherwise cost that kind its seeding. `make
+# seed-with-the-last-release` removes the pin, so a person always gets the newest.
 find_the_last_release() {
-  local kept answer="" status=0
+  local kept answer
   kept="$work/$(name_the_repository)/release"
-  answer=$(ask_the_listing_for_the_last_release) || status=$?
-  if ((status == 0)); then
-    if [[ -n "$answer" ]]; then
-      mkdir -p "$(dirname "$kept")"
-      printf '%s\n' "$answer" > "$kept"
-    fi
-    printf '%s' "$answer"
+  if [[ -s "$kept" ]]; then
+    echo "This work directory is pinned to $(cut -f 2 "$kept"); remove $kept for the" >&2
+    echo "release published most recently." >&2
+    cat "$kept"
     return
   fi
-  if [[ -s "$kept" ]]; then
-    echo "The release listing could not be read, so this run reads the release the work" >&2
-    echo "directory already holds: $(cut -f 2 "$kept")." >&2
-    cat "$kept"
+  answer=$(ask_the_listing_for_the_last_release)
+  if [[ -n "$answer" ]]; then
+    mkdir -p "$(dirname "$kept")"
+    printf '%s\n' "$answer" > "$kept"
   fi
+  printf '%s' "$answer"
 }
 
 # The release published most recently that is not a draft, is not a nightly and carries a

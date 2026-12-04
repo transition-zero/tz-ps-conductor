@@ -358,15 +358,17 @@ jobs:
           MACOS: ${{ needs.tests-macos.result }}
           DRIFT: ${{ needs.drift.result }}
           LAST_RELEASE: ${{ needs.last-release.result }}
+          LAST_RELEASE_LEG: Linux, reading the last release's data
         run: |
           gh label create "$LABEL" --force --color D93F0B \
-            --description "A failure of the nightly backend tests, which holds back the nightly release"
+            --description "A failure of the nightly backend tests"
           gh issue list --label "$LABEL" --state open --limit 100 --json number,body > "$RUNNER_TEMP/issues.json"
           plan="$RUNNER_TEMP/plan"
           python3 backend/ci_scripts/nightly_tests_issue.py "$RUNNER_TEMP/issues.json" "$plan" \
             --sha "$GITHUB_SHA" --run-url "$RUN_URL" --mac "$MAC" \
             --leg "Linux=$LINUX" --leg "Windows=$WINDOWS" --leg "macOS=$MACOS" \
-            --leg "Drift checks=$DRIFT" --leg "Reading the last release's data=$LAST_RELEASE"
+            --leg "Drift checks=$DRIFT" --leg "$LAST_RELEASE_LEG=$LAST_RELEASE" \
+            --leg-the-release-does-not-wait-on "$LAST_RELEASE_LEG"
           number=$(cat "$plan/number" 2>/dev/null || true)
           case $(cat "$plan/action") in
             create)

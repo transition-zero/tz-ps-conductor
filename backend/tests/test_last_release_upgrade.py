@@ -14,6 +14,7 @@ import json
 import subprocess
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -146,14 +147,18 @@ def test_every_version_reads_back_with_the_values_the_last_release_wrote(
         project = Project.get(project_name)
 
         # Act
-        read = sorted(version.version_id for version in project.list_versions(network_name))
+        read = {
+            version.version_id: version.model_dump(mode="json")
+            for version in project.list_versions(network_name)
+        }
 
         # Assert
-        assert read == sorted(expected["versions"]), f"{project_name}/{network_name}"
-        for version_id in read:
+        assert sorted(read) == sorted(expected["versions"]), f"{project_name}/{network_name}"
+        for version_id, info in read.items():
             held = project.get_network(network_name, version_id=version_id)
             version = expected["versions"][version_id]
             where = f"{project_name}/{network_name}@{version_id}"
+            _assert_the_version_facts(info, version["info"], where)
             assert list(held.timesteps) == version["timesteps"], where
             _assert_the_components(_read_components(held), version["components"], where)
 
@@ -226,6 +231,23 @@ def test_the_solved_version_reads_back_through_the_results_read(opened_root: _Se
     # Assert
     assert network.version == expected["version_id"]
     _assert_the_components(_read_components(network), expected["components"], "the results read")
+
+
+def _assert_the_version_facts(read: dict[str, Any], expected: dict[str, Any], where: str) -> None:
+    """Each fact the release recorded about the version, by the name it recorded it under.
+    The moment is compared as a moment, because how a timestamp is spelled belongs to the
+    library that writes the JSON, not to the stored data."""
+    assert _read_the_moment(read) == _read_the_moment(expected), where
+    lost = sorted(
+        name
+        for name, value in expected.items()
+        if name != "created_at" and read.get(name, _MISSING) != value
+    )
+    assert not lost, f"{where} lost {lost}"
+
+
+def _read_the_moment(facts: dict[str, Any]) -> datetime:
+    return datetime.fromisoformat(str(facts["created_at"]))
 
 
 def _assert_the_components(

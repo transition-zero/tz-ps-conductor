@@ -75,13 +75,16 @@ docker-postgresql-stop:
 	scripts/docker-postgresql.sh stop
 
 # A storage root the last published release filled, to open with this checkout's code.
-# WORK keeps the wheel and the virtualenv under the release's tag, so a second kind
-# reuses both. A POSTGRESQL run needs DATABASE_URL, an empty database as an asyncpg url.
+# WORK keeps the wheel and the virtualenv under the release's repository and tag, so a
+# second kind reuses both, and the target unpins the release so this run reads the newest.
+# A POSTGRESQL run needs SEED_DATABASE_URL, an empty database as an asyncpg url, which the
+# recipe does not print.
 # backend/tests/test_last_release_upgrade.py calls the same script.
 WORK ?= .context/last-release
 KIND ?= NON_VERSIONED
-DATABASE_URL ?=
+SEED_DATABASE_URL ?=
 
 seed-with-the-last-release:
-	scripts/seed-with-the-last-release.sh --work "$(WORK)" --kind "$(KIND)" \
-		$(if $(DATABASE_URL),--database-url "$(DATABASE_URL)",)
+	rm -f "$(WORK)"/*/release
+	@scripts/seed-with-the-last-release.sh --work "$(WORK)" --kind "$(KIND)" \
+		$(if $(SEED_DATABASE_URL),--database-url "$(SEED_DATABASE_URL)",)

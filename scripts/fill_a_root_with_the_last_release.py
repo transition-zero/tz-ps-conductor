@@ -243,14 +243,17 @@ def _record_every_version(project: object, name: str) -> dict[str, object]:
     an older version's values as well as the current ones."""
     return {
         version.version_id: _record_one_version(
-            project.get_network(name, version_id=version.version_id)
+            version, project.get_network(name, version_id=version.version_id)
         )
         for version in project.list_versions(name)
     }
 
 
-def _record_one_version(network: object) -> dict[str, object]:
+# The version's own facts as well as its content: a title, a status, a parent and the run
+# or the import that wrote it are stored data, which a read must answer unchanged.
+def _record_one_version(version: object, network: object) -> dict[str, object]:
     return {
+        "info": version.model_dump(mode="json"),
         "timesteps": list(network.timesteps),
         "components": _record_the_components(network),
     }

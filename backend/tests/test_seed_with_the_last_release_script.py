@@ -301,44 +301,25 @@ def test_a_second_kind_reuses_the_wheel_and_the_virtualenv_of_the_same_release(
     )
 
 
-def test_a_listing_it_cannot_read_reads_the_release_the_work_directory_already_holds(
-    tmp_path: Path,
-) -> None:
-    """One kind's listing failure must not cost the kinds after it the release they
-    already share."""
+def test_every_kind_of_one_work_directory_reads_one_release(tmp_path: Path) -> None:
+    """A release published between two kinds would leave the run with no answer about
+    either release, and a listing one kind cannot read would cost that kind its seeding."""
     # Arrange
     _run_script(tmp_path, {}, *_work_arguments(tmp_path))
 
     # Act
-    run = _run_script(
-        tmp_path, {"FAKE_GH_API_EXIT": "1"}, *_work_arguments(tmp_path), "--kind", "GIT"
-    )
+    run = _run_script(tmp_path, {"FAKE_TAG": "v9.9.9"}, *_work_arguments(tmp_path), "--kind", "GIT")
 
     # Assert
     assert run.returncode == 0, run.stderr
     arguments = _find_program_call(run, "python")["arguments"]
     assert arguments[arguments.index("--tag") + 1] == "v1.2.3"
+    assert not any(isinstance(call, list) and call[:2] == ["gh", "api"] for call in run.calls)
 
 
 def test_a_first_run_whose_listing_it_cannot_read_fails(tmp_path: Path) -> None:
     # Act
     run = _run_script(tmp_path, {"FAKE_GH_API_EXIT": "1"}, *_work_arguments(tmp_path))
-
-    # Assert
-    assert run.returncode == 1
-    assert "nothing to read back" in run.stderr
-
-
-def test_a_listing_that_was_read_and_carries_no_wheel_fails_however_warm_the_cache_is(
-    tmp_path: Path,
-) -> None:
-    """A repository that withdrew its only wheel must not be seeded from the release a
-    kind before it kept."""
-    # Arrange
-    _run_script(tmp_path, {}, *_work_arguments(tmp_path))
-
-    # Act
-    run = _run_script(tmp_path, {"FAKE_TAG": ""}, *_work_arguments(tmp_path), "--kind", "GIT")
 
     # Assert
     assert run.returncode == 1
@@ -427,8 +408,11 @@ def test_it_refuses_a_run_that_names_no_work_directory(tmp_path: Path) -> None:
 def test_a_new_release_is_installed_rather_than_the_wheel_already_downloaded(
     tmp_path: Path,
 ) -> None:
+    """`make seed-with-the-last-release` removes the pin, which is what a person does to
+    read the release published most recently."""
     # Arrange
     _run_script(tmp_path, {}, *_work_arguments(tmp_path))
+    (tmp_path / "work" / _CHECKOUT / "release").unlink()
 
     # Act
     run = _run_script(tmp_path, {"FAKE_TAG": "v1.3.0"}, *_work_arguments(tmp_path), "--kind", "GIT")
