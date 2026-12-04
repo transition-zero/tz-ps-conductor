@@ -592,17 +592,15 @@ HASH_PROCESS_CAP = 4
 A cap is necessary because a container's ``--cpus`` is a time quota that no CPU count
 reports, so a two-core share of a 64-core host would otherwise start 64 processes.
 
-Raising it buys nothing measured. On a 12-core Mac, hashing the 113 parquet files of a
-617 MB version took 1.29 s over one process and 1.47 s over twelve, with no trend between
-them: the work copies file bytes with compression off, so one process already fills the
-disk."""
+Raising it is measured to buy nothing: the work copies file bytes with compression off,
+so one process already fills the disk."""
 
 _SMALLEST_HASH_CHUNK = 8
 """Fewer paths than this go to one process, which starts no process the copies do not pay
 for."""
 
 
-def build_default_hash_process_count() -> int:
+def calculate_default_hash_process_count() -> int:
     """``process_cpu_count`` is the one to read: it answers how many CPUs this process may
     use, where ``cpu_count`` ignores an affinity mask and answers the machine's."""
     return max(1, min(HASH_PROCESS_CAP, os.process_cpu_count() or 1))
@@ -616,9 +614,7 @@ def write_objects_from_files(
 
     The paths are shared over ``process_count`` processes, each taking the next stretch of
     the list, so the answers of the processes in order are the answers of the paths in
-    order. One process hashes and copies the files one after another, so a save of a year
-    of hourly values would wait on about 120 copies in a row. A None count takes
-    ``build_default_hash_process_count``.
+    order. A None count takes ``calculate_default_hash_process_count``.
 
     Each object is stored uncompressed, loose or, above ``core.bigFileThreshold``,
     streamed into a pack: a series read extracts a whole partition, which
@@ -631,7 +627,7 @@ def write_objects_from_files(
     for path in paths:
         if not path.is_absolute() or any(character in str(path) for character in "\n\r"):
             raise ValueError(f"{path!r} cannot be passed to git on a line of its own")
-    chunks = _build_hash_chunks(paths, process_count or build_default_hash_process_count())
+    chunks = _build_hash_chunks(paths, process_count or calculate_default_hash_process_count())
     if len(chunks) == 1:
         return _write_objects_in_one_process(root, chunks[0])
     with ThreadPoolExecutor(max_workers=len(chunks)) as pool:
@@ -640,7 +636,6 @@ def write_objects_from_files(
 
 
 def _build_hash_chunks(paths: Sequence[Path], process_count: int) -> list[Sequence[Path]]:
-    """The paths in order, split into one stretch for each process."""
     count = min(process_count, max(1, len(paths) // _SMALLEST_HASH_CHUNK))
     size = ceil(len(paths) / count)
     return [paths[start : start + size] for start in range(0, len(paths), size)]

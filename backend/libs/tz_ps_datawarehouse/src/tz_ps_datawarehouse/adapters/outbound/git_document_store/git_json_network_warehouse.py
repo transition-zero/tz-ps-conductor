@@ -272,9 +272,9 @@ class _TipGuard:
 @dataclass(frozen=True)
 class _Save:
     document: dict[str, Any]
-    """The version's content as a stored network document. The field stays a document and
-    never becomes a ``NetworkModel``: a version authored from a handover never builds one,
-    and both readers of this field wanted a document anyway."""
+    """The version's content as a stored network document. Never a ``NetworkModel``: a
+    version authored from a handover never builds one, and both readers of this field
+    wanted a document anyway."""
 
     title: str
     description: str
@@ -577,7 +577,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             before_the_scan=partial(_git_rename.finish_every_pending_rename, index=self._index),
         )
         self._records = RecordCache()
-        self._hash_process_count = hash_process_count or _git.build_default_hash_process_count()
+        self._hash_process_count = hash_process_count or _git.calculate_default_hash_process_count()
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.build_default(root)
         self._mirror = NetworkMirror(root, max_inline_length, self._limits)

@@ -129,17 +129,29 @@ def _log_case_clashes(
         )
 
 
+class _RowFault(NamedTuple):
+    """The first row a column read could not type, and what reading it raised."""
+
+    position: int
+    failure: Exception
+
+
 class _RowValues(NamedTuple):
     """What each row of a static frame holds of its own, one mapping for each row in frame
-    order and an empty one for each row this pass builds no component from. Worked out
-    column by column: a frame of 43,788 rows and 30 declared attributes costs 30 passes
-    over the frame rather than 1.3 million cell reads."""
+    order and an empty one for each row this pass builds no component from."""
 
     attributes: list[dict[str, Any]]
     """The declared attributes whose value is not the framework's default."""
 
     unmapped: list[dict[str, Any]]
     """The columns the framework declares nothing about."""
+
+    fault: _RowFault | None = None
+    """The first row no column read could type, where one of them could not.
+
+    The caller builds the rows before it and then reports the fault, so a cell the reader
+    cannot type does not take the problems of the rows before it with it.
+    """
 
 
 def _build_row_values(
@@ -150,9 +162,13 @@ def _build_row_values(
     names_to_keep: set[str] | None,
 ) -> _RowValues:
     built = _build_built_rows_mask(statics, names_to_keep)
+    attributes, fault = _build_attributes_by_row(
+        statics, _list_mapped_fields(statics, defaults), defaults, built
+    )
     return _RowValues(
-        _build_attributes_by_row(statics, _list_mapped_fields(statics, defaults), defaults, built),
+        attributes,
         _build_unmapped_by_row(statics, undeclared, component_type, built),
+        fault,
     )
 
 
@@ -183,37 +199,60 @@ def _build_attributes_by_row(
     fields: Sequence[str],
     defaults: Mapping[str, Any],
     built: npt.NDArray[np.bool_],
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], _RowFault | None]:
     held: list[dict[str, Any]] = [{} for _ in range(len(statics))]
+    fault: _RowFault | None = None
     for field in fields:
-        for position, value in _iterate_non_default_values(statics[field], defaults[field], built):
+        read = _read_non_default_mask(statics[field], defaults[field])
+        if read.fault is not None and (fault is None or read.fault.position < fault.position):
+            fault = read.fault
+        for position, value in _iterate_values_at(statics[field], read.mask & built):
             held[position][field] = value
-    return held
+    return held, fault
 
 
-def _iterate_non_default_values(
-    values: pd.Series, default: Any, built: npt.NDArray[np.bool_]
-) -> Iterator[tuple[int, Any]]:
-    """Each row whose value is not the framework's default, by position."""
-    return _iterate_values_at(values, _build_non_default_mask(values, default) & built)
+class _ColumnRead(NamedTuple):
+    mask: npt.NDArray[np.bool_]
+    fault: _RowFault | None
 
 
-def _build_non_default_mask(values: pd.Series, default: Any) -> npt.NDArray[np.bool_]:
+def _read_non_default_mask(values: pd.Series, default: Any) -> _ColumnRead:
     """``_is_scalar_equal`` negated, over the whole column at once.
 
-    A column that holds anything but numbers is read cell by cell, so a cell holding a
-    list still raises the ValueError that stops the import: ``pd.isna`` answers an array
-    for one, and a truth test on that raises.
+    A column that holds anything but numbers is read cell by cell, because a cell holding
+    a list is a fault no pass of this rung types: ``pd.isna`` answers an array for one,
+    and a truth test on that raises. The read stops at that cell and names it.
 
     A nullable dtype such as ``Float64`` answers ``pd.NA`` where a value is absent, and
-    ``fillna`` reads that as not the default, which sends the row to the cell-by-cell
-    path the framework's own check then leaves the value out of.
+    ``fillna`` reads that as not the default, which sends the row to the path the
+    framework's own check then leaves the value out of.
     """
     if not pd.api.types.is_numeric_dtype(values):
-        return np.array([not _is_scalar_equal(value, default) for value in values], dtype=bool)
+        return _read_cell_by_cell(values, default)
     if _is_missing(default):
-        return ~values.isna().to_numpy()
-    return ~np.asarray((values == default).fillna(False), dtype=bool)
+        return _ColumnRead(~values.isna().to_numpy(), None)
+    return _ColumnRead(
+        ~np.asarray((_widen_a_narrow_float(values) == default).fillna(False), dtype=bool), None
+    )
+
+
+def _widen_a_narrow_float(values: pd.Series) -> pd.Series:
+    """A float narrower than 64 bits compared against a 64-bit default takes the narrower
+    width, which reads a value that differs from the default as equal to it."""
+    backing: Any = getattr(values.dtype, "numpy_dtype", values.dtype)
+    if backing.kind != "f" or backing.itemsize >= 8:
+        return values
+    return values.astype("float64" if backing is values.dtype else "Float64")
+
+
+def _read_cell_by_cell(values: pd.Series, default: Any) -> _ColumnRead:
+    wanted = np.zeros(len(values), dtype=bool)
+    for position, value in enumerate(values):
+        try:
+            wanted[position] = not _is_scalar_equal(value, default)
+        except (ValueError, TypeError) as failure:
+            return _ColumnRead(wanted, _RowFault(position, failure))
+    return _ColumnRead(wanted, None)
 
 
 def _iterate_values_at(
@@ -438,6 +477,8 @@ def _import_statics(
     rows = _build_row_values(statics, defaults, undeclared, component_type, names_to_keep)
     try:
         for position, component in enumerate(statics.itertuples(index=True)):
+            if rows.fault is not None and position == rows.fault.position:
+                break
             component_name = component[0]
             ## Drop rows build_type_names_to_keep did not select.
             if names_to_keep is not None and component_name not in names_to_keep:
@@ -467,6 +508,8 @@ def _import_statics(
         # The entry function reads only these two as a fault in the file. A row that
         # raises one must not take the problems of the rows before it.
         return _StaticRows(PassOutcome(kept, failure), frozenset(refused))
+    if rows.fault is not None:
+        return _StaticRows(PassOutcome(kept, rows.fault.failure), frozenset(refused))
     return _StaticRows(PassOutcome(kept), frozenset(refused))
 
 

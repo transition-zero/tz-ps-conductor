@@ -1612,7 +1612,7 @@ class TestTheHashProcessCount:
         warehouse._create_the_first_version(_network(), title="v1")
 
         # Assert
-        assert asked == [_git.build_default_hash_process_count()]
+        assert asked == [_git.calculate_default_hash_process_count()]
 
 
 def _record_the_hash_process_count(monkeypatch: pytest.MonkeyPatch) -> list[int | None]:

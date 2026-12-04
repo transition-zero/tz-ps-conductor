@@ -617,8 +617,12 @@ class TestWriteObjectsFromFiles:
             return original(root, paths)
 
         # Act
-        # Two, which no default this machine could answer gives for 24 paths.
-        with patch.object(_git, "_write_objects_in_one_process", record):
+        # Four CPUs share 24 paths over three processes, so a count of two can only come
+        # from the override. A machine of two CPUs would otherwise answer two by itself.
+        with (
+            patch.object(os, "process_cpu_count", return_value=4),
+            patch.object(_git, "_write_objects_in_one_process", record),
+        ):
             hashes = _git.write_objects_from_files(repo, files, 2)
 
         # Assert
@@ -626,11 +630,11 @@ class TestWriteObjectsFromFiles:
         assert hashes == [_git.write_object(repo, path.read_bytes()) for path in files]
 
 
-class TestBuildDefaultHashProcessCount:
+class TestCalculateDefaultHashProcessCount:
     def test_it_takes_one_process_for_each_cpu_this_process_may_use(self) -> None:
         # Act
         with patch.object(os, "process_cpu_count", return_value=2):
-            count = _git.build_default_hash_process_count()
+            count = _git.calculate_default_hash_process_count()
 
         # Assert
         assert count == 2
@@ -638,7 +642,7 @@ class TestBuildDefaultHashProcessCount:
     def test_it_takes_no_more_than_the_cap_on_a_machine_of_many_cores(self) -> None:
         # Act
         with patch.object(os, "process_cpu_count", return_value=64):
-            count = _git.build_default_hash_process_count()
+            count = _git.calculate_default_hash_process_count()
 
         # Assert
         assert count == _git.HASH_PROCESS_CAP
@@ -646,7 +650,7 @@ class TestBuildDefaultHashProcessCount:
     def test_it_takes_one_process_where_the_cpu_count_is_unknown(self) -> None:
         # Act
         with patch.object(os, "process_cpu_count", return_value=None):
-            count = _git.build_default_hash_process_count()
+            count = _git.calculate_default_hash_process_count()
 
         # Assert
         assert count == 1

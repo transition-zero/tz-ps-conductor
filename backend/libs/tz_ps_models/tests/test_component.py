@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, ClassVar, Literal
 
 import pytest
-from pydantic import ValidationError
+from pydantic import ValidationError, model_validator
 from tz_ps_models.component import (
     MEMOISED_NAME_LIMIT,
     ComponentKey,
@@ -341,6 +341,21 @@ class _SeriesCapable(ComponentModel):
     """A subclass declaring per-attribute series capability, as generated models do."""
 
     series_fields = frozenset({"marginal_cost", "p_max_pu"})
+
+
+class _PortLikeRefusal(ComponentModel):
+    """A subclass whose validator takes the attribute away before it refuses the value,
+    as ``Link._validate_each_port_attribute`` does for a port attribute."""
+
+    series_fields = frozenset({"extra_port"})
+
+    @model_validator(mode="after")
+    def _validate_the_extra_port(self) -> _PortLikeRefusal:
+        extras = self.__pydantic_extra__ or {}
+        if isinstance(extras.get("extra_port"), str):
+            del extras["extra_port"]
+            raise ValueError("extra_port must not hold text")
+        return self
 
 
 def test_base_component_model_declares_no_series_capability() -> None:
@@ -876,3 +891,22 @@ class TestTheSeriesNameCache:
         # Assert
         assert copied._series_field_names() == frozenset()
         assert component._series_field_names() == frozenset({"p_max_pu"})
+
+    def test_an_assignment_a_validator_refuses_after_it_removes_the_series_is_answered(
+        self,
+    ) -> None:
+        """A validator can take the attribute away and then refuse the value, which
+        ``Link._validate_each_port_attribute`` does for a port attribute. The component
+        no longer holds the series, so the answer must not name it."""
+        # Arrange
+        component = _PortLikeRefusal(name="gas", component_type="Generator")
+        component.extra_port = (0.1, 0.2)
+        assert component._series_field_names() == frozenset({"extra_port"})
+
+        # Act
+        with pytest.raises(ValidationError):
+            component.extra_port = "refused"
+
+        # Assert
+        assert component._series_field_names() == frozenset()
+        assert [parameter.attribute for parameter in component.parameters] == []

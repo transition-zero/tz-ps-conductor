@@ -316,6 +316,24 @@ class TestCheckNonDefaultEdgeCases:
         assert widgets["widget_1"].metadata == {}
         assert widgets["widget_2"].metadata == {"nan_attr": 3.5}
 
+    def test_a_narrow_float_that_differs_from_the_default_is_kept(self) -> None:
+        """A ``float32`` column holds 0.1 as 0.10000000149011612, which is not the
+        framework default of 0.1. The comparison must not take the narrower width, which
+        reads the two as one number and leaves the value out."""
+        defaults_df = pd.DataFrame({"default": {"p_max_pu": 0.1}})
+        static_df = pd.DataFrame({"p_max_pu": pd.Series({"gen_1": 0.1}, dtype="float32")})
+        components = SimpleNamespace(
+            empty=False, name="Generator", defaults=defaults_df, static=static_df
+        )
+        network = SimpleNamespace(name="n", components=[components])
+        framework = Framework.get(FRAMEWORK_NAME)
+
+        result = framework.import_network(network)
+
+        generators = result.list_components("Generator")
+        assert generators[0].metadata == {"p_max_pu": pytest.approx(0.1)}
+        assert generators[0].metadata["p_max_pu"] != 0.1
+
     def test_a_nullable_column_with_an_absent_value_still_imports(self) -> None:
         """A caller can hand the importer a column of a nullable dtype, whose absent
         value is ``pd.NA``. The column comparison must not fail the file over it: every

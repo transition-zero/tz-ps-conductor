@@ -275,9 +275,7 @@ class ComponentModel(NamedModel):
     _series_names: frozenset[str] | None = PrivateAttr(default=None)
     """What ``_series_field_names`` last answered, or None where it must work the answer out
     again. Every write that could change the answer clears this; nothing keeps it up to
-    date, so a new write path must clear it too. One save of a network of 43,788 components
-    asks 306,516 times, seven for each component, and the walk behind the answer cost about
-    0.5 s of that save."""
+    date, so a new write path must clear it too."""
 
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Any:
         """A copy with its own parameter stores.
@@ -305,8 +303,8 @@ class ComponentModel(NamedModel):
         return copied
 
     def __delattr__(self, name: str) -> None:
-        super().__delattr__(name)
         self._series_names = None
+        super().__delattr__(name)
 
     def __setstate__(self, state: dict[Any, Any]) -> None:
         super().__setstate__(state)
@@ -443,8 +441,12 @@ class ComponentModel(NamedModel):
             self._validate_attribute_spelling(name)
         if self._is_an_attribute_name(name) and name not in type(self).model_fields:
             value = normalise_metadata_value(value)
-        super().__setattr__(name, value)
+        # Before the write, which is the one piece of bookkeeping that cannot wait: a
+        # validator can remove the attribute and then refuse the value, as
+        # ``Link._validate_each_port_attribute`` does, which leaves a cleared cache right
+        # and a kept one naming an attribute the component no longer holds.
         self._series_names = None
+        super().__setattr__(name, value)
         self._release_explicit_slot(name)
 
     def _validate_no_displaced_curve(self, name: str, value: Any) -> None:
