@@ -259,7 +259,7 @@ test("deleting several projects forgets the cached reads, drafts of each that we
 	await screen.findByText(/Could not delete beta/);
 	expect(queryClient.getQueryData([stale[0]])).toBeUndefined();
 	expect(queryClient.getQueryData([stale[1]])).toBe("old");
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("alpha", "base")),
 	).toBeUndefined();
@@ -285,7 +285,7 @@ test("a project already gone counts as deleted, with no error, and its drafts go
 		expect(track).toHaveBeenCalledWith("projects_deleted", { count: 1 }),
 	);
 	expect(screen.queryByText(/Could not delete/)).toBeNull();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("alpha", "base")),
 	).toBeUndefined();

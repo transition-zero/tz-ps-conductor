@@ -108,7 +108,7 @@ function cell(row: string, column: string) {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| { entries: unknown[] }
 		| undefined;
@@ -915,7 +915,7 @@ test("opening an earlier version closes the fill's toast, and leaves the draft a
 	await screen.findByRole("button", { name: "Undo" });
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({ href: `${NETWORK}/versions/v3/components/generators` }),
 	);
 
@@ -1157,7 +1157,7 @@ test("Undo clicked while the fill's toast closes on an earlier version changes n
 	Object.defineProperty(closing, "getAnimations", {
 		value: () => [{ finished: new Promise(() => {}) }],
 	});
-	await act(() =>
+	await act(async () =>
 		router.navigate({ href: `${NETWORK}/versions/v3/components/generators` }),
 	);
 	expect(closing).toBeInTheDocument();
@@ -1856,7 +1856,7 @@ test("a menu Paste whose read ends after the page moved to an earlier version wr
 	const menu = await rightClick("Z1 gas", "p_nom");
 	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
 	await waitFor(() => expect(navigator.clipboard.readText).toHaveBeenCalled());
-	await act(() =>
+	await act(async () =>
 		router.navigate({ href: `${NETWORK}/versions/v3/components/generators` }),
 	);
 
@@ -1958,7 +1958,7 @@ test("a long press away from the cells opens no menu", async () => {
 	fireEvent.touchStart(header("p_nom"), {
 		touches: [{ clientX: 10, clientY: 10 }],
 	});
-	await act(() => new Promise((resolve) => setTimeout(resolve, 800)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 800)));
 
 	// Assert
 	expect(screen.queryByRole("menu")).toBeNull();
@@ -2077,9 +2077,11 @@ test("a menu Paste whose read ends after the page left its scope and came back w
 	const resolve = heldRead();
 	const menu = await rightClick("Z1 gas", "p_nom");
 	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
-	await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/components/buses` }),
+	);
 	await screen.findByTestId(gridTestId.cell("Z1", "name"));
-	await act(() =>
+	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/generators` }),
 	);
 	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
@@ -2125,7 +2127,7 @@ test("a Set selected cells dialog left open as the network moves to a new versio
 	);
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await settle();
 
 	// Assert
@@ -3204,7 +3206,7 @@ test("Ctrl+C on a range writes nothing itself, so the copy event it raises is th
 
 	// Assert
 	expect(unprevented).toBe(true);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(await navigator.clipboard.readText()).toBe(before);
 	expect(screen.queryByText(/^Copied/)).toBeNull();
 });
@@ -4031,8 +4033,8 @@ test("an open range menu writes nothing once the grid stops taking edits", async
 		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
 		currentVersion: "v8",
 	});
-	await act(() => queryClient.invalidateQueries());
-	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+	await act(async () => queryClient.invalidateQueries());
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
 
 	// Act
 	await user.click(menu.getByRole("menuitem", { name: /^Clear/ }));

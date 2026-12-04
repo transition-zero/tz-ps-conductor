@@ -734,7 +734,7 @@ test("on a version with no solve the Results tab is hidden, and shows once the v
 
 	// Act
 	current = { ...current, status: "succeeded", results_run_id: "run-1" };
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),

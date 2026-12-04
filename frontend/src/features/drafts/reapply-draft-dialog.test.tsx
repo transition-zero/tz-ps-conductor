@@ -156,7 +156,7 @@ const band = () => screen.findByRole("region", { name: "Draft behind" });
 const bandBehindDialog = () => screen.findByLabelText("Draft behind");
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY);
 }
 
@@ -171,7 +171,7 @@ test("a version bump makes the draft stale: the chip turns red, the band shows a
 
 	// Act
 	current = "v8";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -227,7 +227,7 @@ test("a Save dialog whose draft goes stale while it is open closes and opens Re-
 
 	// Act
 	current = "v8";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -1327,7 +1327,7 @@ test("until the version numbers are read, the dialog names the new version in wo
 	});
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		useReapplyDraft.getState().open({ project: "gb", name: "zonal" }),
 	);
 
@@ -1814,7 +1814,7 @@ test("a Re-apply after an edit the browser would not store keeps another tab's n
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, THEIRS);
 	stop();
 	current = "v8";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -1886,7 +1886,7 @@ test("a save that fails after the version moved on hands the draft to Re-apply",
 	await userEvent.click(save.getByRole("button", { name: "Save v4" }));
 	await waitFor(() => expect(sent).toBe(true));
 	current = "v8";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -2035,7 +2035,7 @@ test("Undo has nothing to take back once Re-apply has moved the draft", async ()
 	const undo = screen.getByRole("button", { name: "Undo last edit" });
 	await waitFor(() => expect(undo).toBeEnabled());
 	current = "v8";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -2070,7 +2070,7 @@ test("Re-apply keeps the draft's life, so another tab's rename begun on that dra
 	await dialog.findByRole("list", { name: "Changes to move" });
 	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 	expect(await screen.findByText("Moved to v4")).toBeVisible();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	// That tab reads the stored draft as its rename lands.
 	forgetLoadedDrafts();
 	let landsOn: string | undefined;
@@ -2120,7 +2120,7 @@ test("after Re-apply the grid shows the rows of the version it landed on, so a c
 	const { queryClient } = await open();
 	expect(screen.getByTestId(gridTestId.cell("Z3 coal", "name"))).toBeVisible();
 	current = "v8";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -2552,7 +2552,7 @@ test("Apply shows the new version's rows of the type on screen, one the draft do
 	});
 	await screen.findByTestId(gridTestId.cell("gone", "name"));
 	current = "v8";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -2623,7 +2623,7 @@ test("after Re-apply a reference picker offers no name the new version removed, 
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
 	current = "v8";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -3055,7 +3055,7 @@ test("an Apply whose rows read finds the version retired re-reads the network an
 	const dialog = await openReapply();
 	await dialog.findByRole("list", { name: "Changes to move" });
 	// The plan's reads have gone stale, so Apply reads the rows again.
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			predicate: ({ queryKey }) =>
 				JSON.stringify(queryKey).includes('"version":"v8"'),
@@ -3205,7 +3205,7 @@ test("an Apply that read the new version without its results leaves the grid's r
 		await screen.findByTestId(gridTestId.cell("Z1 gas", "p_nom_opt")),
 	).toHaveTextContent("850");
 	current = "v8";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -3634,7 +3634,7 @@ test("a held typed reference whose component the draft renames stays held throug
 	await userEvent.click(first.getByRole("button", { name: "Move to v4" }));
 	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	current = "v9";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -4413,7 +4413,7 @@ test("a retired version's 404 does not hide another read's failure on Apply", as
 	const { queryClient } = await open();
 	const dialog = await openReapply();
 	await dialog.findByRole("list", { name: "Changes to move" });
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			predicate: ({ queryKey }) =>
 				JSON.stringify(queryKey).includes('"version":"v8"'),

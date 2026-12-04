@@ -157,7 +157,7 @@ function cell(row: string, column: string) {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY);
 }
 
@@ -683,7 +683,7 @@ test("the main click repeats the way this browser last added, after a reload", a
 	const remembered = localStorage.getItem("conductor:add-way") ?? "";
 	act(() => useAddWay.setState(useAddWay.getInitialState(), true));
 	localStorage.setItem("conductor:add-way", remembered);
-	await act(() => useAddWay.persist.rehydrate());
+	await act(async () => useAddWay.persist.rehydrate());
 	await open();
 
 	// Act
@@ -1172,7 +1172,7 @@ test("a slow add cannot close the panel opened after it", async () => {
 
 	// Act
 	release();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(screen.getByRole("form", { name: "Duplicate Z1 gas" })).toBeVisible();
@@ -1217,7 +1217,7 @@ test("an add the draft takes back before it lands keeps the panel open and says 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
 	release();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(
@@ -1592,7 +1592,7 @@ test("a replaced panel's late add leaves the next panel's focus and filter alone
 
 	// Act
 	release();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(names).toHaveFocus();
@@ -1829,7 +1829,7 @@ test("a panel add that lands after the panel was replaced still records the way"
 		await screen.findByRole("form", { name: "Duplicate Z1 gas" }),
 	);
 	release();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await userEvent.click(next.getByRole("button", { name: "Cancel" }));
 
 	// Act
@@ -2473,7 +2473,7 @@ test.each([
 		).toBeInTheDocument();
 		stop();
 		await editZ2Wind();
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 		expect(
 			within(cell("Z1 gas", "p_nom")).queryByText(
 				"Refused: p_nom is too large.",
@@ -2562,7 +2562,7 @@ test("a panel add that lands after a row was added leaves the main click adding 
 		await screen.findByRole("menuitem", { name: /^Add a row/ }),
 	);
 	release();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await waitFor(() =>
 		expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull(),
 	);

@@ -22,9 +22,9 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse } from "msw";
-import { act } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -724,7 +724,7 @@ test("leaving the page cancels a read still in flight", async () => {
 	);
 
 	// Act
-	await act(() => router.navigate({ to: "/" }));
+	await act(async () => router.navigate({ to: "/" }));
 
 	// Assert
 	await waitFor(() => expect(aborted).toEqual(["carriers"]));

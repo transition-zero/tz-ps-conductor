@@ -158,7 +158,7 @@ async function multipart(request: Request): Promise<Record<string, string>> {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| {
 				entries?: { op: string; name: string; id?: string }[];

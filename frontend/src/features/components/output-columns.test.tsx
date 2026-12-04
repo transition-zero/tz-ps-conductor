@@ -509,7 +509,7 @@ test("the old app's solved-grid choice keeps an expanded output member when the 
 	});
 	await screen.findByRole("button", { name: /^Columns/ });
 	await waitFor(() => expect(answered).toEqual(["rows", "series"]));
-	await act(() => new Promise((done) => setTimeout(done, 50)));
+	await act(async () => new Promise((done) => setTimeout(done, 50)));
 
 	// Act
 	release();

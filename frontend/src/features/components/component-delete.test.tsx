@@ -224,7 +224,7 @@ async function deleteTicked(...rows: string[]) {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| { entries: unknown[] }
 		| undefined;
@@ -821,7 +821,7 @@ async function confirm(name: RegExp = /^Delete \d+ components?$/) {
 			{ name },
 		),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 }
 
 test("a saved row the draft points at the bus is deleted with it, and its edit stays in the draft", async () => {
@@ -903,7 +903,7 @@ test("a create that requires the bus is struck with it, and Restore brings it ba
 	});
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/generators` }),
 	);
 	await screen.findByTestId(gridTestId.cell("G9", "name"));
@@ -912,7 +912,9 @@ test("a create that requires the bus is struck with it, and Restore brings it ba
 	await waitFor(() => expect(isDeleted("G9")).toBe(true));
 
 	// Act
-	await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/components/buses` }),
+	);
 	await screen.findByTestId(gridTestId.cell("Z1_1", "name"));
 	await userEvent.click(
 		(await rowMenu("Z1_1")).getByRole("menuitem", { name: "Restore row" }),
@@ -981,7 +983,9 @@ test("Restore of a line two deletes take brings back both buses", async () => {
 		})),
 	);
 	const { router } = await open();
-	await act(() => router.navigate({ href: `${NETWORK}/components/lines` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/components/lines` }),
+	);
 	await screen.findByTestId(gridTestId.cell("Z1_1-Z1_3", "name"));
 
 	// Act
@@ -3530,7 +3534,9 @@ test("Restore of a row an earlier delete also takes brings back that delete too"
 	const { router } = await open();
 	await deleteTicked("Z2_1");
 	await confirm();
-	await act(() => router.navigate({ href: `${NETWORK}/components/lines` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/components/lines` }),
+	);
 	await screen.findByTestId(gridTestId.cell("L", "name"));
 
 	// Act
@@ -3605,7 +3611,9 @@ test("Restore of a row the dialog lists takes back every held delete that would 
 		listed(within(await screen.findByRole("dialog", { name: /^Delete/ }))),
 	).toEqual(["KLink · bus2"]);
 	await confirm();
-	await act(() => router.navigate({ href: `${NETWORK}/components/links` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/components/links` }),
+	);
 	await screen.findByTestId(gridTestId.cell("K", "name"));
 
 	// Act
@@ -3913,7 +3921,7 @@ test("a delete an Undo leaves with nothing to remove while it is read adds no Un
 			),
 		).toBeDefined(),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Act
 	await undo();
@@ -3959,7 +3967,7 @@ test("a delete of creates whose page is left during its first read opens no read
 		),
 	);
 	await deleteTicked("B9");
-	await act(() => router.navigate({ href: NETWORK }));
+	await act(async () => router.navigate({ href: NETWORK }));
 
 	// Act
 	release();
@@ -3973,7 +3981,7 @@ test("a delete of creates whose page is left during its first read opens no read
 
 	// Assert
 	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(screen.queryByText("Reading what refers to B9…")).toBeNull();
 	expect(screen.queryByRole("dialog")).toBeNull();
 });
@@ -4057,7 +4065,7 @@ test("leaving the page while a delete is read closes its reading toast", async (
 	expect(await screen.findByText("Reading what refers to Z1_3…")).toBeVisible();
 
 	// Act
-	await act(() => router.navigate({ href: NETWORK }));
+	await act(async () => router.navigate({ href: NETWORK }));
 
 	// Assert
 	await waitFor(() =>
@@ -4422,7 +4430,7 @@ test("a slow quiet delete leaves focus on the filter the user moved to while it 
 	await waitFor(() =>
 		expect(screen.queryByTestId(gridTestId.cell("Z9", "name"))).toBeNull(),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(filter).toHaveFocus();
 });
 
@@ -4447,7 +4455,7 @@ test("a slow quiet delete in Full view leaves focus on the filter the user moved
 	await waitFor(() =>
 		expect(screen.queryByTestId(gridTestId.cell("Z9", "name"))).toBeNull(),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(filter).toHaveFocus();
 });
 
