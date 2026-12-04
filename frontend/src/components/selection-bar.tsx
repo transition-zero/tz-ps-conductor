@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactNode, Ref } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { XIcon } from "@/ui/icons";
@@ -9,11 +9,13 @@ export function SelectionBar({
 	count,
 	onClear,
 	className,
+	ref,
 	children,
 }: {
 	count: number;
 	onClear: () => void;
 	className?: string;
+	ref?: Ref<HTMLDivElement>;
 	children: ReactNode;
 }) {
 	const { t, i18n } = useLingui();
@@ -21,6 +23,7 @@ export function SelectionBar({
 	const selected = i18n.number(count);
 	return (
 		<div
+			ref={ref}
 			role="toolbar"
 			data-slot="selection-bar"
 			aria-label={t`Selected`}

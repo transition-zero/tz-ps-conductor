@@ -143,8 +143,6 @@ const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: string[] = [];
 const NO_TIMESTEPS: readonly string[] = [];
-// The selection bar's height and the gap above it, in pixels.
-const BAR_ROOM = 80;
 
 // Whether the draft part that sent what was refused still holds it: an edit taken back
 // by Undo, or a field set back, leaves nothing to mark. A cell the save did not send
@@ -1188,6 +1186,7 @@ export function ComponentsPageCard({
 	const onlyTicked = liveTicked.length === 1 ? liveTicked[0] : undefined;
 	const addsRows = version === undefined && editing !== undefined;
 	const barUp = showsGrid && editing !== undefined && liveTicked.length > 0;
+	const [bar, setBar] = useState<HTMLDivElement | null>(null);
 	// Captured ahead of the grid, whose own Delete and Backspace clear the selected cells.
 	const deleteTicked = (event: ReactKeyboardEvent<HTMLDivElement>) => {
 		const target = event.target as HTMLElement;
@@ -1465,11 +1464,12 @@ export function ComponentsPageCard({
 											<AddRow onAdd={() => addRow(false)} />
 										) : undefined
 									}
-									bottomRoom={barUp ? BAR_ROOM : undefined}
+									clearOf={barUp ? bar : undefined}
 								/>
 							)}
 							{showsGrid && editing !== undefined && (
 								<SelectionBar
+									ref={setBar}
 									// Above the grid's foot and scrollbar, which stay put while it is up.
 									className="bottom-18"
 									count={liveTicked.length}

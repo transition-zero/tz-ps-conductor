@@ -149,6 +149,44 @@ test("on a long table the add row stays at the foot under the selection bar, the
 	}).toPass();
 });
 
+test("on a table whose rows fit but end under the selection bar, the last row scrolls clear of the bar", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const base = await networkWith(request, 18);
+	await page.goto(`${base}/components/carriers`);
+	const grid = page.getByRole("grid", { name: "Carriers" });
+	const viewport = page.locator("[data-grid] .ag-grid-viewport");
+	await expect(
+		grid.getByRole("gridcell", { name: "carrier 01" }),
+	).toBeVisible();
+	expect(
+		await viewport.evaluate(
+			(element) => element.scrollHeight > element.clientHeight,
+		),
+	).toBe(false);
+	await tick(page, "carrier 01");
+	const bar = page
+		.getByRole("button", { name: "Clear selection" })
+		.locator("..");
+	const last = grid.getByRole("gridcell", { name: "carrier 18" });
+	expect((await box(last)).y + (await box(last)).height).toBeGreaterThan(
+		(await box(bar)).y,
+	);
+
+	// Act
+	await viewport.evaluate((element) => {
+		element.scrollTop = element.scrollHeight;
+	});
+
+	// Assert
+	await expect(async () => {
+		const row = await box(last);
+		expect(row.y + row.height).toBeLessThanOrEqual((await box(bar)).y);
+	}).toPass();
+});
+
 test("on a one-row table a number filter opens in full, takes a second condition, and Escape closes it", async ({
 	page,
 	request,

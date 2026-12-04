@@ -86,7 +86,7 @@ export interface ComponentGridProps
 		| "compact"
 		| "rowClasses"
 		| "foot"
-		| "bottomRoom"
+		| "clearOf"
 	> {
 	label: string;
 	fields: readonly FieldDescription[];
