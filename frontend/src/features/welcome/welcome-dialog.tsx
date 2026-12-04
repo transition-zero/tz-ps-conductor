@@ -7,6 +7,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { Fragment, type ReactNode, useState } from "react";
 import conductorIcon from "@/features/shell/conductor-icon.svg";
 import { cn } from "@/lib/utils";
@@ -578,6 +579,7 @@ function DataStep({
 }) {
 	const { t } = useLingui();
 	const busy = useIsMutating({ mutationKey: WELCOME }) > 0;
+	const { data: capabilities } = useQuery(getGetCapabilitiesQueryOptions());
 	const kinds = [
 		[t`Projects`, t`and their networks`],
 		[t`Imports`, t`start from a blank network or import your own`],
@@ -639,6 +641,11 @@ function DataStep({
 				<Note>
 					{t`Conductor restarts its server to use a new folder. It does this once, when you finish setup, and takes a few seconds. You don't need to quit the app.`}
 				</Note>
+			)}
+			{capabilities?.network_history.reason === "git-not-installed" && (
+				<p className="text-sm text-muted-foreground">
+					{t`Git is not installed, so Conductor can't keep version history.`}
+				</p>
 			)}
 		</>
 	);

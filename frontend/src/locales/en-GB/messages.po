@@ -4872,6 +4872,10 @@ msgstr "Generators at their bus"
 msgid "Get started"
 msgstr "Get started"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Git is not installed, so Conductor can't keep version history."
+msgstr "Git is not installed, so Conductor can't keep version history."
+
 #: src/features/runs/utils.ts
 msgid "Give each option a value."
 msgstr "Give each option a value."

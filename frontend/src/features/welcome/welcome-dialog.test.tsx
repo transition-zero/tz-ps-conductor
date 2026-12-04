@@ -1,4 +1,5 @@
 import { onlineManager } from "@tanstack/react-query";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { act } from "react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import {
@@ -8,6 +9,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
+import { capabilities, server } from "@/test/server";
 import { WELCOME_SEEN_KEY } from "./constants";
 import type {
 	DesktopWelcome,
@@ -542,6 +544,32 @@ test("a folder an environment variable sets cannot be changed, and says why", as
 	expect(
 		screen.getByText(
 			"The environment variable TZ_PS_CONDUCTOR_DESKTOP_ROOT sets this folder, so you cannot change it here.",
+		),
+	).toBeVisible();
+});
+
+test("the data step warns when Git is missing", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler({
+			...capabilities(),
+			network_history: {
+				is_available: false,
+				reason: "git-not-installed",
+				detail: "",
+			},
+		}),
+	);
+	inDesktopApp();
+	await openWelcome();
+
+	// Act
+	await goToStep("Where Conductor keeps your work");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Git is not installed, so Conductor can't keep version history.",
 		),
 	).toBeVisible();
 });
