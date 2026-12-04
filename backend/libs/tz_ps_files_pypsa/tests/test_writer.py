@@ -374,7 +374,6 @@ def _build_whole_document() -> dict[str, Any]:
 
 
 def _build_whole_document_without_unmapped() -> dict[str, Any]:
-    """What a file gives back: the whole document, less the one field the writer leaves out."""
     document = _build_whole_document()
     document["components"] = [
         {name: value for name, value in component.items() if name != "unmapped"}

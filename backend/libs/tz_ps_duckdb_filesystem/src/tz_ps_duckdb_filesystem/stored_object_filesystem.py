@@ -133,9 +133,17 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
             raise FileNotFoundError(name) from missing
 
     def _open_for_write(self, name: str) -> Any:
+        """The write is counted before the stream opens, because a size measured once the
+        object is open for writing is the size of the object the write replaces."""
         writing = self._get_object(name).open_for_write()
         self._add_open_write()
-        return _WriteThroughStream(writing, on_close=self._remove_open_write)
+        try:
+            return _WriteThroughStream(writing, on_close=self._remove_open_write)
+        except BaseException:
+            # A caller that holds the refusal holds the stream whose close would end this
+            # write, so only this releases it.
+            self._remove_open_write()
+            raise
 
     def _add_open_write(self) -> None:
         """Every kept size goes, not one name's alone, because two names can serve one

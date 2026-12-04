@@ -438,3 +438,37 @@ def test_a_size_measured_while_a_write_is_open_is_not_kept_past_the_commit(
 
     # Assert
     assert store.reads - measured == 1, "the size of an object a write is open on is measured again"
+
+
+class _RefusingWriteStore(_Store):
+    """Its write stream never opens, as a disk error stops a real one from opening."""
+
+    @contextmanager
+    def open_for_write(self, key: ObjectKey) -> Iterator[WritableBinaryStream]:
+        raise OSError("this object store cannot open a write stream")
+        yield io.BytesIO()  # pragma: no cover
+
+
+def test_a_write_that_never_opens_leaves_no_open_write_behind_it() -> None:
+    """A caller that holds the refusal holds the stream that never opened with it, so only
+    an explicit release ends the write. Left counted, the filesystem keeps no size again
+    for the rest of its life, and the export is as slow as it was before the cache."""
+    # Arrange
+    store = _RefusingWriteStore()
+    handover = _handover(store)
+    store.objects[ObjectKey("handover/run-91f3/input/series.parquet")] = b"PAR1PAR1"
+    filesystem = StoredObjectFileSystem.build_for_handover(handover)
+
+    # Act
+    held: OSError | None = None
+    try:
+        filesystem._open(SERIES_URL, mode="wb")
+    except OSError as refusal:
+        held = refusal
+
+    # Assert
+    assert held is not None
+    assert filesystem.info(SERIES_URL)["size"] == 8
+    measured = store.reads
+    filesystem.info(SERIES_URL)
+    assert store.reads == measured, "no size is kept, so every read measures the object again"

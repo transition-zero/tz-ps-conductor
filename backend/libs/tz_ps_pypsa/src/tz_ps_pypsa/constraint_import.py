@@ -5,9 +5,14 @@ from collections.abc import Mapping
 from typing import Any
 
 from pydantic import ValidationError
-from tz_ps_models import CustomConstraint, NetworkFileWarning, NetworkModel
+from tz_ps_models import (
+    CustomConstraint,
+    NetworkFileWarning,
+    NetworkModel,
+    build_refusal_detail,
+)
 
-from tz_ps_pypsa.conductor_meta import build_refusal_detail, find_conductor_meta
+from tz_ps_pypsa.conductor_meta import find_conductor_meta
 
 logger = logging.getLogger(__name__)
 

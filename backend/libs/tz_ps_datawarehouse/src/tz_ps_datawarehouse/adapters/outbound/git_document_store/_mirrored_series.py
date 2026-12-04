@@ -44,11 +44,12 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
+from tz_ps_models import SeriesIdentity
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import write_both_objects
@@ -56,6 +57,11 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     StoredSeries,
     list_parquet_series,
     parse_partition_pair,
+)
+from tz_ps_datawarehouse.adapters.outbound._series_files import (
+    build_document_group_plan,
+    holds_no_group_file,
+    is_laid_out_in_groups,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._git import (
     MirrorPublish,
@@ -216,18 +222,53 @@ def _build_mirrored_series(
 def _holds_every_partition_of(
     stored: StoredSeries, document: dict[str, Any], published: MirrorPublish
 ) -> bool:
-    """Whether the mirror holds a file for each partition its own document sends to
-    parquet, and wrote each file before the record that names it.
+    """Whether the mirror holds every file its own document sends to parquet, and wrote
+    each one before the record that names it.
 
-    A pair says it for every series in it: each series of a version is as long as that
-    version's timesteps, and the inline limit reads that one length, so one partition's
-    series are all inline or all in parquet."""
+    A pair takes one file for each group the document's own plan sends a series to, so a
+    count of the pair's files alone would read a mirror that lost one of them as whole,
+    and hand on part of a series."""
     files = stored.list_files()
-    held = {parse_partition_pair(stored.build_relative_name(file)) for file in files}
-    named = {
-        (identity.component_type, identity.attribute) for identity in list_parquet_series(document)
-    }
-    return named <= held and _is_written_before_the_record(files, published)
+    if not _holds_every_group_of(document, _build_names_by_pair(stored, files)):
+        return False
+    return _is_written_before_the_record(files, published)
+
+
+def _build_names_by_pair(
+    stored: StoredSeries, files: Sequence[Path]
+) -> dict[tuple[str, str], list[str]]:
+    names_by_pair: dict[tuple[str, str], list[str]] = {}
+    for file in files:
+        name = stored.build_relative_name(file)
+        names_by_pair.setdefault(parse_partition_pair(name), []).append(name)
+    return names_by_pair
+
+
+def _holds_every_group_of(
+    document: dict[str, Any], names_by_pair: Mapping[tuple[str, str], Sequence[str]]
+) -> bool:
+    """A partition written before the group layout names no group, so its files are read
+    as they stand; that is the one case a file count is all there is to go on."""
+    plan = build_document_group_plan(document)
+    for pair, identities in _build_identities_by_pair(document).items():
+        names = names_by_pair.get(pair)
+        if not names:
+            return False
+        if holds_no_group_file(names):
+            continue
+        groups = {plan.find_group(identity) for identity in identities} - {None}
+        if not is_laid_out_in_groups(names, cast(set[int], groups), plan.find_count(pair)):
+            return False
+    return True
+
+
+def _build_identities_by_pair(
+    document: dict[str, Any],
+) -> dict[tuple[str, str], list[SeriesIdentity]]:
+    grouped: dict[tuple[str, str], list[SeriesIdentity]] = {}
+    for identity in list_parquet_series(document):
+        grouped.setdefault((identity.component_type, identity.attribute), []).append(identity)
+    return grouped
 
 
 def _is_written_before_the_record(files: Sequence[Path], published: MirrorPublish) -> bool:

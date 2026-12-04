@@ -12,7 +12,13 @@ from typing import Any, Final
 
 import pandas as pd
 from pydantic import ValidationError
-from tz_ps_models import CustomConstraint, DerivedValue, NetworkFileWarning, NetworkModel
+from tz_ps_models import (
+    CustomConstraint,
+    NetworkFileWarning,
+    NetworkModel,
+    build_refusal_detail,
+    parse_derived_values,
+)
 from tz_ps_models.derived_values import serialize_derived_values
 from tz_ps_models.values import normalise_timestep
 
@@ -114,7 +120,7 @@ def build_attribute_without_constraints(conductor: Any) -> Any:
 
     The description, the derived values and the timestep labels sit in the same attribute
     and are not the maths's to take with it. Text that does not parse passes through, so
-    that the reader of each part reports it.
+    that ``import_constraints`` reports it once for the whole attribute.
     """
     try:
         block = json.loads(conductor)
@@ -149,7 +155,7 @@ def import_description(model: NetworkModel, held: Any) -> None:
     try:
         model.description = block[_DESCRIPTION]
     except ValidationError as refusal:
-        _log_warning(f"{_build_refusal_detail(refusal)}, so it was left out.", _DESCRIPTION)
+        _log_warning(f"{build_refusal_detail(refusal)}, so it was left out.", _DESCRIPTION)
 
 
 def import_derived_values(model: NetworkModel, held: Any) -> None:
@@ -166,37 +172,11 @@ def import_derived_values(model: NetworkModel, held: Any) -> None:
             _DERIVED_VALUES,
         )
         return
-    model.derived_values = tuple(_read_derived_value_candidates(listed))
+    model.derived_values = parse_derived_values(listed, _log_derived_value_warning)
 
 
-def _read_derived_value_candidates(listed: list[Any]) -> list[DerivedValue]:
-    candidates: list[DerivedValue] = []
-    names: set[str] = set()
-    for number, entry in enumerate(listed, start=1):
-        derived_value = _build_derived_value_candidate(number, entry)
-        if derived_value is None:
-            continue
-        if derived_value.name.lower() in names:
-            _log_warning(
-                f"Derived value {number} repeats the name `{derived_value.name}`, "
-                "so it is left out.",
-                _DERIVED_VALUES,
-            )
-            continue
-        names.add(derived_value.name.lower())
-        candidates.append(derived_value)
-    return candidates
-
-
-def _build_derived_value_candidate(number: int, entry: Any) -> DerivedValue | None:
-    try:
-        return DerivedValue.model_validate(entry)
-    except ValidationError as refusal:
-        _log_warning(
-            f"Derived value {number} was left out: {_build_refusal_detail(refusal)}.",
-            _DERIVED_VALUES,
-        )
-        return None
+def _log_derived_value_warning(message: str) -> None:
+    _log_warning(message, _DERIVED_VALUES)
 
 
 def _read_candidates(listed: list[Any]) -> list[CustomConstraint]:
@@ -206,7 +186,7 @@ def _read_candidates(listed: list[Any]) -> list[CustomConstraint]:
         try:
             constraint = CustomConstraint.model_validate(entry)
         except ValidationError as refusal:
-            _log_warning(f"Constraint {number} was left out: {_build_refusal_detail(refusal)}.")
+            _log_warning(f"Constraint {number} was left out: {build_refusal_detail(refusal)}.")
             continue
         if constraint.name.lower() in names:
             _log_warning(
@@ -216,12 +196,6 @@ def _read_candidates(listed: list[Any]) -> list[CustomConstraint]:
         names.add(constraint.name.lower())
         candidates.append(constraint)
     return candidates
-
-
-def _build_refusal_detail(refusal: ValidationError) -> str:
-    first = refusal.errors()[0]
-    field = ".".join(str(part) for part in first["loc"])
-    return f"`{field}` {first['msg']}" if field else str(first["msg"])
 
 
 def _log_unreadable_attribute() -> None:

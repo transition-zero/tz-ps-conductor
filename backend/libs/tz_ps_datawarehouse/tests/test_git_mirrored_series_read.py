@@ -20,7 +20,14 @@ from typing import Any, NoReturn, override
 import duckdb
 import pytest
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import write_both_objects
-from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
+from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+    StoredSeries,
+    list_parquet_series,
+)
+from tz_ps_datawarehouse.adapters.outbound._series_files import (
+    build_document_group_plan,
+    build_group_file_name,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _mirrored_series
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
     MirroredSeries,
@@ -667,3 +674,54 @@ def test_a_handover_the_mirror_could_not_answer_leaves_no_half_written_object(
     assert held is False
     assert not handover.series.is_stored()
     assert not handover.topology.is_stored()
+
+
+_SPLIT_PAIR = ("Generator", "p_max_pu")
+
+_SPLIT_LENGTH = 3_000_000
+"""Two series of this length fill more than one file, so the pair takes two of them."""
+
+
+def _build_split_partition_document() -> dict[str, Any]:
+    return {
+        "parameters": [
+            {
+                "component_type": _SPLIT_PAIR[0],
+                "component_name": name,
+                "attribute": _SPLIT_PAIR[1],
+                "form": "parquet",
+                "length": _SPLIT_LENGTH,
+            }
+            for name in ("gas", "wind")
+        ]
+    }
+
+
+def _write_the_split_partition(stored: StoredSeries, document: dict[str, Any]) -> None:
+    """One empty file for each group the document's own plan sends a series to. The guard
+    reads the names, never the bytes."""
+    plan = build_document_group_plan(document)
+    count = plan.find_count(_SPLIT_PAIR)
+    assert count == 2, "the fixture no longer splits the partition, so it tests nothing"
+    directory = stored.build_path(f"component_type={_SPLIT_PAIR[0]}/attribute={_SPLIT_PAIR[1]}")
+    directory.mkdir(parents=True)
+    for group in {plan.find_group(identity) for identity in list_parquet_series(document)}:
+        assert group is not None
+        (directory / build_group_file_name(group, count, 0)).touch()
+
+
+def test_a_mirror_that_lost_one_file_of_a_split_partition_is_not_read(tmp_path: Path) -> None:
+    """A partition is several files since #2969, so a check that each pair holds one file
+    would read a mirror holding part of a series and hand on part of the numbers."""
+    # Arrange
+    document = _build_split_partition_document()
+    stored = StoredSeries(tmp_path / "series", DuckdbLimits.build_default(tmp_path))
+    _write_the_split_partition(stored, document)
+    published = _git.MirrorPublish("", os.stat(stored.list_files()[0]).st_mtime_ns + 1_000_000)
+    assert _mirrored_series._holds_every_partition_of(stored, document, published)
+
+    # Act
+    stored.list_files()[0].unlink()
+
+    # Assert
+    assert not _mirrored_series._holds_every_partition_of(stored, document, published)
