@@ -280,7 +280,7 @@ export function ChartTimeWindow({
 					<Button
 						variant={page ? "outline" : "ghost"}
 						size={page ? "default" : "sm"}
-						className={page ? "max-sm:px-2" : "font-normal"}
+						className={page ? "bg-card max-sm:px-2" : "font-normal"}
 					>
 						<CalendarRangeIcon />
 						<span className="sr-only">{t`Time window`}</span>

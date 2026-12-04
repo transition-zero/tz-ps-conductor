@@ -181,7 +181,7 @@ export function PageFilter({
 											})
 										: t`Filter all cards`
 								}
-								className="max-sm:px-2"
+								className="bg-card max-sm:px-2"
 							/>
 						}
 					>

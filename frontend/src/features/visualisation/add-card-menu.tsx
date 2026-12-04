@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode, Ref } from "react";
 import type { CardContent } from "@/features/visualisation/model";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -63,7 +64,7 @@ export function AddCardMenu({
 						ref={triggerRef}
 						variant={variant}
 						aria-label={t`Add card`}
-						className="max-sm:px-2"
+						className={cn(variant === "outline" && "bg-card", "max-sm:px-2")}
 					/>
 				}
 			>
