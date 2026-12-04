@@ -919,12 +919,14 @@ export function holdSavePauses() {
 	const { setTimeout: set, clearTimeout: clear } = globalThis;
 	const pending = new Map<unknown, () => void>();
 	const setSpy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
-		run: () => void,
+		run: (...args: unknown[]) => void,
 		ms?: number,
+		...args: unknown[]
 	) => {
-		if (ms !== SAVE_PAUSE) return set(run, ms);
+		// Node's own timers, such as undici's, pass their state as these arguments.
+		if (ms !== SAVE_PAUSE) return set(run, ms, ...args);
 		const handle = set(() => {}, 2 ** 30);
-		pending.set(handle, run);
+		pending.set(handle, () => run(...args));
 		return handle;
 	}) as typeof setTimeout);
 	const clearSpy = vi
