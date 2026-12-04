@@ -185,15 +185,15 @@ such as `supply(Generator)` grouped by time and carrier. Because it held a compo
 timestep array in memory, it took a process-wide lock so that one such read ran at a time,
 and it counted its components against a limit of 25 million cells before it read anything.
 
-The carve-out was measured rather than argued. `_find_plain_measure` was forced to answer
-nothing, so every plain measure fell through to the grouped statement, and the 390 value
-query contract tests were run. 380 passed. Each of the 10 failures was a test whose only
-subject was the carve-out itself: the lock, the cell count, or the grid's release. The
-behavioural test that compares a measure against the same measure multiplied by one, over
-four groupings, passed throughout.
+A measurement settled it rather than an argument. `_find_plain_measure` answers nothing,
+so every plain measure falls through to the grouped statement. The 390 value query contract
+tests then give 380 passes. Each of the 10 failures is a test whose only subject is that
+second path itself: the lock, the cell count, or the grid's release. The test that compares
+a measure against the same measure multiplied by one, over four groupings, passes
+throughout.
 
 **Decided: delete the measure path, the lock and the cell limit.** The grouped statement
-already answers every plain measure, so the second path answered nothing of its own.
+already answers every plain measure, so the second path answers nothing of its own.
 
 What a user sees: a measure grouped by time no longer meets a cell count. The count
 multiplied the matched components by the timesteps, so `supply(Generator)` by time and
@@ -208,6 +208,51 @@ the `ProjectFactory.evaluation_lock` field it fed. No other caller held the lock
 
 The contract tests that proved a read reached storage proved it by setting the cell limit
 to one cell. With no limit, they record each plan storage answered and assert that one ran.
+
+### The limit that replaces it
+
+The cell count is the wrong bound, but no bound at all is worse. Storage answers one row
+for each group and each timestep, and the process holds that answer as four arrays of one
+number for each row. A group for each component is the shape that grows: `Generator.p_max_pu`
+grouped by component and time over 26,803 generators and 8,760 timesteps is 234,794,280
+numbers in each array, about 5 GB, which the process tries to allocate before the statement
+runs.
+
+**Decided: count the numbers the answer holds, and refuse 25 million or more.**
+`validate_answer_size` runs before the arrays are built and raises the same
+`QueryTooLargeError`. The figure matches the cell limit this part deletes, so no request
+that the limit allowed is refused now.
+
+The count it replaces was stricter wherever the groups are fewer than the components: it
+multiplied the components the formula read by the timesteps, so a chart of one row for each
+carrier was refused on the size of a grid that no longer exists. Counting the answer is
+therefore looser for a chart and tighter for nothing.
+
+### How large a read now answers
+
+The limit this part deletes refused every read of more than 25 million values. A measured
+sweep shows what those reads do now. Each row averages `Generator.p_max_pu` by carrier over
+the generators of a growing set of carriers on `Demo/elec`, whose horizon is 8,760
+timesteps. A time window does not narrow the read, so the components are what varies.
+
+| Generators | Values read | Seconds | Outcome |
+| --- | --- | --- | --- |
+| 17,196 | 150,636,960 | 5.2 | answered |
+| 20,175 | 176,733,000 | 5.1 | answered |
+| 23,151 | 202,802,760 | 6.1 | answered |
+| 25,044 | 219,385,440 | 4.3 | refused, 422 |
+| 26,803 | 234,794,280 | 4.6 | refused, 422 |
+
+So a read answers up to about 200 million values and fails above about 220 million, where
+the DuckDB memory cap stops it. Every read between the deleted limit of 25 million and that
+point now answers, and each took 5 to 6 seconds. The deletion therefore widens what a user
+can ask for by about eight times rather than narrowing it.
+
+**This corrects the premise of a decision in
+`docs/specs/2026-12-03-formula-subset-in-storage-design.md`,** which removed
+`MAX_ANSWER_NUMBERS` because "the answer's own size bounds the read, so no cap is needed to
+protect the process". The answer's own size is the groups times the timesteps, and the
+groups can be the component count, so it bounds nothing.
 
 ## How much parity is left
 
@@ -244,13 +289,26 @@ MiB/1.0 GiB used)". So the user waits 8 seconds for a worse message.
 **No fix is made here, and the owner has not been asked for one.** Two shapes of fix
 exist, and the choice between them is not this part's to take:
 
-- Raise the DuckDB memory cap for this read, which moves the failure rather than removing
-  it.
+- Raise the DuckDB memory cap for this read. The sweep above puts the failure between 203
+  and 219 million values, and the chart needs 235 million, so a small rise would carry it.
+  That moves the failure rather than removing it.
 - Make the statement answer the mean by carrier without holding every cell, which is a
   change to the grouped statement of about 50 to 150 lines.
 
 ## What this part leaves to a later one
 
 - The availability chart above.
+- **A malformed run-values file answers 500 rather than a problem.** The warehouse refuses
+  two shapes of stored measure rows that the deleted engine read another way, with
+  `MisindexedMeasureError` and `MisindexedSeriesError`. One is a component that holds a
+  measure's total over the horizon and none of its rows over time. Nothing maps either to an
+  HTTP problem, so a value query that meets one answers 500. A formula over such a measure
+  already reached that refusal before this part, and this part lets a bare measure reach it
+  too. No solver writes that shape: each writes a component's total and then its rows over
+  time. A fix needs a new problem type, which is a change to the published contract, so it
+  waits for the owner.
+- **`build_version_values` still takes `is_solved` as a flag.** The rules refuse a boolean
+  flag argument. The parameter is older than this part, and the call is the seam between the
+  parsed model and the values around it, so changing it belongs with work on that seam.
 - Otherwise nothing. The numpy engine is deleted, every formula is worked out in SQL, and
   no value query builds a grid.

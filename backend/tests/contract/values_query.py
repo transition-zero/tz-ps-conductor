@@ -46,7 +46,7 @@ from tests.steps.api_client import (
     post,
     put,
 )
-from tz_ps_conductor import Network, Project, value_queries
+from tz_ps_conductor import Network, Project, grouped_values, value_queries
 from tz_ps_conductor.dependencies import get_warehouse
 from tz_ps_conductor.errors import InvalidValueQueryError
 
@@ -487,8 +487,6 @@ def test_a_scalar_formula_is_worked_out_in_storage(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A formula that states its own reduction answers however many values it reads."""
-    # Arrange
-
     # Act
     compiled = _query_in_storage(inputs, {"expression": f"sum({_AVAILABLE})"}, monkeypatch)
 
@@ -971,8 +969,9 @@ def test_a_formula_no_plan_answers_is_refused_before_any_series_is_read(
 def test_an_answer_of_a_number_for_every_component_and_snapshot_is_not_refused(
     inputs: TestClient,
 ) -> None:
-    """Storage is the one way a value query is answered, so no limit caps how many numbers
-    the answer holds. Four generators over four snapshots answer four series of four."""
+    """An answer of a number for each component and each snapshot is the shape the cap in
+    ``validate_answer_size`` counts, and four generators over four snapshots are far below
+    it. Four series of four come back."""
     # Act
     answer = _answer(inputs, {"expression": _AVAILABLE, "group_by": ["time", "component"]})
 
@@ -1055,8 +1054,8 @@ def test_a_measure_with_no_selection_that_several_component_types_hold_is_answer
     client: TestClient, solved: str
 ) -> None:
     """A statement names each row by its component type and its name, so a measure with no
-    selection reads every type that holds it. ``supply()`` written on its own takes the
-    plain measure read and not a statement, so the two paths answer the same numbers."""
+    selection reads every type that holds it. ``supply()`` written on its own and the same
+    measure inside a formula answer the same numbers."""
     # Act
     answered = _answer(client, {"expression": "supply() * 1", "group_by": ["component_type"]})
 
@@ -1071,10 +1070,7 @@ def test_a_built_in_the_framework_declares_is_worked_out_in_storage(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``curtailment`` is a formula PyPSA declares over other values, so the planner
-    expands it and storage answers it. One cell is over the limit a read that builds a
-    grid meets, so a 200 proves that storage answered and built none."""
-    # Arrange
-
+    expands it and storage answers it."""
     # Act
     response = _query_in_storage(client, {"expression": "curtailment(Generator)"}, monkeypatch)
 
@@ -1087,8 +1083,6 @@ def test_a_generic_built_in_is_worked_out_in_storage(
 ) -> None:
     """``capacity_factor`` adds a value up over the horizon inside the formula, which the
     plan reads as cells of its own."""
-    # Arrange
-
     # Act
     response = _query_in_storage(client, {"expression": "capacity_factor(Generator)"}, monkeypatch)
 
@@ -1271,17 +1265,21 @@ def test_a_measure_of_one_named_component_has_no_component_key(
 def test_split_by_sign_on_a_measure_is_worked_out_in_storage(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Storage answers each group's whole figure and the part of it below zero beside
-    it, so one statement splits by sign."""
+    """Storage answers each group's whole figure and the part of it below zero beside it,
+    so one statement splits by sign. No generator supplies less than nothing here, so the
+    part below zero is zero and the whole figure is what the query answers unsplit."""
     # Arrange
+    body = {"expression": "supply(Generator)"}
 
     # Act
-    response = _query_in_storage(
-        client, {"expression": "supply(Generator)", "split_by_sign": True}, monkeypatch
-    )
+    split = _answer_in_storage(client, {**body, "split_by_sign": True}, monkeypatch)
+    whole = _answer(client, body)
 
     # Assert
-    assert response.status_code == 200, response.text
+    ((_, values),) = _series(whole)
+    assert split["series"] == [
+        {"groups": [], "values": [pytest.approx(values[0])], "negative": [pytest.approx(0.0)]}
+    ]
 
 
 def test_a_yes_no_key_on_a_measure_reads_as_its_spelling(client: TestClient, solved: str) -> None:
@@ -1502,6 +1500,40 @@ def _publish_supply(
         "results",
         parent_version_id=networks.get_record(key).version.version_id,
     )
+
+
+def test_an_answer_of_more_numbers_than_the_cap_is_refused(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The process holds the answer as four arrays of one number for each group and each
+    timestep, so a group for each component over a long horizon is the shape that grows.
+    The cap counts those numbers and the read is refused before an array is built."""
+    # Arrange
+    generators, snapshots = 4, len(_SNAPSHOTS)
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", generators * snapshots - 1)
+
+    # Act
+    response = _query(inputs, {"expression": _AVAILABLE, "group_by": ["time", "component"]})
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+
+
+def test_an_answer_of_few_numbers_is_read_however_many_values_it_covers(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cap counts the numbers the answer holds, not the values the formula reads. The
+    four generators grouped by their three carriers answer fewer numbers than one group for
+    each of them, so a cap that refuses the components answers the carriers."""
+    # Arrange
+    generators, snapshots = 4, len(_SNAPSHOTS)
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", generators * snapshots - 1)
+
+    # Act
+    answer = _answer(inputs, {"expression": _AVAILABLE, "group_by": ["time", "carrier"]})
+
+    # Assert
+    assert [key["values"] for key in answer["keys"]] == [["wind", "gas", "solar"]]
 
 
 def test_a_query_after_a_component_change_answers_the_version_the_change_made(

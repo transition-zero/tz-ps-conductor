@@ -86,6 +86,7 @@ from tz_ps_conductor.grouped_values import (
     Groups,
     PreCombined,
     build_grouped_values,
+    validate_answer_size,
     validate_value_query,
 )
 
@@ -392,6 +393,7 @@ def _read_answered(found: _GroupedRead, read_aggregate: ReadAggregate, width: in
     plan = found.plan
     grouping = plan.grouping
     assert grouping is not None, "a grouped read carries its grouping"
+    validate_answer_size(grouping.count, width)
     shape = (grouping.count, width)
     answered = _Answered(
         np.zeros(shape), np.zeros(shape, dtype=np.bool_), np.zeros(shape), np.zeros(shape)
