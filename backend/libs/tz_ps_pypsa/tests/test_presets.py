@@ -133,15 +133,8 @@ _PRESETS = [
         ["carrier"],
         "mean",
     ),
-    ("co2", "CO₂", "Generator", f"sum({_EMISSIONS})", [], "sum"),
-    (
-        "total-curtailment",
-        "Total curtailment",
-        "Generator",
-        "sum(curtailment(Generator))",
-        [],
-        "sum",
-    ),
+    ("co2", "CO₂", "Generator", _EMISSIONS, [], "sum"),
+    ("total-curtailment", "Total curtailment", "Generator", "curtailment(Generator)", [], "sum"),
     (
         "peak-line-loading",
         "Peak line loading",
@@ -150,10 +143,69 @@ _PRESETS = [
         [],
         "sum",
     ),
+    ("total-capacity", "Installed capacity", "Generator", "sum(Generator.p_nom)", [], "sum"),
+    (
+        "total-storage-energy",
+        "Storage energy",
+        "StorageUnit",
+        "sum(StorageUnit.p_nom * StorageUnit.max_hours)",
+        [],
+        "sum",
+    ),
+    ("total-line-capacity", "Total line capacity", "Line", "sum(Line.s_nom)", [], "sum"),
+    (
+        "peak-demand",
+        "Peak demand",
+        "Load",
+        "max(sum(Load.p_set, over=components))",
+        [],
+        "sum",
+    ),
+]
+
+# id, title, component type, expressions, aggregate; each grouped by carrier
+_TABLES = [
+    (
+        "generator-assumptions",
+        "Generator assumptions by carrier",
+        "Generator",
+        ["Generator.marginal_cost", "Generator.capital_cost", "Generator.efficiency"],
+        "mean",
+    ),
+    (
+        "storage-by-carrier",
+        "Storage by carrier",
+        "StorageUnit",
+        ["StorageUnit.p_nom", "StorageUnit.p_nom * StorageUnit.max_hours"],
+        "sum",
+    ),
+    (
+        "generation-by-carrier",
+        "Generation by carrier",
+        "Generator",
+        [
+            "installed_capacity(Generator)",
+            "optimal_capacity(Generator)",
+            "supply(Generator)",
+            "curtailment(Generator)",
+        ],
+        "sum",
+    ),
+    (
+        "cost-by-carrier",
+        "Cost by carrier",
+        "Generator",
+        [
+            "capex(Generator)",
+            "opex(Generator)",
+            "capex(Generator) + sum(opex(Generator), over=time)",
+        ],
+        "sum",
+    ),
 ]
 
 
-def test_the_presets_are_the_charts_and_metrics_that_were_drawn_query_for_query() -> None:
+def test_the_presets_are_the_charts_metrics_and_tables_that_were_drawn_query_for_query() -> None:
     # Act
     presets = PyPSAFramework().view_presets
 
@@ -168,9 +220,22 @@ def test_the_presets_are_the_charts_and_metrics_that_were_drawn_query_for_query(
             preset.query.aggregate,
         )
         for preset in presets
+        if preset.query.expressions is None
     ] == _PRESETS
-    assert all(
-        (preset.query.expressions, preset.query.over_time, preset.query.filter)
-        == (None, None, None)
+    assert [
+        (
+            preset.id,
+            preset.title,
+            preset.query.component_type,
+            preset.query.expressions,
+            preset.query.aggregate,
+        )
         for preset in presets
+        if preset.query.expressions is not None
+    ] == _TABLES
+    assert all(
+        preset.query.group_by == ["carrier"] and preset.query.expression == ""
+        for preset in presets
+        if preset.query.expressions is not None
     )
+    assert all((preset.query.over_time, preset.query.filter) == (None, None) for preset in presets)

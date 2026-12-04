@@ -31,6 +31,25 @@ def _build_preset(
     )
 
 
+def _build_table(
+    preset_id: str,
+    title: str,
+    component_type: str,
+    expressions: list[str],
+    aggregate: Aggregate = Aggregate.SUM,
+) -> ViewPreset:
+    return ViewPreset(
+        id=preset_id,
+        title=title,
+        query=PanelQuery(
+            component_type=component_type,
+            expressions=expressions,
+            group_by=[_CARRIER],
+            aggregate=aggregate,
+        ),
+    )
+
+
 VIEW_PRESETS = (
     _build_preset(
         "dispatch",
@@ -149,15 +168,58 @@ VIEW_PRESETS = (
         _CARRIER,
         aggregate=Aggregate.MEAN,
     ),
-    _build_preset("co2", "CO₂", "Generator", f"sum({_EMISSIONS})"),
-    _build_preset(
-        "total-curtailment", "Total curtailment", "Generator", "sum(curtailment(Generator))"
-    ),
+    # Kept over time, so a metric's trend can draw them; the aggregate makes one number.
+    _build_preset("co2", "CO₂", "Generator", _EMISSIONS),
+    _build_preset("total-curtailment", "Total curtailment", "Generator", "curtailment(Generator)"),
     _build_preset(
         "peak-line-loading",
         "Peak line loading",
         "Line",
-        # A share of the optimised capacity, shown as a percentage.
+        # Collapsed here: left over time, the query would take the mean over time, not the peak.
         "100 * max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))",
+    ),
+    _build_preset("total-capacity", "Installed capacity", "Generator", "sum(Generator.p_nom)"),
+    _build_preset(
+        "total-storage-energy",
+        "Storage energy",
+        "StorageUnit",
+        "sum(StorageUnit.p_nom * StorageUnit.max_hours)",
+    ),
+    _build_preset("total-line-capacity", "Total line capacity", "Line", "sum(Line.s_nom)"),
+    _build_preset("peak-demand", "Peak demand", "Load", "max(sum(Load.p_set, over=components))"),
+    _build_table(
+        "generator-assumptions",
+        "Generator assumptions by carrier",
+        "Generator",
+        ["Generator.marginal_cost", "Generator.capital_cost", "Generator.efficiency"],
+        aggregate=Aggregate.MEAN,
+    ),
+    _build_table(
+        "storage-by-carrier",
+        "Storage by carrier",
+        "StorageUnit",
+        ["StorageUnit.p_nom", "StorageUnit.p_nom * StorageUnit.max_hours"],
+    ),
+    _build_table(
+        "generation-by-carrier",
+        "Generation by carrier",
+        "Generator",
+        [
+            "installed_capacity(Generator)",
+            "optimal_capacity(Generator)",
+            "supply(Generator)",
+            "curtailment(Generator)",
+        ],
+    ),
+    _build_table(
+        "cost-by-carrier",
+        "Cost by carrier",
+        "Generator",
+        [
+            "capex(Generator)",
+            "opex(Generator)",
+            # Summed over time first: capex holds no time, so `+` would repeat it at each step.
+            "capex(Generator) + sum(opex(Generator), over=time)",
+        ],
     ),
 )
