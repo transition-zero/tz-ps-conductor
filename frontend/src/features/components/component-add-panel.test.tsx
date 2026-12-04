@@ -1380,7 +1380,7 @@ test("the panel keeps room for the selection bar", async () => {
 	// Assert
 	expect(
 		screen.getByRole("form", { name: "Add generators" }).closest("section"),
-	).toHaveClass("pb-20");
+	).toHaveClass("pb-28");
 });
 
 test("a field whose name holds brackets is read and written under its own name", async () => {

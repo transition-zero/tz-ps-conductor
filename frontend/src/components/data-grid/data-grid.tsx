@@ -187,6 +187,9 @@ export interface DataGridProps<TRow> {
 	// so the foot follows them rather than the bottom of the space, and with no rows and
 	// no `noRows`, the header. A `fitRows` grid already ends at its last row.
 	foot?: ReactNode;
+	// Pixels of scroll room under the last row while the rows overflow, so the last row
+	// can be scrolled clear of something floating over the grid. Rows that fit add none.
+	bottomRoom?: number;
 	onSelectionChange?: (rows: TRow[]) => void;
 	// A row that details the one above it, such as one of its cells: it has no tick box,
 	// ticking every row passes it by, and a paste, fill or clear writes past it. Pass a
@@ -343,6 +346,7 @@ export function DataGrid<TRow>({
 	onColumnOrderChange,
 	noRows,
 	foot,
+	bottomRoom,
 	onSelectionChange,
 	detailRow,
 	onShownSelectionChange,
@@ -662,6 +666,30 @@ export function DataGrid<TRow>({
 	const latestFit = useRef(fitToRows);
 	latestFit.current = fitToRows;
 
+	const room = useRef(bottomRoom);
+	room.current = bottomRoom;
+	// The padding is cleared before the measure: a viewport that overflows only by its
+	// own room would otherwise keep it.
+	const fitRoom = useCallback(() => {
+		const viewport =
+			root.current?.querySelector<HTMLElement>(".ag-grid-viewport");
+		if (!viewport) return;
+		viewport.style.paddingBottom = "";
+		if (room.current && viewport.scrollHeight > viewport.clientHeight)
+			viewport.style.paddingBottom = `${room.current}px`;
+	}, []);
+	useEffect(() => {
+		const element = root.current;
+		if (!element || !bottomRoom) {
+			fitRoom();
+			return;
+		}
+		const observer = new ResizeObserver(fitRoom);
+		observer.observe(element);
+		fitRoom();
+		return () => observer.disconnect();
+	}, [bottomRoom, fitRoom]);
+
 	const edition = gridEdition();
 	const controlled = sort !== undefined;
 	const sortColId = sort?.colId;
@@ -852,6 +880,7 @@ export function DataGrid<TRow>({
 				doesExternalFilterPass={externalFilter?.passes}
 				onModelUpdated={({ api }) => {
 					fitToRows(api);
+					fitRoom();
 					range.shownChanged();
 					onShownChange?.(shownCount(api, uncounted), api.isAnyFilterPresent());
 					reportShownTicks?.(api);

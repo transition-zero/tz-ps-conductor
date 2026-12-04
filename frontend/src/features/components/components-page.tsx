@@ -140,6 +140,8 @@ const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: string[] = [];
 const NO_TIMESTEPS: readonly string[] = [];
+// The selection bar's height and the gap above it, in pixels.
+const BAR_ROOM = 80;
 
 // Whether the draft part that sent what was refused still holds it: an edit taken back
 // by Undo, or a field set back, leaves nothing to mark. A cell the save did not send
@@ -1211,11 +1213,7 @@ export function ComponentsPageCard({
 					panelKey={panel?.series === undefined ? "component" : "series"}
 					initial={panel?.series === undefined ? 360 : 400}
 					grid={
-						<TypeCard
-							aria-labelledby={title}
-							aria-busy={!error && !loaded}
-							className={cn(barUp && "pb-20")}
-						>
+						<TypeCard aria-labelledby={title} aria-busy={!error && !loaded}>
 							<TypeCardHeader
 								titleId={title}
 								project={project}
@@ -1396,10 +1394,13 @@ export function ComponentsPageCard({
 											<AddRow onAdd={() => addRow(false)} />
 										) : undefined
 									}
+									bottomRoom={barUp ? BAR_ROOM : undefined}
 								/>
 							)}
 							{showsGrid && editing !== undefined && (
 								<SelectionBar
+									// Above the grid's foot and scrollbar, which stay put while it is up.
+									className="bottom-18"
 									count={liveTicked.length}
 									onClear={() => {
 										setTicked(NO_TICKS);
@@ -1471,7 +1472,7 @@ export function ComponentsPageCard({
 									}}
 									className={cn(
 										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
-										barUp && "pb-20",
+										barUp && "pb-28",
 									)}
 								>
 									<SeriesPanel
@@ -1529,7 +1530,7 @@ export function ComponentsPageCard({
 								<Card
 									className={cn(
 										"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none",
-										barUp && "pb-20",
+										barUp && "pb-28",
 									)}
 								>
 									<ComponentPanel
