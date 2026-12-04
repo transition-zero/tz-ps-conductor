@@ -522,6 +522,19 @@ const onColumn = (card: TableCard, column: string) =>
 const onRows = (card: TableCard) =>
 	(card.filter?.conditions ?? []).filter(({ key }) => key === card.group_by);
 
+// The grid's rows filter narrows, so it joins a filter that matches any only alone.
+const narrows = (card: TableCard) =>
+	card.filter?.match !== "any" ||
+	card.filter.conditions.every(({ key }) => key === card.group_by);
+
+/** The one condition on the rows' key the grid's rows column shows, if it can. */
+function shownRows(card: TableCard): DataGridColumnFilter | undefined {
+	const [rows, ...more] = onRows(card);
+	return rows && more.length === 0 && narrows(card)
+		? rowsFilter(rows)
+		: undefined;
+}
+
 /**
  * A table's filters as its grid shows them: a condition on the rows' key in its rows
  * column, and each value column's conditions in its own. What one filter cannot show is
@@ -529,8 +542,7 @@ const onRows = (card: TableCard) =>
  */
 export function tableGridFilters(card: TableCard): DataGridFilters {
 	const filters: DataGridFilters = {};
-	const [rows, ...more] = onRows(card);
-	const shown = rows && more.length === 0 ? rowsFilter(rows) : undefined;
+	const shown = shownRows(card);
 	if (shown) filters[ROWS_COLUMN] = shown;
 	for (const { id } of card.columns) {
 		const filter = numberFilter(onColumn(card, id));
@@ -579,32 +591,21 @@ function columnConditions(
 /**
  * The table with its grid's filters written to it: the rows column's to `filter`, as a
  * condition on the rows' key the server narrows by, and each value column's to
- * `row_filter`. Conditions the grid could not show stay as they were.
+ * `row_filter`. Conditions the grid could not show stay as they were, and the grid's
+ * join them; a rows filter that would widen a filter matching any is not written.
  */
 export function withGridFilters(
 	card: TableCard,
 	filters: DataGridFilters,
 ): TableCard {
-	const held = onRows(card);
-	const [rows, ...more] = held;
-	const showable =
-		rows === undefined || (more.length === 0 && rowsFilter(rows) !== undefined);
+	const showable = onRows(card).length === 0 || shownRows(card) !== undefined;
 	const set = filters[ROWS_COLUMN];
-	const fromGrid = set && rowsCondition(card.group_by, set);
+	const fromGrid = set && narrows(card) && rowsCondition(card.group_by, set);
 	const all = card.filter?.conditions ?? [];
-	const first = all.findIndex(({ key }) => key === card.group_by);
-	// The grid's condition takes the place of those on the rows' key, which it showed.
-	const conditions =
-		!showable && !fromGrid
-			? all
-			: all.flatMap((condition, at) =>
-					condition.key !== card.group_by
-						? [condition]
-						: at === first && fromGrid
-							? [fromGrid]
-							: [],
-				);
-	if (fromGrid && first < 0) conditions.push(fromGrid);
+	const conditions = [
+		...(showable ? all.filter(({ key }) => key !== card.group_by) : all),
+		...(fromGrid ? [fromGrid] : []),
+	];
 	return {
 		...card,
 		filter:
@@ -616,10 +617,10 @@ export function withGridFilters(
 						conditions,
 					},
 		row_filter: card.columns.flatMap(({ id }) => {
-			const filter = filters[id];
-			if (filter) return columnConditions(id, filter);
 			const own = onColumn(card, id);
-			return own.length === 0 || numberFilter(own) ? [] : own;
+			const kept = own.length === 0 || numberFilter(own) ? [] : own;
+			const filter = filters[id];
+			return filter ? [...kept, ...columnConditions(id, filter)] : kept;
 		}),
 	};
 }

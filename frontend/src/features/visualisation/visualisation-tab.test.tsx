@@ -5149,6 +5149,97 @@ test("a column filter added in the Filters tab narrows the rows and shows in tha
 	});
 });
 
+test("a grid filter on a column whose own conditions it cannot show joins them", async () => {
+	// Arrange
+	respond = tableAnswer;
+	const cost = "attribute:Generator.marginal_cost";
+	const hidden = [
+		{ column: cost, operator: ">", values: ["1"] },
+		{ column: cost, operator: "!=", values: ["4"] },
+	];
+	serve([{ ...TABLE, row_filter: hidden }]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const grid = await findGrid(await card("p_nom and 2 more by carrier"));
+
+	// Act
+	await filterColumn(grid, cost, "number", "3");
+
+	// Assert
+	await pastSavePause();
+	expect(savedCard("table")).toMatchObject({
+		row_filter: [...hidden, { column: cost, operator: "=", values: ["3"] }],
+	});
+	const panel = await tableEditor();
+	await userEvent.click(within(panel).getByRole("tab", { name: "Filters" }));
+	const values = await within(panel).findByRole("region", {
+		name: "Column values",
+	});
+	expect(within(values).getAllByRole("group")).toHaveLength(3);
+});
+
+test("a grid filter on the rows whose saved conditions it cannot show joins them", async () => {
+	// Arrange
+	respond = tableAnswer;
+	const hidden = { key: "carrier", operator: "in", values: ["wind", "solar"] };
+	serve([
+		{
+			...TABLE,
+			filter: {
+				component_type: "Generator",
+				match: "all",
+				conditions: [hidden],
+			},
+		},
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const grid = await findGrid(await card(/^p_nom and 2 more by carrier/));
+
+	// Act
+	await filterColumn(grid, "group", "text", "wind");
+
+	// Assert
+	await pastSavePause();
+	expect(savedCard("table")).toMatchObject({
+		filter: {
+			match: "all",
+			conditions: [
+				hidden,
+				{ key: "carrier", operator: "in", values: ["wind"] },
+			],
+		},
+	});
+});
+
+test("a table whose filter matches any of several keys hides no row in its grid", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([
+		{
+			...TABLE,
+			filter: {
+				component_type: "Generator",
+				match: "any",
+				conditions: [
+					{ key: "carrier", operator: "in", values: ["wind"] },
+					{ key: "bus", operator: "in", values: ["north"] },
+				],
+			},
+		},
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const grid = await findGrid(await card(/^p_nom and 2 more by carrier/));
+
+	// Assert
+	await waitFor(() =>
+		expect(rowLabels(grid)).toEqual(["solar", "gas", "wind", "Total"]),
+	);
+	expect(grid.querySelector('.ag-header-cell[col-id="group"]')).not.toHaveClass(
+		"ag-header-cell-filtered",
+	);
+});
+
 test("a condition on the rows' key set in the Filters tab shows in the grid's rows column", async () => {
 	// Arrange
 	respond = tableAnswer;
