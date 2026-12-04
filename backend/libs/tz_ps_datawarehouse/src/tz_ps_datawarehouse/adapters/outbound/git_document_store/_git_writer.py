@@ -26,7 +26,10 @@ from tz_ps_datawarehouse.errors import GitCommandError
 logger = logging.getLogger(__name__)
 
 _COMMAND = ["update-ref", "--stdin"]
-_EXIT_SECONDS = 2.0
+PACKED_REFS_TIMEOUT_SECONDS = 10
+# Past the packed-refs timeout: git reads the end of its input only once a prepare waiting
+# on ``packed-refs.lock`` returns, and a kill before then strands the ref locks it holds.
+_EXIT_SECONDS = PACKED_REFS_TIMEOUT_SECONDS + 5.0
 
 
 class GitWriter:

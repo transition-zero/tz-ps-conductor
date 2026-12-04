@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -259,6 +260,42 @@ def test_an_interrupt_after_prepare_leaves_no_lock_and_the_next_transaction_runs
     # Assert
     assert locks == []
     assert _git.find_ref_sha(repo, _FIRST) == second
+
+
+def test_an_interrupt_while_prepare_waits_on_packed_refs_leaves_no_lock(
+    repo: Path, writer: GitWriter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    first = _commit(repo, writer, b"one")
+    writer.run_ref_transaction([f"update {_FIRST} {first} {_git.UNBORN}"])
+    packed_refs_lock = repo / ".git" / "packed-refs.lock"
+    packed_refs_lock.write_bytes(b"")
+    # Longer than the 2 s the writer once waited for git to exit before killing it.
+    release = threading.Timer(3.0, packed_refs_lock.unlink)
+
+    def interrupt_while_prepared(
+        process: subprocess.Popen[bytes], request: bytes, reply: bytes
+    ) -> None:
+        assert process.stdin is not None
+        os.write(process.stdin.fileno(), request)
+        if request.endswith(b"prepare\n"):
+            release.start()
+            raise KeyboardInterrupt
+        assert process.stdout is not None and process.stdout.readline() == reply
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_git_writer, "_read_reply", interrupt_while_prepared)
+        with pytest.raises(KeyboardInterrupt):
+            writer.run_ref_transaction([f"delete {_FIRST} {first}"])
+    release.join()
+
+    # Act
+    locks = list((repo / ".git").rglob("*.lock"))
+    writer.run_ref_transaction([f"delete {_FIRST} {first}"])
+
+    # Assert
+    assert locks == []
+    assert _git.find_ref_sha(repo, _FIRST) is None
 
 
 def test_a_process_that_ends_before_its_commit_reply_raises(repo: Path) -> None:

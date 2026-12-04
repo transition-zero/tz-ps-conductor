@@ -74,7 +74,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_objects impor
     is_writable_identity,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_reader import GitReader
-from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_writer import GitWriter
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_writer import (
+    PACKED_REFS_TIMEOUT_SECONDS,
+    GitWriter,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_run_values_path,
     encode_project_segment,
@@ -275,7 +278,7 @@ def create_repository_if_absent(
 
 _REPOSITORY_SETTINGS = {
     "core.longpaths": "true",
-    "core.packedrefstimeout": "10000",
+    "core.packedrefstimeout": str(PACKED_REFS_TIMEOUT_SECONDS * 1000),
 }
 """``core.longpaths``: a ref nests two encoded segments and a 40-character commit id,
 which passes Windows' 260-character limit on names well short of the length the models
