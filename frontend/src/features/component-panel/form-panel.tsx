@@ -157,14 +157,12 @@ export function FormPanel({
 	onOpenSeries,
 	allGroups,
 	onAllGroupsChange,
-	typeName,
 }: ComponentPanelProps & {
 	mode: Extract<PanelMode, { kind: "add" | "edit" }>;
 	description: ComponentTypeDescription;
 	shownColumns: ReadonlySet<string>;
 	editing: EditScope;
 	noun: TypeNoun;
-	typeName: string;
 }) {
 	const { t, i18n } = useLingui();
 	const row = mode.kind === "add" ? mode.source : mode.row;
@@ -1161,7 +1159,6 @@ export function FormPanel({
 					glyph={description.display.glyph}
 					title={title}
 					savedAs={mode.kind === "edit" ? mode.savedAs : undefined}
-					typeName={typeName}
 					headingId={headingId}
 					onClose={onCancel}
 					closeContainer={closeContainer}

@@ -219,7 +219,7 @@ const openEarlier = () => {
 	return openMap(`${NETWORK}/versions/v1/map`);
 };
 
-test("clicking a bus opens its inspector: the type, its attributes grouped, each with its PyPSA name", async () => {
+test("clicking a bus opens its inspector: its attributes grouped, each with its PyPSA name", async () => {
 	// Arrange
 	const { router } = await openMap();
 
@@ -232,7 +232,6 @@ test("clicking a bus opens its inspector: the type, its attributes grouped, each
 		name: /^v_nom$/,
 	});
 	expect(voltage).toHaveValue("380");
-	expect(panel.getByText("Bus")).toBeVisible();
 	expect(panel.getByRole("button", { name: /^Basics/ })).toBeVisible();
 	expect(panel.getByText("v_nom")).toBeVisible();
 	expect(panel.getByText("kV")).toBeVisible();
@@ -439,7 +438,7 @@ test("required fields come first in their own section, then the parameter groups
 	).toBeVisible();
 });
 
-test("the header shows the type's glyph, the name, the type badge and Close", async () => {
+test("the header shows the type's glyph, the name and Close, with no type badge", async () => {
 	// Arrange
 	await openMap();
 
@@ -452,7 +451,7 @@ test("the header shows the type's glyph, the name, the type badge and Close", as
 	const heading = panel.getByRole("heading", { name: "Edit North" });
 	expect(heading).toBeVisible();
 	expect(heading.parentElement?.querySelector("svg")).not.toBeNull();
-	expect(panel.getByText("Bus")).toBeVisible();
+	expect(panel.queryByText("Bus")).toBeNull();
 	expect(panel.getByRole("button", { name: "Close" })).toBeVisible();
 });
 

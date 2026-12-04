@@ -28,7 +28,6 @@ import {
 import { PopupContainer } from "@/components/popup-container";
 import { SetCellsDialog } from "@/components/set-cells-dialog";
 import { PanelHeader } from "@/features/component-panel/panel-header";
-import { useTypeName } from "@/features/component-panel/use-type-name";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
 	axisFingerprint,
@@ -169,10 +168,6 @@ export function SeriesPanel({
 	const output = field.is_output;
 	const readOnly = earlier || output;
 	const component = row.key;
-	const typeName = useTypeName(
-		description.url_token,
-		description.component_type,
-	);
 	const {
 		axisChanged,
 		read,
@@ -383,7 +378,6 @@ export function SeriesPanel({
 				title={row.body.name}
 				subtitle={subtitle}
 				tag={readOnly && <Badge variant="outline">{t`Read-only`}</Badge>}
-				typeName={typeName}
 				headingId={headingId}
 				onClose={onClose}
 				onBack={onBack}

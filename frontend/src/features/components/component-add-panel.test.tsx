@@ -599,7 +599,7 @@ const headerOf = (panel: ReturnType<typeof within>, title: string) => {
 	};
 };
 
-test("the header shows the type's glyph, the title and the type badge in Add, Duplicate and Edit", async () => {
+test("the header shows the type's glyph and the title, with no type badge, in Add, Duplicate and Edit", async () => {
 	// Arrange
 	await open();
 
@@ -629,9 +629,9 @@ test("the header shows the type's glyph, the title and the type badge in Add, Du
 
 	// Assert
 	expect([addHeader, duplicateHeader, editHeader]).toEqual([
-		{ title: "Add generators", glyph: true, badge: true },
-		{ title: "Duplicate Z1 gas", glyph: true, badge: true },
-		{ title: "Edit Z1 gas", glyph: true, badge: true },
+		{ title: "Add generators", glyph: true, badge: false },
+		{ title: "Duplicate Z1 gas", glyph: true, badge: false },
+		{ title: "Edit Z1 gas", glyph: true, badge: false },
 	]);
 });
 

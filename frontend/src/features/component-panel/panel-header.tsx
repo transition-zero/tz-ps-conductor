@@ -2,7 +2,6 @@ import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { TooltipButton } from "@/components/tooltip-button";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
-import { Badge } from "@/ui/badge";
 import { ArrowLeftIcon, XIcon } from "@/ui/icons";
 
 export function PanelHeader({
@@ -11,7 +10,6 @@ export function PanelHeader({
 	savedAs,
 	subtitle,
 	tag,
-	typeName,
 	headingId,
 	onClose,
 	closeContainer,
@@ -23,7 +21,6 @@ export function PanelHeader({
 	savedAs?: string;
 	subtitle?: string;
 	tag?: ReactNode;
-	typeName: string;
 	headingId: string;
 	onClose: (() => void) | undefined;
 	closeContainer?: HTMLElement;
@@ -52,7 +49,6 @@ export function PanelHeader({
 						<h2 id={headingId} className="truncate text-base font-semibold">
 							{title}
 						</h2>
-						<Badge variant="secondary">{typeName}</Badge>
 						{tag}
 					</div>
 					{subtitle !== undefined ? (
