@@ -284,6 +284,16 @@ class AggregateGrouping:
     """
     codes: tuple[int, ...]
     count: int
+    over_time: str | None = None
+    """``sum`` or ``mean`` where the statement reduces the time axis away itself, so it
+    answers one row for each group rather than one for each group and timestep. None keeps
+    the time axis, and the caller reduces it.
+
+    A caller asks for this only where nothing it does afterwards needs the rows: no time
+    key, no window and no limit that folds one group into another. A mean over the
+    components is then taken here too, because a mean over time of the sums is not the mean
+    over time of the means."""
+
     window: tuple[int, int] | None = None
     """The timesteps the answer keeps, as the first and one past the last, where the caller
     asked for fewer than the horizon. The statement then reads those timesteps alone, and
@@ -337,9 +347,11 @@ class AggregatePlan:
     """As ``ReducedLeaf.once``, for the cells of the formula itself."""
 
 
-GROUPED_AGGREGATES = frozenset({"sum", "max", "min", "count"})
-"""What a grouped plan combines the components of one group with. A mean takes ``sum``
-and divides by the cells the statement counted."""
+GROUPED_AGGREGATES = frozenset({"sum", "max", "min", "count", "mean"})
+"""What a grouped plan combines the components of one group with. A mean takes ``sum`` and
+divides by the cells the statement counted, except where the statement also reduces over
+time: it then takes ``mean`` and divides here, because the mean over time of the sums is not
+the mean over time of the means."""
 
 
 def build_grouped_plan(
@@ -349,6 +361,7 @@ def build_grouped_plan(
     count: int,
     *,
     window: tuple[int, int] | None = None,
+    over_time: str | None = None,
     is_split_by_sign: bool = False,
 ) -> AggregatePlan:
     """``plan`` answering one number for each group ``codes`` names, instead of one number
@@ -356,12 +369,22 @@ def build_grouped_plan(
     group at all where the formula reads no component axis and answers one group."""
     assert plan.reduction is None, "a formula that states its own reduction answers one number"
     assert aggregate in GROUPED_AGGREGATES, "a mean takes sum and divides by the cell count"
+    assert aggregate != "mean" or over_time is not None, (
+        "a mean is taken here only where this statement also reduces over time"
+    )
     assert len(codes) == len(plan.components), "one group for each component"
     assert plan.has_components or count == 1, "a formula with no component axis is one group"
     _validate_window(window, plan.timestep_count)
+    assert over_time in (None, "sum", "mean"), "a statement reduces time by sum or by mean"
+    assert over_time is None or plan.has_time, "a formula of no time axis has none to reduce"
+    assert over_time is None or aggregate != "count", (
+        "a count answers one row for each group already"
+    )
     return replace(
         plan,
-        grouping=AggregateGrouping(aggregate, tuple(codes), count, window, is_split_by_sign),
+        grouping=AggregateGrouping(
+            aggregate, tuple(codes), count, over_time, window, is_split_by_sign
+        ),
     )
 
 

@@ -136,8 +136,12 @@ def _calculate_column_count(columns: int, negative: FloatGrid | None) -> int:
 
 def validate_read_size(group_count: int, timestep_count: int) -> None:
     """Refuses a read too large for the process, before it builds anything.
-    ``timestep_count`` is the whole horizon, which a time window does not narrow. It counts
-    one number for each row, so a formula of many divisions holds more than it says."""
+
+    ``timestep_count`` is how many timesteps the caller holds a number for: the window
+    where the query names one, 1 where the statement reduces the time axis away itself, and
+    the whole horizon otherwise. It counts one number for each row this process holds, so a
+    formula of many divisions holds more than it says, and it does not bound what the
+    statement groups inside DuckDB, which DuckDB's own memory limit bounds."""
     numbers = max(group_count, 1) * timestep_count
     if numbers > MAX_READ_NUMBERS:
         raise QueryTooLargeError(
