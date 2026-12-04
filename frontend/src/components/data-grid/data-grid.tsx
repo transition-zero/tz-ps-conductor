@@ -174,7 +174,8 @@ export interface DataGridProps<TRow> {
 	sort?: DataGridSort | null;
 	sortOnClient?: boolean;
 	// Held under the other rows whatever the sort or filter, as a total is, and left out
-	// of the count.
+	// of the count. The grid shrinks to its rows and these, up to the space it has, so
+	// they follow the last row, and stay in view while the rows scroll.
 	pinnedBottomRows?: TRow[];
 	// Every column's id in its new order, once a header has been dragged to a new place.
 	// Columns move only with it.
@@ -610,7 +611,8 @@ export function DataGrid<TRow>({
 		},
 		[attach],
 	);
-	const sizesToRows = foot !== undefined && !fitRows;
+	const pinned = pinnedBottomRows?.length ?? 0;
+	const sizesToRows = (foot !== undefined || pinned > 0) && !fitRows;
 	const [rowsHeight, setRowsHeight] = useState<number>();
 	// The grid shows its horizontal scrollbar a while after the columns change, and
 	// says nothing when it does.
@@ -654,7 +656,8 @@ export function DataGrid<TRow>({
 					? 0
 					: EMPTY_BODY
 				: count * api.getSizesForCurrentTheme().rowHeight;
-		setRowsHeight(header.offsetHeight + body + scrollbar);
+		const below = pinned * api.getSizesForCurrentTheme().rowHeight;
+		setRowsHeight(header.offsetHeight + body + below + scrollbar);
 	};
 	const latestFit = useRef(fitToRows);
 	latestFit.current = fitToRows;
