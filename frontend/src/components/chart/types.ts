@@ -133,6 +133,8 @@ export interface ChartPanelProps extends PanelProps {
 	labelRoom?: readonly [number, number];
 	/** Draws a bar chart's value axis in a strip that stays in view while the plot scrolls. */
 	pinAxis?: boolean;
+	/** Draws the value axis in a strip that stays at the left while the plot scrolls sideways. */
+	pinYAxis?: boolean;
 	/** The position under the pointer or chosen by key, as an index into `positions`. */
 	hovered?: number | null;
 	onHover?: (position: number | null) => void;

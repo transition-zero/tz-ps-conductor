@@ -98,6 +98,47 @@ export function useCardResize({
 	const mine = ({ pointerId }: ReactPointerEvent<HTMLElement>) =>
 		start.current?.pointer === pointerId ? start.current : undefined;
 
+	const follow = (event: ReactPointerEvent<HTMLElement>) => {
+		const from = mine(event);
+		const width = grid()?.clientWidth;
+		if (from === undefined || width === undefined) return;
+		const dx = event.clientX - from.x;
+		const dy = event.clientY - from.y;
+		const sideways = from.edge.includes("e")
+			? dx
+			: from.edge.includes("w")
+				? -dx
+				: 0;
+		const down = fixedRows
+			? 0
+			: from.edge.startsWith("s")
+				? dy
+				: from.edge.startsWith("n")
+					? -dy
+					: 0;
+		const room = Math.min(width, from.room);
+		const next = {
+			width: Math.min(room, Math.max(0, from.width + sideways)),
+			height: Math.max(0, from.height + down),
+		};
+		// A card drawn wider than it is saved keeps its saved width until the drag
+		// reaches another.
+		const snap = (drawn: number) =>
+			Math.max(leastCols, snapCols(drawn, width, room)) as ChartCardCols;
+		const snapped = snap(next.width);
+		show({
+			edge: from.edge,
+			...next,
+			cols: snapped === snap(from.width) ? from.cols : snapped,
+			rows:
+				fixedRows || from.edge === "e" || from.edge === "w"
+					? from.rows
+					: snapRows(next.height, leastRows),
+			x: event.clientX,
+			y: event.clientY,
+		});
+	};
+
 	const handle = (edge: ResizeEdge, cols: ChartCardCols, rows: number) => ({
 		onPointerDown(event: ReactPointerEvent<HTMLElement>) {
 			const box = card()?.getBoundingClientRect();
@@ -130,47 +171,13 @@ export function useCardResize({
 			});
 		},
 		onPointerMove(event: ReactPointerEvent<HTMLElement>) {
-			const from = mine(event);
-			const width = grid()?.clientWidth;
-			if (from === undefined || width === undefined) return;
-			const dx = event.clientX - from.x;
-			const dy = event.clientY - from.y;
-			const sideways = from.edge.includes("e")
-				? dx
-				: from.edge.includes("w")
-					? -dx
-					: 0;
-			const down = fixedRows
-				? 0
-				: from.edge.startsWith("s")
-					? dy
-					: from.edge.startsWith("n")
-						? -dy
-						: 0;
-			const room = Math.min(width, from.room);
-			const next = {
-				width: Math.min(room, Math.max(0, from.width + sideways)),
-				height: Math.max(0, from.height + down),
-			};
-			// A card drawn wider than it is saved keeps its saved width until the drag
-			// reaches another.
-			const snap = (drawn: number) =>
-				Math.max(leastCols, snapCols(drawn, width, room)) as ChartCardCols;
-			const snapped = snap(next.width);
-			show({
-				edge: from.edge,
-				...next,
-				cols: snapped === snap(from.width) ? from.cols : snapped,
-				rows:
-					fixedRows || from.edge === "e" || from.edge === "w"
-						? from.rows
-						: snapRows(next.height, leastRows),
-				x: event.clientX,
-				y: event.clientY,
-			});
+			follow(event);
 		},
 		onPointerUp(event: ReactPointerEvent<HTMLElement>) {
-			if (mine(event)) end(true);
+			// A quick release can land past the last pointermove the browser delivered.
+			if (!mine(event)) return;
+			follow(event);
+			end(true);
 		},
 		onPointerCancel(event: ReactPointerEvent<HTMLElement>) {
 			if (mine(event)) end(false);

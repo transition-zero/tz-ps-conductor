@@ -113,6 +113,9 @@ export function DashboardTabs({
 		);
 	};
 	const shown = dashboards.find(({ id }) => id === active);
+	const keptBeforeSolve = (dashboard: Dashboard) =>
+		!dashboard.needs_results &&
+		all.filter(({ needs_results }) => !needs_results).length === 1;
 
 	useLayoutEffect(() => {
 		const element = list.current;
@@ -390,7 +393,14 @@ export function DashboardTabs({
 									: undefined
 							}
 							onDelete={
-								dashboards.length > 1 ? () => void remove(shown) : undefined
+								dashboards.length > 1 && !keptBeforeSolve(shown)
+									? () => void remove(shown)
+									: undefined
+							}
+							deleteRefusal={
+								keptBeforeSolve(shown)
+									? t`Keep one dashboard that shows before a solve`
+									: undefined
 							}
 						/>
 					</div>
@@ -572,6 +582,7 @@ function DashboardTabsMenu({
 	onMoveRight,
 	onRestore,
 	onDelete,
+	deleteRefusal,
 }: {
 	name: string;
 	onRename: () => void;
@@ -580,8 +591,10 @@ function DashboardTabsMenu({
 	onMoveRight?: () => void;
 	onRestore?: () => void;
 	onDelete?: () => void;
+	deleteRefusal?: string;
 }) {
 	const { t } = useLingui();
+	const refusalId = useId();
 	// Rename leaves the menu for the name's field, which the menu's trigger would
 	// otherwise take the focus back from.
 	const toField = useRef(false);
@@ -642,8 +655,24 @@ function DashboardTabsMenu({
 					variant="destructive"
 					disabled={onDelete === undefined}
 					onClick={onDelete}
+					aria-describedby={deleteRefusal && refusalId}
+					className={cn(deleteRefusal && "data-disabled:opacity-100")}
 				>
-					{t`Delete`}
+					{deleteRefusal ? (
+						<>
+							<span
+								className="pointer-events-auto opacity-50"
+								title={deleteRefusal}
+							>
+								{t`Delete`}
+							</span>
+							<span id={refusalId} hidden>
+								{deleteRefusal}
+							</span>
+						</>
+					) : (
+						t`Delete`
+					)}
 				</DropdownMenuItem>
 			</DropdownMenuContent>
 		</DropdownMenu>

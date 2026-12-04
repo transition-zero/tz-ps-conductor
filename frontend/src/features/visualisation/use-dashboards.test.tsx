@@ -676,6 +676,44 @@ describe("writes to one dashboard", () => {
 		expect(stored("a")?.cards).toEqual([]);
 	});
 
+	test("Overwrite whose read fails after Reload leaves a new waiting change alone", async () => {
+		// Arrange
+		const { actions, queryClient } = await actionsOn([
+			{ id: "a", name: "A", cards: [] },
+		]);
+		const key = JSON.stringify(["gb", "zonal", "a"]);
+		renderWithQuery(<Toaster />);
+		dashboards.state.dashboards = dashboards.state.dashboards.map((each) => ({
+			...each,
+			revision: "elsewhere",
+		}));
+		actions.change("a", (cards) => [...cards]);
+		await waitFor(() =>
+			expect(useDashboardSaves.getState().unsaved[key]?.state).toBe("conflict"),
+		);
+		const reading = dashboards.hold("GET");
+		dashboards.refuse("GET", 503);
+
+		// Act
+		const overwritten = actions.overwrite("a");
+		await reading.arrived;
+		await actions.reload("a");
+		// Nothing observes the list here, so Reload's invalidation does not read it again.
+		await queryClient.refetchQueries({
+			queryKey: getListNetworkViewsQueryKey("gb", "zonal"),
+		});
+		actions.change("a", addCard);
+		reading.release();
+		await overwritten;
+
+		// Assert
+		expect(useDashboardSaves.getState().unsaved[key]?.state).toBe("waiting");
+		expect(screen.queryByText("The dashboard was not saved")).toBeNull();
+		await settled();
+		expect(stored("a")?.cards.at(-1)?.id).toBe("added");
+		expect(screen.queryByText("The dashboard was not saved")).toBeNull();
+	});
+
 	test("a change waiting to save is saved after Restore default fails", async () => {
 		// Arrange
 		const { actions } = await actionsOn([

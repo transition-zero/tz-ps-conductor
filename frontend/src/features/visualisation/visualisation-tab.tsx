@@ -23,6 +23,7 @@ import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs"
 import {
 	type ReactNode,
 	type Ref,
+	useCallback,
 	useEffect,
 	useId,
 	useLayoutEffect,
@@ -490,6 +491,7 @@ function VisualisationTabCharts({
 	// showing, Add chart takes it.
 	const [focus, setFocus] = useState<readonly string[]>();
 	const addRef = useRef<HTMLButtonElement>(null);
+	const lift = useRef<Element>(undefined);
 	// dnd-kit builds its accessibility plugin once, so its callbacks read the list as it
 	// is now through this ref.
 	const announcements = useRef<Announcements>(undefined);
@@ -1097,6 +1099,11 @@ function VisualisationTabCharts({
 			<div className="group/cards flex flex-col gap-4">
 				<DragDropProvider
 					plugins={(defaults) => [...defaults, accessibility]}
+					// Copied before the card draws itself as a drop slot.
+					onBeforeDragStart={({ operation: { source } }) => {
+						const drawn = source?.element?.firstElementChild;
+						lift.current = drawn ? frozenCopy(drawn) : undefined;
+					}}
 					onDragEnd={({ operation: { source }, canceled }) => {
 						if (canceled || !isSortable(source)) return;
 						const from = shown[source.initialIndex];
@@ -1285,16 +1292,14 @@ function VisualisationTabCharts({
 					</div>
 					<DragOverlay>
 						{(source) => {
-							const card = shown.find(({ id }) => id === source.id);
 							const box = source.element?.getBoundingClientRect();
 							return (
-								card && (
-									<div
-										className="flex items-start rounded-lg border bg-card px-4 py-3 font-medium text-sm shadow-float"
-										style={{ width: box?.width, height: box?.height }}
-									>
-										<span className="truncate">{titled(card)}</span>
-									</div>
+								lift.current && (
+									<VisualisationTabLift
+										copy={lift.current}
+										width={box?.width}
+										height={box?.height}
+									/>
 								)
 							);
 						}}
@@ -1419,6 +1424,42 @@ function VisualisationTabTitle({
 				</p>
 			)}
 		</Editable>
+	);
+}
+
+/** A copy of a card as drawn: no React, so a drag starts without drawing or querying it again. */
+function frozenCopy(drawn: Element) {
+	const copy = drawn.cloneNode(true) as Element;
+	for (const handle of copy.querySelectorAll("[data-resize]")) handle.remove();
+	const canvases = copy.querySelectorAll("canvas");
+	drawn.querySelectorAll("canvas").forEach((canvas, index) => {
+		canvases[index]?.getContext("2d")?.drawImage(canvas, 0, 0);
+	});
+	return copy;
+}
+
+function VisualisationTabLift({
+	copy,
+	width,
+	height,
+}: {
+	copy: Element;
+	width?: number;
+	height?: number;
+}) {
+	const hold = useCallback(
+		(node: HTMLDivElement | null) => node?.replaceChildren(copy),
+		[copy],
+	);
+	return (
+		<div
+			ref={hold}
+			data-card-lift
+			inert
+			aria-hidden
+			className="pointer-events-none rounded-lg shadow-float"
+			style={{ width, height }}
+		/>
 	);
 }
 
