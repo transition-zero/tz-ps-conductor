@@ -18,6 +18,7 @@ from tz_ps_expression_sql._plan import (
     ReducedLeaf,
     StoredLeaf,
     TimestepLeaf,
+    build_reduced_once_column,
 )
 
 _ComponentLeaf = StoredLeaf | GivenLeaf | ReducedLeaf
@@ -124,10 +125,13 @@ class AggregateStatement:
 def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
     parameters: list[object] = []
     parts = [
-        _build_axis(plan.timestep_count, parameters),
+        _build_axis(plan, parameters),
         *(_build_given(leaf, parameters) for leaf in plan.given),
-        *(_build_stored(leaf, parameters) for leaf in plan.stored),
-        *(_build_by_timestep(leaf, parameters) for leaf in plan.by_timestep),
+        *(_build_stored(leaf, parameters, _find_read_window(plan)) for leaf in plan.stored),
+        *(
+            _build_by_timestep(leaf, parameters, _find_read_window(plan))
+            for leaf in plan.by_timestep
+        ),
         *(_build_reduced(leaf, plan, parameters) for leaf in plan.reduced),
         _build_components(
             _COMPONENTS,
@@ -136,7 +140,7 @@ def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
             plan.grouping,
             is_typed=_is_read_typed(plan),
         ),
-        _build_weights(_WEIGHTS, plan.weighting, parameters),
+        _build_weights(_WEIGHTS, plan.weighting, parameters, _find_window(plan)),
         _build_cells(plan),
         *(_build_divisor_cells(plan, divisor, parameters) for divisor in plan.divisors),
     ]
@@ -212,11 +216,17 @@ def _build_given(leaf: GivenLeaf, parameters: list[object]) -> str:
     return f"{leaf.alias} AS (SELECT {', '.join(columns)})"
 
 
-def _build_stored(leaf: StoredLeaf, parameters: list[object]) -> str:
+def _build_stored(
+    leaf: StoredLeaf, parameters: list[object], window: tuple[int, int] | None = None
+) -> str:
     """A series' gaps stay in, so a leaf that falls back can tell a series of nothing but
     gaps from a component that stores no series. That leaf takes a second part naming the
     components the version stores it for: reading its own rows again instead would make
-    DuckDB hold every one of them."""
+    DuckDB hold every one of them.
+
+    A window narrows the rows this leaf reads, and never the rows that name those
+    components: a component whose series lies outside the window still stores one, so it
+    must not fall back to its one number there."""
     table, column = (MEASURES_TABLE, "name") if leaf.is_measure else (SERIES_TABLE, "attribute")
     step = f"{_TIMESTEP} IS NOT NULL" if leaf.is_over_time else f"{_TIMESTEP} IS NULL"
     if leaf.component_type is None:
@@ -226,7 +236,8 @@ def _build_stored(leaf: StoredLeaf, parameters: list[object]) -> str:
         held = f"WHERE lower({_COMPONENT_TYPE}) = lower(?) AND {column} = ? AND {step}"
         parameters.extend([leaf.component_type, leaf.name])
     columns = f"{_build_component_columns(leaf)}, {_TIMESTEP}"
-    parts = [f"{leaf.alias} AS (SELECT {columns}, value FROM {table} {held})"]
+    read = held if not leaf.is_over_time else held + _build_window_filter(window, parameters)
+    parts = [f"{leaf.alias} AS (SELECT {columns}, value FROM {table} {read})"]
     if leaf.targets is not None:
         parameters.extend([[key.name for key in leaf.components], list(leaf.targets)])
         parts.append(
@@ -243,11 +254,13 @@ def _build_stored(leaf: StoredLeaf, parameters: list[object]) -> str:
 def _build_stored_names(leaf: StoredLeaf, table: str, held: str) -> str:
     """The components the version stores this leaf's series for, which a step reads
     through its targets: a component whose target stores one does not fall back."""
-    stored = f"SELECT DISTINCT {_COMPONENT} FROM {table} {held}"
+    named = _build_component_columns(leaf)
+    stored = f"SELECT DISTINCT {named} FROM {table} {held}"
     if leaf.targets is None:
         return stored
+    stepped = named.replace(_COMPONENT, f"targets.{_COMPONENT}", 1)
     return (
-        f"SELECT DISTINCT targets.{_COMPONENT} FROM ({stored}) AS stored "
+        f"SELECT DISTINCT {stepped} FROM ({stored}) AS stored "
         f"JOIN {_build_targets(leaf)} AS targets ON targets.{_TARGET} = stored.{_COMPONENT}"
     )
 
@@ -260,31 +273,80 @@ def _build_names(leaf: StoredLeaf) -> str:
     return f"{leaf.alias}_names"
 
 
-def _build_by_timestep(leaf: TimestepLeaf, parameters: list[object]) -> str:
+def _build_by_timestep(
+    leaf: TimestepLeaf, parameters: list[object], window: tuple[int, int] | None = None
+) -> str:
     """One value per timestep that every component shares. The list arrives whole and is
     indexed from one, as the weighting is."""
     parameters.append(list(leaf.numbers))
     return (
         f"{leaf.alias} AS (SELECT {_TIMESTEP}, held[{_TIMESTEP} + 1] AS value "
-        f"FROM (SELECT ?::DOUBLE[] AS held), {_AXIS})"
+        f"FROM (SELECT ?::DOUBLE[] AS held), {_build_axis_rows(window, parameters)})"
     )
 
 
-def _build_axis(timestep_count: int, parameters: list[object]) -> str:
+def _find_window(plan: AggregatePlan) -> tuple[int, int] | None:
+    """The timesteps the answer keeps, where the caller asked for fewer than the horizon."""
+    return None if plan.grouping is None else plan.grouping.window
+
+
+def _find_read_window(plan: AggregatePlan) -> tuple[int, int] | None:
+    """The window a leaf may read alone. A reduction written inside the formula reads the
+    whole horizon, and its cells read the same leaves, so a plan that holds one reads every
+    timestep and lets the weighting narrow the answer."""
+    return None if plan.reduced else _find_window(plan)
+
+
+def _build_axis(plan: AggregatePlan, parameters: list[object]) -> str:
     """The time axis, declared before every leaf: a value a component falls back to is read
-    at each of these timesteps, and a leaf can be read before any weighting is."""
-    parameters.append(timestep_count)
+    at each of these timesteps, and a leaf can be read before any weighting is.
+
+    A read window narrows it, which is what keeps a fallback from crossing every component
+    with every timestep of the horizon. That is safe because a plan holding a reduction
+    written inside the formula takes no read window, and such a reduction is the one reader
+    of this axis that needs the whole horizon."""
+    window = _find_read_window(plan)
+    if window is not None:
+        parameters.extend(window)
+        return f"{_AXIS} AS (SELECT * FROM range(?, ?) AS axis({_TIMESTEP}))"
+    parameters.append(plan.timestep_count)
     return f"{_AXIS} AS (SELECT * FROM range(?) AS axis({_TIMESTEP}))"
 
 
-def _build_weights(alias: str, weighting: Sequence[float], parameters: list[object]) -> str:
+def _build_weights(
+    alias: str,
+    weighting: Sequence[float],
+    parameters: list[object],
+    window: tuple[int, int] | None = None,
+) -> str:
     """The weighting as one row per timestep. The list arrives whole and is indexed from
-    one."""
+    one, so a window takes its own rows from the list by the same index.
+
+    Every cell of the answer joins these rows, so a window here is what narrows the answer
+    to the timesteps the caller asked for."""
     parameters.append(list(weighting))
     return (
         f"{alias} AS (SELECT {_TIMESTEP}, held[{_TIMESTEP} + 1] AS {_WEIGHT} "
-        f"FROM (SELECT ?::DOUBLE[] AS held), {_AXIS})"
+        f"FROM (SELECT ?::DOUBLE[] AS held), {_build_axis_rows(window, parameters)})"
     )
+
+
+def _build_window_filter(window: tuple[int, int] | None, parameters: list[object]) -> str:
+    """What narrows a stored read to the window, so the scan reads the window's rows alone
+    rather than every row of the horizon."""
+    if window is None:
+        return ""
+    parameters.extend(window)
+    return f" AND {_TIMESTEP} >= ? AND {_TIMESTEP} < ?"
+
+
+def _build_axis_rows(window: tuple[int, int] | None, parameters: list[object]) -> str:
+    """The whole time axis, or a window's own rows of it, named by their place in the
+    whole."""
+    if window is None:
+        return _AXIS
+    parameters.extend(window)
+    return f"(SELECT * FROM range(?, ?) AS axis({_TIMESTEP}))"
 
 
 def _build_reduced(leaf: ReducedLeaf, plan: AggregatePlan, parameters: list[object]) -> str:
@@ -352,8 +414,19 @@ def _build_reduced_rows(leaf: ReducedLeaf, components: str) -> str:
         return f"SELECT {named}, {value} FROM {source} GROUP BY {named} {held}"
     if leaf.is_by_timestep:
         source = f"{_AXIS} LEFT JOIN {leaf.alias}_cells USING ({_TIMESTEP})"
-        return f"SELECT {_TIMESTEP}, {value} FROM {source} GROUP BY {_TIMESTEP} {held}"
+        columns = f"{_TIMESTEP}, {value}{_build_answered_once(leaf)}"
+        return f"SELECT {columns} FROM {source} GROUP BY {_TIMESTEP} {held}"
     return f"SELECT {value} FROM {leaf.alias}_cells {held}"
+
+
+def _build_answered_once(leaf: ReducedLeaf) -> str:
+    """What a reduction over the components answers as its own once-charged part: the part
+    its cells charge, added up, and divided by what a mean counted."""
+    if leaf.once is None:
+        return ""
+    summed = f"coalesce(sum({_ONCE}), 0.0)"
+    divided = f"{summed} / nullif(sum({_WEIGHT}), 0)" if leaf.reduction == "mean" else summed
+    return f", {divided} AS {_ONCE}"
 
 
 def _build_cells(plan: AggregatePlan) -> str:
@@ -469,14 +542,16 @@ def _build_sources(
     """The widest leaf leads, so the statement never crosses every component with every
     timestep: an inner join to the rows that exist does that work instead. A value every
     component shares leads only where no other leaf can, because it holds one row per
-    timestep and crossing it with the components is the widest join there is."""
+    timestep and crossing it with the components is the widest join there is. No optional
+    leaf of either kind leads: it holds no row of its own, so leading with it would drop
+    every timestep it has a gap at from the rest of the formula as well."""
     ordered = _list_leaves_widest_first(leaves)
-    shared = list(by_timestep)
+    shared = _list_shared_required_first(by_timestep)
     if ordered and not _is_optional(ordered[0]):
         sources = _build_led_sources(ordered, components, weights, has_time=has_time)
     elif ordered:
         sources = _build_crossed_sources(ordered, components, weights, has_time=has_time)
-    elif shared:
+    elif shared and not _is_shared_optional(shared[0]):
         sources = [f"{_build_shared_subquery(shared[0])} AS {shared[0].alias}_held"]
         shared = shared[1:]
         sources.append(f"CROSS JOIN {components}")
@@ -487,14 +562,11 @@ def _build_sources(
         if has_time:
             sources.append(_build_weights_join(weights, leading=False))
     sources.extend(
-        f"JOIN {_build_shared_subquery(leaf)} AS {leaf.alias}_held USING ({_TIMESTEP})"
+        f"{_build_shared_join(leaf)} {_build_shared_subquery(leaf)} AS {leaf.alias}_held "
+        f"USING ({_TIMESTEP})"
         for leaf in shared
     )
-    sources.extend(
-        f"CROSS JOIN (SELECT value AS {leaf.alias} FROM {leaf.alias} WHERE value IS NOT NULL) "
-        f"AS {leaf.alias}_held"
-        for leaf in scalars
-    )
+    sources.extend(_build_scalar_join(leaf) for leaf in scalars)
     return " ".join(sources)
 
 
@@ -536,7 +608,40 @@ def _build_weights_join(weights: str, *, leading: bool) -> str:
 
 
 def _build_shared_subquery(leaf: _SharedLeaf) -> str:
-    return f"(SELECT {_TIMESTEP}, value AS {leaf.alias} FROM {leaf.alias} WHERE value IS NOT NULL)"
+    columns = f"{_TIMESTEP}, value AS {leaf.alias}"
+    if isinstance(leaf, ReducedLeaf) and leaf.is_by_timestep and leaf.once is not None:
+        columns = f"{columns}, {_ONCE} AS {build_reduced_once_column(leaf.alias)}"
+    return f"(SELECT {columns} FROM {leaf.alias} WHERE value IS NOT NULL)"
+
+
+def _build_scalar_join(leaf: ReducedLeaf) -> str:
+    """One number the whole formula reads. An optional one joins on the left and keeps no
+    row of its own, so the cell stands and the branch that reads it holds no value."""
+    if leaf.is_optional:
+        return (
+            f"LEFT JOIN (SELECT value AS {leaf.alias} FROM {leaf.alias}) "
+            f"AS {leaf.alias}_held ON TRUE"
+        )
+    return (
+        f"CROSS JOIN (SELECT value AS {leaf.alias} FROM {leaf.alias} WHERE value IS NOT NULL) "
+        f"AS {leaf.alias}_held"
+    )
+
+
+def _build_shared_join(leaf: _SharedLeaf) -> str:
+    return "LEFT JOIN" if _is_shared_optional(leaf) else "JOIN"
+
+
+def _is_shared_optional(leaf: _SharedLeaf) -> bool:
+    return leaf.is_optional
+
+
+def _list_shared_required_first(leaves: Sequence[_SharedLeaf]) -> list[_SharedLeaf]:
+    """An optional shared leaf never leads, because it adds no timestep of its own: the
+    timesteps it keeps are the ones the leaves before it hold."""
+    return [leaf for leaf in leaves if not _is_shared_optional(leaf)] + [
+        leaf for leaf in leaves if _is_shared_optional(leaf)
+    ]
 
 
 def _list_leaves_widest_first(leaves: Sequence[_ComponentLeaf]) -> list[_ComponentLeaf]:
@@ -571,7 +676,7 @@ def _build_leaf_join(leaf: _ComponentLeaf) -> str:
 
 
 def _is_optional(leaf: _ComponentLeaf) -> bool:
-    return isinstance(leaf, StoredLeaf | GivenLeaf) and leaf.is_optional
+    return leaf.is_optional
 
 
 def _build_leaf_subquery(leaf: _ComponentLeaf) -> str:
@@ -605,11 +710,14 @@ def _build_fallback_rows(leaf: StoredLeaf, fallback: str) -> str:
     component with no row at all takes it, gap rows included, so a stored series of
     nothing but gaps holds nothing, as the engine reads it. The stored rows stream as they
     are, and the count of components bounds what the fallback adds."""
+    columns = _list_component_columns(leaf)
+    named = ", ".join(f"{fallback}.{column}" for column in columns)
+    matched = " AND ".join(f"stored.{column} = {fallback}.{column}" for column in columns)
     return (
-        f"UNION ALL SELECT {fallback}.{_COMPONENT}, axis.{_TIMESTEP}, {fallback}.value "
+        f"UNION ALL SELECT {named}, axis.{_TIMESTEP}, {fallback}.value "
         f"FROM {fallback} CROSS JOIN {_AXIS} AS axis "
-        f"WHERE {fallback}.value IS NOT NULL AND {fallback}.{_COMPONENT} NOT IN "
-        f"(SELECT {_COMPONENT} FROM {_build_names(leaf)})"
+        f"WHERE {fallback}.value IS NOT NULL AND NOT EXISTS "
+        f"(SELECT 1 FROM {_build_names(leaf)} AS stored WHERE {matched})"
     )
 
 
@@ -620,10 +728,14 @@ def _build_leaf_columns(leaf: _ComponentLeaf) -> str:
 
 
 def _build_component_columns(leaf: _ComponentLeaf) -> str:
+    return ", ".join(_list_component_columns(leaf))
+
+
+def _list_component_columns(leaf: _ComponentLeaf) -> list[str]:
     """The columns that name one component of ``leaf``. A leaf holding components of
     several types names each by its type and its name together, because a name is unique
     inside its type and not across types."""
-    return f"{_COMPONENT_TYPE}, {_COMPONENT}" if _is_typed(leaf) else _COMPONENT
+    return [_COMPONENT_TYPE, _COMPONENT] if _is_typed(leaf) else [_COMPONENT]
 
 
 def _is_typed(leaf: _ComponentLeaf) -> bool:
@@ -673,6 +785,8 @@ def _build_answered(plan: AggregatePlan) -> str:
             f"0::BIGINT AS {COUNT_COLUMN}, NULL::DOUBLE AS {NEGATIVE_COLUMN} FROM {_CELLS}"
         )
     grouping = plan.grouping
+    if grouping.over_time is not None:
+        return _build_reduced_over_time(plan, grouping)
     is_by_step = plan.has_time and grouping.aggregate != _COUNT
     step = _TIMESTEP if is_by_step else f"NULL::INTEGER AS {_TIMESTEP}"
     grouped = f"{_GROUP}, {_TIMESTEP}" if is_by_step else _GROUP
@@ -683,6 +797,64 @@ def _build_answered(plan: AggregatePlan) -> str:
         f"{_build_negative(grouping)} AS {NEGATIVE_COLUMN} "
         f"FROM {_CELLS} GROUP BY {grouped}"
     )
+
+
+def _is_scaled_by_weighting(plan: AggregatePlan) -> bool:
+    """Whether a reduction over time multiplies each timestep by its weighting. A value
+    already in energy takes no weighting, and ``hours`` of 1 or of nothing says that. The
+    caller's own reduction reads the same rule from ``Cells.build_sum_scale``, so the two
+    must stay in step."""
+    return plan.hours not in (1, None)
+
+
+_STEPPED = "stepped"
+
+_FIGURE = "figure"
+
+_NEGATIVE_FIGURE = "negative_figure"
+
+
+def _build_reduced_over_time(plan: AggregatePlan, grouping: AggregateGrouping) -> str:
+    """One row for each group, with the time axis reduced away here rather than by the
+    caller, so the caller holds a row for each group and not a row for each timestep of it.
+
+    Each timestep's figure scales by the weighting unless the value is already an energy,
+    which is what ``hours`` of 1 or of nothing says. A mean divides the scaled sum by the
+    weighting of the timesteps that held a cell, never by their count. The caller reads
+    ``cell_count`` as 1, because one row is one group and nothing folds here."""
+    weight = f" * {_WEIGHT}" if _is_scaled_by_weighting(plan) else ""
+    summed = f"coalesce(sum({_FIGURE}{weight}), 0.0)"
+    negative = (
+        f"coalesce(sum({_NEGATIVE_FIGURE}{weight}), 0.0)"
+        if grouping.is_split_by_sign
+        else "NULL::DOUBLE"
+    )
+    if grouping.over_time == "mean":
+        divisor = f"nullif(sum({_WEIGHT}), 0)"
+        answer = f"{summed} / {divisor}"
+        negative = f"{negative} / {divisor}" if grouping.is_split_by_sign else negative
+        held = f"sum({_WEIGHT}) > 0"
+    else:
+        answer = summed
+        held = "true"
+    return (
+        f"SELECT {_GROUP} AS {GROUP_COLUMN}, NULL::INTEGER AS {_TIMESTEP}, "
+        f"{answer} AS {ANSWER_COLUMN}, {held} AS {HELD_COLUMN}, "
+        f"1::BIGINT AS {COUNT_COLUMN}, {negative} AS {NEGATIVE_COLUMN} "
+        f"FROM ({_build_stepped(plan, grouping)}) AS {_STEPPED} "
+        f"JOIN {_WEIGHTS} USING ({_TIMESTEP}) GROUP BY {_GROUP}"
+    )
+
+
+def _build_stepped(plan: AggregatePlan, grouping: AggregateGrouping) -> str:
+    """Each group's figure at each timestep, which the reduction above reads. A mean over
+    the components is taken here, because the mean over time of the sums is not the mean
+    over time of the means."""
+    combined = _build_combined(grouping.aggregate, _build_counted_columns(plan))
+    columns = [_GROUP, _TIMESTEP, f"({combined}) AS {_FIGURE}"]
+    if grouping.is_split_by_sign:
+        columns.append(f"({_build_negative(grouping)}) AS {_NEGATIVE_FIGURE}")
+    return f"SELECT {', '.join(columns)} FROM {_CELLS} GROUP BY {_GROUP}, {_TIMESTEP}"
 
 
 def _build_negative(grouping: AggregateGrouping) -> str:
@@ -715,6 +887,8 @@ def _build_combined(aggregate: str, counted: str) -> str:
     match aggregate:
         case "sum":
             return f"sum({_VALUE})"
+        case "mean":
+            return f"sum({_VALUE}) / nullif(count(*), 0)"
         case "count":
             # A component counts once however many of its timesteps hold a cell.
             return f"count(DISTINCT ({counted}))::DOUBLE"

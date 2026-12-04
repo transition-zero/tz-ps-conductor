@@ -155,7 +155,7 @@ matches nothing does not keep it from being read.
 
 
 @pytest.mark.parametrize("text", FORMULAS)
-def test_the_statement_answers_what_the_engine_answers(
+def test_the_statement_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
@@ -392,11 +392,11 @@ def test_a_mean_over_cells_that_weigh_nothing_holds_nothing(
 @pytest.mark.parametrize("text", REFUSED_BY_BOTH)
 def test_a_zero_divisor_refuses_the_formula_both_ways(
     text: str,
-    calculate_engine: Callable[[str], tuple[float | None, bool]],
+    read_captured_answer: Callable[[str], tuple[float | None, bool]],
     read_statement: Callable[[str], tuple[float | None, bool]],
 ) -> None:
     with pytest.raises(DivisionByZeroError):
-        calculate_engine(text)
+        read_captured_answer(text)
 
     with pytest.raises(DivisionByZeroError):
         read_statement(text)
@@ -435,7 +435,7 @@ does."""
 
 
 @pytest.mark.parametrize("text", NO_COMPONENT_FORMULAS)
-def test_a_formula_that_reads_no_component_answers_what_the_engine_answers(
+def test_a_formula_that_reads_no_component_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
@@ -454,14 +454,34 @@ ONCE_CHARGED_FORMULAS = [
     "mean(opex(Generator[carrier = 'gas']))",
     "sum(mean(opex(Generator), over=time))",
     "mean(opex(Generator) > 0)",
+    "mean(opex())",
+    "mean(opex() * 2)",
+    "mean(opex() - opex())",
+    "mean(where(Generator.p > 0, opex()))",
+    "mean(opex(Generator['g0']))",
+    "mean(opex(Generator['g1']))",
+    "mean(opex(Link['g0']))",
+    "mean(opex(Generator['nothing']))",
+    "mean(opex(Generator['g0']) * 2)",
+    "mean(opex(Generator['g0']) + Generator.marginal_cost)",
+    "mean(max(opex(Generator), over=time))",
+    "mean(min(opex(Generator), over=time))",
+    "mean(sum(opex(Generator), over=time))",
+    "mean(max(opex(Generator), over=components))",
+    "sum(max(opex(Generator), over=time))",
+    "mean(sum(opex(Generator), over=components))",
+    "mean(mean(opex(Generator), over=components))",
+    "sum(mean(opex(Generator), over=components))",
+    "max(sum(opex(Generator), over=components))",
 ]
 """``opex`` charges each start-up and each shut-down once, whatever its timestep stands
 for, so a mean of it divides that part by the number of cells and the rest by the
-weighting."""
+weighting. With no selection it reads each type that holds it, and a type that declares no
+start-up charges 0: the fixture's Link holds an ``opex`` and declares none."""
 
 
 @pytest.mark.parametrize("text", ONCE_CHARGED_FORMULAS)
-def test_a_mean_of_a_once_charged_cost_answers_what_the_engine_answers(
+def test_a_mean_of_a_once_charged_cost_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
@@ -489,6 +509,21 @@ BRANCH_ONLY_FORMULAS = [
     "mean(Generator.p + where(Generator.p_nom > 0, Generator.p_max_pu, Generator.p))",
     "mean(Generator.p_nom * where(Generator.p > 0, Generator.p_max_pu, Generator.p_nom))",
     "min(Generator.p + where(Generator.p_nom > 0, Generator.p_max_pu, Generator.p))",
+    "sum(where(Generator.p > 0, curtailment(Generator), Generator.p_nom))",
+    "mean(where(Generator.p > 0, curtailment(Generator), Generator.p_nom))",
+    "sum(where(Generator.p > 0, Generator.p_nom, curtailment(Generator)))",
+    "max(where(Generator.p > 0, curtailment(Generator), 0))",
+    "sum(where(Generator.p > 0, supply(Generator['g2']), Generator.p_nom))",
+    "mean(where(Generator.p > 0, supply(Generator['g2']), Generator.p_nom))",
+    "sum(where(Generator.p > 0, Generator.p_nom, supply(Generator['g2'])))",
+    "sum(where(Generator.p > 0, sum(Generator.p, over=components), Generator.p_nom))",
+    "sum(where(Generator.p > 0, max(Generator.p, over=components), Generator.p_nom))",
+    "mean(where(Generator.p > 0, sum(Generator.p, over=components), Generator.p_nom))",
+    "sum(where(Generator.p > 0, Generator.p_nom, sum(Generator.p, over=components)))",
+    "sum(where(Generator.p > 0, mean(Generator.p, over=time), Generator.p_nom))",
+    "sum(where(Generator.p > 0, Generator.p_nom, mean(Generator.p, over=time)))",
+    "sum(where(Generator.p > 0, sum(Generator.p), Generator.p_nom))",
+    "mean(where(Generator.p > 0, sum(Generator.p), Generator.p_nom))",
 ]
 """Each branch of the ``where`` reads a value the other does not. The cell stands wherever
 the branch the condition picks holds its own value, so a gap in the branch the condition
@@ -496,12 +531,17 @@ does not pick takes nothing away.
 
 Several read ``Generator.p_nom``, which only two components hold, and pick a branch that
 g1 has no value for. The cell is then a gap, and a mean must neither count it nor weigh
-it. The last four also read outside the ``where`` the value one branch reads, so the cell
-is a gap wherever the formula around the ``where`` needs that value and finds none."""
+it. Four of them also read outside the ``where`` the value one branch reads, so the cell
+is a gap wherever the formula around the ``where`` needs that value and finds none.
+
+The last seven read in one branch a value every component shares: ``curtailment`` counts
+the hours of its timestep, and a measure of one named component answers one number for
+each timestep. g2 holds no supply at the third timestep, so that timestep must keep its
+cell for every other component."""
 
 
 @pytest.mark.parametrize("text", BRANCH_ONLY_FORMULAS)
-def test_a_where_whose_branches_read_apart_answers_what_the_engine_answers(
+def test_a_where_whose_branches_read_apart_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
@@ -529,7 +569,32 @@ generator's name, so the two rows stay apart only where the type travels with th
 
 
 @pytest.mark.parametrize("text", SEVERAL_TYPE_FORMULAS)
-def test_a_measure_of_several_types_answers_what_the_engine_answers(
+def test_a_measure_of_several_types_answers_what_the_engine_answered(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
+MIXED_KEY_FORMULAS = [
+    "sum(supply() + Generator.p_nom - Link.p_nom)",
+    "mean(supply() + Generator.p_nom - Link.p_nom)",
+    "max(supply() + Generator.p_nom - Link.p_nom)",
+    "sum(Generator.p_nom - Link.p_nom + supply())",
+    "sum(supply() * Generator.p_nom / Link.p_nom)",
+    "sum(opex() + Generator.p_nom - Link.p_nom)",
+    "sum(supply() - Link.p_nom)",
+    "sum(Generator.p_nom - Link.p_nom)",
+    "sum(where(supply() > 0, Generator.p_nom - Link.p_nom))",
+    "sum(where(Generator.p_nom > 0, supply() - Link.p_nom))",
+]
+"""The engine reads each operation's key from its two sides alone, so one formula can pair
+by the type and the name together and then by the name alone. ``supply()`` holds two types
+and pairs by both, which leaves generators; the generators then pair with the links by
+name."""
+
+
+@pytest.mark.parametrize("text", MIXED_KEY_FORMULAS)
+def test_a_formula_that_pairs_both_ways_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
@@ -550,7 +615,7 @@ cell away from the branch around it alone."""
 
 
 @pytest.mark.parametrize("text", NESTED_WHERE_FORMULAS)
-def test_a_where_inside_a_where_answers_what_the_engine_answers(
+def test_a_where_inside_a_where_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
@@ -577,14 +642,14 @@ formula: a zero divisor and a component that holds no number of a measure are bo
 
 
 @pytest.mark.parametrize("text", GENERIC_BUILT_IN_FORMULAS)
-def test_a_generic_built_in_answers_what_the_engine_answers(
+def test_a_generic_built_in_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
 
 
 @pytest.mark.parametrize("text", INNER_REDUCTION_FORMULAS)
-def test_a_reduction_inside_a_formula_answers_what_the_engine_answers(
+def test_a_reduction_inside_a_formula_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)

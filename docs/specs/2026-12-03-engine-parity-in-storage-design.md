@@ -1,0 +1,705 @@
+# Engine parity in storage
+
+Status: in progress. Owner decision of 2026-12-03.
+
+## Why
+
+`docs/specs/2026-12-03-formula-subset-in-storage-design.md` moved every value query into
+one compiled DuckDB statement and left a list of formulas the statement refuses. The owner
+wants the numpy engine (`tz_ps_expressions.evaluation`) deleted. The engine answers each of
+those refused formulas today, so a deletion would take answers away from a user.
+
+**The rule this part works to: the statement must answer every formula the engine answers,
+before the engine goes.**
+
+## How a refusal was shown to be a parity gap
+
+Each refused formula was run through the engine on the conformance fixture. Each one
+answered a number. A formula the engine also refuses is not a gap, and the language's own
+refusals, such as a sum that is neither a power nor an energy, are not gaps either.
+
+| Formula | What the engine answers |
+| --- | --- |
+| `mean(opex(Generator['g0']))` | 340.375 |
+| `mean(opex())` | 125.29166666666667 |
+| `sum(max(opex(Generator), over=time))` | 1900.0 |
+| `sum(where(Generator.p > 0, curtailment(Generator), Generator.p_nom))` | inf |
+| `sum(where(Generator.p > 0, sum(Generator.p), Generator.p_nom))` | 3206.5 |
+| `sum(supply() + Generator.p_nom - Link.p_nom)` | 346.0 |
+
+## 1. A mean of opex with no selection
+
+`opex` charges a start-up and a shut-down once, whatever the hours its timestep stands for,
+so a mean divides that part by the number of cells and the rest by the weighting. The
+charge is a pair of attributes, the event and its cost, that one component type declares.
+A measure with no selection reads several types, and the plan had no one type to read the
+pair from.
+
+**Decided: read a pair for each type, and add them.** A component of another type reads no
+number for that type's pair, so it charges 0. A type that declares no pair contributes
+nothing.
+
+The read of the cost must name a component of the charge's own type alone. Two types can
+hold one name, so a read by name alone would charge a link the generator of that name's
+start-up.
+
+## 2. A mean of opex of one named component
+
+A measure of one named component answers one number for each timestep and no component
+dimension. Its charge has no component dimension either.
+
+**Decided: read the charge as one number for each timestep,** in the same shape as the
+measure beside it, rather than as a per-component join.
+
+## 3. A reduction of opex inside a mean
+
+Only a mean that removes the time axis reads the once-charged part. Every other reduction
+of a once-charged value was refused.
+
+**Decided: a reduction that removes the time axis answers no once-charged part.** Its cells
+already hold the charge, and nothing divides by the weighting again, so the formula
+compiles and answers what the engine answers. The engine decides the same way.
+
+A reduction over the components keeps the time axis, so the cells around it still divide by
+the weighting and the reduction must answer a part of its own. Section 5 does that.
+
+## 4. A where that reads a shared value in one branch
+
+One aggregate reads a cell only where every value the cell names is held. A value that one
+branch of a `where` alone reads would take the cell away from the other branch too, so a
+leaf read in one branch alone joins on the left. Only a leaf read for each component could
+do that, and a value every component shares could not, so the formula was refused.
+
+**Decided: every kind of leaf can join on the left.** Three more kinds now do: one value per
+timestep, a reduction written inside the formula, and the one number such a reduction
+answers for the whole version. The one number joins with `ON TRUE`, because it holds no
+timestep to join on.
+
+An optional leaf never leads a statement, because it adds no row of its own. That already
+held for a leaf read per component, and now holds for a shared leaf too.
+
+## 5. A once-charged part through a reduction over the components
+
+A reduction over the components leaves one value for each timestep, and the cells around
+it divide by the weighting. Each of those values must therefore carry a once-charged part
+of its own.
+
+**Decided: such a reduction answers a second column beside its value,** named
+`<alias>_once`. A sum adds the once-charged parts of its cells. A mean divides that total
+by what it counted, as the engine does. A maximum, a minimum and a count answer no part,
+again as the engine does.
+
+Two shapes close with it. `mean(sum(opex(Generator), over=components))` reads the column.
+`mean(opex(), over=components)` reads none, because nothing outside it divides by the
+weighting; it was refused only because the gate refused every mean of `opex` over the
+components.
+
+## 6. A value reading several component types beside two reading one each
+
+`sum(supply() + Generator.p_nom - Link.p_nom)` was refused. The engine lines one operation
+up at a time and reads that operation's key from its two sides alone: the component type
+and the name together where one side holds rows of several types, and the name alone
+otherwise. `supply()` holds two types, so the addition pairs by type and name and leaves
+generators; the subtraction then has a single type on each side, so it pairs by name, and
+a generator pairs with the link of that name. The plan lined the whole formula up on one
+key, which cannot do both.
+
+**Decided: the plan reads the axis by the same walk, one operation at a time.** Each node
+answers the components it covers, named as the engine names them, and an operation keeps
+the ones both its sides hold.
+
+**A measure with no selection reads the one component type in force.** The axis walk alone
+is not enough, because a leaf's rows can be renamed. In `sum(where(Generator.p_nom > 0,
+supply() - Link.p_nom))` the subtraction leaves link rows, and the `where` then renames
+them after the generators of the same name. `supply()` must still read the links. The walk
+therefore carries the one type every row of the node it builds carries, and a measure with
+no selection reads only that type. A node whose rows carry several types leaves the type
+in force as it is, and a reduction written inside the formula clears it, because such a
+reduction reads its own axis.
+
+Every leaf is then keyed one way or the other: a leaf of one type joins on the name inside
+that type, and a leaf of several joins on the type and the name together.
+
+## 7. The cells a derived value answers
+
+The derived-values route answers one value for each component and each timestep, not one
+number for the whole formula, so it still read the engine. A plan that states no reduction
+already carries the component axis, and `build_grouped_plan` already reduces one group at a
+time.
+
+**Decided: one group per component answers the grid.** The route asks for a grouped plan
+with one group for each of the plan's components, and a `sum` over each group. A group then
+holds exactly that component's own cell, and the statement answers one row for each
+component and each timestep. No new port call and no new statement are needed.
+
+The cost is that `Cells.once` is not carried. Nothing outside the engine's own tests reads
+it, so nothing downstream changes.
+
+## 8. A network that holds no stored version
+
+Two callers hold their values rather than storing them:
+
+- A workflow `calculate` step reads the network the `solve` step handed over. That network
+  has never been saved, so no version holds its values.
+- A reference preview against a draft reads series under the names the draft gives them,
+  which no stored version knows.
+
+**Decided: the same statement answers both, over rows the caller gives.** The caller reads
+the series and the measures the plan names into arrays and registers them as the two tables
+the statement reads (`read_rows_aggregate`, `tz_ps_datawarehouse`). The statement, the
+weighting and the refusals are then one implementation, so a formula gives one number
+whether its network is saved or not.
+
+**This reverses the decision of 2026-12-03 on `Network.calculate_derived_value`.** That
+decision changed the call's contract to read the stored version, because reading a network
+held in memory looked like work DuckDB would have to learn. It is not: the values already
+arrive as arrays, and registering an array is one call. The contract therefore stands as it
+was, and a workflow step still reads the network it holds. The owner took the earlier
+decision without this cost in front of them: the contract change would have stopped the
+workflow `calculate` step working, because the step runs before the `save` step.
+
+## 9. The engine is deleted
+
+`evaluation.py` held 722 lines. The part of it that is not the engine moved to
+`value_source.py`, of 80 lines: `ValueSource`, `find_solved_attribute`, `PRICE`,
+`SOLVED_SUFFIX` and `OBJECTIVE_WEIGHTING`, which the compiler and the conductor's checks
+read. The engine, its 1,022-line test module and its 166-line derived-value tests are
+gone, and `tz_ps_expressions` no longer imports numpy.
+
+**Decided: the conformance suite keeps the engine's numbers, not the engine.** Before the
+delete, every formula the suite asks was put through the engine once and its answer, or its
+refusal and the place of that refusal, was written to
+`libs/tz_ps_expression_sql/tests/captured_answers.json`: 557 answers over five versions of
+the same network. Each test now compares the statement against that file.
+
+The file is the contract. A change to a number in it is a change to what the language
+means, never a fix, and a formula added to the suite carries the answer it should give.
+
+The capture covers the generated suite as well, because its 300 formulas come from a fixed
+seed and are therefore the same every run.
+
+## 10. The last grid, the lock and the cell limit
+
+One read still built a grid of numbers in this process: a plain measure read by timestep,
+such as `supply(Generator)` grouped by time and carrier. Because it held a component ×
+timestep array in memory, it took a process-wide lock so that one such read ran at a time,
+and it counted its components against a limit of 25 million cells before it read anything.
+
+A measurement settled it rather than an argument. `_find_plain_measure` answers nothing,
+so every plain measure falls through to the grouped statement. The 390 value query contract
+tests then give 380 passes. Each of the 10 failures is a test whose only subject is that
+second path itself: the lock, the cell count, or the grid's release. The test that compares
+a measure against the same measure multiplied by one, over four groupings, passes
+throughout.
+
+**Decided: delete the measure path, the lock and the cell limit.** The grouped statement
+already answers every plain measure, so the second path answers nothing of its own.
+
+What a user sees: a measure grouped by time no longer meets a cell count. The count
+multiplied the matched components by the timesteps, so `supply(Generator)` by time and
+carrier over a network of 26,803 generators and 8,760 timesteps was refused at 234,794,280
+cells, although the answer holds one row for each carrier and timestep. It now compiles to
+one statement. A read too large for storage still fails, through the DuckDB memory cap,
+which answers 422 `query-too-large` as before.
+
+What goes with it: `_find_plain_measure`, `_read_measure_groups` and seven helpers that
+only they reached; `MAX_QUERY_CELLS` and `validate_cell_count`; `get_evaluation_lock` and
+the `ProjectFactory.evaluation_lock` field it fed. No other caller held the lock.
+
+The contract tests that proved a read reached storage proved it by setting the cell limit
+to one cell. With no limit, they record each plan storage answered and assert that one ran.
+
+### The limit that replaces it
+
+The cell count is the wrong bound, but no bound at all is worse. Storage answers one row
+for each group and each timestep, and the process holds that answer as four arrays of one
+number for each row. A group for each component is the shape that grows: `Generator.p_max_pu`
+grouped by component and time over 26,803 generators and 8,760 timesteps is 234,794,280
+numbers in each array, about 5 GB, which the process tries to allocate before the statement
+runs.
+
+**Decided: two limits, as `main` had two.** One counts what a read holds and the other
+what the caller receives, because the two differ by the whole time window.
+
+- `validate_read_size` refuses a read of more than 25,000,000 numbers, which is its groups
+  times the whole horizon. `main` refused a grid of more than 25,000,000 cells, the same
+  figure for the same quantity, wherever it counted cells at all. The one request it
+  answered without counting is the measure with no time axis, which the section below
+  records.
+- `validate_answer_size` refuses an answer of more than 3,500,000 numbers, counted after
+  the time window narrows it. `main` refused an answer of more than 200,000, so this is 17
+  times what the product allowed. It runs where the answer is built, and again before the
+  grid that `_build_series` builds for two keys with no time key.
+
+Both raise `QueryTooLargeError`, which answers 422.
+
+**One limit would not do, because the window narrows the answer and not the read.** The
+visualisation tab's `nodal-prices` preset reads `Bus.marginal_price` with one group for each
+bus, and opens on a week of the horizon. On 500 buses over a year of hourly timesteps the
+read holds 4,380,000 numbers and the answer holds 84,000. `main` allowed both. A single cap
+of 3,500,000 counted against the read would have refused that chart, and the frontend would
+have asked again at a coarser resolution and been refused again, because the refusal did not
+depend on the window.
+
+**What a read of 25,000,000 numbers cost was the open problem when this section was
+written.** The process held about 317 bytes for each number at its peak: 164 for the row the
+read fetched, 128 for the cell it became, and 25 for its place in the four arrays. So the
+read ceiling stood for about 7.9 GB. Section 12 answers that: the read now answers columns,
+a number costs about 42 bytes, and the same ceiling stands for about 1 GB.
+
+**Three things multiply that figure, and the guards bound none of them.**
+
+- The deleted lock let one grid read run at a time, and nothing replaces it. The
+  visualisation tab runs two charts at a time, so a page holds twice what one read holds.
+- A derived-values request reads one grid for each derived value a version holds, and each
+  one meets the cap alone.
+- A formula of many divisions adds a column to every row the read fetches, and the cap
+  counts each row as one number.
+
+A review raised all three. They are recorded rather than fixed, because a budget across
+requests decides which request a busy server refuses, and that belongs to the owner.
+
+**A read can also cross two networks on PostgreSQL.** The document read and the statement
+read each resolve the project, the network name and the version number. A delete, and an
+import of another network under the same name between the two reads, would answer the new
+network's rows under the old network's record. A durable network id in
+`read_expression_aggregate` would close it, which is a change to the warehouse port and
+older than this part.
+
+### How large a read now answers
+
+The limit this part deletes refused every read of more than 25 million values. A measured
+sweep shows what those reads do now. Each row averages `Generator.p_max_pu` by carrier over
+the generators of a growing set of carriers on `Demo/elec`, whose horizon is 8,760
+timesteps. A time window does not narrow the read, so the components are what varies.
+
+| Generators | Values read | Seconds | Outcome |
+| --- | --- | --- | --- |
+| 17,196 | 150,636,960 | 5.2 | answered |
+| 20,175 | 176,733,000 | 5.1 | answered |
+| 23,151 | 202,802,760 | 6.1 | answered |
+| 25,044 | 219,385,440 | 4.3 | refused, 422 |
+| 26,803 | 234,794,280 | 4.6 | refused, 422 |
+
+So a read answers up to about 200 million values and fails above about 220 million, where
+the DuckDB memory cap stops it. Each answer took 5 to 6 seconds.
+
+That holds for a read whose answer holds few groups, as every row of the sweep does: each
+answers one number for each carrier. A read whose answer holds one row for each component
+meets `validate_read_size` first, which refuses it above 25,000,000 numbers.
+
+**This corrects the premise of a decision in
+`docs/specs/2026-12-03-formula-subset-in-storage-design.md`,** which removed
+`MAX_ANSWER_NUMBERS` because "the answer's own size bounds the read, so no cap is needed to
+protect the process". The answer's own size is the groups times the timesteps, and the
+groups can be the component count, so it bounds nothing.
+
+## How much parity is left
+
+A measurement, not a judgement. 4,000 formulas were built from the generated conformance
+suite's own grammar, with the leaves widened to name a bare measure, a link, a measure of
+one named component, a generic built-in, the objective and a reduction. The same 4,000
+formulas went to both paths four times: before this part, after sections 1 to 4, after
+section 5 and after section 6. Only the compiler changed between the runs.
+
+| Outcome | Before | After 1 to 4 | After 5 | After 6 |
+| --- | --- | --- | --- | --- |
+| Both paths answer | 2,288 | 2,425 | 2,476 | 2,522 |
+| The language refuses, so no gap | 1,478 | 1,478 | 1,478 | 1,478 |
+| The engine answers and the statement refuses | 234 | 97 | 46 | 0 |
+
+The last run compared the two answers as well as the two refusals. Every one of the 2,522
+agreed, to one part in a thousand million.
+
+The measurement covers the aggregate path alone. Section 7 sends a derived value's cells
+to the same statement, as one group for each component, so the two paths now compile the
+same formulas; the sweep did not measure that path.
+
+## A chart that fails, which this part does not change
+
+The availability chart asks for `Generator.p_max_pu` averaged by time and carrier. On
+`Demo/elec`, of 26,803 generators and 8,760 timesteps, it answers 422 `query-too-large`
+either way, so the chart draws nothing on `main` and nothing here.
+
+What changed is the refusal, not the outcome. `main` counts the cells first: 26,803 ×
+8,760 is 234,794,280, over the limit of 25,000,000, so it refuses at once and the message
+names that number. Here no count runs, the statement goes to DuckDB, and 7.97 seconds
+later the memory cap stops it with "could not allocate block of size 256.0 KiB (1023.6
+MiB/1.0 GiB used)". So the user waits 8 seconds for a worse message.
+
+**No fix is made here, and the owner has not been asked for one.** Two shapes of fix
+exist, and the choice between them is not this part's to take:
+
+- Raise the DuckDB memory cap for this read. The sweep above puts the failure between 203
+  and 219 million values, and the chart needs 235 million, so a small rise would carry it.
+  That moves the failure rather than removing it.
+- Make the statement answer the mean by carrier without holding every cell, which is a
+  change to the grouped statement of about 50 to 150 lines.
+
+### What the deletion costs, which the cap only reports
+
+The deleted path asked storage for a measure's stored totals wherever the request needed no
+time axis. It read one row for each component, and it counted no cells at all in that case.
+The statement path cannot: a plan reads the rows of a time-varying measure at every
+timestep, and the query reduces them afterwards in this process.
+
+So `supply(Generator)` grouped by component, with no time key and no window, reads one
+number for each component and timestep where it used to read one for each component. On a
+solved network of 3,000 generators over a year of hourly timesteps that is 26,280,000
+numbers instead of 3,000, and `validate_read_size` refuses it just above 2,853 components.
+
+**`main` answered that request at any size, and this branch refuses it above 2,853
+components.** `main`'s `_find_plain_measure` took the request, and `_read_measure_groups`
+counted cells only where the read was by timestep, which needs a time key, a window or a
+mean over time. None of those is set here, so `main` read one stored total for each
+component and counted nothing. The frontend sends no `time` for a chart that is not over
+time, so a chart reaches this.
+
+Below the refusal the request still answers, and it reads 8,760 times the rows it read on
+`main`, at 317 bytes each.
+
+**Section 12 cut the 317 bytes to 25, and section 14 fixes this.** The statement reduces
+over time itself where the query asks for no time axis, so the answer holds one number for
+each group and the cap counts that.
+
+## Two wrong answers with one cause, in how a branch scopes its conditions
+
+A review found both. They are not fixed, and the owner must settle the first one's answer.
+
+**A `where` branch that reads a component the version does not hold.**
+`mean(where(1 > 2, Generator['missing'].p_max_pu, Generator['g2'].p_max_pu))` answers
+nothing, where `mean(Generator['g2'].p_max_pu)` answers 0.75 on the same version. The
+condition is false, so the formula reads g2 alone.
+
+**A `where` nested inside a `where`, whose inner condition reads a gap.**
+`mean(where(1 > 0, where(Generator['g1'].p_max_pu > 0, 1, 2), 3))` answers 2.0. g1 holds a
+`p_max_pu` series of gaps, so the comparison answers no cell and the inner `CASE` takes its
+`ELSE`. The statement contradicts itself here: the same inner `where` written on its own,
+`mean(where(Generator['g1'].p_max_pu > 0, 1, 2))`, answers nothing, which is what the
+engine answered.
+
+**The cause is one: a condition raised inside a branch does not reach the cell around it.**
+Two fixes were tried and neither works.
+
+- Taking the never-held condition off the whole formula, and leaving it on its own node,
+  fails five captured answers: `max(Generator.p + objective())` and
+  `sum(Generator.p / (objective() - objective()))` on a version with no objective, and
+  `mean(opex(Generator['nothing']))`. A missing number must gap every cell it reaches
+  through arithmetic, which the engine's `is_held &` did.
+- Adding `(<condition>) IS NOT NULL` to the conditions of a three-argument `where` keeps
+  all 636 captured answers and changes the nested answer not at all, because
+  `_build_branch` scopes that condition away from the cell outside it.
+
+So the fix belongs in `_build_branch`, where a condition raised inside a branch must pass
+through an operation and still be scoped by the `where` that holds it. About 40 to 80
+lines, with the captured answers as the net for everything else.
+
+**The conformance generator cannot find these.** Its conditions all read an unfiltered
+reference, so none of its 4,000 formulas puts a one-name reference in a condition. The
+engine's own answer for these shapes is readable at
+`git show 5cd7fa8dd^:backend/libs/tz_ps_expressions/src/tz_ps_expressions/evaluation.py`:
+`_build_one_name` gave a name no component holds a row of gaps, and `_build_where` took
+each cell's held flag from the branch its condition picked.
+
+## 11. The time window reaches the statement
+
+A chart of a value over time opens on a window of the horizon, and the statement read every
+timestep of the horizon whatever the window asked for. The window narrowed the answer alone,
+in this process, so the availability chart refused 422 for a window of 24 timesteps as
+surely as for the whole year, and in the same time.
+
+**Decided: the grouping carries the window, and the statement reads it alone.**
+`AggregateGrouping.window` holds the first timestep and one past the last, and the statement
+narrows three things with it: the time axis, the weighting every answered cell joins, and
+the `WHERE` of each stored read. Each answered row still names its own place in the whole
+horizon, so the reader and `build_grouped_values` are unchanged.
+
+**A reduction written inside the formula reads the whole horizon, so a plan that holds one
+takes no read window.** `Generator.p / sum(Generator.p, over=time)` must divide by the
+year's total, not the window's, and the cells of such a reduction read the same leaves. The
+answer still narrows, because the weighting narrows it, and only the read stays wide.
+
+Two reads stay wide on purpose. The scan that names which components store a series reads
+every timestep, because a component whose series lies outside the window still stores one
+and must not fall back to its one number there. The buckets stay in this process, because
+they reshape what the window already holds.
+
+What it measures, on `Demo/elec`, which holds 26,803 generators over 8,760 timesteps. The
+chart is `Generator.p_max_pu` grouped by time and carrier, with aggregate mean.
+
+| Window | Values in the window | Before | After |
+| --- | --- | --- | --- |
+| 24 | 643,272 | 422 after 3.35 s | 2.66 s, 12 series |
+| 168 | 4,502,904 | 422 after 3.94 s | 1.30 s, 12 series |
+| 744 | 19,941,432 | not measured | 2.15 s, 12 series |
+| 8,760 | 234,794,280 | 422 after 3.67 s | 422 after 6.73 s |
+
+So every window a user views now draws, and the whole year still refuses, because nothing
+narrows it.
+
+The first measurement showed no change at all, and the statement said why: a leaf with a
+framework default crossed its fallback components with the whole time axis, which is
+234,794,280 rows before any filter. The axis carries the read window for that reason.
+
+**`validate_read_size` counts the window now,** because that is what the statement reads.
+Its docstring said that a window does not narrow a read, which this section makes false.
+
+## 12. The answer crosses as columns, not as rows
+
+Every answered row arrived as a Python tuple of boxed values, and the reader built one
+frozen cell from each. The two measured 306 bytes for each answered number, against 25 for
+the same number in the arrays the caller scatters it into.
+
+**Decided: the read answers one packed array for each column.** `AggregateCells` holds them,
+with `group` and `timestep` as None where the answer holds no such axis, and `read_one` for
+the three callers that want a single cell. The two callers that fill a grid scatter by index
+rather than one row at a time.
+
+Measured over a million answered rows:
+
+| | Bytes a row | Seconds |
+| --- | --- | --- |
+| `fetchall`, then one cell for each row | 306 | 1.26 |
+| `fetchnumpy`, then one scatter by index | 42 | 0.019 |
+
+**This buys headroom and not latency, which a measurement of the slowest chart shows.** The
+`marginal_cost` chart answers 105,120 rows, which cost about 0.13 s in the row form, so the
+chart measured 10.08 s against 9.74 s before, which is noise. The statement itself costs
+8.19 s of it, and the same statement reduced to one row costs 8.64 s, so the shape of the
+answer is not what that chart waits for. Section 13 is.
+
+What it does buy: `MAX_READ_NUMBERS` of 25,000,000 stood for about 7.9 GB and now stands for
+about 1 GB. `MAX_ANSWER_NUMBERS` keeps its figure, because what a route does with an answer
+has not changed: each number still becomes a Python float, a field of a response model and a
+run of JSON text.
+
+Two faults in the first draft, which the suites caught. The group and the timestep columns
+were read through the helper that reads a column of flags, so every index above the first
+read as one, and a sum of four generators over four snapshots answered 135 rather than 313.
+An answer of no rows then read as holding no group axis, so the scatter refused a formula
+that keeps no component, where the loop before it did nothing at all.
+
+## 13. A leaf the version holds no series for is static
+
+`Generator.marginal_cost` is declared to vary over time, and `Demo/elec` stores no series
+for it: the version holds series for three pairs only, `Generator.p_max_pu`, `Load.p_set`
+and `StorageUnit.inflow`, which is 12,650 series in all. The planner read the declared
+capability, so the statement read `stored_0`, which is empty, `UNION ALL` the fallback
+crossed with every timestep. That manufactured 234,794,280 rows out of 26,803 static
+numbers and averaged them back down to twelve.
+
+**Decided: a plan compiles against what the version holds, and every other caller asks
+what the attribute may hold.** `VersionValues.build_as_read` answers the first, and
+`find_attribute` the second. The source is `NetworkDocument.series`, which the warehouse
+already lists, so the read costs one pass over the held series and never touches parquet.
+
+Five limits on the rule, each with a reason.
+
+- **An input only.** That list names input series, and a solve writes a variable or a
+  result, so neither may be read as static.
+- **A version with at least one timestep only.** With no timestep a generator has no series
+  by definition, and the rule would have it fall back to its framework default: a read of
+  `Generator.p_max_pu` on a network with no snapshots answered 1.0 where the contract says
+  no value.
+- **A plan only.** A key is refused for what an attribute may hold, so a version that
+  happens to store no series must not turn that attribute into a key. Without the split, a
+  filter on `p_max_pu` would have become legal on a version that stores none of it.
+- **A value query's plan only.** The cells route, the reference preview and the constraints
+  preview publish the cells themselves, so the time axis is part of the body they answer. A
+  preview of an input the version holds no series for answered one row for each component
+  and timestep before this part, and must go on doing so. Only `read_grouped_values` takes
+  the shorter read, and no number disagrees between the two: a mean over time of one number
+  repeated is that number.
+- **A formula that does not count the timesteps only.** A sum over time of one number
+  repeated over the horizon is that number times the horizon's weighting, and a count over
+  time counts one cell for each timestep. Each answer grows with the horizon, so neither may
+  read one static number. A mean, a maximum and a minimum of one number repeated are that
+  number, so those three read what the version holds. `_build_plan_values` in
+  `value_queries` decides it, and it reads a built-in through the built-in's own formula,
+  because that is what the plan compiles.
+
+What it measures, on `Demo/elec`:
+
+| Query | Before | After |
+| --- | --- | --- |
+| `Generator.marginal_cost` by carrier, mean | 9.74 s | 1.87 s |
+| `mean(Generator.marginal_cost)` | 8.64 s | 0.47 s |
+| `Generator.capital_cost` by carrier, mean | 0.55 s | 0.52 s |
+
+So the chart lands near the static attribute's own time, as the fallback expansion is what
+it waited for.
+
+The last two limits arrived late, and the acceptance suite found both rather than a
+review. Neither the contract tests nor the captured engine answers caught either, because
+every formula they sum reads a version that stores the series.
+
+Without the fourth, five preview scenarios failed: a constraints preview of an input the
+version holds no series for answered the dimension `components` and a total for each
+component, where it answers `components, time` and a row of values.
+
+Without the fifth, `sum(Generator[carrier="gas"].p) / sum(Load.p_set)` answered 18.0 where
+it answers 0.75. The wind network stores no series for `Load.p_set`, so the denominator read
+one load's 100 MW once rather than over all 24 hours.
+`test_a_reduction_that_counts_the_timesteps_reads_an_input_with_no_series_over_time` now
+pins both reductions: it writes a series of the same number at every snapshot and asserts
+that the two versions answer alike.
+
+**One answer changes.** `Generator.marginal_cost` grouped by time answered twelve series of
+8,760 numbers, every one of them the same, and answers 422 now: a value that does not vary
+over time on this version holds no time axis to group by. That is the answer
+`Generator.capital_cost` grouped by time has always given, so a reader sees one rule rather
+than two.
+
+## 14. The statement reduces over time where the answer holds no time axis
+
+Section 10 records a regression this branch carries, under **What the deletion costs, which
+the cap only reports**: `supply(Generator)` grouped by component, with no time key and no
+window, read one number for each component and timestep where `main` read one for each
+component. On a year of hourly timesteps that is 8,760 times the rows, and
+`validate_read_size` refused the request just above 2,853 components. `main` answered it at
+any size.
+
+**Decided: the statement reduces over time itself where nothing the caller does afterwards
+needs a row for each timestep.** It then answers one row for each group, the caller holds
+one number for each group whatever the horizon, and `validate_read_size` counts that. The
+refused shape answers again at any size.
+
+`_find_statement_reduction` decides it, and four things leave the reduction to the caller.
+
+- A `time` key, because the answer itself holds the axis.
+- A time window, because it narrows the rows before anything reduces them.
+- A `count`, which answers one row for each group already and counts a component once
+  however many of its timesteps hold a cell.
+- A sum over time of a value that is neither a power nor an energy, which the caller
+  refuses by name. The statement must not answer what the caller refuses.
+
+The reduction follows the rule the caller's own reduction follows. It scales each timestep
+by the weighting unless the value is already an energy, which is what `Cells.build_sum_scale`
+does. A mean divides the scaled sum by the weighting of the timesteps that held a cell, never
+by their count. A group whose weighting adds up to zero holds no value.
+
+**A mean over the components moves into the statement with it.** Outside this shape the
+statement answers a group's sum and the cells behind it, and the caller divides, because a
+caller that folds several rows into one group must divide by their cells and not by their
+rows. Here the mean over time of the sums is not the mean over time of the means, so the
+statement takes the mean over the components at each timestep and then reduces over time.
+`GROUPED_AGGREGATES` admits `mean` for that, and `build_grouped_plan` asserts that a plan
+takes it only together with a reduction over time.
+
+### The fifth thing: what the caller still folds
+
+A fold is where the caller adds several answered rows into one. It happens in two places,
+and neither is a time key, a window or a limit by itself:
+
+- **the rank of a key's values**, which reads the rows of every other key, because a chart
+  orders its carriers by size over all of its buses;
+- **a limit that keeps `other`**, which folds the rows the limit left out.
+
+A sum folds the same either way: the sum of reduced numbers is the reduction of their sum.
+A mean, a maximum and a minimum of reduced numbers are not the reduction of the cells
+behind them, so **`_can_fold_reduced_rows` admits those three only where no row folds at
+all**: no limit keeps `other`, and the request groups by one key or by none.
+
+`test_a_mean_over_two_keys_ranks_each_carrier_by_the_cells_behind_it` shows what a wrong
+rule costs. Six generators of carrier wind on one bus hold cells of zero, and a seventh on
+another bus does not. The mean of wind's cells is then 4.25, and the mean of its two buses'
+own means is 8.10. Gas sits at 4.375 and solar at 5.0 between those two numbers, so one
+ranks wind last and the other ranks it first. The caller holds the cells, so the caller
+ranks it.
+
+**The alternative, which is not built:** the statement answers a mean's numerator and its
+denominator apart, and `cell_count` carries the denominator, so that a fold divides one sum
+by the other. It does not work here. The mean over the components inside each timestep is
+already taken, and `other`'s mean needs the cells of both groups at each timestep, which no
+one number for each group holds. So **`cell_count` carries 1 for this shape**, because one
+answered row is one group and nothing folds.
+
+### What does not move
+
+`varies_over_time` and the `time` the answer names stay as they were. The formula still
+varies over time, and the answer still names the window it covered and the reduction it
+took, so a reader cannot tell which side reduced it. `_build_reduced_time` builds that from
+the plan.
+
+### What it measures
+
+On `Demo/elec`, whose horizon is 8,760 timesteps. Each request sums `Generator.p_max_pu`
+over a growing set of carriers, grouped by component, with no time key and no window, which
+is the shape section 10 records as refused. Before is the same request with the statement's
+reduction switched off.
+
+| Generators | Numbers the caller read before | Before | After |
+| --- | --- | --- | --- |
+| 2,979 | 26,096,040 | 422 `query-too-large` | 2.98 s |
+| 5,955 | 52,165,800 | 422 `query-too-large` | 5.39 s |
+| 17,196 | 150,636,960 | 422 `query-too-large` | 19.78 s |
+| 26,803 | 234,794,280 | 422 `query-too-large` | 422 `query-too-large` |
+
+The read cap refused every row of that table and refuses none of them now: the caller holds
+one number for each generator rather than one for each generator and timestep. The last row
+still refuses, and for another reason. DuckDB's memory cap stops the reduction itself above
+about 220 million values, which the sweep under **How large a read now answers** measured,
+and that refusal names the memory rather than the cap.
+
+The before times are 0.4 to 1.8 seconds, which is the plan and not a read: the cap refuses
+the request before any statement runs.
+
+### Two implementations of one rule
+
+Only this shape moves into SQL, so the caller keeps reducing every shape that holds a time
+axis. That is one rule with two implementations, which is the shape this design deleted the
+numpy engine to remove. A test compares them:
+`test_a_statement_that_reduces_over_time_answers_what_the_caller_answers` answers each
+request twice, once as it stands and once with the statement's reduction switched off, and
+asserts the two agree on every number, on the window the answer names, on the rank of each
+key's values and on whether the formula varies over time.
+
+It crosses four formulas with twenty-two shapes, on each storage backend. The formulas are a
+power, a power holding cells below zero, an energy and a cost charged once. The shapes cover
+the aggregates sum, mean, max, min and count, a split by sign, a sum and a mean over time,
+no keys, one key, two keys, a group for each component, a limit that drops groups, a limit
+that folds them into `other`, a window, a time key and buckets. The captured engine answers
+do not cover any of this: they answer a formula, and this reduction is one the query asks
+for.
+
+## What this part leaves to a later one
+
+- The two wrong answers above, once the owner settles what the first one should answer.
+- **A chart of a mean, a maximum or a minimum that folds rows still reads one row for each
+  timestep.** Section 14 says why: the caller's fold needs the cells. A statement that
+  answered a mean's numerator and its denominator apart would reach the fold into `other`,
+  but not the rank of a key over the rows of another key, which needs the cells of each
+  timestep. So a chart of a mean by two keys reads the grid, and `validate_read_size` bounds
+  it at 2,853 groups on an hourly year.
+- **A windowed request with no time key still reads one row for each timestep of the
+  window.** The statement narrows the read to the window already (section 11), and the
+  caller refuses a window on cells that hold no time axis, so a reduction there needs the
+  window to reach `build_grouped_values` by another route. About 30 lines.
+- **A check that both reads of a request met one network.** `ExpressionAggregate` carries
+  the record the statement read, so the caller can compare it with the document's record
+  before it answers. Take care: the two reads build the record by different code, so a
+  comparison of `created_at` must be shown not to differ by itself on each adapter, or
+  every value query would refuse. About 20 lines and a test for each adapter.
+- **Two reads the planner makes before either guard.** A plan reads a named component's
+  whole series, and a calculation on a network held in memory reads a measure for every
+  component before the selection narrows it. Both grow with the network and not with the
+  request.
+- The availability chart above.
+- **A malformed run-values file answers 500 rather than a problem.** The warehouse refuses
+  two shapes of stored measure rows that the deleted engine read another way, with
+  `MisindexedMeasureError` and `MisindexedSeriesError`. One is a component that holds a
+  measure's total over the horizon and none of its rows over time. Nothing maps either to an
+  HTTP problem, so a value query that meets one answers 500. A formula over such a measure
+  already reached that refusal before this part, and this part lets a bare measure reach it
+  too. No solver writes that shape: each writes a component's total and then its rows over
+  time. A fix needs a new problem type, which is a change to the published contract, so it
+  waits for the owner.
+- **Three calls still take a boolean flag, which the rules refuse.**
+  `build_version_values` takes `is_solved`, and `network_aggregates` has `_build_columns`
+  with `has_time` and `_read_measure_rows` with `is_over_time`. Splitting `_build_columns`
+  alone would leave its sibling three lines above it mismatched, and splitting
+  `_read_measure_rows` reaches into `VersionValues.read_measure`, whose answer changes shape
+  with the same flag. The three go together, in about 40 lines.
+- Otherwise nothing. The numpy engine is deleted, and every formula is worked out in SQL.
+  No value query builds a cell for each component and timestep in this process any more,
+  although it still holds one number for each group and timestep.

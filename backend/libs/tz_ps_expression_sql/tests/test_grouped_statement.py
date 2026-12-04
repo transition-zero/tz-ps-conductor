@@ -9,6 +9,7 @@ number, 0.8, at every timestep.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -158,3 +159,54 @@ def test_a_group_that_holds_no_cell_answers_no_row(
 
     # Assert
     assert {group for group, *_ in rows} == {0, 2}
+
+
+_OVER_COMPONENTS = [
+    pytest.param(
+        "mean(opex(Generator), over=components)",
+        [312.5, 925.0, 37.5, 200.0],
+        id="the-generators",
+    ),
+    pytest.param(
+        "mean(opex(), over=components)",
+        [129.2, 374.8, 20.4, 86.0],
+        id="every-component-type",
+    ),
+    pytest.param(
+        "mean(opex(Generator) * 2, over=components)",
+        [625.0, 1850.0, 75.0, 400.0],
+        id="beside-a-number",
+    ),
+]
+
+
+@pytest.mark.parametrize(("text", "expected"), _OVER_COMPONENTS)
+def test_a_mean_over_the_components_of_opex_answers_one_value_for_each_timestep(
+    text: str,
+    expected: list[float],
+    source: ConformanceSource,
+    connection: duckdb.DuckDBPyConnection,
+) -> None:
+    """``opex`` charges a start-up once, and a mean reads that part, so this shape was
+    refused. The reduction leaves the time axis, so the statement answers one group.
+    """
+    # Act
+    rows = _build_rows(source, connection, text, "sum", codes=(), count=1)
+
+    # Assert
+    assert [value for _, _, value, _, _, _ in rows] == expected
+
+
+def test_a_where_of_two_named_components_answers_the_branch_its_condition_picks(
+    read_statement: Callable[[str], tuple[float | None, bool]],
+) -> None:
+    """Neither branch holds a row of its own, because each reads one named component's
+    series, so neither may lead the statement. g1's series holds nothing, so a statement
+    led by g1 answers nothing at every timestep, where the condition picks g2 at all of
+    them. The answer must therefore be g2's own mean."""
+    # Act
+    held = read_statement("mean(where(1 > 2, Generator['g1'].p_max_pu, Generator['g2'].p_max_pu))")
+
+    # Assert
+    assert held == (0.75, True)
+    assert held == read_statement("mean(Generator['g2'].p_max_pu)")

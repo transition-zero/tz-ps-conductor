@@ -4,7 +4,7 @@ SQL expression. A plan names no framework, so it crosses the storage port."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Protocol, TypeVar
 
@@ -191,6 +191,9 @@ class TimestepLeaf:
     alias: str
     numbers: tuple[float | None, ...]
     """One per timestep, None where that timestep holds no number."""
+    is_optional: bool = False
+    """A leaf whose absent number leaves the cell standing rather than taking that timestep
+    away from every component, which a value one branch of a ``where`` alone reads needs."""
 
 
 @dataclass(frozen=True)
@@ -219,6 +222,9 @@ class ReducedLeaf:
     once: str | None = None
     """What each of its cells charges once, where a mean of them divides that part by the
     number of cells instead of by the weighting."""
+    is_optional: bool = False
+    """A leaf whose absent value leaves the cell standing rather than taking that timestep
+    away from every component, which a value one branch of a ``where`` alone reads needs."""
 
     @property
     def is_by_component(self) -> bool:
@@ -278,6 +284,25 @@ class AggregateGrouping:
     """
     codes: tuple[int, ...]
     count: int
+    over_time: str | None = None
+    """``sum`` or ``mean`` where the statement reduces the time axis away itself, so it
+    answers one row for each group rather than one for each group and timestep. None keeps
+    the time axis, and the caller reduces it.
+
+    A caller asks for this only where nothing it does afterwards needs the rows: no time
+    key, no window and no limit that folds one group into another. A mean over the
+    components is then taken here too, because a mean over time of the sums is not the mean
+    over time of the means."""
+
+    window: tuple[int, int] | None = None
+    """The timesteps the answer keeps, as the first and one past the last, where the caller
+    asked for fewer than the horizon. The statement then reads those timesteps alone, and
+    it still names each answered row by its place in the whole horizon. None reads every
+    timestep.
+
+    A reduction written inside the formula reads the whole horizon whatever this holds, so
+    a formula that holds one reads every timestep of its own leaves as well."""
+
     is_split_by_sign: bool = False
     """Whether each number also carries the part its cells below zero make, which the
     caller shows apart from the rest."""
@@ -322,9 +347,11 @@ class AggregatePlan:
     """As ``ReducedLeaf.once``, for the cells of the formula itself."""
 
 
-GROUPED_AGGREGATES = frozenset({"sum", "max", "min", "count"})
-"""What a grouped plan combines the components of one group with. A mean takes ``sum``
-and divides by the cells the statement counted."""
+GROUPED_AGGREGATES = frozenset({"sum", "max", "min", "count", "mean"})
+"""What a grouped plan combines the components of one group with. A mean takes ``sum`` and
+divides by the cells the statement counted, except where the statement also reduces over
+time: it then takes ``mean`` and divides here, because the mean over time of the sums is not
+the mean over time of the means."""
 
 
 def build_grouped_plan(
@@ -333,6 +360,8 @@ def build_grouped_plan(
     codes: Sequence[int],
     count: int,
     *,
+    window: tuple[int, int] | None = None,
+    over_time: str | None = None,
     is_split_by_sign: bool = False,
 ) -> AggregatePlan:
     """``plan`` answering one number for each group ``codes`` names, instead of one number
@@ -340,11 +369,30 @@ def build_grouped_plan(
     group at all where the formula reads no component axis and answers one group."""
     assert plan.reduction is None, "a formula that states its own reduction answers one number"
     assert aggregate in GROUPED_AGGREGATES, "a mean takes sum and divides by the cell count"
+    assert aggregate != "mean" or over_time is not None, (
+        "a mean is taken here only where this statement also reduces over time"
+    )
     assert len(codes) == len(plan.components), "one group for each component"
     assert plan.has_components or count == 1, "a formula with no component axis is one group"
-    return replace(
-        plan, grouping=AggregateGrouping(aggregate, tuple(codes), count, is_split_by_sign)
+    _validate_window(window, plan.timestep_count)
+    assert over_time in (None, "sum", "mean"), "a statement reduces time by sum or by mean"
+    assert over_time is None or plan.has_time, "a formula of no time axis has none to reduce"
+    assert over_time is None or aggregate != "count", (
+        "a count answers one row for each group already"
     )
+    return replace(
+        plan,
+        grouping=AggregateGrouping(
+            aggregate, tuple(codes), count, over_time, window, is_split_by_sign
+        ),
+    )
+
+
+def _validate_window(window: tuple[int, int] | None, timestep_count: int) -> None:
+    if window is None:
+        return
+    start, stop = window
+    assert 0 <= start <= stop <= timestep_count, "a window lies inside the horizon"
 
 
 @dataclass(frozen=True)
@@ -387,7 +435,6 @@ class _BranchOnly:
     """The leaves one branch of a ``where`` reads and the other does not."""
 
     aliases: frozenset[str]
-    node: Call
 
 
 @dataclass(frozen=True)
@@ -451,11 +498,10 @@ def _build_plan(
         axes,
         list(found.components),
         found.has_components,
-        found.is_typed,
         is_in_mean=reduction == _MEAN,
     )
     built = walk.build(value)
-    walk.make_branch_only_leaves_optional()
+    walk.set_branch_only_leaves_optional()
     if reduction == "sum" and built.hours not in _SUM_HOURS:
         raise _RefusedError(
             UnsupportedPart(
@@ -491,7 +537,6 @@ def _build_plan(
 class _Alignment:
     components: list[ComponentKey]
     has_components: bool
-    is_typed: bool
 
 
 @dataclass
@@ -501,6 +546,16 @@ class _MeasureAxes:
 
     facts: AggregateFacts
     held: dict[str, tuple[ComponentKey, ...]] = field(default_factory=dict)
+    axes: dict[int, tuple[Expression, tuple[ComponentKey, ...] | None]] = field(
+        default_factory=dict
+    )
+
+    def read_axis(self, node: Expression) -> tuple[ComponentKey, ...] | None:
+        """``node``'s axis, read once. The node is held beside its axis, because Python
+        gives a new object the id of one that has gone."""
+        if id(node) not in self.axes:
+            self.axes[id(node)] = (node, _read_axis(node, self.facts, self))
+        return self.axes[id(node)][1]
 
     def read(self, measure: Measure) -> tuple[ComponentKey, ...]:
         """Every component the version holds ``measure`` for, each under its own type: a
@@ -514,97 +569,136 @@ class _MeasureAxes:
 
 
 def _build_alignment(root: Expression, facts: AggregateFacts, axes: _MeasureAxes) -> _Alignment:
-    """The component type the answer's rows carry, and the components every reference
-    matches, which is the axis the engine's alignment leaves: it keeps each operation to
-    the components both its sides hold.
+    """The components the answer names, which is the axis the engine's alignment leaves.
 
-    A formula may read two component types. The engine pairs their rows by name alone
-    while no one part of it holds rows of several types, and by the type and the name
-    together once one does, which a measure with no selection is; and it names each row
-    for the first reference written, whatever type the other reads. All three are what
-    this answers.
-
-    A reference naming one component is left out, because the engine drops the component
-    dimension there and every component of the answer reads the same value. A formula that
-    reads no component at all answers one anonymous row, as a formula of constants does.
+    The engine lines one operation up at a time, and reads that operation's key from its
+    two sides alone: the component type and the name together where one side holds rows of
+    several types, and the name alone otherwise. A formula can therefore pair by type and
+    name in one operation and by name alone in the next.
     """
-    axis = _list_component_axes(root, facts, axes)
-    if not axis:
-        return _Alignment([], False, False)
-    is_typed = any(len({key.component_type for key in part}) > 1 for part in axis)
-    if is_typed:
-        _validate_one_type_beside_several(axis, root)
-    return _Alignment(_build_shared(axis, is_typed=is_typed), True, is_typed)
+    components = _read_axis(root, facts, axes)
+    if components is None:
+        return _Alignment([], False)
+    return _Alignment(list(components), True)
 
 
-def _validate_one_type_beside_several(
-    axis: Sequence[Sequence[ComponentKey]], root: Expression
-) -> None:
-    """One axis keys every row of the formula, so a part reading several types and two
-    parts reading one each cannot be lined up together: the engine pairs the two single
-    types by name and this part by type and name, and no one axis does both."""
-    held = [{key.component_type for key in part} for part in axis]
-    single = {next(iter(types)) for types in held if len(types) == 1}
-    if len(single) > 1:
-        raise _RefusedError(
-            UnsupportedPart(
-                f"a value reading several component types beside {len(single)} values "
-                "reading one each, which one aggregate does not do yet",
-                root.position,
-                root.end,
-            )
-        )
-
-
-def _list_component_axes(
-    root: Expression, facts: AggregateFacts, axes: _MeasureAxes
-) -> list[tuple[ComponentKey, ...]]:
-    """One type and component list for each part of ``root`` that keeps the component
-    dimension, in the order written.
-
-    A reduction written inside the formula that reduces over the components answers one
-    value for every component around it, so what it reads is left out: narrowing the
-    answer's own axis to it would drop components the formula still answers for.
-    """
-    found: list[tuple[ComponentKey, ...]] = []
-    for node in _iterate_axis_nodes(root):
-        if isinstance(node, Quantity | Selection) and not is_one_name(node.filters):
-            found.append(
-                tuple(ComponentKey(name, node.component_type) for name in facts.list_matches(node))
-            )
-        elif not isinstance(node, Call):
-            continue
-        elif not node.arguments and is_measure(facts.framework, node.function):
-            measure = facts.framework.find_measure(node.function)
-            assert measure is not None, "is_measure answered for this name"
-            found.append(axes.read(measure))
-        elif _is_built_in(facts.framework, node.function):
-            for expansion in list_built_in_expansions(facts.framework, node):
-                found.extend(_list_component_axes(expansion, facts, axes))
-    return found
-
-
-def _iterate_axis_nodes(node: Expression) -> Iterator[Expression]:
-    """Every node that keeps the component dimension of ``node``, each parent before its
-    children. The walk stops at a reduction that collapses that dimension."""
-    if _is_collapsing_reduction(node):
-        return
-    yield node
+def _read_axis(
+    node: Expression, facts: AggregateFacts, axes: _MeasureAxes
+) -> tuple[ComponentKey, ...] | None:
+    """The components ``node`` answers a value for, named as the engine names them. None
+    where it keeps no component dimension, which an empty tuple does not say: that is a
+    dimension no component is left in."""
     match node:
+        case Quantity() | Selection():
+            return _read_reference_axis(node, facts)
         case Negation(operand=operand) | LogicalNot(operand=operand):
-            yield from _iterate_axis_nodes(operand)
+            return _read_axis(operand, facts, axes)
         case Operation() | Comparison() | LogicalOperation():
-            yield from _iterate_axis_nodes(node.left)
-            yield from _iterate_axis_nodes(node.right)
-        case Call(arguments=arguments):
-            for argument in arguments:
-                yield from _iterate_axis_nodes(argument)
+            left = _read_axis(node.left, facts, axes)
+            return _build_aligned_axis(left, _read_axis(node.right, facts, axes))
+        case Call():
+            return _read_call_axis(node, facts, axes)
+        case _:
+            return None
 
 
-def _is_collapsing_reduction(node: Expression) -> bool:
-    """Whether ``node`` is a reduction written inside the formula that leaves no component
-    dimension, so the formula around it reads one value every component shares."""
-    return isinstance(node, Call) and node.function in INNER_REDUCTIONS and node.over != TIME
+def _read_reference_axis(
+    node: Quantity | Selection, facts: AggregateFacts
+) -> tuple[ComponentKey, ...] | None:
+    """A reference naming one component is left out, because the engine drops the component
+    dimension there and every component of the answer reads the same value."""
+    if is_one_name(node.filters):
+        return None
+    return tuple(ComponentKey(name, node.component_type) for name in facts.list_matches(node))
+
+
+def _read_call_axis(
+    node: Call, facts: AggregateFacts, axes: _MeasureAxes
+) -> tuple[ComponentKey, ...] | None:
+    """A reduction over the components, or over both axes, leaves one value the components
+    around it share, so it names none of its own."""
+    if node.function in INNER_REDUCTIONS:
+        return _read_axis(node.arguments[0], facts, axes) if node.over == TIME else None
+    if is_measure(facts.framework, node.function):
+        return _read_measure_call_axis(node, facts, axes)
+    if _is_built_in(facts.framework, node.function):
+        return _read_built_in_axis(node, facts, axes)
+    return _build_all_aligned_axis(
+        [_read_axis(argument, facts, axes) for argument in node.arguments]
+    )
+
+
+def _read_measure_call_axis(
+    node: Call, facts: AggregateFacts, axes: _MeasureAxes
+) -> tuple[ComponentKey, ...] | None:
+    """A measure with no selection covers each component type that holds it, so its rows
+    carry the type beside the name."""
+    selection = next(iter(node.arguments), None)
+    if isinstance(selection, Selection):
+        return _read_reference_axis(selection, facts)
+    measure = facts.framework.find_measure(node.function)
+    assert measure is not None, "is_measure answered for this name"
+    return axes.read(measure)
+
+
+def _read_built_in_axis(
+    node: Call, facts: AggregateFacts, axes: _MeasureAxes
+) -> tuple[ComponentKey, ...] | None:
+    """A built-in of several types stacks one part's rows under the next, so it covers
+    every part's components rather than the components the parts share."""
+    selection = next(iter(node.arguments), None)
+    if isinstance(selection, Selection) and is_one_name(selection.filters):
+        return None
+    formula = find_formula(facts.framework, node.function)
+    assert formula is not None, "the gate refuses a call of anything else"
+    if formula.is_generic:
+        return _read_generic_axis(node, facts, axes)
+    expansions = list_built_in_expansions(facts.framework, node)
+    return _build_stacked_axis([_read_axis(held, facts, axes) for held in expansions])
+
+
+def _read_generic_axis(
+    node: Call, facts: AggregateFacts, axes: _MeasureAxes
+) -> tuple[ComponentKey, ...] | None:
+    """A generic built-in is a quotient of two measures, so it covers the components both
+    of them hold."""
+    selection = next(iter(node.arguments), None)
+    assert selection is None or isinstance(selection, Selection)
+    read = (SUPPLY, OPTIMAL_CAPACITY) if node.function == CAPACITY_FACTOR else (REVENUE, SUPPLY)
+    return _build_all_aligned_axis(
+        [_read_axis(_build_measure_call(name, selection, node), facts, axes) for name in read]
+    )
+
+
+def _build_aligned_axis(
+    left: tuple[ComponentKey, ...] | None, right: tuple[ComponentKey, ...] | None
+) -> tuple[ComponentKey, ...] | None:
+    """One operation's components: the ones both sides hold, named as the left side names
+    them. A side with no component dimension leaves the other side's as they are."""
+    if left is None or right is None:
+        return right if left is None else left
+    return _build_shared_axis([left, right])
+
+
+def _build_all_aligned_axis(
+    parts: Sequence[tuple[ComponentKey, ...] | None],
+) -> tuple[ComponentKey, ...] | None:
+    named = [part for part in parts if part is not None]
+    return _build_shared_axis(named) if named else None
+
+
+def _build_stacked_axis(
+    parts: Sequence[tuple[ComponentKey, ...] | None],
+) -> tuple[ComponentKey, ...] | None:
+    named = [part for part in parts if part is not None]
+    return tuple(key for part in named for key in part) if named else None
+
+
+def _build_shared_axis(named: Sequence[Sequence[ComponentKey]]) -> tuple[ComponentKey, ...]:
+    """The key is the component type and the name together where one side holds rows of
+    several types, and the name alone otherwise, as the engine keys one operation."""
+    is_typed = any(len({key.component_type for key in part}) > 1 for part in named)
+    return tuple(_build_shared(named, is_typed=is_typed))
 
 
 def _is_built_in(framework: Framework, function: str) -> bool:
@@ -614,34 +708,16 @@ def _is_built_in(framework: Framework, function: str) -> bool:
 
 
 _Leaf = TypeVar("_Leaf", StoredLeaf, GivenLeaf, TimestepLeaf, ReducedLeaf)
-_JoinedLeaf = TypeVar("_JoinedLeaf", StoredLeaf, GivenLeaf)
+_JoinedLeaf = TypeVar("_JoinedLeaf", StoredLeaf, GivenLeaf, TimestepLeaf, ReducedLeaf)
 
 
 def _build_optional(leaf: _JoinedLeaf, optional: frozenset[str]) -> _JoinedLeaf:
     return replace(leaf, is_optional=True) if leaf.alias in optional else leaf
 
 
-def _build_untyped_once_part(node: Call) -> UnsupportedPart:
-    """A start-up charge is declared by one component type, so a mean of a measure that
-    several types hold has no one pair of attributes to read it from."""
-    return UnsupportedPart(
-        f"a mean of {_OPEX} with no selection, which several component types hold, "
-        "which one aggregate does not do yet",
-        node.position,
-        node.end,
-    )
-
-
-def _build_shared_branch_part(node: Call) -> UnsupportedPart:
-    """Only a value read for each component can be read on the left. A value every
-    component shares, or one a reduction inside the formula works out, holds one row for
-    each timestep, so a gap in it takes that timestep from every component."""
-    return UnsupportedPart(
-        "a where one value of which reads a value every component shares, which one "
-        "aggregate does not do yet",
-        node.position,
-        node.end,
-    )
+def _list_component_types(components: Sequence[ComponentKey]) -> list[str]:
+    """Each component type the components name, in the order they first name it."""
+    return list(dict.fromkeys(key.component_type for key in components))
 
 
 def _add_once(held: list[_Leaf], leaf: _Leaf) -> str:
@@ -723,8 +799,10 @@ class _Walk:
     axes: _MeasureAxes
     components: list[ComponentKey]
     has_components: bool
-    is_typed: bool
     is_in_mean: bool = False
+    component_type: str | None = None
+    """The one component type every row of the node being built carries, None where its
+    rows carry several. A measure with no selection reads only that type."""
     stored: list[StoredLeaf] = field(default_factory=list)
     given: list[GivenLeaf] = field(default_factory=list)
     by_timestep: list[TimestepLeaf] = field(default_factory=list)
@@ -738,6 +816,22 @@ class _Walk:
     branch_only: list[_BranchOnly] = field(default_factory=list)
 
     def build(self, node: Expression) -> _Built:
+        held = self.component_type
+        self.component_type = self._build_component_type_in_force(node)
+        try:
+            return self._build_node(node)
+        finally:
+            self.component_type = held
+
+    def _build_component_type_in_force(self, node: Expression) -> str | None:
+        """The one component type every row of ``node`` carries, or the type already in
+        force where its rows carry several. The engine reads a measure with no selection
+        under each type and then drops the rows the formula around it does not keep, which
+        is the type in force here."""
+        types = {key.component_type for key in self.axes.read_axis(node) or ()}
+        return types.pop() if len(types) == 1 else self.component_type
+
+    def _build_node(self, node: Expression) -> _Built:
         match node:
             case Number(value=value):
                 return _Built(self._encode_number(value), None, None, has_time=False)
@@ -808,7 +902,7 @@ class _Walk:
         matched = [leaf.components for leaf in leaves if leaf.alias in aliases]
         if not matched:
             return tuple(self.components)
-        return tuple(_build_shared(matched, is_typed=self.is_typed))
+        return _build_shared_axis(matched)
 
     def _build_condition(self, node: Condition) -> _Built:
         if isinstance(node, LogicalNot):
@@ -856,28 +950,22 @@ class _Walk:
         inner = _build_alignment(value, self.facts, self.axes)
         built, conditions = self._build_inside(value, inner, node)
         self._validate_reduced_sum(node, built)
-        self._validate_reduced_once(node, built)
         reduction = _Reduction(
             node.function,
             node.over,
             _build_counted(value, built.sql),
             (*conditions, *_build_counting_conditions(node, value, built.sql)),
         )
-        return self._add_reduced(reduction, inner, built, built.once)
+        return self._add_reduced(reduction, inner, built, self._build_reduced_once(node, built))
 
-    def _validate_reduced_once(self, node: Call, built: _Built) -> None:
-        """Only the mean that collapses the time axis reads a once-charged part. Any other
-        reduction would have to answer one of its own for the cells around it."""
-        if built.once is None or _is_collapsing_mean(node):
-            return
-        raise _RefusedError(
-            UnsupportedPart(
-                f"a {node.function} of {_OPEX}, which charges a start-up once, inside a "
-                "mean, which one aggregate does not do yet",
-                node.position,
-                node.end,
-            )
-        )
+    def _build_reduced_once(self, node: Call, built: _Built) -> str | None:
+        """What each cell of this reduction charges once. A reduction that removes the time
+        axis answers a plain number with the charge already inside it, so it reads none. A
+        mean that removes the time axis splits the part out of its own answer, and a
+        reduction over the components carries a part on to the cells around it."""
+        if built.once is None:
+            return None
+        return built.once if _is_collapsing_mean(node) or _holds_a_once_charged_part(node) else None
 
     def _add_reduced(
         self, reduction: _Reduction, inner: _Alignment, built: _Built, once: str | None = None
@@ -904,6 +992,7 @@ class _Walk:
                 built.weighting,
                 has_time=True,
                 aliases=frozenset({alias}),
+                once=None if once is None else build_reduced_once_column(alias),
             )
         return _Built(alias, None, None, has_time=False, aliases=frozenset({alias}))
 
@@ -913,9 +1002,9 @@ class _Walk:
         """``value`` built over ``inner``'s own component axis, with the conditions it
         states. The leaves stay in the plan's one list, so two reductions that read the
         same value read one leaf."""
-        held = self.is_typed, self.components, self.has_components, self.conditions
-        was_in_mean = self.is_in_mean
-        self.is_typed = inner.is_typed
+        held = self.components, self.has_components, self.conditions
+        was_in_mean, was_typed = self.is_in_mean, self.component_type
+        self.component_type = None
         self.components = inner.components
         self.has_components = inner.has_components
         self.conditions = []
@@ -923,8 +1012,8 @@ class _Walk:
         try:
             return self.build(value), tuple(self.conditions)
         finally:
-            self.is_typed, self.components, self.has_components, self.conditions = held
-            self.is_in_mean = was_in_mean
+            self.components, self.has_components, self.conditions = held
+            self.is_in_mean, self.component_type = was_in_mean, was_typed
 
     def _validate_reduced_sum(self, node: Call, built: _Built) -> None:
         if node.function == "sum" and node.over != COMPONENTS and built.hours not in _SUM_HOURS:
@@ -1109,27 +1198,24 @@ class _Walk:
             return
         for aliases in (kept - outside, outside - kept):
             if aliases:
-                self.branch_only.append(_BranchOnly(aliases, node))
+                self.branch_only.append(_BranchOnly(aliases))
 
     def _list_fallback_aliases(self) -> frozenset[str]:
         """A fallback is read inside its own leaf's rows, not joined beside them, so it
         takes no cell away and a branch reading one alone changes nothing."""
         return frozenset(leaf.alias for leaf in self.given if leaf.is_fallback)
 
-    def make_branch_only_leaves_optional(self) -> None:
+    def set_branch_only_leaves_optional(self) -> None:
         optional = self._build_optional_aliases()
         self.stored[:] = [_build_optional(leaf, optional) for leaf in self.stored]
         self.given[:] = [_build_optional(leaf, optional) for leaf in self.given]
+        self.by_timestep[:] = [_build_optional(leaf, optional) for leaf in self.by_timestep]
+        self.reduced[:] = [_build_optional(leaf, optional) for leaf in self.reduced]
 
     def _build_optional_aliases(self) -> frozenset[str]:
-        """Every leaf a ``where`` reads in one branch alone."""
-        optional = set()
-        for held in self.branch_only:
-            for alias in held.aliases:
-                if alias not in self.reads:
-                    raise _RefusedError(_build_shared_branch_part(held.node))
-                optional.add(alias)
-        return frozenset(optional)
+        """Every leaf a ``where`` reads in one branch alone. Every kind of leaf can be made
+        optional, so no shape of ``where`` is refused here."""
+        return frozenset(alias for held in self.branch_only for alias in held.aliases)
 
     def _build_measure(self, node: Call) -> _Built:
         measure = find_declared(self.facts.framework, node.function)
@@ -1152,20 +1238,20 @@ class _Walk:
         built = self._build_measure_cell(measure, alias)
         if measure.name != _OPEX or not self.is_in_mean:
             return built
-        if component_type is None:
-            raise _RefusedError(_build_untyped_once_part(node))
-        charged = self._build_once_charges(component_type, components)
+        charged = self._build_once_charges(components)
         if charged is None:
             return built
         return replace(built, once=charged.sql, aliases=built.aliases | charged.aliases)
 
-    def _build_once_charges(
-        self, component_type: str, components: tuple[ComponentKey, ...]
-    ) -> _Charged | None:
+    def _build_once_charges(self, components: tuple[ComponentKey, ...]) -> _Charged | None:
         """What each cell of ``opex`` charges once: each event the version counts, times
-        what it charges for one. None where the type declares no such pair."""
+        what it charges for one. A measure several component types hold adds a part for each
+        type that declares such a pair, and a component of another type charges 0. None
+        where no type declares one."""
         built = [
-            self._build_once_charge(component_type, charge, components) for charge in _ONCE_CHARGES
+            self._build_once_charge(component_type, charge, components)
+            for component_type in _list_component_types(components)
+            for charge in _ONCE_CHARGES
         ]
         held = [part for part in built if part is not None]
         if not held:
@@ -1190,7 +1276,7 @@ class _Walk:
         away: a component that never starts up still holds its other costs."""
         facts = self.facts.find_attribute(component_type, attribute)
         assert facts is not None, "the caller has read the declaration"
-        names = [key.name for key in components]
+        names = [key.name if key.component_type == component_type else None for key in components]
         numbers = self._read_given_numbers(component_type, attribute, names)
         if not facts.is_over_time:
             leaf = GivenLeaf(f"given_{len(self.given)}", components, numbers, is_optional=True)
@@ -1231,6 +1317,9 @@ class _Walk:
                 ComponentKey(name, component_type) for name in self.facts.list_matches(selection)
             )
         components = self.axes.read(measure)
+        if self.component_type is not None:
+            held = self.component_type
+            return held, tuple(key for key in components if key.component_type == held)
         types = {key.component_type for key in components}
         return (types.pop() if len(types) == 1 else None), components
 
@@ -1244,22 +1333,57 @@ class _Walk:
         """A measure of one named component answers without the component dimension, so
         every component of the answer reads the same number. A name no component holds
         makes every cell a gap."""
-        if measure.name == _OPEX and self.is_in_mean:
-            raise _RefusedError(
-                UnsupportedPart(
-                    f"a mean of {_OPEX} of one named component, which charges a start-up "
-                    f"once, which one aggregate does not do yet",
-                    node.position,
-                    node.end,
-                )
-            )
         cells = self.facts.read_measure(measure, selection)
         if len(cells.values) != 1:
             return self._build_given_number(None, node)
         numbers = _build_row(cells.values[0], cells.is_held[0])
         if not measure.is_over_time:
             return self._build_given_number(numbers[0], node)
-        return self._build_measure_cell(measure, self._add_by_timestep(numbers))
+        built = self._build_measure_cell(measure, self._add_by_timestep(numbers))
+        if measure.name != _OPEX or not self.is_in_mean:
+            return built
+        assert cells.components is not None, "a read under a selection names its one row"
+        charged = self._build_one_name_charges(selection.component_type, cells.components[0])
+        if charged is None:
+            return built
+        return replace(built, once=charged.sql, aliases=built.aliases | charged.aliases)
+
+    def _build_one_name_charges(self, component_type: str, name: str) -> _Charged | None:
+        """What each cell of one named component's ``opex`` charges once. The measure has
+        no component dimension here, so its charge is one number per timestep too."""
+        charged = [
+            self._read_one_name_charge(component_type, name, charge) for charge in _ONCE_CHARGES
+        ]
+        held = [row for row in charged if row is not None]
+        if not held:
+            return None
+        alias = self._add_by_timestep(tuple(sum(step) for step in zip(*held, strict=True)))
+        return _Charged(f"coalesce({alias}, 0.0)", frozenset({alias}))
+
+    def _read_one_name_charge(
+        self, component_type: str, name: str, charge: tuple[str, str]
+    ) -> tuple[float, ...] | None:
+        """One component's events of a kind at each timestep, times what it charges for
+        one. None where the type declares no such pair."""
+        if any(self.facts.find_attribute(component_type, held) is None for held in charge):
+            return None
+        counted, cost = (self._read_one_name_numbers(component_type, name, held) for held in charge)
+        return tuple(event * charged for event, charged in zip(counted, cost, strict=True))
+
+    def _read_one_name_numbers(
+        self, component_type: str, name: str, attribute: str
+    ) -> tuple[float, ...]:
+        """One component's attribute as a number for each timestep, 0 where it holds none:
+        a component that never starts up still holds its other costs."""
+        facts = self.facts.find_attribute(component_type, attribute)
+        assert facts is not None, "the caller has read the declaration"
+        values, is_held = self.facts.read_values(
+            component_type, attribute, [name], facts.is_over_time
+        )
+        row = tuple(
+            0.0 if number is None else number for number in _build_row(values[0], is_held[0])
+        )
+        return row if facts.is_over_time else row * self.facts.timestep_count
 
     def _build_quantity(self, node: Quantity) -> _Built:
         if is_one_name(node.filters):
@@ -1452,6 +1576,19 @@ def _calculate_generic(dividend: float | None, divisor: float | None) -> float |
     if dividend is None or divisor is None or divisor == 0:
         return None
     return dividend / divisor
+
+
+def build_reduced_once_column(alias: str) -> str:
+    """The column a reduction over the components answers its once-charged part in, which
+    the cells around it read beside its value."""
+    return f"{alias}_once"
+
+
+def _holds_a_once_charged_part(node: Call) -> bool:
+    """A reduction over the components keeps the time axis, so the cells around it still
+    divide by the weighting and it must answer a once-charged part of its own. A maximum,
+    a minimum and a count answer none, as the engine answers none."""
+    return node.over == COMPONENTS and node.function in {"sum", _MEAN}
 
 
 def _is_collapsing_mean(node: Call) -> bool:

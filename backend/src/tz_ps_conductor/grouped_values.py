@@ -26,9 +26,19 @@ from tz_ps_models.expressions import Cells, FloatGrid, HeldGrid
 
 from tz_ps_conductor.errors import InvalidValueQueryError, QueryTooLargeError
 
-MAX_QUERY_CELLS = 25_000_000
-"""Summed over the references a formula reads, matched components × time steps: one
-full year of hourly values for 2,643 generators passes (decision 3 of #2578)."""
+MAX_ANSWER_NUMBERS = 3_500_000
+"""The numbers an answer may hold, which ``validate_answer_size`` counts.
+
+This one is sized by what a caller does with the answer and not by what the read costs: a
+route turns each number into a Python float, an entry of a response model and a run of JSON
+text. ``main`` allowed 200,000, so this is 17 times that."""
+
+MAX_READ_NUMBERS = 25_000_000
+"""The numbers one read may hold, which is its groups times the timesteps it reads.
+
+The process holds about 42 bytes for each one, measured over a million answered rows, so
+this figure stands for about 1 GB. It bounds one request and not the requests at once, which
+the engine parity design records."""
 
 _MAX_KEYS = 3
 
@@ -105,11 +115,39 @@ def validate_value_query(query: ValueQuery) -> None:
         raise InvalidValueQueryError("over_time", "a count is not reduced over time")
 
 
-def validate_cell_count(count: int) -> None:
-    if count > MAX_QUERY_CELLS:
+def validate_answer_size(group_count: int, column_count: int) -> None:
+    """``column_count`` is every column the answer holds: the time window and the reduction
+    over time have both narrowed it, it is 1 where the answer holds no time axis, and a
+    split by sign counts each of its columns twice, once for the part below zero."""
+    numbers = max(group_count, 1) * column_count
+    if numbers > MAX_ANSWER_NUMBERS:
         raise QueryTooLargeError(
-            f"the formula reads {count:,} values, more than the {MAX_QUERY_CELLS:,} one query "
-            "may read; narrow it with a selection"
+            f"the answer holds {numbers:,} numbers, more than the {MAX_ANSWER_NUMBERS:,} "
+            "one query may answer; group by a key of fewer values, narrow the time window, "
+            "or filter the components the formula reads"
+        )
+
+
+def _calculate_column_count(columns: int, negative: FloatGrid | None) -> int:
+    """A split by sign answers the part below zero beside the whole figure, so the caller
+    holds each column twice."""
+    return columns * (2 if negative is not None else 1)
+
+
+def validate_read_size(group_count: int, timestep_count: int) -> None:
+    """Refuses a read too large for the process, before it builds anything.
+
+    ``timestep_count`` is how many timesteps the caller holds a number for: the window
+    where the query names one, 1 where the statement reduces the time axis away itself, and
+    the whole horizon otherwise. It counts one number for each row this process holds, so a
+    formula of many divisions holds more than it says, and it does not bound what the
+    statement groups inside DuckDB, which DuckDB's own memory limit bounds."""
+    numbers = max(group_count, 1) * timestep_count
+    if numbers > MAX_READ_NUMBERS:
+        raise QueryTooLargeError(
+            f"the read holds {numbers:,} numbers, more than the {MAX_READ_NUMBERS:,} one "
+            "query may read; group by a key of fewer values, or filter the components the "
+            "formula reads"
         )
 
 
@@ -133,7 +171,7 @@ def build_grouped_values(
     values, is_held = cells.values, cells.is_held
     time = None
     if cells.has_time:
-        start, stop, starts = _build_window(query.time, values.shape[1], by_time)
+        start, stop, starts = build_time_window(query.time, values.shape[1], by_time)
         values, is_held = values[:, start:stop], is_held[:, start:stop]
         pre = None if pre is None else pre.build_window(start, stop)
         reduced_by = query.over_time or (OverTime.SUM if cells.hours == 1 else OverTime.MEAN)
@@ -163,13 +201,21 @@ def build_grouped_values(
         cells,
         time,
     )
+    # After the reduction over time: with no time key the answer holds one number for each
+    # group, whatever the horizon the read covered.
+    validate_answer_size(combined.shape[0], _calculate_column_count(combined.shape[1], negative))
     series = _build_series(combinations, combined, held, negative, group_keys, by_time)
     return Groups(time, tuple(group_keys), series)
 
 
-def _build_window(
+def build_time_window(
     window: TimeWindow, count: int, by_time: bool
 ) -> tuple[int, int, tuple[int, ...]]:
+    """The first timestep the answer keeps, one past the last, and the start of each bucket
+    it answers. A read of the version's values takes the first two, so that the statement
+    and the answer narrow to the same timesteps.
+
+    Raises InvalidValueQueryError for a window or a set of buckets the horizon refuses."""
     start = window.offset
     if start < 0 or (start >= count and window != TimeWindow()):
         raise InvalidValueQueryError("time.offset", f"the period has {count} snapshots")
@@ -360,6 +406,8 @@ def _build_series(
     first = keys[0]
     width = len(first.values) + first.has_other
     rests = sorted({tuple(int(code) for code in combination[1:]) for combination in combinations})
+    # A key of many values crossed with another makes a grid far wider than the rows.
+    validate_answer_size(len(rests), _calculate_column_count(width, negative))
     along = {rest: position for position, rest in enumerate(rests)}
     grid = np.zeros((len(rests), width))
     grid_held = np.zeros((len(rests), width), dtype=np.bool_)

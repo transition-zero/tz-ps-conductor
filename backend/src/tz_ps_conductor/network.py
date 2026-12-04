@@ -30,7 +30,6 @@ from tz_ps_datawarehouse.solved_network import (
 from tz_ps_expressions import (
     Expression,
     ValueSource,
-    calculate_derived_value,
     parse_derived_value,
 )
 from tz_ps_models import (
@@ -101,7 +100,10 @@ from tz_ps_conductor.dependencies import (
     get_object_store,
     get_runner,
 )
-from tz_ps_conductor.derived_value_results import build_network_values
+from tz_ps_conductor.derived_value_results import (
+    build_network_values,
+    read_derived_value_cells,
+)
 from tz_ps_conductor.errors import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
@@ -121,6 +123,7 @@ from tz_ps_conductor.expression_checks import (
     validate_expression_names,
 )
 from tz_ps_conductor.logging_config import NetworkFileWarningHandler, add_log_handler
+from tz_ps_conductor.network_aggregates import build_held_aggregate_reader
 from tz_ps_conductor.network_file_formats import (
     get_importable_format,
     get_network_file_reader,
@@ -560,7 +563,8 @@ class Network:
         # Before the result check, so that a misspelt attribute is refused as a name.
         validate_expression_names(parsed, self._model)
         self._validate_results_are_held(parsed, values, expression)
-        return calculate_derived_value(parsed, values, self._model.framework)
+        reader = build_held_aggregate_reader(values, _read_duckdb_limits())
+        return read_derived_value_cells(parsed, values, reader)
 
     def _validate_results_are_held(
         self, parsed: Expression, values: ValueSource, expression: str

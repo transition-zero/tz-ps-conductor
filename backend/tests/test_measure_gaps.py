@@ -21,7 +21,7 @@ from tz_ps_models import (
     RunValueTable,
 )
 
-from tz_ps_conductor.derived_value_results import VersionValues, build_version_values
+from tz_ps_conductor.derived_value_results import VersionValues, parse_version_values
 
 FRAMEWORK = "pypsa"
 
@@ -69,7 +69,7 @@ def _get_supply(values: VersionValues) -> Measure:
 
 
 def _read_measure_cells() -> Any:
-    values = build_version_values(_build_document(), lambda _: {}, _read_run_values)
+    values = parse_version_values(_build_document(), lambda _: {}, _read_run_values)
     assert values is not None
     return values.read_measure(_get_supply(values), None)
 
@@ -90,7 +90,7 @@ def test_the_grouped_keys_name_the_component(monkeypatch: pytest.MonkeyPatch) ->
         sent.append(query)
         return _read_run_values(query)
 
-    values = build_version_values(_build_document(), lambda _: {}, record)
+    values = parse_version_values(_build_document(), lambda _: {}, record)
     assert values is not None
 
     values.read_measure(_get_supply(values), None)

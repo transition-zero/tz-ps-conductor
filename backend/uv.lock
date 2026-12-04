@@ -4071,7 +4071,6 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_expressions" }
 dependencies = [
     { name = "antlr4-python3-runtime" },
-    { name = "numpy" },
     { name = "tz-ps-models" },
 ]
 
@@ -4084,7 +4083,6 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "antlr4-python3-runtime", specifier = "==4.13.2" },
-    { name = "numpy", specifier = ">=2" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
 ]
 

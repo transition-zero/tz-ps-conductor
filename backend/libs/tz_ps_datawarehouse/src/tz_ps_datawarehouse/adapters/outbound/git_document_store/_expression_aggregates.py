@@ -32,7 +32,7 @@ from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._expression_answer import (
     AggregateAnswer,
     build_aggregate_answer,
-    read_aggregate_rows,
+    read_aggregate_columns,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
     MisindexedSeries,
@@ -99,7 +99,7 @@ def read_expression_aggregate(
         shape = _read_measure_shape(connection, plan, run_values)
         _validate_measure_shape(plan, shape)
         _create_measures_view(connection, plan, run_values, shape)
-        found = read_aggregate_rows(connection, statement)
+        found = read_aggregate_columns(connection, statement)
     return build_aggregate_answer(statement, found)
 
 

@@ -1,12 +1,16 @@
-"""One small solved version, held twice: as the numpy source the engine reads, and as the
-two tables a statement reads. A conformance test puts one formula through both."""
+"""One small solved version, and what each formula of this suite answers over it.
+
+The version is held as the two tables a statement reads. The answers are the numbers the
+numpy engine gave before it was deleted, filed in ``captured_answers.json``."""
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
 import pytest
@@ -23,10 +27,9 @@ from tz_ps_expression_sql import (
     build_aggregate_statement,
 )
 from tz_ps_expressions import (
-    calculate_derived_value,
     parse_derived_value,
 )
-from tz_ps_models import DivisionByZeroError, Framework, Measure
+from tz_ps_models import ConstraintCheckError, DivisionByZeroError, Framework, Measure
 from tz_ps_models.expressions import AttributeFacts, AttributeKind, Cells, Quantity, Selection
 from tz_ps_pypsa import PyPSAFramework
 
@@ -69,6 +72,8 @@ FACTS = {
     "Generator.shut_down_cost": AttributeFacts(AttributeKind.INPUT, False),
     "Link.p": AttributeFacts(AttributeKind.VARIABLE, True),
     "Link.p_nom": AttributeFacts(AttributeKind.VARIABLE, False),
+    "Link.start_up": AttributeFacts(AttributeKind.RESULT, True),
+    "Link.start_up_cost": AttributeFacts(AttributeKind.INPUT, False),
 }
 
 # g1 holds no p series, g3 holds no efficiency and no p_nom_opt: each is a gap.
@@ -88,6 +93,10 @@ SERIES: dict[tuple[str, str, str], list[float]] = {
     ("Generator", "g0", "start_up"): [1.0, 0.0, 0.0, 1.0],
     ("Generator", "g2", "start_up"): [0.0, 1.0, math.nan, 0.0],
     ("Generator", "g0", "shut_down"): [0.0, 1.0, 0.0, 0.0],
+    # A link declares a start-up too, so the link named g0 and the generator named g0 each
+    # charge their own: a part read under one type must not reach the other type's row.
+    ("Link", "g0", "start_up"): [0.0, 0.0, 1.0, 1.0],
+    ("Link", "line", "start_up"): [1.0, 0.0, 0.0, 0.0],
 }
 """Two components stand for the two ways a value that can vary over time is absent.
 
@@ -125,7 +134,12 @@ CONSTANTS: dict[tuple[str, str, str], float] = {
     ("Generator", "g3", "marginal_cost"): 10.0,
     ("Generator", "g0", "start_up_cost"): 10.0,
     ("Generator", "g1", "start_up_cost"): 5.0,
+    # g1 stores no start_up series, so it takes this one number at every timestep. The
+    # link named g1 stores neither, and must take neither of the generator's two numbers.
+    ("Generator", "g1", "start_up"): 1.0,
     ("Generator", "g0", "shut_down_cost"): 3.0,
+    ("Link", "g0", "start_up_cost"): 7.0,
+    ("Link", "line", "start_up_cost"): 2.0,
     ("Carrier", "gas", "co2_emissions"): 0.4,
     ("Carrier", "coal", "co2_emissions"): 0.9,
     ("Carrier", "wind", "co2_emissions"): 0.0,
@@ -142,6 +156,8 @@ MEASURES_OVER_TIME: dict[tuple[str, str, str], list[float]] = {
     ("opex", "Generator", "g0"): [600.0, 1800.0, 0.0, 300.0],
     ("opex", "Generator", "g1"): [25.0, 50.0, 75.0, 100.0],
     ("opex", "Link", "line"): [7.0, 8.0, 9.0, 10.0],
+    ("opex", "Link", "g0"): [11.0, 12.0, 13.0, 14.0],
+    ("opex", "Link", "g1"): [3.0, 4.0, 5.0, 6.0],
     ("revenue", "Generator", "g0"): [120.0, 360.0, 0.0, 60.0],
     ("revenue", "Generator", "g2"): [0.0, 240.0, 90.0, 12.0],
 }
@@ -149,7 +165,9 @@ MEASURES_OVER_TIME: dict[tuple[str, str, str], list[float]] = {
 not by the one that counts energy.
 
 A link holds ``supply`` too, and one link carries a generator's name, so a measure with no
-selection reads two types and must keep the two ``g0`` rows apart."""
+selection reads two types and must keep the two ``g0`` rows apart. The link named ``g0``
+holds an ``opex`` as well, and a link declares no start-up: a mean of ``opex`` with no
+selection must not charge that row the generator ``g0``'s start-up."""
 
 MEASURE_TOTALS: dict[tuple[str, str, str], float] = {
     ("optimal_capacity", "Generator", "g0"): 80.0,
@@ -344,26 +362,42 @@ FRAMEWORK = PyPSAFramework()
 TOLERANCE = 1e-9
 
 
+CAPTURED_ANSWERS: Final = json.loads((Path(__file__).parent / "captured_answers.json").read_text())
+"""What the numpy engine answered for each formula of this suite, under each version it was
+asked about, read once. The engine is deleted, so these numbers are the contract: a change
+to one is a change to what the language means, never a fix.
+
+A new formula therefore carries its own answer, worked out by hand from the version
+``ConformanceSource`` describes, and added here under the version it is asked about.
+"""
+
+
 @dataclass(frozen=True)
 class BothPaths:
-    """One version answered two ways. The engine is the reference implementation, so a
-    difference between the two is a fault in the statement."""
+    """One version answered twice: by the statement now, and by the engine before it was
+    deleted. A difference between the two is a fault in the statement."""
 
     source: ConformanceSource
     connection: duckdb.DuckDBPyConnection
+    variant: str = "default"
+    """Which version of ``CAPTURED_ANSWERS`` holds this path's numbers."""
     is_filtered: bool = False
     """Whether a query filter narrowed the formula, which lets its two sides line up on no
     component at all, as ``read_grouped_values`` allows."""
 
-    def calculate_engine(self, text: str) -> tuple[float | None, bool]:
-        cells = calculate_derived_value(
-            parse_derived_value(text),
-            self.source,
-            FRAMEWORK,
-            allows_empty_alignment=self.is_filtered,
+    def read_captured_answer(self, text: str) -> tuple[float | None, bool]:
+        """Raises the refusal the engine raised for ``text``, so a caller reads this path
+        as it read the engine."""
+        held = CAPTURED_ANSWERS[self.variant].get(text)
+        assert held is not None, (
+            f"no answer is captured for {text!r} under {self.variant!r}; add the number it "
+            "should answer to captured_answers.json"
         )
-        is_held = bool(cells.is_held[0, 0])
-        return (float(cells.values[0, 0]) if is_held else None), is_held
+        if held.get("refusal") == "check":
+            raise ConstraintCheckError(f"the language refuses {text}", 0, 0)
+        if held.get("refusal") == "zero":
+            raise DivisionByZeroError(held["position"], held["end"])
+        return held["value"], held["is_held"]
 
     def read_statement(self, text: str) -> tuple[float | None, bool]:
         """Raises DivisionByZeroError where a cell the statement aggregated divided by
@@ -400,8 +434,9 @@ class BothPaths:
         return [tuple(row[: len(columns)]) for row in found]
 
     def validate_same_answer(self, text: str) -> None:
-        """Raises AssertionError where the two paths disagree about ``text``."""
-        expected, expected_is_held = self.calculate_engine(text)
+        """Raises AssertionError where the statement disagrees with what the engine
+        answered for ``text``."""
+        expected, expected_is_held = self.read_captured_answer(text)
         found, found_is_held = self.read_statement(text)
         assert found_is_held == expected_is_held, text
         if expected is None:
@@ -441,14 +476,14 @@ def _validate_same_answer(
 def _validate_same_answer_under_a_filter(
     source: ConformanceSource, connection: duckdb.DuckDBPyConnection
 ) -> Callable[[str], None]:
-    return BothPaths(source, connection, is_filtered=True).validate_same_answer
+    return BothPaths(source, connection, "default-filtered", is_filtered=True).validate_same_answer
 
 
-@pytest.fixture(name="calculate_engine")
-def _calculate_engine(
+@pytest.fixture(name="read_captured_answer")
+def _read_captured_answer(
     source: ConformanceSource, connection: duckdb.DuckDBPyConnection
 ) -> Callable[[str], tuple[float | None, bool]]:
-    return BothPaths(source, connection).calculate_engine
+    return BothPaths(source, connection).read_captured_answer
 
 
 class _NamelessEnergySource(ConformanceSource):
@@ -465,7 +500,9 @@ class _NamelessEnergySource(ConformanceSource):
 def _validate_same_answer_without_an_energy_weighting(
     connection: duckdb.DuckDBPyConnection,
 ) -> Callable[[str], None]:
-    return BothPaths(_NamelessEnergySource(), connection).validate_same_answer
+    return BothPaths(
+        _NamelessEnergySource(), connection, "no_energy_weighting"
+    ).validate_same_answer
 
 
 class _UnsolvedObjectiveSource(ConformanceSource):
@@ -481,7 +518,7 @@ class _UnsolvedObjectiveSource(ConformanceSource):
 def _validate_same_answer_without_an_objective(
     connection: duckdb.DuckDBPyConnection,
 ) -> Callable[[str], None]:
-    return BothPaths(_UnsolvedObjectiveSource(), connection).validate_same_answer
+    return BothPaths(_UnsolvedObjectiveSource(), connection, "no_objective").validate_same_answer
 
 
 class _UnweightedSource(ConformanceSource):
@@ -495,7 +532,7 @@ class _UnweightedSource(ConformanceSource):
 def _validate_same_answer_at_zero_weight(
     connection: duckdb.DuckDBPyConnection,
 ) -> Callable[[str], None]:
-    return BothPaths(_UnweightedSource(), connection).validate_same_answer
+    return BothPaths(_UnweightedSource(), connection, "zero_weight").validate_same_answer
 
 
 @pytest.fixture(name="read_statement")

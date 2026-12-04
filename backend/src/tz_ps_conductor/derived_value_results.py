@@ -9,15 +9,21 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from tz_ps_datawarehouse import RunValuesNotKeptError
+from tz_ps_datawarehouse import AggregateCells, AggregateOutOfMemoryError, RunValuesNotKeptError
 from tz_ps_datawarehouse.solved_network import HandoverRunValues
+from tz_ps_expression_sql import (
+    AggregatePlan,
+    UnsupportedPart,
+    build_aggregate_plan,
+    build_grouped_plan,
+)
 from tz_ps_expressions import (
+    Expression,
     Number,
     ParsedConstraint,
     Sense,
     build_constraint_shape,
     build_derived_shape,
-    calculate_derived_value,
     is_one_name,
     iterate_references,
     parse_derived_value,
@@ -54,10 +60,12 @@ from tz_ps_models.expressions import (
     Quantity,
     Selection,
     ValueLookup,
+    Weighting,
 )
 from tz_ps_models.framework import get_framework_or_fallback
 
-from tz_ps_conductor.errors import RunValuesNotHeldError
+from tz_ps_conductor.errors import QueryTooLargeError, RunValuesNotHeldError
+from tz_ps_conductor.grouped_values import validate_read_size
 from tz_ps_conductor.series_patch import SeriesChangeStaging, open_limited_connection
 
 if TYPE_CHECKING:
@@ -65,8 +73,12 @@ if TYPE_CHECKING:
 
 SeriesReader = Callable[[SeriesSelection], Mapping[SeriesIdentity, "npt.NDArray[np.float64]"]]
 RunValuesReader = Callable[[RunValuesQuery], RunValueTable]
+ReadCells = Callable[["AggregatePlan"], "AggregateCells"]
+"""One plan answered where the version keeps its values, as the cells it held."""
 
 _NO_MEASURES = "This server keeps no measures, so this can't be calculated."
+
+_NO_MEMORY = "This needs more memory than one read may take. Narrow it with a selection."
 
 
 class VersionValues:
@@ -84,6 +96,7 @@ class VersionValues:
         metadata: Mapping[str, object] | None = None,
         snapshot_weightings: Mapping[str, Sequence[float]] | None = None,
         energy_weighting_name: str | None = None,
+        stepped_inputs: frozenset[tuple[str, str]] | None = None,
     ) -> None:
         self.framework = framework
         self.is_solved = is_solved
@@ -98,6 +111,8 @@ class VersionValues:
         self._read_series = read_series
         self._read_run_values = read_run_values
         self._hides_results = False
+        self._stepped_inputs = stepped_inputs
+        self._reads_stored_series_only = False
 
     @property
     def lookup(self) -> ValueLookup:
@@ -111,7 +126,39 @@ class VersionValues:
         facts = self._lookup.find_attribute(component_type, attribute)
         if self._hides_results and facts is not None and facts.kind is AttributeKind.RESULT:
             return None
-        return facts
+        if facts is None or not self._holds_no_stepped_input(component_type, attribute, facts):
+            return facts
+        return replace(facts, is_over_time=False)
+
+    def build_as_read(self) -> VersionValues:
+        """These values as a read of this version answers them, which a value query's plan
+        compiles against. An input the version holds no series for then reads as one number
+        for each component, whatever the framework says the attribute may hold.
+
+        Every other caller asks what the attribute may hold, because a key is refused on
+        that: a version that happens to store no series for an attribute does not turn that
+        attribute into a key. ``_build_plan_values`` in ``value_queries`` decides which
+        question a value query asks."""
+        read = copy(self)
+        read._reads_stored_series_only = True
+        return read
+
+    def _holds_no_stepped_input(
+        self, component_type: str, attribute: str, facts: AttributeFacts
+    ) -> bool:
+        """Whether this version holds no series for an input the framework says may vary
+        over time, so every component reads its one number.
+
+        Only an input is read this way. A variable and a result are written by a solve,
+        which the list of held series does not name. A version with no timestep at all is
+        read as it was before, because a value over no time answers no number."""
+        if not self._reads_stored_series_only or self._stepped_inputs is None:
+            return False
+        if not facts.is_over_time or facts.kind is not AttributeKind.INPUT:
+            return False
+        if not self._timestep_count:
+            return False
+        return (component_type.lower(), attribute) not in self._stepped_inputs
 
     def build_without_results(self) -> VersionValues:
         """These values with every result hidden, so a variable such as a capacity reads its
@@ -139,6 +186,12 @@ class VersionValues:
         if name is None or name not in self._snapshot_weightings:
             return np.ones(self._timestep_count)
         return np.asarray(self._snapshot_weightings[name], dtype=np.float64)
+
+    def read_series(
+        self, selection: SeriesSelection
+    ) -> Mapping[SeriesIdentity, npt.NDArray[np.float64]]:
+        """A series the version holds none of is left out, rather than answered as gaps."""
+        return self._read_series(selection)
 
     def read_values(
         self,
@@ -242,7 +295,7 @@ class VersionValues:
         return Cells(values, is_held, tuple(names), tuple(types), measure.is_over_time)
 
 
-def build_version_values(
+def parse_version_values(
     document: Mapping[str, Any],
     read_series: SeriesReader,
     read_run_values: RunValuesReader,
@@ -252,7 +305,38 @@ def build_version_values(
     """``document`` is in the form that ``NetworkModel.serialize_with_series_lengths``
     writes. The lookup reads it without its series, so a network in memory and the same
     network saved give the same cells."""
-    model = parse_network_without_series(document)
+    return build_version_values(
+        parse_network_without_series(document),
+        read_series,
+        read_run_values,
+        is_solved=is_solved,
+        stepped_inputs=list_stepped_inputs(document),
+    )
+
+
+def list_stepped_inputs(document: Mapping[str, Any]) -> frozenset[tuple[str, str]]:
+    """Each component type and input attribute the document holds a series for, with the
+    type folded to lower case, as a stored row names it.
+
+    An attribute the framework says may vary over time holds one number for every component
+    where this answers nothing, and a read of it reads that one number rather than a row for
+    every timestep."""
+    held = (
+        (str(parameter.get(COMPONENT_TYPE_KEY, "")).lower(), str(parameter.get("name", "")))
+        for parameter in document.get("parameters", ())
+        if parameter.get("value_kind") == ValueKind.SERIES
+    )
+    return frozenset(pair for pair in held if all(pair))
+
+
+def build_version_values(
+    model: NetworkModel,
+    read_series: SeriesReader,
+    read_run_values: RunValuesReader,
+    *,
+    is_solved: bool = True,
+    stepped_inputs: frozenset[tuple[str, str]] | None = None,
+) -> VersionValues | None:
     framework = get_framework_or_fallback(model.framework_name)
     lookup = framework.find_value_lookup(model)
     if lookup is None:
@@ -264,6 +348,7 @@ def build_version_values(
         read_run_values,
         framework=framework,
         is_solved=is_solved,
+        stepped_inputs=stepped_inputs,
         metadata=model.metadata,
         snapshot_weightings=model.build_snapshot_weightings(),
         energy_weighting_name=framework.energy_weighting_name,
@@ -276,7 +361,7 @@ def build_network_values(
     """What a calculation reads of a network in memory. Without ``run_values`` a measure
     raises RunValuesNotHeldError."""
     document = model.serialize_with_series_lengths()
-    return build_version_values(
+    return parse_version_values(
         document,
         lambda selection: _build_held_series(model, selection),
         _build_run_values_reader(model, document, run_values),
@@ -319,18 +404,23 @@ def build_derived_value_results(
     derived_values: Sequence[DerivedValue],
     framework_name: str,
     values: VersionValues | None,
+    read_aggregate: ReadCells,
 ) -> tuple[DerivedValueResult, ...]:
     """Each derived value's cells, or the problem that leaves it with none; one problem
     never costs another derived value its cells. ``values`` None is a framework whose
     derived values cannot be calculated yet."""
     return tuple(
-        _build_result(index, held, framework_name, values)
+        _build_result(index, held, framework_name, values, read_aggregate)
         for index, held in enumerate(derived_values)
     )
 
 
 def _build_result(
-    index: int, held: DerivedValue, framework_name: str, values: VersionValues | None
+    index: int,
+    held: DerivedValue,
+    framework_name: str,
+    values: VersionValues | None,
+    read_aggregate: ReadCells,
 ) -> DerivedValueResult:
     if values is None:
         message = f"Derived values can't be calculated on {framework_name} yet."
@@ -338,7 +428,7 @@ def _build_result(
     try:
         expression = parse_derived_value(held.expression)
         return DerivedValueResult(
-            held, calculate_derived_value(expression, values, values.framework)
+            held, read_derived_value_cells(expression, values, read_aggregate)
         )
     except (ConstraintSyntaxError, ConstraintCheckError, DivisionByZeroError) as refusal:
         problem = ConstraintProblem(
@@ -346,7 +436,78 @@ def _build_result(
         )
     except RunValuesNotKeptError:
         problem = ConstraintProblem(index, held.name, _NO_MEASURES)
+    except QueryTooLargeError as refusal:
+        # One derived value too large to read leaves every other one its cells.
+        problem = ConstraintProblem(index, held.name, str(refusal))
+    except AggregateOutOfMemoryError:
+        problem = ConstraintProblem(index, held.name, _NO_MEMORY)
     return DerivedValueResult(held, None, problem)
+
+
+def read_derived_value_cells(
+    expression: Expression, values: VersionValues, read_aggregate: ReadCells
+) -> Cells:
+    """``expression`` worked out where the version keeps its values, as one value for each
+    component and each timestep.
+
+    Raises ConstraintCheckError for a formula the check refuses and for one no plan
+    compiles, so a caller reads both as it reads the language's own refusal.
+    """
+    # The compiler asserts what this check refuses, such as an attribute the type does not
+    # declare, so the check must run first.
+    build_derived_shape(expression, values, values.framework)
+    plan = build_aggregate_plan(expression, values)
+    if isinstance(plan, UnsupportedPart):
+        raise ConstraintCheckError(plan.reason, plan.position, plan.end)
+    if plan.reduction is not None:
+        return _build_one_cell(read_aggregate(plan))
+    return _build_grid(plan, read_aggregate(_build_cells_plan(plan)))
+
+
+def _build_cells_plan(plan: AggregatePlan) -> AggregatePlan:
+    """One group for each component, so the figure a group answers is that component's own
+    cell. A formula whose every reference names one component answers one group."""
+    count = len(plan.components) if plan.has_components else 1
+    validate_read_size(count, plan.timestep_count if plan.has_time else 1)
+    return build_grouped_plan(plan, "sum", tuple(range(len(plan.components))), count)
+
+
+def _build_one_cell(answer: AggregateCells) -> Cells:
+    """A formula that states its own reduction answers one number, which is one cell with
+    no component dimension and no time dimension."""
+    found = answer.read_one()
+    value = 0.0 if found.value is None else found.value
+    return Cells(np.full((1, 1), value), np.full((1, 1), found.is_held), None)
+
+
+def _build_grid(plan: AggregatePlan, answer: AggregateCells) -> Cells:
+    """A component the version holds no value for answers no row, and stays a row of gaps
+    here, which is what the caller reads as holding nothing."""
+    columns = plan.timestep_count if plan.has_time else 1
+    rows = len(plan.components) if plan.has_components else 1
+    values = np.zeros((rows, columns))
+    is_held = np.zeros((rows, columns), dtype=np.bool_)
+    at_row = np.zeros(len(answer), dtype=np.int64) if answer.group is None else answer.group
+    at_column = (
+        np.zeros(len(answer), dtype=np.int64) if answer.timestep is None else answer.timestep
+    )
+    values[at_row, at_column] = answer.values
+    is_held[at_row, at_column] = answer.is_held
+    return Cells(
+        values,
+        is_held,
+        tuple(key.name for key in plan.components) if plan.has_components else None,
+        tuple(key.component_type for key in plan.components) if plan.has_components else (),
+        has_time=plan.has_time,
+        hours=plan.hours if plan.has_time else None,
+        weighting=_build_weighting(plan),
+    )
+
+
+def _build_weighting(plan: AggregatePlan) -> Weighting | None:
+    if not plan.has_time:
+        return None
+    return Weighting(plan.weighting_name, np.asarray(plan.weighting, dtype=np.float64))
 
 
 def read_staged_series(
@@ -391,6 +552,7 @@ def build_reference_preview(
     values: VersionValues | None,
     framework_name: str,
     limit: int,
+    read_aggregate: ReadCells,
 ) -> tuple[int, tuple[tuple[str, str], ...], Cells | None, ConstraintProblem | None]:
     """The matches, the first ``limit`` of them, the cells of the first ``limit``
     components and timesteps where the mode reads a value, and the problem in its place.
@@ -418,7 +580,7 @@ def build_reference_preview(
     shown = tuple((first.component_type, name) for name in names[:limit])
     cells = None
     if isinstance(first, Quantity) and _has_value(first, mode, values):
-        cells = _build_first_cells(first, names[:limit], values, limit)
+        cells = _build_first_cells(first, names[:limit], values, limit, read_aggregate)
     return len(names), shown, cells, None
 
 
@@ -436,7 +598,11 @@ def _has_value(quantity: Quantity, mode: ExpressionMode, values: VersionValues) 
 
 
 def _build_first_cells(
-    quantity: Quantity, names: list[str], values: VersionValues, limit: int
+    quantity: Quantity,
+    names: list[str],
+    values: VersionValues,
+    limit: int,
+    read_aggregate: ReadCells,
 ) -> Cells:
     """Only the first components are read, by naming them in the selection."""
     if not is_one_name(quantity.filters):
@@ -452,7 +618,7 @@ def _build_first_cells(
                 ),
             ),
         )
-    cells = calculate_derived_value(quantity, values, values.framework)
+    cells = read_derived_value_cells(quantity, values, read_aggregate)
     weighting = cells.weighting
     return replace(
         cells,

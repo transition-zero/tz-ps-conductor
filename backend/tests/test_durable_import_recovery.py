@@ -47,7 +47,6 @@ from tz_ps_conductor import NetworkImports, Project
 from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
-    get_evaluation_lock,
     get_series_staging_space,
     get_warehouse,
 )
@@ -309,9 +308,7 @@ def test_an_import_killed_after_its_save_succeeds_with_the_version_it_saved(
 
 
 def _create_the_earlier_network(*, same_content: bool) -> None:
-    project = Project.build_factory(
-        get_warehouse(), get_series_staging_space(), get_evaluation_lock()
-    ).create(PROJECT)
+    project = Project.build_factory(get_warehouse(), get_series_staging_space()).create(PROJECT)
     if same_content:
         project.import_network(
             NETWORK,

@@ -18,7 +18,6 @@ from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import asdict
 from functools import partial
 from operator import attrgetter
-from threading import Lock
 from typing import Annotated, Any, Final, NamedTuple, TypeVar, override
 from urllib.parse import quote
 
@@ -184,9 +183,9 @@ from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     build_capabilities,
     build_network_exports,
-    get_evaluation_lock,
     get_export_executor,
     get_object_store,
+    get_parsed_networks,
     get_workflow_run_store,
 )
 from tz_ps_conductor.errors import (
@@ -197,6 +196,7 @@ from tz_ps_conductor.errors import (
 from tz_ps_conductor.expression_checks import validate_constraints
 from tz_ps_conductor.measures_backfill import read_measure_status
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
+from tz_ps_conductor.parsed_networks import ParsedNetworks
 from tz_ps_conductor.project import run_in_project
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.series_csv import WideSeriesCsv
@@ -331,9 +331,9 @@ SeriesStagingSpaceDep = Annotated[SeriesStagingSpace, Depends(get_series_staging
 def build_projects_dependency(
     warehouse: WarehouseDep,
     staging_space: SeriesStagingSpaceDep,
-    evaluation_lock: Annotated[Lock, Depends(get_evaluation_lock)],
+    parsed_networks: Annotated[ParsedNetworks, Depends(get_parsed_networks)],
 ) -> ProjectFactory:
-    return Project.build_factory(warehouse, staging_space, evaluation_lock)
+    return Project.build_factory(warehouse, staging_space, parsed_networks)
 
 
 ProjectsDep = Annotated[ProjectFactory, Depends(build_projects_dependency)]

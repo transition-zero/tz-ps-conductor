@@ -28,6 +28,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, TypeAlias
 
+import numpy as np
+import numpy.typing as npt
 from tz_ps_expression_sql import AggregatePlan
 from tz_ps_models import (
     AuthoringStep,
@@ -113,6 +115,43 @@ class AggregateCell:
 
 
 @dataclass(frozen=True)
+class AggregateCells:
+    """What a plan answered, as one packed array for each column rather than one object for
+    each row.
+
+    Nothing here makes a Python object of an answered number, so a read of 25 million of
+    them costs the arrays and no more. A caller scatters them into its own grid by index.
+
+    ``group`` is None for a plan that states its own reduction, which answers one number for
+    the whole formula, and ``timestep`` is None where the answer holds no time axis.
+    ``values`` is 0.0 wherever ``is_held`` is False, as a cell that holds nothing reads.
+    """
+
+    group: npt.NDArray[np.int64] | None
+    timestep: npt.NDArray[np.int64] | None
+    values: npt.NDArray[np.float64]
+    is_held: npt.NDArray[np.bool_]
+    counts: npt.NDArray[np.int64]
+    negative: npt.NDArray[np.float64] | None
+
+    def __len__(self) -> int:
+        return int(self.values.shape[0])
+
+    def read_one(self) -> AggregateCell:
+        """The one number a plan with its own reduction answered, as a cell. Raises
+        AssertionError where the answer holds any other count of rows."""
+        assert len(self) == 1, "a plan with its own reduction answers one number"
+        return AggregateCell(
+            None if self.group is None else int(self.group[0]),
+            None if self.timestep is None else int(self.timestep[0]),
+            float(self.values[0]) if bool(self.is_held[0]) else None,
+            bool(self.is_held[0]),
+            int(self.counts[0]),
+            None if self.negative is None else float(self.negative[0]),
+        )
+
+
+@dataclass(frozen=True)
 class ExpressionAggregate:
     """One formula worked out where the version keeps its values.
 
@@ -123,7 +162,7 @@ class ExpressionAggregate:
     """
 
     record: NetworkRecord
-    cells: tuple[AggregateCell, ...]
+    cells: AggregateCells
 
 
 def _stop_nothing() -> None:

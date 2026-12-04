@@ -253,7 +253,9 @@ alone, as the engine pairs them.
 `read_grouped_values` chooses in this order: a compiled plan for one number; a plain
 measure; a compiled plan for a figure for each group; and otherwise a refusal. Only the
 plain measure read by timestep builds a grid, so only that one takes the evaluation lock
-and counts cells against the limit.
+and counts cells against the limit. Section 10 of
+`docs/specs/2026-12-03-engine-parity-in-storage-design.md` removes that last grid, and the
+lock and the limit go with it.
 
 A reduction the formula states itself but which names an axis, such as
 `mean(Generator.p, over=time)`, answers a value rather than one number, so it takes the
