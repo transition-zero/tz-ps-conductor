@@ -3,6 +3,16 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/figtree";
 @import "./ui/icons.css";
+@plugin "@tailwindcss/typography";
+
+/* The rich text editor's Placeholder extension draws its text from this rule. */
+.tiptap p.is-empty::before {
+	content: attr(data-placeholder);
+	float: inline-start;
+	height: 0;
+	pointer-events: none;
+	color: var(--muted-foreground);
+}
 
 @custom-variant dark (&:is(.dark *));
 

@@ -160,6 +160,10 @@ export interface DataGridProps<TRow> {
 	fitContent?: boolean;
 	// Shows only the rows it keeps, as a filter does, so none kept reads as no match.
 	rowFilter?: (row: TRow) => boolean;
+	// The column filters, by column id. Set, they replace those the grid holds.
+	filters?: DataGridFilters | null;
+	// The column filters as a whole, each time a person sets or clears one.
+	onFiltersChange?: (filters: DataGridFilters) => void;
 	// Class name -> whether a row has it, checked again whenever the row changes.
 	rowClasses?: Record<string, (row: TRow) => boolean>;
 	// A row shown but left out of `onShownChange`'s count and out of every export.
@@ -169,6 +173,13 @@ export interface DataGridProps<TRow> {
 	onRowOpen?: (row: TRow) => void;
 	sort?: DataGridSort | null;
 	sortOnClient?: boolean;
+	// Held under the other rows whatever the sort or filter, as a total is, and left out
+	// of the count. The grid shrinks to its rows and these, up to the space it has, so
+	// they follow the last row, and stay in view while the rows scroll.
+	pinnedBottomRows?: TRow[];
+	// Every column's id in its new order, once a header has been dragged to a new place.
+	// Columns move only with it.
+	onColumnOrderChange?: (colIds: string[]) => void;
 	onSortChange?: (sort: DataGridSort | null) => void;
 	// Null says nothing when there are no rows, in place of the grid's own message.
 	noRows?: ReactNode;
@@ -278,6 +289,30 @@ function focusOn<TRow>(
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
+/**
+ * A column's filter in the grid's own model: `filterType` names the filter, `type` its
+ * option, and `filter` and `filterTo` what was entered.
+ */
+export interface DataGridColumnFilter {
+	filterType?: string;
+	type?: string | null;
+	filter?: string | number | null;
+	filterTo?: string | number | null;
+}
+
+export type DataGridFilters = Record<string, DataGridColumnFilter>;
+
+// Undefined leaves the grid's own filters alone.
+function applyFilters<TRow>(
+	api: GridApi<TRow>,
+	filters: DataGridFilters | null | undefined,
+) {
+	if (filters === undefined) return;
+	if (JSON.stringify(api.getFilterModel()) === JSON.stringify(filters ?? {}))
+		return;
+	api.setFilterModel(filters);
+}
+
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
 // `fitRows` renders every row with no scroll of its own, so keep it to short lists.
@@ -296,12 +331,16 @@ export function DataGrid<TRow>({
 	onShownChange,
 	fitContent = false,
 	rowFilter,
+	filters,
+	onFiltersChange,
 	rowClasses,
 	uncounted,
 	onRowOpen,
 	sort,
 	sortOnClient = false,
 	onSortChange,
+	pinnedBottomRows,
+	onColumnOrderChange,
 	noRows,
 	foot,
 	onSelectionChange,
@@ -551,6 +590,10 @@ export function DataGrid<TRow>({
 			},
 		[rowFilter],
 	);
+	useEffect(() => {
+		const api = grid.current?.api;
+		if (api) applyFilters(api, filters);
+	}, [filters]);
 	// The grid asks for the row filter again only when told the filters changed.
 	const appliedFilter = useRef(rowFilter);
 	useEffect(() => {
@@ -568,7 +611,8 @@ export function DataGrid<TRow>({
 		},
 		[attach],
 	);
-	const sizesToRows = foot !== undefined && !fitRows;
+	const pinned = pinnedBottomRows?.length ?? 0;
+	const sizesToRows = (foot !== undefined || pinned > 0) && !fitRows;
 	const [rowsHeight, setRowsHeight] = useState<number>();
 	// The grid shows its horizontal scrollbar a while after the columns change, and
 	// says nothing when it does.
@@ -612,7 +656,8 @@ export function DataGrid<TRow>({
 					? 0
 					: EMPTY_BODY
 				: count * api.getSizesForCurrentTheme().rowHeight;
-		setRowsHeight(header.offsetHeight + body + scrollbar);
+		const below = pinned * api.getSizesForCurrentTheme().rowHeight;
+		setRowsHeight(header.offsetHeight + body + below + scrollbar);
 	};
 	const latestFit = useRef(fitToRows);
 	latestFit.current = fitToRows;
@@ -774,7 +819,19 @@ export function DataGrid<TRow>({
 							: gridTheme
 				}
 				groupHeaderHeight={look === "sheet" ? 40 : undefined}
-				suppressMovableColumns={look === "sheet"}
+				suppressMovableColumns={look === "sheet" && !onColumnOrderChange}
+				// A header dragged out of the grid would otherwise hide its column for good.
+				suppressDragLeaveHidesColumns
+				onColumnMoved={
+					onColumnOrderChange &&
+					(({ api, finished }) => {
+						if (finished)
+							onColumnOrderChange(
+								api.getAllGridColumns().map((column) => column.getColId()),
+							);
+					})
+				}
+				pinnedBottomRowData={pinnedBottomRows}
 				// Only a rendered header can be measured to fit its column.
 				suppressColumnVirtualisation={fitContent ? true : undefined}
 				// Not autoSizeStrategy: it hides the body until it has sized the columns, and a
@@ -801,7 +858,11 @@ export function DataGrid<TRow>({
 					rowsRead.current = true;
 					tryFocus(api);
 				}}
-				onFilterChanged={range.clear}
+				onFilterChanged={(event) => {
+					range.clear();
+					if (event.source === "columnFilter")
+						onFiltersChange?.(event.api.getFilterModel() as DataGridFilters);
+				}}
 				onCellFocused={range.focusMoved}
 				onDisplayedColumnsChanged={({ api }) => {
 					range.shownChanged();
@@ -835,6 +896,7 @@ export function DataGrid<TRow>({
 				onGridReady={({ api }) => {
 					api.setGridAriaProperty("label", label);
 					api.setGridOption("popupParent", popupParent());
+					applyFilters(api, filters);
 				}}
 				rowSelection={
 					onSelectionChange
