@@ -9,6 +9,7 @@ number, 0.8, at every timestep.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -194,3 +195,17 @@ def test_a_mean_over_the_components_of_opex_answers_one_value_for_each_timestep(
 
     # Assert
     assert [value for _, _, value, _, _, _ in rows] == expected
+
+
+def test_a_where_of_two_named_components_answers_the_branch_its_condition_picks(
+    read_statement: Callable[[str], tuple[float | None, bool]],
+) -> None:
+    """Neither branch holds a row of its own, because each reads one named component's
+    series, so neither may lead the statement. g1's series holds nothing, so a statement
+    led by g1 answers nothing at every timestep, where the condition picks g2 at all of
+    them. The answer must therefore be g2's own mean."""
+    # Act
+    held = read_statement("mean(where(1 > 2, Generator['g1'].p_max_pu, Generator['g2'].p_max_pu))")
+
+    # Assert
+    assert held == read_statement("mean(Generator['g2'].p_max_pu)")

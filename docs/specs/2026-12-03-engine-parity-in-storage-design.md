@@ -218,15 +218,24 @@ grouped by component and time over 26,803 generators and 8,760 timesteps is 234,
 numbers in each array, about 5 GB, which the process tries to allocate before the statement
 runs.
 
-**Decided: count the numbers the answer holds, and refuse 25 million or more.**
-`validate_answer_size` runs before the arrays are built and raises the same
-`QueryTooLargeError`. The figure matches the cell limit this part deletes, so no request
-that the limit allowed is refused now.
+**Decided: count the numbers the answer holds, and refuse more than 3,500,000.**
+`validate_answer_size` runs before each of the two places that hold the answer: the four
+arrays in `_read_answered`, and the grid that `_build_series` builds for two keys with no
+time key. Both raise `QueryTooLargeError`, which answers 422.
+
+The figure is a budget of 1 GB, at a measured 292 bytes a number. The arrays cost 25 bytes
+a number, but the rows reach the process first: the read fetches every row, which costs 164
+bytes each, and builds one `AggregateCell` from each, which costs 128 bytes, and both live
+at once. A figure set from the arrays alone would have been twelve times too generous.
+
+`main` refused an answer of more than 200,000 numbers (`MAX_ANSWER_NUMBERS`, which
+`docs/specs/2026-12-03-formula-subset-in-storage-design.md` removed), so 3,500,000 is 17
+times what the product allowed before this series of changes.
 
 The count it replaces was stricter wherever the groups are fewer than the components: it
 multiplied the components the formula read by the timesteps, so a chart of one row for each
 carrier was refused on the size of a grid that no longer exists. Counting the answer is
-therefore looser for a chart and tighter for nothing.
+therefore looser for such a chart.
 
 ### How large a read now answers
 
@@ -244,9 +253,12 @@ timesteps. A time window does not narrow the read, so the components are what va
 | 26,803 | 234,794,280 | 4.6 | refused, 422 |
 
 So a read answers up to about 200 million values and fails above about 220 million, where
-the DuckDB memory cap stops it. Every read between the deleted limit of 25 million and that
-point now answers, and each took 5 to 6 seconds. The deletion therefore widens what a user
-can ask for by about eight times rather than narrowing it.
+the DuckDB memory cap stops it. Each answer took 5 to 6 seconds.
+
+That holds for a read whose answer holds few groups, as every row of the sweep does: each
+answers one number for each carrier. A read of the same values whose answer holds one row
+for each component meets `validate_answer_size` instead, and 30 million numbers in an
+answer is refused.
 
 **This corrects the premise of a decision in
 `docs/specs/2026-12-03-formula-subset-in-storage-design.md`,** which removed
@@ -295,8 +307,35 @@ exist, and the choice between them is not this part's to take:
 - Make the statement answer the mean by carrier without holding every cell, which is a
   change to the grouped statement of about 50 to 150 lines.
 
+### What the deletion costs, which the cap only reports
+
+The deleted path asked storage for a measure's stored totals wherever the request needed no
+time axis. It read one row for each component, and it counted no cells at all in that case.
+The statement path cannot: a plan reads the rows of a time-varying measure at every
+timestep, and the query reduces them afterwards in this process.
+
+So `supply(Generator)` grouped by component, with no time key and no window, reads one
+number for each component and timestep where it used to read one for each component. On a
+solved network of 3,000 generators over a year of hourly timesteps that is 26,280,000
+numbers instead of 3,000, and `validate_answer_size` refuses it. The threshold is about 400
+components on an hourly year.
+
+**This is a behaviour change, not a limit that was always there.** A measure grouped by a
+key with no time axis answered on `main` and is refused here, above that size. Every chart
+of the visualisation tab groups by carrier or by time, where the answer holds few rows, so
+none of them meets it.
+
+The fix is for the statement to reduce over time itself where the query asks for no time
+axis, so the answer holds one number for each group. That is about 100 to 200 lines in
+`tz_ps_expression_sql`, plus the reader. Reading the answer as columns rather than one
+Python object for each row would cut the 292 bytes a number to the 25 the arrays cost, and
+raise the cap twelvefold for every shape; that is about 80 to 150 lines over 5 or 6 files,
+in `_expression_answer.py` and each of its four readers.
+
 ## What this part leaves to a later one
 
+- The two fixes above: a reduction over time inside the statement, and a columnar read of
+  the answer.
 - The availability chart above.
 - **A malformed run-values file answers 500 rather than a problem.** The warehouse refuses
   two shapes of stored measure rows that the deleted engine read another way, with
@@ -307,8 +346,11 @@ exist, and the choice between them is not this part's to take:
   too. No solver writes that shape: each writes a component's total and then its rows over
   time. A fix needs a new problem type, which is a change to the published contract, so it
   waits for the owner.
-- **`build_version_values` still takes `is_solved` as a flag.** The rules refuse a boolean
-  flag argument. The parameter is older than this part, and the call is the seam between the
-  parsed model and the values around it, so changing it belongs with work on that seam.
+- **Three calls still take a boolean flag, which the rules refuse.**
+  `build_version_values` takes `is_solved`, and `network_aggregates` has `_build_columns`
+  with `has_time` and `_read_measure_rows` with `is_over_time`. Splitting `_build_columns`
+  alone would leave its sibling three lines above it mismatched, and splitting
+  `_read_measure_rows` reaches into `VersionValues.read_measure`, whose answer changes shape
+  with the same flag. The three go together, in about 40 lines.
 - Otherwise nothing. The numpy engine is deleted, every formula is worked out in SQL, and
   no value query builds a grid.

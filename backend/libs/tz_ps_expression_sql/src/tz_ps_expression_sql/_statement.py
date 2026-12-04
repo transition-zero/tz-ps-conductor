@@ -483,14 +483,16 @@ def _build_sources(
     """The widest leaf leads, so the statement never crosses every component with every
     timestep: an inner join to the rows that exist does that work instead. A value every
     component shares leads only where no other leaf can, because it holds one row per
-    timestep and crossing it with the components is the widest join there is."""
+    timestep and crossing it with the components is the widest join there is. No optional
+    leaf of either kind leads: it holds no row of its own, so leading with it would drop
+    every timestep it has a gap at from the rest of the formula as well."""
     ordered = _list_leaves_widest_first(leaves)
     shared = _list_shared_required_first(by_timestep)
     if ordered and not _is_optional(ordered[0]):
         sources = _build_led_sources(ordered, components, weights, has_time=has_time)
     elif ordered:
         sources = _build_crossed_sources(ordered, components, weights, has_time=has_time)
-    elif shared:
+    elif shared and not _is_shared_optional(shared[0]):
         sources = [f"{_build_shared_subquery(shared[0])} AS {shared[0].alias}_held"]
         shared = shared[1:]
         sources.append(f"CROSS JOIN {components}")

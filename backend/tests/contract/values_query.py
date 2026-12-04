@@ -1512,8 +1512,28 @@ def test_an_answer_of_more_numbers_than_the_cap_is_refused(
     generators, snapshots = 4, len(_SNAPSHOTS)
     monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", generators * snapshots - 1)
 
+    answered = _record_statements(monkeypatch)
+
     # Act
     response = _query(inputs, {"expression": _AVAILABLE, "group_by": ["time", "component"]})
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+    assert answered == [], "the read ran before the cap refused it"
+
+
+def test_a_grid_of_two_keys_past_the_cap_is_refused(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two keys and no time key answer a grid of the first key's values against every
+    combination of the rest, which is far wider than the rows storage answered. The cap
+    counts that grid as well, because the process builds it."""
+    # Arrange
+    generators, buses = 4, 2
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", generators * buses - 1)
+
+    # Act
+    response = _query(inputs, {"expression": "Generator.p_nom", "group_by": ["component", "bus"]})
 
     # Assert
     _assert_problem(response, 422, "query-too-large")

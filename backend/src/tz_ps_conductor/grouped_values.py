@@ -26,10 +26,14 @@ from tz_ps_models.expressions import Cells, FloatGrid, HeldGrid
 
 from tz_ps_conductor.errors import InvalidValueQueryError, QueryTooLargeError
 
-MAX_ANSWER_NUMBERS = 25_000_000
+MAX_ANSWER_NUMBERS = 3_500_000
 """The numbers one answer may hold, which is its groups times its timesteps. A group for
-each of 2,853 components over a year of hourly timesteps passes. The process builds four
-arrays of that shape, so a larger answer is refused before it builds any of them."""
+each of 399 components over a year of hourly timesteps passes.
+
+The figure is a budget of 1 GB at the 292 bytes a number costs while the process holds it:
+164 bytes for the row the read fetches and 128 for the cell it becomes, both at once. The
+four arrays that follow cost 25 bytes a number. ``main`` allowed an answer of 200,000
+numbers, so this is 17 times that."""
 
 _MAX_KEYS = 3
 
@@ -367,6 +371,8 @@ def _build_series(
     first = keys[0]
     width = len(first.values) + first.has_other
     rests = sorted({tuple(int(code) for code in combination[1:]) for combination in combinations})
+    # A key of many values crossed with another makes a grid far wider than the rows.
+    validate_answer_size(len(rests), width)
     along = {rest: position for position, rest in enumerate(rests)}
     grid = np.zeros((len(rests), width))
     grid_held = np.zeros((len(rests), width), dtype=np.bool_)

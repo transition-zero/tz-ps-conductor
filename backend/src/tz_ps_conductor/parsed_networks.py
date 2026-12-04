@@ -1,5 +1,3 @@
-"""The parsed form of the version that a read of a version's values last asked for."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -30,8 +28,9 @@ class ParsedNetworks:
     Only the whole network is kept: a document read with a component selection holds a
     part of that version, under the same id.
 
-    Two requests at once may each parse the same version, which wastes one parse. Neither
-    can read the other's model: the key and the model are one value, written at once.
+    Two requests at once may each parse the same version, which wastes one parse and
+    holds two models. Neither can read the other's model: the key and the model are one
+    value, written at once.
     """
 
     def __init__(self, largest_components: int = LARGEST_CACHED_NETWORK_COMPONENTS) -> None:
@@ -43,8 +42,8 @@ class ParsedNetworks:
         found = self._find_model(key)
         if found is not None:
             return found
-        # Dropped before the parse, and held in no local, so one network's two models
-        # never live at once.
+        # Dropped before the parse, and held in no local, so the cache never adds a
+        # second model to the one this parse builds.
         self._held = None
         model = parse_network_without_series(stored.document)
         if key is not None and self._holds_few_enough_components(stored.document):
