@@ -8,6 +8,7 @@ _EMISSIONS = (
 )
 _VARIES = "max(Generator.p_max_pu, over=time) > min(Generator.p_max_pu, over=time)"
 _AVAILABLE = "sum(Generator.p_max_pu * Generator.p_nom_opt, over=time)"
+_CURTAILED = f"where({_VARIES}, curtailment(Generator))"
 
 # id, title, component type, expression, group_by, aggregate
 _PRESETS = [
@@ -47,7 +48,7 @@ _PRESETS = [
         "curtailment",
         "Curtailment by carrier",
         "Generator",
-        "curtailment(Generator)",
+        _CURTAILED,
         ["carrier"],
         "sum",
     ),
@@ -136,7 +137,7 @@ _PRESETS = [
         "mean",
     ),
     ("co2", "CO₂", "Generator", _EMISSIONS, [], "sum"),
-    ("total-curtailment", "Total curtailment", "Generator", "curtailment(Generator)", [], "sum"),
+    ("total-curtailment", "Total curtailment", "Generator", _CURTAILED, [], "sum"),
     (
         "peak-line-loading",
         "Peak line loading",
@@ -241,7 +242,7 @@ _TABLES = [
             "installed_capacity(Generator)",
             "optimal_capacity(Generator)",
             "supply(Generator)",
-            "curtailment(Generator)",
+            _CURTAILED,
         ],
         "sum",
     ),

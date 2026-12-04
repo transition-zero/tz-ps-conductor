@@ -12,6 +12,8 @@ _EMISSIONS = (
 # Leaves out a generator whose availability never changes, as a thermal plant's.
 _VARIES = "max(Generator.p_max_pu, over=time) > min(Generator.p_max_pu, over=time)"
 _AVAILABLE = "sum(Generator.p_max_pu * Generator.p_nom_opt, over=time)"
+# The curtailment built-in, as PyPSA's, also counts a thermal plant's unused capacity.
+_CURTAILED = f"where({_VARIES}, curtailment(Generator))"
 
 
 def _build_preset(
@@ -89,7 +91,7 @@ VIEW_PRESETS = (
         "curtailment",
         "Curtailment by carrier",
         "Generator",
-        "curtailment(Generator)",
+        _CURTAILED,
         _CARRIER,
     ),
     _build_preset("emissions", "Emissions by carrier", "Generator", _EMISSIONS, _CARRIER),
@@ -173,7 +175,7 @@ VIEW_PRESETS = (
     ),
     # Kept over time, so a metric's trend can draw them; the aggregate makes one number.
     _build_preset("co2", "CO₂", "Generator", _EMISSIONS),
-    _build_preset("total-curtailment", "Total curtailment", "Generator", "curtailment(Generator)"),
+    _build_preset("total-curtailment", "Total curtailment", "Generator", _CURTAILED),
     _build_preset(
         "peak-line-loading",
         "Peak line loading",
@@ -255,7 +257,7 @@ VIEW_PRESETS = (
             "installed_capacity(Generator)",
             "optimal_capacity(Generator)",
             "supply(Generator)",
-            "curtailment(Generator)",
+            _CURTAILED,
         ],
     ),
     _build_table(

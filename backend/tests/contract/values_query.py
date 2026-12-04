@@ -2966,7 +2966,11 @@ def test_every_pypsa_preset_answers_a_number_on_a_solved_network(every_preset: T
             "sum(where(Generator.efficiency > 0, "
             "supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions))",
         ),
-        ("total-curtailment", "sum(curtailment(Generator))"),
+        (
+            "total-curtailment",
+            "sum(where(max(Generator.p_max_pu, over=time) > min(Generator.p_max_pu, over=time),"
+            " curtailment(Generator)))",
+        ),
     ],
 )
 def test_a_trended_metric_preset_answers_over_time_and_its_number_is_the_collapsed_formulas(
@@ -3009,3 +3013,18 @@ def test_a_preset_by_varying_availability_reads_no_generator_whose_availability_
         if any(value is not None for value in series["values"])
     }
     assert read == {"solar", "wind"}
+
+
+def test_curtailment_by_carrier_leaves_out_a_generator_whose_availability_is_flat(
+    every_preset: TestClient,
+) -> None:
+    # Act
+    answer = _answer(every_preset, _preset_body("curtailment"))
+
+    # Assert
+    carriers = answer["keys"][0]["values"]
+    values = dict(zip(carriers, answer["series"][0]["values"], strict=True))
+    assert {carrier for carrier, value in values.items() if value is not None} == {
+        "solar",
+        "wind",
+    }
