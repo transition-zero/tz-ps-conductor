@@ -118,8 +118,8 @@ find_the_last_release() {
 # The release published most recently that is not a draft, is not a nightly and carries a
 # wheel, as its publication date and its tag. A nightly is left out because the data a
 # person holds comes from a release they installed: a chain of nights never reads an rc's
-# root again, and one night can drop the reader that another night's layout needs.
-# The listing is ordered by the day a release was created,
+# root again, and one night can drop the reader that another night's layout needs (owner,
+# 2026-12-04). The listing is ordered by the day a release was created,
 # not the day it was published, so the choice reads every page and sorts. gh runs the
 # filter once for each page, so each page answers its own newest and the sort picks
 # between them. A repository before its first release, and a fork that has published
