@@ -185,7 +185,7 @@ def _build_unanswerable(
 ) -> ConductorError:
     """Storage is the one way a value query is answered, so a formula no plan compiles and
     a request no plan carries both fail here."""
-    plan = build_aggregate_plan(expression, values)
+    plan = build_aggregate_plan(expression, values.build_as_read())
     if isinstance(plan, UnsupportedPart):
         return InvalidFormulaError(
             (ConstraintProblem(0, "expression", plan.reason, plan.position, plan.end),)
@@ -221,7 +221,7 @@ def _find_aggregate_plan(
     """
     if query.group_by or query.aggregate is Aggregate.COUNT:
         return None
-    plan = build_aggregate_plan(expression, values)
+    plan = build_aggregate_plan(expression, values.build_as_read())
     if isinstance(plan, UnsupportedPart) or plan.reduction is None:
         return None
     return plan
@@ -274,7 +274,7 @@ def _find_grouped_plan(
     caller that folds several rows into one group still answers the mean of their cells
     and the sign split of their values.
     """
-    plan = build_aggregate_plan(expression, values)
+    plan = build_aggregate_plan(expression, values.build_as_read())
     if isinstance(plan, UnsupportedPart) or plan.reduction is not None:
         return None
     keys = _list_keys(query)

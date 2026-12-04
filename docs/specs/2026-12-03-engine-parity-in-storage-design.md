@@ -481,6 +481,49 @@ read as one, and a sum of four generators over four snapshots answered 135 rathe
 An answer of no rows then read as holding no group axis, so the scatter refused a formula
 that keeps no component, where the loop before it did nothing at all.
 
+## 13. A leaf the version holds no series for is static
+
+`Generator.marginal_cost` is declared to vary over time, and `Demo/elec` stores no series
+for it: the version holds series for three pairs only, `Generator.p_max_pu`, `Load.p_set`
+and `StorageUnit.inflow`, which is 12,650 series in all. The planner read the declared
+capability, so the statement read `stored_0`, which is empty, `UNION ALL` the fallback
+crossed with every timestep. That manufactured 234,794,280 rows out of 26,803 static
+numbers and averaged them back down to twelve.
+
+**Decided: a plan compiles against what the version holds, and every other caller asks
+what the attribute may hold.** `VersionValues.build_as_read` answers the first, and
+`find_attribute` the second. The source is `NetworkDocument.series`, which the warehouse
+already lists, so the read costs one pass over the held series and never touches parquet.
+
+Three limits on the rule, each with a reason.
+
+- **An input only.** That list names input series, and a solve writes a variable or a
+  result, so neither may be read as static.
+- **A version with at least one timestep only.** With no timestep a generator has no series
+  by definition, and the rule would have it fall back to its framework default: a read of
+  `Generator.p_max_pu` on a network with no snapshots answered 1.0 where the contract says
+  no value.
+- **A plan only.** A key is refused for what an attribute may hold, so a version that
+  happens to store no series must not turn that attribute into a key. Without the split, a
+  filter on `p_max_pu` would have become legal on a version that stores none of it.
+
+What it measures, on `Demo/elec`:
+
+| Query | Before | After |
+| --- | --- | --- |
+| `Generator.marginal_cost` by carrier, mean | 9.74 s | 1.87 s |
+| `mean(Generator.marginal_cost)` | 8.64 s | 0.47 s |
+| `Generator.capital_cost` by carrier, mean | 0.55 s | 0.52 s |
+
+So the chart lands near the static attribute's own time, as the fallback expansion is what
+it waited for.
+
+**One answer changes.** `Generator.marginal_cost` grouped by time answered twelve series of
+8,760 numbers, every one of them the same, and answers 422 now: a value that does not vary
+over time on this version holds no time axis to group by. That is the answer
+`Generator.capital_cost` grouped by time has always given, so a reader sees one rule rather
+than two.
+
 ## What this part leaves to a later one
 
 - The two wrong answers above, once the owner settles what the first one should answer.

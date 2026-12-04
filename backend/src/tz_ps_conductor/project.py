@@ -1070,6 +1070,10 @@ class Project:
             lambda selection: self._read_result_series(record, selection),
             lambda query: self.read_run_values(record.key.name, query, version_id=read_at),
             is_solved=record.version.status is NetworkStatus.SUCCEEDED,
+            stepped_inputs=frozenset(
+                (held.identity.component_type.lower(), held.identity.attribute)
+                for held in stored.series
+            ),
         )
 
     def _read_result_series(
