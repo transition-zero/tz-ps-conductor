@@ -1,4 +1,4 @@
-import type { I18n } from "@lingui/core";
+import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import type {
 	ComponentTypeDescription,
@@ -19,6 +19,7 @@ import type {
 	ChartCard,
 	ChartCardCols,
 	Formula,
+	FormulaSource,
 	MetricCard,
 	TableCard,
 	TableRowCondition,
@@ -200,6 +201,7 @@ export function blankChart(): ChartCard {
 /** A card of `kind` with nothing picked, at the size a new one starts at. */
 export function newCard(
 	kind: CardContent["kind"],
+	solved = true,
 ): Exclude<Card, UnreadableCard> {
 	const id = crypto.randomUUID();
 	switch (kind) {
@@ -212,7 +214,10 @@ export function newCard(
 				cols: 3,
 				rows: 2,
 				label: "",
-				source: { kind: "run_fact", name: "objective" },
+				// A run fact has no value until a solve.
+				source: solved
+					? { kind: "run_fact", name: "objective" }
+					: blankFormula(null),
 				trend: false,
 			};
 		case "text":
@@ -326,6 +331,29 @@ export function formulaSettings(card: MetricCard | TableCard): ChartSettings {
 export const storedFilter = (settings: ChartSettings) =>
 	cardOf(settings).filter;
 
+export const blankFormula = (component_type: string | null): FormulaSource => ({
+	kind: "formula",
+	component_type,
+	value: { id: "", name: "", expression: "", unit: null },
+	aggregate: "sum",
+	filter: null,
+});
+
+// The names the backend gives its facts, for a version whose run lists none yet.
+const FACT_LABELS: Record<string, MessageDescriptor> = {
+	objective: msg`Objective`,
+	solve_seconds: msg`Solve time`,
+};
+
+/** A run fact's display name, from the run's facts or, before a solve, the known ones. */
+export function factLabel(i18n: I18n, name: string, facts: readonly RunFact[]) {
+	const known = FACT_LABELS[name];
+	return (
+		facts.find((fact) => fact.name === name)?.label ??
+		(known ? i18n._(known) : name)
+	);
+}
+
 /** The label a metric takes from its fact or formula until one is typed. */
 export function metricLabel(
 	i18n: I18n,
@@ -334,7 +362,7 @@ export function metricLabel(
 ) {
 	const { source } = card;
 	return source.kind === "run_fact"
-		? (facts.find(({ name }) => name === source.name)?.label ?? source.name)
+		? factLabel(i18n, source.name, facts)
 		: source.value.expression === ""
 			? ""
 			: nameOf(i18n, source.value);

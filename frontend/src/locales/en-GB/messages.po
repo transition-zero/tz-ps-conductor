@@ -6501,6 +6501,7 @@ msgid "number · {unit}"
 msgstr "number · {unit}"
 
 #: src/features/solve/run-outcome.tsx
+#: src/features/visualisation/cards.ts
 msgid "Objective"
 msgstr "Objective"
 
@@ -8050,6 +8051,7 @@ msgid "Solve this version to see it"
 msgstr "Solve this version to see it"
 
 #: src/features/solve/run-outcome.tsx
+#: src/features/visualisation/cards.ts
 msgid "Solve time"
 msgstr "Solve time"
 

@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import { typeLabel, typePlural } from "@/features/networks/utils";
 import {
+	blankFormula,
+	factLabel,
 	formulaSettings,
 	metricLabel,
 	storedFilter,
@@ -30,6 +32,7 @@ import {
 	valueChoices,
 	writtenFormula,
 } from "@/features/visualisation/utils";
+import { cn } from "@/lib/utils";
 import { Blocks, Hash, Sigma, Tag } from "@/ui/icons";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
@@ -161,9 +164,11 @@ export function MetricSettings({
 		...facts.map(({ name, label }) => ({ value: name, label })),
 		...(source.kind === "run_fact" &&
 		!facts.some(({ name }) => name === source.name)
-			? [{ value: source.name, label: source.name }]
+			? [{ value: source.name, label: factLabel(i18n, source.name, facts) }]
 			: []),
 	];
+	// Before a solve a fact has no value, so only a card already reading one offers it.
+	const offersFacts = solved || source.kind === "run_fact";
 	const form = (
 		<ScrollArea className="h-full">
 			<div className="flex flex-col gap-3.5 p-4">
@@ -173,7 +178,10 @@ export function MetricSettings({
 					</span>
 					<ToggleGroup
 						aria-labelledby={`${id}-source`}
-						className="grid w-full grid-cols-2"
+						className={cn(
+							"grid w-full",
+							offersFacts ? "grid-cols-2" : "grid-cols-1",
+						)}
 						disabled={readOnly}
 						value={[source.kind]}
 						onValueChange={([next]) => {
@@ -181,19 +189,9 @@ export function MetricSettings({
 							change(
 								next === "formula"
 									? {
-											source: {
-												kind: "formula",
-												component_type:
-													catalogue.types[0]?.component_type ?? null,
-												value: {
-													id: "",
-													name: "",
-													expression: "",
-													unit: null,
-												},
-												aggregate: "sum",
-												filter: null,
-											},
+											source: blankFormula(
+												catalogue.types[0]?.component_type ?? null,
+											),
 										}
 									: {
 											source: {
@@ -205,7 +203,9 @@ export function MetricSettings({
 							);
 						}}
 					>
-						<ToggleGroupItem value="run_fact">{t`Run fact`}</ToggleGroupItem>
+						{offersFacts && (
+							<ToggleGroupItem value="run_fact">{t`Run fact`}</ToggleGroupItem>
+						)}
 						<ToggleGroupItem value="formula">{t`Formula`}</ToggleGroupItem>
 					</ToggleGroup>
 					<p className="text-muted-foreground text-xs">

@@ -442,7 +442,8 @@ function VisualisationTabCharts({
 	const adding =
 		editing?.card === NEW_CARD ? (editing.kind ?? "chart") : undefined;
 	const [draft, setDraft] = useState<ReturnType<typeof newCard>>();
-	if (adding !== undefined && draft?.kind !== adding) setDraft(newCard(adding));
+	if (adding !== undefined && draft?.kind !== adding)
+		setDraft(newCard(adding, network.results_run_id != null));
 	if (adding === undefined && draft !== undefined) setDraft(undefined);
 	const added = useRef<string>(undefined);
 	// Closing the editor gives the focus to the card's menu.

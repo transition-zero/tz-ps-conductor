@@ -2582,6 +2582,55 @@ test("an existing metric opens in the editor from its menu, and saves as it chan
 	expect(savedCard("objective")).toMatchObject({ label: "System cost" });
 });
 
+test("before a solve, a new metric opens on Formula and offers no run fact", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Installed capacity by carrier" });
+
+	// Act
+	await openNew("Metric");
+
+	// Assert
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+	expect(within(panel).getByLabelText("Value")).toBeVisible();
+	expect(within(panel).queryByText("Run fact")).toBeNull();
+	expect(within(panel).queryByLabelText("Run fact")).toBeNull();
+});
+
+test("before a solve, a metric already reading a run fact keeps Run fact, named by the fact's display name", async () => {
+	// Arrange
+	serve([
+		{
+			...OBJECTIVE_CARD,
+			id: "time",
+			label: "",
+			source: { kind: "run_fact", name: "solve_seconds" },
+		},
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Solve time actions" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Customise" }),
+	);
+
+	// Assert
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+	expect(within(panel).getByLabelText("Run fact")).toHaveTextContent(
+		"Solve time",
+	);
+	expect(within(panel).getByLabelText("Label")).toHaveValue("Solve time");
+	await userEvent.click(within(panel).getByLabelText("Run fact"));
+	expect(
+		await screen.findByRole("option", { name: "Solve time" }),
+	).toBeVisible();
+	expect(screen.queryByRole("option", { name: "solve_seconds" })).toBeNull();
+});
+
 const FILTERED_METRIC: Card = {
 	kind: "metric",
 	id: "capacity",
