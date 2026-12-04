@@ -22,6 +22,7 @@ export default defineConfig({
 				"settings-apply.spec.ts",
 				"settings-controller.spec.ts",
 				"payload.spec.ts",
+				"desktop-log.spec.ts",
 				"updates.spec.ts",
 				"quitting.spec.ts",
 				"preferences.spec.ts",

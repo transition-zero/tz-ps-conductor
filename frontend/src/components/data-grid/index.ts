@@ -6,6 +6,8 @@ export type {
 } from "@/components/data-grid/columns";
 export {
 	DataGrid,
+	type DataGridColumnFilter,
+	type DataGridFilters,
 	type DataGridHandle,
 	type DataGridProps,
 	type DataGridSort,

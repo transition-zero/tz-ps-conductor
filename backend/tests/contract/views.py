@@ -816,7 +816,7 @@ def test_a_copy_of_a_network_that_has_saved_none_has_saved_none(network: TestCli
     assert _list(network, "copy") == []
 
 
-def test_pypsa_answers_its_twenty_two_view_presets_with_no_drawing(client: TestClient) -> None:
+def test_pypsa_answers_its_thirty_eight_view_presets_with_no_drawing(client: TestClient) -> None:
     # Act
     response = get(client, "/api/frameworks/pypsa/view-presets")
 
@@ -824,7 +824,7 @@ def test_pypsa_answers_its_twenty_two_view_presets_with_no_drawing(client: TestC
     assert response.status_code == 200, response.text
     _validate(response.json(), "ViewPresetPage")
     items = response.json()["items"]
-    assert len(items) == 22
+    assert len(items) == 38
     assert {key for item in items for key in item} == {"id", "title", "query"}
     assert {key for item in items for key in item["query"]} == set(PanelQuery.model_fields)
     assert (items[0]["id"], items[0]["title"]) == ("dispatch", "Dispatch over time by carrier")
@@ -869,9 +869,14 @@ def test_every_formula_of_the_pypsa_presets_passes_the_check(
     # Arrange
     for added in add_components(network, _ONE_OF_EACH_TYPE):
         _expect_ok(added)
+    expressions = [
+        expression
+        for preset in _read_presets(network)
+        for expression in preset["query"].get("expressions") or [preset["query"]["expression"]]
+    ]
     derived = [
-        {"name": f"formula-{index}", "expression": preset["query"]["expression"]}
-        for index, preset in enumerate(_read_presets(network))
+        {"name": f"formula-{index}", "expression": expression}
+        for index, expression in enumerate(expressions)
     ]
 
     # Act
@@ -879,7 +884,7 @@ def test_every_formula_of_the_pypsa_presets_passes_the_check(
 
     # Assert
     assert checked.status_code == 200, checked.text
-    assert len(derived) == 22
+    assert len(derived) == 46
     refused = {
         sent["expression"]: [problem["message"] for problem in held["problems"]]
         for sent, held in zip(derived, checked.json()["derived_values"], strict=True)

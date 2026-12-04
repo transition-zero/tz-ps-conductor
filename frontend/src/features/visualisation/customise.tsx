@@ -33,6 +33,7 @@ import { networkPreview } from "@/features/expressions/preview";
 import { FloatingField } from "@/features/forms/floating-field";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel, typeNounOne, typePlural } from "@/features/networks/utils";
+import type { ChartPreset } from "@/features/visualisation/cards";
 import { ChartFilters } from "@/features/visualisation/chart-filters";
 import {
 	APPLIED_TINT,
@@ -61,6 +62,7 @@ import {
 	type ValueChoice,
 	type ValueGroup,
 	valueChoices,
+	writtenFormula,
 } from "@/features/visualisation/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -77,15 +79,6 @@ import {
 	ComboboxTrigger,
 } from "@/ui/combobox";
 import {
-	Drawer,
-	DrawerClose,
-	DrawerContent,
-	DrawerFooter,
-	DrawerHeader,
-	DrawerTitle,
-	DrawerTrigger,
-} from "@/ui/drawer";
-import {
 	AreaChart,
 	BarChart3,
 	BarChartHorizontal,
@@ -100,10 +93,10 @@ import {
 	Grid2x2,
 	Hash,
 	LineChart,
+	PanelRightCloseIcon,
 	RotateCcw,
 	Sigma,
 	SlidersHorizontal,
-	XIcon,
 } from "@/ui/icons";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
@@ -130,6 +123,8 @@ export interface CustomiseCatalogue {
 	// The measures and built-ins the server can read; no measure where it keeps none.
 	measures: readonly MeasureDescription[];
 	builtIns: ReadonlySet<string>;
+	// The framework's chart presets, for a preset card's title and Reset to preset.
+	presets: readonly ChartPreset[];
 }
 
 export interface CustomiseProps {
@@ -145,11 +140,11 @@ export interface CustomiseProps {
 	// Undefined where the card cannot be reset, as an earlier version holding rows.
 	onReset?: () => void;
 	readOnly?: boolean;
-	defaultOpen?: boolean;
-	triggerRef?: RefObject<HTMLButtonElement | null>;
-	// The card is too narrow for the trigger's label, so its tooltip names it.
-	folded?: boolean;
-	// Each change opens Customise on the Filters tab.
+	tab: CustomiseTab;
+	onTab: (tab: CustomiseTab) => void;
+	// Hides the panel, leaving the card in full view.
+	onHide: () => void;
+	// Each change is an Add a filter, which takes the focus to the Add filter field.
 	filtersAsked?: number;
 }
 
@@ -200,23 +195,12 @@ function valueChange(
 	};
 }
 
-export function Customise(props: CustomiseProps) {
+export function CustomisePanel(props: CustomiseProps) {
 	const { t, i18n } = useLingui();
 	const { settings, catalogue, network, readOnly = false, onChange } = props;
 	const solved = network.results_run_id != null;
-	const [open, setOpen] = useState(props.defaultOpen ?? false);
-	const asked = props.filtersAsked ?? 0;
-	const [seen, setSeen] = useState(asked);
-	const [tab, setTab] = useState<CustomiseTab>("chart");
-	if (asked !== seen) {
-		setSeen(asked);
-		setTab("filters");
-		setOpen(true);
-	}
 	const onApplyFormula = (expression: string, named: string) => {
-		const text = oneLine(expression);
-		const name = named.trim() || text;
-		const formula = { id: `formula:${text}`, name, expression, unit: null };
+		const formula = writtenFormula(expression, named);
 		const choice = formulaChoice(
 			formula,
 			catalogue.descriptions,
@@ -254,102 +238,80 @@ export function Customise(props: CustomiseProps) {
 			? t`Reads results; solve this version first.`
 			: undefined;
 	return (
-		<CustomiseDrawer
+		<CustomiseOptions
 			{...props}
-			open={open}
-			onOpenChange={(next) => {
-				if (next) setTab("chart");
-				setOpen(next);
-			}}
-			tab={tab}
-			onTab={setTab}
 			onApplyFormula={readOnly ? undefined : onApplyFormula}
 			refusal={refusal}
 		/>
 	);
 }
 
-function CustomiseDrawer({
-	open,
-	onOpenChange,
+/** The card header's Customise, which opens the card's editor. */
+export function CustomiseButton({
+	settings,
+	catalogue,
+	network,
 	folded = false,
-	...props
-}: CustomiseOptionsProps & {
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
+	className,
+	triggerRef,
+	onClick,
+}: {
+	settings: ChartSettings;
+	catalogue: CustomiseCatalogue;
+	network: Network;
+	// The card is too narrow for the label, so its tooltip names it.
+	folded?: boolean;
+	className?: string;
+	triggerRef?: RefObject<HTMLButtonElement | null>;
+	onClick: () => void;
 }) {
 	const { t } = useLingui();
-	const customised = isCustomised(props.settings);
-	const filters = appliedConditions(
-		props.settings,
-		props.network.framework,
-	).length;
+	const customised = isCustomised(settings, catalogue.presets);
+	const filters = appliedConditions(settings, network.framework).length;
 	const on =
 		filters > 0
 			? plural(filters, { one: "# filter on", other: "# filters on" })
 			: undefined;
-	// Each open starts a fresh form: the last one stays mounted while the drawer slides out.
-	const [opens, setOpens] = useState(0);
-	const popup = useRef<HTMLDivElement>(null);
 	return (
-		<Drawer
-			open={open}
-			onOpenChange={(next) => {
-				if (next) setOpens((count) => count + 1);
-				onOpenChange(next);
-			}}
-			swipeDirection="right"
-			modal={false}
-		>
-			<Tooltip disabled={!folded && !on}>
-				<TooltipTrigger
-					render={
-						<DrawerTrigger
-							ref={props.triggerRef}
-							aria-label={
-								customised && on
-									? t`Customise, changed from its preset, ${on}`
-									: customised
-										? t`Customise, changed from its preset`
-										: on
-											? t`Customise, ${on}`
-											: undefined
-							}
-							className={HEADER_TOGGLE}
-						/>
-					}
-				>
-					<SlidersHorizontal />
-					<span className={HEADER_LABEL}>{t`Customise`}</span>
-					{(customised || on) && (
-						<span
-							aria-hidden
-							className="size-1.5 rounded-full bg-primary @max-2xl:absolute @max-2xl:end-0.5 @max-2xl:top-0.5 @max-2xl:ring-2 @max-2xl:ring-card"
-						/>
-					)}
-				</TooltipTrigger>
-				<TooltipContent>
-					{customised && on
-						? t`Customise · changed from preset · ${on}`
-						: customised
-							? t`Customise · changed from preset`
-							: on
-								? t`Customise · ${on}`
-								: t`Customise`}
-				</TooltipContent>
-			</Tooltip>
-			<DrawerContent
-				ref={popup}
-				// Component, the first option, takes the focus, as Add chart's card needs.
-				initialFocus={() =>
-					popup.current?.querySelector<HTMLElement>(
-						props.tab === "filters" ? "[data-add-filter]" : "[role=combobox]",
-					) ?? true
+		<Tooltip disabled={!folded && !on}>
+			<TooltipTrigger
+				render={
+					<button
+						type="button"
+						ref={triggerRef}
+						onClick={onClick}
+						aria-label={
+							customised && on
+								? t`Customise, changed from its preset, ${on}`
+								: customised
+									? t`Customise, changed from its preset`
+									: on
+										? t`Customise, ${on}`
+										: undefined
+						}
+						className={cn(HEADER_TOGGLE, className)}
+					/>
 				}
 			>
-				<CustomiseOptions key={opens} {...props} />
-			</DrawerContent>
-		</Drawer>
+				<SlidersHorizontal />
+				<span className={HEADER_LABEL}>{t`Customise`}</span>
+				{(customised || on) && (
+					<span
+						aria-hidden
+						className="size-1.5 rounded-full bg-primary @max-2xl:absolute @max-2xl:end-0.5 @max-2xl:top-0.5 @max-2xl:ring-2 @max-2xl:ring-card"
+					/>
+				)}
+			</TooltipTrigger>
+			<TooltipContent>
+				{customised && on
+					? t`Customise · changed from preset · ${on}`
+					: customised
+						? t`Customise · changed from preset`
+						: on
+							? t`Customise · ${on}`
+							: t`Customise`}
+			</TooltipContent>
+		</Tooltip>
 	);
 }
 
@@ -363,7 +325,7 @@ const givenName = (formula: Formula) =>
 		? formula.name
 		: "";
 
-type CustomiseTab = "chart" | "filters";
+export type CustomiseTab = "chart" | "filters";
 
 interface CustomiseOptionsProps extends CustomiseProps {
 	tab: CustomiseTab;
@@ -387,7 +349,8 @@ function CustomiseOptions({
 	onApplyFormula,
 	refusal,
 	readOnly = false,
-	filtersAsked,
+	onHide,
+	filtersAsked = 0,
 }: CustomiseOptionsProps) {
 	const { t, i18n } = useLingui();
 	const id = useId();
@@ -433,10 +396,22 @@ function CustomiseOptions({
 		setWriting(undefined);
 	}
 	const tabsRef = useRef<HTMLDivElement>(null);
+	// The panel opens with focus on its first field, or on Add a filter on that tab.
+	const opening = useRef(tab);
 	useEffect(() => {
-		if (filtersAsked)
-			tabsRef.current?.querySelector<HTMLElement>("[data-add-filter]")?.focus();
-	}, [filtersAsked]);
+		tabsRef.current
+			?.querySelector<HTMLElement>(
+				opening.current === "filters" ? "[data-add-filter]" : "[role=combobox]",
+			)
+			?.focus();
+	}, []);
+	// The Filters tab arrives through the address, after the ask.
+	const answered = useRef(0);
+	useEffect(() => {
+		if (filtersAsked === answered.current || tab !== "filters") return;
+		answered.current = filtersAsked;
+		tabsRef.current?.querySelector<HTMLElement>("[data-add-filter]")?.focus();
+	}, [filtersAsked, tab]);
 	const solved = network.results_run_id != null;
 	const unfit = unfilterable(settings, network.framework);
 	const filterable = unfit === undefined;
@@ -462,6 +437,7 @@ function CustomiseOptions({
 		catalogue.builtIns,
 		network.derived_values ?? [],
 		solved,
+		catalogue.presets,
 	);
 	const picked = choices
 		.flatMap(({ items }) => items)
@@ -531,6 +507,7 @@ function CustomiseOptions({
 		<div className={tab === "filters" ? "hidden" : "contents"}>
 			<CustomiseFormula
 				key={session}
+				onHide={onHide}
 				visible={tab === "chart"}
 				network={network}
 				initial={writing}
@@ -794,16 +771,13 @@ function CustomiseOptions({
 	return (
 		<>
 			{formula}
-			<DrawerHeader>
-				<DrawerTitle>{t`Customise`}</DrawerTitle>
-				<DrawerClose
-					render={<Button variant="ghost" size="icon" aria-label={t`Close`} />}
-				>
-					<XIcon />
-				</DrawerClose>
-			</DrawerHeader>
+			<CustomiseHeader onHide={onHide}>
+				<CustomiseTitle>{t`Customise`}</CustomiseTitle>
+			</CustomiseHeader>
 			{unfit === "framework" ? (
-				<div className="min-h-0 flex-1">{chartForm}</div>
+				<div ref={tabsRef} className="min-h-0 flex-1">
+					{chartForm}
+				</div>
 			) : (
 				<Tabs
 					ref={tabsRef}
@@ -867,18 +841,18 @@ function CustomiseOptions({
 				</Tabs>
 			)}
 			{settings.preset !== null && (
-				<DrawerFooter className="flex-row justify-end border-t px-4 py-3">
-					<Button variant="ghost" disabled={!onReset} onClick={onReset}>
+				<div className="mt-auto flex shrink-0 justify-end border-t px-4 py-3">
+					<Button variant="outline" disabled={!onReset} onClick={onReset}>
 						<RotateCcw />
 						{t`Reset to preset`}
 					</Button>
-				</DrawerFooter>
+				</div>
 			)}
 		</>
 	);
 }
 
-function CustomiseFormula({
+export function CustomiseFormula({
 	visible,
 	network,
 	initial,
@@ -886,6 +860,7 @@ function CustomiseFormula({
 	refusal,
 	onApply,
 	onClose,
+	onHide,
 }: {
 	// False while Add a filter shows the Filters tab over a draft kept mounted.
 	visible: boolean;
@@ -895,6 +870,7 @@ function CustomiseFormula({
 	refusal: (expression: string) => string | undefined;
 	onApply?: (expression: string, name: string) => void;
 	onClose: () => void;
+	onHide: () => void;
 }) {
 	const { t } = useLingui();
 	const box = useRef<HTMLTextAreaElement>(null);
@@ -902,7 +878,7 @@ function CustomiseFormula({
 		if (visible) box.current?.focus();
 	}, [visible]);
 	const header = (
-		<DrawerHeader className="ps-2.5">
+		<CustomiseHeader onHide={onHide} className="ps-2.5">
 			<Button
 				variant="ghost"
 				size="icon"
@@ -913,20 +889,15 @@ function CustomiseFormula({
 			</Button>
 			{/* The drawer's name follows the last title to mount, so only a shown one does. */}
 			{visible && (
-				<DrawerTitle className="ms-1">
+				<CustomiseTitle className="ms-1">
 					{!onApply
 						? t`View formula`
 						: initial === ""
 							? t`Write a formula`
 							: t`Edit formula`}
-				</DrawerTitle>
+				</CustomiseTitle>
 			)}
-			<DrawerClose
-				render={<Button variant="ghost" size="icon" aria-label={t`Close`} />}
-			>
-				<XIcon />
-			</DrawerClose>
-		</DrawerHeader>
+		</CustomiseHeader>
 	);
 	return onApply ? (
 		<CustomiseFormulaWrite
@@ -1046,19 +1017,19 @@ function CustomiseFormulaWrite({
 					</form.Field>
 				</div>
 			</ScrollArea>
-			<DrawerFooter className="flex-row justify-end border-t px-4 py-3">
+			<div className="mt-auto flex shrink-0 justify-end gap-2 border-t px-4 py-3">
 				<Button type="button" variant="ghost" onClick={onClose}>
 					{t`Cancel`}
 				</Button>
 				<Button type="submit" disabled={!canApply && !unchanged}>
 					{t`Apply`}
 				</Button>
-			</DrawerFooter>
+			</div>
 		</form>
 	);
 }
 
-function CustomiseOption({
+export function CustomiseOption({
 	id,
 	icon,
 	label,
@@ -1085,19 +1056,21 @@ function CustomiseOption({
 	);
 }
 
-function CustomiseSelect({
+export function CustomiseSelect({
 	id,
 	icon,
 	label,
 	value,
 	items,
 	onChange,
+	disabled,
 	children,
 }: {
 	id: string;
 	icon: ReactNode;
 	label: string;
 	value: string;
+	disabled?: boolean;
 	items: readonly {
 		value: string;
 		label: string;
@@ -1120,6 +1093,7 @@ function CustomiseSelect({
 			<Select
 				value={value}
 				items={items}
+				disabled={disabled}
 				onValueChange={(next: string | null) => {
 					if (next !== null && next !== value) onChange(next);
 				}}
@@ -1149,12 +1123,13 @@ function CustomiseSelect({
 	);
 }
 
-function CustomiseValue({
+export function CustomiseValue({
 	id,
 	choices,
 	picked,
 	onPick,
 	onWriteFormula,
+	disabled = false,
 	children,
 }: {
 	id: string;
@@ -1162,6 +1137,7 @@ function CustomiseValue({
 	picked: ValueChoice | undefined;
 	onPick: (choice: ValueChoice) => void;
 	onWriteFormula?: () => void;
+	disabled?: boolean;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -1180,6 +1156,7 @@ function CustomiseValue({
 		>
 			<ComboboxTrigger
 				id={id}
+				disabled={disabled}
 				className="flex h-7.5 w-full items-center gap-1.5 rounded-md border border-input bg-card ps-2.5 pe-2 text-start text-sm outline-none hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 [&>svg:last-child]:ms-auto"
 			>
 				{children}
@@ -1228,5 +1205,53 @@ function CustomiseValue({
 				)}
 			</ComboboxContent>
 		</Combobox>
+	);
+}
+
+export function CustomiseHeader({
+	onHide,
+	className,
+	children,
+}: {
+	onHide: () => void;
+	className?: string;
+	children: ReactNode;
+}) {
+	const { t } = useLingui();
+	return (
+		<div
+			className={cn(
+				"flex min-h-14 shrink-0 items-center gap-0.5 border-b py-2.5 ps-4 pe-2.5",
+				className,
+			)}
+		>
+			{children}
+			<Button
+				variant="ghost"
+				size="icon"
+				aria-label={t`Hide settings`}
+				className="ms-auto"
+				onClick={onHide}
+			>
+				<PanelRightCloseIcon />
+			</Button>
+		</div>
+	);
+}
+
+export function CustomiseTitle({
+	className,
+	children,
+}: {
+	className?: string;
+	children: ReactNode;
+}) {
+	return (
+		<h2
+			data-customise-title
+			className={cn("font-semibold text-base", className)}
+		>
+			{children}
+		</h2>
 	);
 }

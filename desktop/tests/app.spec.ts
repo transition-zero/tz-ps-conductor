@@ -1073,6 +1073,31 @@ test("restarts a crashed backend and offers its log", async () => {
 	await app.close();
 });
 
+test("writes its own lines to desktop.log in the folder Open Logs opens", async () => {
+	// Arrange
+	const { app, backendPids } = await launchOnFakeBackend({});
+	await recordOpenedPaths(app);
+
+	// Act
+	await app.evaluate(({ Menu }) =>
+		Menu.getApplicationMenu()?.getMenuItemById("open-logs")?.click(),
+	);
+
+	// Assert
+	const [folder] = (await openedPaths(app)) ?? [];
+	expect(folder).toBeDefined();
+	const file = path.join(folder as string, "desktop.log");
+	await expect
+		.poll(() => (existsSync(file) ? readFileSync(file, "utf8") : ""))
+		.toMatch(
+			new RegExp(
+				`^\\S+[+-]\\d\\d:\\d\\d INFO Backend ${backendPids()[0]} listening at http://`,
+				"m",
+			),
+		);
+	await app.close();
+});
+
 test("sends other origins to the system browser, not the window", async () => {
 	// Arrange
 	const { app, page } = await launch();

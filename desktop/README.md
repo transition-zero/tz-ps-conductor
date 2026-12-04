@@ -50,6 +50,19 @@ Download one from the [Releases page](https://github.com/transition-zero/tz-ps-c
 - Logs are in `<root>/logs`, normally `~/tz-ps-conductor/logs/tz-ps-conductor.log`. **Help →
   Open Logs** opens the folder, and the app offers to open it in the dialog it shows when
   the backend stops unexpectedly or fails to start.
+- The app writes its own messages (such as why an update did not install, at `ERROR`,
+  with Squirrel.Mac's error domain and code), the updater's own warnings, the first line
+  of an updater error the app does not report itself, and a one-line summary of a backend
+  that failed to start to `desktop.log` in the same folder. Each is one line, stamped in
+  local time, without URL queries, and an error carries its first line only. It is
+  written whether or not the backend writes its own file. The folder follows a
+  `logging.file.path` in the config; while that file, the one the running backend was
+  started with, or the config file itself takes `desktop.log` or its `.1`, by name or
+  through a link, the app's is `conductor-desktop.log`, and a further name such as
+  `conductor-desktop-2.log` if that is taken too. At 1 MiB the file moves to
+  `<desktop log file>.1`, replacing the copy there. The cap is best effort: while the
+  move is blocked, as a Windows lock can block it, the file keeps growing and the move is
+  tried again at each line.
 - The app keeps its own small files in Electron's `userData` folder, apart from the Conductor
   data: `preferences.json` (your update channel and product tips choice), `backend.json` (the port) and, on macOS,
   `login-path.json` (see Git). The folder is `tz-ps-conductor`, not the app's name, which
