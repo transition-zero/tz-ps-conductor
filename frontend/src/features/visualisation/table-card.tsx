@@ -63,6 +63,7 @@ import {
 	groupLabels,
 	nameOf,
 	plainAttribute,
+	shapeOf,
 } from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
@@ -138,7 +139,19 @@ export function TableCard({
 	const page = usePageFilter();
 	const [ref, near] = useNearViewport<HTMLElement>();
 	const title = tableTitle(i18n, card, catalogue.descriptions);
-	const body = tableQuery(card, network.framework, page);
+	const first = card.columns[0]?.expression;
+	const body = tableQuery(
+		card,
+		network.framework,
+		page,
+		first !== undefined &&
+			shapeOf(
+				first,
+				catalogue.descriptions,
+				catalogue.measures,
+				catalogue.builtIns,
+			)?.time === true,
+	);
 	const query = useQuery({
 		...valuesQueryOptions(network.project, network.name, network, body ?? {}),
 		enabled: near && body !== undefined,

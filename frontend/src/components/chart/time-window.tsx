@@ -1,7 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useId, useMemo, useRef, useState } from "react";
-import { useChartStore } from "@/components/chart/store";
+import { sameWindow, useChartStore } from "@/components/chart/store";
 import {
 	DAY,
 	formatWindow,
@@ -45,6 +45,7 @@ export function ChartTimeWindow({
 }) {
 	const { t, i18n } = useLingui();
 	const timeWindow = useChartStore((state) => state.window);
+	const home = useChartStore((state) => state.home);
 	const zoom = useChartStore((state) => state.zoom);
 	const [open, setOpen] = useState(false);
 	const [months, setMonths] = useState<[number, number]>([0, 0]);
@@ -316,13 +317,13 @@ export function ChartTimeWindow({
 					<Button
 						variant="ghost"
 						size="sm"
-						disabled={!timeWindow}
+						disabled={!timeWindow || sameWindow(timeWindow, home)}
 						onClick={() => {
 							zoom(null);
 							setOpen(false);
 						}}
 					>
-						{t`Whole period`}
+						{home ? t`Page window` : t`Whole period`}
 					</Button>
 				</div>
 			</PopoverContent>

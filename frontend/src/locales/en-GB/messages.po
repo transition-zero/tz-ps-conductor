@@ -6789,6 +6789,10 @@ msgstr "Page filter not applied: a run fact covers the whole network"
 msgid "Page not found"
 msgstr "Page not found"
 
+#: src/components/chart/time-window.tsx
+msgid "Page window"
+msgstr "Page window"
+
 #: src/ui/pagination.tsx
 msgid "Pagination"
 msgstr "Pagination"

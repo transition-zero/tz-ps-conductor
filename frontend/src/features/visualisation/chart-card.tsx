@@ -344,14 +344,31 @@ export function ChartCard({
 				? null
 				: firstWeek;
 	const home = overTime ? pageWindow : null;
+	const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
+	// A new page window replaces the card's own zoom.
+	const pageKey = JSON.stringify(pageWindow);
+	const [zoomedIn, setZoomedIn] = useState(pageKey);
+	if (zoomedIn !== pageKey) {
+		setZoomedIn(pageKey);
+		clearTimeout(pause.current);
+		setAsked(undefined);
+		setShown(undefined);
+	}
 	// A change from outside the card asks for a zoom the answer held had covered.
 	const [askedShape, setAskedShape] = useState(shape);
 	if (askedShape !== shape) {
 		setAskedShape(shape);
-		if (askedZoom === undefined && shownZoom !== undefined) setAsked(shownZoom);
+		if (
+			zoomedIn === pageKey &&
+			askedZoom === undefined &&
+			shownZoom !== undefined
+		)
+			setAsked(shownZoom);
 	}
-	const asked = askedZoom === undefined ? opening : askedZoom;
-	const shown = shownZoom === undefined ? opening : shownZoom;
+	const asked =
+		askedZoom === undefined || zoomedIn !== pageKey ? opening : askedZoom;
+	const shown =
+		shownZoom === undefined || zoomedIn !== pageKey ? opening : shownZoom;
 	// The chart reads its window only when it mounts, so each mount gets a store of its own.
 	const chartKey = `${resets}:${opening?.offset}:${opening?.length}`;
 	const [mounted, setMounted] = useState(() => ({
@@ -433,7 +450,6 @@ export function ChartCard({
 	useEffect(() => {
 		held.current = committed;
 	}, [committed]);
-	const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(pause.current), []);
 	// A change of options starts the chart over, on its opening window with no hidden entries.
 	const startOver = () => {
