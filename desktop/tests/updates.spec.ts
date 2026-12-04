@@ -759,7 +759,7 @@ test("on a Mac, a cancelled administrator prompt shows the failure but records n
 	const fresh = controller({
 		platform: "darwin",
 		updater: again,
-		refusedVersion: refused[0],
+		refusedVersions: refused,
 	});
 	await fresh.updates.check();
 
@@ -1052,7 +1052,7 @@ test("on a Mac, a version macOS refused before ends in an error with its release
 	const { updates, logged } = controller({
 		platform: "darwin",
 		updater,
-		refusedVersion: "1.3.0",
+		refusedVersions: ["1.2.9", "1.3.0"],
 	});
 
 	// Act

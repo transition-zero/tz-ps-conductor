@@ -148,13 +148,30 @@ test("keeps every choice when one changes", () => {
 	});
 });
 
-test("keeps the update macOS refused across launches", () => {
+test("keeps every update macOS refused across launches, a second refusal keeping the first", () => {
 	// Arrange
-	new Preferences(file, "1.2.0").refusedUpdate = "1.3.0";
+	const first = new Preferences(file, "1.2.0");
+	first.refuseUpdate("1.3.0");
+	first.refuseUpdate("1.4.0-nightly.20261201");
 
 	// Act
 	const reopened = new Preferences(file, "1.2.0");
 
 	// Assert
-	expect(reopened.refusedUpdate).toBe("1.3.0");
+	expect(reopened.refusedUpdates).toEqual(["1.3.0", "1.4.0-nightly.20261201"]);
+});
+
+test("keeps only the latest ten refused updates", () => {
+	// Arrange
+	const preferences = new Preferences(file, "1.2.0");
+
+	// Act
+	for (let patch = 0; patch < 12; patch += 1) {
+		preferences.refuseUpdate(`1.3.${patch}`);
+	}
+
+	// Assert
+	expect(new Preferences(file, "1.2.0").refusedUpdates).toEqual(
+		Array.from({ length: 10 }, (_, index) => `1.3.${index + 2}`),
+	);
 });

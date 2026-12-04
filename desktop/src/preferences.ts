@@ -6,11 +6,13 @@ import {
 	type UpdateChannel,
 } from "./release-channels.ts";
 
+const REFUSED_KEPT = 10;
+
 interface Stored {
 	updateChannel?: UpdateChannel;
 	productTips?: boolean;
 	productTipsNoticeShown?: boolean;
-	refusedUpdate?: string;
+	refusedUpdates?: string[];
 }
 
 /** What the user chose in the app, in a JSON file under Electron's `userData`. A file
@@ -61,12 +63,16 @@ export class Preferences {
 		this.#write({ productTipsNoticeShown });
 	}
 
-	get refusedUpdate(): string | undefined {
-		return this.#stored.refusedUpdate;
+	get refusedUpdates(): readonly string[] {
+		return this.#stored.refusedUpdates ?? [];
 	}
 
-	set refusedUpdate(refusedUpdate: string) {
-		this.#write({ refusedUpdate });
+	/** Keeps the latest few, which is all a check can still be offered. */
+	refuseUpdate(version: string): void {
+		const kept = this.refusedUpdates.filter((refused) => refused !== version);
+		this.#write({
+			refusedUpdates: [...kept, version].slice(-REFUSED_KEPT),
+		});
 	}
 
 	#write(change: Stored): void {
@@ -93,8 +99,11 @@ function read(file: string): Stored {
 	if (typeof value.productTipsNoticeShown === "boolean") {
 		stored.productTipsNoticeShown = value.productTipsNoticeShown;
 	}
-	if (typeof value.refusedUpdate === "string") {
-		stored.refusedUpdate = value.refusedUpdate;
+	if (
+		Array.isArray(value.refusedUpdates) &&
+		value.refusedUpdates.every((refused) => typeof refused === "string")
+	) {
+		stored.refusedUpdates = value.refusedUpdates;
 	}
 	return stored;
 }

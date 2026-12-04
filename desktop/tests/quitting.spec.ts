@@ -13,6 +13,7 @@ function sequence(options: {
 	leavePages?: () => Promise<boolean>;
 	install?: (restart: boolean) => Promise<void>;
 	showInstallFailed?: () => Promise<void>;
+	stopBackend?: () => Promise<void>;
 	installAnyway?: boolean;
 }) {
 	const steps: string[] = [];
@@ -38,6 +39,7 @@ function sequence(options: {
 			),
 		stopBackend: async () => {
 			steps.push("stop backend");
+			await options.stopBackend?.();
 		},
 		install: (restart) => {
 			steps.push(`install, restart ${restart}`);
@@ -413,4 +415,50 @@ test("a Restart to Install whose install fails shows why, then relaunches the ve
 		"relaunch",
 		"exit",
 	]);
+});
+
+test("a Restart to Install relaunches even when screen C's action fails", async () => {
+	// Arrange
+	const { quitting, steps } = sequence({
+		ready: true,
+		install: () =>
+			Promise.reject(
+				new InstallFailed("Code signature did not pass", "refused"),
+			),
+		showInstallFailed: () =>
+			Promise.reject(new Error("Failed to open: no handler")),
+	});
+
+	// Act
+	quitting.restartAfterQuit();
+	quitting.beforeQuit();
+	await settle();
+
+	// Assert
+	expect(steps.slice(-2)).toEqual(["relaunch", "exit"]);
+});
+
+test("the install waits until the backend has stopped", async () => {
+	// Arrange
+	let stopped = () => {};
+	const { quitting, steps } = sequence({
+		ready: true,
+		stopBackend: () =>
+			new Promise<void>((resolve) => {
+				stopped = resolve;
+			}),
+	});
+	quitting.beforeQuit();
+	await settle();
+	const whileStopping = steps.at(-1);
+
+	// Act
+	stopped();
+	await settle();
+
+	// Assert
+	expect({ whileStopping, after: steps.slice(-2) }).toEqual({
+		whileStopping: "stop backend",
+		after: ["install, restart false", "exit"],
+	});
 });
