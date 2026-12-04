@@ -131,13 +131,14 @@ class VersionValues:
         return replace(facts, is_over_time=False)
 
     def build_as_read(self) -> VersionValues:
-        """These values as a read of this version answers them, which a plan compiles
-        against. An input the version holds no series for then reads as one number for each
-        component, whatever the framework says the attribute may hold.
+        """These values as a read of this version answers them, which a value query's plan
+        compiles against. An input the version holds no series for then reads as one number
+        for each component, whatever the framework says the attribute may hold.
 
         Every other caller asks what the attribute may hold, because a key is refused on
         that: a version that happens to store no series for an attribute does not turn that
-        attribute into a key."""
+        attribute into a key. ``_build_plan_values`` in ``value_queries`` decides which
+        question a value query asks."""
         read = copy(self)
         read._reads_stored_series_only = True
         return read
@@ -455,7 +456,7 @@ def read_derived_value_cells(
     # The compiler asserts what this check refuses, such as an attribute the type does not
     # declare, so the check must run first.
     build_derived_shape(expression, values, values.framework)
-    plan = build_aggregate_plan(expression, values.build_as_read())
+    plan = build_aggregate_plan(expression, values)
     if isinstance(plan, UnsupportedPart):
         raise ConstraintCheckError(plan.reason, plan.position, plan.end)
     if plan.reduction is not None:

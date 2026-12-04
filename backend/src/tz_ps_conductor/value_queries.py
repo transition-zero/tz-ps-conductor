@@ -18,6 +18,7 @@ from tz_ps_expression_sql import (
     build_grouped_plan,
 )
 from tz_ps_expressions import (
+    COMPONENTS,
     Call,
     Comparison,
     Expression,
@@ -27,9 +28,11 @@ from tz_ps_expressions import (
     Operation,
     build_derived_shape,
     find_declared,
+    is_measure,
     is_one_name,
     iterate_calls,
     iterate_references,
+    list_built_in_expansions,
     list_derived_form_problems,
     parse_derived_value,
 )
@@ -187,7 +190,7 @@ def _build_unanswerable(
 ) -> ConductorError:
     """Storage is the one way a value query is answered, so a formula no plan compiles and
     a request no plan carries both fail here."""
-    plan = build_aggregate_plan(expression, values.build_as_read())
+    plan = build_aggregate_plan(expression, _build_plan_values(expression, values))
     if isinstance(plan, UnsupportedPart):
         return InvalidFormulaError(
             (ConstraintProblem(0, "expression", plan.reason, plan.position, plan.end),)
@@ -207,6 +210,50 @@ def _build_out_of_memory(refusal: AggregateOutOfMemoryError) -> QueryTooLargeErr
     )
 
 
+_TIMESTEP_COUNTING_REDUCTIONS = frozenset({"sum", "count"})
+"""The reductions over time whose answer counts the timesteps, so neither may read an input
+the version holds no series for as one static number.
+
+A sum over time of one number repeated is that number times the horizon's weighting, and a
+count over time counts one cell for each timestep. A mean, a maximum and a minimum of one
+number repeated are that number, so those three read the version's own series."""
+
+
+def _build_plan_values(expression: Expression, values: VersionValues) -> VersionValues:
+    """What a plan of ``expression`` reads of the version. A plan reads what the version
+    holds, so a leaf the version stores no series for is one number for each component. A
+    formula that counts the timesteps reads the declared capability instead, because its
+    answer grows with the horizon."""
+    if _holds_a_reduction_that_counts_the_timesteps(expression, values.framework):
+        return values
+    return values.build_as_read()
+
+
+def _holds_a_reduction_that_counts_the_timesteps(
+    expression: Expression, framework: Framework
+) -> bool:
+    """Whether any part of ``expression`` reduces a value over time in a way that counts the
+    timesteps. A built-in is read through its own formula, because that is what the plan
+    compiles."""
+    return any(
+        call.function in _TIMESTEP_COUNTING_REDUCTIONS and call.over != COMPONENTS
+        for call in iterate_calls(expression)
+    ) or any(
+        _holds_a_reduction_that_counts_the_timesteps(expansion, framework)
+        for call in iterate_calls(expression)
+        if _holds_a_formula(framework, call)
+        for expansion in list_built_in_expansions(framework, call)
+    )
+
+
+def _holds_a_formula(framework: Framework, call: Call) -> bool:
+    """Whether the plan expands this call into a formula of its own, which a measure and
+    every other function do not."""
+    return find_declared(framework, call.function) is not None and not is_measure(
+        framework, call.function
+    )
+
+
 def _find_aggregate_plan(
     expression: Expression, values: VersionValues, query: ValueQuery
 ) -> AggregatePlan | None:
@@ -223,7 +270,7 @@ def _find_aggregate_plan(
     """
     if query.group_by or query.aggregate is Aggregate.COUNT:
         return None
-    plan = build_aggregate_plan(expression, values.build_as_read())
+    plan = build_aggregate_plan(expression, _build_plan_values(expression, values))
     if isinstance(plan, UnsupportedPart) or plan.reduction is None:
         return None
     return plan
@@ -278,7 +325,7 @@ def _find_grouped_plan(
     caller that folds several rows into one group still answers the mean of their cells
     and the sign split of their values.
     """
-    plan = build_aggregate_plan(expression, values.build_as_read())
+    plan = build_aggregate_plan(expression, _build_plan_values(expression, values))
     if isinstance(plan, UnsupportedPart) or plan.reduction is not None:
         return None
     keys = _list_keys(query)
