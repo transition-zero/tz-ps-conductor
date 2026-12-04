@@ -61,7 +61,8 @@ export function useSeriesValues({
 	run,
 }: SeriesValuesSource) {
 	const component = row.key;
-	// A pending run hashes to the unknown run's key, so what that key holds is not shown.
+	// A pending run hashes to the unknown run's key, so the values that key holds are not
+	// shown.
 	const runPending = field.is_output && run === undefined;
 	const read = useQuery({
 		...seriesQueryOptions({

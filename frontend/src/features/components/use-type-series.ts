@@ -18,9 +18,10 @@ const NO_SERIES: TypeSeries = {};
 /**
  * A type's series as the table shows them: the version's saved ones, with the draft's
  * added and without its removed, where the draft rests on the version shown.
- * `removalsApply` says whether the draft's removals are laid over `series`: the draft
- * rests on `versionId`, the version shown, and on its time axis where both axes are
- * known. The network can be read at a newer version than the rows shown.
+ * `removalsApply` says whether the draft's removals are laid over `series`: the network
+ * is read, and the draft rests on `versionId`, the version shown, and on its axis when
+ * the network is at that version. The network can be read at a newer version than the
+ * rows shown.
  */
 export function useTypeSeries({
 	type,
