@@ -65,6 +65,7 @@ import {
 	ALL_ON_ONE,
 	DEFAULT_CARDS,
 	dashboardsServer,
+	holdSavePauses,
 	INPUT_CARDS,
 	OBJECTIVE_CARD,
 	presetCard,
@@ -2273,6 +2274,9 @@ test("Add puts a new chart on the dashboard once it has a value, saves it and re
 	await pickIn(panel, "Component", "Generators");
 	expect(await addTo()).toBeDisabled();
 	await pickIn(panel, "Value", /p_nom/);
+	// The chart is fitted when it first draws, which changes the dashboard again; a
+	// draw later than the save pause would be a save of its own.
+	const endPauses = holdSavePauses();
 
 	// Act
 	await userEvent.click(await addTo());
@@ -2281,15 +2285,13 @@ test("Add puts a new chart on the dashboard once it has a value, saves it and re
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
 	);
-	// A slow runner can send the change in two saves rather than one, so this reads what
-	// was saved, not how many saves it took.
-	await waitFor(() =>
-		expect(dashboards.state.dashboards[0]?.cards ?? []).toHaveLength(
-			DEFAULT_CARDS.length + 1,
-		),
-	);
+	await within(await card("p_nom by component")).findByRole("img", {
+		name: "p_nom by component",
+	});
+	endPauses();
+	await waitFor(() => expect(puts()).toHaveLength(1));
 	await pastSavePause();
-	expect(puts()).not.toHaveLength(0);
+	expect(puts()).toHaveLength(1);
 	const cards = dashboards.state.dashboards[0]?.cards ?? [];
 	expect(cards).toHaveLength(DEFAULT_CARDS.length + 1);
 	expect(cards.at(-1)).toMatchObject({
