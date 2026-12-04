@@ -3766,7 +3766,6 @@ msgctxt "constraints"
 msgid "Custom"
 msgstr "Custom"
 
-#: src/features/constraints/constraint-panel.tsx
 #: src/features/networks/utils.ts
 msgid "Custom constraint"
 msgstr "Custom constraint"
@@ -7883,6 +7882,7 @@ msgid "Show every row"
 msgstr "Show every row"
 
 #: src/features/map/map-legend.tsx
+#: src/features/networks/installed-capacity.tsx
 #: src/features/networks/network-facts.tsx
 msgid "Show fewer"
 msgstr "Show fewer"
