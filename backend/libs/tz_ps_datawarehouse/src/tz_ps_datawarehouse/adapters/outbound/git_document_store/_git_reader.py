@@ -38,7 +38,7 @@ class FileStamp(NamedTuple):
 def read_file_stamp(path: Path) -> FileStamp | None:
     try:
         found = path.stat()
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return None
     return FileStamp(found.st_size, found.st_mtime_ns, found.st_ino)
 
