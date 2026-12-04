@@ -2576,6 +2576,29 @@ test("dragging a card's corner shows the size it snaps to, and saves that size o
 	expect(savedCard("installed-capacity")).toMatchObject({ cols: 8, rows: 8 });
 });
 
+test("a quick drag released past its last pointer move saves the size the pointer is released at", async () => {
+	// Arrange
+	stubResizable(0, 1240, 1240);
+	serve([presetCard("installed-capacity", { cols: 12, rows: 7 })]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const slot = frameOf(await card("Installed capacity by carrier"));
+	const edge = slot?.querySelector('[data-resize="e"]') as HTMLElement;
+
+	// Act
+	fireEvent.pointerDown(edge, { clientX: 1240, clientY: 200 });
+	fireEvent.pointerMove(edge, { clientX: 1200, clientY: 200 });
+	fireEvent.pointerUp(edge, { clientX: 612, clientY: 200 });
+
+	// Assert
+	expect(slot).toHaveAttribute("data-cols", "6");
+	await waitFor(() =>
+		expect(savedCard("installed-capacity")).toMatchObject({
+			cols: 6,
+			rows: 7,
+		}),
+	);
+});
+
 test("dragging a card's corner straight down where it is drawn full width keeps its saved width", async () => {
 	// Arrange
 	stubResizable(0, 600, 600);
@@ -2623,9 +2646,17 @@ test("a second pointer on another handle leaves the resize to the first", async 
 		clientX: 812,
 		clientY: 464,
 	});
-	fireEvent.pointerUp(handle("s"), { pointerId: 2 });
+	fireEvent.pointerUp(handle("s"), {
+		pointerId: 2,
+		clientX: 300,
+		clientY: 1200,
+	});
 	expect(screen.getByText("2/3 wide · 8 rows")).toBeVisible();
-	fireEvent.pointerUp(handle("se"), { pointerId: 1 });
+	fireEvent.pointerUp(handle("se"), {
+		pointerId: 1,
+		clientX: 812,
+		clientY: 464,
+	});
 
 	// Assert
 	expect(slot).toHaveAttribute("data-cols", "8");
