@@ -31,3 +31,24 @@ test("a network that is already retired when the card moves to it asks for its o
 		),
 	);
 });
+
+function Card({ error }: { error?: unknown }) {
+	useRefreshRetired("gb", "zonal", true, error);
+	return null;
+}
+
+// Every card on a dashboard uses this hook: a cache listener each scheduled a timer per
+// card for every query change, and a dashboard of twenty cards held the page for seconds.
+test("a read that was not retired leaves the query cache unwatched, and a retired one watches it", () => {
+	// Act
+	const { queryClient, rerender } = renderWithQuery(<Card />);
+
+	// Assert
+	expect(queryClient.getQueryCache().hasListeners()).toBe(false);
+
+	// Act
+	rerender(<Card error={RETIRED} />);
+
+	// Assert
+	expect(queryClient.getQueryCache().hasListeners()).toBe(true);
+});

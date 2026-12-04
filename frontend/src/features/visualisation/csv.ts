@@ -5,7 +5,7 @@ import type { DataTable } from "@/features/visualisation/utils";
 
 // Not in utils.ts: the MCP chart view imports that file, and its one HTML file would
 // then hold papaparse.
-/** The Show data table as CSV: values unformatted, times in ISO 8601. */
+/** A chart's data as CSV: values unformatted, times in ISO 8601. */
 export function dataCsv(table: DataTable, overTime: boolean): string {
 	const iso = (label: string) =>
 		parseLabel(label) === undefined ? label : label.replace(" ", "T");

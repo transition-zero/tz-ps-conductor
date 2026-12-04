@@ -119,6 +119,8 @@ export interface ChartProps extends PanelProps {
 	facets?: { panels: readonly ChartFacet[]; total: number };
 	/** A time chart shows it under the overview strip, beside Reset zoom. */
 	caption?: string;
+	/** Draws the legend and the caption whole, wrapped, for a container that scrolls. */
+	whole?: boolean;
 }
 
 export interface ChartPanelProps extends PanelProps {
@@ -131,6 +133,8 @@ export interface ChartPanelProps extends PanelProps {
 	labelRoom?: readonly [number, number];
 	/** Draws a bar chart's value axis in a strip that stays in view while the plot scrolls. */
 	pinAxis?: boolean;
+	/** Draws the value axis in a strip that stays at the left while the plot scrolls sideways. */
+	pinYAxis?: boolean;
 	/** The position under the pointer or chosen by key, as an index into `positions`. */
 	hovered?: number | null;
 	onHover?: (position: number | null) => void;

@@ -65,7 +65,9 @@ function settingsOf(data: McpChartData): ChartSettings {
 		aggregate: data.values.aggregate,
 		resolution: "as-modelled",
 		type: data.chart_type,
-		width: "full",
+		// The view lays out no grid of cards, so nothing reads the size.
+		cols: 12,
+		rows: 7,
 		xLimit: "largest",
 		filter: NO_FILTER,
 	};
@@ -132,6 +134,7 @@ export function McpChartView() {
 			descriptions: [],
 			carriers,
 			framework: "",
+			presets: [],
 		});
 		return { settings, view, title };
 	}, [data, i18n]);

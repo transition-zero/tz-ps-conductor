@@ -11,7 +11,6 @@ import { expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { useProjectsView } from "@/features/projects/use-projects-view";
-import { useChartLists } from "@/features/visualisation/use-chart-lists";
 import { clipEvery } from "@/test/clipping";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
@@ -237,7 +236,7 @@ test("several projects all refused send no projects_deleted", async () => {
 
 const anyDraft = { baseVersion: "v1", entries: [], series: {} };
 
-test("deleting several projects forgets the cached reads, drafts and charts of each that went", async () => {
+test("deleting several projects forgets the cached reads, drafts of each that went", async () => {
 	// Arrange
 	const stale = [
 		"/projects/alpha/networks/base",
@@ -250,9 +249,6 @@ test("deleting several projects forgets the cached reads, drafts and charts of e
 			draftKey(project, "base"),
 			anyDraft,
 		);
-	useChartLists.setState({
-		lists: { alpha: { base: [] }, beta: { base: [] } },
-	});
 
 	// Act
 	const { queryClient } = await deleteBoth(["beta"], (queryClient) => {
@@ -270,7 +266,6 @@ test("deleting several projects forgets the cached reads, drafts and charts of e
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("beta", "base")),
 	).toBeDefined();
-	expect(useChartLists.getState().lists).toEqual({ beta: { base: [] } });
 }, 15000);
 
 test("a project already gone counts as deleted, with no error, and its drafts go, but only the one the server deleted is sent", async () => {

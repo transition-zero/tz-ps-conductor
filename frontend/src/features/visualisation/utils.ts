@@ -1,6 +1,6 @@
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
-import { calledFunctions } from "@tz-ps-conductor/sdk/expressions/calls";
+import { calledFunctions as parseCalls } from "@tz-ps-conductor/sdk/expressions/calls";
 import {
 	checkDerived,
 	type Shape,
@@ -11,7 +11,7 @@ import {
 	resolveAlias,
 } from "@tz-ps-conductor/sdk/expressions/functions";
 import { highlight } from "@tz-ps-conductor/sdk/expressions/highlight";
-import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
+import { namedReferences as parseReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import type {
 	ComponentBody,
 	ComponentTypeDescription,
@@ -41,19 +41,33 @@ import {
 } from "@/features/components/use-statistic-fields";
 import { familyMember } from "@/features/components/utils";
 import { calmColour, cssColour } from "@/features/networks/utils";
-import {
-	DEFAULT_CHARTS,
-	FACET_LIMIT,
-	FORMULA_NAMES,
-	PRESET_TITLES,
-	X_LIMIT,
-} from "@/features/visualisation/constants";
+import type { ChartPreset } from "@/features/visualisation/cards";
+import { FACET_LIMIT, X_LIMIT } from "@/features/visualisation/constants";
 import {
 	type ChartFilter,
 	type FilterWords,
 	filterTitle,
 	valueFilter,
 } from "@/features/visualisation/filters";
+import type { ChartCardCols } from "@/features/visualisation/model";
+
+// Every card checks and captions its formula on every render, and a dashboard draws every
+// card again on each change: each formula is parsed once.
+// shortcut: a formula typed letter by letter adds one entry per letter, so the cache
+// empties at 500; make it least-recently-used if typing ever evicts the dashboard's.
+const PARSED_LIMIT = 500;
+function parsedOnce<T>(parse: (expression: string) => T) {
+	const held = new Map<string, T>();
+	return (expression: string): T => {
+		if (held.has(expression)) return held.get(expression) as T;
+		if (held.size >= PARSED_LIMIT) held.clear();
+		const parsed = parse(expression);
+		held.set(expression, parsed);
+		return parsed;
+	};
+}
+const namedReferences = parsedOnce(parseReferences);
+const calledFunctions = parsedOnce(parseCalls);
 
 export interface Formula {
 	// Which Value list entry it is: two entries can share an expression.
@@ -82,7 +96,8 @@ export interface ChartSettings {
 	aggregate: ChartAggregate;
 	resolution: Resolution;
 	type: ChartProps["type"];
-	width: "full" | "half";
+	cols: ChartCardCols;
+	rows: number;
 	xLimit: "largest" | "all";
 	filter: ChartFilter;
 }
@@ -92,11 +107,12 @@ export function valueQuery(
 	framework: string,
 	time?: TimeWindow,
 	panels = FACET_LIMIT,
+	groups = X_LIMIT,
 ): ValueQuery {
 	const { x, colour, facet, aggregate, value, type, xLimit } = settings;
 	const limits: ValueQueryLimits = {};
 	if (x !== "time" && x !== "" && xLimit !== "all")
-		limits[x] = { count: X_LIMIT };
+		limits[x] = { count: groups };
 	if (facet !== null) limits[facet] = { count: panels };
 	const filter = valueFilter(settings, framework);
 	return {
@@ -633,40 +649,45 @@ const OPTIONS = [
 	"type",
 ] as const;
 
-/** A formula's name in the reader's language; a measure's and a preset's are the app's own words. */
+/** A formula's name in the reader's language; a measure's is the app's own words. */
 export function nameOf(i18n: I18n, formula: Formula): string {
-	if (formula.id.startsWith("measure:"))
-		return measureLabel(i18n, formula.expression.split("(")[0] ?? "");
-	const own = FORMULA_NAMES.get(formula.id);
-	return own ? i18n._(own) : formula.name;
+	return formula.id.startsWith("measure:")
+		? measureLabel(i18n, formula.expression.split("(")[0] ?? "")
+		: formula.name;
 }
 
-/** Whether a default chart's options differ from its preset's; its window does not count. */
-export function isCustomised(settings: ChartSettings): boolean {
-	const preset = DEFAULT_CHARTS.find(({ id }) => id === settings.preset);
+/** Whether a preset chart's options differ from its preset's; its window does not count. */
+export function isCustomised(
+	settings: ChartSettings,
+	presets: readonly ChartPreset[],
+): boolean {
+	const preset = presets.find(({ id }) => id === settings.preset);
 	if (preset === undefined) return false;
 	return (
-		settings.value?.id !== preset.value.id ||
+		settings.value?.id !== preset.value?.id ||
 		OPTIONS.some((option) => settings[option] !== preset[option])
 	);
 }
 
 /**
- * Whether Reset to preset changes a default chart: its options, its long x axis, or its
+ * Whether Reset to preset changes a preset chart: its options, its long x axis, or its
  * filter rows.
  */
-export function canReset(settings: ChartSettings): boolean {
-	const preset = DEFAULT_CHARTS.find(({ id }) => id === settings.preset);
+export function canReset(
+	settings: ChartSettings,
+	presets: readonly ChartPreset[],
+): boolean {
+	const preset = presets.find(({ id }) => id === settings.preset);
 	return (
 		preset !== undefined &&
-		(isCustomised(settings) ||
+		(isCustomised(settings, presets) ||
 			settings.xLimit !== preset.xLimit ||
 			settings.filter.conditions.length > 0)
 	);
 }
 
 /**
- * A card's title: a default chart's own until it is customised, then written from the
+ * A card's title: a preset chart's own until it is customised, then written from the
  * options; then a clause for each filter row applied.
  *
  * @example titleOf(i18n, dispatchPerBus, words) // "p over time, coloured by carrier, per bus"
@@ -676,12 +697,21 @@ export function titleOf(
 	settings: ChartSettings,
 	words: FilterWords,
 ): string {
-	return filterTitle(i18n, baseTitle(i18n, settings), settings, words);
+	return filterTitle(
+		i18n,
+		baseTitle(i18n, settings, words.presets),
+		settings,
+		words,
+	);
 }
 
-function baseTitle(i18n: I18n, settings: ChartSettings) {
-	const own = settings.preset && PRESET_TITLES.get(settings.preset);
-	if (own && !isCustomised(settings)) return i18n._(own);
+function baseTitle(
+	i18n: I18n,
+	settings: ChartSettings,
+	presets: readonly ChartPreset[],
+) {
+	const own = presets.find(({ id }) => id === settings.preset)?.title;
+	if (own && !isCustomised(settings, presets)) return own;
 	if (settings.value === null) return i18n._(msg`New chart`);
 	const words = (key: string) =>
 		key === "component_type"
@@ -848,7 +878,7 @@ export function formulaChoice(
 
 /**
  * The Value list of a component type: its numeric attributes under their groups, then
- * its measures, the Calculated presets and the network's custom statistics. What only a
+ * its measures, the formulas of `presets` and the network's custom statistics. What only a
  * solve writes is offered only when `solved`; `measures` are those the server keeps.
  */
 export function valueChoices(
@@ -860,6 +890,7 @@ export function valueChoices(
 	builtIns: ReadonlySet<string>,
 	custom: readonly DerivedValue[],
 	solved: boolean,
+	presets: readonly ChartPreset[],
 ): ValueGroup[] {
 	const fields =
 		descriptions.find(({ component_type }) => component_type === type)
@@ -934,12 +965,14 @@ export function valueChoices(
 			? [{ ...choice, label, result }]
 			: [];
 	};
-	const presets = DEFAULT_CHARTS.filter(
-		({ componentType, value }) =>
-			componentType === type &&
-			plainAttribute(value.expression) === undefined &&
-			!listed.has(value.expression),
-	).flatMap(({ value, result }) => checked(nameOf(i18n, value), value, result));
+	const calculated = presets.flatMap(({ componentType, value, result }) =>
+		value !== null &&
+		componentType === type &&
+		plainAttribute(value.expression) === undefined &&
+		!listed.has(value.expression)
+			? checked(nameOf(i18n, value), value, result)
+			: [],
+	);
 	const statistics = custom.flatMap((statistic) =>
 		checked(
 			statistic.name,
@@ -955,7 +988,7 @@ export function valueChoices(
 	return [
 		...attributes,
 		{ value: i18n._(msg`Statistics`), items: offered },
-		{ value: i18n._(msg`Calculated`), items: presets },
+		{ value: i18n._(msg`Calculated`), items: calculated },
 		{ value: i18n._(msg`Custom statistics`), items: statistics },
 	].filter(({ items }) => items.length > 0);
 }
@@ -1031,4 +1064,20 @@ export function exportName(
 		.map((part) => String(part).padStart(2, "0"))
 		.join("-");
 	return `${network} - ${title} - ${date}`.replace(/[\\/:*?"<>|\p{Cc}]/gu, "");
+}
+
+/**
+ * Where tab `id` shows the drop line while `dragged` would land at `at`: on the tab before
+ * that place, at its end, or on the one after it when the place is the first.
+ */
+export function dropLineSide(
+	ids: readonly string[],
+	dragged: { id: string; at: number } | undefined,
+	id: string,
+): "start" | "end" | undefined {
+	if (dragged === undefined) return undefined;
+	const others = ids.filter((each) => each !== dragged.id);
+	const before = others[dragged.at - 1];
+	if (before !== undefined) return id === before ? "end" : undefined;
+	return id === others[dragged.at] ? "start" : undefined;
 }
