@@ -268,7 +268,11 @@ def test_a_handover_series_with_bad_timestep_indexes_is_refused(
     import duckdb
     from tz_ps_datawarehouse.adapters.outbound._series_arrays import MisindexedSeriesError
     from tz_ps_datawarehouse.adapters.outbound._series_codec import ParquetSeriesReader
-    from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
+    from tz_ps_duckdb_filesystem import (
+        PARQUET_COPY_OPTIONS,
+        SERIES_URL,
+        StoredObjectFileSystem,
+    )
 
     handover = NetworkHandover(store, topology=TOPOLOGY, series=SERIES)
     values = ", ".join(f"('Generator', 'gas', 'p', {index}, 1.0)" for index in indexes)
@@ -278,7 +282,7 @@ def test_a_handover_series_with_bad_timestep_indexes_is_refused(
         "CREATE TABLE s AS SELECT * FROM (VALUES "
         f"{values}) AS t(component_type, component_name, attribute, timestep_index, value)"
     )
-    connection.execute(f"COPY s TO {SERIES_URL!r} (FORMAT parquet)")
+    connection.execute(f"COPY s TO {SERIES_URL!r} ({PARQUET_COPY_OPTIONS})")
 
     with pytest.raises(MisindexedSeriesError, match="gas"):
         ParquetSeriesReader(handover.series, DuckdbLimits.build_default(tmp_path)).read_lengths()
@@ -301,7 +305,11 @@ def test_a_handover_series_with_a_null_value_is_not_published(
         VersionToWrite,
         build_version_with_incoming_series,
     )
-    from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
+    from tz_ps_duckdb_filesystem import (
+        PARQUET_COPY_OPTIONS,
+        SERIES_URL,
+        StoredObjectFileSystem,
+    )
 
     handover = NetworkHandover(store, topology=TOPOLOGY, series=SERIES)
     values = ", ".join(
@@ -313,7 +321,7 @@ def test_a_handover_series_with_a_null_value_is_not_published(
         "CREATE TABLE s AS SELECT * FROM (VALUES "
         f"{values}) AS t(component_type, component_name, attribute, timestep_index, value)"
     )
-    connection.execute(f"COPY s TO {SERIES_URL!r} (FORMAT parquet)")
+    connection.execute(f"COPY s TO {SERIES_URL!r} ({PARQUET_COPY_OPTIONS})")
     document: dict[str, Any] = {
         "name": "n",
         "components": [{"component_type": "Generator", "name": "gas"}],
@@ -330,20 +338,12 @@ def test_a_reader_scans_the_parquet_once_for_its_lengths_and_its_gaps(
 ) -> None:
     """A write asks one reader for the lengths and then for the incomplete series, and the
     query behind both groups over every row of the object."""
-    import duckdb
     from tz_ps_datawarehouse.adapters.outbound import _series_codec
-    from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
+    from tz_ps_testing.series_parquet import write_series_parquet
 
     # Arrange
     handover = NetworkHandover(store, topology=TOPOLOGY, series=SERIES)
-    connection = duckdb.connect()
-    connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
-    connection.execute(
-        "CREATE TABLE s AS SELECT * FROM (VALUES ('Generator', 'gas', 'p', 0, 1.0), "
-        "('Generator', 'gas', 'p', 1, 2.0)) AS t"
-        "(component_type, component_name, attribute, timestep_index, value)"
-    )
-    connection.execute(f"COPY s TO {SERIES_URL!r} (FORMAT parquet)")
+    write_series_parquet(handover.series, {SeriesIdentity("Generator", "gas", "p"): [1.0, 2.0]})
     opened: list[None] = []
     opener = _series_codec._open_connection
 
