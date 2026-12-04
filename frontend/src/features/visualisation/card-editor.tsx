@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { GridBesidePanel } from "@/features/components/grid-beside-panel";
 import { RunControls } from "@/features/runs/run-controls";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { ArrowLeftIcon, CheckIcon, SlidersHorizontal } from "@/ui/icons";
 
@@ -98,15 +99,30 @@ export function CardEditor({
 					{t`Done`}
 				</Button>
 			</div>
-			<div className="flex min-h-0 flex-1 px-3 pb-3">
+			<div
+				className={cn(
+					"flex min-h-0 flex-1 px-3 pb-3",
+					// max-md is where GridBesidePanel stacks (48rem): the preview keeps a fixed height and the editor scrolls.
+					!panelHidden && "max-md:items-start max-md:overflow-y-auto",
+				)}
+			>
 				<GridBesidePanel
-					grid={<div className="flex min-h-0 min-w-0 flex-1">{card}</div>}
+					grid={
+						<div
+							className={cn(
+								"flex min-h-0 min-w-0 flex-1",
+								!panelHidden && "max-md:h-120 max-md:flex-none",
+							)}
+						>
+							{card}
+						</div>
+					}
 					panel={
 						panelHidden ? null : (
 							<aside
 								ref={panel}
 								aria-label={t`Customise`}
-								className="flex min-h-0 min-w-0 flex-1 flex-col rounded-lg border bg-card"
+								className="flex min-h-0 min-w-0 flex-1 flex-col rounded-lg border bg-card max-md:flex-none"
 							/>
 						)
 					}
