@@ -96,6 +96,7 @@ class VersionValues:
         metadata: Mapping[str, object] | None = None,
         snapshot_weightings: Mapping[str, Sequence[float]] | None = None,
         energy_weighting_name: str | None = None,
+        stepped_inputs: frozenset[tuple[str, str]] | None = None,
     ) -> None:
         self.framework = framework
         self.is_solved = is_solved
@@ -110,6 +111,8 @@ class VersionValues:
         self._read_series = read_series
         self._read_run_values = read_run_values
         self._hides_results = False
+        self._stepped_inputs = stepped_inputs
+        self._reads_stored_series_only = False
 
     @property
     def lookup(self) -> ValueLookup:
@@ -123,7 +126,38 @@ class VersionValues:
         facts = self._lookup.find_attribute(component_type, attribute)
         if self._hides_results and facts is not None and facts.kind is AttributeKind.RESULT:
             return None
-        return facts
+        if facts is None or not self._holds_no_stepped_input(component_type, attribute, facts):
+            return facts
+        return replace(facts, is_over_time=False)
+
+    def build_as_read(self) -> VersionValues:
+        """These values as a read of this version answers them, which a plan compiles
+        against. An input the version holds no series for then reads as one number for each
+        component, whatever the framework says the attribute may hold.
+
+        Every other caller asks what the attribute may hold, because a key is refused on
+        that: a version that happens to store no series for an attribute does not turn that
+        attribute into a key."""
+        read = copy(self)
+        read._reads_stored_series_only = True
+        return read
+
+    def _holds_no_stepped_input(
+        self, component_type: str, attribute: str, facts: AttributeFacts
+    ) -> bool:
+        """Whether this version holds no series for an input the framework says may vary
+        over time, so every component reads its one number.
+
+        Only an input is read this way. A variable and a result are written by a solve,
+        which the list of held series does not name. A version with no timestep at all is
+        read as it was before, because a value over no time answers no number."""
+        if not self._reads_stored_series_only or self._stepped_inputs is None:
+            return False
+        if not facts.is_over_time or facts.kind is not AttributeKind.INPUT:
+            return False
+        if not self._timestep_count:
+            return False
+        return (component_type.lower(), attribute) not in self._stepped_inputs
 
     def build_without_results(self) -> VersionValues:
         """These values with every result hidden, so a variable such as a capacity reads its
@@ -275,7 +309,23 @@ def parse_version_values(
         read_series,
         read_run_values,
         is_solved=is_solved,
+        stepped_inputs=list_stepped_inputs(document),
     )
+
+
+def list_stepped_inputs(document: Mapping[str, Any]) -> frozenset[tuple[str, str]]:
+    """Each component type and input attribute the document holds a series for, with the
+    type folded to lower case, as a stored row names it.
+
+    An attribute the framework says may vary over time holds one number for every component
+    where this answers nothing, and a read of it reads that one number rather than a row for
+    every timestep."""
+    held = (
+        (str(parameter.get(COMPONENT_TYPE_KEY, "")).lower(), str(parameter.get("name", "")))
+        for parameter in document.get("parameters", ())
+        if parameter.get("value_kind") == ValueKind.SERIES
+    )
+    return frozenset(pair for pair in held if all(pair))
 
 
 def build_version_values(
@@ -284,6 +334,7 @@ def build_version_values(
     read_run_values: RunValuesReader,
     *,
     is_solved: bool = True,
+    stepped_inputs: frozenset[tuple[str, str]] | None = None,
 ) -> VersionValues | None:
     framework = get_framework_or_fallback(model.framework_name)
     lookup = framework.find_value_lookup(model)
@@ -296,6 +347,7 @@ def build_version_values(
         read_run_values,
         framework=framework,
         is_solved=is_solved,
+        stepped_inputs=stepped_inputs,
         metadata=model.metadata,
         snapshot_weightings=model.build_snapshot_weightings(),
         energy_weighting_name=framework.energy_weighting_name,
@@ -403,7 +455,7 @@ def read_derived_value_cells(
     # The compiler asserts what this check refuses, such as an attribute the type does not
     # declare, so the check must run first.
     build_derived_shape(expression, values, values.framework)
-    plan = build_aggregate_plan(expression, values)
+    plan = build_aggregate_plan(expression, values.build_as_read())
     if isinstance(plan, UnsupportedPart):
         raise ConstraintCheckError(plan.reason, plan.position, plan.end)
     if plan.reduction is not None:

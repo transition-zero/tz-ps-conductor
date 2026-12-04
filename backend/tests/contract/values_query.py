@@ -1642,6 +1642,37 @@ def test_a_split_grid_of_two_keys_counts_each_column_twice(
     _assert_problem(split, 422, "query-too-large")
 
 
+def test_an_input_the_version_holds_no_series_for_reads_as_one_number(
+    inputs: TestClient,
+) -> None:
+    """The fixture stores a ``p_max_pu`` series and no ``marginal_cost`` series, although
+    the framework says both may vary over time. A read of the one it stores varies over
+    time, and a read of the other does not, so it reads one number for each component
+    rather than a row for each component and timestep."""
+    # Act
+    stepped = _answer(inputs, {"expression": "Generator.p_max_pu", "group_by": ["carrier"]})
+    flat = _answer(inputs, {"expression": "Generator.marginal_cost", "group_by": ["carrier"]})
+
+    # Assert
+    assert stepped["varies_over_time"] is True
+    assert flat["varies_over_time"] is False
+
+
+def test_an_input_the_version_holds_no_series_for_has_no_time_key(
+    inputs: TestClient,
+) -> None:
+    """A value that does not vary over time on this version holds no time axis to group by,
+    which is the answer a declared static value has always given."""
+    # Act
+    flat = _query(inputs, {"expression": "Generator.marginal_cost", "group_by": ["time"]})
+    static = _query(inputs, {"expression": "Generator.capital_cost", "group_by": ["time"]})
+
+    # Assert
+    for response in (flat, static):
+        problem = _assert_problem(response, 422, "validation-failed")
+        assert [error["location"] for error in problem["errors"]] == ["body.group_by"]
+
+
 def test_an_answer_of_no_groups_still_counts_its_columns(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
