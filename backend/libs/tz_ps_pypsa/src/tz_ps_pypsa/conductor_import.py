@@ -20,8 +20,6 @@ _DESCRIPTION = "description"
 
 
 def import_description(model: NetworkModel, meta: Any) -> None:
-    """Reads ``meta["conductor"]["description"]`` onto ``model``. A value the model
-    refuses is reported and left out."""
     block = find_conductor_block(meta)
     if block is None or _DESCRIPTION not in block:
         return
@@ -32,9 +30,8 @@ def import_description(model: NetworkModel, meta: Any) -> None:
 
 
 def import_derived_values(model: NetworkModel, meta: Any) -> None:
-    """Reads ``meta["conductor"]["derived_values"]`` onto ``model``. A malformed one, or
-    one whose name an earlier one holds in any case, is reported and left out. The
-    expressions are checked above this package, by the caller that imported the file."""
+    """The expressions are checked above this package, by the caller that imported the
+    file."""
     block = find_conductor_block(meta)
     if block is None or _DERIVED_VALUES not in block:
         return

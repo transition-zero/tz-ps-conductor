@@ -41,8 +41,8 @@ def parse_derived_values(
     listed: Sequence[Any], log_warning: Callable[[str], None]
 ) -> tuple[DerivedValue, ...]:
     """Each derived value a file holds, less the ones the model refuses and the ones whose
-    name an earlier one holds in any case. ``log_warning`` is told about each one left
-    out, so each framework's reader reports it under its own logger.
+    name an earlier one already holds, compared without case. ``log_warning`` is told about
+    each one left out, so each framework's reader reports it under its own logger.
 
     ``normalise_derived_values`` is the strict form, which refuses the whole list rather
     than leaving one out.

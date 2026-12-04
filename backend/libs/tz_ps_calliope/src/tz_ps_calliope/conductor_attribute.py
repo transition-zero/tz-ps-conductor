@@ -140,8 +140,7 @@ def _parse_conductor(held: Any) -> Mapping[str, Any] | None:
 
 
 def import_description(model: NetworkModel, held: Any) -> None:
-    """``held`` is the attribute as the file holds it, or None. A description the model
-    refuses is reported and left out."""
+    """``held`` is the attribute as the file holds it, or None."""
     block = _find_conductor_block(held)
     if block is None or _DESCRIPTION not in block:
         return
@@ -152,9 +151,8 @@ def import_description(model: NetworkModel, held: Any) -> None:
 
 
 def import_derived_values(model: NetworkModel, held: Any) -> None:
-    """``held`` is the attribute as the file holds it, or None. A derived value of the
-    wrong shape, or whose name an earlier one holds in any case, is reported and left out.
-    The expression itself is checked once, by the caller of the import."""
+    """``held`` is the attribute as the file holds it, or None. The expressions are checked
+    above this package, by the caller that imported the file."""
     block = _find_conductor_block(held)
     if block is None or _DERIVED_VALUES not in block:
         return

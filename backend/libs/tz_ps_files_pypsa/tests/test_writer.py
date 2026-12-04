@@ -164,8 +164,7 @@ def test_the_written_file_holds_the_constraints_where_an_import_reads_them(
 
 
 def test_the_written_file_holds_every_variable_uncompressed(tmp_path: Path) -> None:
-    # pypsa compresses with zlib level 4 when the caller names no compression, and that
-    # cost 17 s of the 18 s write of a 110 million value network.
+    # pypsa compresses with zlib level 4 when the caller names no compression.
     path = tmp_path / "island.nc"
     PyPSANetCDF().write(NetworkModel.model_validate(_build_document()), path)
 
