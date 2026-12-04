@@ -49,10 +49,19 @@ only part worth keeping.
 
 ## 2. What makes an entry stale
 
-**Decided: nothing can, because the key is the version.** The key is the project, the
-network name and the version id. A version id names one set of components that no write
-changes: a component change makes a new version with a new id. A test proves it: a query,
-a component added, then the same query, which must answer the new total.
+**Decided: the key is the version, with the network's creation time beside it.** The key
+is the project, the network name, the network's creation time and the version id. Within
+one network nothing can make an entry stale, because a version id names one set of
+components that no write changes: a component change makes a new version with a new id. A
+test proves that: a query, a component added, then the same query, which must answer the
+new total.
+
+A version id does not name one network on its own. A PostgreSQL version id is the
+version's own number, and each new network starts again at 1. A delete frees the name,
+because it only clears the network's project. A network deleted and imported again under
+the same name would therefore hold a key the old network already held, and the charts of
+the new network would answer the old network's numbers with no error at all. The record's
+creation time never moves, and it differs for the new network, so it separates the two.
 
 Two cases are refused a key rather than trusted:
 
@@ -61,8 +70,9 @@ Two cases are refused a key rather than trusted:
 - A network in memory with no stored version, which a workflow `calculate` step and a
   draft preview both read. Those paths parse as they did before.
 
-**A reader must not change the model it gets back.** Every caller on the value query path
-reads it, and the class says so. This is the one rule a later change could break.
+**A reader must not change the model it gets back.** Three paths read it: a value query,
+a derived value's results and a reference preview. None of them changes it today, and the
+class says so. This is the one rule a later change could break.
 
 ## 3. How many are kept
 
@@ -70,15 +80,26 @@ reads it, and the class says so. This is the one rule a later change could break
 in peak resident memory, from a document of 16.9 MB. One entry is therefore a large object
 and two are a problem.
 
-One entry serves the case that pays: a tab of ten charts reads one version, so nine of the
-ten reads find it. The entry is dropped before the next parse starts, so two models of one
-network never live at once and the process's peak is what it was before.
+One entry serves the case that pays: a tab of ten charts reads one version, so nine of
+the ten reads find it. The entry is dropped before the next parse starts, and no local
+holds it either, so two models of one network never live at once. A test proves the
+ordering: the document of the second version reports, as its parse starts, whether the
+first version's model is still held.
+
+The entry does stay in memory after the request that filled it ends. About 150 MB
+therefore sits under every other peak in the API process, an import, a `get_network` or an
+export included. That is the standing cost of keeping it.
 
 **Decided: a network of more than 60,000 components is parsed on every read.** At the
 measured 2.5 KB a component, that bounds the entry at about 150 MB. `Demo/elec`, at 43,788
 components, fits. A larger network is read as it was before, which is slow rather than
 wrong. This follows the warehouse's own parsed document cache, which parses a document
 larger than its whole budget on every read.
+
+The count is a weaker bound than the bytes the warehouse's own cache counts. 2.5 KB a
+component is one PyPSA network's figure. A network whose components each hold many values
+costs more for each component, so such a network can pass the count and still hold more
+than 150 MB.
 
 The bound is a module constant, as the cell limit it replaces was, and not a config key.
 
@@ -97,7 +118,7 @@ so no test call site changes.
 
 `build_version_values` took the document and parsed it. It now takes the parsed model, and
 `parse_version_values` beside it takes the document and parses it. The two callers that
-hold a network in memory call `parse_version_values`; the value query path calls
+hold a network in memory call `parse_version_values`. The value query path calls
 `build_version_values` with the model the cache answered.
 
 ## What it is worth
@@ -114,7 +135,7 @@ Measured on `Demo/elec`, so the numbers carry the same load caveat as the table 
 | Demand over time | 1.11 | 2.49 | 1.38 |
 
 So the fixed cost of about 1.4 seconds goes from every chart after the first. The lightest
-chart, a count, answers 21 times faster; the heaviest of the four answers 2.2 times
+chart, a count, answers 21 times faster. The heaviest of the four answers 2.2 times
 faster. A whole page of ten charts, measured apart from this table, took 45 seconds
 unkept and 31 kept, because the nine charts after the first no longer parse.
 

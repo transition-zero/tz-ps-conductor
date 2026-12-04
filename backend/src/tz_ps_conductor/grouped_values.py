@@ -24,7 +24,12 @@ from tz_ps_models import (
 )
 from tz_ps_models.expressions import Cells, FloatGrid, HeldGrid
 
-from tz_ps_conductor.errors import InvalidValueQueryError
+from tz_ps_conductor.errors import InvalidValueQueryError, QueryTooLargeError
+
+MAX_ANSWER_NUMBERS = 25_000_000
+"""The numbers one answer may hold, which is its groups times its timesteps. A group for
+each of 2,853 components over a year of hourly timesteps passes. The process builds four
+arrays of that shape, so a larger answer is refused before it builds any of them."""
 
 _MAX_KEYS = 3
 
@@ -99,6 +104,20 @@ def validate_value_query(query: ValueQuery) -> None:
         raise InvalidValueQueryError("time", "a count reads no time window")
     if query.over_time is not None:
         raise InvalidValueQueryError("over_time", "a count is not reduced over time")
+
+
+def validate_answer_size(group_count: int, timestep_count: int) -> None:
+    """Refuses an answer too large for the arrays that hold it. A read of one group for
+    each component over a long horizon is the shape that reaches this. ``timestep_count``
+    is the whole horizon, which a time window does not narrow: the window is applied to
+    the answer these arrays already hold."""
+    numbers = group_count * timestep_count
+    if numbers > MAX_ANSWER_NUMBERS:
+        raise QueryTooLargeError(
+            f"the answer holds {numbers:,} numbers, more than the {MAX_ANSWER_NUMBERS:,} "
+            "one query may answer; group by a key of fewer values, or filter the "
+            "components the formula reads"
+        )
 
 
 def build_grouped_values(

@@ -174,8 +174,9 @@ class Project:
         staging_space: SeriesStagingSpace,
         parsed_networks: ParsedNetworks | None = None,
     ) -> ProjectFactory:
-        held = ParsedNetworks() if parsed_networks is None else parsed_networks
-        return ProjectFactory(warehouse, staging_space, held)
+        if parsed_networks is None:
+            return ProjectFactory(warehouse, staging_space)
+        return ProjectFactory(warehouse, staging_space, parsed_networks)
 
     @classmethod
     def build_default_factory(cls) -> ProjectFactory:

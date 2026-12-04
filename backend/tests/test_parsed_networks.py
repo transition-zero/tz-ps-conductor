@@ -5,11 +5,21 @@ parsed that network again."""
 
 from __future__ import annotations
 
+import gc
+import weakref
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
 import tz_ps_pypsa
-from tz_ps_models import NetworkDocument, NetworkKey, NetworkRecord, VersionId, VersionInfo
+from tz_ps_models import (
+    NetworkDocument,
+    NetworkKey,
+    NetworkModel,
+    NetworkRecord,
+    VersionId,
+    VersionInfo,
+)
 
 from tz_ps_conductor.parsed_networks import ParsedNetworks
 
@@ -20,12 +30,13 @@ def _build_document(
     *names: str,
     version: str = "1",
     network: str = "baseline",
+    created_at: datetime = _WHEN,
     component_total: int | None = None,
 ) -> NetworkDocument:
     record = NetworkRecord(
         key=NetworkKey(project="acme", name=network),
         framework_name=tz_ps_pypsa.FRAMEWORK_NAME,
-        created_at=_WHEN,
+        created_at=created_at,
         metadata={},
         version=VersionInfo(
             version_id=VersionId(version), version_number=1, title="v1", created_at=_WHEN
@@ -131,3 +142,61 @@ def test_a_network_of_the_cap_exactly_answers_the_model_it_parsed() -> None:
 
     # Assert
     assert first is second
+
+
+def test_a_network_made_again_under_one_name_parses_again() -> None:
+    """A PostgreSQL version id is the version's own number, so a network deleted and made
+    again under the same name holds a version 1 of its own. The key carries the network's
+    creation time, which never moves, so the new network does not read the old model."""
+    # Arrange
+    held = ParsedNetworks()
+    first = held.read_model(_build_document("north", created_at=_WHEN))
+
+    # Act
+    remade = _build_document("north", "south", created_at=datetime(2026, 12, 4, tzinfo=UTC))
+    second = held.read_model(remade)
+
+    # Assert
+    assert second is not first
+    assert [component.name for component in second.list_components("Bus")] == ["north", "south"]
+
+
+class _WatchingDocument(Mapping[str, Any]):
+    """Answers whether the model parsed before it was still held when this document's own
+    parse began. ``parse_network_without_series`` unpacks the document, and unpacking a
+    mapping that is not a dict reads every key through ``__iter__`` first."""
+
+    def __init__(self, document: Mapping[str, Any], watched: weakref.ref[NetworkModel]) -> None:
+        self._document = document
+        self._watched = watched
+        self.was_held_at_parse: bool | None = None
+
+    def __getitem__(self, key: str) -> Any:
+        return self._document[key]
+
+    def __iter__(self) -> Iterator[str]:
+        if self.was_held_at_parse is None:
+            gc.collect()
+            self.was_held_at_parse = self._watched() is not None
+        return iter(self._document)
+
+    def __len__(self) -> int:
+        return len(self._document)
+
+
+def test_the_model_before_it_is_released_before_the_next_parse_starts() -> None:
+    """One network's two models never live at once, so the entry goes before the parse of
+    the version that replaces it, and no local holds it either."""
+    # Arrange
+    held = ParsedNetworks()
+    first = held.read_model(_build_document("north", version="1"))
+    watched = weakref.ref(first)
+    del first
+    stored = _build_document("north", version="2")
+    watching = _WatchingDocument(stored.document, watched)
+
+    # Act
+    held.read_model(NetworkDocument(stored.record, watching, ()))
+
+    # Assert
+    assert watching.was_held_at_parse is False
