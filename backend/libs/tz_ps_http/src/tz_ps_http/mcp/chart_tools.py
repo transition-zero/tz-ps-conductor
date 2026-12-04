@@ -138,9 +138,17 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
 
         ``client_shows_view`` true means the user sees the chart: say in a sentence or
         two what it shows, and do not repeat it as a table, an image or a chart of text
-        characters. False means the client declared no view: write the numbers as a
-        table, and say that Conductor's Visualisation tab holds the chart. Never draw a
-        chart of text characters.
+        characters. False means the client declared no view, so the user sees no chart:
+        write the numbers as a table. Never draw a chart of text characters.
+
+        This tool writes no file, and no tool writes one chart as an image or as CSV:
+        export_results writes the whole solved network. No tool gives a link that opens
+        a chart in Conductor's UI, and the UI does not hold the charts this tool draws.
+        When the user asks for a chart file or for a link, say so. The user can make the
+        chart in the Visualisation tab of the network in Conductor's UI, which exports
+        a chart as PNG, SVG or CSV. A file you write yourself from this answer holds a
+        bucketed period's buckets, not every timestep, and only the largest groups of a
+        limited key: say so.
         """
         held = as_version_id(version_id)
         with raise_refusals_as_tool_errors():

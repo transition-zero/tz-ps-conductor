@@ -52,6 +52,7 @@ import {
 	X_LIMIT,
 	ZOOM_PAUSE,
 } from "@/features/visualisation/constants";
+import { dataCsv } from "@/features/visualisation/csv";
 import {
 	Customise,
 	type CustomiseCatalogue,
@@ -74,7 +75,6 @@ import {
 	type ChartView,
 	captionOf,
 	chartView,
-	dataCsv,
 	dataTable,
 	limitTexts,
 	nameOf,

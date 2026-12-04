@@ -70,6 +70,8 @@ const SUPPLY: McpChartData = {
 			{ groups: [0], values: [310, 420, 380], negative: null },
 			{ groups: [1], values: [240, 350, 90], negative: null },
 		],
+		ignored_page_keys: [],
+		columns: [],
 	},
 	bucket_labels: [
 		"2030-01-01T00:00:00",

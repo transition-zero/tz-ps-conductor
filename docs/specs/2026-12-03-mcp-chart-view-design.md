@@ -93,6 +93,10 @@ A server with no built frontend, such as `make -C backend serve`, has the tool a
 
 The view's bundle holds packages the frontend's does not, so its build writes its own `MCP_CHART_THIRD_PARTY_NOTICES.txt` beside the frontend's notices.
 
+The file is 1.52 MB, measured on 2026-12-04. The script is 85% of it, the styles 12%, and the two fonts 3%.
+The view uses every large package in the script: `react-dom`, the one chart renderer (`@tanstack/charts`), the client of `@modelcontextprotocol/ext-apps` with `zod`, the expression parser that reads a formula for the title and the caption, the UI parts of the chart, and the calendar of the chart's time window.
+`dataCsv` lives in `features/visualisation/csv.ts`, apart from `utils.ts`, so the view does not hold `papaparse`.
+
 ### What the model is told
 
 The tool's description and the server instructions give the order of a reply: the text that introduces a chart, the call, the text that explains the chart, then the next chart.
@@ -100,8 +104,15 @@ One call draws one chart at the place of the call.
 To compare two versions, the model calls the tool one time for each `version_id`.
 
 `client_shows_view` true tells the model that the user sees the chart, so it explains the chart in a sentence or two and repeats no table.
-False tells it to write the numbers as a table.
+False tells it that the user sees no chart, so it writes the numbers as a table.
 The model never draws a chart of text characters.
+
+The description also says what MCP cannot do, so the model does not promise it:
+
+- No tool writes one chart as an image or as CSV. `export_results` writes the whole solved network.
+- No tool gives a link that opens a chart in Conductor's UI, and the UI does not hold a chart the tool drew.
+- The user can make the chart in the Visualisation tab, which exports a chart as PNG, SVG or CSV.
+- A file the model writes from the answer holds the buckets and the largest groups, not every value. The model says so.
 
 ### Clients
 
@@ -135,7 +146,7 @@ Decided by the owner on 2026-12-02 and 2026-12-03:
 - `backend/libs/tz_ps_http/src/tz_ps_http/app.py`: `build_app(chart_view=...)`.
 - `backend/libs/tz_ps_http/src/tz_ps_http/mcp/listener.py`: `build_mcp_settings` and the listener on MCP's own port take the view.
 - `backend/libs/tz_ps_app/src/tz_ps_app/app.py`: reads `static/mcp-chart.html`.
-- `frontend/`: `src/features/mcp-chart/`, `src/mcp-chart.tsx`, `mcp-chart.html`, `vite.mcp-view.config.ts`, and the two dev dependencies. `scripts/third-party-notices.ts` takes the name of the file it writes.
+- `frontend/`: `src/features/mcp-chart/`, `src/mcp-chart.tsx`, `mcp-chart.html`, `vite.mcp-view.config.ts`, and the two dev dependencies. `scripts/third-party-notices.ts` takes the name of the file it writes. `src/features/visualisation/csv.ts` takes `dataCsv` from `utils.ts`.
 - `docs/specs/2026-11-03-mcp-server-design.md`: the tool.
 - No change to `tz_ps_conductor`, `tz_ps_models`, `contracts/openapi` or any packaging config. `APPLICATION_VERSION` stays as it is.
 
@@ -149,7 +160,9 @@ Decided by the owner on 2026-12-02 and 2026-12-03:
 ## Left to a later part
 
 - Calendar buckets, or the maximum of each bucket. A bucket of means hides a peak: on the test network, weekly means showed about 135 GW where the hourly peak is 159.2 GW. The tool's description warns the model.
-- A link from the view to the same chart on the Visualisation tab, built from the server's own address, and absent when the server serves no UI.
+- A link, in the answer and in the view, to the same chart on the Visualisation tab. The tab's route takes no chart from its URL yet. The link is built from the address of the UI, not of MCP, and is absent when the server serves no UI.
+- A chart file over MCP. A tool can write the CSV that the tab's Show data table exports, with every group and timestep. A PNG or an SVG is drawn in the browser, so it needs an Export menu in the view that sends the file to a tool.
+- A smaller view. The view holds the frontend's whole message catalogue, 8% of the script, and uses a small part of it. The expression parser is about 13% of the script before minification, and can leave when the server answers the title's words.
 - An attribute's display name in the title ("Nominal power" for `p_nom`). The view holds no framework description.
 - A line in the view that says it is not the Conductor app, for a client whose own label suggests that it is.
 - A sort of the values for a duration curve. `ValueQuery` cannot sort by value.
