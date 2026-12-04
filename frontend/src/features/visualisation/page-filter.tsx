@@ -4,14 +4,7 @@ import type {
 	ComponentTypeDescription,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import {
-	ChartStoreContext,
-	ChartTimeWindow,
-	type ChartWindow,
-	createChartStore,
-	sameWindow,
-} from "@/components/chart";
+import { useState } from "react";
 import { ChartFilters } from "@/features/visualisation/chart-filters";
 import { NO_FILTER } from "@/features/visualisation/constants";
 import {
@@ -33,7 +26,7 @@ const PREFERRED = "Generator";
 export interface PageFilterProps {
 	network: Network;
 	page: PageSearch;
-	/** False on a network whose framework takes no filter: the time window alone shows. */
+	/** False on a network whose framework takes no filter: nothing shows. */
 	filterable: boolean;
 	/** The held types' descriptions and those their references name. */
 	descriptions: readonly ComponentTypeDescription[];
@@ -76,7 +69,7 @@ function pageDescriptions(descriptions: readonly ComponentTypeDescription[]) {
 	};
 }
 
-/** The page's own controls: a chip per condition, Filter all cards, and the time window. */
+/** The page's own controls: a chip per condition, and Filter all cards. */
 export function PageFilter({
 	network,
 	page,
@@ -206,46 +199,6 @@ export function PageFilter({
 					</PopoverContent>
 				</Popover>
 			)}
-			<PageFilterWindow
-				labels={network.timesteps ?? []}
-				window={page.window ?? null}
-				onChange={(window) => {
-					const { window: _, ...rest } = page;
-					onChange(window ? { ...rest, window } : rest);
-				}}
-			/>
 		</>
-	);
-}
-
-function PageFilterWindow({
-	labels,
-	window,
-	onChange,
-}: {
-	labels: readonly string[];
-	window: ChartWindow | null;
-	onChange: (window: ChartWindow | null) => void;
-}) {
-	const [store] = useState(() => createChartStore(window));
-	const latest = useRef(window);
-	const changed = useEffectEvent(onChange);
-	useEffect(
-		() =>
-			store.subscribe(({ window: picked }) => {
-				if (!sameWindow(picked, latest.current)) changed(picked);
-			}),
-		[store],
-	);
-	// The address leads: a reload, Back or a copied link sets the picker.
-	useEffect(() => {
-		latest.current = window;
-		if (!sameWindow(store.getState().window, window))
-			store.setState({ window });
-	}, [store, window]);
-	return (
-		<ChartStoreContext value={store}>
-			<ChartTimeWindow labels={labels} page />
-		</ChartStoreContext>
 	);
 }

@@ -14,8 +14,6 @@ export interface ChartState {
 	hover: (position: number | null) => void;
 	highlight: (id: string | null) => void;
 	window: ChartWindow | null;
-	/** The window a zoom to null returns to: the whole period unless set. */
-	home: ChartWindow | null;
 	zoom: (window: ChartWindow | null) => void;
 	shareY: boolean;
 	setShareY: (shareY: boolean) => void;
@@ -23,13 +21,7 @@ export interface ChartState {
 
 export type ChartStore = ReturnType<typeof createChartStore>;
 
-export const sameWindow = (a: ChartWindow | null, b: ChartWindow | null) =>
-	a?.offset === b?.offset && a?.length === b?.length;
-
-export const createChartStore = (
-	window: ChartWindow | null = null,
-	home: ChartWindow | null = null,
-) =>
+export const createChartStore = (window: ChartWindow | null = null) =>
 	createStore<ChartState>()((set) => ({
 		hidden: new Set(),
 		hovered: null,
@@ -46,14 +38,13 @@ export const createChartStore = (
 		hover: (hovered) => set({ hovered }),
 		highlight: (highlighted) => set({ highlighted }),
 		window,
-		home,
-		zoom: (asked) =>
-			set((state) => {
-				const window = asked ?? state.home;
-				return sameWindow(state.window, window)
+		zoom: (window) =>
+			set((state) =>
+				state.window?.offset === window?.offset &&
+				state.window?.length === window?.length
 					? state
-					: { window, hovered: null };
-			}),
+					: { window, hovered: null },
+			),
 		shareY: true,
 		setShareY: (shareY) => set({ shareY }),
 	}));
