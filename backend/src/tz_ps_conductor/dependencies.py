@@ -234,10 +234,12 @@ Framework.set_discovery(_discover_on_first_lookup)
 
 
 def get_runner() -> Runner:
-    return _start_runner(submits_the_backfills=True)
+    return start_runner(submits_the_backfills=True)
 
 
-def _start_runner(*, submits_the_backfills: bool) -> Runner:
+def start_runner(*, submits_the_backfills: bool) -> Runner:
+    """``submits_the_backfills`` counts only on the call that builds the runner; a runner
+    already started is answered as it is."""
     global _runner
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
@@ -256,7 +258,7 @@ def run_measures_backfill() -> list[MeasuresWritten]:
     answers what each run gained. A runner this starts queues no backfill of its own, so
     the one this waits for is the one that does the work. On a runner already started,
     it waits for the one that lists the runs after the call."""
-    _start_runner(submits_the_backfills=False)
+    start_runner(submits_the_backfills=False)
     return get_measures_backfill_result(submit_measures_backfill())
 
 

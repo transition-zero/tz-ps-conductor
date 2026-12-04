@@ -25,6 +25,12 @@ class GitSettings(WarehouseSettings):
     disk answers more than one stream at a time, and set it by hand in a container, whose
     ``--cpus`` quota no CPU count reports."""
 
+    long_lived_reader: bool = True
+    """Whether the warehouse answers its reads of refs and objects through one git process
+    it keeps running, rather than a process for each read. Off, every read starts git
+    again, as it did before the reader. On a git older than 2.36 the reader stays off
+    whatever this says."""
+
 
 class NonVersionedSettings(WarehouseSettings):
     pass

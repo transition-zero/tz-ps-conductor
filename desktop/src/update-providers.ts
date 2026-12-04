@@ -1,6 +1,5 @@
 import type { OutgoingHttpHeaders, RequestOptions } from "node:http";
 import { GitHubProvider } from "electron-updater/out/providers/GitHubProvider.js";
-import { PrivateGitHubProvider } from "electron-updater/out/providers/PrivateGitHubProvider.js";
 import {
 	channelOf,
 	type GitHubRelease,
@@ -22,18 +21,13 @@ export function noReleaseOnChannel(
  * provider's constructor. */
 export interface ChannelFeedOptions {
 	readonly provider: "custom";
-	readonly updateProvider: ChannelProviderClass;
+	readonly updateProvider: typeof PublicChannelProvider;
 	readonly owner: string;
 	readonly repo: string;
 	readonly updateChannel: UpdateChannel;
-	readonly token?: string;
 	readonly host?: string;
 	readonly protocol?: "http" | "https";
 }
-
-export type ChannelProviderClass =
-	| typeof PublicChannelProvider
-	| typeof PrivateChannelProvider;
 
 // builder-util-runtime's CancellationToken, which is electron-updater's dependency, not ours.
 type Cancellation = unknown;
@@ -43,16 +37,15 @@ type Request = (
 	cancellationToken: Cancellation,
 ) => Promise<string | null>;
 
-/** electron-updater's GitHub providers ask for `…/releases/latest` once the updater
- * allows no pre-release. Each provider here answers that request itself, with the
+/** electron-updater's GitHub provider asks for `…/releases/latest` once the updater
+ * allows no pre-release. The provider here answers that request itself, with the
  * newest release on the app's channel from GitHub's list, and leaves electron-updater
- * to read its update metadata and download it. Without this, the private provider takes
- * the first pre-release of any label, and the public one never offers a pre-release
- * channel its stable release.
+ * to read its update metadata and download it. Without this, every channel is offered
+ * only the newest stable release.
  *
- * Both providers ask for latest*.yml, but a pre-release's own metadata is named for its
- * label (rc.yml, beta-linux.yml): each provider points the request there. Only a nightly
- * also carries latest*.yml copies, for apps that predate these providers. */
+ * The provider asks for latest*.yml, but a pre-release's own metadata is named for its
+ * label (rc.yml, beta-linux.yml): the provider points the request there. Only a nightly
+ * also carries latest*.yml copies, for apps that predate this provider. */
 async function pickRelease(
 	request: Request,
 	listUrl: URL,
@@ -149,56 +142,6 @@ export class PublicChannelProvider extends GitHubProvider {
 		const renamed = new URL(url);
 		renamed.pathname = directory + name;
 		return super.createRequestOptions(renamed, headers);
-	}
-}
-
-export class PrivateChannelProvider extends PrivateGitHubProvider {
-	readonly #feed: ChannelFeedOptions;
-
-	constructor(
-		options: ConstructorParameters<typeof PrivateGitHubProvider>[0],
-		updater: ConstructorParameters<typeof PrivateGitHubProvider>[1],
-		runtimeOptions: ConstructorParameters<typeof PrivateGitHubProvider>[3],
-	) {
-		const feed = options as unknown as ChannelFeedOptions;
-		super(options, updater, feed.token ?? "", runtimeOptions);
-		this.#feed = feed;
-	}
-
-	/** The private provider reads the metadata from the release's asset named
-	 * latest*.yml, so the label's own asset stands under that name. */
-	protected override async httpRequest(
-		url: URL,
-		headers?: OutgoingHttpHeaders | null,
-		cancellationToken?: Cancellation,
-	): Promise<string | null> {
-		if (!url.pathname.endsWith("/releases/latest")) {
-			return super.httpRequest(url, headers, cancellationToken as never);
-		}
-		const { release, label } = await pickRelease(
-			(url, headers, token) => super.httpRequest(url, headers, token as never),
-			releasesUrl(this.#feed, this.baseApiUrl, (path) =>
-				this.computeGithubBasePath(path),
-			),
-			this.#feed,
-			headers,
-			cancellationToken,
-		);
-		if (label === "stable") {
-			return JSON.stringify(release);
-		}
-		const own = new RegExp(`^${label}((?:-[^/]*)?\\.yml)$`);
-		const assets = (release.assets ?? [])
-			.filter(
-				(asset) =>
-					typeof asset.name !== "string" || !LATEST_METADATA.test(asset.name),
-			)
-			.map((asset) =>
-				typeof asset.name === "string" && own.test(asset.name)
-					? { ...asset, name: asset.name.replace(own, "latest$1") }
-					: asset,
-			);
-		return JSON.stringify({ ...release, assets });
 	}
 }
 

@@ -47,14 +47,21 @@ class _FileWarehouseBackend(ABC):
         from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
             ThreadedNetworkWarehouse,
             ThreadedProjectWarehouse,
+            ThreadedViewWarehouse,
             ThreadedWorkflowWarehouse,
         )
 
         warehouse = self.build_warehouse(dependencies)
+
+        async def stop() -> None:
+            warehouse.stop()
+
         return AsyncWarehouse(
             networks=ThreadedNetworkWarehouse(warehouse.networks),
             projects=ThreadedProjectWarehouse(warehouse.projects),
             workflows=ThreadedWorkflowWarehouse(warehouse.workflows),
+            views=ThreadedViewWarehouse(warehouse.views),
+            stop=stop,
         )
 
     def build_persistence(self, dependencies: WarehouseDependencies) -> Persistence:
@@ -140,6 +147,7 @@ class GitBackend(_FileWarehouseBackend):
             git_json_network_warehouse,
             git_json_project_warehouse,
             git_json_workflow_warehouse,
+            json_view_warehouse,
         )
 
         storage = dependencies.storage
@@ -153,6 +161,7 @@ class GitBackend(_FileWarehouseBackend):
             index_path=storage.state_path / _network_index.INDEX_FILE_NAME,
             parsed_document_bytes=settings.parsed_document_bytes,
             hash_process_count=settings.hash_process_count,
+            long_lived_reader=settings.long_lived_reader,
         )
         workflows = git_json_workflow_warehouse.GitJsonWorkflowWarehouse(
             root,
@@ -160,7 +169,13 @@ class GitBackend(_FileWarehouseBackend):
             networks.rename_every_pending_project,
         )
         projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks, workflows)
-        warehouse = Warehouse(networks=networks, projects=projects, workflows=workflows)
+        warehouse = Warehouse(
+            networks=networks,
+            projects=projects,
+            workflows=workflows,
+            views=json_view_warehouse.JsonViewWarehouse(root, networks),
+            stop=networks.stop,
+        )
         create_the_unassigned_project_if_it_holds_networks(warehouse)
         discard_an_empty_unassigned_project(warehouse.projects)
         return warehouse
@@ -193,6 +208,9 @@ class NonVersionedBackend(_FileWarehouseBackend):
         from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (  # noqa: E501
             JsonProjectWarehouse,
         )
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_view_warehouse import (  # noqa: E501
+            JsonViewWarehouse,
+        )
         from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (  # noqa: E501
             JsonWorkflowWarehouse,
         )
@@ -211,6 +229,7 @@ class NonVersionedBackend(_FileWarehouseBackend):
             networks=networks,
             projects=JsonProjectWarehouse(root, networks, workflows),
             workflows=workflows,
+            views=JsonViewWarehouse(root, networks),
         )
         create_the_unassigned_project_if_it_holds_networks(warehouse)
         discard_an_empty_unassigned_project(warehouse.projects)

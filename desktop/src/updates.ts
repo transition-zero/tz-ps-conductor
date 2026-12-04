@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { accessSync, constants } from "node:fs";
 import {
 	channelOf,
 	compare,
@@ -10,7 +10,6 @@ import {
 import {
 	type ChannelFeedOptions,
 	noReleaseOnChannel,
-	PrivateChannelProvider,
 	PublicChannelProvider,
 } from "./update-providers.ts";
 
@@ -22,8 +21,9 @@ export const REPO = "tz-ps-conductor";
  * Enterprise host is: the API under `/api/v3`. For tests. */
 export const GITHUB_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_GITHUB";
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1_000;
+// Squirrel.Mac copies and checks the whole app before it quits it.
+const INSTALL_TIMEOUT_MS = 5 * 60 * 1_000;
 const LOOKUP_TIMEOUT_MS = 30_000;
-const GH_TIMEOUT_MS = 5_000;
 const RUNS_PAGE = 200;
 const RUNS_TIMEOUT_MS = 5_000;
 const IN_PROGRESS = new Set(["queued", "running"]);
@@ -33,10 +33,6 @@ const NOTHING_ON_CHANNEL = new Set([
 	"ERR_UPDATER_CHANNEL_FILE_NOT_FOUND",
 	"ERR_UPDATER_NO_PUBLISHED_VERSIONS",
 ]);
-// The private GitHub provider gives this code for any failure to read the releases, a
-// refused connection or a 401 among them, with the cause only in the message.
-const LATEST_NOT_FOUND = "ERR_UPDATER_LATEST_VERSION_NOT_FOUND";
-const HTTP_404 = /: 404\b/;
 
 export type UpdateStatus =
 	| "idle"
@@ -53,7 +49,7 @@ export interface UpdateState {
 	readonly currentVersion: string;
 	readonly version?: string;
 	readonly percent?: number;
-	/** macOS only: the page of the release that carries the dmg. */
+	/** macOS only: the page of the release to download by hand. */
 	readonly downloadUrl?: string;
 	readonly releasesUrl: string;
 }
@@ -81,6 +77,7 @@ export interface Updater {
 	allowDowngrade: boolean;
 	autoDownload: boolean;
 	autoInstallOnAppQuit: boolean;
+	autoRunAppAfterInstall: boolean;
 	setFeedURL(options: FeedOptions): void;
 	checkForUpdates(): Promise<CheckResult | null>;
 	quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void;
@@ -109,17 +106,40 @@ export interface UpdateOptions {
 	readonly platform: NodeJS.Platform;
 	readonly currentVersion: string;
 	readonly channel: UpdateChannel;
-	/** Where the app can install in place; undefined on macOS, which is unsigned, and on
-	 * a Linux build that is not an AppImage. */
+	/** Where the app can install in place; undefined on a Mac build that is not signed,
+	 * and on a Linux build that is not an AppImage. */
 	readonly updater: Updater | undefined;
 	/** See `GITHUB_VARIABLE`; undefined for github.com. */
 	readonly github: string | undefined;
-	/** Read at every check and never kept, so it is not stored or logged. */
-	readToken(): string | undefined;
+	/** A version macOS refused to install, which is not offered again. */
+	readonly refusedVersions?: readonly string[];
+	readonly installTimeoutMs?: number;
+	/** False where Squirrel.Mac cannot replace the app, so nothing installs. */
+	canInstall?(): boolean;
 	runInProgress(): Promise<boolean>;
 	openExternal(url: string): Promise<void>;
 	onState(state: UpdateState): void;
+	onRefused?(version: string): void;
 	log(message: string): void;
+}
+
+/** `unchecked`: the backend could not say whether a run is in progress. */
+export type InstallCheck = "install" | "running" | "unchecked" | "nothing";
+
+export type InstallFailure = "refused" | "timed-out" | "failed";
+
+export class InstallFailed extends Error {
+	readonly failure: InstallFailure;
+
+	constructor(message: string, failure: InstallFailure) {
+		super(message);
+		this.failure = failure;
+	}
+}
+
+export interface HeldUpdate {
+	readonly version: string;
+	readonly downloadUrl: string;
 }
 
 export class UpdateController {
@@ -128,8 +148,9 @@ export class UpdateController {
 	#checking: Promise<void> | undefined;
 	#download: CheckResult | undefined;
 	#timer: NodeJS.Timeout | undefined;
-	#token: string | undefined;
 	#lastError: unknown;
+	#held: HeldUpdate | undefined;
+	#refused: ((error: Error) => void) | undefined;
 	#warnedUnavailable = false;
 	readonly #options: UpdateOptions;
 
@@ -147,32 +168,72 @@ export class UpdateController {
 			this.#setState({ status: "checking" }),
 		);
 		updater.on("update-available", (info: { version: string }) =>
-			this.#setState({ status: "available", version: info.version }),
+			this.#setState(
+				this.#options.refusedVersions?.includes(info.version)
+					? {
+							status: "error",
+							version: info.version,
+							downloadUrl: this.#releasePage(info.version),
+						}
+					: { status: "available", version: info.version },
+			),
 		);
 		updater.on("update-not-available", () =>
 			this.#setState({ status: "idle" }),
 		);
-		updater.on("download-progress", (progress: { percent: number }) =>
+		updater.on("download-progress", (progress: { percent: number }) => {
+			if (this.#state.status === "error") {
+				return;
+			}
 			this.#setState({
 				status: "downloading",
 				version: this.#state.version,
 				percent: progress.percent,
-			}),
-		);
+			});
+		});
 		updater.on("update-downloaded", (info: { version: string }) => {
 			if (!this.#takes(info.version)) {
-				this.#log(
+				this.#options.log(
 					`${info.version} is not on the ${this.#channel} channel, so it is not installed`,
 				);
 				return;
 			}
+			if (this.#options.refusedVersions?.includes(info.version)) {
+				this.#options.log(
+					`macOS refused ${info.version} before, so it is not installed`,
+				);
+				this.#setState({
+					status: "error",
+					version: info.version,
+					downloadUrl: this.#releasePage(info.version),
+				});
+				return;
+			}
 			this.#setState({ status: "ready", version: info.version });
 		});
-		updater.on("error", (error: Error) => this.#fail(error));
+		updater.on("error", (error: Error) => {
+			if (this.#refused !== undefined) {
+				this.#refused(error);
+			} else if (this.#held !== undefined) {
+				this.#options.log(
+					`After the install had ended, the updater failed: ${error.message}`,
+				);
+			} else {
+				this.#fail(error);
+			}
+		});
 	}
 
 	get state(): UpdateState {
 		return this.#state;
+	}
+
+	/** An update is on its way or ready, but this copy cannot install it. */
+	get needsMove(): boolean {
+		return (
+			["available", "downloading", "ready"].includes(this.#state.status) &&
+			!(this.#options.canInstall?.() ?? true)
+		);
 	}
 
 	get #releasesUrl(): string {
@@ -189,7 +250,7 @@ export class UpdateController {
 	}
 
 	check(): Promise<void> {
-		if (this.#state.status === "ready") {
+		if (this.#state.status === "ready" || this.#held !== undefined) {
 			return Promise.resolve();
 		}
 		this.#checking ??= this.#check().finally(() => {
@@ -198,36 +259,141 @@ export class UpdateController {
 		return this.#checking;
 	}
 
-	async setChannel(channel: UpdateChannel): Promise<void> {
+	/** False when an update is held, which keeps the channel. */
+	async setChannel(channel: UpdateChannel): Promise<boolean> {
 		await this.#checking;
 		const download = this.#download;
 		this.#download = undefined;
 		download?.cancellationToken?.cancel();
 		await download?.downloadPromise?.catch(() => {});
+		if (this.#held !== undefined) {
+			return false;
+		}
 		this.#channel = channel;
 		this.#setState({ status: "idle" });
-		await this.check();
+		// Answers before the check, which a later check() joins.
+		void this.check();
+		return true;
 	}
 
 	/** Asks the backend about runs, so call it while the backend still runs. */
-	async shouldInstallOnQuit(): Promise<boolean> {
-		if (this.#state.status !== "ready") {
-			return false;
+	async checkInstall(): Promise<InstallCheck> {
+		if (!this.#installable()) {
+			return "nothing";
 		}
-		let running = false;
+		const version = this.#state.version;
+		let check: InstallCheck;
 		try {
-			running = await this.#options.runInProgress();
-		} catch {}
-		if (running) {
-			this.#log(
-				`A run is in progress, so ${this.#state.version} installs at a later quit`,
+			check = (await this.#options.runInProgress()) ? "running" : "install";
+		} catch (error) {
+			this.#options.log(
+				`The runs could not be counted, so ${version} installs at a later quit: ${(error as Error).message}`,
+			);
+			check = "unchecked";
+		}
+		if (this.#state.status !== "ready" || this.#state.version !== version) {
+			return "nothing";
+		}
+		if (check === "running") {
+			this.#options.log(
+				`A run is in progress, so ${version} installs at a later quit`,
 			);
 		}
-		return !running;
+		return check;
 	}
 
-	install(restart: boolean): void {
-		this.#options.updater?.quitAndInstall(true, restart);
+	/** Holds the ready update for `install`: until `release`, the controller checks
+	 * nothing and keeps its channel. */
+	hold(): HeldUpdate | undefined {
+		const version = this.#state.version;
+		if (!this.#installable() || version === undefined) {
+			return undefined;
+		}
+		this.#held = { version, downloadUrl: this.#releasePage(version) };
+		return this.#held;
+	}
+
+	release(): void {
+		this.#held = undefined;
+	}
+
+	/** Installs the held update. On macOS, Squirrel.Mac checks the update only now and
+	 * quits the app itself, so the promise only rejects: on the updater's `error`, or
+	 * after a timeout. */
+	install(restart: boolean): Promise<void> {
+		const updater = this.#options.updater;
+		const held = this.#held;
+		if (updater === undefined || held === undefined) {
+			return Promise.resolve();
+		}
+		// MacUpdater ignores quitAndInstall's arguments and reads this instead.
+		updater.autoRunAppAfterInstall = restart;
+		if (this.#options.platform !== "darwin") {
+			// An installer that cannot start emits `error` during the call and schedules no
+			// quit.
+			let failed: Error | undefined;
+			this.#refused = (error) => {
+				failed = error;
+			};
+			try {
+				updater.quitAndInstall(true, restart);
+			} finally {
+				this.#refused = undefined;
+			}
+			if (failed === undefined) {
+				return Promise.resolve();
+			}
+			this.#options.log(
+				`The installer for ${held.version} did not start: ${failed.message}`,
+			);
+			this.#setState({ status: "error", version: held.version });
+			return Promise.reject(new InstallFailed(failed.message, "failed"));
+		}
+		const timeoutMs = this.#options.installTimeoutMs ?? INSTALL_TIMEOUT_MS;
+		return new Promise((_resolve, reject) => {
+			const refuse = (
+				error: Error,
+				message: string,
+				state: Partial<UpdateState>,
+			) => {
+				clearTimeout(timer);
+				this.#refused = undefined;
+				this.#options.log(message);
+				this.#setState({ status: "error", ...state });
+				reject(error);
+			};
+			const timer = setTimeout(() => {
+				const error = new InstallFailed(
+					`macOS did not install ${held.version} within ${timeoutMs / 1_000} s`,
+					"timed-out",
+				);
+				refuse(error, error.message, { version: held.version });
+			}, timeoutMs);
+			timer.unref();
+			this.#refused = (error) => {
+				if (!rejectsUpdate(error)) {
+					refuse(
+						new InstallFailed(error.message, "failed"),
+						`macOS did not install ${held.version}: ${error.message}`,
+						{ version: held.version },
+					);
+					return;
+				}
+				refuse(
+					new InstallFailed(error.message, "refused"),
+					`macOS refused the update to ${held.version}: ${error.message}`,
+					held,
+				);
+				try {
+					this.#options.onRefused?.(held.version);
+				} catch (failure) {
+					this.#options.log(
+						`The refusal of ${held.version} was not saved: ${(failure as Error).message}`,
+					);
+				}
+			};
+			updater.quitAndInstall(true, restart);
+		});
 	}
 
 	async openDownload(): Promise<void> {
@@ -237,43 +403,36 @@ export class UpdateController {
 	}
 
 	async #check(): Promise<void> {
-		this.#token = this.#options.readToken();
-		try {
-			if (this.#options.platform === "darwin") {
-				await this.#checkReleases();
-			} else if (this.#options.updater === undefined) {
-				this.#unavailable("this build cannot update itself");
-			} else {
-				await this.#checkFeed(this.#options.updater);
-			}
-		} finally {
-			this.#token = undefined;
+		if (this.#options.updater !== undefined) {
+			await this.#checkFeed(this.#options.updater);
+		} else if (this.#options.platform === "darwin") {
+			await this.#checkReleases();
+		} else {
+			this.#unavailable("this build cannot update itself");
 		}
 	}
 
-	/** The providers pick the release for the channel, and read its update metadata
-	 * under the latest*.yml names every release carries. */
+	/** The provider picks the release for the channel, and reads its update metadata
+	 * under the label's own names. */
 	async #checkFeed(updater: Updater): Promise<void> {
 		updater.channel = "latest";
 		updater.allowPrerelease = false;
 		updater.allowDowngrade = !this.#onChannel();
 		updater.setFeedURL({
 			provider: "custom",
-			updateProvider:
-				this.#token === undefined
-					? PublicChannelProvider
-					: PrivateChannelProvider,
+			updateProvider: PublicChannelProvider,
 			owner: OWNER,
 			repo: REPO,
 			updateChannel: this.#channel,
 			...this.#feedHost(),
-			...(this.#token === undefined ? {} : { token: this.#token }),
 		});
 		try {
 			const result = await updater.checkForUpdates();
 			if (result == null) {
 				this.#setState({ status: "idle" });
 			} else if (result.cancellationToken !== undefined) {
+				// The updater also emits `error` for a failed download, which ends the state.
+				result.downloadPromise?.catch(() => {});
 				this.#download = result;
 			}
 		} catch (error) {
@@ -292,8 +451,6 @@ export class UpdateController {
 		};
 	}
 
-	/** electron-updater's MacUpdater needs a signed app and a zip, so macOS looks for the
-	 * dmg itself. */
 	async #checkReleases(): Promise<void> {
 		this.#setState({ status: "checking" });
 		const api =
@@ -308,9 +465,6 @@ export class UpdateController {
 					headers: {
 						accept: "application/vnd.github+json",
 						"user-agent": "tz-ps-conductor-desktop",
-						...(this.#token === undefined
-							? {}
-							: { authorization: `Bearer ${this.#token}` }),
 					},
 					signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
 				},
@@ -381,9 +535,8 @@ export class UpdateController {
 		this.#lastError = error;
 		const message = error instanceof Error ? error.message : String(error);
 		const checking = this.#state.status === "checking";
-		// GitHub answered, so a missing token is not the cause. Either GitHub provider wraps
-		// the error in a code of its own, so it is matched by its message, which the public
-		// one pads with the whole releases feed, so it is not logged.
+		// The GitHub provider wraps the error in a code of its own, so it is matched by its
+		// message, which it pads with the whole releases feed, so it is not logged.
 		if (
 			checking &&
 			message.includes(noReleaseOnChannel(OWNER, REPO, this.#channel))
@@ -391,27 +544,27 @@ export class UpdateController {
 			this.#nothingOnChannel();
 			return;
 		}
-		if (checking && this.#token === undefined) {
-			this.#unavailable(
-				"GitHub refused an update check without a token; log in with `gh auth login` to get updates while the repository is private",
-			);
-			return;
-		}
 		const code = (error as { code?: unknown } | null)?.code;
-		const nothingOnChannel =
-			typeof code === "string" &&
-			(NOTHING_ON_CHANNEL.has(code) ||
-				(code === LATEST_NOT_FOUND && HTTP_404.test(message)));
-		if (checking && nothingOnChannel) {
+		if (checking && typeof code === "string" && NOTHING_ON_CHANNEL.has(code)) {
 			this.#nothingOnChannel(message);
 			return;
 		}
-		this.#log(`The update failed: ${message}`);
+		this.#options.log(`The update failed: ${message}`);
 		this.#setState({ status: "error" });
 	}
 
+	#installable(): boolean {
+		return (
+			this.#state.status === "ready" && (this.#options.canInstall?.() ?? true)
+		);
+	}
+
+	#releasePage(version: string): string {
+		return `${this.#releasesUrl}/tag/v${version}`;
+	}
+
 	#nothingOnChannel(message?: string): void {
-		this.#log(
+		this.#options.log(
 			`No ${this.#channel} release to update to${message === undefined ? "" : `: ${message}`}`,
 		);
 		this.#setState({ status: "idle" });
@@ -420,16 +573,11 @@ export class UpdateController {
 	#unavailable(reason: string): void {
 		if (!this.#warnedUnavailable) {
 			this.#warnedUnavailable = true;
-			this.#log(`Updates are unavailable: ${reason}. ${this.#releasesUrl}`);
+			this.#options.log(
+				`Updates are unavailable: ${reason}. ${this.#releasesUrl}`,
+			);
 		}
 		this.#setState({ status: "unavailable" });
-	}
-
-	#log(message: string): void {
-		const token = this.#token;
-		this.#options.log(
-			token === undefined ? message : message.replaceAll(token, "***"),
-		);
 	}
 
 	#base(): UpdateState {
@@ -451,22 +599,31 @@ export class UpdateController {
 	}
 }
 
-/** The token of the user's own `gh` login for github.com, or undefined with no `gh` or
- * no login. On macOS pass the login shell's PATH, where Homebrew's `gh` is. */
-export function readGhToken(env: NodeJS.ProcessEnv): string | undefined {
-	const result = spawnSync(
-		"gh",
-		["auth", "token", "--hostname", "github.com"],
-		{
-			env,
-			encoding: "utf8",
-			stdio: ["ignore", "pipe", "ignore"],
-			timeout: GH_TIMEOUT_MS,
-			windowsHide: true,
-		},
-	);
-	const token = result.status === 0 ? result.stdout.trim() : "";
-	return token === "" ? undefined : token;
+// Squirrel.Mac's SQRLCodeSignatureErrorDidNotPass: the update's signature does not meet
+// the running app's designated requirement. Every other error, such as a cancelled
+// administrator prompt (NSOSStatusErrorDomain -60006), says nothing about the update.
+function rejectsUpdate(error: Error): boolean {
+	const { domain, code } = error as { domain?: unknown; code?: unknown };
+	return domain === "SQRLCodeSignatureErrorDomain" && code === -1;
+}
+
+/** Whether Squirrel.Mac cannot replace the app at `bundle`: on its disk image, or run
+ * by App Translocation from a read-only copy. */
+export function cannotInstallInPlace(
+	bundle: string,
+	checkWritable = (file: string) => accessSync(file, constants.W_OK),
+): boolean {
+	if (bundle.includes("/AppTranslocation/")) {
+		return true;
+	}
+	try {
+		checkWritable(bundle);
+		return false;
+	} catch (error) {
+		// Not EACCES: an external drive another user owns answers that too, and moving
+		// the app off it is not what screen A says.
+		return (error as NodeJS.ErrnoException).code === "EROFS";
+	}
 }
 
 export async function isRunInProgress(origin: string): Promise<boolean> {

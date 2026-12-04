@@ -477,6 +477,12 @@ class TestASaveReadsItsRefsOncePerStep:
     """Once to prepare the save and once under the network lock, however many refs each
     step checks."""
 
+    @pytest.fixture()
+    def warehouse(self, tmp_path: Path) -> GitJsonNetworkWarehouse:
+        # What this counts is a git process for each read, which only the reader's off
+        # switch still starts.
+        return GitJsonNetworkWarehouse(tmp_path, long_lived_reader=False)
+
     def test_an_update_naming_its_parent(
         self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -554,15 +560,19 @@ class TestAWarehouseReadsItsCommitIdentityOnce:
 
 
 def _record_ref_patterns(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Each ref name or prefix a read asks for, whether the reader answers it or a
+    ``for-each-ref`` does."""
     patterns: list[str] = []
-    real = subprocess.run
 
-    def _recording(args: list[str], *rest: Any, **kwargs: Any) -> Any:
-        if args[1:2] == ["for-each-ref"]:
-            patterns.extend(arg for arg in args[2:] if not arg.startswith("--"))
-        return real(args, *rest, **kwargs)
+    def _recording(real: Callable[..., Any]) -> Callable[..., Any]:
+        def recorded(root: Path, *requested: str, **named: Any) -> Any:
+            patterns.extend(requested)
+            return real(root, *requested, **named)
 
-    monkeypatch.setattr(subprocess, "run", _recording)
+        return recorded
+
+    monkeypatch.setattr(_git, "read_refs", _recording(_git.read_refs))
+    monkeypatch.setattr(_git, "list_refs", _recording(_git.list_refs))
     return patterns
 
 
@@ -607,9 +617,9 @@ def _count_the_parses(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     parsed: list[str] = []
     held = _git._parse_document_blob
 
-    def counted(root: Path, commit_sha: str, entry_name: str) -> _git.ParsedDocument:
+    def counted(root: Path, commit_sha: str, entry_name: str, *rest: Any) -> _git.ParsedDocument:
         parsed.append(entry_name)
-        return held(root, commit_sha, entry_name)
+        return held(root, commit_sha, entry_name, *rest)
 
     monkeypatch.setattr(_git, "_parse_document_blob", counted)
     return parsed
@@ -673,12 +683,12 @@ class TestRecords:
         reader = GitJsonNetworkWarehouse(tmp_path)
         reads: list[str] = []
 
-        def counted(name: str) -> Callable[[Path, str], Any]:
+        def counted(name: str) -> Callable[..., Any]:
             original = getattr(_git, name)
 
-            def read(root: Path, sha: str) -> Any:
+            def read(root: Path, sha: str, **named: Any) -> Any:
                 reads.append(name)
-                return original(root, sha)
+                return original(root, sha, **named)
 
             return read
 
