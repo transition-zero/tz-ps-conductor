@@ -44,6 +44,7 @@ import {
 } from "@/features/visualisation/cards";
 import { ChartCardExport } from "@/features/visualisation/chart-card-export";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
+import { dataCsv } from "@/features/visualisation/csv";
 import {
 	CustomiseButton,
 	type CustomiseCatalogue,
@@ -57,7 +58,6 @@ import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import { usePageFilter } from "@/features/visualisation/use-page-filter";
 import {
 	answeredNumber,
-	dataCsv,
 	divides,
 	groupingsOf,
 	groupLabels,
