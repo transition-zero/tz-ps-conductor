@@ -21,9 +21,9 @@ import statistics
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -193,13 +193,13 @@ def _measure_contention(root: Path, components: int, threads: int) -> list[str]:
             reader.read_object(revision)
 
     serial = _time(partial(read_many, threads * reads_per_thread))
-    workers = [threading.Thread(target=read_many) for _ in range(threads)]
 
     def run_together() -> None:
-        for worker in workers:
-            worker.start()
-        for worker in workers:
-            worker.join()
+        # Through futures, so a read that raises on a worker stops the run before a time
+        # is printed for reads that never finished.
+        with ThreadPoolExecutor(max_workers=threads) as pool:
+            for future in [pool.submit(read_many) for _ in range(threads)]:
+                future.result()
 
     together = _time(run_together)
     reads = threads * reads_per_thread

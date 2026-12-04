@@ -24,6 +24,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git_network_rename,
     _json_rename,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_reader import GitReader
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_rename import RenameIntent
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index_sync import (
@@ -297,7 +298,7 @@ def rename(
         _update_every_ref(
             root,
             [
-                *_build_network_ref_updates(root, intent, moves),
+                *_build_network_ref_updates(root, intent, moves, index.reads.reader),
                 *_build_project_ref_updates(root, intent, project, mtime_ns),
                 _build_alias_ref_update(root, intent),
                 *([] if starting else [_build_intent_deletion(intent, written)]),
@@ -404,7 +405,7 @@ def hold_every_network(root: Path, project: str) -> Iterator[None]:
 
 def _build_project_move(root: Path, intent: RenameIntent, reads: _git.CachedReads) -> _ProjectMove:
     old_segment = encode_project_segment(intent.old)
-    tip = _git.find_ref_sha(root, build_project_current_ref(old_segment))
+    tip = _git.find_ref_sha(root, build_project_current_ref(old_segment), reader=reads.reader)
     if tip is None:
         raise_logged(logger, ProjectNotFoundError(intent.old))
     old_stored = _git.read_stored_project(reads, old_segment, tip)
@@ -425,7 +426,7 @@ def _build_project_move(root: Path, intent: RenameIntent, reads: _git.CachedRead
     )
     return _ProjectMove(
         tip,
-        _git.find_ref_sha(root, _git.build_project_mirror_ref(old_segment)),
+        _git.find_ref_sha(root, _git.build_project_mirror_ref(old_segment), reader=reads.reader),
         commit_sha,
         _git.read_stored_project(reads, new_segment, commit_sha),
         old_stored,
@@ -484,12 +485,14 @@ def _update_every_ref(root: Path, updates: list[_git.RefUpdate]) -> None:
 
 
 def _build_network_ref_updates(
-    root: Path, intent: RenameIntent, moves: NetworkMoves
+    root: Path, intent: RenameIntent, moves: NetworkMoves, reader: GitReader | None
 ) -> list[_git.RefUpdate]:
     old_segment = encode_project_segment(intent.old)
     new_segment = encode_project_segment(intent.new)
     markers = _git.read_published_mirror_markers(
-        root, [((old_segment, move.name_segment), move.refs) for move in moves.networks]
+        root,
+        [((old_segment, move.name_segment), move.refs) for move in moves.networks],
+        reader=reader,
     )
     updates: list[_git.RefUpdate] = []
     for move in moves.networks:
