@@ -65,6 +65,7 @@ import {
 	ZOOM_PAUSE,
 	ZOOM_STRIP_ROWS,
 } from "@/features/visualisation/constants";
+import { dataCsv } from "@/features/visualisation/csv";
 import {
 	CustomiseButton,
 	type CustomiseCatalogue,
@@ -87,7 +88,6 @@ import {
 	type ChartView,
 	captionOf,
 	chartView,
-	dataCsv,
 	dataTable,
 	limitTexts,
 	nameOf,

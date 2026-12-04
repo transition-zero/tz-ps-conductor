@@ -4286,6 +4286,14 @@ msgstr "Each file becomes its own network, named after the file. Framework, snap
 msgid "Each is deleted with every version. Their runs are kept. This cannot be undone."
 msgstr "Each is deleted with every version. Their runs are kept. This cannot be undone."
 
+#: src/features/mcp-chart/mcp-chart-view.tsx
+msgid "Each point is the mean of one of {count} buckets, over {steps} time steps"
+msgstr "Each point is the mean of one of {count} buckets, over {steps} time steps"
+
+#: src/features/mcp-chart/mcp-chart-view.tsx
+msgid "Each point is the sum of one of {count} buckets, over {steps} time steps"
+msgstr "Each point is the sum of one of {count} buckets, over {steps} time steps"
+
 #: src/features/series/fit.ts
 msgid "Each timestep takes the file's value at its start."
 msgstr "Each timestep takes the file's value at its start."
@@ -6338,6 +6346,10 @@ msgstr "No value matches."
 #: src/features/visualisation/filter-values.tsx
 msgid "No values on this network."
 msgstr "No values on this network."
+
+#: src/features/mcp-chart/mcp-chart-view.tsx
+msgid "No values to draw."
+msgstr "No values to draw."
 
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
@@ -8476,6 +8488,10 @@ msgstr "The browser could not draw the chart. Try again."
 msgid "The browser could not draw the image. Try again, or download the SVG."
 msgstr "The browser could not draw the image. Try again, or download the SVG."
 
+#: src/features/mcp-chart/mcp-chart-view.tsx
+msgid "The buckets split the time steps by count, not by the time each one covers"
+msgstr "The buckets split the time steps by count, not by the time each one covers"
+
 #: src/components/data-grid/data-grid.tsx
 msgid "The cells shown changed before the clipboard was read. Paste again."
 msgstr "The cells shown changed before the clipboard was read. Paste again."
@@ -8966,6 +8982,10 @@ msgstr "The source network's first time, {start}, is matched to the network's fi
 #: src/features/solve/run-card.tsx
 msgid "The status could not be refreshed. It shows the last answer."
 msgstr "The status could not be refreshed. It shows the last answer."
+
+#: src/features/mcp-chart/mcp-chart-view.tsx
+msgid "The tool answered no chart data."
+msgstr "The tool answered no chart data."
 
 #: src/features/visualisation/filter-values.tsx
 msgid "The values could not be read."
@@ -9696,6 +9716,10 @@ msgstr "Waiting"
 #: src/features/solve/solver-log.tsx
 msgid "Waiting for output…"
 msgstr "Waiting for output…"
+
+#: src/features/mcp-chart/mcp-chart-view.tsx
+msgid "Waiting for the chart's data"
+msgstr "Waiting for the chart's data"
 
 #: src/features/solve/solver-log.tsx
 msgid "Waiting for the solver to start."
