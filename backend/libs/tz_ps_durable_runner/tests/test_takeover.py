@@ -39,6 +39,9 @@ class _Heartbeats:
     def list_live_executor_ids(self, since: float) -> list[str]:
         return []
 
+    def discard_beat(self, executor_id: str) -> None:
+        pass
+
     def discard_beats_before(self, before: float) -> None:
         pass
 
@@ -268,6 +271,9 @@ class _NotebookStartsBetweenTheReads:
         self._heartbeats.record_beat(_NOTEBOOK, time.time())
         self._store.create(_NOTEBOOK_RUN, _REQUEST, executor_id=_NOTEBOOK)
         return live
+
+    def discard_beat(self, executor_id: str) -> None:
+        self._heartbeats.discard_beat(executor_id)
 
     def discard_beats_before(self, before: float) -> None:
         self._heartbeats.discard_beats_before(before)

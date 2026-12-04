@@ -105,10 +105,13 @@ def _continue(run_id: str) -> None:
     asyncio.run(asyncio.wait_for(wait(), timeout=_RUN_SECONDS))
 
 
+_HOLD_THE_STEP_BY_MODE = {"start": _start, "stop-cleanly": _stop_cleanly}
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "continue":
         _continue(sys.argv[3])
     else:
         os.environ[HOLD_VARIABLE] = "1"
-        _hold_the_step = _start if sys.argv[1] == "start" else _stop_cleanly
-        _hold_the_step(Path(sys.argv[2]))
+        # A mode this mapping does not name raises KeyError, rather than holding a step.
+        _HOLD_THE_STEP_BY_MODE[sys.argv[1]](Path(sys.argv[2]))

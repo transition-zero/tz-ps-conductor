@@ -750,5 +750,9 @@ def test_a_stop_that_cannot_remove_its_beat_still_stops(
     stop_runner()
 
     # Assert
-    assert refused != []
-    assert heartbeats.list_live_executor_ids(since=0.0) != []
+    assert len(refused) == 1
+    left_behind = heartbeats.list_live_executor_ids(since=0.0)
+    assert left_behind != []
+    # The stop ran to its end, so the next start launches DBOS under a new executor id.
+    get_runner()
+    assert set(heartbeats.list_live_executor_ids(since=0.0)) > set(left_behind)
