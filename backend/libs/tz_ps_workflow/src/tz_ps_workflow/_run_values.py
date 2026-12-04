@@ -78,10 +78,37 @@ def build_run_from_values(
     of ``graph``, through the type that ``graph`` gives it."""
     kept = {
         variable.name: _parse_earlier_value(variable, earlier[variable.name])
-        for variable in graph.variables
-        if variable.name in earlier and variable.name not in given
+        for variable in _list_inherited_variables(graph, earlier, given)
     }
     return {**kept, **given}
+
+
+def build_stored_run_from_values(
+    graph: WorkflowGraph, earlier: Mapping[str, JsonValue], given: Mapping[str, object]
+) -> dict[str, object]:
+    """``build_run_from_values`` for a run of a stored version: every variable whose earlier
+    value this code cannot read comes back in one error, as every refused value of a start
+    does, so a form shows each one at once. The remedy for each is to give it a value."""
+    kept: dict[str, object] = {}
+    failures: list[RunValueFailure] = []
+    for variable in _list_inherited_variables(graph, earlier, given):
+        try:
+            kept[variable.name] = _parse_earlier_value(variable, earlier[variable.name])
+        except TypeMismatchError as refused:
+            failures.append(RunValueFailure(variable.name, str(refused)))
+    if failures:
+        raise InvalidRunValuesError(failures)
+    return {**kept, **given}
+
+
+def _list_inherited_variables(
+    graph: WorkflowGraph, earlier: Mapping[str, JsonValue], given: Mapping[str, object]
+) -> list[Variable]:
+    return [
+        variable
+        for variable in graph.variables
+        if variable.name in earlier and variable.name not in given
+    ]
 
 
 def serialize_run_values(

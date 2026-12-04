@@ -142,7 +142,11 @@ def save_workflow(
         "`If-Match` names the workflow version the modeller saw, and a start whose "
         "workflow has moved on since is refused with 412. `Idempotency-Key` makes a "
         "retried start answer the first run rather than start a second one. One workflow "
-        "has one run in progress."
+        "has one run in progress. `up_to` names the step, the pass or the loop to stop "
+        "after, and the run then ends `stopped`. `from_run_id` and `from_step_key`, which "
+        "go together, start the run from a step of an earlier run of this workflow: each "
+        "recorded step before that step is reused, and a variable the body leaves out "
+        "takes the value the earlier run gave it."
     ),
 )
 def create_workflow_run(
@@ -156,12 +160,12 @@ def create_workflow_run(
 ) -> schemas.WorkflowRun:
     stored = _open_at_the_version_the_modeller_saw(workflows, name, if_match)
     asked = body or schemas.WorkflowRunCreate()
-    run = _start_run(stored, asked, idempotency_key)
+    run = _create_run(stored, asked, idempotency_key)
     response.headers["Location"] = f"{API_PREFIX}/workflow-runs/{run.run_id}"
     return build_workflow_run_resource(store.get(run.run_id))
 
 
-def _start_run(
+def _create_run(
     stored: StoredWorkflow, asked: schemas.WorkflowRunCreate, idempotency_key: str | None
 ) -> WorkflowRun:
     """A body that names an earlier run starts from a step of it, and the schema already

@@ -38,6 +38,7 @@ from tz_ps_workflow._run_values import (
     build_continued_run_values,
     build_run_from_values,
     build_run_values,
+    build_stored_run_from_values,
     build_stored_run_values,
     serialize_run_values,
 )
@@ -101,7 +102,15 @@ def run_workflow_from(
     outputs = StepOutputs(record.run_id, get_object_store(), build_output_types(graph))
     start.validate_earlier_outputs(graph, outputs)
     request = record.request
-    values = build_run_from_values(graph, request.values, arguments.values)
+    version_id = (
+        arguments.workflow_version_id
+        if arguments.workflow_version_id is not None
+        else request.workflow_version_id
+    )
+    # A run of a stored version answers every value its code cannot read at once, as a start
+    # of one answers every refused value.
+    build_values = build_run_from_values if version_id is None else build_stored_run_from_values
+    values = build_values(graph, request.values, arguments.values)
     solve_params = (
         request.solve_params if arguments.solve_params is None else arguments.solve_params
     )
@@ -109,11 +118,7 @@ def run_workflow_from(
         project,
         values,
         solve_params,
-        workflow_version_id=(
-            arguments.workflow_version_id
-            if arguments.workflow_version_id is not None
-            else request.workflow_version_id
-        ),
+        workflow_version_id=version_id,
         up_to=arguments.up_to,
         start=start,
     )
