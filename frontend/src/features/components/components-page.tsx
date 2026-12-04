@@ -546,6 +546,13 @@ export function ComponentsPageCard({
 		beside: globals?.beside,
 	});
 	const shownVersion = current?.version;
+	// The solve that wrote the outputs; undefined while it is read, null when unknown.
+	const outputRun =
+		statisticSource !== undefined
+			? (statisticSource.results_run_id ?? null)
+			: atRows.isError
+				? null
+				: undefined;
 	const hoverCard = useMemo(
 		(): SeriesCardContext | undefined =>
 			shownVersion === undefined
@@ -558,24 +565,9 @@ export function ComponentsPageCard({
 						type,
 						timesteps: axis,
 						axisError,
-						run:
-							statisticSource !== undefined
-								? statisticSource.results_run_id
-								: atRows.isError
-									? null
-									: undefined,
+						run: outputRun,
 					},
-		[
-			shownVersion,
-			project,
-			name,
-			version,
-			type,
-			axis,
-			axisError,
-			statisticSource,
-			atRows.isError,
-		],
+		[shownVersion, project, name, version, type, axis, axisError, outputRun],
 	);
 	// The Global constraints' results sit beside mu, so only an export holding mu waits.
 	const allColumnsWait = statisticsWait || globals?.loading === true;
@@ -1519,13 +1511,7 @@ export function ComponentsPageCard({
 										landing={landing !== undefined}
 										pageError={error ?? undefined}
 										onPageRetry={retryRead}
-										runId={
-											statisticSource !== undefined
-												? statisticSource.results_run_id
-												: atRows.isError
-													? null
-													: undefined
-										}
+										runId={outputRun}
 										headingId={panelHeading}
 										onClose={closeSeries}
 										onBack={

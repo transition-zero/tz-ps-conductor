@@ -76,8 +76,9 @@ export function seriesQueryOptions({
 				values: own(read.series, component) ?? [],
 			};
 		},
-		// A version never changes, so a read at one is never stale.
-		staleTime: "static",
+		// A version's inputs never change, nor does a run's output. An output whose run is
+		// unknown may be another solve's, so it is read again.
+		staleTime: output && run === null ? 0 : "static",
 	});
 }
 
