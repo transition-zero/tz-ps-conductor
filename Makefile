@@ -80,12 +80,12 @@ docker-postgresql-stop:
 # A POSTGRESQL run needs SEED_DATABASE_URL, an empty database as an asyncpg url, which the
 # recipe does not print.
 # backend/tests/test_reading_the_last_release_data.py calls the same script, and the
-# nightly's last-release-data job runs those tests.
+# nightly's reads-the-last-release-data job runs those tests.
 WORK ?= .context/last-release
 KIND ?= NON_VERSIONED
 SEED_DATABASE_URL ?=
 
-seed-with-the-last-release-data:
+seed-with-the-last-release:
 	rm -f "$(WORK)"/*/release
 	@scripts/seed-with-the-last-release.sh --work "$(WORK)" --kind "$(KIND)" \
 		$(if $(SEED_DATABASE_URL),--database-url "$(SEED_DATABASE_URL)",)

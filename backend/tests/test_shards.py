@@ -12,7 +12,7 @@ _SUITE = "tests/test_python_versions.py"
 _WORKFLOWS = REPOSITORY / ".github" / "workflows"
 _BACKEND_TESTS = _WORKFLOWS / "backend-tests.yml"
 _CALLS_BACKEND_TESTS = "./.github/workflows/backend-tests.yml"
-_CALLS_LAST_RELEASE_DATA = "./.github/workflows/backend-last-release-data.yml"
+_CALLS_READS_THE_LAST_RELEASE_DATA = "./.github/workflows/backend-reads-the-last-release-data.yml"
 _PYTEST_ARGS = re.compile(r"uv run pytest(?P<args>.*?) -n logical")
 
 
@@ -117,10 +117,12 @@ def test_only_the_nightly_reads_a_root_the_last_release_filled() -> None:
     ]
 
     # Assert
-    assert list(_load_jobs("backend-last-release-data.yml")) == ["last-release-data"]
-    assert callers.count(_CALLS_LAST_RELEASE_DATA) == 1
-    assert _load_jobs("nightly-release.yml")["last-release-data"]["uses"] == (
-        _CALLS_LAST_RELEASE_DATA
+    assert list(_load_jobs("backend-reads-the-last-release-data.yml")) == [
+        "reads-the-last-release-data"
+    ]
+    assert callers.count(_CALLS_READS_THE_LAST_RELEASE_DATA) == 1
+    assert _load_jobs("nightly-release.yml")["reads-the-last-release-data"]["uses"] == (
+        _CALLS_READS_THE_LAST_RELEASE_DATA
     )
 
 
@@ -131,9 +133,9 @@ def test_the_nightly_release_does_not_wait_on_reading_the_last_release_data() ->
     jobs = _load_jobs("nightly-release.yml")
 
     # Assert
-    assert "last-release-data" not in jobs["build"]["needs"]
-    assert "last-release-data" in jobs["tracking-issue"]["needs"]
-    assert "last-release-data" in jobs["alert"]["needs"]
+    assert "reads-the-last-release-data" not in jobs["build"]["needs"]
+    assert "reads-the-last-release-data" in jobs["tracking-issue"]["needs"]
+    assert "reads-the-last-release-data" in jobs["alert"]["needs"]
 
 
 def test_every_test_in_a_file_named_for_calliope_is_a_calliope_test() -> None:

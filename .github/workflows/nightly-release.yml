@@ -169,11 +169,11 @@ jobs:
   # name this leg, so the release does not wait on it: filling the root runs the release's
   # own code, and a night that cannot fill one must say so loudly rather than hold the
   # release back. The tracking issue and the Slack alert both report it.
-  last-release-data:
+  reads-the-last-release-data:
     needs: versions
     permissions:
       contents: read
-    uses: ./.github/workflows/backend-last-release-data.yml
+    uses: ./.github/workflows/backend-reads-the-last-release-data.yml
     with:
       python: ${{ needs.versions.outputs.version }}
 
@@ -329,7 +329,7 @@ jobs:
           done
 
   tracking-issue:
-    needs: [plan, mac, drift, tests-linux, tests-windows, tests-macos, last-release-data]
+    needs: [plan, mac, drift, tests-linux, tests-windows, tests-macos, reads-the-last-release-data]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.skip != 'true' && !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -352,8 +352,8 @@ jobs:
           WINDOWS: ${{ needs.tests-windows.result }}
           MACOS: ${{ needs.tests-macos.result }}
           DRIFT: ${{ needs.drift.result }}
-          LAST_RELEASE_DATA: ${{ needs.last-release-data.result }}
-          LAST_RELEASE_DATA_LEG: Linux, reading the last release's data
+          READS_THE_LAST_RELEASE_DATA: ${{ needs.reads-the-last-release-data.result }}
+          READS_THE_LAST_RELEASE_DATA_LEG: Linux, reading the last release's data
         run: |
           gh label create "$LABEL" --force --color D93F0B \
             --description "A failure of the nightly backend tests"
@@ -362,8 +362,8 @@ jobs:
           python3 backend/ci_scripts/nightly_tests_issue.py "$RUNNER_TEMP/issues.json" "$plan" \
             --sha "$GITHUB_SHA" --run-url "$RUN_URL" --mac "$MAC" \
             --leg "Linux=$LINUX" --leg "Windows=$WINDOWS" --leg "macOS=$MACOS" \
-            --leg "Drift checks=$DRIFT" --leg "$LAST_RELEASE_DATA_LEG=$LAST_RELEASE_DATA" \
-            --leg-the-release-does-not-wait-on "$LAST_RELEASE_DATA_LEG"
+            --leg "Drift checks=$DRIFT" --leg "$READS_THE_LAST_RELEASE_DATA_LEG=$READS_THE_LAST_RELEASE_DATA" \
+            --leg-the-release-does-not-wait-on "$READS_THE_LAST_RELEASE_DATA_LEG"
           number=$(cat "$plan/number" 2>/dev/null || true)
           case $(cat "$plan/action") in
             create)
@@ -380,7 +380,7 @@ jobs:
           esac
 
   alert:
-    needs: [plan, versions, mac, drift, tests-linux, tests-windows, tests-macos, last-release-data, build, desktop, publish, tracking-issue]
+    needs: [plan, versions, mac, drift, tests-linux, tests-windows, tests-macos, reads-the-last-release-data, build, desktop, publish, tracking-issue]
     if: ${{ always() && !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
