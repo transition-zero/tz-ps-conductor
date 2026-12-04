@@ -2492,6 +2492,25 @@ def test_a_time_window_reaches_only_the_formulas_that_vary_over_time(inputs: Tes
     assert available["wind"] == pytest.approx(14.0)
 
 
+def test_each_column_states_the_time_reduction_its_formula_takes_alone(
+    client: TestClient, solved: str
+) -> None:
+    """On snapshots of unequal weight, a measure sums over time and a formula of inputs
+    averages."""
+    # Arrange
+    formulas = ["supply(Generator)", _AVAILABLE]
+
+    # Act
+    together = _answer(client, {"expressions": formulas, "group_by": ["carrier"]})
+    alone = [
+        _answer(client, {"expression": formula, "group_by": ["carrier"]}) for formula in formulas
+    ]
+
+    # Assert
+    assert [column["time"] for column in together["columns"]] == [held["time"] for held in alone]
+    assert [held["time"]["reduced_by"] for held in alone] == ["sum", "mean"]
+
+
 @pytest.mark.parametrize(
     ("body", "location"),
     [

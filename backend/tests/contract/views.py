@@ -33,6 +33,7 @@ from tests.steps.api_client import (
     put,
     store_dispatch_network,
 )
+from tz_ps_conductor import project, views
 from tz_ps_conductor.dependencies import get_warehouse
 
 _CONTRACT = yaml.safe_load(
@@ -510,6 +511,35 @@ def test_a_view_just_under_256_kib_as_stored_is_saved(network: TestClient) -> No
     assert created.status_code == 201, created.text
 
 
+def test_a_view_of_exactly_256_kib_as_stored_saves_and_saves_again_unchanged(
+    network: TestClient,
+) -> None:
+    # Arrange
+    body = _body_stored_at(256 * 1024)
+
+    # Act
+    created = post(network, _views_url(), body)
+    resaved = put(network, _view_url(created.json()["id"]), body)
+
+    # Assert
+    assert (created.status_code, resaved.status_code) == (201, 200), resaved.text
+
+
+def test_a_new_view_one_byte_over_256_kib_as_stored_is_too_large(network: TestClient) -> None:
+    # Act
+    answer = post(network, _views_url(), _body_stored_at(256 * 1024 + 1))
+
+    # Assert
+    _assert_problem(answer, 413, "view-too-large")
+
+
+def _body_stored_at(size: int) -> dict[str, Any]:
+    stored_id = "0" * 32
+    empty = View(id=stored_id, revision=stored_id, name="Costs", display={"blob": ""}, panels=())
+    padding = size - len(empty.model_dump_json().encode("utf-8"))
+    return {"name": "Costs", "display": {"blob": "x" * padding}, "panels": []}
+
+
 @pytest.mark.parametrize(
     "body",
     [
@@ -745,6 +775,35 @@ def test_a_copy_has_the_views_of_its_source_with_the_same_ids(
         )
     )
     assert _list(client) == saved
+
+
+def test_a_copy_keeps_its_source_s_views_and_one_saved_to_it_before_they_arrive(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    saved = _save_two_views(client)
+    copy_after_a_save = views.copy_views
+
+    def save_first(warehouse: Any, source: NetworkKey, target: NetworkKey) -> None:
+        _expect_ok(
+            post(client, _views_url(target.name), {"name": "Early", "display": {}, "panels": []})
+        )
+        copy_after_a_save(warehouse, source, target)
+
+    monkeypatch.setattr(project, "copy_views", save_first)
+
+    # Act
+    copied = post(client, f"{network_url()}:copy", {"name": "copy"})
+
+    # Assert
+    assert copied.status_code == 201, copied.text
+    held = [_without_revision(view) for view in _list(client, "copy")]
+    assert held[:2] == [_without_revision(view) for view in saved]
+    assert [view["name"] for view in held[2:]] == ["Early"]
+
+
+def _without_revision(view: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in view.items() if key != "revision"}
 
 
 def test_a_copy_of_a_network_that_has_saved_none_has_saved_none(network: TestClient) -> None:

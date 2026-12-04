@@ -53,6 +53,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { GroupedSeries } from './groupedSeries.ts';
+import type { ReducedTime } from './reducedTime.ts';
 
 /**
  * What one formula of `expressions` answers, over the answer's shared `keys`.
@@ -69,4 +70,6 @@ export interface GroupedColumn {
   component_types: string[];
   /** As the answer's own `series`, laid out over the shared `keys`: null where the formula holds no value for the group. */
   series: GroupedSeries[];
+  /** How this formula's time was reduced, as the answer's `time` says for the formula alone; null for a formula that does not vary over time. Formulas of one answer can reduce differently: on snapshots that are not one hour long, a measure sums over time while a formula of inputs averages. The answer's own `time` is the first column's that is not null. */
+  time: ReducedTime | null;
 }
