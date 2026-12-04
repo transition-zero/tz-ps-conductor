@@ -846,16 +846,7 @@ class TestTheSeriesNameCache:
         # Assert
         assert component._series_field_names() == frozenset()
 
-    def test_a_model_built_by_validation_is_answered(self) -> None:
-        # Act
-        component = _SeriesCapable.model_validate(
-            {"name": "gas", "component_type": "Generator", "p_max_pu": [0.1, 0.2]}
-        )
-
-        # Assert
-        assert component._series_field_names() == frozenset({"p_max_pu"})
-
-    def test_a_model_built_by_construct_is_answered(self) -> None:
+    def test_a_model_built_by_construct_starts_with_no_answer_of_its_own(self) -> None:
         # ``model_construct`` runs no validator, so nothing fills the cache on the way in.
         # Act
         component = _SeriesCapable.model_construct(
@@ -891,6 +882,22 @@ class TestTheSeriesNameCache:
         # Assert
         assert copied._series_field_names() == frozenset()
         assert component._series_field_names() == frozenset({"p_max_pu"})
+
+    def test_a_component_restored_from_a_state_without_the_cache_is_answered(self) -> None:
+        """A state written before the cache existed holds no answer for it, so a read of
+        the field raises until the restore clears it."""
+        # Arrange
+        component = self._build_component()
+        state = component.__getstate__()
+        private = dict(state["__pydantic_private__"] or {})
+        private.pop("_series_names", None)
+        restored = _SeriesCapable.__new__(_SeriesCapable)
+
+        # Act
+        restored.__setstate__({**state, "__pydantic_private__": private})
+
+        # Assert
+        assert restored._series_field_names() == frozenset({"p_max_pu"})
 
     def test_an_assignment_a_validator_refuses_after_it_removes_the_series_is_answered(
         self,

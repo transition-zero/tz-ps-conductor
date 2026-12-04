@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -20,6 +23,7 @@ from tz_ps_expressions import (
     iterate_references,
     list_framework_figures,
     parse_derived_value,
+    version_values,
 )
 from tz_ps_models import (
     COMPONENT_KEY,
@@ -29,6 +33,7 @@ from tz_ps_models import (
     ComponentModel,
     DerivedValue,
     Figure,
+    NetworkModel,
     NetworkStatus,
     Parameter,
     ProblemSeverity,
@@ -521,14 +526,60 @@ def test_a_write_that_holds_the_model_stores_the_same_figures_as_one_that_does_n
     from_the_document = build_figure_metadata(
         document, read_series=None, read_run_values=None, fills_results=False
     )
-    from_the_model = build_figure_metadata(
-        document,
-        read_series=None,
-        read_run_values=None,
-        fills_results=False,
-        network=network.model,
-    )
+    with _a_parse_that_refuses():
+        from_the_model = build_figure_metadata(
+            document,
+            read_series=None,
+            read_run_values=None,
+            fills_results=False,
+            network=network.model,
+        )
 
     # Assert
     assert from_the_document != {}
+    assert from_the_model == from_the_document
+
+
+@contextmanager
+def _a_parse_that_refuses() -> Iterator[None]:
+    """A parse of the document inside the block fails the test, which is how the block
+    proves that the call reads the model it was given."""
+
+    def refuse(document: Mapping[str, Any]) -> NetworkModel:
+        raise AssertionError("the call parsed the document rather than reading the model")
+
+    with patch.object(version_values, "parse_network_without_series", refuse):
+        yield
+
+
+def test_a_write_whose_model_holds_a_generic_component_stores_the_parsed_figures() -> None:
+    """A network loaded under a framework nothing registers keeps each component generic,
+    and a later framework of its own does not type them. Such a component holds the text
+    the file gave, where a parse builds the framework's model and reads that text as a
+    number or a flag, so the figures must come from the parse."""
+    # Arrange
+    model = NetworkModel(name="divergent", framework_name="pypsa")
+    model.add_or_replace(ComponentModel(name="b0", component_type="Bus"))
+    model.add_or_replace(
+        ComponentModel.model_validate(
+            {
+                "name": "wind1",
+                "component_type": "Generator",
+                "bus": "b0",
+                "active": "false",
+                "p_nom": 40.0,
+            }
+        )
+    )
+    document = model.serialize_with_series_lengths()
+
+    # Act
+    from_the_document = build_figure_metadata(
+        document, read_series=None, read_run_values=None, fills_results=False
+    )
+    from_the_model = build_figure_metadata(
+        document, read_series=None, read_run_values=None, fills_results=False, network=model
+    )
+
+    # Assert
     assert from_the_model == from_the_document

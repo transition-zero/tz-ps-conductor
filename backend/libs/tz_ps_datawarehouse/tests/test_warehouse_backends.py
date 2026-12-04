@@ -238,13 +238,13 @@ def test_a_kind_whose_backend_declares_no_settings_type_is_refused_naming_it(
 def test_the_hash_process_count_of_the_settings_reaches_the_git_warehouse(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The setting is only worth having where it reaches the hashing of a save."""
     # Arrange
+    # Seven, which is above the cap, so no machine answers it by itself.
     storage = StorageConfig.model_validate(
         {
             "warehouse_kind": WarehouseKind.GIT,
             "root_path": str(tmp_path),
-            "warehouse_settings": {"hash_process_count": 3},
+            "warehouse_settings": {"hash_process_count": 7},
         }
     )
     warehouse = build_warehouse(build_warehouse_dependencies(storage))
@@ -264,4 +264,4 @@ def test_the_hash_process_count_of_the_settings_reaches_the_git_warehouse(
     )
 
     # Assert
-    assert asked == [3]
+    assert asked == [7]

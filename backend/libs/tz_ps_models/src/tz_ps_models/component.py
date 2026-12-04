@@ -308,6 +308,9 @@ class ComponentModel(NamedModel):
 
     def __setstate__(self, state: dict[Any, Any]) -> None:
         super().__setstate__(state)
+        # A state written before this field existed holds no answer for it, and pydantic
+        # leaves such a private attribute unset, where every read of it then raises.
+        self._series_names = None
         self._set_held_arrays_read_only()
 
     def _set_held_arrays_read_only(self) -> None:
@@ -391,9 +394,10 @@ class ComponentModel(NamedModel):
         # it must be series-capable (the component's own ``series_fields``), and
         # an empty one means "no series", so it clears the field.
         #
-        # Everything else here is bookkeeping, and all of it happens *after* the
-        # write: pydantic validates during the write, so doing it first would let
-        # a rejected assignment take the attribute's previous value with it.
+        # Everything else here is bookkeeping, and all of it but the cache clear below
+        # happens *after* the write: pydantic validates during the write, so doing it
+        # first would let a rejected assignment take the attribute's previous value with
+        # it.
         if name.startswith("_"):
             super().__setattr__(name, value)
             return
