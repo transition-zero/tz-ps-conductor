@@ -1502,16 +1502,15 @@ def _publish_supply(
     )
 
 
-def test_an_answer_of_more_numbers_than_the_cap_is_refused(
+def test_a_read_of_more_numbers_than_the_cap_is_refused_before_it_runs(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The process holds the answer as four arrays of one number for each group and each
-    timestep, so a group for each component over a long horizon is the shape that grows.
-    The cap counts those numbers and the read is refused before an array is built."""
+    """A group for each component over a long horizon is the shape that grows. The read cap
+    counts the whole horizon, because the statement reads it whatever window the query asks
+    for, and it refuses before any statement runs."""
     # Arrange
     generators, snapshots = 4, len(_SNAPSHOTS)
-    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", generators * snapshots - 1)
-
+    monkeypatch.setattr(grouped_values, "MAX_READ_NUMBERS", generators * snapshots - 1)
     answered = _record_statements(monkeypatch)
 
     # Act
@@ -1519,7 +1518,39 @@ def test_an_answer_of_more_numbers_than_the_cap_is_refused(
 
     # Assert
     _assert_problem(response, 422, "query-too-large")
-    assert answered == [], "the read ran before the cap refused it"
+    assert answered == [], "a statement ran before the cap refused the read"
+
+
+def test_an_answer_of_more_numbers_than_the_cap_is_refused(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    generators, snapshots = 4, len(_SNAPSHOTS)
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", generators * snapshots - 1)
+
+    # Act
+    response = _query(inputs, {"expression": _AVAILABLE, "group_by": ["time", "component"]})
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+
+
+def test_a_time_window_narrows_what_the_answer_cap_counts(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chart of a value over time opens on a window of the horizon, and the answer holds
+    that window alone. The cap counts the window, so a chart that the whole horizon would
+    not fit still draws."""
+    # Arrange
+    generators, snapshots = 4, len(_SNAPSHOTS)
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", generators * snapshots - 1)
+    body = {"expression": _AVAILABLE, "group_by": ["time", "component"]}
+
+    # Act
+    answer = _answer(inputs, {**body, "time": {"offset": 0, "limit": snapshots - 1}})
+
+    # Assert
+    assert answer["time"]["limit"] == snapshots - 1
 
 
 def test_a_grid_of_two_keys_past_the_cap_is_refused(

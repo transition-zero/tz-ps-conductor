@@ -218,24 +218,33 @@ grouped by component and time over 26,803 generators and 8,760 timesteps is 234,
 numbers in each array, about 5 GB, which the process tries to allocate before the statement
 runs.
 
-**Decided: count the numbers the answer holds, and refuse more than 3,500,000.**
-`validate_answer_size` runs before each of the two places that hold the answer: the four
-arrays in `_read_answered`, and the grid that `_build_series` builds for two keys with no
-time key. Both raise `QueryTooLargeError`, which answers 422.
+**Decided: two limits, as `main` had two.** One counts what a read holds and the other
+what the caller receives, because the two differ by the whole time window.
 
-The figure is a budget of 1 GB, at a measured 292 bytes a number. The arrays cost 25 bytes
-a number, but the rows reach the process first: the read fetches every row, which costs 164
-bytes each, and builds one `AggregateCell` from each, which costs 128 bytes, and both live
-at once. A figure set from the arrays alone would have been twelve times too generous.
+- `validate_read_size` refuses a read of more than 25,000,000 numbers, which is its groups
+  times the whole horizon. `main` refused a grid of more than 25,000,000 cells, the same
+  figure for the same quantity, so no read `main` allowed is refused here.
+- `validate_answer_size` refuses an answer of more than 3,500,000 numbers, counted after
+  the time window narrows it. `main` refused an answer of more than 200,000, so this is 17
+  times what the product allowed. It runs where the answer is built, and again before the
+  grid that `_build_series` builds for two keys with no time key.
 
-`main` refused an answer of more than 200,000 numbers (`MAX_ANSWER_NUMBERS`, which
-`docs/specs/2026-12-03-formula-subset-in-storage-design.md` removed), so 3,500,000 is 17
-times what the product allowed before this series of changes.
+Both raise `QueryTooLargeError`, which answers 422.
 
-The count it replaces was stricter wherever the groups are fewer than the components: it
-multiplied the components the formula read by the timesteps, so a chart of one row for each
-carrier was refused on the size of a grid that no longer exists. Counting the answer is
-therefore looser for such a chart.
+**One limit would not do, because the window narrows the answer and not the read.** The
+visualisation tab's `nodal-prices` preset reads `Bus.marginal_price` with one group for each
+bus, and opens on a week of the horizon. On 500 buses over a year of hourly timesteps the
+read holds 4,380,000 numbers and the answer holds 84,000. `main` allowed both. A single cap
+of 3,500,000 counted against the read would have refused that chart, and the frontend would
+have asked again at a coarser resolution and been refused again, because the refusal did not
+depend on the window.
+
+**What a read of 25,000,000 numbers costs is the open problem.** The process holds about 317
+bytes for each one at its peak: 164 for the row the read fetches, 128 for the cell it
+becomes, and 25 for its place in the four arrays, which are built first and fill as the rows
+arrive. So the read ceiling stands for about 7.9 GB. The engine this part deletes held the
+same numbers in numpy, at 25 bytes each. A columnar read of the answer would cost that
+again, and the section below sizes it.
 
 ### How large a read now answers
 
@@ -317,13 +326,12 @@ timestep, and the query reduces them afterwards in this process.
 So `supply(Generator)` grouped by component, with no time key and no window, reads one
 number for each component and timestep where it used to read one for each component. On a
 solved network of 3,000 generators over a year of hourly timesteps that is 26,280,000
-numbers instead of 3,000, and `validate_answer_size` refuses it. The threshold is about 400
-components on an hourly year.
+numbers instead of 3,000, and `validate_read_size` refuses it just above 2,853 components.
 
-**This is a behaviour change, not a limit that was always there.** A measure grouped by a
-key with no time axis answered on `main` and is refused here, above that size. Every chart
-of the visualisation tab groups by carrier or by time, where the answer holds few rows, so
-none of them meets it.
+`main` refused the same request at the same figure, because its cell limit counted the same
+quantity, so the limit is not the change. The change is that the request now costs 317 bytes
+a number where it cost nothing at all: the read holds every timestep, and the answer throws
+every one of them away.
 
 The fix is for the statement to reduce over time itself where the query asks for no time
 axis, so the answer holds one number for each group. That is about 100 to 200 lines in
@@ -332,8 +340,32 @@ Python object for each row would cut the 292 bytes a number to the 25 the arrays
 raise the cap twelvefold for every shape; that is about 80 to 150 lines over 5 or 6 files,
 in `_expression_answer.py` and each of its four readers.
 
+## A formula that names a component the version does not hold
+
+A review found this, and the owner must settle what it should answer.
+
+`mean(where(1 > 2, Generator['missing'].p_max_pu, Generator['g2'].p_max_pu))` answers
+nothing, where `mean(Generator['g2'].p_max_pu)` answers 0.75 on the same version. The
+condition is false, so the formula reads g2 alone, and g2 holds a series. The same happens
+with the branches the other way round and a true condition. The language gives a reference
+that matches nothing a warning and not an error, so a save and a value query both accept
+such a formula.
+
+The cause is in `_build_given_number`: a value the version does not hold appends a
+never-held condition to the whole formula, which the docstring states as the rule. That rule
+is right for arithmetic, where a missing operand should leave the cell a gap. A `where`
+branch the condition did not pick is the case it reads wrongly, and section 4 of this
+document decided that such a branch must not take a cell away from the branch beside it.
+
+**Not fixed here, and not measured against the engine.** The engine is deleted and this
+shape is not in `captured_answers.json`, so no record says what it answered. Two readings
+are open: a missing value gaps the formula wherever it sits, or a `where` branch scopes it
+as every other optional leaf is scoped. The second is about 20 to 40 lines in
+`_plan.py`'s condition scoping, with the captured answers as the net for the rest.
+
 ## What this part leaves to a later one
 
+- The formula above, once the owner settles what it answers.
 - The two fixes above: a reduction over time inside the statement, and a columnar read of
   the answer.
 - The availability chart above.

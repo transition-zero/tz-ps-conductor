@@ -27,13 +27,18 @@ from tz_ps_models.expressions import Cells, FloatGrid, HeldGrid
 from tz_ps_conductor.errors import InvalidValueQueryError, QueryTooLargeError
 
 MAX_ANSWER_NUMBERS = 3_500_000
-"""The numbers one answer may hold, which is its groups times its timesteps. A group for
-each of 399 components over a year of hourly timesteps passes.
+"""The numbers an answer may hold, counted after the time window narrows it."""
 
-The figure is a budget of 1 GB at the 292 bytes a number costs while the process holds it:
-164 bytes for the row the read fetches and 128 for the cell it becomes, both at once. The
-four arrays that follow cost 25 bytes a number. ``main`` allowed an answer of 200,000
-numbers, so this is 17 times that."""
+MAX_READ_NUMBERS = 25_000_000
+"""The numbers one read may hold, which is its groups times the whole horizon, because the
+window narrows the answer and not the statement.
+
+The process holds about 317 bytes for each of them at its peak: 164 for the row the read
+fetches, 128 for the cell it becomes, and 25 for its place in the four arrays, which are
+built before the read and still empty while the rows arrive. So this figure stands for
+about 7.9 GB, which is far more than a read should take. A columnar read of the answer
+would cost the 25 bytes alone, which is what the engine this part deletes cost. The engine
+parity design sizes that change."""
 
 _MAX_KEYS = 3
 
@@ -111,16 +116,26 @@ def validate_value_query(query: ValueQuery) -> None:
 
 
 def validate_answer_size(group_count: int, timestep_count: int) -> None:
-    """Refuses an answer too large for the arrays that hold it. A read of one group for
-    each component over a long horizon is the shape that reaches this. ``timestep_count``
-    is the whole horizon, which a time window does not narrow: the window is applied to
-    the answer these arrays already hold."""
-    numbers = group_count * timestep_count
+    """Refuses an answer of more numbers than a caller may hold. A group for each
+    component, or two keys of many values each, is the shape that reaches this."""
+    numbers = max(group_count, 1) * timestep_count
     if numbers > MAX_ANSWER_NUMBERS:
         raise QueryTooLargeError(
             f"the answer holds {numbers:,} numbers, more than the {MAX_ANSWER_NUMBERS:,} "
-            "one query may answer; group by a key of fewer values, or filter the "
-            "components the formula reads"
+            "one query may answer; group by a key of fewer values, narrow the time window, "
+            "or filter the components the formula reads"
+        )
+
+
+def validate_read_size(group_count: int, timestep_count: int) -> None:
+    """Refuses a read too large for the process, before it builds anything.
+    ``timestep_count`` is the whole horizon, which a time window does not narrow."""
+    numbers = max(group_count, 1) * timestep_count
+    if numbers > MAX_READ_NUMBERS:
+        raise QueryTooLargeError(
+            f"the read holds {numbers:,} numbers, more than the {MAX_READ_NUMBERS:,} one "
+            "query may read; group by a key of fewer values, or filter the components the "
+            "formula reads"
         )
 
 
@@ -163,6 +178,7 @@ def build_grouped_values(
         group_keys.append(group_key)
     kept = (codes >= 0).all(axis=1)
     combinations, inverse = np.unique(codes[kept], axis=0, return_inverse=True)
+    validate_answer_size(len(combinations), values.shape[1])
     combined, held, negative = _build_over_time(
         *_build_combined(
             values[kept],
