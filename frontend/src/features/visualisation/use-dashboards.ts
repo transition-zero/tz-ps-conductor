@@ -377,7 +377,7 @@ export function dashboardActions(
 				await save(id);
 			} catch (error) {
 				const now = unsavedOf(id);
-				if (now?.state === "conflict" && now.conflict !== asked.conflict)
+				if (now?.state !== "conflict" || now.conflict !== asked.conflict)
 					return;
 				refused(id, error);
 			}

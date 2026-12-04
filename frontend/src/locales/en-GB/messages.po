@@ -5201,6 +5201,10 @@ msgstr "Keep editing"
 msgid "Keep it"
 msgstr "Keep it"
 
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "Keep one dashboard that shows before a solve"
+msgstr "Keep one dashboard that shows before a solve"
+
 #: src/features/runs/cancel-solve.tsx
 msgid "Keep solving"
 msgstr "Keep solving"

@@ -830,3 +830,77 @@ test("Duplicate and Undo after Delete keep a dashboard's need for results", asyn
 		{ name: "Results copy", cards: [], needs_results: true },
 	]);
 });
+
+const KEEP_ONE = "Keep one dashboard that shows before a solve";
+
+async function deleteItem(name: string) {
+	await userEvent.click(
+		await screen.findByRole("button", { name: `${name} dashboard menu` }),
+	);
+	return screen.findByRole("menuitem", { name: "Delete" });
+}
+
+test("the last dashboard that shows before a solve cannot be deleted, and says why", async () => {
+	// Arrange
+	current = { ...current, status: "succeeded", results_run_id: "run-1" };
+	serveWithResults();
+	await renderWithRouter({ initialLocation: `${PAGE}/default` });
+
+	// Act
+	const overview = await deleteItem("Overview");
+
+	// Assert
+	expect(overview).toHaveAttribute("aria-disabled", "true");
+	expect(overview).toHaveAccessibleDescription(KEEP_ONE);
+	expect(within(overview).getByTitle(KEEP_ONE)).toBeVisible();
+});
+
+test("a dashboard that needs results can be deleted beside the last one shown before a solve", async () => {
+	// Arrange
+	current = { ...current, status: "succeeded", results_run_id: "run-1" };
+	serveWithResults();
+	await renderWithRouter({ initialLocation: `${PAGE}/results` });
+
+	// Act
+	const results = await deleteItem("Results");
+
+	// Assert
+	expect(results).not.toHaveAttribute("aria-disabled", "true");
+	expect(results).not.toHaveAccessibleDescription(KEEP_ONE);
+});
+
+test("with two dashboards that show before a solve, either can be deleted", async () => {
+	// Arrange
+	serve("Overview", "Dispatch");
+	await renderWithRouter({ initialLocation: `${PAGE}/default` });
+
+	// Act
+	const overview = await deleteItem("Overview");
+
+	// Assert
+	expect(overview).not.toHaveAttribute("aria-disabled", "true");
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(await tab("Dispatch"));
+	expect(await deleteItem("Dispatch")).not.toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
+});
+
+test("a renamed last dashboard shown before a solve is still kept", async () => {
+	// Arrange
+	current = { ...current, status: "succeeded", results_run_id: "run-1" };
+	dashboards = dashboardsServer([
+		{ id: "default", name: "Summary", cards: [] },
+		{ id: "results", name: "Results", cards: [], needs_results: true },
+	]);
+	server.use(...dashboards.handlers, getGetRunMockHandler());
+	await renderWithRouter({ initialLocation: `${PAGE}/default` });
+
+	// Act
+	const summary = await deleteItem("Summary");
+
+	// Assert
+	expect(summary).toHaveAttribute("aria-disabled", "true");
+	expect(summary).toHaveAccessibleDescription(KEEP_ONE);
+});
