@@ -71,7 +71,6 @@ import {
 	tableOf,
 	tickId,
 } from "@/features/components/utils";
-import { ViewPicker } from "@/features/components/view-picker";
 import {
 	CUSTOM_CONSTRAINTS,
 	GLOBAL_CONSTRAINTS,
@@ -1257,8 +1256,8 @@ export function ComponentsPageCard({
 										{t`Updating…`}
 									</span>
 								)}
-								<ViewPicker {...picker} disabled={!showsGrid} />
 								<ColumnChooser
+									views={{ ...picker, disabled: !showsGrid }}
 									container={full ? fullView : undefined}
 									fields={listed}
 									visible={visible}

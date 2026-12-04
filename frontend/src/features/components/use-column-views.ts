@@ -44,8 +44,8 @@ import {
 	withStatistics,
 } from "@/features/components/utils";
 import type {
+	ColumnViewsProps,
 	PickedView,
-	ViewPickerProps,
 } from "@/features/components/view-picker";
 import type { DraftRow } from "@/features/drafts/draft";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
@@ -408,7 +408,7 @@ export function useColumnViews({
 			),
 			replacing,
 		);
-	const picker: Omit<ViewPickerProps, "disabled"> = {
+	const picker: Omit<ColumnViewsProps, "disabled"> = {
 		matched,
 		entries,
 		saved: description === undefined ? NO_VIEWS : savedViews,

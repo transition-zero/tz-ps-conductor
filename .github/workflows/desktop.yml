@@ -121,7 +121,8 @@ jobs:
       && (github.event_name != 'pull_request'
       || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
-    # A Windows leg runs two update tests of about 19 min each after a 20 min build.
+    # A Windows leg runs an update test of about 19 min after a 20 min build; the rest is
+    # headroom for a slow hosted runner.
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -198,7 +199,7 @@ jobs:
         run: $DISPLAY_WRAPPER pnpm exec playwright test --project app
 
       # N+1 for the update test: this build again as the next patch's nightly, so the test
-      # takes the nightly path through both of electron-updater's GitHub providers. Only
+      # takes the nightly path through electron-updater's GitHub provider. Only
       # on a push or pull_request run, which builds 0.0.0; a release's own build is not
       # held up by it.
       - name: Build the next version, for the update test
@@ -222,8 +223,8 @@ jobs:
         run: |
           {
             echo "### ${RUNNER_OS} update downloads"
-            echo '| OS | Feed | Installer | Size (bytes) | Downloaded (bytes) | Share |'
-            echo '| --- | --- | --- | --- | --- | --- |'
+            echo '| OS | Installer | Size (bytes) | Downloaded (bytes) | Share | Range requests | API requests |'
+            echo '| --- | --- | --- | --- | --- | --- | --- |'
           } >> "$GITHUB_STEP_SUMMARY"
           $DISPLAY_WRAPPER pnpm exec playwright test --project update
 
@@ -238,6 +239,8 @@ jobs:
             desktop/release/*.exe.blockmap
             desktop/release/*.dmg
             desktop/release/*.dmg.blockmap
+            desktop/release/*.zip
+            desktop/release/*.zip.blockmap
             desktop/release/*.AppImage
             desktop/release/latest*.yml
             desktop/release/nightly*.yml
@@ -353,6 +356,8 @@ jobs:
             desktop/release/*.exe.blockmap
             desktop/release/*.dmg
             desktop/release/*.dmg.blockmap
+            desktop/release/*.zip
+            desktop/release/*.zip.blockmap
             desktop/release/*.AppImage
             desktop/release/latest*.yml
             desktop/release/nightly*.yml
@@ -410,6 +415,8 @@ jobs:
             desktop/release/*.exe.blockmap
             desktop/release/*.dmg
             desktop/release/*.dmg.blockmap
+            desktop/release/*.zip
+            desktop/release/*.zip.blockmap
             desktop/release/*.AppImage
             desktop/release/latest*.yml
             desktop/release/nightly*.yml

@@ -245,6 +245,9 @@ export function ColumnChecklist({
 	groups,
 	onCheck,
 	footer,
+	header,
+	open,
+	onOpenChange,
 }: {
 	trigger: ReactElement;
 	children: ReactNode;
@@ -256,11 +259,21 @@ export function ColumnChecklist({
 	groups: readonly ColumnChecklistGroup[];
 	onCheck: (items: readonly ColumnChecklistItem[], checked: boolean) => void;
 	footer?: ReactNode;
+	/** Above the title, with a rule under it. */
+	header?: ReactNode;
+	open?: boolean;
+	onOpenChange?: (open: boolean) => void;
 }) {
 	const titleId = useId();
 	const [query, setQuery] = useState("");
 	return (
-		<Popover onOpenChange={(open) => !open && setQuery("")}>
+		<Popover
+			open={open}
+			onOpenChange={(next) => {
+				if (!next) setQuery("");
+				onOpenChange?.(next);
+			}}
+		>
 			<PopoverTrigger disabled={disabled} render={trigger}>
 				{children}
 			</PopoverTrigger>
@@ -270,6 +283,12 @@ export function ColumnChecklist({
 				aria-labelledby={titleId}
 				className="max-h-(--available-height) w-80 gap-1 rounded-2xl p-1.5"
 			>
+				{header && (
+					<>
+						{header}
+						<div className="-mx-1.5 my-1 border-t" />
+					</>
+				)}
 				<div className="flex items-baseline justify-between px-2.5 pt-1 pb-0.5">
 					<span id={titleId} className="text-base font-semibold">
 						{title}

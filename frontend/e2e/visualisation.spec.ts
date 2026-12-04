@@ -324,7 +324,9 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		await expect(handle).toBeInViewport();
 		await handle.focus();
 		await page.keyboard.press("Space");
+		await expect(page.getByText(/^Picked up /)).toBeAttached();
 		await page.keyboard.press("ArrowLeft");
+		await expect(page.getByText(/ is at position 1 of /)).toBeAttached();
 		await page.keyboard.press("Space");
 
 		await expect
@@ -355,6 +357,7 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		await expect(options).toBeHidden();
 
 		const added = page.locator("[data-chart-id]").last().getByRole("region");
+		await added.scrollIntoViewIfNeeded();
 		await expect(added.getByText("ƒ Generator.p_nom * 2")).toBeVisible();
 		await expect(
 			added.getByRole("img", { name: "Generator.p_nom * 2 by component" }),

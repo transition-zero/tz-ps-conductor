@@ -1240,7 +1240,7 @@ test("hiding the anchor's column ends the range, so Shift+click starts afresh", 
 	const user = userEvent.setup();
 	await open();
 	await user.click(cell("Z1 gas", "carrier"));
-	await user.click(screen.getByRole("button", { name: "Columns" }));
+	await user.click(screen.getByRole("button", { name: /^Columns/ }));
 	const columns = within(
 		await screen.findByRole("dialog", { name: "Columns" }),
 	);
@@ -2855,7 +2855,7 @@ test("a menu Paste whose read ends after one of its columns was hidden writes no
 	const resolve = heldRead();
 	const menu = await rightClick("Z1 gas", "carrier");
 	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
-	await user.click(screen.getByRole("button", { name: "Columns" }));
+	await user.click(screen.getByRole("button", { name: /^Columns/ }));
 	const columns = within(
 		await screen.findByRole("dialog", { name: "Columns" }),
 	);
@@ -2879,7 +2879,7 @@ test("a menu Paste whose read ends after a column was shown between its columns 
 	// Arrange
 	const user = userEvent.setup();
 	await open();
-	await user.click(screen.getByRole("button", { name: "Columns" }));
+	await user.click(screen.getByRole("button", { name: /^Columns/ }));
 	await user.click(
 		within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
 			"checkbox",
@@ -2895,7 +2895,7 @@ test("a menu Paste whose read ends after a column was shown between its columns 
 	const resolve = heldRead();
 	const menu = await rightClick("Z1 gas", "carrier");
 	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
-	await user.click(screen.getByRole("button", { name: "Columns" }));
+	await user.click(screen.getByRole("button", { name: /^Columns/ }));
 	await user.click(
 		within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
 			"checkbox",
@@ -2921,7 +2921,7 @@ test("a menu Paste whose read ends after an output column is hidden still writes
 	const resolve = heldRead();
 	const menu = await rightClick("Z1 gas", "p_nom");
 	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
-	await user.click(screen.getByRole("button", { name: "Columns" }));
+	await user.click(screen.getByRole("button", { name: /^Columns/ }));
 	await user.click(
 		within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
 			"checkbox",

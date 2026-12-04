@@ -525,6 +525,7 @@ keeps as the artifact `desktop-app-<OS>`:
 | Windows | `tz-ps-conductor-X.Y.Z-win-x64.exe` | `….exe.blockmap` | `latest.yml` |
 | Linux | `tz-ps-conductor-X.Y.Z-linux-x86_64.AppImage` | inside the AppImage | `latest-linux.yml` |
 | macOS | `tz-ps-conductor-X.Y.Z-mac-arm64.dmg` | `….dmg.blockmap` | `latest-mac.yml` |
+| macOS, the updater's copy | `tz-ps-conductor-X.Y.Z-mac-arm64.zip` | `….zip.blockmap` | `latest-mac.yml`, which names the zip first |
 
 The updater in the app reads these files, so the release is the update feed. A
 pre-release carries its label's names instead (`rc.yml`, `beta-linux.yml`,
@@ -532,7 +533,8 @@ pre-release carries its label's names instead (`rc.yml`, `beta-linux.yml`,
 channel. A nightly also carries copies named `latest*.yml` for apps from before the release
 candidate and beta channels, which read only those names from the newest pre-release of any
 label. A release candidate or a beta never carries them, so such an app never installs one. `desktop.yml` fails a build whose metadata is missing or names another
-version.
+version, and a Mac build whose metadata lists no zip or whose `signed` stamp does not match
+whether it signed.
 
 **Dry run.** Both workflows take `dry_run`, and a dry run may start from any branch. It
 builds and smoke-tests the wheel and every desktop target, and creates no release, tag,
@@ -547,8 +549,8 @@ gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
 
 **After a release,** check that:
 
-- the release page lists the wheel, the sdist, and the three installers, two blockmaps and
-  three `latest*.yml` files above, and is marked Latest;
+- the release page lists the wheel, the sdist, and the three installers, the Mac's zip,
+  three blockmaps and three `latest*.yml` files above, and is marked Latest;
 - `latest.yml` names the version just released;
 - an installed app on Windows or Linux finds it under **Help → Check for Updates**, and a
   Mac offers the page of the new `.dmg`;
@@ -557,10 +559,10 @@ gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
   candidate stop working.
 
 Every desktop job writes the installer, installed and Python sizes to its job summary.
-While the repository is private every in-place update is a full download. Once it is
-public, a user who installed a nightly that has since been pruned gets one full download
-for their next update, since the updater needs the old release's blockmap for a partial
-one.
+On Windows, a user who installed a nightly that has since been pruned gets one full download
+for their next update, since the updater needs the old release's blockmap for a partial one,
+unless the app updated itself to that nightly and kept its blockmap. An AppImage carries its
+own blockmap, so Linux takes a delta either way.
 
 ## Governance
 

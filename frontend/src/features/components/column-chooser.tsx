@@ -3,14 +3,24 @@ import {
 	type FieldDescription,
 	ParameterGroup,
 } from "@tz-ps-conductor/sdk/generated/model";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useRef, useState } from "react";
 import {
 	ColumnChecklist,
 	type ColumnChecklistGroup,
 	type ColumnChecklistItem,
 } from "@/components/column-checklist";
+import {
+	SaveViewDialog,
+	type SaveViewNaming,
+} from "@/features/components/save-view-dialog";
 import { useGroupLabels } from "@/features/components/use-group-labels";
+import { useViewLabels } from "@/features/components/use-view-labels";
 import { isStatisticName, statisticKind } from "@/features/components/utils";
+import {
+	type ColumnViewsProps,
+	ViewPicker,
+} from "@/features/components/view-picker";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
 	ChevronDown,
@@ -23,10 +33,13 @@ export interface ColumnChooserProps {
 	fields: readonly FieldDescription[];
 	visible: ReadonlySet<string>;
 	disabled: boolean;
-	// Undefined goes back to the type's default columns.
-	onChange: (visible: ReadonlySet<string> | undefined) => void;
+	onChange: (visible: ReadonlySet<string>) => void;
 	onResetWidths: () => void;
 	container?: ComponentProps<typeof ColumnChecklist>["container"];
+	views: ColumnViewsProps;
+	// A toolbar that holds more and does not wrap drops the view's name and the chevron
+	// below 36rem.
+	crowded?: boolean;
 }
 
 const ORDER = [...Object.values(ParameterGroup), null] as const;
@@ -38,27 +51,45 @@ export function ColumnChooser({
 	onChange,
 	onResetWidths,
 	container,
+	views,
+	crowded = false,
 }: ColumnChooserProps) {
 	const { t, i18n } = useLingui();
 	const labels = useGroupLabels();
+	const { labels: viewLabels, labelOf } = useViewLabels();
+	const [open, setOpen] = useState(false);
+	const triggerRef = useRef<HTMLButtonElement>(null);
+	const [naming, setNaming] = useState<SaveViewNaming>({
+		renaming: undefined,
+		serial: 0,
+	});
+	const [dialogOpen, setDialogOpen] = useState(false);
+	const { onSave, onRename, ...picker } = views;
+	const name = views.matched && labelOf(views.matched[0] ?? "custom");
+	const trigger = name === undefined ? t`Columns` : t`Columns: ${name}`;
+	// Without `crowded` the toolbar wraps rather than shrinks, so the words go below
+	// 56rem, before they would push the row onto a second line.
+	const words = crowded
+		? "@max-3xl/toolbar:sr-only"
+		: "@max-4xl/toolbar:sr-only";
 	const shownCount = i18n.number(
 		fields.filter((field) => visible.has(field.name)).length,
 	);
 	const total = i18n.number(fields.length);
 	const item = (field: FieldDescription): ColumnChecklistItem => {
 		const pinned = field.required === true;
-		const name = field.display_name;
+		const display = field.display_name;
 		const statistic = isStatisticName(field.name);
 		return {
 			id: field.name,
-			name: statistic ? name : field.name,
-			detail: statistic ? field.unit : name,
-			label: pinned ? t`Show ${name} (required)` : t`Show ${name}`,
+			name: statistic ? display : field.name,
+			detail: statistic ? field.unit : display,
+			label: pinned ? t`Show ${display} (required)` : t`Show ${display}`,
 			checked: visible.has(field.name),
 			disabled: pinned,
 			note: pinned ? t`Required` : undefined,
 			// A statistic's column name holds a prefix the list never shows.
-			search: statistic ? [name] : [field.name, name],
+			search: statistic ? [display] : [field.name, display],
 		};
 	};
 	const attributes = ORDER.flatMap((group): ColumnChecklistGroup[] => {
@@ -105,47 +136,93 @@ export function ColumnChooser({
 	};
 
 	return (
-		<ColumnChecklist
-			disabled={disabled}
-			container={container}
-			trigger={
-				<Button
-					variant="ghost"
-					size="default"
-					aria-label={t`Columns`}
-					title={t`Columns`}
-					className="@max-sm/toolbar:px-1.5"
+		<>
+			<ColumnChecklist
+				open={open}
+				onOpenChange={setOpen}
+				disabled={disabled}
+				container={container}
+				trigger={
+					<Button
+						ref={triggerRef}
+						variant="ghost"
+						size="default"
+						aria-label={trigger}
+						title={trigger}
+						className="@max-sm/toolbar:px-1.5"
+					/>
+				}
+				header={
+					<ViewPicker
+						{...picker}
+						onName={(renaming) => {
+							setOpen(false);
+							setNaming(({ serial }) => ({ renaming, serial: serial + 1 }));
+							setDialogOpen(true);
+						}}
+					/>
+				}
+				title={t`Columns`}
+				count={t`${shownCount} of ${total} shown`}
+				groups={[...attributes, ...statistics]}
+				onCheck={show}
+				footer={
+					<>
+						<Button
+							variant="ghost"
+							size="default"
+							onClick={onResetWidths}
+							className="w-full justify-start gap-2.5 px-2.5 font-normal text-foreground-secondary"
+						>
+							<MoveHorizontalIcon className="text-muted-foreground" />
+							{t`Reset column widths`}
+						</Button>
+						{views.disabled && (
+							<Button
+								variant="ghost"
+								size="default"
+								onClick={() => views.onPick("default")}
+								className="w-full justify-start gap-2.5 px-2.5 font-normal text-foreground-secondary"
+							>
+								<RotateCcwIcon className="text-muted-foreground" />
+								{t`Default columns`}
+							</Button>
+						)}
+					</>
+				}
+			>
+				<Columns3 />
+				<span className={words}>{t`Columns`}</span>
+				{name !== undefined && (
+					<>
+						<span className={cn("text-muted-foreground", words)}>·</span>
+						<span
+							className={cn(
+								"max-w-32 truncate text-muted-foreground",
+								views.matched?.length === 0 && "italic",
+								crowded ? "@max-xl/toolbar:sr-only" : words,
+							)}
+						>
+							{name}
+						</span>
+					</>
+				)}
+				<ChevronDown
+					className={cn(
+						"size-3.5 text-muted-foreground",
+						crowded && "@max-xl/toolbar:hidden",
+					)}
 				/>
-			}
-			title={t`Columns`}
-			count={t`${shownCount} of ${total} shown`}
-			groups={[...attributes, ...statistics]}
-			onCheck={show}
-			footer={
-				<>
-					<Button
-						variant="ghost"
-						size="default"
-						onClick={onResetWidths}
-						className="w-full justify-start gap-2.5 px-2.5 font-normal text-foreground-secondary"
-					>
-						<MoveHorizontalIcon className="text-muted-foreground" />
-						{t`Reset column widths`}
-					</Button>
-					<Button
-						variant="ghost"
-						size="default"
-						onClick={() => onChange(undefined)}
-						className="w-full justify-start gap-2.5 px-2.5 font-normal text-foreground-secondary"
-					>
-						<RotateCcwIcon className="text-muted-foreground" />
-						{t`Default columns`}
-					</Button>
-				</>
-			}
-		>
-			<Columns3 />
-			<ChevronDown className="size-3.5 text-muted-foreground" />
-		</ColumnChecklist>
+			</ColumnChecklist>
+			<SaveViewDialog
+				open={dialogOpen}
+				naming={naming}
+				reserved={Object.values(viewLabels)}
+				onOpenChange={setDialogOpen}
+				finalFocus={triggerRef}
+				onSave={onSave}
+				onRename={onRename}
+			/>
+		</>
 	);
 }
