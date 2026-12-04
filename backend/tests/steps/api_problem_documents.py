@@ -8,7 +8,7 @@ import threading
 import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -160,11 +160,7 @@ class _SupersededNetworks:
 
 def _superseding_warehouse() -> Warehouse:
     real = get_warehouse()
-    return Warehouse(
-        networks=cast(NetworkWarehouse, _SupersededNetworks(real.networks)),
-        projects=real.projects,
-        workflows=real.workflows,
-    )
+    return replace(real, networks=cast(NetworkWarehouse, _SupersededNetworks(real.networks)))
 
 
 def _unknown_project(client: TestClient) -> Response:
