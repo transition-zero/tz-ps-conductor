@@ -123,6 +123,7 @@ export function VisualisationTab({
 	);
 	const unsaved =
 		changeCount(useDraftRecord(project, name, version === undefined)) > 0;
+	const [covered, setCovered] = useState(false);
 	if (isApiNotFound(error)) throw notFound();
 	if (network === undefined) {
 		if (error) throw error;
@@ -131,8 +132,8 @@ export function VisualisationTab({
 	return (
 		<div
 			// The editor covers the dashboard, which stays mounted so its scroll is kept.
-			inert={editing !== undefined}
-			aria-hidden={editing !== undefined || undefined}
+			inert={covered}
+			aria-hidden={covered || undefined}
 			className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28"
 		>
 			<VisualisationTabDashboards
@@ -140,6 +141,7 @@ export function VisualisationTab({
 				version={version}
 				dashboard={dashboard}
 				editing={editing}
+				onCover={setCovered}
 			>
 				{network.results_run_id != null && (
 					<RunSummary network={network} runId={network.results_run_id} />
@@ -160,12 +162,14 @@ function VisualisationTabDashboards({
 	version,
 	dashboard,
 	editing,
+	onCover,
 	children,
 }: {
 	network: Network;
 	version?: string;
 	dashboard?: string;
 	editing?: CardEditing;
+	onCover: (covered: boolean) => void;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -188,7 +192,9 @@ function VisualisationTabDashboards({
 	const shown = dashboards?.find(({ id }) => id === dashboard);
 	const first = dashboards?.[0]?.id;
 	const hidden = all?.some(({ id }) => id === dashboard) ?? false;
-	const saved = all?.find(({ layout }) => layout === dashboard)?.id;
+	const saved = all?.find(
+		({ id, layout }) => layout === dashboard && id !== dashboard,
+	)?.id;
 	const location = useLocation();
 	// A starting view saved under the id the server gave it.
 	useEffect(() => {
@@ -249,6 +255,7 @@ function VisualisationTabDashboards({
 				version={version}
 				dashboard={shown}
 				editing={editing}
+				onCover={onCover}
 				saveState={saving ? t`Saving…` : unsaved ? t`Not saved` : t`Saved`}
 				onChange={(change) => actions.change(shown.id, change)}
 				onRename={(next) => actions.rename(shown.id, next)}
@@ -296,6 +303,26 @@ function VisualisationTabDashboards({
 	);
 }
 
+function VisualisationTabCover({
+	onCover,
+}: {
+	onCover: (covered: boolean) => void;
+}) {
+	useLayoutEffect(() => {
+		onCover(true);
+		return () => onCover(false);
+	}, [onCover]);
+	return null;
+}
+
+// An editor's address for a chart this version does not draw.
+function VisualisationTabLeave({ onLeave }: { onLeave: () => void }) {
+	useEffect(() => {
+		onLeave();
+	});
+	return null;
+}
+
 interface Announcements {
 	dragstart: (event: DragStartEvent) => string | undefined;
 	dragover: (event: DragOverEvent) => string | undefined;
@@ -307,6 +334,7 @@ function VisualisationTabCharts({
 	version,
 	dashboard,
 	editing,
+	onCover,
 	saveState,
 	onChange,
 	onRename,
@@ -317,6 +345,8 @@ function VisualisationTabCharts({
 	version?: string;
 	dashboard: Dashboard;
 	editing?: CardEditing;
+	/** Told whether the editor is open over the dashboard. */
+	onCover: (covered: boolean) => void;
 	saveState: string;
 	onChange: (change: (cards: readonly Card[]) => Card[]) => void;
 	onRename: (name: string) => Promise<void>;
@@ -420,10 +450,12 @@ function VisualisationTabCharts({
 		setFocus(undefined);
 	});
 	const solved = network.results_run_id != null;
-	const holdsCarriers = cards.length > 0 && (counts.carriers ?? 0) > 0;
+	// A dashboard of cards this build does not draw needs nothing the charts read.
+	const charted = charts.length > 0;
+	const holdsCarriers = charted && (counts.carriers ?? 0) > 0;
 	const summaries = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
-		enabled: cards.length > 0,
+		enabled: charted,
 	});
 	const tokens = (summaries.data?.items ?? [])
 		.filter(({ url_token }) => (counts[url_token] ?? 0) > 0)
@@ -453,15 +485,15 @@ function VisualisationTabCharts({
 	});
 	const capabilities = useQuery({
 		...getGetCapabilitiesQueryOptions(),
-		enabled: cards.length > 0,
+		enabled: charted,
 	});
 	const measures = useQuery({
 		...getGetFrameworkMeasuresQueryOptions(framework),
-		enabled: cards.length > 0,
+		enabled: charted,
 	});
 	const presetCards = useQuery({
 		...getListFrameworkViewPresetsQueryOptions(framework),
-		enabled: cards.length > 0,
+		enabled: charted,
 	});
 	const presets = useMemo(
 		() => chartPresets(presetCards.data?.items ?? []),
@@ -489,7 +521,8 @@ function VisualisationTabCharts({
 		...(solved ? results : []),
 		...(holdsCarriers ? [carriers] : []),
 	];
-	const failed = refreshing ? [] : reads.filter((read) => read.isError);
+	const failed =
+		refreshing || !charted ? [] : reads.filter((read) => read.isError);
 	// A type whose description fails leaves out only the charts that read it, a
 	// referenced type's only its filter attributes, and on an unsolved version the
 	// measures' only the charts that read one; each shows the banner.
@@ -557,10 +590,11 @@ function VisualisationTabCharts({
 			/>,
 		);
 	if (
-		reads.some((read) => read.data === undefined) ||
-		[...descriptions, ...results].some(
-			(read) => read.data === undefined && !read.isError,
-		)
+		charted &&
+		(reads.some((read) => read.data === undefined) ||
+			[...descriptions, ...results].some(
+				(read) => read.data === undefined && !read.isError,
+			))
 	)
 		return page(
 			<div role="status" aria-label={t`Loading charts`}>
@@ -696,58 +730,67 @@ function VisualisationTabCharts({
 			(card): card is ChartSettings =>
 				!("kind" in card) && card.id === editing.card,
 		);
-	const editor =
-		editing &&
-		edited &&
-		createPortal(
-			<CardEditor
-				project={project}
-				name={name}
-				dashboardName={dashboard.name}
-				heading={[editedType, titled(edited)].filter(Boolean).join(" · ")}
-				saveState={saveState}
-				panelHidden={editing.panel === "hidden"}
-				onShowPanel={() => edit(edited.id, editing.tab && { tab: editing.tab })}
-				onClose={closeEditor}
-				panel={setPanel}
-				card={
-					<ChartCardFill
-						key={edited.id}
-						project={project}
-						name={name}
-						network={network}
-						settings={edited}
-						unsolved={!drawable.includes(edited)}
-						carriers={looks}
-						catalogue={catalogue}
-						current={current}
-						onChange={(change) =>
-							onChange((held) => updateChart(held, edited.id, change, !current))
-						}
-						onReset={() =>
-							onChange((held) => resetChart(held, edited.id, presets, !current))
-						}
-						editor={{
-							panel: editing.panel === "hidden" ? null : panel,
-							tab: editing.tab ?? "chart",
-							onTab: (tab) =>
-								edit(edited.id, tab === "filters" ? { tab } : {}, true),
-							onType: setEditedType,
-							onHide: () =>
-								edit(edited.id, {
-									...(editing.tab && { tab: editing.tab }),
-									panel: "hidden",
-								}),
-						}}
-					/>
-				}
-			/>,
-			document.body,
-		);
+	const editor = editing && edited && (
+		<>
+			<VisualisationTabCover onCover={onCover} />
+			{createPortal(
+				<CardEditor
+					project={project}
+					name={name}
+					dashboardName={dashboard.name}
+					heading={[editedType, titled(edited)].filter(Boolean).join(" · ")}
+					saveState={saveState}
+					panelHidden={editing.panel === "hidden"}
+					onShowPanel={() =>
+						edit(edited.id, editing.tab && { tab: editing.tab })
+					}
+					onClose={closeEditor}
+					panel={setPanel}
+					card={
+						<ChartCardFill
+							key={edited.id}
+							project={project}
+							name={name}
+							network={network}
+							settings={edited}
+							unsolved={!drawable.includes(edited)}
+							carriers={looks}
+							catalogue={catalogue}
+							current={current}
+							onChange={(change) =>
+								onChange((held) =>
+									updateChart(held, edited.id, change, !current),
+								)
+							}
+							onReset={() =>
+								onChange((held) =>
+									resetChart(held, edited.id, presets, !current),
+								)
+							}
+							editor={{
+								panel: editing.panel === "hidden" ? null : panel,
+								tab: editing.tab ?? "chart",
+								onTab: (tab) =>
+									edit(edited.id, tab === "filters" ? { tab } : {}, true),
+								onType: setEditedType,
+								onHide: () =>
+									edit(edited.id, {
+										...(editing.tab && { tab: editing.tab }),
+										panel: "hidden",
+									}),
+							}}
+						/>
+					}
+				/>,
+				document.body,
+			)}
+		</>
+	);
 	return page(
 		<>
 			{describeFailed}
 			{editor}
+			{editing && !edited && <VisualisationTabLeave onLeave={closeEditor} />}
 			<DragDropProvider
 				plugins={(defaults) => [...defaults, accessibility]}
 				onDragEnd={({ operation: { source }, canceled }) => {

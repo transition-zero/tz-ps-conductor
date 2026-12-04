@@ -22,6 +22,7 @@ import {
 	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 	getListFrameworkMethodsMockHandler,
+	getListFrameworkViewPresetsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetRunResponseMock } from "@tz-ps-conductor/sdk/generated/runs/runs.faker";
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
@@ -2788,6 +2789,61 @@ test("a metric card, which this build does not draw, keeps its place and says it
 	expect(screen.queryByRole("alert")).toBeNull();
 });
 
+const PRESETS_DOWN = getListFrameworkViewPresetsMockHandler(() => {
+	throw problem(503, "/problems/store-unavailable", "The store is down.");
+});
+
+test("a dashboard of cards this build does not draw shows them though the chart presets cannot be read", async () => {
+	// Arrange
+	serve([OBJECTIVE_CARD]);
+	server.use(PRESETS_DOWN);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByText("This card needs a newer version of Conductor."),
+	).toBeVisible();
+	expect(screen.queryByText("The store is down.")).toBeNull();
+});
+
+test("a read that fails under a card's editor address leaves Retry within reach", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity")]);
+	server.use(PRESETS_DOWN);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${PAGE}/default/cards/installed-capacity`,
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Try again" }),
+	).toBeVisible();
+});
+
+test("an editor's address for a chart this version does not draw goes back to the dashboard", async () => {
+	// Arrange
+	current = {
+		...current,
+		component_counts: { generators: 1423, carriers: 2 },
+	};
+	serve([presetCard("installed-capacity"), presetCard("line-capacity")]);
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}/default/cards/line-capacity`,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+	expect(await card("Installed capacity by carrier")).toBeVisible();
+});
+
 test.each([3, 4] as const)(
 	"a card %i twelfths wide and under 448px folds Customise into its menu",
 	async (cols) => {
@@ -3927,6 +3983,7 @@ test("Set up this chart opens the editor, and Full view opens it with the panel 
 	await screen.findByRole("region", {
 		name: "Generators · Installed capacity by carrier",
 	});
+	expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
 	expect(screen.queryByRole("complementary", { name: "Customise" })).toBeNull();
 	await userEvent.click(screen.getByRole("button", { name: "Customise" }));
 	expect(

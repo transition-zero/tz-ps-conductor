@@ -281,6 +281,45 @@ test("the first change saves the starting views in order, then the change, and t
 	expect(screen.queryByText("That dashboard no longer exists")).toBeNull();
 });
 
+test("an encoded link to a card on a starting view opens the view saved from it", async () => {
+	// Arrange
+	dashboards = dashboardsServer([
+		{ id: "d1", name: "Summary", cards: INPUT_CARDS, layout: "default" },
+	]);
+	server.use(...dashboards.handlers);
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}/%64efault/cards/demand?tab=filters`,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.href).toBe(
+			`${PAGE}/d1/cards/demand?tab=filters`,
+		),
+	);
+});
+
+test("the starting Results of an unsolved network opens Overview", async () => {
+	// Arrange
+	dashboards = dashboardsServer([]);
+	server.use(...dashboards.handlers);
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}/results`,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+	expect(
+		await screen.findByRole("tab", { name: "Overview", selected: true }),
+	).toBeVisible();
+});
+
 test("a link to a starting view, and to a card on it, opens the view saved from it", async () => {
 	// Arrange
 	dashboards = dashboardsServer([

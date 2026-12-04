@@ -4031,6 +4031,9 @@ test("on a Calliope network Customise has no Filters tab, counts no saved row, a
 	});
 
 	// Assert
+	await waitFor(() =>
+		expect(within(drawer).getAllByRole("combobox")[0]).toHaveFocus(),
+	);
 	expect(button.querySelector("[aria-hidden].rounded-full")).toBeNull();
 	expect(within(drawer).queryByRole("tablist")).toBeNull();
 	expect(within(drawer).queryByRole("tab")).toBeNull();

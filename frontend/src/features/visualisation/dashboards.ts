@@ -85,8 +85,12 @@ export function copyName(name: string, taken: readonly string[]): string {
 	for (let number = 1; ; number++) {
 		const named = (base: string) =>
 			number === 1 ? t`${base} copy` : t`${base} copy ${number}`;
-		const over = named(name).length - NAME_LENGTH;
-		const copy = named(over > 0 ? name.slice(0, -over).trimEnd() : name);
+		// The server counts characters, not UTF-16 units.
+		const characters = [...name];
+		const over = [...named(name)].length - NAME_LENGTH;
+		const copy = named(
+			over > 0 ? characters.slice(0, -over).join("").trimEnd() : name,
+		);
 		if (!held.has(copy.toLowerCase())) return copy;
 	}
 }
