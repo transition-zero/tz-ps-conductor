@@ -381,21 +381,22 @@ class TestTheWriteSwitch:
         networks.update(_KEY, change, "add north")
 
     @classmethod
-    def _count_git_processes_of_a_save(
+    def _count_processes_of_a_save(
         cls, monkeypatch: pytest.MonkeyPatch, networks: GitJsonNetworkWarehouse
     ) -> int:
-        calls = 0
-        real_run = _git._run_git
+        started = 0
+        real_popen = subprocess.Popen
 
-        def counting_run(*args: Any, **kwargs: Any) -> bytes:
-            nonlocal calls
-            calls += 1
-            return real_run(*args, **kwargs)
+        def counting_popen(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
+            nonlocal started
+            started += 1
+            return real_popen(*args, **kwargs)
 
+        # subprocess.run starts its process through this name too.
         with monkeypatch.context() as patch:
-            patch.setattr(_git, "_run_git", counting_run)
+            patch.setattr(subprocess, "Popen", counting_popen)
             cls._save_a_component(networks)
-        return calls
+        return started
 
     def test_on_a_save_that_writes_no_series_starts_no_git(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -407,10 +408,10 @@ class TestTheWriteSwitch:
         process = writer._process
 
         # Act
-        calls = self._count_git_processes_of_a_save(monkeypatch, networks)
+        started = self._count_processes_of_a_save(monkeypatch, networks)
 
         # Assert
-        assert calls == 0
+        assert started == 0
         assert process is not None and writer._process is process
 
     def test_off_a_save_starts_git_again(
@@ -420,11 +421,11 @@ class TestTheWriteSwitch:
         networks = self._build_networks(tmp_path / "root", GitSettings(in_process_writes=False))
 
         # Act
-        calls = self._count_git_processes_of_a_save(monkeypatch, networks)
+        started = self._count_processes_of_a_save(monkeypatch, networks)
 
         # Assert
         assert networks.reads.writer is None
-        assert calls > 0
+        assert started > 0
 
     def test_a_sha256_repository_gets_no_writer(self, tmp_path: Path) -> None:
         # Arrange
