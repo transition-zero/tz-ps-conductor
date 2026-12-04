@@ -1,11 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
 import { type ReactNode, useEffect, useRef } from "react";
+import { PopupContainer } from "@/components/popup-container";
 import { GridBesidePanel } from "@/features/components/grid-beside-panel";
 import { RunControls } from "@/features/runs/run-controls";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
-import { ArrowLeftIcon, CheckIcon, SlidersHorizontal } from "@/ui/icons";
+import {
+	ArrowLeftIcon,
+	CheckIcon,
+	PlusIcon,
+	SlidersHorizontal,
+} from "@/ui/icons";
 
 const PANEL_WIDTH = 416;
 
@@ -17,11 +23,17 @@ export interface CardEditorProps {
 	heading: string;
 	saveState: ReactNode;
 	panelHidden: boolean;
-	onShowPanel: () => void;
+	/** Left out for a card that has no settings. */
+	onShowPanel?: () => void;
 	onClose: () => void;
 	card: ReactNode;
 	/** Where the card's settings go, given an element to render them into. */
 	panel: (into: HTMLElement | null) => void;
+	/**
+	 * A card not yet on the dashboard: Cancel and Add take the place of the save state
+	 * and Done, and Add is disabled while `onAdd` is left out.
+	 */
+	adding?: { onAdd?: () => void };
 }
 
 /**
@@ -39,6 +51,7 @@ export function CardEditor({
 	onClose,
 	card,
 	panel,
+	adding,
 }: CardEditorProps) {
 	const { t } = useLingui();
 	const readOnly = useReadOnlyVersion();
@@ -48,7 +61,9 @@ export function CardEditor({
 			if (event.key !== "Escape" || event.defaultPrevented) return;
 			if (
 				event.target instanceof Element &&
-				event.target.closest("[role=listbox], [role=menu], [role=dialog]")
+				event.target.closest(
+					"[role=listbox], [role=menu], [role=dialog], .ag-popup",
+				)
 			)
 				return;
 			onClose();
@@ -59,6 +74,7 @@ export function CardEditor({
 	// The dashboard below turns inert, so focus moves in; the panel's first field takes
 	// it once the panel opens.
 	const done = useRef<HTMLButtonElement>(null);
+	const editor = useRef<HTMLElement>(null);
 	useEffect(() => {
 		done.current?.focus();
 	}, []);
@@ -72,6 +88,7 @@ export function CardEditor({
 	}, []);
 	return (
 		<section
+			ref={editor}
 			aria-label={heading}
 			className="fixed inset-0 z-50 flex flex-col bg-background"
 		>
@@ -84,20 +101,34 @@ export function CardEditor({
 				<h1 className="min-w-0 flex-1 truncate px-1 font-medium text-sm">
 					{heading}
 				</h1>
-				<span className="text-muted-foreground text-xs max-sm:hidden">
-					{saveState}
-				</span>
+				{!adding && (
+					<span className="text-muted-foreground text-xs max-sm:hidden">
+						{saveState}
+					</span>
+				)}
 				{!readOnly && <RunControls project={project} name={name} />}
-				{panelHidden && (
+				{panelHidden && onShowPanel && (
 					<Button variant="outline" onClick={onShowPanel}>
 						<SlidersHorizontal />
 						{t`Customise`}
 					</Button>
 				)}
-				<Button ref={done} onClick={onClose}>
-					<CheckIcon />
-					{t`Done`}
-				</Button>
+				{adding ? (
+					<>
+						<Button ref={done} variant="outline" onClick={onClose}>
+							{t`Cancel`}
+						</Button>
+						<Button disabled={!adding.onAdd} onClick={adding.onAdd}>
+							<PlusIcon />
+							{t`Add to ${dashboardName}`}
+						</Button>
+					</>
+				) : (
+					<Button ref={done} onClick={onClose}>
+						<CheckIcon />
+						{t`Done`}
+					</Button>
+				)}
 			</div>
 			<div
 				className={cn(
@@ -108,14 +139,16 @@ export function CardEditor({
 			>
 				<GridBesidePanel
 					grid={
-						<div
-							className={cn(
-								"flex min-h-0 min-w-0 flex-1",
-								!panelHidden && "max-md:h-120 max-md:flex-none",
-							)}
-						>
-							{card}
-						</div>
+						<PopupContainer value={editor}>
+							<div
+								className={cn(
+									"flex min-h-0 min-w-0 flex-1",
+									!panelHidden && "max-md:h-120 max-md:flex-none",
+								)}
+							>
+								{card}
+							</div>
+						</PopupContainer>
 					}
 					panel={
 						panelHidden ? null : (

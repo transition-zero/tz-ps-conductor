@@ -1,12 +1,13 @@
 import { t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
+import type { FilterCondition } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getListNetworkViewsQueryKey,
 	listNetworkViews,
 } from "@tz-ps-conductor/sdk/generated/views/views";
 import type { CardSearch } from "@/features/shell/tab-links";
-import type { Dashboard } from "@/features/visualisation/model";
+import type { CardContent, Dashboard } from "@/features/visualisation/model";
 import { readView, STARTING_IDS } from "@/features/visualisation/views";
 import { isApiNotFound } from "@/lib/errors";
 import { toast } from "@/ui/toast";
@@ -95,14 +96,46 @@ export function copyName(name: string, taken: readonly string[]): string {
 	}
 }
 
+const KINDS: readonly unknown[] = ["chart", "table", "metric", "markdown"];
+
 export const cardSearch = (search: Record<string, unknown>): CardSearch => ({
 	...(search.tab === "filters" && { tab: "filters" }),
 	...(search.panel === "hidden" && { panel: "hidden" }),
+	...(KINDS.includes(search.kind) && {
+		kind: search.kind as CardContent["kind"],
+	}),
 });
 
-/** The card open in its editor, and what the editor opens on. */
+/** The card open in its editor, and what the editor opens on; `new` for one not yet added. */
 export interface CardEditing extends CardSearch {
 	card: string;
+}
+
+/** The keys the page filter offers: those most component types hold, and one step through a bus. */
+export const PAGE_KEYS: readonly string[] = ["carrier", "bus", "bus.carrier"];
+
+/** The page filter as the dashboard's address holds it. */
+export interface PageSearch {
+	filter?: FilterCondition[];
+}
+
+const isCondition = (condition: unknown): condition is FilterCondition => {
+	const { key, operator, values } = (condition ?? {}) as FilterCondition;
+	return (
+		PAGE_KEYS.includes(key) &&
+		(operator === "in" || operator === "not in") &&
+		Array.isArray(values) &&
+		values.length > 0 &&
+		values.every((value) => value === null || typeof value === "string")
+	);
+};
+
+/** The page filter from a dashboard's search: conditions on the page's keys. */
+export function pageSearch(search: Record<string, unknown>): PageSearch {
+	const filter = Array.isArray(search.filter)
+		? search.filter.filter(isCondition)
+		: [];
+	return filter.length > 0 ? { filter } : {};
 }
 
 /** `href`, an address under the starting view `from`, under the view saved from it. */

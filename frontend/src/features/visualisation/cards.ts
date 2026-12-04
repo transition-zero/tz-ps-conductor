@@ -1,7 +1,34 @@
-import type { ViewPreset } from "@tz-ps-conductor/sdk/generated/model";
+import type { I18n, MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import type {
+	ComponentTypeDescription,
+	FilterCondition,
+	RunFact,
+	ValueQuery,
+	ViewPreset,
+} from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	DataGridColumnFilter,
+	DataGridFilters,
+} from "@/components/data-grid";
 import { NO_FILTER } from "@/features/visualisation/constants";
-import type { Card, ChartCard } from "@/features/visualisation/model";
-import type { ChartSettings } from "@/features/visualisation/utils";
+import { sentFilter } from "@/features/visualisation/filters";
+import type {
+	Card,
+	CardContent,
+	ChartCard,
+	Formula,
+	FormulaSource,
+	MetricCard,
+	TableCard,
+	TableRowCondition,
+	UnreadableCard,
+} from "@/features/visualisation/model";
+import {
+	type ChartSettings,
+	groupingsOf,
+	nameOf,
+} from "@/features/visualisation/utils";
 import { presetContent } from "@/features/visualisation/views";
 
 export type ChartPreset = ChartSettings & { title: string };
@@ -170,6 +197,47 @@ export function blankChart(): ChartCard {
 	};
 }
 
+/** A card of `kind` with nothing picked, at the size a new one starts at. */
+export function newCard(
+	kind: CardContent["kind"],
+	solved = true,
+): Exclude<Card, UnreadableCard> {
+	const id = crypto.randomUUID();
+	switch (kind) {
+		case "chart":
+			return blankChart();
+		case "metric":
+			return {
+				kind,
+				id,
+				cols: 3,
+				rows: 2,
+				label: "",
+				// A run fact has no value until a solve.
+				source: solved
+					? { kind: "run_fact", name: "objective" }
+					: blankFormula(null),
+				trend: false,
+			};
+		case "markdown":
+			return { kind, id, cols: 12, rows: 1, markdown: "" };
+		case "table":
+			return {
+				kind,
+				id,
+				cols: 6,
+				rows: 7,
+				title: null,
+				component_type: "",
+				group_by: "carrier",
+				columns: [],
+				sort: null,
+				total: false,
+				filter: null,
+			};
+	}
+}
+
 /** Inserts a copy directly after, with no preset behind a chart's. */
 export function duplicateCard(cards: readonly Card[], id: string): Card[] {
 	return cards.flatMap((card) =>
@@ -204,4 +272,399 @@ export function moveCard(
 			? (byId.get(slots.next().value ?? "") ?? card)
 			: card,
 	);
+}
+
+const VIEWS = new WeakMap<MetricCard | TableCard, ChartSettings>();
+
+/**
+ * A formula metric or a table as chart settings, for the controls and the filter rows a
+ * chart has: its first column is the value, and its rows the x axis. A formula with no
+ * expression reads as no value.
+ */
+export function formulaSettings(card: MetricCard | TableCard): ChartSettings {
+	const held = VIEWS.get(card);
+	if (held) return held;
+	const formula =
+		card.kind === "metric" && card.source.kind === "formula"
+			? card.source
+			: undefined;
+	const value = card.kind === "table" ? card.columns[0] : formula?.value;
+	const settings = settingsOf({
+		kind: "chart",
+		id: card.id,
+		cols: card.cols,
+		rows: card.rows,
+		preset: null,
+		result: false,
+		component_type:
+			card.kind === "table"
+				? card.component_type
+				: (formula?.component_type ?? ""),
+		value: value?.expression ? value : null,
+		x: card.kind === "table" ? card.group_by : "",
+		colour: null,
+		facet: null,
+		aggregate:
+			formula && formula.aggregate !== "count" ? formula.aggregate : "sum",
+		resolution: "as-modelled",
+		type: "column",
+		x_limit: "largest",
+		filter: card.kind === "table" ? card.filter : (formula?.filter ?? null),
+	});
+	VIEWS.set(card, settings);
+	return settings;
+}
+
+/** A filter as a card stores it: null for no rows. */
+export const storedFilter = (settings: ChartSettings) =>
+	cardOf(settings).filter;
+
+export const blankFormula = (component_type: string | null): FormulaSource => ({
+	kind: "formula",
+	component_type,
+	value: { id: "", name: "", expression: "", unit: null },
+	aggregate: "sum",
+	filter: null,
+});
+
+// The names the backend gives its facts, for a version whose run lists none yet.
+const FACT_LABELS: Record<string, MessageDescriptor> = {
+	objective: msg`Objective`,
+	solve_seconds: msg`Solve time`,
+};
+
+/** A run fact's display name, from the run's facts or, before a solve, the known ones. */
+export function factLabel(i18n: I18n, name: string, facts: readonly RunFact[]) {
+	const known = FACT_LABELS[name];
+	return (
+		facts.find((fact) => fact.name === name)?.label ??
+		(known ? i18n._(known) : name)
+	);
+}
+
+/** The label a metric takes from its fact or formula until one is typed. */
+export function metricLabel(
+	i18n: I18n,
+	card: MetricCard,
+	facts: readonly RunFact[],
+) {
+	const { source } = card;
+	return source.kind === "run_fact"
+		? factLabel(i18n, source.name, facts)
+		: source.value.expression === ""
+			? ""
+			: nameOf(i18n, source.value);
+}
+
+/** The request a formula metric reads its number with, or with `trend` its course over `time`. */
+export function metricQuery(
+	card: MetricCard,
+	{ time, trend = false }: { time?: ValueQuery["time"]; trend?: boolean } = {},
+): ValueQuery | undefined {
+	const { source } = card;
+	if (source.kind !== "formula" || source.value.expression === "")
+		return undefined;
+	const filter = sentFilter(source.filter);
+	return {
+		expression: source.value.expression,
+		group_by: trend ? ["time"] : [],
+		aggregate: source.aggregate,
+		...(filter && { filter }),
+		...(time && { time }),
+	};
+}
+
+/**
+ * The one request a table reads all its columns with: `expressions` for two or more,
+ * over its rows' grouping, under its filter on a framework that takes one.
+ */
+export function tableQuery(
+	card: TableCard,
+	framework: string,
+	page: { conditions: readonly FilterCondition[] },
+): ValueQuery | undefined {
+	const [first, ...more] = card.columns;
+	if (first === undefined || card.group_by === "") return undefined;
+	const filtered =
+		framework.toLowerCase() === "pypsa" && sentFilter(card.filter);
+	return {
+		...(more.length === 0
+			? { expression: first.expression }
+			: { expressions: card.columns.map(({ expression }) => expression) }),
+		group_by: [card.group_by],
+		...(card.aggregate && { aggregate: card.aggregate }),
+		...(filtered && { filter: filtered }),
+		...(page.conditions.length > 0 && {
+			page_conditions: [...page.conditions],
+		}),
+	};
+}
+
+/**
+ * A table's columns with one taken out or moved, its sort following the formula it
+ * sorted by; a new table sorts by its first formula, largest first, and one whose sorted
+ * column goes sorts by its rows, A to Z.
+ */
+export function withColumns(
+	card: TableCard,
+	columns: TableCard["columns"],
+): TableCard {
+	const byRows = card.sort !== null && card.sort.column === null;
+	const sorted =
+		card.sort?.column != null ? card.columns[card.sort.column] : undefined;
+	const at = sorted ? columns.indexOf(sorted) : -1;
+	const kept = new Set(columns.map(({ id }) => id));
+	return {
+		...card,
+		columns,
+		row_filter: (card.row_filter ?? []).filter(
+			({ column }) => column === ROWS_COLUMN || kept.has(column),
+		),
+		sort:
+			columns.length === 0
+				? null
+				: byRows
+					? card.sort
+					: at >= 0 && card.sort
+						? { ...card.sort, column: at }
+						: card.sort === null
+							? { column: 0, descending: true }
+							: { column: null, descending: false },
+	};
+}
+
+/** A table's title: its own, or "<first> and <n> more by <rows>" while it holds none. */
+export function tableTitle(
+	i18n: I18n,
+	card: TableCard,
+	descriptions: readonly ComponentTypeDescription[],
+): string {
+	if (card.title) return card.title;
+	const [first, ...more] = card.columns;
+	if (!first) return i18n._(msg`New table`);
+	const rows = (
+		groupingsOf(i18n, [card.component_type], descriptions, true).find(
+			({ key }) => key === card.group_by,
+		)?.label ?? card.group_by
+	).toLocaleLowerCase();
+	const name = nameOf(i18n, first);
+	const count = more.length;
+	return count === 0
+		? i18n._(msg`${name} by ${rows}`)
+		: i18n._(msg`${name} and ${count} more by ${rows}`);
+}
+
+// The options a table's grid offers in a column's filter: those a condition can hold.
+export const ROWS_FILTER_OPTIONS = ["equals", "notEqual", "blank", "notBlank"];
+export const VALUE_FILTER_OPTIONS = [
+	"equals",
+	"notEqual",
+	"greaterThan",
+	"greaterThanOrEqual",
+	"lessThan",
+	"lessThanOrEqual",
+	"inRange",
+	"blank",
+	"notBlank",
+];
+
+/** The id of a table grid's rows column. */
+export const ROWS_COLUMN = "group";
+
+const COMPARED: Readonly<Record<string, TableRowCondition["operator"]>> = {
+	equals: "=",
+	notEqual: "!=",
+	greaterThan: ">",
+	greaterThanOrEqual: ">=",
+	lessThan: "<",
+	lessThanOrEqual: "<=",
+};
+
+const asNumber = (text: string | null | undefined) =>
+	text == null ? Number.NaN : Number(text.replaceAll(",", ""));
+
+// One column's conditions as the grid's one filter, or undefined where they need more.
+function numberFilter(
+	conditions: readonly TableRowCondition[],
+): DataGridColumnFilter | undefined {
+	const [first, second, ...more] = conditions;
+	if (first === undefined || more.length > 0) return undefined;
+	if (second === undefined) {
+		const [value, ...others] = first.values;
+		if (others.length > 0) return undefined;
+		if (value === null)
+			return first.operator === "in"
+				? { filterType: "number", type: "blank" }
+				: first.operator === "not in"
+					? { filterType: "number", type: "notBlank" }
+					: undefined;
+		const type = Object.keys(COMPARED).find(
+			(key) => COMPARED[key] === first.operator,
+		);
+		return type === undefined || Number.isNaN(asNumber(value))
+			? undefined
+			: { filterType: "number", type, filter: asNumber(value) };
+	}
+	const low = [first, second].find(({ operator }) => operator === ">=");
+	const high = [first, second].find(({ operator }) => operator === "<=");
+	if (!low || !high) return undefined;
+	const from = asNumber(low.values[0]);
+	const to = asNumber(high.values[0]);
+	return Number.isNaN(from) || Number.isNaN(to)
+		? undefined
+		: { filterType: "number", type: "inRange", filter: from, filterTo: to };
+}
+
+// A condition on the rows as the grid's text filter, or undefined where it needs more.
+function rowsFilter(
+	conditions: readonly TableRowCondition[],
+): DataGridColumnFilter | undefined {
+	const [condition, ...more] = conditions;
+	const [value, ...others] = condition?.values ?? [];
+	if (!condition || more.length > 0 || value === undefined || others.length > 0)
+		return undefined;
+	if (condition.operator === "in")
+		return value === null
+			? { filterType: "text", type: "blank" }
+			: { filterType: "text", type: "equals", filter: value };
+	if (condition.operator === "not in")
+		return value === null
+			? { filterType: "text", type: "notBlank" }
+			: { filterType: "text", type: "notEqual", filter: value };
+	return undefined;
+}
+
+const onColumn = (card: TableCard, column: string) =>
+	(card.row_filter ?? []).filter((condition) => condition.column === column);
+
+const gridColumns = (card: TableCard) => [
+	ROWS_COLUMN,
+	...card.columns.map(({ id }) => id),
+];
+
+/** A table's `row_filter` as its grid shows it, leaving out a column whose conditions no one filter can show. */
+export function tableGridFilters(card: TableCard): DataGridFilters {
+	const filters: DataGridFilters = {};
+	for (const id of gridColumns(card)) {
+		const conditions = onColumn(card, id);
+		const filter =
+			id === ROWS_COLUMN ? rowsFilter(conditions) : numberFilter(conditions);
+		if (filter) filters[id] = filter;
+	}
+	return filters;
+}
+
+function rowsConditions({
+	type,
+	filter,
+}: DataGridColumnFilter): TableRowCondition[] {
+	const column = ROWS_COLUMN;
+	const value = filter == null || filter === "" ? undefined : String(filter);
+	if (type === "blank") return [{ column, operator: "in", values: [null] }];
+	if (type === "notBlank")
+		return [{ column, operator: "not in", values: [null] }];
+	if (value === undefined) return [];
+	if (type === "equals") return [{ column, operator: "in", values: [value] }];
+	if (type === "notEqual")
+		return [{ column, operator: "not in", values: [value] }];
+	return [];
+}
+
+function columnConditions(
+	column: string,
+	{ type, filter, filterTo }: DataGridColumnFilter,
+): TableRowCondition[] {
+	const value = (number: string | number | null | undefined) =>
+		number == null || number === "" ? undefined : String(number);
+	if (type === "blank") return [{ column, operator: "in", values: [null] }];
+	if (type === "notBlank")
+		return [{ column, operator: "not in", values: [null] }];
+	const from = value(filter);
+	if (from === undefined) return [];
+	if (type === "inRange") {
+		const to = value(filterTo);
+		return to === undefined
+			? []
+			: [
+					{ column, operator: ">=", values: [from] },
+					{ column, operator: "<=", values: [to] },
+				];
+	}
+	const operator = type ? COMPARED[type] : undefined;
+	return operator ? [{ column, operator, values: [from] }] : [];
+}
+
+/**
+ * The table with its grid's filters written to `row_filter`. A column the grid shows no
+ * filter for, before and after, keeps the conditions it held.
+ */
+export function withGridFilters(
+	card: TableCard,
+	filters: DataGridFilters,
+): TableCard {
+	const shown = tableGridFilters(card);
+	return {
+		...card,
+		row_filter: gridColumns(card).flatMap((id) => {
+			const filter = filters[id];
+			if (!filter) return shown[id] === undefined ? onColumn(card, id) : [];
+			return id === ROWS_COLUMN
+				? rowsConditions(filter)
+				: columnConditions(id, filter);
+		}),
+	};
+}
+
+/**
+ * Whether a row, by the name it shows and its values one per column in order, meets
+ * every condition. A condition with no value yet is not applied; a name matches
+ * ignoring case, as the grid's filter does.
+ */
+export function keepsRow(
+	conditions: readonly TableRowCondition[],
+	columns: readonly Formula[],
+	{ name, values }: { name: string | null; values: readonly (number | null)[] },
+): boolean {
+	return conditions.every(({ column, operator, values: wanted }) => {
+		if (column === ROWS_COLUMN) {
+			if (wanted.length === 0) return true;
+			const listed = wanted.some((each) =>
+				each === null || name === null
+					? each === name
+					: each.toLocaleLowerCase() === name.toLocaleLowerCase(),
+			);
+			return operator === "in"
+				? listed
+				: operator === "not in"
+					? !listed
+					: true;
+		}
+		const at = columns.findIndex(({ id }) => id === column);
+		if (at < 0) return true;
+		const value = values[at] ?? null;
+		if (wanted.length === 0) return true;
+		const listed = () =>
+			wanted.some((each) =>
+				each === null ? value === null : value === asNumber(each),
+			);
+		if (operator === "in") return listed();
+		if (operator === "not in") return !listed();
+		const bound = asNumber(wanted[0]);
+		if (Number.isNaN(bound)) return true;
+		if (value === null) return false;
+		switch (operator) {
+			case "=":
+				return value === bound;
+			case "!=":
+				return value !== bound;
+			case ">":
+				return value > bound;
+			case ">=":
+				return value >= bound;
+			case "<":
+				return value < bound;
+			default:
+				return value <= bound;
+		}
+	});
 }

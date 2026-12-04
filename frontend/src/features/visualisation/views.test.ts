@@ -1,6 +1,7 @@
 import type { Panel } from "@tz-ps-conductor/sdk/generated/model";
 import { expect, test } from "vitest";
-import type { Card } from "@/features/visualisation/model";
+import { tableGridFilters } from "@/features/visualisation/cards";
+import type { Card, TableCard } from "@/features/visualisation/model";
 import {
 	defaultCards,
 	presetContent,
@@ -12,12 +13,13 @@ import {
 } from "@/features/visualisation/views";
 import {
 	CHART_PRESETS,
-	INPUT_CARDS,
 	METRIC_PRESETS,
 	OBJECTIVE_CARD,
+	OVERVIEW_CARDS,
 	PRESETS,
 	presetCard,
-	RESULT_CARDS,
+	RESULTS_CARDS,
+	TABLE_PRESETS,
 } from "@/test/dashboards";
 
 const CARDS: Card[] = [
@@ -68,7 +70,10 @@ const CARDS: Card[] = [
 		sort: { column: 1, descending: true },
 		total: true,
 		filter: null,
-		row_filter: [{ column: "a", operator: ">", values: ["10"] }],
+		row_filter: [
+			{ column: "a", operator: ">", values: ["10"] },
+			{ column: "b", operator: "<", values: ["5"] },
+		],
 	},
 	{
 		kind: "table",
@@ -88,12 +93,11 @@ const CARDS: Card[] = [
 	OBJECTIVE_CARD,
 	{ ...(METRIC_PRESETS[0]?.card as Card), id: "co2" },
 	{
-		kind: "text",
+		kind: "markdown",
 		id: "note",
 		cols: 4,
 		rows: 3,
-		heading: "Read me",
-		note: "Weekly.",
+		markdown: "# Read me\n\n- Weekly.",
 	},
 ];
 
@@ -146,7 +150,7 @@ test("a chart is stored as its query and a display that holds its drawing", () =
 			rows: 9,
 			preset: "dispatch",
 			result: true,
-			type: "stacked-column",
+			type: "stacked-area",
 			resolution: "as-modelled",
 			x_limit: "all",
 			x: "time",
@@ -191,6 +195,31 @@ test("a table of several formulas sends them as expressions, and a run fact no q
 	});
 });
 
+test("a table's old column conditions, marked as the grid's or not, read back as grid filters without the mark", () => {
+	// Arrange
+	const panel = writePanel(CARDS[2] as Card);
+	const display = {
+		...panel.display,
+		row_filter: [
+			{ column: "a", operator: ">", values: ["10"] },
+			{ column: "b", operator: "<", values: ["5"], grid: true },
+		],
+	};
+
+	// Act
+	const read = readPanel({ ...panel, display }) as TableCard;
+
+	// Assert
+	expect(read.row_filter).toEqual([
+		{ column: "a", operator: ">", values: ["10"] },
+		{ column: "b", operator: "<", values: ["5"] },
+	]);
+	expect(tableGridFilters(read)).toEqual({
+		a: { filterType: "number", type: "greaterThan", filter: 10 },
+		b: { filterType: "number", type: "lessThan", filter: 5 },
+	});
+});
+
 const unreadable: [string, Panel][] = [
 	[
 		"a newer display",
@@ -223,6 +252,26 @@ const unreadable: [string, Panel][] = [
 			id: "p",
 			query: null,
 			display: (writePanel(CARDS[0] as Card).display as object) ?? {},
+		},
+	],
+	[
+		"a table with a rows filter entry that is not a condition",
+		{
+			...writePanel(CARDS[2] as Card),
+			display: {
+				...(writePanel(CARDS[2] as Card).display as object),
+				row_filter: [null],
+			},
+		},
+	],
+	[
+		"a table whose aggregate a table cannot draw",
+		{
+			...writePanel(CARDS[2] as Card),
+			query: {
+				...(writePanel(CARDS[2] as Card).query as object),
+				aggregate: "count",
+			},
 		},
 	],
 	[
@@ -273,6 +322,29 @@ const unreadable: [string, Panel][] = [
 		},
 	],
 	[
+		"a text card, which no build stores now",
+		{
+			id: "p",
+			query: null,
+			display: {
+				v: 1,
+				kind: "text",
+				cols: 12,
+				rows: 1,
+				heading: "Notes",
+				note: "",
+			},
+		},
+	],
+	[
+		"a Markdown card whose Markdown is not a string",
+		{
+			id: "p",
+			query: null,
+			display: { v: 1, kind: "markdown", cols: 12, rows: 1, markdown: 7 },
+		},
+	],
+	[
 		"a metric with a mistyped label",
 		{
 			id: "p",
@@ -289,6 +361,28 @@ const unreadable: [string, Panel][] = [
 		},
 	],
 ];
+
+test("a Markdown panel reads and writes back unchanged", () => {
+	// Arrange
+	const panel: Panel = {
+		id: "p",
+		query: null,
+		display: { v: 1, kind: "markdown", cols: 6, rows: 1, markdown: "# Hi" },
+	};
+
+	// Act
+	const card = readPanel(panel);
+
+	// Assert
+	expect(card).toEqual({
+		kind: "markdown",
+		id: "p",
+		cols: 6,
+		rows: 1,
+		markdown: "# Hi",
+	});
+	expect(writePanel(card)).toEqual(panel);
+});
 
 test.each(unreadable)(
 	"%s reads as a card that cannot be drawn and is written back unchanged",
@@ -377,20 +471,22 @@ test("a display of a version this build does not read is written back as it came
 	expect(written.display).toEqual(display);
 });
 
-test.each([...CHART_PRESETS, ...METRIC_PRESETS].map((each) => [each.id, each]))(
-	"the %s preset is added as it was drawn before",
-	(id, { card }) => {
-		// Arrange
-		const preset = PRESETS.find((each) => each.id === id);
-		if (!preset) throw new Error(`no preset ${id}`);
+test.each(
+	[...CHART_PRESETS, ...METRIC_PRESETS, ...TABLE_PRESETS].map((each) => [
+		each.id,
+		each,
+	]),
+)("the %s preset is added as it was drawn before", (id, { card }) => {
+	// Arrange
+	const preset = PRESETS.find((each) => each.id === id);
+	if (!preset) throw new Error(`no preset ${id}`);
 
-		// Act
-		const content = presetContent(preset);
+	// Act
+	const content = presetContent(preset);
 
-		// Assert
-		expect(content).toEqual(card);
-	},
-);
+	// Assert
+	expect(content).toEqual(card);
+});
 
 test("a preset this build does not know is added as a chart of its query", () => {
 	// Act
@@ -430,6 +526,60 @@ test("a preset this build does not know is added as a chart of its query", () =>
 	expect(byCarrier).toEqual(
 		expect.objectContaining({ cols: 6, rows: 7, type: "column", colour: null }),
 	);
+});
+
+test("a preset of several formulas is added as a table of a column for each, in order", () => {
+	// Act
+	const content = presetContent({
+		id: "storage-by-carrier",
+		title: "Storage by carrier",
+		query: {
+			component_type: "StorageUnit",
+			expressions: [
+				"StorageUnit.p_nom",
+				"StorageUnit.p_nom * StorageUnit.max_hours",
+			],
+			group_by: ["carrier"],
+			aggregate: "sum",
+		},
+	});
+
+	// Assert
+	expect(content).toEqual(
+		expect.objectContaining({
+			kind: "table",
+			title: null,
+			group_by: "carrier",
+			sort: null,
+			total: false,
+			columns: [
+				expect.objectContaining({
+					name: "Power",
+					expression: "StorageUnit.p_nom",
+				}),
+				expect.objectContaining({
+					name: "Energy",
+					unit: "MWh",
+					expression: "StorageUnit.p_nom * StorageUnit.max_hours",
+				}),
+			],
+		}),
+	);
+	expect(content).not.toHaveProperty("aggregate");
+});
+
+test("a table preset of means keeps its aggregate through a save", () => {
+	// Arrange
+	const preset = PRESETS.find(({ id }) => id === "generator-assumptions");
+	if (!preset) throw new Error("no generator-assumptions preset");
+	const content = presetContent(preset);
+
+	// Act
+	const panel = writePanel({ ...content, id: "assumptions" } as Card);
+
+	// Assert
+	expect(panel.query?.aggregate).toBe("mean");
+	expect(readPanel(panel)).toEqual({ ...content, id: "assumptions" });
 });
 
 test("a preset whose aggregate a chart cannot draw is not offered", () => {
@@ -478,26 +628,78 @@ test("a PyPSA network starts with Overview and Results as they were drawn before
 			revision: "",
 		},
 	]);
-	expect(views[0]?.cards).toEqual(INPUT_CARDS);
-	expect(views[1]?.cards).toEqual([
-		OBJECTIVE_CARD,
-		...METRIC_PRESETS.map(({ id, card }) => ({ ...card, id })),
-		...RESULT_CARDS,
-	]);
+	expect(views[0]?.cards).toEqual(OVERVIEW_CARDS);
+	expect(views[1]?.cards).toEqual(RESULTS_CARDS);
 	expect(startingViews("PyPSA", PRESETS)).toBe(views);
+});
+
+test("a starting layout draws a card at its size, type, trend, sort and total", () => {
+	// Act
+	const [overview, results] = startingViews("pypsa", PRESETS);
+	const card = (cards: Card[] | undefined, id: string) =>
+		cards?.find((each) => each.id === id);
+
+	// Assert
+	expect(card(overview?.cards, "total-capacity")).toEqual(
+		expect.objectContaining({ kind: "metric", cols: 3, rows: 2 }),
+	);
+	expect(card(overview?.cards, "storage-by-carrier")).toEqual(
+		expect.objectContaining({
+			kind: "table",
+			cols: 6,
+			rows: 6,
+			sort: { column: 1, descending: true },
+			total: true,
+		}),
+	);
+	expect(card(results?.cards, "objective")).toEqual(
+		expect.objectContaining({ cols: 3, rows: 3 }),
+	);
+	expect(card(results?.cards, "co2")).toEqual(
+		expect.objectContaining({ cols: 3, rows: 3, trend: true }),
+	);
+	expect(card(results?.cards, "generation-by-bus")).toEqual(
+		expect.objectContaining({
+			cols: 12,
+			rows: 14,
+			x: "time",
+			colour: "carrier",
+			facet: "bus",
+		}),
+	);
+	expect(card(results?.cards, "generation-by-carrier")).toEqual(
+		expect.objectContaining({
+			cols: 12,
+			sort: { column: 2, descending: true },
+			total: true,
+		}),
+	);
+	expect(
+		defaultCards("pypsa", PRESETS, true).map(({ id, cols, rows }) => [
+			id,
+			cols,
+			rows,
+		]),
+	).toEqual(results?.cards.map(({ id, cols, rows }) => [id, cols, rows]));
 });
 
 test("a preset the server does not offer is left out of a starting view", () => {
 	// Act
 	const [overview] = startingViews(
 		"pypsa",
-		PRESETS.filter(({ id }) => id !== "demand"),
+		PRESETS.filter(({ id }) => id !== "demand-by-bus"),
 	);
 
 	// Assert
 	expect(overview?.cards.map(({ id }) => id)).toEqual(
-		INPUT_CARDS.map(({ id }) => id).filter((id) => id !== "demand"),
+		OVERVIEW_CARDS.map(({ id }) => id).filter((id) => id !== "demand-by-bus"),
 	);
+	expect(
+		startingViews(
+			"pypsa",
+			PRESETS.filter(({ id }) => id !== "co2"),
+		)[1]?.cards.map(({ id }) => id),
+	).toEqual(RESULTS_CARDS.map(({ id }) => id).filter((id) => id !== "co2"));
 });
 
 test("a Calliope network starts with an empty Overview and its run's objective and solve time", () => {

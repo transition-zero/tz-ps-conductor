@@ -282,7 +282,8 @@ function keyRoles(answer: GroupedValues, settings: ChartSettings) {
 }
 
 // The legend toggles entries by label, so a label two groups share names its group.
-function groupLabels(
+/** A grouping's values as a chart labels them: a carrier by its name, no value as "—". */
+export function groupLabels(
 	i18n: I18n,
 	key: GroupKey,
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>,
@@ -605,6 +606,18 @@ function readsKnown(
 
 /** Whether a formula was written in the formula panel rather than picked from a list. */
 export const authored = (formula: Formula) => formula.id.startsWith("formula:");
+
+/** A formula written in the formula panel, named by its text where it is given no name. */
+export function writtenFormula(expression: string, named: string): Formula {
+	// Line breaks only: spaces inside a quoted name tell components apart.
+	const text = expression.replace(/\s*\n\s*/g, " ").trim();
+	return {
+		id: `formula:${text}`,
+		name: named.trim() || text,
+		expression,
+		unit: null,
+	};
+}
 
 /**
  * The charts a version can draw: each needs results when it reads them, and every
@@ -1084,6 +1097,24 @@ export function exportName(
 		.map((part) => String(part).padStart(2, "0"))
 		.join("-");
 	return `${network} - ${title} - ${date}`.replace(/[\\/:*?"<>|\p{Cc}]/gu, "");
+}
+
+/**
+ * A Markdown card's name: the text of its first heading, else of its first non-blank
+ * line, without its Markdown and cut to 80 characters.
+ * @example markdownName("Intro\n\n## **Key** findings") // "Key findings"
+ */
+export function markdownName(markdown: string) {
+	const lines = markdown.split("\n").filter((line) => line.trim() !== "");
+	const line =
+		lines.find((each) => /^\s{0,3}#{1,6}\s/.test(each)) ?? lines[0] ?? "";
+	const text = line
+		.replace(/^\s*(#{1,6}\s+|>\s*|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)/, "")
+		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+		.replace(/(\*\*|__|~~|\*|_|`)(.+?)\1/g, "$2")
+		.replace(/\\(.)/g, "$1")
+		.trim();
+	return [...text].length > 80 ? `${[...text].slice(0, 79).join("")}…` : text;
 }
 
 /**

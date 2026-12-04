@@ -3,11 +3,13 @@ import type { ViewWrite } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getQueryNetworkValuesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListFrameworkViewPresetsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getListNetworkViewsQueryKey } from "@tz-ps-conductor/sdk/generated/views/views";
 import { getWriteNetworkViewMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
 import { HttpResponse } from "msw";
+
 import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { SAVE_PAUSE } from "@/features/visualisation/constants";
 import {
@@ -19,7 +21,13 @@ import {
 	dashboardActions,
 	useDashboardSaves,
 } from "@/features/visualisation/use-dashboards";
-import { dashboardsServer, INPUT_CARDS } from "@/test/dashboards";
+import { readPanel } from "@/features/visualisation/views";
+
+import {
+	dashboardsServer,
+	INPUT_CARDS,
+	OVERVIEW_CARDS,
+} from "@/test/dashboards";
 import {
 	renderWithQuery,
 	renderWithRouter,
@@ -53,6 +61,8 @@ beforeEach(() => {
 				derived_values: [],
 			}),
 		),
+		// The starting cards draw; what they read is not under test.
+		getQueryNetworkValuesMockHandler(),
 		...dashboards.handlers,
 	);
 });
@@ -60,12 +70,30 @@ beforeEach(() => {
 const writes = () =>
 	dashboards.state.requests.filter(({ method }) => method === "PUT");
 
-async function addTwoCharts() {
-	for (const _ of [1, 2]) {
-		const [add] = await screen.findAllByRole("button", { name: "Add chart" });
-		await userEvent.click(add as HTMLElement);
-		await userEvent.click(await screen.findByRole("button", { name: "Done" }));
-	}
+// The editor takes typing at its own selection once it has the focus; a click would
+// measure the page.
+async function writeMarkdown(text: string) {
+	const box = await screen.findByRole("textbox", { name: "New Markdown" });
+	await waitFor(() => expect(box).toHaveFocus());
+	await userEvent.type(box, text, { skipClick: true });
+}
+
+async function addMarkdown(heading: string) {
+	const [add] = await screen.findAllByRole("button", { name: "Add card" });
+	await userEvent.click(add as HTMLElement);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /^Markdown/ }),
+	);
+	await writeMarkdown(`# ${heading}`);
+	await userEvent.click(screen.getByRole("button", { name: /^Add to / }));
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: /^Add to / })).toBeNull(),
+	);
+}
+
+async function addTwoCards() {
+	await addMarkdown("First");
+	await addMarkdown("Second");
 }
 
 /**
@@ -110,7 +138,7 @@ test("changes made together are saved once, on the revision last read, and the b
 	const endPauses = holdSavePauses();
 
 	// Act
-	await addTwoCharts();
+	await addTwoCards();
 	expect(screen.getByText("Saving…")).toBeVisible();
 	expect(writes()).toEqual([]);
 	endPauses();
@@ -135,14 +163,13 @@ test("a dashboard changed elsewhere stops saving until Reload shows the server's
 	}));
 
 	// Act
-	await addTwoCharts();
+	await addTwoCards();
 
 	// Assert
 	expect(
 		await screen.findByText("This dashboard changed elsewhere."),
 	).toBeVisible();
-	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
-	await userEvent.click(await screen.findByRole("button", { name: "Done" }));
+	await addMarkdown("Third");
 	await new Promise((resolve) => setTimeout(resolve, 700));
 	expect(writes()).toHaveLength(1);
 
@@ -163,7 +190,7 @@ test("Overwrite with mine saves this browser's copy over the server's", async ()
 		...each,
 		revision: "elsewhere",
 	}));
-	await addTwoCharts();
+	await addTwoCards();
 	await screen.findByText("This dashboard changed elsewhere.");
 
 	// Act
@@ -201,7 +228,7 @@ test("a save refused for another reason keeps the change on screen and offers Re
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Act
-	await addTwoCharts();
+	await addTwoCards();
 
 	// Assert
 	expect(await screen.findByText("The dashboard was not saved")).toBeVisible();
@@ -229,7 +256,7 @@ test("a network that has saved nothing shows its starting views and writes nothi
 
 	// Assert
 	expect(
-		await screen.findByText(`${INPUT_CARDS.length} cards · Saved`),
+		await screen.findByText(`${OVERVIEW_CARDS.length} cards · Saved`),
 	).toBeVisible();
 	expect(router.state.location.pathname).toBe(`${PAGE}/default`);
 	expect(
@@ -243,19 +270,21 @@ test("the first change saves the starting views in order, then the change, and t
 	dashboards = dashboardsServer([]);
 	server.use(...dashboards.handlers);
 	const { router } = await renderWithRouter({ initialLocation: PAGE });
-	await screen.findByText(`${INPUT_CARDS.length} cards · Saved`);
+	await screen.findByText(`${OVERVIEW_CARDS.length} cards · Saved`);
+	const endPauses = holdSavePauses();
 
 	// Act
-	await addTwoCharts();
+	await addTwoCards();
+	endPauses();
 
 	// Assert
 	expect(
-		await screen.findByText(`${INPUT_CARDS.length + 2} cards · Saved`),
+		await screen.findByText(`${OVERVIEW_CARDS.length + 2} cards · Saved`),
 	).toBeVisible();
 	expect(dashboards.state.requests).toEqual([
 		expect.objectContaining({
 			method: "POST",
-			body: { ...STARTING.overview, cards: INPUT_CARDS },
+			body: { ...STARTING.overview, cards: OVERVIEW_CARDS },
 		}),
 		expect.objectContaining({
 			method: "POST",
@@ -273,7 +302,7 @@ test("the first change saves the starting views in order, then the change, and t
 	).toEqual(["bus", "carrier"]);
 	expect(dashboards.state.dashboards.map(({ id }) => id)).toEqual(["d1", "d2"]);
 	expect(dashboards.state.dashboards[0]?.cards).toHaveLength(
-		INPUT_CARDS.length + 2,
+		OVERVIEW_CARDS.length + 2,
 	);
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe(`${PAGE}/d1`),
@@ -284,19 +313,19 @@ test("the first change saves the starting views in order, then the change, and t
 test("an encoded link to a card on a starting view opens the view saved from it", async () => {
 	// Arrange
 	dashboards = dashboardsServer([
-		{ id: "d1", name: "Summary", cards: INPUT_CARDS, layout: "default" },
+		{ id: "d1", name: "Summary", cards: OVERVIEW_CARDS, layout: "default" },
 	]);
 	server.use(...dashboards.handlers);
 
 	// Act
 	const { router } = await renderWithRouter({
-		initialLocation: `${PAGE}/%64efault/cards/demand?tab=filters`,
+		initialLocation: `${PAGE}/%64efault/cards/demand-by-bus?tab=filters`,
 	});
 
 	// Assert
 	await waitFor(() =>
 		expect(router.state.location.href).toBe(
-			`${PAGE}/d1/cards/demand?tab=filters`,
+			`${PAGE}/d1/cards/demand-by-bus?tab=filters`,
 		),
 	);
 });
@@ -348,6 +377,35 @@ test("a link to a starting view, and to a card on it, opens the view saved from 
 		}),
 	).toBeInTheDocument();
 	expect(screen.queryByText("That dashboard no longer exists")).toBeNull();
+});
+
+test("a card this build cannot read keeps its place and is saved back as it came", async () => {
+	// Arrange
+	const later = {
+		id: "later",
+		query: null,
+		display: { v: 2, kind: "map", cols: 6, rows: 3, title: "Buses" },
+	};
+	dashboards = dashboardsServer([
+		{ id: "default", name: "Overview", cards: [readPanel(later)] },
+	]);
+	server.use(...dashboards.handlers);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await addMarkdown("First");
+
+	// Assert
+	expect(
+		screen.getByText("This card needs a newer version of Conductor."),
+	).toBeVisible();
+	expect(screen.getByText("Buses")).toBeVisible();
+	await waitFor(() => expect(writes()).toHaveLength(1));
+	expect(
+		dashboards.state.dashboards[0]?.cards.map((card) =>
+			card.kind === "unreadable" ? card.panel : card.kind,
+		),
+	).toEqual([later, "markdown"]);
 });
 
 describe("writes to one dashboard", () => {
@@ -513,6 +571,56 @@ describe("writes to one dashboard", () => {
 
 		// Assert
 		expect(dashboards.state.dashboards.map(({ id }) => id)).toEqual(["a", "b"]);
+	});
+
+	test("a metric switched to a formula is not sent until it has one", async () => {
+		// Arrange
+		const metric: Card = {
+			id: "m",
+			kind: "metric",
+			cols: 3,
+			rows: 2,
+			label: "",
+			trend: false,
+			source: {
+				kind: "formula",
+				component_type: "Generator",
+				value: { id: "", name: "", expression: "", unit: null },
+				aggregate: "sum",
+				filter: null,
+			},
+		};
+		const { actions } = await actionsOn([{ id: "a", name: "A", cards: [] }]);
+
+		// Act
+		actions.change("a", (cards) => [...cards, metric]);
+		await new Promise((resolve) => setTimeout(resolve, SAVE_PAUSE + 100));
+		const puts = dashboards.state.requests.filter(
+			({ method }) => method === "PUT",
+		).length;
+		actions.change("a", (cards) =>
+			cards.map((card) =>
+				card.kind === "metric" && card.source.kind === "formula"
+					? {
+							...card,
+							source: {
+								...card.source,
+								value: {
+									id: "attribute:Generator.p_nom",
+									name: "p_nom",
+									expression: "Generator.p_nom",
+									unit: null,
+								},
+							},
+						}
+					: card,
+			),
+		);
+
+		// Assert
+		await settled();
+		expect(puts).toBe(0);
+		expect(stored("a")?.cards.at(-1)?.id).toBe("m");
 	});
 
 	test("a rename and a card change made while it saves are sent one after the other", async () => {

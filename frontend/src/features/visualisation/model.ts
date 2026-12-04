@@ -64,6 +64,9 @@ export interface TableCard extends Placed {
 	sort: TableSort | null;
 	total: boolean;
 	filter: ValueFilter | null;
+	/** How each column combines a row's components; a sum when absent. */
+	aggregate?: Exclude<PanelQueryAggregate, "sum" | "count">;
+	/** The grid's column filters, the rows column's under `ROWS_COLUMN`, applied to the rows returned. */
 	row_filter?: TableRowCondition[];
 }
 
@@ -87,10 +90,9 @@ export interface MetricCard extends Placed {
 	trend: boolean;
 }
 
-export interface TextCard extends Placed {
-	kind: "text";
-	heading: string;
-	note: string;
+export interface MarkdownCard extends Placed {
+	kind: "markdown";
+	markdown: string;
 }
 
 /** A panel this build cannot read, kept as it came so a save writes it back unchanged. */
@@ -104,12 +106,12 @@ export type Card =
 	| ChartCard
 	| TableCard
 	| MetricCard
-	| TextCard
+	| MarkdownCard
 	| UnreadableCard;
 
 type Unplaced<T> = T extends Placed ? Omit<T, "id"> : never;
 export type CardContent = Unplaced<
-	ChartCard | TableCard | MetricCard | TextCard
+	ChartCard | TableCard | MetricCard | MarkdownCard
 >;
 
 /**

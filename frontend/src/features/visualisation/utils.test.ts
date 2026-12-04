@@ -20,6 +20,7 @@ import {
 	dataTable,
 	dropLineSide,
 	isCustomised,
+	markdownName,
 	readableMeasures,
 	readsResults,
 	shapeOf,
@@ -1462,6 +1463,34 @@ test("a formula is parsed once, however often the charts that read it are checke
 	expect(
 		parses.calls.filter((each) => each === "Link.p_nom_once"),
 	).toHaveLength(1);
+});
+
+test.each([
+	[
+		"the first heading",
+		"Intro line\n\n## **Key** findings\n\n# Later",
+		"Key findings",
+	],
+	[
+		"the first line where there is no heading",
+		"\n\n- [x] See [the *plan*](https://example.org)",
+		"See the plan",
+	],
+	["nothing for an empty card", "  \n", ""],
+])(
+	"a Markdown card is named by %s, without its Markdown",
+	(_, markdown, name) => {
+		expect(markdownName(markdown)).toBe(name);
+	},
+);
+
+test("a Markdown card's name is cut to 80 characters with an ellipsis", () => {
+	// Act
+	const name = markdownName(`# ${"a".repeat(100)}`);
+
+	// Assert
+	expect([...name]).toHaveLength(80);
+	expect(name.endsWith("a…")).toBe(true);
 });
 
 test("the drop line sits in the gap the dragged tab would land in", () => {

@@ -1,4 +1,5 @@
 import { linkOptions } from "@tanstack/react-router";
+import { pageSearch } from "@/features/visualisation/dashboards";
 
 export function tabLinks(
 	project: string,
@@ -75,6 +76,9 @@ export function componentTypeLink(
 			});
 }
 
+// The page filter stays in the address as the dashboard, the card and the version change.
+const keptPage = (search: Record<string, unknown>) => pageSearch(search);
+
 /** One dashboard of the Visualisation tab, at `version` or the current one. */
 export function dashboardLink(
 	project: string,
@@ -86,17 +90,23 @@ export function dashboardLink(
 		? linkOptions({
 				to: "/projects/$project/networks/$name/visualisation/$dashboard",
 				params: { project, name, dashboard },
+				search: keptPage,
 			})
 		: linkOptions({
 				to: "/projects/$project/networks/$name/versions/$version/visualisation/$dashboard",
 				params: { project, name, version, dashboard },
+				search: keptPage,
 			});
 }
 
-/** What a card's editor opens on: its Filters tab, and its settings hidden for full view. */
+/**
+ * What a card's editor opens on: its Filters tab, its settings hidden for full view, and
+ * for the card `new` the kind of card being added.
+ */
 export interface CardSearch {
 	tab?: "filters";
 	panel?: "hidden";
+	kind?: "chart" | "table" | "metric" | "markdown";
 }
 
 /** A dashboard card in its editor, at `version` or the current one. */
@@ -108,16 +118,20 @@ export function cardLink(
 	card: string,
 	search: CardSearch = {},
 ) {
+	const kept = (held: Record<string, unknown>) => ({
+		...keptPage(held),
+		...search,
+	});
 	return version === null
 		? linkOptions({
 				to: "/projects/$project/networks/$name/visualisation/$dashboard/cards/$card",
 				params: { project, name, dashboard, card },
-				search,
+				search: kept,
 			})
 		: linkOptions({
 				to: "/projects/$project/networks/$name/versions/$version/visualisation/$dashboard/cards/$card",
 				params: { project, name, version, dashboard, card },
-				search,
+				search: kept,
 			});
 }
 

@@ -62,6 +62,7 @@ import {
 	type ValueChoice,
 	type ValueGroup,
 	valueChoices,
+	writtenFormula,
 } from "@/features/visualisation/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -199,9 +200,7 @@ export function CustomisePanel(props: CustomiseProps) {
 	const { settings, catalogue, network, readOnly = false, onChange } = props;
 	const solved = network.results_run_id != null;
 	const onApplyFormula = (expression: string, named: string) => {
-		const text = oneLine(expression);
-		const name = named.trim() || text;
-		const formula = { id: `formula:${text}`, name, expression, unit: null };
+		const formula = writtenFormula(expression, named);
 		const choice = formulaChoice(
 			formula,
 			catalogue.descriptions,
@@ -853,7 +852,7 @@ function CustomiseOptions({
 	);
 }
 
-function CustomiseFormula({
+export function CustomiseFormula({
 	visible,
 	network,
 	initial,
@@ -1030,7 +1029,7 @@ function CustomiseFormulaWrite({
 	);
 }
 
-function CustomiseOption({
+export function CustomiseOption({
 	id,
 	icon,
 	label,
@@ -1057,19 +1056,21 @@ function CustomiseOption({
 	);
 }
 
-function CustomiseSelect({
+export function CustomiseSelect({
 	id,
 	icon,
 	label,
 	value,
 	items,
 	onChange,
+	disabled,
 	children,
 }: {
 	id: string;
 	icon: ReactNode;
 	label: string;
 	value: string;
+	disabled?: boolean;
 	items: readonly {
 		value: string;
 		label: string;
@@ -1092,6 +1093,7 @@ function CustomiseSelect({
 			<Select
 				value={value}
 				items={items}
+				disabled={disabled}
 				onValueChange={(next: string | null) => {
 					if (next !== null && next !== value) onChange(next);
 				}}
@@ -1121,12 +1123,13 @@ function CustomiseSelect({
 	);
 }
 
-function CustomiseValue({
+export function CustomiseValue({
 	id,
 	choices,
 	picked,
 	onPick,
 	onWriteFormula,
+	disabled = false,
 	children,
 }: {
 	id: string;
@@ -1134,6 +1137,7 @@ function CustomiseValue({
 	picked: ValueChoice | undefined;
 	onPick: (choice: ValueChoice) => void;
 	onWriteFormula?: () => void;
+	disabled?: boolean;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -1152,6 +1156,7 @@ function CustomiseValue({
 		>
 			<ComboboxTrigger
 				id={id}
+				disabled={disabled}
 				className="flex h-7.5 w-full items-center gap-1.5 rounded-md border border-input bg-card ps-2.5 pe-2 text-start text-sm outline-none hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 [&>svg:last-child]:ms-auto"
 			>
 				{children}
@@ -1203,7 +1208,7 @@ function CustomiseValue({
 	);
 }
 
-function CustomiseHeader({
+export function CustomiseHeader({
 	onHide,
 	className,
 	children,
@@ -1234,7 +1239,7 @@ function CustomiseHeader({
 	);
 }
 
-function CustomiseTitle({
+export function CustomiseTitle({
 	className,
 	children,
 }: {

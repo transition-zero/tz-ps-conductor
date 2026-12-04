@@ -33,11 +33,17 @@ export function useCardResize({
 	card,
 	grid,
 	leastRows,
+	leastCols = 3,
+	fixedRows = false,
 	onResize,
 }: {
 	card: () => HTMLElement | null;
 	grid: () => HTMLElement | null;
 	leastRows: number;
+	/** The narrowest width the card takes, in twelfths. */
+	leastCols?: ChartCardCols;
+	/** Whether the card's height is its content's, so a drag changes its width only. */
+	fixedRows?: boolean;
 	onResize: (cols: ChartCardCols, rows: number) => void;
 }) {
 	const [resize, setResize] = useState<CardResize>();
@@ -103,11 +109,13 @@ export function useCardResize({
 			: from.edge.includes("w")
 				? -dx
 				: 0;
-		const down = from.edge.startsWith("s")
-			? dy
-			: from.edge.startsWith("n")
-				? -dy
-				: 0;
+		const down = fixedRows
+			? 0
+			: from.edge.startsWith("s")
+				? dy
+				: from.edge.startsWith("n")
+					? -dy
+					: 0;
 		const room = Math.min(width, from.room);
 		const next = {
 			width: Math.min(room, Math.max(0, from.width + sideways)),
@@ -115,13 +123,15 @@ export function useCardResize({
 		};
 		// A card drawn wider than it is saved keeps its saved width until the drag
 		// reaches another.
-		const snapped = snapCols(next.width, width, room);
+		const snap = (drawn: number) =>
+			Math.max(leastCols, snapCols(drawn, width, room)) as ChartCardCols;
+		const snapped = snap(next.width);
 		show({
 			edge: from.edge,
 			...next,
-			cols: snapped === snapCols(from.width, width, room) ? from.cols : snapped,
+			cols: snapped === snap(from.width) ? from.cols : snapped,
 			rows:
-				from.edge === "e" || from.edge === "w"
+				fixedRows || from.edge === "e" || from.edge === "w"
 					? from.rows
 					: snapRows(next.height, leastRows),
 			x: event.clientX,

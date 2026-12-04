@@ -3,6 +3,7 @@ import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/n
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getQueryNetworkValuesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { getWriteNetworkViewMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
@@ -11,9 +12,9 @@ import { beforeEach, expect, test, vi } from "vitest";
 import {
 	DEFAULT_DASHBOARDS,
 	dashboardsServer,
-	INPUT_CARDS,
 	OBJECTIVE_CARD,
-	RESULT_CARDS,
+	OVERVIEW_CARDS,
+	RESULTS_CARDS,
 } from "@/test/dashboards";
 import {
 	act,
@@ -595,7 +596,7 @@ test("Restore default shows only on a starting view once its cards were edited, 
 		...DEFAULT_DASHBOARDS.map((each) => ({ ...each, cards: [] })),
 		{ id: "saved-1", name: "Mine", cards: [] },
 	]);
-	server.use(...dashboards.handlers);
+	server.use(...dashboards.handlers, getQueryNetworkValuesMockHandler());
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Act
@@ -604,7 +605,7 @@ test("Restore default shows only on a starting view once its cards were edited, 
 	// Assert
 	await waitFor(() =>
 		expect(
-			screen.getByText(`${INPUT_CARDS.length} cards · Saved`),
+			screen.getByText(`${OVERVIEW_CARDS.length} cards · Saved`),
 		).toBeVisible(),
 	);
 	expect(dashboards.state.requests).toEqual([
@@ -613,7 +614,7 @@ test("Restore default shows only on a starting view once its cards were edited, 
 			dashboard: "default",
 			body: {
 				name: "Overview",
-				cards: INPUT_CARDS,
+				cards: OVERVIEW_CARDS,
 				needs_results: false,
 				layout: "default",
 			},
@@ -644,7 +645,12 @@ test("Restore default on Results puts back its run facts, formula metrics and ch
 	dashboards = dashboardsServer(
 		DEFAULT_DASHBOARDS.map((each) => ({ ...each, cards: [] })),
 	);
-	server.use(...dashboards.handlers, getGetRunMockHandler());
+	// The restored cards draw; what they read is not under test.
+	server.use(
+		...dashboards.handlers,
+		getGetRunMockHandler(),
+		getQueryNetworkValuesMockHandler(),
+	);
 	await renderWithRouter({ initialLocation: `${PAGE}/results` });
 
 	// Act
@@ -656,13 +662,7 @@ test("Restore default on Results puts back its run facts, formula metrics and ch
 			dashboards.state.dashboards
 				.find(({ id }) => id === "results")
 				?.cards.map(({ id, kind }) => [id, kind]),
-		).toEqual([
-			["objective", "metric"],
-			["co2", "metric"],
-			["total-curtailment", "metric"],
-			["peak-line-loading", "metric"],
-			...RESULT_CARDS.map(({ id }) => [id, "chart"]),
-		]),
+		).toEqual(RESULTS_CARDS.map(({ id, kind }) => [id, kind])),
 	);
 	expect(dashboards.state.requests.at(-1)?.body).toEqual(
 		expect.objectContaining({ name: "Results" }),
