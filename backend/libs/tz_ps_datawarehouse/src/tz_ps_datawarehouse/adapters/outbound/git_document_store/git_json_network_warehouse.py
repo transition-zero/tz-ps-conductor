@@ -1099,8 +1099,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if record.exists() or self.is_a_rename_pending(key) or not self.exists(key):
             return
         marker = _git.build_network_mirror_ref(project, name)
-        if _git.find_ref_sha(self._root, marker) is not None:
-            _git.delete_refs(self._root, [marker])
+        stale = _git.find_ref_sha(self._root, marker)
+        # A publish that lands after this check moves the marker, and keeps it.
+        if record.exists():
+            return
+        if stale is not None:
+            _git.delete_ref_unless_moved(self._root, marker, stale)
         with self._mirror.hold(key):
             if not record.exists() and self.exists(key):
                 self._publish_version(key, project, name, self._get_commit_sha(key, None))

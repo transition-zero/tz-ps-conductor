@@ -1656,6 +1656,7 @@ class GroupedColumn(BaseModel):
     unit: str | None
     component_types: list[str]
     series: list[GroupedSeries]
+    time: ReducedTime | None
 
 
 class GroupedValues(BaseModel):

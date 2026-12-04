@@ -156,7 +156,9 @@ def read_grouped_values(
             sorted({key for answer in answers for key in answer.ignored_page_keys})
         ),
         columns=tuple(
-            GroupedColumn(answer.expression, answer.unit, answer.component_types, series)
+            GroupedColumn(
+                answer.expression, answer.unit, answer.component_types, series, answer.time
+            )
             for answer, series in zip(answers, laid_out, strict=True)
         ),
     )

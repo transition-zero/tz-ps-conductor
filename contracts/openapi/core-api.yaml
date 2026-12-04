@@ -176,8 +176,9 @@ components:
       required: true
       schema: {type: string, minLength: 1}
       description: >-
-        The view's `id`, as the server set it. `default` and `results` name the
-        two views a network of a framework that declares both starts with.
+        The view's `id`, as the server set it when the view was created. A network
+        that has saved no view holds none on the server; the frontend builds any
+        starting layout itself.
     ViewIfMatch:
       name: If-Match
       in: header
@@ -2009,7 +2010,7 @@ components:
     GroupedColumn:
       type: object
       description: What one formula of `expressions` answers, over the answer's shared `keys`.
-      required: [expression, unit, component_types, series]
+      required: [expression, unit, component_types, series, time]
       properties:
         expression: {type: string, description: 'The formula, as sent.'}
         unit:
@@ -2027,6 +2028,16 @@ components:
           description: >-
             As the answer's own `series`, laid out over the shared `keys`: null where
             the formula holds no value for the group.
+        time:
+          oneOf:
+            - $ref: '#/components/schemas/ReducedTime'
+            - type: 'null'
+          description: >-
+            How this formula's time was reduced, as the answer's `time` says for the
+            formula alone; null for a formula that does not vary over time. Formulas of
+            one answer can reduce differently: on snapshots that are not one hour
+            long, a measure sums over time while a formula of inputs averages. The
+            answer's own `time` is the first column's that is not null.
 
     ReducedTime:
       type: object
@@ -6262,7 +6273,8 @@ paths:
 
         The copy also takes the views its source has saved, with the same ids, as
         a second step after the network is written. A copy whose source has saved none
-        follows its framework's default, as the source does.
+        holds none either; the frontend builds its starting layout, as it does for the
+        source.
       requestBody:
         required: true
         content:

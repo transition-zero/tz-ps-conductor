@@ -951,7 +951,8 @@ export const useDeleteNetwork = <TError = ErrorType<Error>,
  *
  * The copy also takes the views its source has saved, with the same ids, as
  * a second step after the network is written. A copy whose source has saved none
- * follows its framework's default, as the source does.
+ * holds none either; the frontend builds its starting layout, as it does for the
+ * source.
  * @summary Copy a network under a new name.
  */
 export const copyNetwork = async (project: string,
@@ -1015,7 +1016,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  *
  * The copy also takes the views its source has saved, with the same ids, as
  * a second step after the network is written. A copy whose source has saved none
- * follows its framework's default, as the source does.
+ * holds none either; the frontend builds its starting layout, as it does for the
+ * source.
  * @summary Copy a network under a new name.
  */
 export const useCopyNetwork = <TError = ErrorType<Error>,
