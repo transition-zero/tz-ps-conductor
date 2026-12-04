@@ -22,7 +22,6 @@ from threading import Lock
 from typing import Annotated, Any, Final, NamedTuple, TypeVar, override
 from urllib.parse import quote
 
-import tz_ps_workflow
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from fastapi import Body as RequestBody
 from fastapi.exceptions import RequestValidationError
@@ -195,6 +194,7 @@ from tz_ps_conductor.dependencies import (
     get_export_executor,
     get_object_store,
     get_workflow_run_store,
+    read_takeover_seconds,
 )
 from tz_ps_conductor.errors import (
     ComponentEditRefusedError,
@@ -375,6 +375,7 @@ def build_network_exports_dependency(executor: ExportExecutorDep) -> NetworkExpo
 
 NetworkExportsDep = Annotated[NetworkExports, Depends(build_network_exports_dependency)]
 MaxImportBytes = Annotated[int, Depends(read_max_import_bytes)]
+TakeoverSeconds = Annotated[float, Depends(read_takeover_seconds)]
 LiveEvaluationLimitsDep = Annotated[LiveEvaluationLimits, Depends(read_live_evaluation_limits)]
 CheckReleases = Annotated[bool, Depends(read_check_releases)]
 VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
@@ -4814,23 +4815,27 @@ def get_workflow_run(
     responses=schemas.build_problem_responses(404),
     tags=["workflow-runs"],
     description=(
-        "Cancel a queued or running workflow run. The run stops before its next step, and "
+        "Cancels a queued or running workflow run. The run stops before its next step, and "
         "a solve it runs now is asked to stop: the step reads the mark about once a second, "
-        "and the solver "
-        "stops when it next reads the request. A step that is not a solve runs to its end "
-        "and keeps its output. A solve that began to write its results runs to its end and "
-        "keeps its result, and the run waits for it. A run that no live process holds reads "
-        "`cancelled` at once, so a run waiting for a process with its step package does not "
-        "hold its workflow; no process is then left to ask its solve to stop. Cancelling a "
-        "run that has ended changes nothing."
+        "and the solver stops when it next reads the request. A step that is not a solve "
+        "runs to its end and keeps its output. A solve that began to write its results runs "
+        "to its end and keeps its result. The run waits for that solve, and then stops "
+        "before its next step. A run that no live process holds reads `cancelled` at once, "
+        "so a run waiting for a process with its step package does not hold its workflow "
+        "for good. No process is then left to ask its solve to stop, so a solve that "
+        "another process still runs ends on its own. Cancelling a run that has ended "
+        "changes nothing, and answers the run as it ended."
     ),
 )
 def cancel_workflow_run(
-    run_id: WorkflowRunIdSegment, store: WorkflowRunStoreDep
+    run_id: WorkflowRunIdSegment,
+    store: WorkflowRunStoreDep,
+    object_store: ObjectStoreDep,
+    projects: ProjectsDep,
+    takeover_seconds: TakeoverSeconds,
 ) -> schemas.WorkflowRun:
-    # Through the module: this file's own `get_workflow_run` is the read route, which the
-    # contract's operation id names.
-    tz_ps_workflow.get_workflow_run(run_id).cancel()
+    run = build_run_handle(store.get(run_id), store, object_store, projects, takeover_seconds)
+    run.cancel()
     return build_workflow_run_resource(store.get(run_id))
 
 
@@ -4938,9 +4943,10 @@ def get_workflow_run_step_preview(
     store: WorkflowRunStoreDep,
     object_store: ObjectStoreDep,
     projects: ProjectsDep,
+    takeover_seconds: TakeoverSeconds,
     step: StepKeyQuery,
 ) -> schemas.StepPreview:
-    run = build_run_handle(store.get(run_id), store, object_store, projects)
+    run = build_run_handle(store.get(run_id), store, object_store, projects, takeover_seconds)
     with _validate_readable_run():
         return _build_step_preview(run.get_step_preview(step))
 
@@ -4970,10 +4976,11 @@ def save_workflow_run_step_output(
     store: WorkflowRunStoreDep,
     object_store: ObjectStoreDep,
     projects: ProjectsDep,
+    takeover_seconds: TakeoverSeconds,
     response: Response,
     body: schemas.SaveStepOutputRequest,
 ) -> schemas.NetworkReference:
-    run = build_run_handle(store.get(run_id), store, object_store, projects)
+    run = build_run_handle(store.get(run_id), store, object_store, projects, takeover_seconds)
     with _validate_readable_run():
         saved = run.save_step_output(
             body.step_key,
