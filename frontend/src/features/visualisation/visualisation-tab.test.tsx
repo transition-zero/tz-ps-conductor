@@ -5753,7 +5753,7 @@ test("the Columns section lists the table's columns first, ticked and in order, 
 	).toBe(false);
 });
 
-test("a value ticked under the pointer stays in its group, ticked, until the pointer leaves the list; the count and the saved columns change at once", async () => {
+test("a ticked value moves at once to the end of In the table, where it can be moved; the count and the saved columns change with it", async () => {
 	// Arrange
 	respond = tableAnswer;
 	serve([TABLE]);
@@ -5762,12 +5762,26 @@ test("a value ticked under the pointer stays in its group, ticked, until the poi
 
 	// Act
 	await userEvent.click(box(panel, "capital_cost"));
+
+	// Assert
+	expect(sectionOf(box(panel, "capital_cost"))).toBe("In the table");
+	expect(box(panel, "capital_cost")).toBeChecked();
+	expect(moves(panel)).toEqual([
+		"Move p_nom",
+		"Move marginal_cost",
+		"Move Cost per efficiency",
+		"Move capital_cost",
+	]);
+	expect(
+		within(panel).getByRole("button", { name: /^Move capital_cost/ }),
+	).toBeEnabled();
+
+	// Act
 	await userEvent.click(box(panel, "efficiency"));
 
 	// Assert
 	expect(within(panel).getByText("5 of 24")).toBeVisible();
-	expect(box(panel, "capital_cost")).toBeChecked();
-	expect(sectionOf(box(panel, "capital_cost"))).not.toBe("In the table");
+	expect(moves(panel).at(-1)).toBe("Move efficiency");
 	await pastSavePause();
 	expect(savedCard("table")).toMatchObject({
 		columns: [
@@ -5778,22 +5792,9 @@ test("a value ticked under the pointer stays in its group, ticked, until the poi
 			expect.objectContaining({ expression: "Generator.efficiency" }),
 		],
 	});
-
-	// Act
-	fireEvent.pointerLeave(columnList(panel));
-
-	// Assert
-	expect(sectionOf(box(panel, "capital_cost"))).toBe("In the table");
-	expect(moves(panel)).toEqual([
-		"Move p_nom",
-		"Move marginal_cost",
-		"Move Cost per efficiency",
-		"Move capital_cost",
-		"Move efficiency",
-	]);
 });
 
-test("a value ticked from the keyboard moves into In the table once the focus leaves the list", async () => {
+test("a value ticked from the keyboard moves into In the table at once, keeping the focus on its box", async () => {
 	// Arrange
 	respond = tableAnswer;
 	serve([TABLE]);
@@ -5803,20 +5804,14 @@ test("a value ticked from the keyboard moves into In the table once the focus le
 
 	// Act
 	await userEvent.keyboard(" ");
-	await userEvent.tab();
-
-	// Assert
-	expect(sectionOf(box(panel, "capital_cost"))).not.toBe("In the table");
-
-	// Act
-	act(() => within(panel).getByRole("searchbox").focus());
 
 	// Assert
 	expect(sectionOf(box(panel, "capital_cost"))).toBe("In the table");
 	expect(box(panel, "capital_cost")).toBeChecked();
+	expect(document.activeElement).toBe(box(panel, "capital_cost"));
 });
 
-test("the search narrows both parts of the list, and a change to it settles what was ticked", async () => {
+test("the search narrows both parts of the list, and a value ticked under it moves into In the table at once", async () => {
 	// Arrange
 	respond = tableAnswer;
 	serve([TABLE]);
@@ -5837,8 +5832,6 @@ test("the search narrows both parts of the list, and a change to it settles what
 
 	// Act
 	await userEvent.click(box(panel, "capital_cost"));
-	expect(sectionOf(box(panel, "capital_cost"))).not.toBe("In the table");
-	await userEvent.type(search, "{Backspace}");
 
 	// Assert
 	expect(sectionOf(box(panel, "capital_cost"))).toBe("In the table");
@@ -5847,6 +5840,56 @@ test("the search narrows both parts of the list, and a change to it settles what
 		"Move Cost per efficiency",
 		"Move capital_cost",
 	]);
+});
+
+test("a ticked column shows in the table at once, the others keeping their values, while its own are read", async () => {
+	// Arrange
+	let release = () => {};
+	respond = (body) =>
+		(body.expressions?.length ?? 1) > 3
+			? new Promise((resolve) => {
+					release = () => resolve(tableAnswer(body));
+				})
+			: tableAnswer(body);
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	const grid = await findGrid(
+		screen.getByRole("region", { name: "p_nom and 2 more by carrier" }),
+	);
+
+	// Act
+	await userEvent.click(box(panel, "capital_cost"));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			grid.querySelector(
+				'.ag-header-cell[col-id="attribute:Generator.capital_cost"]',
+			),
+		).not.toBeNull(),
+	);
+	expect(gridRows(grid).find(([label]) => label === "solar")).toEqual([
+		"solar",
+		"30",
+		"1",
+		"0.25",
+		"—",
+	]);
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(gridRows(grid).find(([label]) => label === "solar")).toEqual([
+			"solar",
+			"30",
+			"1",
+			"0.25",
+			"8",
+		]),
+	);
 });
 
 test("unticking a column in the table sends it back to its group and out of the saved columns", async () => {

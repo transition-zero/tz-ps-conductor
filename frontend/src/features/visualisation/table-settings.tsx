@@ -2,7 +2,7 @@ import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { useLingui } from "@lingui/react/macro";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
 	type ColumnChecklistItem,
 	ColumnChecklistList,
@@ -85,14 +85,7 @@ export function TableSettings({
 	const groupLabels = useGroupLabels();
 	const [writing, setWriting] = useState(false);
 	const [query, setQuery] = useState("");
-	// Ticked in a group but drawn there until the list settles, so nothing jumps under the pointer.
-	const [pending, setPending] = useState<readonly string[]>([]);
 	const [flash, setFlash] = useState<readonly string[]>([]);
-	const settle = () => {
-		if (pending.length === 0) return;
-		setFlash(pending);
-		setPending([]);
-	};
 	const solved = network.results_run_id != null;
 	const settings = formulaSettings(card);
 	const full = card.columns.length >= MOST_COLUMNS;
@@ -140,17 +133,11 @@ export function TableSettings({
 	);
 	const listed = (formula: Formula) =>
 		labels.get(formula.id) ?? nameOf(i18n, formula);
-	const top = card.columns.filter(
-		(formula) =>
-			!pending.includes(formula.id) &&
-			columnChecklistMatch(query, [listed(formula), formula.expression]),
+	const top = card.columns.filter((formula) =>
+		columnChecklistMatch(query, [listed(formula), formula.expression]),
 	);
 	const check = (formula: Formula, checked: boolean) => {
-		setPending((ids) =>
-			checked
-				? [...ids, formula.id]
-				: ids.filter((each) => each !== formula.id),
-		);
+		if (checked) setFlash((ids) => [...ids, formula.id]);
 		onChange(
 			withColumns(
 				card,
@@ -310,13 +297,7 @@ export function TableSettings({
 							{count}
 						</span>
 					</span>
-					<ColumnChecklistSearch
-						value={query}
-						onChange={(next) => {
-							setQuery(next);
-							settle();
-						}}
-					/>
+					<ColumnChecklistSearch value={query} onChange={setQuery} />
 					<DragDropProvider
 						onDragEnd={({ operation: { source }, canceled }) => {
 							if (canceled || !isSortable(source)) return;
@@ -333,7 +314,6 @@ export function TableSettings({
 						<ColumnChecklistList
 							query={query}
 							className="min-h-0"
-							onLeave={settle}
 							lead={
 								top.length > 0
 									? {
@@ -361,10 +341,7 @@ export function TableSettings({
 								label: value,
 								toggle: false,
 								items: items
-									.filter(
-										({ formula }) =>
-											!taken.has(formula.id) || pending.includes(formula.id),
-									)
+									.filter(({ formula }) => !taken.has(formula.id))
 									.map(({ label, formula }) => ({
 										id: formula.id,
 										name: label,
@@ -500,6 +477,12 @@ function TableSettingsColumn({
 		index,
 		disabled: readOnly,
 	});
+	// A ticked column arrives here as its box in a group goes, taking the focus with it.
+	const arrived = useRef(flash);
+	useEffect(() => {
+		if (arrived.current && document.activeElement === document.body)
+			document.getElementById(id)?.focus();
+	}, [id]);
 	const item: ColumnChecklistItem = {
 		id: formula.id,
 		name: authored(formula) ? (
