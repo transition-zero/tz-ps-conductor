@@ -4248,7 +4248,7 @@ components:
       additionalProperties: false
       description: >-
         What a run starts with. A variable the body leaves out takes the workflow's own
-        default.
+        default, or, where the body names an earlier run, the value that run gave it.
       properties:
         values:
           type: object
@@ -4256,8 +4256,11 @@ components:
           additionalProperties: true
           description: >-
             The value of each variable of the workflow, as JSON. A variable of type
-            NetworkRef takes an object of `project`, `name` and an optional `version_id`,
-            which must be the network's current version.
+            NetworkRef takes an object of `project`, `name` and an optional `version_id`.
+            A start takes the network's current version, and a `version_id` that names
+            another version is refused. A run from a step may name any version the network
+            still holds, because the run reuses outputs that were worked out from the
+            version the earlier run pinned.
         solve_params:
           type: [object, "null"]
           additionalProperties:

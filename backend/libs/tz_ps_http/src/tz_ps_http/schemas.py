@@ -1168,9 +1168,10 @@ def _validate_no_reserved_value_name(values: dict[str, JsonValue]) -> dict[str, 
 
 class WorkflowRunCreate(BaseModel):
     """``values`` holds the value of each variable of the workflow, as JSON. A variable the
-    body leaves out takes the workflow's own default. ``up_to`` names the step, the pass or
-    the loop the run stops after. ``from_run_id`` with ``from_step_key`` start the run from a
-    step of an earlier run, reusing what that run recorded before it (#1436 decision 7).
+    body leaves out takes the workflow's own default, or, where the body names an earlier run,
+    the value that run gave it. ``up_to`` names the step, the pass or the loop the run stops
+    after. ``from_run_id`` with ``from_step_key`` start the run from a step of an earlier run,
+    reusing what that run recorded before it (#1436 decision 7).
 
     A body that leaves ``solve_params`` out reuses the earlier run's, and one that gives an
     empty object clears them, so the two cannot share a default."""

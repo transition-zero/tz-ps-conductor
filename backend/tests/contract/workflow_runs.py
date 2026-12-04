@@ -379,6 +379,21 @@ def test_a_start_from_a_run_that_has_not_ended_answers_409(client: TestClient) -
     assert answered.json()["type"].endswith("/earlier-run-not-ended")
 
 
+def test_a_start_from_a_live_run_of_another_workflow_answers_422_not_409(
+    client: TestClient,
+) -> None:
+    """A caller who waited for that run to end would then meet this refusal, so the refusal
+    that holds whatever the run does comes first."""
+    _store_workflow(client)
+    other = _store_workflow(client, {**_FORM, "name": "other"})
+    live = _write_a_live_run(other, workflow_name="other")
+
+    answered = _start(client, {**_START, "from_run_id": live, "from_step_key": "save"})
+
+    assert answered.status_code == 422, answered.text
+    assert answered.json()["type"].endswith("/earlier-run-of-another-workflow")
+
+
 def test_a_start_from_a_step_the_workflow_does_not_hold_answers_422(client: TestClient) -> None:
     ended = _write_an_ended_run(_store_workflow(client))
 

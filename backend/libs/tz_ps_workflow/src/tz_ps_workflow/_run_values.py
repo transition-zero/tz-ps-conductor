@@ -40,14 +40,23 @@ def build_stored_run_values(graph: WorkflowGraph, given: Mapping[str, object]) -
 
 
 def build_continued_run_values(
-    graph: WorkflowGraph, given: Mapping[str, object]
+    graph: WorkflowGraph, given: Mapping[str, object], earlier: Mapping[str, JsonValue]
 ) -> dict[str, object]:
-    """The values of a run that continues an earlier run of a stored workflow. A
-    ``NetworkRef`` keeps the version that the earlier run pinned, where a fresh start takes
+    """The values of a run that continues an earlier run of a stored workflow. A variable
+    ``given`` leaves out takes the value ``earlier`` gave it, read through the type this
+    version gives it, and every value refused, inherited or given, comes back in one error.
+
+    A ``NetworkRef`` keeps the version that the earlier run pinned, where a fresh start takes
     the current version alone: the outputs that the continuation reuses were worked out from
     that version, so a later one would leave the run reading two networks. A run that saves a
     new version of its own network makes this the usual case, not a rare one."""
-    return _build_values_or_raise(graph, given, _build_pinned_value)
+
+    def build_value(variable: Variable, given: Mapping[str, object]) -> object:
+        if variable.name not in given and variable.name in earlier:
+            return _parse_earlier_value(variable, earlier[variable.name])
+        return _build_pinned_value(variable, given)
+
+    return _build_values_or_raise(graph, given, build_value)
 
 
 def _build_values_or_raise(
@@ -78,37 +87,10 @@ def build_run_from_values(
     of ``graph``, through the type that ``graph`` gives it."""
     kept = {
         variable.name: _parse_earlier_value(variable, earlier[variable.name])
-        for variable in _list_inherited_variables(graph, earlier, given)
-    }
-    return {**kept, **given}
-
-
-def build_stored_run_from_values(
-    graph: WorkflowGraph, earlier: Mapping[str, JsonValue], given: Mapping[str, object]
-) -> dict[str, object]:
-    """``build_run_from_values`` for a run of a stored version: every variable whose earlier
-    value this code cannot read comes back in one error, as every refused value of a start
-    does, so a form shows each one at once. The remedy for each is to give it a value."""
-    kept: dict[str, object] = {}
-    failures: list[RunValueFailure] = []
-    for variable in _list_inherited_variables(graph, earlier, given):
-        try:
-            kept[variable.name] = _parse_earlier_value(variable, earlier[variable.name])
-        except TypeMismatchError as refused:
-            failures.append(RunValueFailure(variable.name, str(refused)))
-    if failures:
-        raise InvalidRunValuesError(failures)
-    return {**kept, **given}
-
-
-def _list_inherited_variables(
-    graph: WorkflowGraph, earlier: Mapping[str, JsonValue], given: Mapping[str, object]
-) -> list[Variable]:
-    return [
-        variable
         for variable in graph.variables
         if variable.name in earlier and variable.name not in given
-    ]
+    }
+    return {**kept, **given}
 
 
 def serialize_run_values(

@@ -11,6 +11,7 @@ from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunInProgressE
 from tz_ps_models import NetworkRef, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import (
+    EarlierRunNotStoredError,
     EarlierRunOfAnotherWorkflowError,
     InvalidRunValuesError,
     ProjectWorkflows,
@@ -465,6 +466,58 @@ def test_a_run_from_a_step_names_each_inherited_value_the_new_version_refuses(
 
     assert [failure.variable for failure in refused.value.failures] == ["step_mw"]
     assert "20.0" in str(refused.value)
+
+
+def test_a_run_from_a_step_names_a_refused_inherited_value_beside_a_refused_given_one(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """Every refused value of a start comes back in one error, so a form shows each one at
+    once. The inherited value and the given value are read in one pass for that reason."""
+    # Arrange
+    first = _store(workflows)
+    earlier = get_finished_run(first.run(base=base))
+    second = workflows.save(
+        _build_with_text_step_mw(), title="Second", expected_version_id=first.version.version_id
+    )
+
+    # Act, Assert
+    with pytest.raises(InvalidRunValuesError) as refused:
+        second.run_from(earlier, "save", stepmw="twenty")
+
+    assert [failure.variable for failure in refused.value.failures] == ["stepmw", "step_mw"]
+
+
+def test_a_run_from_a_run_of_a_builder_of_the_same_name_is_refused(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A builder that a notebook ran names no stored version, and its code is not this
+    version's even where the two share a project and a name."""
+    # Arrange
+    stored = _store(workflows)
+    elsewhere = get_finished_run(_build().run(project=RUN_PROJECT, base=base))
+
+    # Act, Assert
+    with pytest.raises(EarlierRunNotStoredError):
+        stored.run_from(elsewhere, "save", base=base)
+
+
+def test_a_keyed_retry_that_names_another_version_of_a_network_is_a_different_request(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A continuation can name a version that is not current, so the version a caller gives
+    is part of the request, where a start that gives none takes whatever is current."""
+    # Arrange
+    stored = _store(workflows)
+    earlier = get_finished_run(stored.run(base=base))
+    pinned = earlier.values["base"]
+    assert isinstance(pinned, NetworkRef)
+    current = pinned.model_copy(update={"version_id": _read_current_version(base)})
+    assert current != pinned
+    get_finished_run(stored.run_from(earlier, "save", base=pinned, idempotency_key="version-1"))
+
+    # Act, Assert
+    with pytest.raises(IdempotencyConflictError):
+        stored.run_from(earlier, "save", base=current, idempotency_key="version-1")
 
 
 def _build_with_text_step_mw() -> Workflow:

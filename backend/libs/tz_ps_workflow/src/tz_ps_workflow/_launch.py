@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from pydantic import JsonValue
 from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunStore
 from tz_ps_models import (
     NetworkRef,
@@ -38,7 +39,6 @@ from tz_ps_workflow._run_values import (
     build_continued_run_values,
     build_run_from_values,
     build_run_values,
-    build_stored_run_from_values,
     build_stored_run_values,
     serialize_run_values,
 )
@@ -61,7 +61,9 @@ class RunArguments:
     """``workflow_version_id`` names the stored version the run runs, and is ``None`` for a
     run of a builder that no project stores. A stored run follows the rules of #1439: every
     refused value comes back in one error, and a network variable takes the current version
-    alone. ``start`` is the start of a run from a step, which ``run_workflow_from`` checked."""
+    alone. ``start`` is the start of a run from a step, which ``run_workflow_from`` checked.
+    ``earlier_values`` are the values of the run that ``start`` continues, which a variable
+    the caller leaves out takes its value from."""
 
     project: str
     values: Mapping[str, object]
@@ -69,13 +71,16 @@ class RunArguments:
     workflow_version_id: str | None = None
     up_to: str | None = None
     start: RunStart = RunStart(None)
+    earlier_values: Mapping[str, JsonValue] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class RunFromArguments:
-    """``project`` and ``workflow_version_id`` are the stored workflow the new run belongs
-    to. They are not taken from the earlier run, which may be of another project's workflow
-    of the same name, or of an older version of this one."""
+    """``project`` and ``workflow_version_id`` name the stored workflow the caller opened, and
+    are ``None`` for a run of a builder. The project is the check that the earlier run is a
+    run of that workflow, which may be of another project's workflow of the same name; the
+    run itself runs in the earlier run's project. The version is the one the new run records,
+    and a run of a builder records the earlier run's."""
 
     step_key: object
     values: Mapping[str, object]
@@ -93,34 +98,32 @@ def run_workflow_from(
     idempotency_key: str | None = None,
 ) -> WorkflowRun:
     store = get_workflow_run_store()
-    record = _get_ended_record(store, earlier)
+    record = _get_record(store, earlier)
     project = _get_earlier_project(record)
     _validate_same_workflow(record, graph, arguments.project)
+    _validate_the_earlier_run_is_stored(record, arguments.workflow_version_id)
+    _validate_the_earlier_run_ended(record)
     _record_the_earlier_outputs_used(store, record.run_id)
     step_key = validate_start_key(graph, arguments.step_key)
     start = load_run_start(store, graph, earlier_run_id=record.run_id, step_key=step_key)
     outputs = StepOutputs(record.run_id, get_object_store(), build_output_types(graph))
     start.validate_earlier_outputs(graph, outputs)
     request = record.request
-    version_id = (
-        arguments.workflow_version_id
-        if arguments.workflow_version_id is not None
-        else request.workflow_version_id
-    )
-    # A run of a stored version answers every value its code cannot read at once, as a start
-    # of one answers every refused value.
-    build_values = build_run_from_values if version_id is None else build_stored_run_from_values
-    values = build_values(graph, request.values, arguments.values)
     solve_params = (
         request.solve_params if arguments.solve_params is None else arguments.solve_params
     )
     run_arguments = RunArguments(
         project,
-        values,
+        arguments.values,
         solve_params,
-        workflow_version_id=version_id,
+        workflow_version_id=(
+            arguments.workflow_version_id
+            if arguments.workflow_version_id is not None
+            else request.workflow_version_id
+        ),
         up_to=arguments.up_to,
         start=start,
+        earlier_values=request.values,
     )
     return run_workflow(graph, run_arguments, idempotency_key=idempotency_key)
 
@@ -165,16 +168,35 @@ def _record_the_earlier_outputs_used(store: WorkflowRunStore, run_id: str) -> No
         )
 
 
-def _get_ended_record(store: WorkflowRunStore, earlier: object) -> WorkflowRunRecord:
+def _get_record(store: WorkflowRunStore, earlier: object) -> WorkflowRunRecord:
     if not isinstance(earlier, WorkflowRun):
         raise TypeMismatchError(f"the run starts from {earlier!r}, which is not a WorkflowRun")
-    record = store.get(earlier.run_id)
+    return store.get(earlier.run_id)
+
+
+def _validate_the_earlier_run_is_stored(
+    record: WorkflowRunRecord, workflow_version_id: str | None
+) -> None:
+    """A run of a builder names no version, and its code is not the stored version's even
+    where the two share a project and a name, so a run of a stored version reuses nothing
+    that it recorded."""
+    if workflow_version_id is None or record.request.workflow_version_id is not None:
+        return
+    raise EarlierRunNotStoredError(
+        f"the earlier run {record.run_id!r} names no stored version of "
+        f"{record.request.workflow_name!r}, and a run from a step of a stored workflow reuses "
+        "the outputs of a run of a version"
+    )
+
+
+def _validate_the_earlier_run_ended(record: WorkflowRunRecord) -> None:
+    """Checked after the refusals that hold whatever the run does, so a caller that waits for
+    the run to end does not then meet one of them."""
     if not record.status.is_terminal:
         raise EarlierRunNotEndedError(
             f"the earlier run {record.run_id!r} is {record.status.value}, and a run from a step "
             "reuses the outputs of a run that has ended"
         )
-    return record
 
 
 def run_workflow(
@@ -338,19 +360,37 @@ def _validate_retry_matches(
     idempotency_key: str,
 ) -> None:
     """A key answers its first run only for the same request. The comparison leaves out what
-    resolution decides, the pinned version of a ``NetworkRef`` and a variable the body omits,
-    because those move between a start and its retry without the caller changing anything."""
+    resolution decides, the version a ``NetworkRef`` with none pins and a variable the body
+    omits, because those move between a start and its retry without the caller changing
+    anything."""
     stored_values = dict(held.request.values)
-    given = {
-        name: _build_comparable_value(value)
+    differs = any(
+        not _is_same_value(stored_values[name], value)
         for name, value in arguments.values.items()
         if name in stored_values
-    }
-    differs = any(
-        _build_comparable_value(stored_values[name]) != value for name, value in given.items()
     )
     if differs or _build_retry_identity(held) != _build_asked_identity(graph, arguments):
         raise IdempotencyConflictError(idempotency_key)
+
+
+def _is_same_value(stored: object, asked: object) -> bool:
+    """A ``NetworkRef`` the caller gives with no version is the same value whatever version
+    the start pinned. One that names a version is part of the request, because a run from a
+    step can ask for a version that is not the network's current one."""
+    if _build_comparable_value(stored) != _build_comparable_value(asked):
+        return False
+    version = _read_version(asked)
+    return version is None or version == _read_version(stored)
+
+
+def _read_version(value: object) -> str | None:
+    """The version a ``NetworkRef`` names, as the caller gave it or as the store holds it."""
+    if isinstance(value, NetworkRef):
+        return value.version_id
+    if isinstance(value, Mapping):
+        named = value.get("version_id")
+        return named if isinstance(named, str) else None
+    return None
 
 
 def _build_comparable_value(value: object) -> object:
@@ -404,10 +444,11 @@ def _find_run_already_held(idempotency_key: str | None) -> WorkflowRunRecord | N
 
 def _build_values(graph: WorkflowGraph, arguments: RunArguments) -> dict[str, object]:
     if arguments.workflow_version_id is None:
-        return build_run_values(graph, arguments.values)
-    if arguments.start.step_key is not None:
-        return build_continued_run_values(graph, arguments.values)
-    return build_stored_run_values(graph, arguments.values)
+        inherited = build_run_from_values(graph, arguments.earlier_values, arguments.values)
+        return build_run_values(graph, inherited)
+    if arguments.start.step_key is None:
+        return build_stored_run_values(graph, arguments.values)
+    return build_continued_run_values(graph, arguments.values, arguments.earlier_values)
 
 
 def _validate_project(project: object) -> str:
