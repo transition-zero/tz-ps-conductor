@@ -16,6 +16,7 @@ import type {
 	Formula,
 	MetricCard,
 	TableCard,
+	TableRowCondition,
 } from "@/features/visualisation/model";
 import LAYOUTS from "@/features/visualisation/starting-layouts.json";
 
@@ -68,6 +69,23 @@ const TABLE_AGGREGATES = oneOf<NonNullable<TableCard["aggregate"]>>([
 ]);
 
 type Named = Omit<Formula, "expression">;
+
+const ROW_OPERATORS = oneOf<TableRowCondition["operator"]>([
+	"in",
+	"not in",
+	">",
+	">=",
+	"<",
+	"<=",
+	"=",
+	"!=",
+]);
+const isRowCondition = (value: unknown): value is TableRowCondition =>
+	isFields(value) &&
+	isText(value.column) &&
+	ROW_OPERATORS(value.operator) &&
+	Array.isArray(value.values) &&
+	value.values.every(isTextOrNull);
 
 const isNamed = (value: unknown): value is Named =>
 	isFields(value) &&
@@ -139,7 +157,15 @@ function readTable(display: Fields, query: PanelQuery | null) {
 				typeof sort.descending === "boolean")
 		) ||
 		typeof total !== "boolean" ||
-		!(row_filter === undefined || Array.isArray(row_filter))
+		!(
+			row_filter === undefined ||
+			(Array.isArray(row_filter) && row_filter.every(isRowCondition))
+		) ||
+		!(
+			query.aggregate === undefined ||
+			query.aggregate === "sum" ||
+			TABLE_AGGREGATES(query.aggregate)
+		)
 	)
 		return undefined;
 	return {
@@ -156,9 +182,11 @@ function readTable(display: Fields, query: PanelQuery | null) {
 		filter: query.filter ?? null,
 		...(TABLE_AGGREGATES(query.aggregate) && { aggregate: query.aggregate }),
 		...(row_filter !== undefined && {
-			row_filter: (row_filter as NonNullable<TableCard["row_filter"]>).map(
-				({ column, operator, values }) => ({ column, operator, values }),
-			),
+			row_filter: row_filter.map(({ column, operator, values }) => ({
+				column,
+				operator,
+				values,
+			})),
 		}),
 	} satisfies Omit<TableCard, "id" | "cols" | "rows">;
 }

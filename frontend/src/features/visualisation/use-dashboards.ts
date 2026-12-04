@@ -48,6 +48,10 @@ interface Unsaved {
 	conflict?: number;
 }
 
+const unfinished = (card: Card) =>
+	card.kind === "metric" &&
+	card.source.kind === "formula" &&
+	card.source.value.expression === "";
 // The tab order's write queue; no view has an empty id.
 const ORDER = "";
 
@@ -250,6 +254,8 @@ export function dashboardActions(
 			if (real(id) !== id) return;
 			const now = unsavedOf(id);
 			if (now === undefined || now.state === "conflict") return;
+			// The server refuses an empty formula; the change goes once a value is picked.
+			if (now.draft.cards.some(unfinished)) return;
 			hold(id, { draft: now.draft, state: "saving" });
 			landed(
 				id,

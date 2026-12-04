@@ -214,7 +214,7 @@ export function TableCard({
 		}));
 		const kept = made.filter((row) =>
 			keepsRow(card.row_filter ?? [], card.columns, {
-				key: row.empty ? null : row.id,
+				name: row.empty ? null : row.label,
 				values: row.values,
 			}),
 		);
@@ -267,8 +267,7 @@ export function TableCard({
 				suppressMovable: true,
 				filter: "text",
 				filterOptions: ROWS_FILTER_OPTIONS,
-				// The saved filter compares the rows' key, so the grid does too.
-				filterValueGetter: ({ data }) => (data?.empty ? null : data?.id),
+				filterValueGetter: ({ data }) => (data?.empty ? null : data?.label),
 				cellClass: "font-medium",
 				sortingOrder: ["asc", "desc"],
 				comparator: (_a, _b, rowA, rowB, descending) =>

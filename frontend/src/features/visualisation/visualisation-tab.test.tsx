@@ -6177,7 +6177,7 @@ test("a table holding 24 columns can take no more, and its columns can still be 
 	).toBeDisabled();
 });
 
-test("a new table is written on Add once it has a column, sorted by its rows, A to Z", async () => {
+test("a new table is written on Add once it has a column, sorted by its first formula, largest first", async () => {
 	// Arrange
 	respond = tableAnswer;
 	serve([presetCard("installed-capacity")]);
@@ -6204,7 +6204,7 @@ test("a new table is written on Add once it has a column, sorted by its rows, A 
 		component_type: "Generator",
 		group_by: "carrier",
 		columns: [expect.objectContaining({ expression: "Generator.p_nom" })],
-		sort: { column: null, descending: false },
+		sort: { column: 0, descending: true },
 	});
 });
 

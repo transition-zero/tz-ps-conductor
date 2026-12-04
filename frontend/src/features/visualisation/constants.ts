@@ -46,7 +46,8 @@ export const GROUPS_KEPT = {
 	12: 100,
 } as const;
 export const SMALLEST_CHART = { cols: 3, rows: 5 } as const;
-// The most points a metric's trend asks for: the finest resolution that fits.
+// The most points a metric's trend asks for: the finest resolution that fits. Past
+// five years even monthly gives more, and the trend takes monthly.
 export const TREND_POINTS = 60;
 
 export const NO_FILTER: ChartFilter = Object.freeze({

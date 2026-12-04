@@ -781,7 +781,7 @@ function VisualisationTabCharts({
 					);
 	const settingsPanel = editing?.panel === "hidden" ? null : panel;
 	const area = gridWidth || titleRow?.clientWidth || 0;
-	// A metric or a text card is drawn at its dashboard size, not stretched.
+	// A metric is drawn at its dashboard size, not stretched.
 	const sized = (card: Card, content: ReactNode) => (
 		<ScrollArea
 			className="min-h-0 min-w-0 flex-1 rounded-lg border border-border-strong border-dashed"
@@ -907,7 +907,14 @@ function VisualisationTabCharts({
 				viewportClassName="*:flex *:min-h-full"
 			>
 				<div className="flex flex-1 flex-col items-center justify-center p-4">
-					<div className="w-full max-w-4xl">
+					<div
+						className="w-full max-w-full"
+						style={{
+							width: area
+								? cardWidth(drawnCols(target.cols, area), area)
+								: undefined,
+						}}
+					>
 						<Suspense>
 							<MarkdownCardEditor
 								key={target.id}

@@ -573,6 +573,56 @@ describe("writes to one dashboard", () => {
 		expect(dashboards.state.dashboards.map(({ id }) => id)).toEqual(["a", "b"]);
 	});
 
+	test("a metric switched to a formula is not sent until it has one", async () => {
+		// Arrange
+		const metric: Card = {
+			id: "m",
+			kind: "metric",
+			cols: 3,
+			rows: 2,
+			label: "",
+			trend: false,
+			source: {
+				kind: "formula",
+				component_type: "Generator",
+				value: { id: "", name: "", expression: "", unit: null },
+				aggregate: "sum",
+				filter: null,
+			},
+		};
+		const { actions } = await actionsOn([{ id: "a", name: "A", cards: [] }]);
+
+		// Act
+		actions.change("a", (cards) => [...cards, metric]);
+		await new Promise((resolve) => setTimeout(resolve, SAVE_PAUSE + 100));
+		const puts = dashboards.state.requests.filter(
+			({ method }) => method === "PUT",
+		).length;
+		actions.change("a", (cards) =>
+			cards.map((card) =>
+				card.kind === "metric" && card.source.kind === "formula"
+					? {
+							...card,
+							source: {
+								...card.source,
+								value: {
+									id: "attribute:Generator.p_nom",
+									name: "p_nom",
+									expression: "Generator.p_nom",
+									unit: null,
+								},
+							},
+						}
+					: card,
+			),
+		);
+
+		// Assert
+		await settled();
+		expect(puts).toBe(0);
+		expect(stored("a")?.cards.at(-1)?.id).toBe("m");
+	});
+
 	test("a rename and a card change made while it saves are sent one after the other", async () => {
 		// Arrange
 		const { actions } = await actionsOn([{ id: "a", name: "A", cards: [] }]);

@@ -12,6 +12,7 @@ import type {
 	DataGridFilters,
 } from "@/components/data-grid";
 import { NO_FILTER } from "@/features/visualisation/constants";
+import { sentFilter } from "@/features/visualisation/filters";
 import type {
 	Card,
 	CardContent,
@@ -363,11 +364,12 @@ export function metricQuery(
 	const { source } = card;
 	if (source.kind !== "formula" || source.value.expression === "")
 		return undefined;
+	const filter = sentFilter(source.filter);
 	return {
 		expression: source.value.expression,
 		group_by: trend ? ["time"] : [],
 		aggregate: source.aggregate,
-		...(source.filter && { filter: source.filter }),
+		...(filter && { filter }),
 		...(time && { time }),
 	};
 }
@@ -383,7 +385,8 @@ export function tableQuery(
 ): ValueQuery | undefined {
 	const [first, ...more] = card.columns;
 	if (first === undefined || card.group_by === "") return undefined;
-	const filtered = framework.toLowerCase() === "pypsa" && card.filter;
+	const filtered =
+		framework.toLowerCase() === "pypsa" && sentFilter(card.filter);
 	return {
 		...(more.length === 0
 			? { expression: first.expression }
@@ -399,7 +402,8 @@ export function tableQuery(
 
 /**
  * A table's columns with one taken out or moved, its sort following the formula it
- * sorted by; a new table, and one whose sorted column goes, sorts by its rows, A to Z.
+ * sorted by; a new table sorts by its first formula, largest first, and one whose sorted
+ * column goes sorts by its rows, A to Z.
  */
 export function withColumns(
 	card: TableCard,
@@ -423,7 +427,9 @@ export function withColumns(
 					? card.sort
 					: at >= 0 && card.sort
 						? { ...card.sort, column: at }
-						: { column: null, descending: false },
+						: card.sort === null
+							? { column: 0, descending: true }
+							: { column: null, descending: false },
 	};
 }
 
@@ -610,18 +616,23 @@ export function withGridFilters(
 }
 
 /**
- * Whether a row, by its rows' key and its values one per column in order, meets every
- * condition. A condition with no value yet is not applied.
+ * Whether a row, by the name it shows and its values one per column in order, meets
+ * every condition. A condition with no value yet is not applied; a name matches
+ * ignoring case, as the grid's filter does.
  */
 export function keepsRow(
 	conditions: readonly TableRowCondition[],
 	columns: readonly Formula[],
-	{ key, values }: { key: string | null; values: readonly (number | null)[] },
+	{ name, values }: { name: string | null; values: readonly (number | null)[] },
 ): boolean {
 	return conditions.every(({ column, operator, values: wanted }) => {
 		if (column === ROWS_COLUMN) {
 			if (wanted.length === 0) return true;
-			const listed = wanted.includes(key);
+			const listed = wanted.some((each) =>
+				each === null || name === null
+					? each === name
+					: each.toLocaleLowerCase() === name.toLocaleLowerCase(),
+			);
 			return operator === "in"
 				? listed
 				: operator === "not in"

@@ -1,12 +1,15 @@
 import { expect, test } from "vitest";
 import {
 	keepsRow,
+	metricQuery,
 	ROWS_COLUMN,
 	tableGridFilters,
+	tableQuery,
 	withGridFilters,
 } from "@/features/visualisation/cards";
 import type {
 	Formula,
+	MetricCard,
 	TableCard,
 	TableRowCondition,
 } from "@/features/visualisation/model";
@@ -180,13 +183,56 @@ test.each([
 	[on(P_NOM, ">=", ["1,000"]), [1000, 1], true],
 	[on(P_NOM, "<", []), [null, 1], true],
 	[on(formula("gone"), "<", ["0"]), [5, 1], true],
-	[ROWS("in", ["wind"]), [1, 1], true],
-	[ROWS("in", ["gas"]), [1, 1], false],
+	[ROWS("in", ["onshore WIND"]), [1, 1], true],
+	[ROWS("in", ["onwind"]), [1, 1], false],
+	[ROWS("not in", ["Onshore wind"]), [1, 1], false],
 	[ROWS("not in", [null]), [1, 1], true],
 ] as const)("%o keeps the row %o: %s", (condition, values, kept) => {
 	// Act
-	const keeps = keepsRow([condition], TABLE.columns, { key: "wind", values });
+	const keeps = keepsRow([condition], TABLE.columns, {
+		name: "Onshore wind",
+		values,
+	});
 
 	// Assert
 	expect(keeps).toBe(kept);
+});
+
+test("a table and a metric send only their applied filter rows, numbers made plain", () => {
+	// Arrange
+	const filter = {
+		component_type: "Generator",
+		match: "all" as const,
+		conditions: [
+			{ key: "p_nom", operator: ">=" as const, values: ["1,000"] },
+			{ key: "carrier", operator: "in" as const, values: [] },
+		],
+	};
+	const metric: MetricCard = {
+		id: "m",
+		kind: "metric",
+		cols: 3,
+		rows: 2,
+		label: "Capacity",
+		trend: false,
+		source: {
+			kind: "formula",
+			component_type: "Generator",
+			value: { ...P_NOM },
+			aggregate: "sum",
+			filter,
+		},
+	};
+	const sent = {
+		...filter,
+		conditions: [{ key: "p_nom", operator: ">=", values: ["1000"] }],
+	};
+
+	// Act
+	const table = tableQuery({ ...TABLE, filter }, "pypsa", { conditions: [] });
+	const number = metricQuery(metric);
+
+	// Assert
+	expect(table?.filter).toEqual(sent);
+	expect(number?.filter).toEqual(sent);
 });

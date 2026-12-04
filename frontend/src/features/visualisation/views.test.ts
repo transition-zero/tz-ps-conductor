@@ -255,6 +255,26 @@ const unreadable: [string, Panel][] = [
 		},
 	],
 	[
+		"a table with a rows filter entry that is not a condition",
+		{
+			...writePanel(CARDS[2] as Card),
+			display: {
+				...(writePanel(CARDS[2] as Card).display as object),
+				row_filter: [null],
+			},
+		},
+	],
+	[
+		"a table whose aggregate a table cannot draw",
+		{
+			...writePanel(CARDS[2] as Card),
+			query: {
+				...(writePanel(CARDS[2] as Card).query as object),
+				aggregate: "count",
+			},
+		},
+	],
+	[
 		"a table whose columns do not match its formulas",
 		{
 			...writePanel(CARDS[2] as Card),
