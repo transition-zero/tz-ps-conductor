@@ -49,10 +49,9 @@ export function useTypeSeries({
 			: undefined;
 	const shownAxis =
 		network?.version_id === versionId ? network?.timesteps : undefined;
-	// A removal is laid over the series only where the series part rests on the shown
-	// version and axis.
 	const removalsApply =
 		versionId !== undefined &&
+		network !== undefined &&
 		(recordSeries?.baseVersion ?? record?.baseVersion ?? versionId) ===
 			versionId &&
 		(recordSeries?.baseAxis === undefined ||

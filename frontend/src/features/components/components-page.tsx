@@ -546,13 +546,12 @@ export function ComponentsPageCard({
 		beside: globals?.beside,
 	});
 	const shownVersion = current?.version;
-	// The solve that wrote the outputs; undefined while it is read, null when unknown.
-	const outputRun =
-		statisticSource !== undefined
-			? (statisticSource.results_run_id ?? null)
-			: atRows.isError
-				? null
-				: undefined;
+	// A failed refresh keeps the previous read's run, which may be an earlier solve's.
+	const outputRun = atRows.isError
+		? null
+		: statisticSource === undefined
+			? undefined
+			: (statisticSource.results_run_id ?? null);
 	const hoverCard = useMemo(
 		(): SeriesCardContext | undefined =>
 			shownVersion === undefined
