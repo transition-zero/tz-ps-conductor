@@ -9,7 +9,11 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.workflow_forms import build_workflow_form
-from tz_ps_testing.workflow_runs import build_raise_gas_workflow
+from tz_ps_testing.workflow_runs import (
+    TEN_YEARS_TITLE,
+    build_raise_gas_workflow,
+    build_ten_years_workflow,
+)
 from tz_ps_workflow import Workflow
 
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
@@ -50,8 +54,19 @@ def _write_text(name: str, tmp_path: Path, *, with_a_note: bool = False) -> str:
     """The generated header names the file, so the path is the one the server's own name
     for this workflow would give."""
     written = tmp_path / f"{name.replace('-', '_')}.py"
-    build_raise_gas(name=name, with_a_note=with_a_note).write(written)
+    _build_workflow(name, with_a_note=with_a_note).write(written)
     return written.read_text(encoding="utf-8")
+
+
+def _build_workflow(name: str, *, with_a_note: bool = False) -> Workflow:
+    if name == "ten-years":
+        return build_ten_years_workflow()
+    return build_raise_gas(name=name, with_a_note=with_a_note)
+
+
+def build_stored_form(workflow: Workflow) -> dict[str, Any]:
+    form: dict[str, Any] = build_workflow_form(workflow._graph).model_dump(mode="json")
+    return form
 
 
 def _workflows_url(project: str) -> str:
@@ -62,6 +77,20 @@ def _create(context: LifecycleContext, project: str, name: str, title: str) -> N
     assert name == "raise-gas", "the step module builds this one workflow"
     context.response = _client(context).post(
         _workflows_url(project), json={"title": title, "workflow": _build_form()}
+    )
+
+
+@when(
+    parsers.parse('the proving workflow of milestone 2 is saved as "{name}" in project "{project}"')
+)
+def _(lifecycle_context: LifecycleContext, name: str, project: str) -> None:
+    assert name == "ten-years", "the step module builds this one workflow"
+    lifecycle_context.response = _client(lifecycle_context).post(
+        _workflows_url(project),
+        json={
+            "title": TEN_YEARS_TITLE,
+            "workflow": build_stored_form(build_ten_years_workflow()),
+        },
     )
 
 

@@ -5,7 +5,7 @@ Add module-scoped `conftest.py` files in subdirectories for narrower fixtures.
 """
 
 import json
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
@@ -129,6 +129,13 @@ def write_config() -> Callable[[Path, dict[str, object]], Path]:
         return config_file
 
     return _write
+
+
+@pytest.fixture
+def served_storage(tmp_path: Path, versioned_storage: dict[str, object]) -> Mapping[str, object]:
+    """A storage root of its own for a server a test starts. The settings stay a mapping: on
+    PostgreSQL they carry the warehouse URL under ``url``."""
+    return {"root_path": str(tmp_path), **versioned_storage}
 
 
 @pytest.fixture

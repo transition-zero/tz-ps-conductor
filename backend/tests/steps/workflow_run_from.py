@@ -11,13 +11,14 @@ from tz_ps_testing.workflow_runs import (
     RUN_PROJECT,
     build_raised_2032_workflow,
     build_ten_years_workflow,
+    create_run_project,
     get_finished_run,
+    save_ten_year_network,
 )
 from tz_ps_workflow import WorkflowRun
 from tz_ps_workflow.steps import SolveResult
 
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tests.support.workflow_run_from_child import save_ten_year_network
 from tz_ps_conductor.dependencies import get_persistence
 
 _LOAD: Final = ComponentKey(component_type="Load", name="demand")
@@ -80,6 +81,7 @@ def _read_solved_load(run: WorkflowRun, pass_number: int) -> float:
 
 @given("the ten-year network")
 def _(run_from_context: RunFromContext) -> None:
+    create_run_project()
     run_from_context.base = save_ten_year_network()
 
 

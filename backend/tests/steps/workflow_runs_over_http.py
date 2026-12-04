@@ -61,17 +61,19 @@ def _read_answer(name: str) -> dict[str, Any]:
     }
 
 
-def _start(lifecycle_context: LifecycleContext, network: str) -> dict[str, Any]:
+def start_run_over_http(
+    lifecycle_context: LifecycleContext, network: str, *, project: str, workflow: str
+) -> dict[str, Any]:
     answered = _client(lifecycle_context).post(
-        f"/api/projects/{_PROJECT}/workflows/{_WORKFLOW}/runs",
-        json={"values": {"base": {"project": _PROJECT, "name": network}}},
+        f"/api/projects/{project}/workflows/{workflow}/runs",
+        json={"values": {"base": {"project": project, "name": network}}},
     )
     assert answered.status_code == 202, answered.text
     started: dict[str, Any] = answered.json()
     return started
 
 
-def _wait_for_the_end(lifecycle_context: LifecycleContext, run_id: str) -> dict[str, Any]:
+def wait_for_the_run_to_end(lifecycle_context: LifecycleContext, run_id: str) -> dict[str, Any]:
     client = _client(lifecycle_context)
 
     def has_ended() -> bool:
@@ -96,9 +98,11 @@ def _(
     http_workflow_run_context: HttpWorkflowRunContext,
     network: str,
 ) -> None:
-    run_id = _start(lifecycle_context, network)["id"]
+    run_id = start_run_over_http(lifecycle_context, network, project=_PROJECT, workflow=_WORKFLOW)[
+        "id"
+    ]
     http_workflow_run_context.run_id = run_id
-    ended = _wait_for_the_end(lifecycle_context, run_id)
+    ended = wait_for_the_run_to_end(lifecycle_context, run_id)
     assert ended["status"] == "succeeded", ended
     http_workflow_run_context.answers["service"] = _read_answer(network)
 
@@ -119,7 +123,7 @@ def _(
     http_workflow_run_context: HttpWorkflowRunContext,
     network: str,
 ) -> None:
-    started = _start(lifecycle_context, network)
+    started = start_run_over_http(lifecycle_context, network, project=_PROJECT, workflow=_WORKFLOW)
     http_workflow_run_context.run_id = started["id"]
     http_workflow_run_context.version_of_the_run = started["workflow_version_id"]
     edited = _build_with_one_more_step()
@@ -166,7 +170,7 @@ def _(
     lifecycle_context: LifecycleContext, http_workflow_run_context: HttpWorkflowRunContext
 ) -> None:
     context = http_workflow_run_context
-    ended = _wait_for_the_end(lifecycle_context, context.run_id)
+    ended = wait_for_the_run_to_end(lifecycle_context, context.run_id)
     assert ended["status"] == "succeeded", ended
     assert ended["workflow_version_id"] == context.version_of_the_run, ended
     steps = _client(lifecycle_context).get(
