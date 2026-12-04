@@ -68,8 +68,6 @@ _BYTES_FOR_EACH_VALUE = 20
 """At full precision a number is about 18 characters of JSON. Its separator and its share
 of the page's own fields make 20."""
 POLL_SECONDS = 0.5
-MAX_LISTING_PAGE = 200
-"""As the HTTP listings cap a page."""
 
 _Read = TypeVar("_Read")
 

@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+import anyio
 import pytest
 import tz_ps_pypsa  # noqa: F401
+from mcp import Client
 from mcp.types import CallToolResult, TextContent, Tool
-from tz_ps_http.mcp import tool_support
+from tz_ps_http.mcp import McpSettings, build_mcp_server, tool_support
 
 from tz_ps_conductor import Network, Project
 
@@ -240,3 +242,18 @@ def _read_text(result: CallToolResult) -> str:
     [content] = result.content
     assert isinstance(content, TextContent)
     return content.text
+
+
+def test_the_instructions_say_how_many_rows_of_a_listing_to_show_the_user(
+    mcp_settings: McpSettings,
+) -> None:
+    # Arrange
+    async def read() -> str:
+        async with Client(build_mcp_server(mcp_settings)) as client:
+            return client.instructions or ""
+
+    # Act
+    instructions = anyio.run(read)
+
+    # Assert
+    assert "name at most ten rows, say how many there are from total" in instructions

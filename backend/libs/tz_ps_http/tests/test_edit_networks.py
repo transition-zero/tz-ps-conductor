@@ -962,18 +962,21 @@ def test_compare_versions_keeps_the_changes_of_the_group_it_is_given(
     assert set(difference["counts"]) == {"buses", "generators", "series"}
 
 
-def test_compare_versions_refuses_a_group_that_names_no_type(
+def test_compare_versions_refuses_an_unknown_group_and_names_the_groups_it_takes(
     call_tool: CallTool, held_network: Project
 ) -> None:
     # Arrange
     arguments = _save_three_edits(call_tool)
 
     # Act
-    result = call_tool("compare_versions", {**arguments, "group": "turbines"})
+    result = call_tool("compare_versions", {**arguments, "group": "constraints"})
 
     # Assert
     assert result.is_error
-    assert "turbines" in _text(result)
+    assert _text(result).endswith(
+        "'constraints' is not a group of changes; send a component type, or 'series' or "
+        "'custom_constraints'"
+    )
 
 
 def test_compare_versions_answers_the_page_that_limit_and_offset_name(

@@ -6,14 +6,14 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult
 from pydantic import Field
-from tz_ps_models import VersionId, VersionInfo
+from tz_ps_models import UnknownComponentTypeError, VersionId, VersionInfo
 
 from tz_ps_conductor import Project
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.version_comparison import FieldChange, VersionComparison
+from tz_ps_http.mcp.errors import UnknownChangeGroupError
 from tz_ps_http.mcp.result_tools import CUSTOM_CONSTRAINTS
 from tz_ps_http.mcp.tool_support import (
-    MAX_LISTING_PAGE,
     READ_ONLY,
     REMOVES,
     ResponseCap,
@@ -24,6 +24,7 @@ from tz_ps_http.mcp.tool_support import (
     raise_refusals_as_tool_errors,
     validate_current_version,
 )
+from tz_ps_http.schemas import MAX_PAGE_LIMIT
 
 SERIES = "series"
 
@@ -95,7 +96,7 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
         project: str,
         network: str,
         solved: bool | None = None,
-        limit: Annotated[int, Field(ge=1, le=MAX_LISTING_PAGE)] = 50,
+        limit: Annotated[int, Field(ge=1, le=MAX_PAGE_LIMIT)] = 50,
         offset: Annotated[int, Field(ge=0)] = 0,
     ) -> Annotated[CallToolResult, VersionPage]:
         """Read one page of a network's versions, newest first. ``solved`` keeps only the
@@ -118,7 +119,7 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
         from_version_id: str,
         to_version_id: str,
         group: str | None = None,
-        limit: Annotated[int, Field(ge=1, le=MAX_LISTING_PAGE)] = 50,
+        limit: Annotated[int, Field(ge=1, le=MAX_PAGE_LIMIT)] = 50,
         offset: Annotated[int, Field(ge=0)] = 0,
     ) -> Annotated[CallToolResult, VersionDifference]:
         """Say what differs between two versions of a network, whichever derives from
@@ -261,10 +262,14 @@ def _list_changes(comparison: VersionComparison) -> list[VersionChange]:
 
 
 def _get_group_name(comparison: VersionComparison, group: str) -> str:
-    if group in (SERIES, CUSTOM_CONSTRAINTS):
+    other_groups = (SERIES, CUSTOM_CONSTRAINTS)
+    if group in other_groups:
         return group
     spellings = ComponentTypeSpellings.build_for_framework(comparison.to_record.framework_name)
-    return get_declared_type(spellings, group).url_token
+    try:
+        return get_declared_type(spellings, group).url_token
+    except UnknownComponentTypeError as failure:
+        raise UnknownChangeGroupError(group, other_groups) from failure
 
 
 def _build_changed_field(change: FieldChange) -> ChangedField:

@@ -61,7 +61,6 @@ from tz_ps_http.mcp.run_tools import add_run_tools
 from tz_ps_http.mcp.time_axis import TimeCsv, TimeSpan, read_timesteps
 from tz_ps_http.mcp.tool_support import (
     CREATES,
-    MAX_LISTING_PAGE,
     READ_ONLY,
     REPLACES,
     ResponseCap,
@@ -76,10 +75,9 @@ from tz_ps_http.mcp.tool_support import (
     validate_current_version,
 )
 from tz_ps_http.mcp.version_tools import add_version_tools
+from tz_ps_http.schemas import MAX_PAGE_LIMIT
 
 SERVER_NAME = "TZ Power System Conductor"
-MAX_COMPONENT_PAGE = 200
-"""As the HTTP component listing caps a page."""
 MAX_SERIES_SUMMARY_PAGE = 500
 """Bounds the size of one answer; the time a call takes grows with every series selected,
 whatever the page."""
@@ -221,7 +219,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     def list_networks(
         project: str | None = None,
         network: str | None = None,
-        limit: Annotated[int, Field(ge=1, le=MAX_LISTING_PAGE)] = 50,
+        limit: Annotated[int, Field(ge=1, le=MAX_PAGE_LIMIT)] = 50,
         offset: Annotated[int, Field(ge=0)] = 0,
     ) -> Annotated[CallToolResult, NetworkPage]:
         """Read one page of the networks of every project, by project then name, with no
@@ -239,7 +237,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
 
     @server.tool(annotations=READ_ONLY)
     def list_projects(
-        limit: Annotated[int, Field(ge=1, le=MAX_LISTING_PAGE)] = 50,
+        limit: Annotated[int, Field(ge=1, le=MAX_PAGE_LIMIT)] = 50,
         offset: Annotated[int, Field(ge=0)] = 0,
     ) -> Annotated[CallToolResult, ProjectPage]:
         """Read one page of the projects, by name, with how many networks each holds and
@@ -279,7 +277,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         network: str,
         type: str,
         name_prefix: str = "",
-        limit: Annotated[int, Field(ge=1, le=MAX_COMPONENT_PAGE)] = 50,
+        limit: Annotated[int, Field(ge=1, le=MAX_PAGE_LIMIT)] = 50,
         offset: Annotated[int, Field(ge=0)] = 0,
         version_id: str | None = None,
     ) -> Annotated[CallToolResult, ComponentPage]:
@@ -614,6 +612,9 @@ def _build_instructions(settings: McpSettings) -> str:
         "a network's components with list_components before you change them, and its "
         "series with summarise_series, which answers statistics rather than values. "
         "A listing answers one page: pass its next_offset back as offset until it is null. "
+        "When you show a listing to the user, name at most ten rows, say how many there "
+        "are from total, and offer the rest. Name every row when the user asks for all, "
+        "or the question needs them all. "
         "copy_component_values copies values and series between components on the "
         "server, so they never pass through you. "
         "To build a network: create_project, "

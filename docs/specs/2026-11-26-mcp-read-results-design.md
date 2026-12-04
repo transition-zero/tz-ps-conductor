@@ -228,6 +228,7 @@ This part adds `next_offset` to the two pages of #2812, `ComponentPage` and `Ser
 A log page keeps `next_after`, because its cursor is a `seq` and not an offset.
 `list_runs` reads `RunStore.list` and `read_count`, which take the window in the query.
 These are two reads, so a run that is submitted between them moves `total` and `next_offset` by one.
+`list_versions` lists newest first, so a version that is saved between two page reads moves each row down by one, and the next page repeats one version.
 
 ### Waits
 
@@ -299,8 +300,14 @@ The server instructions hold this guidance, apart from result values and from te
 2. Use the weights and the declared units for a weighted quantity. Do not assume hourly timesteps or equal weights.
 3. Keep an absent value apart from zero. A constraint that binds can hold a dual of zero.
 4. Do not read a sum of duals as a shadow price.
+5. Show the user at most ten rows of a listing, with the count from `total`, and offer the rest.
 
 ## Decisions
+
+Decided by the owner on 2026-12-04, after the review of #3015:
+
+- One constant, `MAX_PAGE_LIMIT` in `tz_ps_http/schemas.py`, holds the page limit of the HTTP listings and of the MCP listings.
+- The server instructions tell the agent to show the user at most ten rows of a listing. They name no order, so the agent reads no more pages.
 
 Decided by the owner on 2026-12-02, for the four listings that #3015 pages:
 
