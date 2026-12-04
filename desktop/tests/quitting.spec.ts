@@ -164,6 +164,31 @@ test("an install macOS refuses says Quitting, offers the held release page, then
 	]);
 });
 
+test("the runs are counted only once the pages have left", async () => {
+	// Arrange
+	let left = (_: boolean) => {};
+	const { quitting, steps } = sequence({
+		ready: true,
+		leavePages: () =>
+			new Promise<boolean>((resolve) => {
+				left = resolve;
+			}),
+	});
+	quitting.beforeQuit();
+	await settle();
+	const whileLeaving = steps.includes("check runs");
+
+	// Act
+	left(true);
+	await settle();
+
+	// Assert
+	expect({ whileLeaving, afterLeaving: steps.includes("check runs") }).toEqual({
+		whileLeaving: false,
+		afterLeaving: true,
+	});
+});
+
 test("an install that times out says so on screen C, and beforeQuit lets a quit through while screen C is open", async () => {
 	// Arrange
 	let close = () => {};
