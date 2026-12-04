@@ -421,7 +421,7 @@ describe("writes to one dashboard", () => {
 
 	test("a first save the server stops part way keeps the change, and creates only the views still missing", async () => {
 		// Arrange
-		const { actions, listed } = await actionsOn([]);
+		const { actions, queryClient, listed } = await actionsOn([]);
 		// The second and third: the change moved to Overview tries once more.
 		dashboards.refuse("POST", 503, 1);
 		dashboards.refuse("POST", 503);
@@ -433,6 +433,10 @@ describe("writes to one dashboard", () => {
 			await screen.findByText("The dashboard was not saved"),
 		).toBeVisible();
 		expect(listed().map(({ id }) => id)).toEqual(["d1", "results"]);
+		await queryClient.refetchQueries({
+			queryKey: getListNetworkViewsQueryKey("gb", "zonal"),
+		});
+		expect(listed().map(({ id }) => id)).toEqual(["d1"]);
 		await userEvent.click(screen.getByRole("button", { name: "Retry" }));
 
 		// Assert
@@ -634,6 +638,39 @@ describe("writes to one dashboard", () => {
 		await overwritten;
 
 		// Assert
+		await new Promise((resolve) => setTimeout(resolve, SAVE_PAUSE + 100));
+		expect(dashboards.state.requests).toHaveLength(2);
+		expect(stored("a")?.cards).toEqual([]);
+	});
+
+	test("Overwrite whose read fails leaves a new conflict standing", async () => {
+		// Arrange
+		const { actions } = await actionsOn([{ id: "a", name: "A", cards: [] }]);
+		const key = JSON.stringify(["gb", "zonal", "a"]);
+		dashboards.state.dashboards = dashboards.state.dashboards.map((each) => ({
+			...each,
+			revision: "elsewhere",
+		}));
+		actions.change("a", (cards) => [...cards]);
+		await waitFor(() => expect(dashboards.state.requests).toHaveLength(1));
+		const reading = dashboards.hold("GET");
+		dashboards.refuse("GET", 503);
+
+		// Act
+		const overwritten = actions.overwrite("a");
+		await reading.arrived;
+		await actions.reload("a");
+		actions.change("a", addCard);
+		await waitFor(() => expect(dashboards.state.requests).toHaveLength(2));
+		await waitFor(() =>
+			expect(useDashboardSaves.getState().unsaved[key]?.state).toBe("conflict"),
+		);
+		reading.release();
+		await overwritten;
+		actions.change("a", (cards) => [...cards]);
+
+		// Assert
+		expect(useDashboardSaves.getState().unsaved[key]?.state).toBe("conflict");
 		await new Promise((resolve) => setTimeout(resolve, SAVE_PAUSE + 100));
 		expect(dashboards.state.requests).toHaveLength(2);
 		expect(stored("a")?.cards).toEqual([]);

@@ -59,6 +59,8 @@ const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const queues = new Map<string, Promise<void>>();
 // A network's starting views being written, which every change waits out.
 const storing = new Map<string, Promise<void>>();
+// A network's starting views a write has set out to make and not yet made.
+const pending = new Map<string, Set<string>>();
 
 // A starting view not yet saved: the server gives every view it holds a revision.
 const unstored = ({ revision }: Dashboard) => revision === "";
@@ -131,18 +133,21 @@ export function dashboardActions(
 		const flying = storing.get(key);
 		if (flying) return flying;
 		const starting = served();
-		// A list read since may have dropped a starting view a change still waits on.
+		const owed = pending.get(key) ?? new Set();
+		// A list read since may have dropped a starting view still to be made.
 		const missing = [
 			...starting.filter(unstored),
 			...startingViews(framework, presets()).filter(
 				(view) =>
-					unsavedOf(view.id) !== undefined &&
+					(owed.has(view.id) || unsavedOf(view.id) !== undefined) &&
 					!starting.some(
 						(each) => each.id === view.id || each.layout === view.id,
 					),
 			),
 		];
 		if (missing.length === 0) return Promise.resolve();
+		for (const view of missing) owed.add(view.id);
+		pending.set(key, owed);
 		const moved: string[] = [];
 		const flight = (async () => {
 			try {
@@ -153,6 +158,7 @@ export function dashboardActions(
 						),
 						cards: view.cards,
 					};
+					owed.delete(view.id);
 					// A read of the list since may hold the view already, or lack the rest.
 					serve((items) => {
 						const placed = (items.length === 0 ? starting : items).map(
@@ -370,6 +376,9 @@ export function dashboardActions(
 				hold(id, { draft: { ...now.draft, revision }, state: "waiting" });
 				await save(id);
 			} catch (error) {
+				const now = unsavedOf(id);
+				if (now?.state === "conflict" && now.conflict !== asked.conflict)
+					return;
 				refused(id, error);
 			}
 		},
