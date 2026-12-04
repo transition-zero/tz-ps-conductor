@@ -9,7 +9,13 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_models import NetworkRef, ObjectKey, StepStatus, WorkflowRunStatus
-from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveRequest
+from tz_ps_ports import (
+    NetworkHandover,
+    ObjectStore,
+    SolveCancelledError,
+    SolverDependencies,
+    SolveRequest,
+)
 from tz_ps_runner import SolverRegistry
 from tz_ps_solver_pypsa import PyPSASolver
 from tz_ps_testing.workflow_runs import (
@@ -38,6 +44,10 @@ class _GatedSolver(PyPSASolver):
     def solve(self, request: SolveRequest) -> NetworkHandover:
         self.started.set()
         self.released.wait(timeout=RUN_SECONDS)
+        # Without this the gate opens at the teardown of the fixture, and this solver then
+        # starts a real solve while the test clears the dependencies it reads.
+        if request.cancellation.is_cancelled():
+            raise SolveCancelledError("the gated solve stopped because its run was cancelled")
         return super().solve(request)
 
 
