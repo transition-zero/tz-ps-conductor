@@ -4650,6 +4650,7 @@ function tableAnswer(body: ValueQuery): GroupedValues {
 	const column = (expression: string) => ({
 		expression,
 		unit: expression === "Generator.p_nom" ? "MW" : null,
+		time: null,
 		component_types: ["Generator"],
 		series: [
 			{
