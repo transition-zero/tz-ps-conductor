@@ -355,6 +355,24 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		).toBeVisible();
 	});
 
+	await test.step("a Markdown card", async () => {
+		await page.getByRole("button", { name: "Add card" }).first().click();
+		await page.getByRole("menuitem", { name: /^Markdown/ }).click();
+		const text = page.getByRole("textbox", { name: "New Markdown" });
+		await expect(text).toBeFocused();
+		await page.keyboard.type("# Key findings\n- Solar **grows**");
+		await page.getByRole("button", { name: "Add to Results" }).click();
+		await expect(text).toBeHidden();
+
+		const added = page.getByRole("region", { name: "Key findings" });
+		await expect(
+			added.getByRole("heading", { level: 1, name: "Key findings" }),
+		).toBeVisible();
+		await expect(page.getByText(/cards · Saved$/)).toBeVisible();
+		await page.reload();
+		await expect(added.locator("strong")).toHaveText("grows");
+	});
+
 	await test.step("full view", async () => {
 		await page.getByRole("tab", { name: "Overview" }).click();
 		await card(page, "demand")

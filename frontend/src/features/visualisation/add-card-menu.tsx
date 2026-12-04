@@ -12,10 +12,10 @@ import {
 import {
 	ChartColumn,
 	ChevronDownIcon,
+	FileText,
 	Hash,
 	PanelsTopLeft,
 	PlusIcon,
-	Type,
 } from "@/ui/icons";
 
 export function AddCardMenu({
@@ -50,10 +50,10 @@ export function AddCardMenu({
 			name: t`Metric`,
 			line: t`One number: a run fact or a formula`,
 		},
-		text: {
-			icon: <Type />,
-			name: t`Text`,
-			line: t`A heading and a short note`,
+		markdown: {
+			icon: <FileText />,
+			name: t`Markdown`,
+			line: t`Headings, lists, tables and links`,
 		},
 	};
 	return (

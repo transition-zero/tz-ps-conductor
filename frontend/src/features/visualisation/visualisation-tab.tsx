@@ -21,8 +21,10 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
+	lazy,
 	type ReactNode,
 	type Ref,
+	Suspense,
 	useCallback,
 	useEffect,
 	useId,
@@ -100,15 +102,12 @@ import type {
 	CardContent,
 	ChartCardCols,
 	Dashboard,
-	TextCard as TextCardContent,
 } from "@/features/visualisation/model";
 import { PageFilter } from "@/features/visualisation/page-filter";
 import { PlaceholderCard } from "@/features/visualisation/placeholder-card";
 import { RunSummary } from "@/features/visualisation/run-summary";
 import { TableCard } from "@/features/visualisation/table-card";
 import { TableSettings } from "@/features/visualisation/table-settings";
-import { TextCard } from "@/features/visualisation/text-card";
-import { TextSettings } from "@/features/visualisation/text-settings";
 import { useDashboards } from "@/features/visualisation/use-dashboards";
 import { PageFilterContext } from "@/features/visualisation/use-page-filter";
 import {
@@ -116,6 +115,7 @@ import {
 	type ChartSettings,
 	canReset,
 	carrierLooks,
+	markdownName,
 	readableMeasures,
 	shapeOf,
 	titleOf,
@@ -524,10 +524,10 @@ function VisualisationTabCharts({
 		setFocus(undefined);
 	});
 	const solved = network.results_run_id != null;
-	// A dashboard only of cards this build does not draw, or of text, reads nothing.
+	// A dashboard only of cards this build does not draw, or of Markdown, reads nothing.
 	const active =
 		adding !== undefined ||
-		cards.some(({ kind }) => kind !== "unreadable" && kind !== "text");
+		cards.some(({ kind }) => kind !== "unreadable" && kind !== "markdown");
 	const holdsCarriers = active && (counts.carriers ?? 0) > 0;
 	const summaries = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
@@ -744,8 +744,8 @@ function VisualisationTabCharts({
 			? titleOf(i18n, card, words)
 			: card.kind === "metric"
 				? card.label || metricLabel(i18n, card, facts)
-				: card.kind === "text"
-					? card.heading
+				: card.kind === "markdown"
+					? markdownName(card.markdown)
 					: card.kind === "table"
 						? tableTitle(i18n, card, catalogue.descriptions)
 						: card.kind === "unreadable"
@@ -821,7 +821,7 @@ function VisualisationTabCharts({
 		chart: t`New chart`,
 		table: t`New table`,
 		metric: t`New metric`,
-		text: t`New text`,
+		markdown: t`New Markdown`,
 	};
 	let editorCard: ReactNode = null;
 	let editorPanel: ReactNode = null;
@@ -917,21 +917,33 @@ function VisualisationTabCharts({
 				onChange={replaced}
 			/>
 		);
-	} else if (editing && target?.kind === "text") {
-		editorCard = sized(
-			adding === undefined ? target : textAdded(target),
-			<TextCard card={target} />,
+	} else if (editing && target?.kind === "markdown")
+		editorCard = (
+			<ScrollArea
+				className="min-h-0 min-w-0 flex-1 rounded-lg border border-border-strong border-dashed"
+				viewportClassName="*:flex *:min-h-full"
+			>
+				<div className="flex flex-1 flex-col items-center justify-center p-4">
+					<div
+						className="max-w-full"
+						style={{
+							width: area
+								? cardWidth(drawnCols(target.cols, area), area)
+								: undefined,
+						}}
+					>
+						<Suspense>
+							<MarkdownCardEditor
+								key={target.id}
+								card={target}
+								name={titled(target) || newHeadings.markdown}
+								onChange={(markdown) => replaced({ ...target, markdown })}
+							/>
+						</Suspense>
+					</div>
+				</div>
+			</ScrollArea>
 		);
-		editorPanel = (
-			<TextSettings
-				key={target.id}
-				card={target}
-				readOnly={false}
-				onHide={() => edit(editing.card, { ...search(), panel: "hidden" })}
-				onChange={replaced}
-			/>
-		);
-	}
 	const canAdd =
 		draft !== undefined &&
 		(draft.kind === "chart"
@@ -939,17 +951,15 @@ function VisualisationTabCharts({
 			: draft.kind === "metric"
 				? draft.source.kind === "run_fact" ||
 					draft.source.value.expression !== ""
-				: draft.kind === "text"
-					? draft.heading.trim() !== ""
+				: draft.kind === "markdown"
+					? draft.markdown.trim() !== ""
 					: draft.columns.length > 0);
 	const onAdd = () => {
 		if (draft === undefined) return;
 		const card: Card =
 			draft.kind === "metric"
 				? { ...draft, label: draft.label || metricLabel(i18n, draft, facts) }
-				: draft.kind === "text"
-					? textAdded(draft)
-					: draft;
+				: draft;
 		if (card.kind === "chart") unfitted.add(card.id);
 		onChange((held) => [...held, card]);
 		added.current = card.id;
@@ -988,9 +998,11 @@ function VisualisationTabCharts({
 									: titled(target)
 					}
 					saveState={saveState}
-					panelHidden={editing.panel === "hidden"}
-					onShowPanel={() =>
-						edit(editing.card, { ...search(), panel: undefined })
+					panelHidden={target.kind === "markdown" || editing.panel === "hidden"}
+					onShowPanel={
+						target.kind === "markdown"
+							? undefined
+							: () => edit(editing.card, { ...search(), panel: undefined })
 					}
 					onClose={closeEditor}
 					panel={setPanel}
@@ -1181,7 +1193,9 @@ function VisualisationTabCharts({
 													card.kind !== "unreadable" && (
 														<>
 															<CardMenuItem onClick={() => edit(id)}>
-																{t`Customise`}
+																{card.kind === "markdown"
+																	? t`Edit`
+																	: t`Customise`}
 															</CardMenuItem>
 															<CardMenuSeparator />
 														</>
@@ -1210,17 +1224,20 @@ function VisualisationTabCharts({
 														}
 													/>,
 												);
-											if (card.kind === "text")
+											if (card.kind === "markdown")
 												return withMenu(
-													<TextCard
-														card={card}
-														actions={
-															<>
-																{grip}
-																{menu}
-															</>
-														}
-													/>,
+													<Suspense>
+														<MarkdownCard
+															card={card}
+															name={title}
+															actions={
+																<>
+																	{grip}
+																	{menu}
+																</>
+															}
+														/>
+													</Suspense>,
 												);
 											if (card.kind === "unreadable")
 												return withMenu(
@@ -1346,24 +1363,28 @@ const KINDS: readonly CardContent["kind"][] = [
 	"chart",
 	"table",
 	"metric",
-	"text",
+	"markdown",
 ];
 
-// A text card is as tall as its heading and note; the rows it stores are not read.
+// A Markdown card is as tall as its text; the rows it stores are not read.
 const fitsContent = (card: Card | ChartSettings) =>
-	"kind" in card && card.kind === "text";
+	"kind" in card && card.kind === "markdown";
 
-// A text card starts a row tall with a heading alone, and two with a note.
-const textAdded = (card: TextCardContent): TextCardContent => ({
-	...card,
-	heading: card.heading.trim(),
-	rows: card.note ? 2 : 1,
-});
+const MarkdownCard = lazy(() =>
+	import("@/features/visualisation/markdown-card").then(({ MarkdownCard }) => ({
+		default: MarkdownCard,
+	})),
+);
+const MarkdownCardEditor = lazy(() =>
+	import("@/features/visualisation/markdown-card").then(
+		({ MarkdownCardEditor }) => ({ default: MarkdownCardEditor }),
+	),
+);
 
 // The fewest rows each kind of card takes; a chart's is SMALLEST_CHART's.
 const LEAST_ROWS: Record<Exclude<Card["kind"], "chart">, number> = {
 	metric: 2,
-	text: 1,
+	markdown: 1,
 	table: 4,
 	unreadable: 2,
 };

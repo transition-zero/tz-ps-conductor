@@ -179,10 +179,9 @@ function readMetric(display: Fields, query: PanelQuery | null) {
 	} satisfies Omit<MetricCard, "id" | "cols" | "rows">;
 }
 
-function readText(display: Fields) {
-	const { heading, note } = display;
-	return isText(heading) && isText(note)
-		? ({ kind: "text", heading, note } as const)
+function readMarkdown({ markdown }: Fields) {
+	return isText(markdown)
+		? ({ kind: "markdown", markdown } as const)
 		: undefined;
 }
 
@@ -204,8 +203,8 @@ export function readPanel(panel: Panel): Card {
 					? readTable(fields, query)
 					: fields.kind === "metric"
 						? readMetric(fields, query)
-						: fields.kind === "text"
-							? readText(fields)
+						: fields.kind === "markdown"
+							? readMarkdown(fields)
 							: undefined
 			: undefined;
 	return read
@@ -294,11 +293,11 @@ export function writePanel(card: Card): Panel {
 						},
 					};
 		}
-		case "text":
+		case "markdown":
 			return {
 				id,
 				query: null,
-				display: { ...placed, heading: card.heading, note: card.note },
+				display: { ...placed, markdown: card.markdown },
 			};
 	}
 }
