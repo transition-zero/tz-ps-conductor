@@ -139,7 +139,7 @@ test("conditions one grid filter cannot show stay in the Filters tab, kept throu
 				{ key: "bus", operator: "in", values: ["north"] },
 			],
 		},
-		row_filter: [on(COST, ">", ["1"]), on(COST, "!=", ["4"])],
+		row_filter: [on(COST, "in", ["1", "4"])],
 	};
 
 	// Act
@@ -152,9 +152,131 @@ test("conditions one grid filter cannot show stay in the Filters tab, kept throu
 	expect(card.filter).toEqual(held.filter);
 	expect(card.row_filter).toEqual([
 		on(P_NOM, "<", ["30"]),
-		on(COST, ">", ["1"]),
-		on(COST, "!=", ["4"]),
+		on(COST, "in", ["1", "4"]),
 	]);
+});
+
+test("a rows filter the grid sets is not written to a filter matching any that holds other conditions", () => {
+	// Arrange
+	const held: TableCard = {
+		...TABLE,
+		filter: {
+			component_type: "Generator",
+			match: "any",
+			conditions: [
+				{ key: "carrier", operator: "in", values: ["wind", "solar"] },
+			],
+		},
+	};
+
+	// Act
+	const card = withGridFilters(held, {
+		[ROWS_COLUMN]: { filterType: "text", type: "equals", filter: "gas" },
+	});
+
+	// Assert
+	expect(card.filter).toEqual(held.filter);
+	expect(tableGridFilters(card)).toEqual({});
+});
+
+test("a filter matching any whose one condition the grid shows takes the grid's in its place", () => {
+	// Arrange
+	const held: TableCard = {
+		...TABLE,
+		filter: {
+			component_type: "Generator",
+			match: "any",
+			conditions: [{ key: "carrier", operator: "in", values: ["wind"] }],
+		},
+	};
+	const grid = {
+		[ROWS_COLUMN]: { filterType: "text", type: "notEqual", filter: "gas" },
+	};
+
+	// Act
+	const card = withGridFilters(held, grid);
+
+	// Assert
+	expect(card.filter?.conditions).toEqual([
+		{ key: "carrier", operator: "not in", values: ["gas"] },
+	]);
+	expect(tableGridFilters(card)).toEqual(grid);
+});
+
+test("a rows filter set beside conditions the grid cannot show stays in the grid, through an edit and a clear", () => {
+	// Arrange
+	const hidden = [
+		{ key: "carrier", operator: "in" as const, values: ["wind", "solar"] },
+		{ key: "bus", operator: "in" as const, values: ["north"] },
+	];
+	const held: TableCard = {
+		...TABLE,
+		filter: { component_type: "Generator", match: "all", conditions: hidden },
+	};
+	const set = {
+		[ROWS_COLUMN]: { filterType: "text", type: "equals", filter: "wind" },
+	};
+	const edited = {
+		[ROWS_COLUMN]: { filterType: "text", type: "notEqual", filter: "solar" },
+	};
+
+	// Act
+	const added = withGridFilters(held, set);
+	const changed = withGridFilters(added, edited);
+	const cleared = withGridFilters(changed, {});
+
+	// Assert
+	expect(added.filter?.conditions).toEqual([
+		...hidden,
+		{ key: "carrier", operator: "in", values: ["wind"] },
+	]);
+	expect(tableGridFilters(added)).toEqual(set);
+	expect(changed.filter?.conditions).toEqual([
+		...hidden,
+		{ key: "carrier", operator: "not in", values: ["solar"] },
+	]);
+	expect(tableGridFilters(changed)).toEqual(edited);
+	expect(cleared.filter).toEqual(held.filter);
+	expect(tableGridFilters(cleared)).toEqual({});
+});
+
+test("a value column's filter set beside conditions the grid cannot show stays in the grid, through an edit and a clear", () => {
+	// Arrange
+	const held: TableCard = {
+		...TABLE,
+		row_filter: [on(COST, "in", ["1", "4"])],
+	};
+	const set = {
+		[COST.id]: { filterType: "number", type: "greaterThan", filter: 5 },
+	};
+	const edited = {
+		[COST.id]: {
+			filterType: "number",
+			type: "inRange",
+			filter: 2,
+			filterTo: 9,
+		},
+	};
+
+	// Act
+	const added = withGridFilters(held, set);
+	const changed = withGridFilters(added, edited);
+	const cleared = withGridFilters(changed, {});
+
+	// Assert
+	expect(added.row_filter).toEqual([
+		on(COST, "in", ["1", "4"]),
+		on(COST, ">", ["5"]),
+	]);
+	expect(tableGridFilters(added)).toEqual(set);
+	expect(changed.row_filter).toEqual([
+		on(COST, "in", ["1", "4"]),
+		on(COST, ">=", ["2"]),
+		on(COST, "<=", ["9"]),
+	]);
+	expect(tableGridFilters(changed)).toEqual(edited);
+	expect(cleared.row_filter).toEqual(held.row_filter);
+	expect(tableGridFilters(cleared)).toEqual({});
 });
 
 test("clearing the grid's filters drops the conditions it showed and keeps the others", () => {

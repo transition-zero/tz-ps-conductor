@@ -519,20 +519,39 @@ function rowsFilter(
 const onColumn = (card: TableCard, column: string) =>
 	(card.row_filter ?? []).filter((condition) => condition.column === column);
 
-const onRows = (card: TableCard) =>
-	(card.filter?.conditions ?? []).filter(({ key }) => key === card.group_by);
-
 // The grid's rows filter narrows, so it joins a filter that matches any only alone.
-const narrows = (card: TableCard) =>
-	card.filter?.match !== "any" ||
-	(card.filter.conditions ?? []).every(({ key }) => key === card.group_by);
+const narrows = (card: TableCard, kept: readonly FilterCondition[]) =>
+	card.filter?.match !== "any" || kept.length === 0;
 
-/** The one condition on the rows' key the grid's rows column shows, if it can. */
-function shownRows(card: TableCard): DataGridColumnFilter | undefined {
-	const [rows, ...more] = onRows(card);
-	return rows && more.length === 0 && narrows(card)
-		? rowsFilter(rows)
-		: undefined;
+/**
+ * The last condition on the rows' key, which the grid's rows column shows where one
+ * filter can, and the conditions kept beside it. The grid writes its own last, so it
+ * finds it again among conditions it cannot show.
+ */
+function splitRows(card: TableCard): {
+	shown?: DataGridColumnFilter;
+	kept: FilterCondition[];
+} {
+	const all = card.filter?.conditions ?? [];
+	const at = all.map(({ key }) => key).lastIndexOf(card.group_by);
+	const shown = at < 0 ? undefined : rowsFilter(all[at] as FilterCondition);
+	const kept = all.filter((_, index) => index !== at);
+	return shown && narrows(card, kept) ? { shown, kept } : { kept: [...all] };
+}
+
+/** A column's last one or two conditions, where one grid filter shows them, and the rest. */
+function splitColumn(conditions: readonly TableRowCondition[]): {
+	shown?: DataGridColumnFilter;
+	kept: TableRowCondition[];
+} {
+	for (const count of [2, 1]) {
+		const shown =
+			conditions.length >= count
+				? numberFilter(conditions.slice(-count))
+				: undefined;
+		if (shown) return { shown, kept: conditions.slice(0, -count) };
+	}
+	return { kept: [...conditions] };
 }
 
 /**
@@ -542,10 +561,10 @@ function shownRows(card: TableCard): DataGridColumnFilter | undefined {
  */
 export function tableGridFilters(card: TableCard): DataGridFilters {
 	const filters: DataGridFilters = {};
-	const shown = shownRows(card);
+	const { shown } = splitRows(card);
 	if (shown) filters[ROWS_COLUMN] = shown;
 	for (const { id } of card.columns) {
-		const filter = numberFilter(onColumn(card, id));
+		const filter = splitColumn(onColumn(card, id)).shown;
 		if (filter) filters[id] = filter;
 	}
 	return filters;
@@ -591,21 +610,18 @@ function columnConditions(
 /**
  * The table with its grid's filters written to it: the rows column's to `filter`, as a
  * condition on the rows' key the server narrows by, and each value column's to
- * `row_filter`. Conditions the grid could not show stay as they were, and the grid's
- * join them; a rows filter that would widen a filter matching any is not written.
+ * `row_filter`. Conditions the grid does not show stay as they were, and the grid's
+ * join them last; a rows filter that would widen a filter matching any is not written.
  */
 export function withGridFilters(
 	card: TableCard,
 	filters: DataGridFilters,
 ): TableCard {
-	const showable = onRows(card).length === 0 || shownRows(card) !== undefined;
+	const { kept } = splitRows(card);
 	const set = filters[ROWS_COLUMN];
-	const fromGrid = set && narrows(card) && rowsCondition(card.group_by, set);
-	const all = card.filter?.conditions ?? [];
-	const conditions = [
-		...(showable ? all.filter(({ key }) => key !== card.group_by) : all),
-		...(fromGrid ? [fromGrid] : []),
-	];
+	const fromGrid =
+		set && narrows(card, kept) && rowsCondition(card.group_by, set);
+	const conditions = [...kept, ...(fromGrid ? [fromGrid] : [])];
 	return {
 		...card,
 		filter:
@@ -617,8 +633,7 @@ export function withGridFilters(
 						conditions,
 					},
 		row_filter: card.columns.flatMap(({ id }) => {
-			const own = onColumn(card, id);
-			const kept = own.length === 0 || numberFilter(own) ? [] : own;
+			const { kept } = splitColumn(onColumn(card, id));
 			const filter = filters[id];
 			return filter ? [...kept, ...columnConditions(id, filter)] : kept;
 		}),

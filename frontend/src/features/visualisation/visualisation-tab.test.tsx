@@ -5467,8 +5467,7 @@ test("a grid filter on a column whose own conditions it cannot show joins them",
 	respond = tableAnswer;
 	const cost = "attribute:Generator.marginal_cost";
 	const hidden: TableRowCondition[] = [
-		{ column: cost, operator: ">", values: ["1"] },
-		{ column: cost, operator: "!=", values: ["4"] },
+		{ column: cost, operator: "in", values: ["1", "4"] },
 	];
 	serve([{ ...TABLE, row_filter: hidden }]);
 	await renderWithRouter({ initialLocation: PAGE });
@@ -5487,7 +5486,7 @@ test("a grid filter on a column whose own conditions it cannot show joins them",
 	const values = await within(panel).findByRole("region", {
 		name: "Column values",
 	});
-	expect(within(values).getAllByRole("group")).toHaveLength(3);
+	expect(within(values).getAllByRole("group")).toHaveLength(2);
 });
 
 test("a grid filter on the rows whose saved conditions it cannot show joins them", async () => {
