@@ -25,7 +25,7 @@ class _FileStamp(NamedTuple):
     size: int
     modified_ns: int
 
-    def reads_alike_to_git(self, other: _FileStamp) -> bool:
+    def is_alike_to_git(self, other: _FileStamp) -> bool:
         """Git for Windows keeps a file's modified time to the second."""
         return (
             self.size == other.size
@@ -83,12 +83,12 @@ class GitReader:
             return None
         logger.debug("asking git cat-file %s %s", request, revision)
         with self._lock:
-            before = self._stamp_packed_refs()
+            before = self._read_packed_refs_stamp()
             if (
                 before is not None
                 and self._packed_refs_read is not None
                 and before != self._packed_refs_read
-                and before.reads_alike_to_git(self._packed_refs_read)
+                and before.is_alike_to_git(self._packed_refs_read)
             ):
                 self._discard_process()
             try:
@@ -103,7 +103,7 @@ class GitReader:
                         failure,
                     )
                 raise
-            after = self._stamp_packed_refs()
+            after = self._read_packed_refs_stamp()
             if before != after:
                 # Which of the two git read is unknown.
                 self._discard_process()
@@ -111,7 +111,7 @@ class GitReader:
         logger.debug("git cat-file %s %s answered", request, revision)
         return answer
 
-    def _stamp_packed_refs(self) -> _FileStamp | None:
+    def _read_packed_refs_stamp(self) -> _FileStamp | None:
         try:
             found = self._packed_refs.stat()
         except FileNotFoundError:
