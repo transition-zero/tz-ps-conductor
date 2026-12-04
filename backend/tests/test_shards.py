@@ -111,9 +111,10 @@ def test_only_the_nightly_reads_a_root_the_last_release_filled() -> None:
     job = _load_jobs("backend-tests.yml")["last-release-data"]
 
     # Assert
-    assert job["if"] == "inputs.last_release_data"
-    assert _list_inputs("backend.yml", "last_release_data") == [False, False, False]
-    assert _list_inputs("nightly-release.yml", "last_release_data") == [False, False, False, True]
+    input_name = "should_read_the_last_release_data"
+    assert job["if"] == f"inputs.{input_name}"
+    assert _list_inputs("backend.yml", input_name) == [False, False, False]
+    assert _list_inputs("nightly-release.yml", input_name) == [False, False, False, True]
 
 
 def test_the_nightly_release_does_not_wait_on_reading_the_last_release_data() -> None:

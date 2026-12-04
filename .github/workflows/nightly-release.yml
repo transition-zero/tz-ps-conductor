@@ -180,7 +180,7 @@ jobs:
       common: false
       postgresql: false
       calliope: false
-      last_release_data: true
+      should_read_the_last_release_data: true
       os: ubuntu-latest
       pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
 

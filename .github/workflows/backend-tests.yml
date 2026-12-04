@@ -16,8 +16,8 @@ name: Backend tests
 # The `last-release-data` job answers one question: can this build still read the data the
 # last published release wrote? It installs that release, has it fill a storage root, and
 # then opens that root with this build (owner, 2026-12-03). Installing a release costs
-# minutes, so only a caller that passes `last_release_data: true` runs the job, which is
-# the nightly alone, in a leg the release does not wait on. Its tests need
+# minutes, so only a caller that passes `should_read_the_last_release_data: true` runs the
+# job, which is the nightly alone, in a leg the release does not wait on. Its tests need
 # `--last-release-data` to run at all, so every other job collects and skips them.
 #
 # The `memory` tests run in a job of their own, and only when the caller asks for it:
@@ -45,11 +45,11 @@ on:
         description: Whether to run the memory tests
         type: boolean
         default: false
-      last_release_data:
+      should_read_the_last_release_data:
         description: >-
-          Whether to run the last-release-data job, which installs the last published
-          release, has it fill a storage root, and checks that this build still reads
-          every value it wrote. True for the nightly, false everywhere else.
+          True runs the last-release-data job, which installs the last published release,
+          has it fill a storage root, and checks that this build still reads every value
+          it wrote. Only the nightly passes true.
         type: boolean
         default: false
       common:
@@ -307,7 +307,7 @@ jobs:
   # job installs a release and each kind reuses that one virtualenv. No xdist: every worker
   # would install and fill again.
   last-release-data:
-    if: inputs.last_release_data
+    if: inputs.should_read_the_last_release_data
     runs-on: ubuntu-latest
     # Installing the release, filling three roots and a solve in each: minutes, not
     # seconds. The limit is a guard against a hang.
