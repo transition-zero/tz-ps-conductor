@@ -923,12 +923,13 @@ class Project:
                 held,
                 record.framework_name,
                 values,
-                self._build_aggregate_reader(key, version_id),
+                self._build_aggregate_reader(key, record.version.version_id),
             ),
         )
 
     def _build_aggregate_reader(self, key: NetworkKey, version_id: VersionId) -> ReadAggregate:
-        """One plan worked out where ``version_id`` keeps its values."""
+        """``version_id`` must be the id of the document the caller read, so that the
+        values and the formula come from one version whatever a save does meanwhile."""
         return lambda plan: (
             self._warehouse.networks.read_expression_aggregate(
                 key, plan, version_id=version_id
@@ -942,10 +943,14 @@ class Project:
         then grouped and reduced over time as ``query`` says. A formula of inputs alone
         answers on any version.
 
-        Storage works every formula out, so no read builds a grid in this process. A
-        request for one number whose formula states its own reduction compiles to one
-        aggregate; every other formula compiles to one row for each group and time step. A
-        count of a filter reads no formula, only the filter's keys.
+        Storage works every formula out, so no read builds a cell for each component in
+        this process. A request for one number whose formula states its own reduction
+        compiles to one aggregate. Every other formula compiles to one row for each group
+        and timestep, which this process holds as one number for each. A count of a filter
+        reads no formula, only the filter's keys.
+
+        ``grouped_values`` bounds both: ``validate_read_size`` the rows a statement
+        answers, and ``validate_answer_size`` the numbers the caller receives.
 
         Raises InvalidFormulaError for a formula the language refuses,
         NetworkNotSolvedError for one reading a result the version does not hold,

@@ -80,8 +80,9 @@ class says so. This is the one rule a later change could break.
 in peak resident memory, from a document of 16.9 MB. One entry is therefore a large object
 and two are a problem.
 
-One entry serves the case that pays: a tab of ten charts reads one version, so nine of
-the ten reads find it. The entry is dropped before the next parse starts, and no local
+One entry serves the case that pays: a tab of ten charts reads one version, so the reads
+after the first find it. The tab runs two charts at a time, so the first two both miss and
+both parse. The entry is dropped before the next parse starts, and no local
 holds it either, so the cache never adds a second model to the one a parse builds. A test
 proves the ordering: the document of the second version reports, as its parse starts,
 whether the first version's model is still held. Two requests at once still hold a model

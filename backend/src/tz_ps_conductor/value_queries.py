@@ -86,7 +86,7 @@ from tz_ps_conductor.grouped_values import (
     Groups,
     PreCombined,
     build_grouped_values,
-    validate_answer_size,
+    validate_read_size,
     validate_value_query,
 )
 
@@ -392,7 +392,7 @@ class _Answered(NamedTuple):
 def _read_answered(found: _GroupedRead, read_aggregate: ReadAggregate, width: int) -> _Answered:
     grouping = found.plan.grouping
     assert grouping is not None, "a grouped read carries its grouping"
-    validate_answer_size(grouping.count, width)
+    validate_read_size(grouping.count, width)
     answered = _build_empty_answer(grouping.count, width)
     for cell in _read_aggregate(found.plan, read_aggregate).cells:
         _write_cell(answered, cell)
