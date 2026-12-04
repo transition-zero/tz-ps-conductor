@@ -12,9 +12,9 @@
 - **Until TZ-HiGHS is public, `make payload` needs `GH_TOKEN` with read access to
   `transition-zero/TZ-HiGHS-prep`:** `GH_TOKEN=$(gh auth token) make -C desktop payload`.
   CI reads it from the `TZ_HIGHS_TOKEN` secret.
-- **`supervisor.ts`, `settings.ts`, `updates.ts` and `gurobi.ts` import nothing from
-  Electron,** so the `node` project's tests run them in plain Node. `main.ts` passes in
-  what they need, such as the `PathCache`.
+- **`supervisor.ts`, `settings.ts`, `updates.ts`, `gurobi.ts` and `desktop-log.ts` import
+  nothing from Electron,** so the `node` project's tests run them in plain Node. `main.ts`
+  passes in what they need, such as the `PathCache`.
 - **`productName` in `package.json` is repeated in `electron-builder.yml`.** Change both
   together. `main.ts` pins the `userData` folder apart from it, so a rename moves nothing;
   never change `USER_DATA_FOLDER`, or every user loses their preferences, port and
@@ -30,6 +30,12 @@
   cannot reach them.
 - **On macOS the backend gets the login shell's PATH.** A test that needs a PATH without
   git must set `SHELL` to a stand-in that prints that PATH, as `app.spec.ts` does.
+
+## Conventions
+
+- **The main process logs through `console`,** which `desktop-log.ts` copies to
+  `desktop.log` in the folder **Open Logs** opens (1 MiB, one `.1` copy). A line written
+  any other way, such as `process.stdout.write`, reaches stdout only; never log a token.
 
 ## Dependencies
 

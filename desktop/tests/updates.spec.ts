@@ -728,7 +728,7 @@ test("on a Mac, an install that neither quits nor fails in time rejects as timed
 	});
 });
 
-test("on a Mac, a cancelled administrator prompt shows the failure but records nothing, so a fresh start installs the version again", async () => {
+test("on a Mac, a cancelled administrator prompt shows the failure and logs it, but records nothing, so a fresh start installs the version again", async () => {
 	// Arrange
 	const updater = macUpdater();
 	updater.onInstall = () =>
@@ -744,7 +744,7 @@ test("on a Mac, a cancelled administrator prompt shows the failure but records n
 			),
 		);
 	const refused: string[] = [];
-	const { updates } = controller({
+	const { updates, logged } = controller({
 		platform: "darwin",
 		updater,
 		onRefused: (version) => refused.push(version),
@@ -773,11 +773,15 @@ test("on a Mac, a cancelled administrator prompt shows the failure but records n
 		refused,
 		downloadUrl: updates.state.downloadUrl,
 		installs: again.installs.length,
+		logged,
 	}).toEqual({
 		failure: "failed",
 		refused: [],
 		downloadUrl: undefined,
 		installs: 1,
+		logged: [
+			"macOS did not install 1.3.0: The operation couldn't be completed. (OSStatus error -60006.)",
+		],
 	});
 });
 

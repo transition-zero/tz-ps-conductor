@@ -17,6 +17,7 @@ import {
 } from "electron";
 import electronUpdater from "electron-updater";
 import { saveMovedConfigFile } from "./config-document.ts";
+import { DESKTOP_LOG, LogFile, teeConsole } from "./desktop-log.ts";
 import {
 	findGurobiPin,
 	GUROBI_STAND_IN_VARIABLE,
@@ -107,6 +108,10 @@ function run(): void {
 			app.getVersion(),
 		),
 	});
+	teeConsole(
+		console,
+		new LogFile(() => path.join(settings.logDirectory, DESKTOP_LOG)),
+	);
 	try {
 		saveMovedConfigFile(process.env, homedir());
 	} catch (error) {
