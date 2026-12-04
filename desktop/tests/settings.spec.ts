@@ -4,6 +4,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -302,6 +303,51 @@ test("the desktop log keeps off a config file named as it, or as its rotated cop
 	expect(names).toEqual([
 		path.join(logs, "conductor-desktop.log"),
 		path.join(logs, "conductor-desktop.log"),
+	]);
+});
+
+test("the desktop log keeps off a config file a link resolves to, and off a link to the config file", () => {
+	// Arrange
+	const elsewhere = path.join(home, "elsewhere");
+	const linkedConfig = path.join(home, "linked-config");
+	const linkedLog = path.join(home, "linked-log");
+	for (const folder of [
+		elsewhere,
+		path.join(linkedConfig, "logs"),
+		path.join(linkedLog, "logs"),
+	]) {
+		mkdirSync(folder, { recursive: true });
+	}
+	writeFileSync(path.join(linkedConfig, "logs", "desktop.log"), "{}");
+	writeFileSync(path.join(elsewhere, "settings.json"), "{}");
+	try {
+		symlinkSync(
+			path.join(linkedConfig, "logs", "desktop.log"),
+			path.join(elsewhere, "config.json"),
+		);
+		symlinkSync(
+			path.join(elsewhere, "settings.json"),
+			path.join(linkedLog, "logs", "desktop.log"),
+		);
+	} catch (error) {
+		test.skip(true, `No symlinks here: ${(error as Error).message}`);
+	}
+	const desktopLog = (root: string, config: string) =>
+		readSettings(
+			{ [ROOT_VARIABLE]: root, [CONFIG_VARIABLE]: config },
+			{ resourcesPath, home, platform },
+		).desktopLog;
+
+	// Act
+	const names = [
+		desktopLog(linkedConfig, path.join(elsewhere, "config.json")),
+		desktopLog(linkedLog, path.join(elsewhere, "settings.json")),
+	];
+
+	// Assert
+	expect(names).toEqual([
+		path.join(linkedConfig, "logs", "conductor-desktop.log"),
+		path.join(linkedLog, "logs", "conductor-desktop.log"),
 	]);
 });
 

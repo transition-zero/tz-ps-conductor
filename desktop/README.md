@@ -57,11 +57,12 @@ Download one from the [Releases page](https://github.com/transition-zero/tz-ps-c
   local time, without URL queries, and an error carries its first line only. It is
   written whether or not the backend writes its own file. The folder follows a
   `logging.file.path` in the config; while that file, the one the running backend was
-  started with, or the config file itself takes `desktop.log` or its `.1`, the app's is
-  `conductor-desktop.log`, and a further name such as `conductor-desktop-2.log` if that is
-  taken too. At 1 MiB the file moves to `<desktop log file>.1`, replacing the
-  copy there. The cap is best effort: while the move is blocked, as a Windows lock can
-  block it, the file keeps growing and the move is tried again at each line.
+  started with, or the config file itself takes `desktop.log` or its `.1`, by name or
+  through a link, the app's is `conductor-desktop.log`, and a further name such as
+  `conductor-desktop-2.log` if that is taken too. At 1 MiB the file moves to
+  `<desktop log file>.1`, replacing the copy there. The cap is best effort: while the
+  move is blocked, as a Windows lock can block it, the file keeps growing and the move is
+  tried again at each line.
 - The app keeps its own small files in Electron's `userData` folder, apart from the Conductor
   data: `preferences.json` (your update channel and product tips choice), `backend.json` (the port) and, on macOS,
   `login-path.json` (see Git). The folder is `tz-ps-conductor`, not the app's name, which

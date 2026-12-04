@@ -236,6 +236,26 @@ test("the updater's relay of an error event, which the app writes itself, reache
 	expect(existsSync(file)).toBe(false);
 });
 
+test("the updater's warning before a failed full download reaches the console only, and one before a delta fallback the file too", () => {
+	// Arrange
+	const { printed, print } = printer();
+	const logger = updaterLogger(new LogFile(() => file), print);
+
+	// Act
+	logger.warn(
+		"sha512 checksum mismatch after full download of tz-ps-conductor-1.3.0-win-x64.exe: the downloaded file is corrupted or the published update metadata does not match the uploaded file",
+	);
+	logger.warn(
+		'sha512 checksum mismatch after differential download (old blockmap was read from the local cache): cached "tz-ps-conductor-1.2.0-win-x64.exe" is likely out of sync with the old blockmap',
+	);
+
+	// Assert
+	expect(printed).toHaveLength(2);
+	expect(lines()).toEqual([
+		'WARN sha512 checksum mismatch after differential download (old blockmap was read from the local cache): cached "tz-ps-conductor-1.2.0-win-x64.exe" is likely out of sync with the old blockmap',
+	]);
+});
+
 test("the updater's proxy path never reaches the file", () => {
 	// Arrange
 	const { print } = printer();

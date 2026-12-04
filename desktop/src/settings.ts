@@ -161,7 +161,7 @@ export function readSettings(
 			const config = source.kind === "inline" ? undefined : source.path;
 			return path.join(
 				directory,
-				desktopLogName(file, launchedLogFile, config),
+				desktopLogName(directory, file, launchedLogFile, config),
 			);
 		},
 	};

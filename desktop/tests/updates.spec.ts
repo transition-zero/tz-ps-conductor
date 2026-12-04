@@ -716,7 +716,10 @@ test("on a Mac, an install that neither quits nor fails in time rejects as timed
 				? error.message
 				: "not a timeout",
 	);
-	updater.emit("error", new Error("Code signature did not pass"));
+	updater.emit(
+		"error",
+		Object.assign(new Error("Code signature did not pass"), SIGNATURE_REJECTED),
+	);
 
 	// Assert
 	const { status, version, downloadUrl } = updates.state;
@@ -732,11 +735,11 @@ test("on a Mac, an install that neither quits nor fails in time rejects as timed
 		state: { status: "error", version: "1.3.0", downloadUrl: undefined },
 		logged: [
 			"macOS did not install 1.3.0 within 0.02 s",
-			"After the install had ended, the updater failed: Code signature did not pass",
+			"After the install had ended, the updater failed (SQRLCodeSignatureErrorDomain -1): Code signature did not pass",
 		],
 		errors: [
 			"macOS did not install 1.3.0 within 0.02 s",
-			"After the install had ended, the updater failed: Code signature did not pass",
+			"After the install had ended, the updater failed (SQRLCodeSignatureErrorDomain -1): Code signature did not pass",
 		],
 	});
 });
@@ -1031,6 +1034,50 @@ test("each line written from an error carries its first line only", async () => 
 	});
 });
 
+test("a full download that fails its checksum is written once, as the app's own line", async () => {
+	// Arrange
+	const file = path.join(scratch, "logs", "desktop.log");
+	const log = new LogFile(() => file);
+	const logger = updaterLogger(log, {
+		info: () => {},
+		debug: () => {},
+		warn: () => {},
+		error: () => {},
+	});
+	// As AppUpdater.executeDownload does in electron-updater 6.8.11.
+	const updater = new FakeUpdater((it) => {
+		logger.warn(
+			"sha512 checksum mismatch after full download of tz-ps-conductor-1.3.0-win-x64.exe: the downloaded file is corrupted or the published update metadata does not match the uploaded file",
+		);
+		it.emit(
+			"error",
+			Object.assign(
+				new Error("sha512 checksum mismatch, expected abc, got def"),
+				{ code: "ERR_CHECKSUM_MISMATCH" },
+			),
+		);
+		return undefined;
+	});
+	const { updates } = controller({
+		updater,
+		log: (message) => log.append("INFO", message),
+		logError: (message) => log.append("ERROR", message),
+	});
+
+	// Act
+	await updates.check();
+
+	// Assert
+	expect(
+		readFileSync(file, "utf8")
+			.split("\n")
+			.filter((line) => line !== "")
+			.map((line) => line.replace(/^\S+ /, "")),
+	).toEqual([
+		"ERROR The update failed: sha512 checksum mismatch, expected abc, got def",
+	]);
+});
+
 test("on a Mac, a refusal that cannot be saved still rejects", async () => {
 	// Arrange
 	const updater = macUpdater();
@@ -1319,7 +1366,9 @@ test("on a Mac, a version macOS refused before ends in an error with its release
 			downloadUrl: `https://github.com/${OWNER}/${REPO}/releases/tag/v1.3.0`,
 		},
 		now: { status: "ready", version: "1.3.1" },
-		logged: ["macOS refused 1.3.0 before, so it is not installed"],
+		logged: [
+			"macOS refused 1.3.0 before, so it is not installed: its signature check failed (SQRLCodeSignatureErrorDomain -1)",
+		],
 	});
 });
 

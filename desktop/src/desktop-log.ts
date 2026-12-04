@@ -1,6 +1,7 @@
 import {
 	appendFileSync,
 	mkdirSync,
+	realpathSync,
 	renameSync,
 	statSync,
 	writeSync,
@@ -38,15 +39,21 @@ export function firstLine(text: string): string {
 	return text.split(/[\r\n]/, 1)[0] ?? "";
 }
 
-/** The first name that none of `others` takes, as itself or as a rotated copy: the
- * backend's files and the config file. */
-export function desktopLogName(...others: (string | undefined)[]): string {
-	const names = others.flatMap((other) =>
-		other === undefined ? [] : [path.basename(other).toLowerCase()],
-	);
+/** The first name in `directory` that none of `others` takes, as itself or as a rotated
+ * copy, by name or, resolving links, by path: the backend's files and the config file. */
+export function desktopLogName(
+	directory: string,
+	...others: (string | undefined)[]
+): string {
+	const files = others.filter((other) => other !== undefined);
+	const resolved = new Set(files.map(resolve));
+	const names = files.map((file) => path.basename(file).toLowerCase());
 	const taken = (candidate: string) =>
 		names.some(
 			(name) => name === candidate || name.startsWith(`${candidate}.`),
+		) ||
+		[candidate, `${candidate}.1`].some((name) =>
+			resolved.has(resolve(path.join(directory, name))),
 		);
 	let candidate = DESKTOP_LOG;
 	for (let n = 1; taken(candidate); n += 1) {
@@ -128,8 +135,14 @@ export function updaterLogger(
 		warn: (message) => {
 			print.warn(message);
 			// MacUpdater warns Squirrel.Mac's native error, then emits it to the controller,
-			// whose line carries its domain and code.
-			if (!(message instanceof Error)) {
+			// whose line carries its domain and code. AppUpdater.executeDownload (6.8.11)
+			// warns this text, then emits the checksum error the controller writes.
+			if (
+				!(message instanceof Error) &&
+				!String(message).startsWith(
+					"sha512 checksum mismatch after full download of ",
+				)
+			) {
 				file.append("WARN", message);
 			}
 		},
@@ -164,6 +177,14 @@ function localTime(date: Date): string {
 		String(Math.abs(value)).padStart(width, "0");
 	const offset = -date.getTimezoneOffset();
 	return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}${offset < 0 ? "-" : "+"}${pad(Math.trunc(offset / 60))}:${pad(offset % 60)}`;
+}
+
+function resolve(file: string): string {
+	try {
+		return realpathSync(file);
+	} catch {
+		return path.resolve(file);
+	}
 }
 
 function toStderr(message: string): void {
