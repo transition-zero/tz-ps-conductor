@@ -15,6 +15,7 @@ import { roundTicks, STACKED, valueRange } from "@/components/chart/range";
 import { ChartReadout } from "@/components/chart/readout";
 import { ChartPanel, HEIGHT } from "@/components/chart/renderer-tanstack";
 import {
+	BAND_PADDING,
 	barLabelRoom,
 	CANVAS_BARS,
 	MARGIN,
@@ -69,6 +70,8 @@ export function Chart({
 	);
 }
 
+/** The thinnest a column chart over groups draws a bar before its plot scrolls sideways, in pixels. */
+export const MIN_BAR_WIDTH = 8;
 const FACET_HEIGHT = 180;
 const DIMMED_SHARE = "20%";
 // The library's defaults: a value tick every 48px up a plot, at most 7, and every 92px
@@ -246,6 +249,17 @@ function ChartLayout({
 	const stacked =
 		STACKED.has(type) || (type === "bar" && positions.kind === "groups");
 	const [plotWidth, setPlotWidth] = useState<number>();
+	const [measured, setMeasured] = useState<number>();
+	const measure = useCallback((node: HTMLDivElement | null) => {
+		if (!node) return;
+		// Unlaid out, it measures 0, which is no room to judge by.
+		const read = () =>
+			setMeasured(node.getBoundingClientRect().width || undefined);
+		read();
+		const observer = new ResizeObserver(read);
+		observer.observe(node);
+		return () => observer.disconnect();
+	}, []);
 	// The panel that last moved the position announces its readout; the rest follow it.
 	const [announcer, setAnnouncer] = useState(0);
 	const store = useContext(ChartStoreContext);
@@ -350,6 +364,25 @@ function ChartLayout({
 		if (last - first >= MIN_ZOOM) zoom(spanWindow(first, last, labels.length));
 	};
 
+	// A column chart over groups too narrow for its bars is drawn wider, to scroll.
+	const bars =
+		type === "column" ? Math.max(1, drawn[0]?.entries.length ?? 1) : 1;
+	const needed =
+		MARGIN.left +
+		MARGIN.right +
+		Math.ceil(
+			(MIN_BAR_WIDTH * bars * (shownCount + BAND_PADDING)) / (1 - BAND_PADDING),
+		);
+	const room = panel.width ?? measured;
+	const wide =
+		!facets &&
+		positions.kind === "groups" &&
+		(type === "column" || type === "stacked-column") &&
+		room !== undefined &&
+		needed > room
+			? needed
+			: undefined;
+
 	const shown = i18n.number(facets?.panels.length ?? 1);
 	const of = i18n.number(facets?.total ?? 1);
 	const draw = (facet: ChartFacet, index: number) => {
@@ -361,7 +394,8 @@ function ChartLayout({
 			entries:
 				facet.entries.length > 0 || pie || !facets ? facet.entries : blank,
 			yRange: facets ? undefined : panel.yRange,
-			width: facets ? undefined : panel.width,
+			width: facets ? undefined : (wide ?? panel.width),
+			pinYAxis: wide !== undefined,
 			onPlot: index === 0 ? firstPlot : undefined,
 			yTicks,
 			labelRoom,
@@ -429,7 +463,7 @@ function ChartLayout({
 		));
 
 	return (
-		<div className="flex flex-col gap-2">
+		<div ref={measure} className="flex flex-col gap-2">
 			{(ownTimeWindow || (facets && !pie)) && (
 				<div className="flex items-center justify-end gap-3 empty:hidden">
 					{facets && !pie && <ChartShareYAxis />}
@@ -463,6 +497,15 @@ function ChartLayout({
 						{legend}
 					</div>
 				</div>
+			) : drawn[0] && wide !== undefined ? (
+				<ScrollArea
+					data-slot="chart-scroll-x"
+					orientation="horizontal"
+					// The pinned value axis sits at the left, which a fade would hide.
+					style={{ "--scroll-fade-s-size": "0px" } as CSSProperties}
+				>
+					{draw(drawn[0], 0)}
+				</ScrollArea>
 			) : drawn[0] &&
 				maxHeight !== undefined &&
 				(panel.height ?? HEIGHT) > maxHeight ? (
