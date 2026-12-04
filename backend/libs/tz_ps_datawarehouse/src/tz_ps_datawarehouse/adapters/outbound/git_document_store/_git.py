@@ -148,6 +148,8 @@ _WRITTEN_AT_TRAILER = "Written-At"
 _DEFAULT_STATUS = "not_run"
 """What a commit written before the status trailer existed reports."""
 
+_DATE_VARIABLES = ("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE")
+
 _MIGRATED_VERSION_NUMBER = 1
 _GENERIC_PROJECT_TITLE = "Imported from existing warehouse"
 _RECONCILED_TITLE = "Imported an update made outside git"
@@ -1055,7 +1057,14 @@ def _commit_tree(
         authoring_import_id,
         authoring_step,
     )
-    if writer is not None and is_writable_identity(name, email):
+    # commit-tree refuses a message holding a NUL, and dates an unpinned commit from the
+    # environment when it holds a date.
+    if (
+        writer is not None
+        and is_writable_identity(name, email)
+        and "\0" not in message
+        and (pinned is not None or not any(variable in os.environ for variable in _DATE_VARIABLES))
+    ):
         return writer.write_commit(
             build_commit_content(
                 tree_sha,

@@ -307,6 +307,37 @@ def test_a_command_holding_a_line_break_is_refused(repo: Path, writer: GitWriter
     assert _git.find_ref_sha(repo, _SECOND) is None
 
 
+def test_a_commit_message_holding_a_nul_raises_as_commit_tree_does(
+    repo: Path, writer: GitWriter
+) -> None:
+    # Arrange
+    tree = writer.write_tree({"doc.json": writer.write_blob(b"one")})
+
+    # Act / Assert
+    with pytest.raises(GitCommandError):
+        _git.commit_tree(repo, tree, None, "add\0north", "", 1, writer=writer)
+
+
+def test_a_date_in_the_environment_dates_the_commit_as_commit_tree_does(
+    repo: Path, writer: GitWriter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    tree = writer.write_tree({"doc.json": writer.write_blob(b"one")})
+    monkeypatch.setenv("GIT_AUTHOR_DATE", "1600000000 +0000")
+
+    # Act
+    commit = _git.commit_tree(repo, tree, None, "v", "", 1, writer=writer)
+
+    # Assert
+    shown = subprocess.run(
+        _git._build_git_command(["show", "-s", "--format=%at", commit]),
+        cwd=repo,
+        capture_output=True,
+        check=True,
+    )
+    assert shown.stdout.strip() == b"1600000000"
+
+
 def test_a_flat_tree_written_with_ls_tree_modes_matches_mktree(
     repo: Path, writer: GitWriter
 ) -> None:
