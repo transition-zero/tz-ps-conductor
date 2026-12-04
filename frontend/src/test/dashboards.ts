@@ -457,7 +457,8 @@ const askedFor = (body: ViewWrite) => {
  * A network's views as the server keeps them, read and written as dashboards: the
  * two a PyPSA network starts with until `items` is given, an empty list for a network
  * that has saved none, revisions that move on each write, and the refusals the contract
- * names. `requests` holds each write as it arrived.
+ * names. `requests` holds each write as it arrived. `hold` stops the next write of a
+ * method until it is let go; `refuse` answers one, after `skip` more, with a status.
  */
 export function dashboardsServer(
 	items: readonly Stored[] = DEFAULT_DASHBOARDS,
@@ -475,6 +476,8 @@ export function dashboardsServer(
 			}),
 		),
 		requests: [] as DashboardRequest[],
+		/** Each write's body exactly as sent. */
+		sent: [] as unknown[],
 	};
 	const find = (id: string) => {
 		const found = state.dashboards.find((each) => each.id === id);
@@ -500,9 +503,44 @@ export function dashboardsServer(
 		)
 			throw problem(409, "view-exists", "Another view has this name.");
 	};
+	const holds: {
+		method: string;
+		arrive: () => void;
+		released: Promise<void>;
+	}[] = [];
+	const refusals: { method: string; status: number; skip: number }[] = [];
+	const hold = (method: string) => {
+		let arrive = () => {};
+		let release = () => {};
+		const arrived = new Promise<void>((resolve) => {
+			arrive = resolve;
+		});
+		const released = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		holds.push({ method, arrive, released });
+		return { arrived, release };
+	};
+	const refuse = (method: string, status: number, skip = 0) => {
+		refusals.push({ method, status, skip });
+	};
+	const pass = async (method: string) => {
+		const held = holds.findIndex((each) => each.method === method);
+		if (held >= 0) {
+			const [gate] = holds.splice(held, 1);
+			gate?.arrive();
+			await gate?.released;
+		}
+		const refusal = refusals.find((each) => each.method === method);
+		if (refusal === undefined) return;
+		if (refusal.skip-- > 0) return;
+		refusals.splice(refusals.indexOf(refusal), 1);
+		throw problem(refusal.status, "unavailable", "The store is away.");
+	};
 	const note = async (request: Request, dashboard?: string) => {
 		const text = await request.clone().text();
 		const body = text === "" ? undefined : JSON.parse(text);
+		state.sent.push(body);
 		state.requests.push({
 			method: request.method,
 			dashboard,
@@ -519,11 +557,13 @@ export function dashboardsServer(
 			items: state.dashboards.map(viewOf),
 			total: state.dashboards.length,
 		})),
-		getGetNetworkViewMockHandler(({ params }) =>
-			viewOf(find(String(params.view))),
-		),
+		getGetNetworkViewMockHandler(async ({ params }) => {
+			await pass("GET");
+			return viewOf(find(String(params.view)));
+		}),
 		getCreateNetworkViewMockHandler(async ({ request }) => {
 			await note(request);
+			await pass("POST");
 			const body = (await request.json()) as ViewWrite;
 			if (state.dashboards.length >= 12)
 				throw problem(422, "too-many-views", "A network holds 12.");
@@ -540,8 +580,10 @@ export function dashboardsServer(
 		getWriteNetworkViewMockHandler(async ({ request, params }) => {
 			const id = String(params.view);
 			await note(request, id);
-			guard(request, find(id));
+			await pass("PUT");
 			const body = (await request.json()) as ViewWrite;
+			// No await from here on, so two writes on one revision cannot both pass.
+			guard(request, find(id));
 			unique(body.name, id);
 			const written = readView({
 				...body,
@@ -557,6 +599,7 @@ export function dashboardsServer(
 		getDeleteNetworkViewMockHandler(async ({ request, params }) => {
 			const id = String(params.view);
 			await note(request, id);
+			await pass("DELETE");
 			guard(request, find(id));
 			if (state.dashboards.length === 1)
 				throw problem(422, "last-view", "A network keeps one view.");
@@ -564,6 +607,7 @@ export function dashboardsServer(
 		}),
 		getReorderNetworkViewsMockHandler(async ({ request }) => {
 			await note(request);
+			await pass("REORDER");
 			const { ids } = (await request.json()) as { ids: string[] };
 			if (
 				ids.length !== state.dashboards.length ||
@@ -577,5 +621,5 @@ export function dashboardsServer(
 			};
 		}),
 	];
-	return { state, handlers };
+	return { state, handlers, hold, refuse };
 }

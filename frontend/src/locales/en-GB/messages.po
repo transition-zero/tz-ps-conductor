@@ -8235,6 +8235,10 @@ msgstr "The dashboard was not deleted"
 msgid "The dashboard was not duplicated"
 msgstr "The dashboard was not duplicated"
 
+#: src/features/visualisation/use-dashboards.ts
+msgid "The dashboard was not put back in its place"
+msgstr "The dashboard was not put back in its place"
+
 #: src/features/visualisation/dashboard-tabs.tsx
 msgid "The dashboard was not renamed"
 msgstr "The dashboard was not renamed"
