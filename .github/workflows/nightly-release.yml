@@ -173,16 +173,9 @@ jobs:
     needs: versions
     permissions:
       contents: read
-    uses: ./.github/workflows/backend-tests.yml
+    uses: ./.github/workflows/backend-last-release-data.yml
     with:
-      # This leg runs that one job, so every other suite of backend-tests.yml stays off.
-      # tests-linux, tests-windows and tests-macos run those.
-      common: false
-      postgresql: false
-      calliope: false
-      should_read_the_last_release_data: true
-      os: ubuntu-latest
-      pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
+      python: ${{ needs.versions.outputs.version }}
 
   # Every drift check; a pull request runs only those its change could break.
   drift:

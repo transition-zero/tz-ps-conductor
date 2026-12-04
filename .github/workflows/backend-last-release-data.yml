@@ -1,0 +1,65 @@
+name: Backend last release data
+
+# Can this build read what the last published release wrote? The release fills a storage
+# root for each of the three warehouse kinds, and this build opens each root and compares
+# every value against what the release recorded (owner, 2026-12-03). One job for all three
+# kinds, because the job installs a release and each kind reuses that one virtualenv. No
+# xdist: every worker would install and fill again.
+#
+# Installing a release costs minutes, and the answer moves only when a release or a read
+# path moves, so only nightly-release.yml calls this, in a leg the release does not wait
+# on. No pull request runs it. The tests need `--last-release-data` to run at all, so
+# every other job collects and skips them.
+on:
+  workflow_call:
+    inputs:
+      python:
+        description: The Python version this build's own tests run on
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# `--no-group registry` keeps the codegen-only pypsa pin, read by generate_registry.py, out
+# of CI: installing it makes the solver look provisioned, silently skipping the tests that
+# assert the un-provisioned path. `--no-group calliope-registry` does the same for the
+# Calliope pin read by generate_calliope_registry.py.
+defaults:
+  run:
+    working-directory: backend
+
+jobs:
+  last-release-data:
+    runs-on: ubuntu-latest
+    # Installing the release, filling three roots and a solve in each: minutes, not
+    # seconds. The limit is a guard against a hang.
+    timeout-minutes: 45
+    env:
+      # The python this build's own tests run on. The release is installed on the python
+      # its own wheel allows instead.
+      UV_PYTHON: ${{ inputs.python }}
+      # scripts/seed-with-the-last-release.sh reads the release listing and downloads the
+      # wheel with gh.
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ env.UV_PYTHON }}
+        run: uv python install ${{ env.UV_PYTHON }}
+
+      - name: Sync dependencies
+        run: >-
+          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          --no-install-package calliope
+
+      - name: Fill a storage root with the last release, then read it with this build
+        run: >-
+          uv run pytest tests/test_reading_the_last_release_data.py --last-release-data
+          --durations=30
