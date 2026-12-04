@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from copy import copy
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -27,6 +28,8 @@ from tz_ps_models.run_values import (
     RunValueTable,
 )
 from tz_ps_models.series_table import SeriesIdentity, SeriesSelection
+
+from tz_ps_expressions._checks import is_one_name
 
 if TYPE_CHECKING:
     import numpy.typing as npt
@@ -61,6 +64,7 @@ class VersionValues:
         self._read_series = read_series
         self._read_run_values = read_run_values
         self._hides_results = False
+        self._read_kept_names: Callable[[str], frozenset[str] | None] | None = None
 
     @property
     def lookup(self) -> ValueLookup:
@@ -84,11 +88,51 @@ class VersionValues:
         hidden._hides_results = True
         return hidden
 
+    def build_narrowed(
+        self, read_kept_names: Callable[[str], frozenset[str] | None]
+    ) -> VersionValues:
+        """These values with every selection narrowed, and a measure that names no
+        component narrowed type by type.
+
+        ``read_kept_names`` answers the components of one type to keep, or None to keep the
+        type whole, and is asked only for a type a selection names or that holds a value of
+        the measure. A selection is narrowed where it is resolved, so one that a built-in
+        formula expands into is narrowed too. One that names a single component is left as
+        it is, and so is a measure read that names its components: its selection already
+        says which.
+        """
+        narrowed = copy(self)
+        narrowed._read_kept_names = read_kept_names
+        read = self._read_run_values
+
+        def read_narrowed(query: RunValuesQuery) -> RunValueTable:
+            if COMPONENT_KEY in query.filters:
+                return read(query)
+            by_type = replace(query, group_by=(COMPONENT_TYPE_KEY,), is_over_time=False)
+            held = [str(group.group[0]) for group in read(by_type).groups]
+            tables = [
+                read(
+                    replace(query, filters=_build_type_filters(query, kind, read_kept_names(kind)))
+                )
+                for kind in dict.fromkeys(held)
+            ]
+            if not tables:
+                return read(query)
+            groups = tuple(group for table in tables for group in table.groups)
+            return replace(tables[0], groups=groups)
+
+        narrowed._read_run_values = read_narrowed
+        return narrowed
+
     def has_network(self) -> bool:
         return self._lookup.has_network()
 
     def list_matches(self, quantity: Quantity | Selection) -> list[str]:
-        return self._lookup.list_matches(quantity)
+        names = self._lookup.list_matches(quantity)
+        if self._read_kept_names is None or is_one_name(quantity.filters):
+            return names
+        kept = self._read_kept_names(quantity.component_type)
+        return names if kept is None else [name for name in names if name in kept]
 
     @property
     def objective(self) -> float | None:
@@ -157,7 +201,7 @@ class VersionValues:
         filters: dict[str, frozenset[str]] = {}
         names: list[str] | None = None
         if selection is not None:
-            names = self._lookup.list_matches(selection)
+            names = self.list_matches(selection)
             filters = {
                 COMPONENT_TYPE_KEY: frozenset({selection.component_type}),
                 COMPONENT_KEY: frozenset(names),
@@ -189,6 +233,13 @@ class VersionValues:
             values[row] = group.total if group.values is None else group.values
             is_held[row] = ~np.isnan(values[row])
         return Cells(values, is_held, tuple(names), tuple(types), measure.is_over_time)
+
+
+def _build_type_filters(
+    query: RunValuesQuery, component_type: str, kept: frozenset[str] | None
+) -> dict[str, frozenset[str]]:
+    filters = {**query.filters, COMPONENT_TYPE_KEY: frozenset({component_type})}
+    return filters if kept is None else {**filters, COMPONENT_KEY: kept}
 
 
 def build_version_values(

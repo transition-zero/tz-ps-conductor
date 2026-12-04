@@ -19,12 +19,16 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import psutil
 import pytest
 import uvicorn
+from embedded_postgres.postgres_server import PostgresServer
 from fastapi.testclient import TestClient
 from tz_ps_app import __main__ as app_main
 from tz_ps_app.__main__ import (
     ROOT_IN_USE_EXIT_CODE,
+    STOP_DEADLINE_SECONDS,
+    STOP_OVERRAN_EXIT_CODE,
     build_parser,
     build_url,
     configure_run,
@@ -34,6 +38,7 @@ from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS, HttpServerConfig
 from tz_ps_http.mcp import McpConfig
 from tz_ps_http.mcp import config as mcp_settings
 from tz_ps_ports import MeasuresWritten
+from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_conductor.dependencies import (
@@ -45,6 +50,7 @@ from tz_ps_conductor.dependencies import (
 _STARTUP_TIMEOUT_SECONDS = 60.0
 _REQUEST_TIMEOUT_SECONDS = 10.0
 _SHUTDOWN_TIMEOUT_SECONDS = 30.0
+_DEADLINE_SLACK_SECONDS = 5.0
 
 
 @pytest.fixture
@@ -70,7 +76,7 @@ def test_serve_mounts_mcp_only_when_it_is_enabled_on_a_loopback_host(
             return mcp_config
         raise AssertionError(config_type)
 
-    def capture(*, allowed_origins: object, serves_mcp: object, cross_site: object) -> None:
+    def capture(*, allowed_origins: object, serves_mcp: object, **_: object) -> None:
         seen.append(serves_mcp)
         raise RuntimeError("stop")
 
@@ -101,6 +107,42 @@ def test_serve_mounts_mcp_only_when_it_is_enabled_on_a_loopback_host(
 
     # Assert
     assert seen[-1] is False
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_serve_marks_mcp_for_its_own_port_when_the_config_asks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    http = HttpServerConfig(host="0.0.0.0")
+    mcp_config = McpConfig(enabled=True, own_port=True)
+
+    built: list[object] = []
+
+    def get_config(config_type: type[object]) -> object:
+        if config_type is HttpServerConfig:
+            return http
+        if config_type is McpConfig:
+            return mcp_config
+        raise AssertionError(config_type)
+
+    def build(*, serves_mcp: object, mcp_own_address: object, **_: object) -> object:
+        assert serves_mcp is False
+        built.append(mcp_own_address)
+        return object()
+
+    monkeypatch.setattr(app_main, "get_config", get_config)
+    monkeypatch.setattr(mcp_settings, "get_config", get_config)
+    monkeypatch.setattr(app_main, "start_root_lock", lambda: None)
+    monkeypatch.setattr(app_main, "build_app", build)
+    monkeypatch.setattr(app_main, "_set_lifespan_startup_reporting", lambda app: None)
+    monkeypatch.setattr(uvicorn.Server, "run", lambda self: setattr(self, "started", True))
+
+    # Act
+    main(["serve", "--no-open"])
+
+    # Assert
+    assert built == [("127.0.0.1", 8081)]
 
 
 def test_serve_accepts_its_options(tmp_path: Path) -> None:
@@ -642,6 +684,66 @@ def test_closing_stdin_stops_serve_and_dbos_cleanly(
     assert "INFO uvicorn.error Application shutdown complete." in written
 
 
+@contextlib.contextmanager
+def _freeze(server: PostgresServer) -> Iterator[None]:
+    # The postmaster first, so it forks no backend after its children are listed.
+    pid = server.get_pid()
+    assert pid is not None
+    postmaster = psutil.Process(pid)
+    frozen: list[psutil.Process] = []
+    try:
+        postmaster.suspend()
+        frozen.append(postmaster)
+        if sys.platform != "win32":
+            # SIGSTOP lands asynchronously; a fork still in flight would escape the listing.
+            # A suspended process on Windows never reports itself stopped.
+            stopped_by = time.monotonic() + _STARTUP_TIMEOUT_SECONDS
+            while postmaster.status() != psutil.STATUS_STOPPED:
+                assert time.monotonic() < stopped_by, "the postmaster did not stop"
+                time.sleep(0.01)
+        for process in postmaster.children(recursive=True):
+            with contextlib.suppress(psutil.NoSuchProcess):
+                process.suspend()
+                frozen.append(process)
+        yield
+    finally:
+        for process in frozen:
+            with contextlib.suppress(psutil.NoSuchProcess):
+                process.resume()
+
+
+def test_closing_stdin_stops_serve_while_its_postgresql_warehouse_does_not_answer(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    with run_embedded_server() as server:
+        database = create_test_database(build_server_url(server))
+        served = start_serve(
+            None,
+            "--stop-on-stdin-close",
+            config={
+                "storage": {
+                    "root_path": str(tmp_path / "root"),
+                    "warehouse_kind": "POSTGRESQL",
+                    "warehouse_settings": {"url": next(database)},
+                },
+                "http_server": {"host": "127.0.0.1", "port": 0},
+            },
+        )
+        _read_listening_url(served)
+        assert served.process.stdin is not None
+
+        with _freeze(server):
+            # Act
+            served.process.stdin.close()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                served.process.wait(timeout=STOP_DEADLINE_SECONDS + _DEADLINE_SLACK_SECONDS)
+
+            # Assert
+            assert served.process.poll() == STOP_OVERRAN_EXIT_CODE
+    assert "ERROR tz_ps_app.__main__ the stop took longer than" in _read_log_file(tmp_path / "root")
+
+
 def test_serve_reports_listening_as_one_json_event_on_stdout(
     start_serve: Callable[..., _Process], tmp_path: Path
 ) -> None:
@@ -846,7 +948,7 @@ def test_a_build_app_failure_is_reported_as_a_startup_failed_event(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # Arrange
-    def _refuse(*, allowed_origins: object, serves_mcp: object, cross_site: object) -> None:
+    def _refuse(*, allowed_origins: object, serves_mcp: object, **_: object) -> None:
         raise RuntimeError("no app today")
 
     monkeypatch.setattr(app_main, "build_app", _refuse)

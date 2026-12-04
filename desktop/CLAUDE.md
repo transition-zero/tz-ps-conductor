@@ -9,11 +9,8 @@
   `make smoke`. That environment holds Calliope, which the payload leaves out, so a run
   from source cannot check that the packaged app offers PyPSA alone; only a packaged one
   does.
-- **Until TZ-HiGHS is public, `make payload` needs `GH_TOKEN` with read access to
-  `transition-zero/TZ-HiGHS-prep`:** `GH_TOKEN=$(gh auth token) make -C desktop payload`.
-  CI reads it from the `TZ_HIGHS_TOKEN` secret.
-- **`supervisor.ts`, `settings.ts`, `updates.ts`, `user-data.ts`, `root-move.ts` and
-  `gurobi.ts` import nothing from Electron,** so the `node` project's tests run them in plain Node. `main.ts` passes in
+- **`supervisor.ts`, `settings.ts`, `updates.ts` and `gurobi.ts` import nothing from
+  Electron,** so the `node` project's tests run them in plain Node. `main.ts` passes in
   what they need, such as the `PathCache`.
 - **`productName` in `package.json` is repeated in `electron-builder.yml`.** Change both
   together. `main.ts` pins the `userData` folder apart from it, so a rename moves nothing;

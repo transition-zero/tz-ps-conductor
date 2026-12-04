@@ -562,7 +562,7 @@ test("Duplicate of a row holding a hidden field's value shows that field in its 
 		},
 	});
 	await open();
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 	await userEvent.click(
 		within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
 			"checkbox",
@@ -1774,7 +1774,7 @@ test("a field whose column is hidden after its text was typed keeps its check", 
 	// Arrange
 	await open();
 	const toggleEfficiency = async () => {
-		await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+		await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 		const chooser = within(
 			await screen.findByRole("dialog", { name: "Columns" }),
 		);

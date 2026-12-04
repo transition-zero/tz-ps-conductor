@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
@@ -8,10 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import electronUpdater from "electron-updater";
-import {
-	PrivateChannelProvider,
-	PublicChannelProvider,
-} from "../src/update-providers.ts";
+import { PublicChannelProvider } from "../src/update-providers.ts";
 import {
 	type CheckResult,
 	countRunsInProgress,
@@ -19,7 +15,6 @@ import {
 	isRunInProgress,
 	OWNER,
 	REPO,
-	readGhToken,
 	type UpdateChannel,
 	UpdateController,
 	type UpdateOptions,
@@ -31,8 +26,6 @@ import {
 	type FakeRelease,
 	startFakeGitHub,
 } from "./fixtures/fake-github.ts";
-
-const TOKEN = "gho_fakeTokenForTheTests";
 
 class FakeUpdater extends EventEmitter implements Updater {
 	channel: string | null = null;
@@ -100,7 +93,6 @@ function controller(options: Partial<UpdateOptions> = {}) {
 		channel: "stable",
 		updater: undefined,
 		github: undefined,
-		readToken: () => TOKEN,
 		runInProgress: async () => false,
 		openExternal: async (url) => {
 			opened.push(url);
@@ -138,10 +130,10 @@ function releases(): FakeRelease[] {
 	];
 }
 
-test("checks the private feed with the token gh gives, on the stable channel", async () => {
+test("checks the public feed on the stable channel", async () => {
 	// Arrange
 	const updater = new FakeUpdater(upToDate);
-	const { updates, states, logged } = controller({ updater });
+	const { updates, states } = controller({ updater });
 
 	// Act
 	await updates.check();
@@ -150,11 +142,10 @@ test("checks the private feed with the token gh gives, on the stable channel", a
 	expect(updater.feeds).toEqual([
 		{
 			provider: "custom",
-			updateProvider: PrivateChannelProvider,
+			updateProvider: PublicChannelProvider,
 			owner: OWNER,
 			repo: REPO,
 			updateChannel: "stable",
-			token: TOKEN,
 		},
 	]);
 	expect({
@@ -169,34 +160,21 @@ test("checks the private feed with the token gh gives, on the stable channel", a
 		autoInstallOnAppQuit: false,
 	});
 	expect(states.map((state) => state.status)).toEqual(["checking", "idle"]);
-	expect(logged.join("\n")).not.toContain(TOKEN);
 });
 
-test("asks the public feed with no token, and says updates are unavailable when it refuses", async () => {
+test("a feed with no metadata for the channel is up to date", async () => {
 	// Arrange
 	const updater = new FakeUpdater(notFound);
-	const { updates, logged } = controller({
-		updater,
-		readToken: () => undefined,
-	});
+	const { updates, logged } = controller({ updater });
 
 	// Act
 	await updates.check();
-	await updates.check();
 
 	// Assert
-	expect(updater.feeds[0]).toEqual({
-		provider: "custom",
-		updateProvider: PublicChannelProvider,
-		owner: OWNER,
-		repo: REPO,
-		updateChannel: "stable",
-	});
-	expect(updates.state).toMatchObject({
-		status: "unavailable",
-		releasesUrl: `https://github.com/${OWNER}/${REPO}/releases`,
-	});
-	expect(logged).toHaveLength(1);
+	expect(updates.state.status).toBe("idle");
+	expect(logged).toEqual([
+		"No stable release to update to: Cannot find latest.yml in the latest release artifacts: 404",
+	]);
 });
 
 /** electron-updater's own Windows updater, as a packaged app on 1.2.0 has it, sending
@@ -245,7 +223,7 @@ async function serveStatus(status: number) {
 	};
 }
 
-test("with a token, reports a check that cannot reach GitHub or is refused as failed, and a 404 as up to date", async () => {
+test("reports a check that cannot reach GitHub, is refused or finds no repository as failed", async () => {
 	// Arrange
 	const unauthorized = await serveStatus(401);
 	const missing = await serveStatus(404);
@@ -271,7 +249,7 @@ test("with a token, reports a check that cannot reach GitHub or is refused as fa
 		closed: checks.closed.updates.state.status,
 		unauthorized: checks.unauthorized.updates.state.status,
 		missing: checks.missing.updates.state.status,
-	}).toEqual({ closed: "error", unauthorized: "error", missing: "idle" });
+	}).toEqual({ closed: "error", unauthorized: "error", missing: "error" });
 	await unauthorized.close();
 	await missing.close();
 });
@@ -362,85 +340,77 @@ function metadataFiles(
 	);
 }
 
-for (const feed of ["public", "private"] as const) {
-	test(`through the ${feed} feed each channel takes its own newest release, never another label's`, async () => {
-		// Arrange
-		github = await startFakeGitHub({
-			releases: mixedReleases(),
-			...(feed === "private" ? { token: TOKEN } : {}),
-		});
-		const offered = async (channel: UpdateChannel) => {
-			const updater = realUpdater();
-			const { updates, states } = controller({
-				updater,
-				github: github?.url,
-				channel,
-				readToken: () => (feed === "private" ? TOKEN : undefined),
-			});
-			// The offer is what the test is after; the stand-in installer is no download.
-			updater.autoDownload = false;
-			await updates.check();
-			return states.find((state) => state.status === "available")?.version;
-		};
-
-		// Act
-		const versions = {
-			stable: await offered("stable"),
-			rc: await offered("rc"),
-			beta: await offered("beta"),
-			nightly: await offered("nightly"),
-		};
-
-		// Assert
-		expect(versions).toEqual({
-			stable: undefined,
-			rc: "1.3.0-rc.2",
-			beta: "1.4.0-beta.2",
-			nightly: "1.3.1-nightly.20261103",
-		});
+test("through the feed each channel takes its own newest release, never another label's", async () => {
+	// Arrange
+	github = await startFakeGitHub({
+		releases: mixedReleases(),
 	});
-}
-
-for (const feed of ["public", "private"] as const) {
-	test(`through the ${feed} feed the stable channel finds a release past the first page of releases`, async () => {
-		// Arrange
-		const candidates = Array.from(
-			{ length: 100 },
-			(_, index): FakeRelease => ({
-				tag: `v1.4.0-rc.${100 - index}`,
-				prerelease: true,
-			}),
-		);
-		github = await startFakeGitHub({
-			releases: [
-				...candidates,
-				{
-					tag: "v1.3.0",
-					assets: {
-						...asset("tz-ps-composer-1.3.0-win-x64.exe"),
-						...metadataFiles("1.3.0", "tz-ps-composer-1.3.0-win-x64.exe"),
-					},
-				},
-			],
-			...(feed === "private" ? { token: TOKEN } : {}),
-		});
+	const offered = async (channel: UpdateChannel) => {
 		const updater = realUpdater();
 		const { updates, states } = controller({
 			updater,
-			github: github.url,
-			readToken: () => (feed === "private" ? TOKEN : undefined),
+			github: github?.url,
+			channel,
 		});
+		// The offer is what the test is after; the stand-in installer is no download.
 		updater.autoDownload = false;
-
-		// Act
 		await updates.check();
+		return states.find((state) => state.status === "available")?.version;
+	};
 
-		// Assert
-		expect(states.find((state) => state.status === "available")?.version).toBe(
-			"1.3.0",
-		);
+	// Act
+	const versions = {
+		stable: await offered("stable"),
+		rc: await offered("rc"),
+		beta: await offered("beta"),
+		nightly: await offered("nightly"),
+	};
+
+	// Assert
+	expect(versions).toEqual({
+		stable: undefined,
+		rc: "1.3.0-rc.2",
+		beta: "1.4.0-beta.2",
+		nightly: "1.3.1-nightly.20261103",
 	});
-}
+});
+
+test("through the feed the stable channel finds a release past the first page of releases", async () => {
+	// Arrange
+	const candidates = Array.from(
+		{ length: 100 },
+		(_, index): FakeRelease => ({
+			tag: `v1.4.0-rc.${100 - index}`,
+			prerelease: true,
+		}),
+	);
+	github = await startFakeGitHub({
+		releases: [
+			...candidates,
+			{
+				tag: "v1.3.0",
+				assets: {
+					...asset("tz-ps-composer-1.3.0-win-x64.exe"),
+					...metadataFiles("1.3.0", "tz-ps-composer-1.3.0-win-x64.exe"),
+				},
+			},
+		],
+	});
+	const updater = realUpdater();
+	const { updates, states } = controller({
+		updater,
+		github: github.url,
+	});
+	updater.autoDownload = false;
+
+	// Act
+	await updates.check();
+
+	// Assert
+	expect(states.find((state) => state.status === "available")?.version).toBe(
+		"1.3.0",
+	);
+});
 
 test("through the feed a release candidate is offered the release it was building towards", async () => {
 	// Arrange
@@ -456,7 +426,6 @@ test("through the feed a release candidate is offered the release it was buildin
 			},
 			{ tag: "v1.3.0-rc.2", prerelease: true },
 		],
-		token: TOKEN,
 	});
 	const updater = realUpdater("1.3.0-rc.2");
 	const { updates, states } = controller({
@@ -476,28 +445,24 @@ test("through the feed a release candidate is offered the release it was buildin
 	);
 });
 
-for (const feed of ["public", "private"] as const) {
-	test(`through the ${feed} feed a channel with no release is up to date, in one log line`, async () => {
-		// Arrange
-		github = await startFakeGitHub({
-			releases: [{ tag: "v1.3.1-nightly.20261103", prerelease: true }],
-			...(feed === "private" ? { token: TOKEN } : {}),
-		});
-		const { updates, logged } = controller({
-			updater: realUpdater(),
-			github: github.url,
-			channel: "beta",
-			readToken: () => (feed === "private" ? TOKEN : undefined),
-		});
-
-		// Act
-		await updates.check();
-
-		// Assert
-		expect(updates.state.status).toBe("idle");
-		expect(logged).toEqual(["No beta release to update to"]);
+test("through the feed a channel with no release is up to date, in one log line", async () => {
+	// Arrange
+	github = await startFakeGitHub({
+		releases: [{ tag: "v1.3.1-nightly.20261103", prerelease: true }],
 	});
-}
+	const { updates, logged } = controller({
+		updater: realUpdater(),
+		github: github.url,
+		channel: "beta",
+	});
+
+	// Act
+	await updates.check();
+
+	// Assert
+	expect(updates.state.status).toBe("idle");
+	expect(logged).toEqual(["No beta release to update to"]);
+});
 
 test("reports the download, then the update ready to install", async () => {
 	// Arrange
@@ -524,6 +489,32 @@ test("reports the download, then the update ready to install", async () => {
 		{ status: "downloading", version: "1.3.0", percent: 40.5 },
 		{ status: "ready", version: "1.3.0", percent: undefined },
 	]);
+});
+
+test("a download that fails ends in an error, and leaves no rejection unhandled", async () => {
+	// Arrange
+	const unhandled: unknown[] = [];
+	const record = (reason: unknown) => unhandled.push(reason);
+	process.on("unhandledRejection", record);
+	const failure = new Error("the download failed");
+	const updater = new FakeUpdater((it) => {
+		it.emit("update-available", { version: "1.3.0" });
+		const downloadPromise = Promise.reject(failure);
+		setImmediate(() => it.emit("error", failure));
+		return { cancellationToken: { cancel: () => {} }, downloadPromise };
+	});
+	const { updates } = controller({ updater });
+
+	// Act
+	await updates.check();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	process.off("unhandledRejection", record);
+
+	// Assert
+	expect({ status: updates.state.status, unhandled }).toEqual({
+		status: "error",
+		unhandled: [],
+	});
 });
 
 test("cancels a nightly download on switching to stable, and installs none that finishes anyway", async () => {
@@ -604,7 +595,7 @@ test("on Linux outside an AppImage says updates are unavailable", async () => {
 
 test("on macOS offers the newest release on the channel that carries an arm64 dmg", async () => {
 	// Arrange
-	github = await startFakeGitHub({ releases: releases(), token: TOKEN });
+	github = await startFakeGitHub({ releases: releases() });
 	const nightly = controller({
 		platform: "darwin",
 		github: github.url,
@@ -629,12 +620,11 @@ test("on macOS offers the newest release on the channel that carries an arm64 dm
 	expect(nightly.opened).toEqual([
 		`${github.url}/${OWNER}/${REPO}/releases/tag/v1.3.1-nightly.20261020`,
 	]);
-	expect(github.requests.every((request) => request.authorized)).toBe(true);
 });
 
 test("on macOS switching to nightly offers the newest nightly", async () => {
 	// Arrange
-	github = await startFakeGitHub({ releases: releases(), token: TOKEN });
+	github = await startFakeGitHub({ releases: releases() });
 	const { updates } = controller({
 		platform: "darwin",
 		github: github.url,
@@ -666,7 +656,6 @@ test("on macOS skips a draft release", async () => {
 			},
 			{ tag: "v1.3.0", assets: asset("tz-ps-composer-1.3.0-mac-arm64.dmg") },
 		],
-		token: TOKEN,
 	});
 	const { updates } = controller({
 		platform: "darwin",
@@ -683,7 +672,7 @@ test("on macOS skips a draft release", async () => {
 
 test("on macOS a nightly running on stable is offered the older stable release", async () => {
 	// Arrange
-	github = await startFakeGitHub({ releases: releases(), token: TOKEN });
+	github = await startFakeGitHub({ releases: releases() });
 	const { updates } = controller({
 		platform: "darwin",
 		github: github.url,
@@ -710,7 +699,6 @@ test("on macOS a release page outside the releases page opens the releases page"
 				assets: asset("tz-ps-composer-1.4.0-mac-arm64.dmg"),
 			},
 		],
-		token: TOKEN,
 	});
 	const { updates, opened } = controller({
 		platform: "darwin",
@@ -723,26 +711,6 @@ test("on macOS a release page outside the releases page opens the releases page"
 
 	// Assert
 	expect(opened).toEqual([`${github.url}/${OWNER}/${REPO}/releases`]);
-});
-
-test("on macOS with no token says updates are unavailable on a private repository", async () => {
-	// Arrange
-	github = await startFakeGitHub({ releases: releases(), token: TOKEN });
-	const { updates } = controller({
-		platform: "darwin",
-		github: github.url,
-		readToken: () => undefined,
-	});
-
-	// Act
-	await updates.check();
-
-	// Assert
-	expect(updates.state).toMatchObject({
-		status: "unavailable",
-		releasesUrl: `${github.url}/${OWNER}/${REPO}/releases`,
-	});
-	expect(github.requests.some((request) => request.authorized)).toBe(false);
 });
 
 test("on macOS an answer that is not JSON ends the check in an error", async () => {
@@ -856,36 +824,4 @@ test("counts the runs queued or running across every page of runs", async () => 
 	// Assert
 	expect(count).toBe(3);
 	await busy.close();
-});
-
-test("reads the token gh prints, and none from a gh that is logged out or missing", () => {
-	// Arrange
-	const gh = spawnSync("gh", ["--version"], { stdio: "ignore" });
-	test.skip(gh.status !== 0, "gh is not installed");
-	test.skip(
-		process.platform === "win32",
-		"A stand-in gh would be a script, which Windows runs only through a shell",
-	);
-	const loggedOut = mkdtempSync(path.join(scratch, "logged-out-"));
-	writeFileSync(
-		path.join(loggedOut, "gh"),
-		"#!/bin/sh\necho 'You are not logged into any GitHub hosts.' >&2\nexit 1\n",
-		{ mode: 0o755 },
-	);
-	const missing = mkdtempSync(path.join(scratch, "missing-"));
-
-	// Act
-	const tokens = [
-		readGhToken({ ...process.env, GH_TOKEN: TOKEN }),
-		readGhToken({ ...process.env, PATH: loggedOut }),
-		readGhToken({ ...process.env, PATH: missing }),
-	];
-
-	// Assert
-	// Never the token itself: on a machine logged in to gh, a failure would print it.
-	expect(
-		tokens.map((token) =>
-			token === TOKEN ? "the token" : token === undefined ? "none" : "another",
-		),
-	).toEqual(["the token", "none", "none"]);
 });

@@ -118,9 +118,13 @@ from tz_ps_models import (
     ValueQuery,
     VersionId,
     VersionInfo,
+    View,
+    ViewContent,
     WorkflowRecord,
     WorkflowRunRecord,
+    build_run_facts,
     list_incoming_references,
+    query_body,
     validate_storable_text,
 )
 from tz_ps_models.float_array import normalise_metadata_value
@@ -314,7 +318,8 @@ def get_object_store_dependency() -> ObjectStore:
 
 
 def build_capabilities_dependency(request: Request) -> Capabilities:
-    return build_capabilities(serves_mcp=request.app.state.serves_mcp)
+    state = request.app.state
+    return build_capabilities(serves_mcp=state.serves_mcp, mcp_own_port=state.mcp_own_port)
 
 
 def read_max_import_bytes() -> int:
@@ -377,6 +382,13 @@ LiveEvaluationLimitsDep = Annotated[LiveEvaluationLimits, Depends(read_live_eval
 CheckReleases = Annotated[bool, Depends(read_check_releases)]
 VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
 IfMatch = Annotated[VersionId | None, Depends(parse_if_match)]
+
+
+def parse_revision_if_match(if_match: IfMatch = None) -> str | None:
+    return None if if_match is None else str(if_match)
+
+
+RevisionIfMatch = Annotated[str | None, Depends(parse_revision_if_match)]
 ProjectSegment = Annotated[str, Depends(parse_project_segment)]
 
 # A header rather than a field in the request body to follow convention - other REST
@@ -397,6 +409,7 @@ FrameworkSegment = Annotated[str, Path(min_length=1)]
 ComponentTypeSegment = Annotated[str, Path(alias="type", min_length=1)]
 ComponentNameSegment = Annotated[str, Path(min_length=1), AfterValidator(validate_storable_text)]
 SeriesAttributeSegment = Annotated[str, Path(min_length=1), AfterValidator(validate_storable_text)]
+ViewSegment = Annotated[str, Path(min_length=1)]
 RunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ImportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ExportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
@@ -1086,7 +1099,9 @@ def _build_draft_network(
         "Works `expression` out on the version, combines the components of each group inside "
         "each time step by `aggregate`, then reduces the time steps of each bucket, or of the "
         "whole window, by `over_time`. Answers only the numbers that grouping leaves. A "
-        "formula of inputs alone answers on any version. Writes nothing."
+        "formula of inputs alone answers on any version. With `expressions`, works each "
+        "formula out in turn and answers them as columns over one set of groups. Writes "
+        "nothing."
     ),
 )
 def query_network_values(
@@ -1115,15 +1130,23 @@ def query_network_values(
         else ValueFilter(
             body.filter.component_type,
             body.filter.match,
-            tuple(
-                FilterCondition(held.key, FilterOperator(held.operator), tuple(held.values))
-                for held in body.filter.conditions
-            ),
+            _build_filter_conditions(body.filter.conditions),
         ),
+        page_conditions=_build_filter_conditions(body.page_conditions),
+        expressions=tuple(body.expressions or ()),
     )
     grouped = projects.get(project).read_grouped_values(name, query, version_id=version)
     _set_etag(response, grouped.version_id)
     return schemas.GroupedValues.model_validate(asdict(grouped))
+
+
+def _build_filter_conditions(
+    sent: Sequence[query_body.FilterCondition],
+) -> tuple[FilterCondition, ...]:
+    return tuple(
+        FilterCondition(held.key, FilterOperator(held.operator), tuple(held.values))
+        for held in sent
+    )
 
 
 @router.post(
@@ -1229,6 +1252,140 @@ def copy_network(
     record = projects.get(destination).get_network_record(body.name)
     _set_etag(response, record.version.version_id)
     return _build_network_resource(record)
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/views",
+    operation_id="list_network_views",
+    response_model=schemas.ViewPage,
+    responses=schemas.build_problem_responses(404, 500, 503),
+    tags=["views"],
+    description=(
+        "The network's views in tab order, each whole. A network that has saved none "
+        "answers none. Writes nothing."
+    ),
+)
+def list_network_views(
+    project: ProjectSegment, name: NetworkNameSegment, projects: ProjectsDep
+) -> schemas.ViewPage:
+    listed = projects.get(project).get_views(name).list()
+    return schemas.ViewPage(items=[*listed], total=len(listed))
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/views",
+    operation_id="create_network_view",
+    status_code=status.HTTP_201_CREATED,
+    response_model=View,
+    responses=schemas.build_problem_responses(404, 409, 413, 422, 500, 503),
+    tags=["views"],
+    description=(
+        "Add a view after the network's last, under an id the server gives it. Saves "
+        "no version of the network."
+    ),
+)
+def create_network_view(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: ViewContent,
+    response: Response,
+    projects: ProjectsDep,
+) -> View:
+    created = projects.get(project).get_views(name).add(body)
+    response.headers["Location"] = _build_path(
+        "projects", serialize_project_name(project), "networks", name, "views", created.id
+    )
+    _set_etag(response, created.revision)
+    return created
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/views:reorder",
+    operation_id="reorder_network_views",
+    response_model=schemas.ViewPage,
+    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    tags=["views"],
+    description=(
+        "Put the network's views in the order of `ids`, which names each of them "
+        "once. No view's revision moves."
+    ),
+)
+def reorder_network_views(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.ViewOrder,
+    projects: ProjectsDep,
+) -> schemas.ViewPage:
+    reordered = projects.get(project).get_views(name).update_order(body.ids)
+    return schemas.ViewPage(items=[*reordered], total=len(reordered))
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/views/{view}",
+    operation_id="get_network_view",
+    response_model=View,
+    responses=schemas.build_problem_responses(404, 500, 503),
+    tags=["views"],
+    description="One view of the network. Its `ETag` is its `revision`.",
+)
+def get_network_view(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    view: ViewSegment,
+    response: Response,
+    projects: ProjectsDep,
+) -> View:
+    found = projects.get(project).get_views(name).get(view)
+    _set_etag(response, found.revision)
+    return found
+
+
+@router.put(
+    "/projects/{project}/networks/{name}/views/{view}",
+    operation_id="write_network_view",
+    response_model=View,
+    responses=schemas.build_problem_responses(404, 409, 412, 413, 422, 500, 503),
+    tags=["views"],
+    description=(
+        "Replace the view's name, display and panels, saving no version of the network. A "
+        "panel's query is checked for its types alone. With `If-Match`, "
+        "refused unless the view is at that revision; without it, saved over whatever "
+        "is held."
+    ),
+)
+def write_network_view(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    view: ViewSegment,
+    body: ViewContent,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: RevisionIfMatch = None,
+) -> View:
+    saved = projects.get(project).get_views(name).update(view, body, expected_revision=if_match)
+    _set_etag(response, saved.revision)
+    return saved
+
+
+@router.delete(
+    "/projects/{project}/networks/{name}/views/{view}",
+    operation_id="delete_network_view",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=schemas.build_problem_responses(404, 412, 422, 500, 503),
+    tags=["views"],
+    description=(
+        "Delete the view. Refused for the network's only one, and, with `If-Match`, "
+        "unless the view is at that revision."
+    ),
+)
+def delete_network_view(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    view: ViewSegment,
+    projects: ProjectsDep,
+    if_match: RevisionIfMatch = None,
+) -> None:
+    projects.get(project).get_views(name).delete(view, expected_revision=if_match)
 
 
 JSON_MEDIA_TYPE = "application/json"
@@ -3624,6 +3781,25 @@ def list_framework_standard_types(
 
 
 @router.get(
+    "/frameworks/{framework}/view-presets",
+    operation_id="list_framework_view_presets",
+    response_model=schemas.ViewPresetPage,
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
+    tags=["registry"],
+    description=(
+        "The quantities the framework offers a view of its networks, each a title and a "
+        "query, in the order it declares them."
+    ),
+)
+def list_framework_view_presets(
+    framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.ViewPresetPage | Response:
+    found = _get_installed_framework(framework)
+    body = schemas.ViewPresetPage(items=[*found.view_presets])
+    return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
+
+
+@router.get(
     "/frameworks/{framework}/solve-options",
     operation_id="list_framework_solve_options",
     response_model=schemas.SolveOptionPage,
@@ -4708,6 +4884,7 @@ def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
         method=run.method,
         solve_params=dict(run.solve_params),
         warnings=list(run.warnings),
+        facts=[*build_run_facts(attempt.status, run.objective, run.solve_seconds)],
     )
 
 

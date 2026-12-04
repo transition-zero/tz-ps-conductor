@@ -657,10 +657,10 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         record = build_network_record_path(tmp_path, KEY.project, KEY.name)
         assert record.exists()
 
-        def fails(self: JsonNetworkWarehouse, key: NetworkKey) -> None:
+        def fails(self: JsonNetworkWarehouse, path: Path, key: NetworkKey) -> None:
             raise RuntimeError("disk full")
 
-        monkeypatch.setattr(JsonNetworkWarehouse, "delete", fails)
+        monkeypatch.setattr(JsonNetworkWarehouse, "_delete_held_record", fails)
         with pytest.raises(RuntimeError):
             git.networks.delete(KEY)
         monkeypatch.undo()

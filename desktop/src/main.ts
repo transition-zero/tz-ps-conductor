@@ -1,5 +1,4 @@
-import { rmSync } from "node:fs";
-import { availableParallelism, homedir, tmpdir, totalmem } from "node:os";
+import { availableParallelism, homedir, totalmem } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -17,12 +16,7 @@ import {
 	type WebPreferences,
 } from "electron";
 import electronUpdater from "electron-updater";
-import {
-	DEFAULT_ROOT,
-	expandHome,
-	FORMER_DEFAULT_ROOT,
-	saveMovedConfigFile,
-} from "./config-document.ts";
+import { saveMovedConfigFile } from "./config-document.ts";
 import {
 	findGurobiPin,
 	GUROBI_STAND_IN_VARIABLE,
@@ -32,13 +26,13 @@ import {
 	SOLVERS_FOLDER,
 	sweepSolversAtStartUp,
 } from "./gurobi.ts";
+import { isMcpServed } from "./mcp.ts";
 import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
 import { ProductTips, readUserpilotToken } from "./product-tips.ts";
 import { isUpdateChannel, UPDATE_CHANNELS } from "./release-channels.ts";
-import { migrateDefaultRoot, type RootMigration } from "./root-move.ts";
-import { findBackendProgram, findPython, readSettings } from "./settings.ts";
+import { findPython, readSettings } from "./settings.ts";
 import {
 	type GurobiOptions,
 	SettingsController,
@@ -53,20 +47,12 @@ import {
 	countRunsInProgress,
 	GITHUB_VARIABLE,
 	isRunInProgress,
-	readGhToken,
 	type UpdateChannel,
 	UpdateController,
 	type Updater,
 	type UpdateState,
 } from "./updates.ts";
-import {
-	copyOldUserData,
-	OLD_USER_DATA_FOLDER,
-	skipOldUserData,
-	throwawayUserData,
-	USER_DATA_FOLDER,
-	type UserDataCopy,
-} from "./user-data.ts";
+import { USER_DATA_FOLDER } from "./user-data.ts";
 
 const PRODUCT_NAME = "Conductor";
 const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
@@ -76,7 +62,6 @@ const READY_TIMEOUT_MS = 180_000;
 const STOP_TIMEOUT_MS = 15_000;
 const PORT_FILE = "backend.json";
 const LOGIN_PATH_FILE = "login-path.json";
-const MIGRATE_ROOT_LOG_FILE = "migrate-root.log";
 const DEV_ICON = path.join(import.meta.dirname, "..", "build", "icon.png");
 const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 const CHANNEL_NAMES: Record<UpdateChannel, string> = {
@@ -94,83 +79,14 @@ const webPreferences: WebPreferences = {
 };
 
 // A --user-data-dir, as the tests give, names the folder instead; pinning would override
-// it. The old folder is then its sibling.
+// it.
 if (!app.commandLine.hasSwitch("user-data-dir")) {
 	app.setPath("userData", path.join(app.getPath("appData"), USER_DATA_FOLDER));
 }
-const userData = app.getPath("userData");
-const oldUserData = path.join(path.dirname(userData), OLD_USER_DATA_FOLDER);
-let copy: UserDataCopy | Error;
-try {
-	// Electron emits `ready` only once this top-level await settles.
-	copy = await copyOldUserData(userData);
-} catch (error) {
-	copy = error as Error;
-}
-if (copy === "old-app-running") {
-	stopBeforeStart(
-		`Quit ${OLD_USER_DATA_FOLDER}, then open ${PRODUCT_NAME} again`,
-	);
-} else if (copy instanceof Error) {
-	// The next launch tries again, unless the user starts without the old settings.
-	stopBeforeStart(
-		`${PRODUCT_NAME} could not copy the settings in ${oldUserData}`,
-		copy.message,
-		() => skipOldUserData(userData),
-	);
-} else if (app.requestSingleInstanceLock()) {
-	if (copy === "copied") {
-		console.log(`Copied the settings of ${OLD_USER_DATA_FOLDER}`);
-	}
+if (app.requestSingleInstanceLock()) {
 	run();
 } else {
 	app.quit();
-}
-
-/** Chromium writes its profile into userData once ready, and a folder that is not empty
- * would never be copied into, so this launch writes to a throwaway folder. `startFresh`,
- * when given, is offered as a choice, and the app relaunches after it. Windows may keep
- * the folder at quit; the next stopped launch removes it. */
-function stopBeforeStart(
-	message: string,
-	detail?: string,
-	startFresh?: () => void,
-): void {
-	const throwaway = throwawayUserData(tmpdir());
-	app.setPath("userData", throwaway);
-	app.on("quit", () => {
-		try {
-			rmSync(throwaway, { recursive: true, force: true });
-		} catch {}
-	});
-	void app.whenReady().then(async () => {
-		console.error(detail === undefined ? message : `${message}: ${detail}`);
-		const { response } = await dialog.showMessageBox({
-			type: "warning",
-			message,
-			detail,
-			buttons:
-				startFresh === undefined
-					? ["Quit"]
-					: ["Quit", "Start without the old settings"],
-			defaultId: 0,
-			cancelId: 0,
-		});
-		if (response === 1 && startFresh !== undefined) {
-			try {
-				startFresh();
-				app.relaunch();
-			} catch (error) {
-				await dialog.showMessageBox({
-					type: "error",
-					message: `${PRODUCT_NAME} could not start without the old settings`,
-					detail: `Make sure ${userData} can be written, for example by freeing disk space, then open ${PRODUCT_NAME} again. Keep ${oldUserData}: it still holds the old settings.\n\n${(error as Error).message}`,
-					buttons: ["Quit"],
-				});
-			}
-		}
-		app.quit();
-	});
 }
 
 function run(): void {
@@ -179,7 +95,6 @@ function run(): void {
 		home: homedir(),
 		platform: process.platform,
 	};
-	// Reads no config until a backend launch, so it can come before the move.
 	const settings = readSettings(process.env, {
 		...installation,
 		loginPath: pathCache(
@@ -187,17 +102,6 @@ function run(): void {
 			app.getVersion(),
 		),
 	});
-	const migration = migrateDefaultRoot(
-		findBackendProgram(process.env, installation),
-		settings.env,
-		installation.home,
-		path.join(app.getPath("userData"), MIGRATE_ROOT_LOG_FILE),
-	);
-	if ("detail" in migration) {
-		// Starting now would make an empty storage folder beside the old one.
-		refuseStart(migration);
-		return;
-	}
 	try {
 		saveMovedConfigFile(process.env, homedir());
 	} catch (error) {
@@ -237,7 +141,6 @@ function run(): void {
 		channel: preferences.updateChannel,
 		updater,
 		github,
-		readToken: () => readGhToken(settings.env),
 		runInProgress: async () =>
 			backendOrigin !== undefined && (await isRunInProgress(backendOrigin)),
 		openExternal: (url) => shell.openExternal(url),
@@ -281,6 +184,11 @@ function run(): void {
 				? undefined
 				: await isGurobiOffered(backendOrigin),
 		isGitInstalled: () => settings.isGitInstalled(),
+		backendOrigin: () => backendOrigin,
+		servesMcp: async () =>
+			backendOrigin === undefined
+				? undefined
+				: await isMcpServed(backendOrigin),
 		gurobi: gurobiOptions(installation, solversFolder),
 		onApplying: () => {
 			backendOrigin = undefined;
@@ -457,11 +365,9 @@ function run(): void {
 						? "Conductor cannot check for updates"
 						: "The update check failed",
 				detail:
-					status !== "unavailable"
-						? "New versions are on the releases page."
-						: updater === undefined && process.platform !== "darwin"
-							? "This build cannot update itself. New versions are on the releases page."
-							: "While the repository is private, updates need the GitHub CLI, gh, logged in with `gh auth login`. New versions are on the releases page.",
+					status === "unavailable"
+						? "This build cannot update itself. New versions are on the releases page."
+						: "New versions are on the releases page.",
 				buttons: ["Open the releases page", "Close"],
 				defaultId: 0,
 				cancelId: 1,
@@ -757,40 +663,6 @@ function run(): void {
 		if (app.isPackaged || github !== undefined) {
 			updates.start();
 		}
-	});
-}
-
-function refuseStart(
-	migration: Extract<RootMigration, { readonly detail: string }>,
-): void {
-	const old = expandHome(FORMER_DEFAULT_ROOT, homedir());
-	const fresh = expandHome(DEFAULT_ROOT, homedir());
-	const { message, remedy } = {
-		"in-use": {
-			message: "Conductor is already running",
-			remedy: `Another Conductor is using ${old}, so it could not be moved to ${fresh}. Close the other Conductor, then open this one again.`,
-		},
-		"config-error": {
-			message: "Conductor could not read its settings",
-			remedy: `The storage folder may already have moved from ${old} to ${fresh}. Fix the settings file there, then open Conductor again.`,
-		},
-		failed: {
-			message: `Conductor could not move ${old}`,
-			remedy: `The folder is still where it was. Fix the cause, then open Conductor again, which moves it to ${fresh}.`,
-		},
-	}[migration.outcome];
-	const detail = `${migration.detail}\n\n${remedy}\n\nWhat the move printed is in ${migration.log}.`;
-	console.error(`${message}: ${detail}`);
-	void app.whenReady().then(async () => {
-		await dialog.showMessageBox({
-			type: "error",
-			message,
-			detail,
-			buttons: ["Quit"],
-			defaultId: 0,
-			cancelId: 0,
-		});
-		app.quit();
 	});
 }
 

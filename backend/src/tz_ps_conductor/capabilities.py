@@ -84,17 +84,23 @@ def build_run_measures(keeps_run_values: bool) -> Capability:
     )
 
 
-def build_mcp_server_capability(serves_mcp: bool) -> Capability:
+def build_mcp_server_capability(serves_mcp: bool, own_port: int | None = None) -> Capability:
+    """``own_port`` is set when MCP is configured to listen apart from the API, as in the
+    Docker image, which takes ``mcp.enabled`` from the data folder's ``config.json``."""
     if serves_mcp:
+        where = "" if own_port is None else f" on port {own_port}"
         return Capability(
             True,
             CapabilityReason.CONFIGURED,
-            "This server serves MCP at /api/mcp.",
+            f"This server serves MCP at /api/mcp{where}.",
         )
+    remedy = (
+        "Set mcp.enabled to true and serve on a loopback host."
+        if own_port is None
+        else "Set mcp.enabled to true in config.json in the data folder, and restart."
+    )
     return Capability(
-        False,
-        CapabilityReason.CONFIGURED,
-        "This server does not serve MCP. Set mcp.enabled to true and serve on a loopback host.",
+        False, CapabilityReason.CONFIGURED, f"This server does not serve MCP. {remedy}"
     )
 
 

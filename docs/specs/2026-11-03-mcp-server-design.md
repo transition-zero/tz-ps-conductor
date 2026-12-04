@@ -24,7 +24,6 @@ composer in this process, so there is one writer of the storage root.
 
 - Hosting the endpoint for other people. Conductor has no authentication. A remote
   client waits on that.
-- The desktop Settings window that shows the URL. That is a later part.
 - MCP resources and prompts for the framework description. That is a later part.
 - Paged result reads. That is a later part.
 
@@ -67,20 +66,36 @@ would drop those notifications.
 
 ### Whether it is on
 
-Off by default. `mcp.enabled` defaults to false. `serve` mounts `/api/mcp` only when
-that setting is true and `http_server.host` is a loopback host, as
-`is_loopback_host` decides. A public host with the setting on still mounts nothing.
-There is no `serve --mcp` flag: the setting is the switch.
+Off by default. `mcp.enabled` defaults to false. There is no `serve --mcp` flag: the
+setting is the switch.
 
-`GET /api/capabilities` carries `mcp_server`. `is_available` is true when the endpoint
-is mounted, and false with reason `configured` when it is not. The capability follows
-the mount, not the setting alone: a true setting on a non-loopback host is still
-unavailable. `detail` says to set `mcp.enabled` and serve on a loopback host.
-
-`is_mcp_served(host)` makes the decision for both `tz-ps-http` and
-`tz-ps-conductor serve`. A true setting on a host that is not loopback logs a WARNING
+On a loopback host, `serve` mounts `/api/mcp` on the API's own port.
+`is_loopback_host` decides. On any other host it mounts nothing and logs a WARNING
 naming the host at start-up, from the app's lifespan, because logging is configured
 there and not before.
+
+`mcp.own_port` moves MCP off the API: the same process listens on
+`mcp.own_host:8081`, and the API mounts nothing. `mcp.own_host` defaults to `127.0.0.1`,
+so a hand-set `own_port` outside a container keeps MCP on loopback. Only the Docker
+image's config sets `own_port`, and only it sets `own_host` to `0.0.0.0`: a socket on the
+container's own loopback is not reachable through a published port, and the image's docs
+publish 8081 on the host's loopback alone. The listener keeps the `Host` and `Origin`
+checks, which stop a browser but not another container on the same Docker network, so
+that network must be trusted. This changes decision 1-C, which asked for localhost
+binding: inside a container, the published port's loopback binding stands in for it.
+
+The image's entrypoint takes `mcp.enabled`, and only that key, from `/data/config.json`,
+so a folder mounted at `/data` holds the switch. Every other key there names a place on
+the host computer. A blank file is an empty document, as the backend reads it.
+
+`GET /api/capabilities` carries `mcp_server`. `is_available` is true when either
+listener is up, and false with reason `configured` when it is not. `detail` names the
+port when MCP has its own. Off, it says to set `mcp.enabled` and serve on a loopback
+host, or, when `mcp.own_port` is set, to set `mcp.enabled` in `config.json` in the data
+folder.
+
+`is_mcp_served(host)` is the API mount. `is_mcp_on_its_own_port()` is the dedicated
+listener. Both `tz-ps-http` and `tz-ps-conductor serve` use them.
 
 ### What a request must be
 
@@ -92,7 +107,8 @@ endpoint.
 ### How a client that speaks only stdio finds the server
 
 `tz-ps-conductor mcp` derives the MCP URL from `--url`, or from the configured host
-and port. `--url` may be the base URL or the MCP URL itself. It then sends a `GET` to
+and port. When `mcp.own_port` is true, that URL is port 8081. `--url`
+may be the base URL or the MCP URL itself. It then sends a `GET` to
 that URL, accepting only JSON. Each failure exits with code 1:
 
 - Nothing answers: the message names the URL and says to start Conductor or pass
@@ -100,7 +116,7 @@ that URL, accepting only JSON. Each failure exits with code 1:
 - A 404 or any 2xx: something answers, but not the MCP endpoint, which answers such a
   `GET` with an error status. A Conductor with MCP off answers 404, and a server with a
   fallback page answers 200. The message names the URL and says to set `mcp.enabled` to
-  true and serve on a loopback host.
+  true and serve on a loopback host, or to set `mcp.own_port` for port 8081.
 
 Any other status means the endpoint is there.
 
@@ -344,9 +360,20 @@ left is never read under.
   an open tab shows a new version within one poll, with and without a draft, and that
   nothing is polled with MCP off.
 
+## Desktop settings
+
+The settings window's AI clients tab holds the switch, which writes `mcp.enabled`. While
+it is ticked, the tab shows the address, `<backend origin>/api/mcp`, and a snippet for
+Claude Code, Cursor and Claude Desktop (through `mcp-remote`). The Claude Code snippet
+adds the server with `--scope user`, so it is there in every folder. The address comes
+from the running backend, because the app picks its port at the first launch; with the
+backend down the tab says so instead. Whether clients can connect now comes from the
+running backend's `mcp_server` capability, not the settings file: a save that waits for
+running solves writes `mcp.enabled` at once and restarts later, so until then the tab
+says clients can connect once the saved settings apply.
+
 ## Left to a later part
 
-- The desktop Settings window, the image notes, and the quickstart.
 - A switch in the frontend that turns MCP on and off while Conductor runs, with no
   restart. Until then `mcp.enabled` and a restart are the switch.
 - Framework resources and prompts.

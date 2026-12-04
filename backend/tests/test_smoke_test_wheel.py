@@ -60,6 +60,19 @@ class _Server:
 def _serve(routes: dict[str, tuple[str, str]]) -> http.server.HTTPServer:
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            self._answer()
+
+        def do_POST(self) -> None:
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path == "/api/mcp" and request.get("method") != "initialize":
+                self.send_error(400)
+                return
+            self._answer()
+
+        def _answer(self) -> None:
+            if self.path not in routes:
+                self.send_error(404)
+                return
             content_type, body = routes[self.path]
             self.send_response(200)
             self.send_header("Content-Type", content_type)
@@ -86,6 +99,7 @@ def test_the_smoke_test_checks_the_version_the_wheel_serves(
             "application/json",
             json.dumps({"version": served_version, "channel": "nightly"}),
         ),
+        "/api/mcp": _MCP_INITIALIZED,
     }
     server = _serve(routes)
     url = f"http://127.0.0.1:{server.server_port}"
@@ -99,6 +113,56 @@ def test_the_smoke_test_checks_the_version_the_wheel_serves(
     # Assert
     assert (outcome is None) == (served_version == "1.2.4.dev20261001")
     assert outcome is None or served_version in str(outcome)
+
+
+_MCP_INITIALIZED = (
+    "text/event-stream",
+    'event: message\ndata: {"jsonrpc": "2.0", "id": 1, "result": {"serverInfo": {}}}\n\n',
+)
+
+
+_MCP_WRONG_ID = (
+    "text/event-stream",
+    'event: message\ndata: {"jsonrpc": "2.0", "id": 2, "result": {"serverInfo": {}}}\n\n',
+)
+_MCP_ERROR_NAMING_SERVER_INFO = (
+    "application/json",
+    '{"jsonrpc": "2.0", "id": 1, "error": {"code": -1, "message": "no \\"serverInfo\\""}}',
+)
+
+
+@pytest.mark.parametrize(
+    ("answer", "serves_mcp"),
+    [
+        (_MCP_INITIALIZED, True),
+        (("application/json", '{"jsonrpc": "2.0", "id": 1, "result": {"serverInfo": {}}}'), True),
+        (None, False),
+        (_MCP_WRONG_ID, False),
+        (_MCP_ERROR_NAMING_SERVER_INFO, False),
+    ],
+)
+def test_the_smoke_test_checks_mcp_answers(
+    answer: tuple[str, str] | None, serves_mcp: bool
+) -> None:
+    # Arrange
+    routes = {
+        "/": ("text/html", "<html></html>"),
+        "/api/projects": ("application/json", '{"items": []}'),
+        "/api/version": ("application/json", '{"version": "1.2.3", "channel": "stable"}'),
+    }
+    if answer is not None:
+        routes["/api/mcp"] = answer
+    server = _serve(routes)
+
+    # Act
+    try:
+        outcome = _check(f"http://127.0.0.1:{server.server_port}", "1.2.3")
+    finally:
+        server.shutdown()
+
+    # Assert
+    assert (outcome is None) == serves_mcp
+    assert outcome is None or "/api/mcp" in str(outcome)
 
 
 def _check(url: str, version: str) -> Exception | None:

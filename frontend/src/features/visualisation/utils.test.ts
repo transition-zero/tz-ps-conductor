@@ -66,6 +66,8 @@ function answer(
 			: null,
 		keys,
 		series: all,
+		ignored_page_keys: [],
+		columns: [],
 	};
 }
 
