@@ -113,7 +113,7 @@ export interface UpdateOptions {
 	/** See `GITHUB_VARIABLE`; undefined for github.com. */
 	readonly github: string | undefined;
 	/** A version macOS refused to install, which is not offered again. */
-	readonly refusedVersion?: string;
+	readonly refusedVersions?: readonly string[];
 	readonly installTimeoutMs?: number;
 	/** False where Squirrel.Mac cannot replace the app, so nothing installs. */
 	canInstall?(): boolean;
@@ -190,7 +190,7 @@ export class UpdateController {
 				);
 				return;
 			}
-			if (info.version === this.#options.refusedVersion) {
+			if (this.#options.refusedVersions?.includes(info.version)) {
 				this.#options.log(
 					`macOS refused ${info.version} before, so it is not installed: its signature check failed (SQRLCodeSignatureErrorDomain -1)`,
 				);

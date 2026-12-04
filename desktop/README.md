@@ -128,11 +128,14 @@ no run.
 **Restart to Install** appears in the Help menu when one is ready. A Linux build that is not
 an AppImage cannot update itself.
 
-On macOS, an update installs only when the app is signed as the release is, and only from
-a writable folder:
+On macOS, an update installs only when the app is signed as the release is:
 
 - Run from its disk image, or from a quarantined download that macOS runs from a read-only
-  copy, the app offers to move itself to Applications when it finds an update.
+  copy, the app offers to move itself to Applications when it finds an update, and does
+  not try to install there.
+- In a folder the user cannot write to, the app tries the install, and macOS asks for an
+  administrator's password. Cancelling it shows the failure, and the next quit tries
+  again.
 - An unsigned copy finds the newest release on its channel that carries an arm64 dmg and
   offers its page. Replace the app by hand once with a signed release, and later versions
   install themselves.

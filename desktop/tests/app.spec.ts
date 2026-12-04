@@ -114,11 +114,31 @@ test.afterEach(async () => {
 			keepEvidence(evidence, testInfo.outputPath(`app-${index}`));
 		});
 	}
-	await Promise.all([...running].map((app) => app.close()));
-	for (const server of servers) {
-		server.close();
+	try {
+		await Promise.all(
+			[...running].map(async (app) => {
+				// A page left keeping itself by a failed test would refuse the close.
+				await release(app, 1_000_000).catch(() => {});
+				await app
+					.evaluate(({ BrowserWindow }) =>
+						Promise.all(
+							BrowserWindow.getAllWindows().map((shown) =>
+								shown.webContents
+									.executeJavaScript("window.saved?.()")
+									.catch(() => {}),
+							),
+						),
+					)
+					.catch(() => {});
+				await app.close();
+			}),
+		);
+	} finally {
+		for (const server of servers) {
+			server.close();
+		}
+		servers.clear();
 	}
-	servers.clear();
 	launched.clear();
 	await github?.close();
 	github = undefined;
@@ -705,7 +725,11 @@ test("a page whose load back onto the backend fails when the backend restarts is
 
 	// Act
 	// The moved page's load is waiting for its answer; the backend stops under it.
-	process.kill(backendPids()[0] ?? 0);
+	const [first] = backendPids();
+	await expect
+		.poll(() => fakeBackendEvents())
+		.toContain(`${first} held /projects/p1?tab=runs`);
+	process.kill(first ?? 0);
 	await expect.poll(output).toContain("Backend stopped");
 	rmSync(path.join(state, "hold-page"));
 
@@ -1587,15 +1611,19 @@ test("Settings… opens no window once a quit has started", async () => {
 	const { app } = await launchOnFakeBackend({});
 
 	// Act
-	const windows = await app.evaluate(({ app, BrowserWindow, Menu }) => {
+	const after = await app.evaluate(({ app, BrowserWindow, Menu }) => {
 		app.quit();
-		Menu.getApplicationMenu()?.getMenuItemById("settings")?.click();
-		return BrowserWindow.getAllWindows().length;
+		const settings = Menu.getApplicationMenu()?.getMenuItemById("settings");
+		settings?.click();
+		return {
+			settings: settings !== null && settings !== undefined,
+			windows: BrowserWindow.getAllWindows().length,
+		};
 	});
 	await app.close();
 
 	// Assert
-	expect(windows).toBe(1);
+	expect(after).toEqual({ settings: true, windows: 1 });
 });
 
 test("the Solving tab shows the memory for solves as a share of the machine's, and what each solve may use", async () => {
@@ -1798,6 +1826,17 @@ test("with solves queued or running, Save warns with the count and restarts only
 	await expect.poll(() => app.windows().length).toBe(1);
 	await app.close();
 });
+
+function fakeBackendEvents(): string {
+	try {
+		return readFileSync(
+			path.join(scratch, "fake-backend-state", "events"),
+			"utf8",
+		);
+	} catch {
+		return "";
+	}
+}
 
 /** The config document each fake backend started on, in order. */
 function documentsStarted(): unknown[] {

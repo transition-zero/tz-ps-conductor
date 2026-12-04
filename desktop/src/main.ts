@@ -128,6 +128,7 @@ function run(): void {
 	let window: BrowserWindow | undefined;
 	let backendOrigin: string | undefined;
 	let backendUrl: string | undefined;
+	let applyingSettings = false;
 	let offeringLog = false;
 	const offered = new Set<string>();
 	const github = process.env[GITHUB_VARIABLE] || undefined;
@@ -165,13 +166,13 @@ function run(): void {
 		channel: preferences.updateChannel,
 		updater,
 		github,
-		refusedVersion: preferences.refusedUpdate,
+		refusedVersions: preferences.refusedUpdates,
 		canInstall: () => !readOnlyCopy(),
 		runInProgress,
 		openExternal: (url) => shell.openExternal(url),
 		onState: (state) => void showUpdateState(state),
 		onRefused: (version) => {
-			preferences.refusedUpdate = version;
+			preferences.refuseUpdate(version);
 		},
 		log,
 		logError,
@@ -246,6 +247,7 @@ function run(): void {
 		gurobi: gurobiOptions(installation, solversFolder),
 		onApplying: () => {
 			backendOrigin = undefined;
+			applyingSettings = true;
 			void window?.loadURL(statusPage("Applying settings…"));
 		},
 		onPending: (pending, result) => {
@@ -270,6 +272,7 @@ function run(): void {
 		log(`Backend ${pid} listening at ${url}`);
 		backendOrigin = new URL(url).origin;
 		backendUrl = url;
+		applyingSettings = false;
 		// A quit that is called off loads the pages itself.
 		if (quitting.quitting) {
 			return;
@@ -439,13 +442,26 @@ function run(): void {
 					}) === 0,
 			});
 		} catch (error) {
-			logError(
-				`Conductor was not moved to Applications: ${(error as Error).message}`,
-			);
+			const message = (error as Error).message;
+			logError(`Conductor was not moved to Applications: ${message}`);
+			// Electron's own words for a cancelled administrator prompt.
+			if (message !== "User rejected the authorization request") {
+				await showMessage({
+					type: "warning",
+					message: "Conductor was not moved to Applications",
+					detail:
+						"Drag Conductor into the Applications folder in Finder, then open it from there.",
+					buttons: ["Close"],
+				});
+			}
 		}
 	}
 
 	async function runInProgress(): Promise<boolean> {
+		// The old backend can still be finishing a run while it stops.
+		if (applyingSettings) {
+			throw new Error("the backend is restarting to apply settings");
+		}
 		return (
 			backendOrigin !== undefined && (await isRunInProgress(backendOrigin))
 		);
@@ -527,7 +543,7 @@ function run(): void {
 		} else if (
 			status === "error" &&
 			version !== undefined &&
-			version === preferences.refusedUpdate &&
+			preferences.refusedUpdates.includes(version) &&
 			downloadUrl !== undefined
 		) {
 			await showInstallFailed({ version, downloadUrl }, "refused");
@@ -745,7 +761,11 @@ function run(): void {
 		// First, as they cannot keep themselves and may commit while another page decides.
 		for (const page of BrowserWindow.getAllWindows()) {
 			const target = page.isDestroyed() ? undefined : loadingBackend.get(page);
-			if (target !== undefined) {
+			// One that has committed its backend page is asked below, as it can keep itself.
+			if (
+				target !== undefined &&
+				page.webContents.getURL().startsWith("data:")
+			) {
 				page.webContents.stop();
 				void page.loadURL(statusPage(message)).catch(() => {});
 				movedPages.push({ page, url: new URL(target) });

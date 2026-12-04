@@ -216,13 +216,17 @@ const server = createServer((request, response) => {
 		);
 		return;
 	}
-	answerPage(response);
+	answerPage(request, response, true);
 });
 
-// A page waits to answer while a `hold-page` file is in FAKE_BACKEND_STATE.
-function answerPage(response) {
+// A page waits to answer while a `hold-page` file is in FAKE_BACKEND_STATE, and records
+// that it is held.
+function answerPage(request, response, first) {
 	if (state !== undefined && existsSync(path.join(state, "hold-page"))) {
-		setTimeout(() => answerPage(response), 50);
+		if (first) {
+			record(`held ${request.url}`);
+		}
+		setTimeout(() => answerPage(request, response, false), 50);
 		return;
 	}
 	response.end("fake backend");

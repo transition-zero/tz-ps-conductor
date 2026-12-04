@@ -89,10 +89,16 @@ export class QuitSequence {
 					await this.#steps.install(restart);
 				} catch (error) {
 					this.#steps.showStatus(QUITTING);
-					await this.#steps.showInstallFailed(
-						update,
-						error instanceof InstallFailed ? error.failure : "failed",
-					);
+					try {
+						await this.#steps.showInstallFailed(
+							update,
+							error instanceof InstallFailed ? error.failure : "failed",
+						);
+					} catch (failure) {
+						this.#steps.log(
+							`The install failure could not be shown: ${failure instanceof Error ? failure.message : String(failure)}`,
+						);
+					}
 					if (restart) {
 						this.#steps.relaunch();
 					}
