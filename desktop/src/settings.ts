@@ -134,11 +134,14 @@ export function readSettings(
 			env: { ...backendEnv, [CONFIG_VARIABLE]: JSON.stringify(configured) },
 		};
 	};
+	// The running backend keeps writing the file it was started with until it restarts.
+	let launchedLogFile: string | undefined;
 	return {
 		isGitInstalled: () =>
 			isGitOnPath(backendEnv.PATH ?? "", installation.platform),
 		backend: (port) => {
 			const document = readDocument();
+			launchedLogFile = logFileOf(document).file;
 			const { args, env } = atPort(port, document);
 			return {
 				command: program.command,
@@ -152,7 +155,7 @@ export function readSettings(
 		},
 		get desktopLog() {
 			const { directory, file } = logFileOf(readDocument());
-			return path.join(directory, desktopLogName(file));
+			return path.join(directory, desktopLogName(file, launchedLogFile));
 		},
 	};
 }

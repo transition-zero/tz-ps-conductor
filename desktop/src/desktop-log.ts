@@ -35,12 +35,13 @@ export interface UpdaterLogger {
 }
 
 /** The backend's file, when the config names one, may take the desktop's name. */
-export function desktopLogName(backendLog: string | undefined): string {
-	const name =
-		backendLog === undefined ? "" : path.basename(backendLog).toLowerCase();
-	return name === DESKTOP_LOG || name.startsWith(`${DESKTOP_LOG}.`)
-		? OTHER_DESKTOP_LOG
-		: DESKTOP_LOG;
+export function desktopLogName(...backendLogs: (string | undefined)[]): string {
+	const taken = backendLogs.some((backendLog) => {
+		const name =
+			backendLog === undefined ? "" : path.basename(backendLog).toLowerCase();
+		return name === DESKTOP_LOG || name.startsWith(`${DESKTOP_LOG}.`);
+	});
+	return taken ? OTHER_DESKTOP_LOG : DESKTOP_LOG;
 }
 
 /** Before a line would take the file past `maxBytes`, it moves to `<file>.1`, replacing
@@ -64,10 +65,10 @@ export class LogFile {
 		try {
 			file = this.#file();
 			const message = format(...args)
-				.replaceAll("\r", "\\r")
-				.replaceAll("\n", "\\n")
 				.replace(PROXY_PATH, "/<redacted>.zip")
-				.replace(URL_QUERY, "$1?…");
+				.replace(URL_QUERY, "$1?…")
+				.replaceAll("\r", "\\r")
+				.replaceAll("\n", "\\n");
 			const entry = entryOf(`${localTime(this.#now())} ${level} ${message}`);
 			mkdirSync(path.dirname(file), { recursive: true });
 			const size = statSync(file, { throwIfNoEntry: false })?.size ?? 0;
@@ -98,9 +99,9 @@ export class LogFile {
 	}
 }
 
-/** Its info and debug carry the proxy's path and every download step, and its errors
- * repeat the controller's own line padded with the whole releases feed, so only its
- * warnings, which carry Squirrel.Mac's reason, reach the file. */
+/** Its info and debug carry the proxy's path and every download step, so they reach
+ * the console only. Of an error, only the first line reaches the file: the rest is a
+ * stack, or for a channel with no release the whole releases feed. */
 export function updaterLogger(
 	file: LogFile,
 	print: Required<UpdaterLogger> = console,
@@ -112,7 +113,12 @@ export function updaterLogger(
 			print.warn(message);
 			file.append("WARN", message);
 		},
-		error: (message) => print.error(message),
+		error: (message) => {
+			print.error(message);
+			try {
+				file.append("ERROR", format(message).split(/[\r\n]/, 1)[0]);
+			} catch {}
+		},
 	};
 }
 

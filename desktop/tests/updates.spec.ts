@@ -93,6 +93,7 @@ test.afterEach(async () => {
 function controller(options: Partial<UpdateOptions> = {}) {
 	const states: UpdateState[] = [];
 	const logged: string[] = [];
+	const errors: string[] = [];
 	const opened: string[] = [];
 	const updates = new UpdateController({
 		platform: "win32",
@@ -106,9 +107,13 @@ function controller(options: Partial<UpdateOptions> = {}) {
 		},
 		onState: (state) => states.push(state),
 		log: (message) => logged.push(message),
+		logError: (message) => {
+			logged.push(message);
+			errors.push(message);
+		},
 		...options,
 	});
-	return { updates, states, logged, opened };
+	return { updates, states, logged, errors, opened };
 }
 
 function asset(name: string): Record<string, string> {
@@ -826,6 +831,7 @@ test("on a Mac, a refusal, a timeout and a failure each leave their line in the 
 			updater,
 			installTimeoutMs: 20,
 			log: (message) => log.append("INFO", message),
+			logError: (message) => log.append("ERROR", message),
 		});
 		await updates.check();
 		updates.hold();
@@ -835,13 +841,85 @@ test("on a Mac, a refusal, a timeout and a failure each leave their line in the 
 	// Assert
 	const written = readFileSync(file, "utf8");
 	expect(written).toContain(
-		"INFO macOS refused the update to 1.3.0: Code signature did not pass",
+		"ERROR macOS refused the update to 1.3.0: Code signature did not pass",
 	);
 	expect(written).toContain("domain: 'SQRLCodeSignatureErrorDomain'");
 	expect(written).toContain(
-		"INFO macOS did not install 1.3.0: The operation couldn't be completed. (OSStatus error -60006.)",
+		"ERROR macOS did not install 1.3.0: The operation couldn't be completed. (OSStatus error -60006.)",
 	);
-	expect(written).toContain("INFO macOS did not install 1.3.0 within 0.02 s");
+	expect(written).toContain("ERROR macOS did not install 1.3.0 within 0.02 s");
+});
+
+test("a failed check, a refusal, a timeout, another failed install and an installer that does not start are logged as errors, and a channel with nothing on it is not", async () => {
+	// Arrange
+	const nativeError = (error: Error) => (updater: FakeUpdater) => {
+		updater.onInstall = () => setImmediate(() => updater.emit("error", error));
+		return updater;
+	};
+	const scenarios = {
+		check: controller({
+			updater: new FakeUpdater((it) => {
+				it.emit("error", new Error("socket hang up"));
+			}),
+		}),
+		refused: controller({
+			platform: "darwin",
+			updater: nativeError(
+				Object.assign(
+					new Error("Code signature did not pass"),
+					SIGNATURE_REJECTED,
+				),
+			)(macUpdater()),
+		}),
+		"timed-out": controller({
+			platform: "darwin",
+			updater: macUpdater(),
+			installTimeoutMs: 20,
+		}),
+		failed: controller({
+			platform: "darwin",
+			updater: nativeError(new Error("Cancelled"))(macUpdater()),
+		}),
+		installer: controller({
+			platform: "win32",
+			updater: (() => {
+				const updater = new FakeUpdater((it) => {
+					it.emit("update-downloaded", { version: "1.3.0" });
+				});
+				updater.onInstall = () =>
+					updater.emit("error", new Error("No update filepath provided"));
+				return updater;
+			})(),
+		}),
+		"nothing on the channel": controller({
+			updater: new FakeUpdater(notFound),
+		}),
+	};
+
+	// Act
+	for (const [name, { updates }] of Object.entries(scenarios)) {
+		await updates.check();
+		if (name !== "check" && name !== "nothing on the channel") {
+			updates.hold();
+			await updates.install(false).catch(() => {});
+		}
+	}
+
+	// Assert
+	expect(
+		Object.fromEntries(
+			Object.entries(scenarios).map(([name, { errors }]) => [name, errors]),
+		),
+	).toEqual({
+		check: ["The update failed: socket hang up"],
+		refused: ["macOS refused the update to 1.3.0: Code signature did not pass"],
+		"timed-out": ["macOS did not install 1.3.0 within 0.02 s"],
+		failed: ["macOS did not install 1.3.0: Cancelled"],
+		installer: [
+			"The installer for 1.3.0 did not start: No update filepath provided",
+		],
+		"nothing on the channel": [],
+	});
 });
 
 test("on a Mac, a refusal that cannot be saved still rejects", async () => {

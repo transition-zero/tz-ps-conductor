@@ -190,7 +190,7 @@ test("nothing escapes a warning that fails, as on a closed stderr, or a value th
 	expect(formatting).not.toThrow();
 });
 
-test("the updater's info, debug and errors reach the console only, and its warnings the file too", () => {
+test("the updater's info and debug reach the console only, its warnings the file too, and its errors their first line", () => {
 	// Arrange
 	const { printed, print } = printer();
 	const logger = updaterLogger(new LogFile(() => file), print);
@@ -206,12 +206,14 @@ test("the updater's info, debug and errors reach the console only, and its warni
 	logger.error(
 		`Error: No published versions on GitHub\nXML:\n${"<feed/>".repeat(100)}`,
 	);
+	logger.error(new Error("Cannot download differentially"));
 
 	// Assert
 	expect(printed.map(([level]) => level)).toEqual([
 		"info",
 		"debug",
 		"warn",
+		"error",
 		"error",
 	]);
 	const written = readFileSync(file, "utf8");
@@ -220,7 +222,10 @@ test("the updater's info, debug and errors reach the console only, and its warni
 	expect(written).toMatch(
 		/ WARN Error: Code signature did not pass\\n.*domain: 'SQRLCodeSignatureErrorDomain'/,
 	);
-	expect(written).not.toContain("ERROR");
+	expect(lines().filter((line) => line.startsWith("ERROR"))).toEqual([
+		"ERROR Error: No published versions on GitHub",
+		"ERROR Error: Cannot download differentially",
+	]);
 	expect(written).not.toContain("<feed/>");
 });
 
@@ -255,6 +260,19 @@ test("a URL's query, which can hold a signed download's credentials, never reach
 	const written = readFileSync(file, "utf8");
 	expect(written).not.toContain("SECRET");
 	expect(lines()).toEqual([`INFO The update failed: ${asset}?… 503`]);
+});
+
+test("a query followed by a line break is cut at the break, keeping the next line", () => {
+	// Arrange
+	const log = new LogFile(() => file);
+
+	// Act
+	log.append("ERROR", "GET https://example.com/asset?sig=SECRET\nnext word");
+
+	// Assert
+	expect(lines()).toEqual([
+		"ERROR GET https://example.com/asset?…\\nnext word",
+	]);
 });
 
 test("an entry that spans lines is written as one stamped line", () => {

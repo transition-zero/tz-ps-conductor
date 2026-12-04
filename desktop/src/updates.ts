@@ -121,6 +121,8 @@ export interface UpdateOptions {
 	onState(state: UpdateState): void;
 	onRefused?(version: string): void;
 	log(message: string): void;
+	/** An update that failed. */
+	logError(message: string): void;
 }
 
 /** `unchecked`: the backend could not say whether a run is in progress. */
@@ -331,7 +333,7 @@ export class UpdateController {
 			if (failed === undefined) {
 				return Promise.resolve();
 			}
-			this.#options.log(
+			this.#options.logError(
 				`The installer for ${held.version} did not start: ${failed.message}`,
 			);
 			this.#setState({ status: "error", version: held.version });
@@ -346,7 +348,7 @@ export class UpdateController {
 			) => {
 				clearTimeout(timer);
 				this.#refused = undefined;
-				this.#options.log(message);
+				this.#options.logError(message);
 				this.#setState({ status: "error", ...state });
 				reject(error);
 			};
@@ -537,7 +539,7 @@ export class UpdateController {
 			this.#nothingOnChannel(message);
 			return;
 		}
-		this.#options.log(`The update failed: ${message}`);
+		this.#options.logError(`The update failed: ${message}`);
 		this.#setState({ status: "error" });
 	}
 

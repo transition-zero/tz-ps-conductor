@@ -174,6 +174,7 @@ function run(): void {
 			preferences.refusedUpdate = version;
 		},
 		log,
+		logError,
 	});
 	const quitting = new QuitSequence({
 		hold: () => updates.hold(),

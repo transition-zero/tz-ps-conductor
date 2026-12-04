@@ -247,6 +247,25 @@ test("the desktop log is desktop.log beside the backend's, under another name wh
 	]);
 });
 
+test("the desktop log keeps off the file the running backend was started with, until the next start", () => {
+	// Arrange
+	writeDefaultConfig({ logging: { file: { path: "~/logs/desktop.log" } } });
+	const settings = readSettings({}, { resourcesPath, home, platform });
+	settings.backend(0);
+	writeDefaultConfig({ logging: { file: null } });
+
+	// Act
+	const whileRunning = settings.desktopLog;
+	settings.backend(0);
+	const afterRestart = settings.desktopLog;
+
+	// Assert
+	expect([whileRunning, afterRestart]).toEqual([
+		path.join(home, "tz-ps-conductor", "logs", "conductor-desktop.log"),
+		path.join(home, "tz-ps-conductor", "logs", "desktop.log"),
+	]);
+});
+
 test("starts the backend in the storage folder, which it creates and which a folder change moves", () => {
 	// Arrange
 	writeDefaultConfig({});
