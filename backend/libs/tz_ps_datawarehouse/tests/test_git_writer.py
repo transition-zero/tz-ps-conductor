@@ -204,6 +204,36 @@ def test_a_broken_process_raises_and_the_next_transaction_runs(
     assert _held_process(writer) is not broken
 
 
+def test_an_interrupt_after_prepare_leaves_no_lock_and_the_next_transaction_runs(
+    repo: Path, writer: GitWriter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    first = _commit(repo, writer, b"one")
+    second = _commit(repo, writer, b"two")
+    writer.run_ref_transaction([f"update {_FIRST} {first} {_git.UNBORN}"])
+    real_read_reply = _git_writer._read_reply
+
+    def interrupt_before_commit(
+        process: subprocess.Popen[bytes], request: bytes, reply: bytes
+    ) -> None:
+        if request == b"commit\n":
+            raise KeyboardInterrupt
+        real_read_reply(process, request, reply)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_git_writer, "_read_reply", interrupt_before_commit)
+        with pytest.raises(KeyboardInterrupt):
+            writer.run_ref_transaction([f"update {_FIRST} {second} {first}"])
+
+    # Act
+    locks = list((repo / ".git" / "refs").rglob("*.lock"))
+    writer.run_ref_transaction([f"update {_FIRST} {second} {first}"])
+
+    # Assert
+    assert locks == []
+    assert _git.find_ref_sha(repo, _FIRST) == second
+
+
 def test_a_process_that_ends_before_its_commit_reply_raises(repo: Path) -> None:
     # Arrange
     writer = GitWriter(repo, lambda _: [sys.executable, "-c", _ENDS_BEFORE_COMMIT], ())

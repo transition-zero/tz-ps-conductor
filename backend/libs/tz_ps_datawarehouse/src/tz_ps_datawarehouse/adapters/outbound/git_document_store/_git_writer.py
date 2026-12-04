@@ -26,6 +26,7 @@ from tz_ps_datawarehouse.errors import GitCommandError
 logger = logging.getLogger(__name__)
 
 _COMMAND = ["update-ref", "--stdin"]
+_EXIT_SECONDS = 2.0
 
 
 class GitWriter:
@@ -38,7 +39,7 @@ class GitWriter:
     transaction, and aborts a transaction and runs it again in a fresh process when
     ``packed-refs`` changed while it was prepared. One transaction runs at a time under a
     lock that is never held while another lock is taken. ``update-ref --stdin`` exits on a
-    transaction that fails, a moved ref included, so a failure or a broken reply kills the
+    transaction that fails, a moved ref included, so a failure or a broken reply ends the
     process and raises, and the next transaction starts a fresh one. The process ends on
     ``stop``, or when the writer is garbage collected."""
 
@@ -95,9 +96,8 @@ class GitWriter:
         try:
             process = self._process or self._start()
             _read_reply(process, b"start\n", b"start: ok\n")
-            assert process.stdin is not None
-            process.stdin.write("".join(f"{command}\n" for command in commands).encode())
-            _read_reply(process, b"prepare\n", b"prepare: ok\n")
+            updates = "".join(f"{command}\n" for command in commands).encode()
+            _read_reply(process, updates + b"prepare\n", b"prepare: ok\n")
             if read_file_stamp(self._packed_refs) != before:
                 _read_reply(process, b"abort\n", b"abort: ok\n")
                 self._discard_process()
@@ -154,24 +154,35 @@ class GitWriter:
         return _stop_git_process(process, errors)
 
 
-def _read_reply(process: subprocess.Popen[bytes], line: bytes, reply: bytes) -> None:
+def _read_reply(process: subprocess.Popen[bytes], request: bytes, reply: bytes) -> None:
     assert process.stdin is not None and process.stdout is not None
-    process.stdin.write(line)
-    process.stdin.flush()
+    # Past stdin's buffer, so that closing stdin can never send a ``commit`` an interrupt
+    # left in it.
+    sent = memoryview(request)
+    while sent:
+        sent = sent[os.write(process.stdin.fileno(), sent) :]
     answer = process.stdout.readline()
     if answer != reply:
-        raise BrokenPipeError(f"git update-ref answered {answer!r} to {line!r}")
+        raise BrokenPipeError(f"git update-ref answered {answer!r} where it owed {reply!r}")
 
 
 def _stop_git_process(process: subprocess.Popen[bytes], errors: IO[bytes]) -> str:
-    with contextlib.suppress(OSError):
-        process.kill()
-    process.wait()
+    # Git aborts an open transaction and removes its lock files when its input ends. A
+    # killed git leaves them, and they refuse every later update of those refs.
+    if process.stdin is not None:
+        with contextlib.suppress(OSError):
+            process.stdin.close()
+    try:
+        process.wait(_EXIT_SECONDS)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(OSError):
+            process.kill()
+        process.wait()
     message = ""
     with contextlib.suppress(OSError):
         errors.seek(0)
         message = errors.read().decode("utf-8", errors="replace").strip()
-    for stream in (process.stdin, process.stdout, errors):
+    for stream in (process.stdout, errors):
         if stream is not None:
             with contextlib.suppress(OSError):
                 stream.close()
