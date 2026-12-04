@@ -525,7 +525,7 @@ const onRows = (card: TableCard) =>
 // The grid's rows filter narrows, so it joins a filter that matches any only alone.
 const narrows = (card: TableCard) =>
 	card.filter?.match !== "any" ||
-	card.filter.conditions.every(({ key }) => key === card.group_by);
+	(card.filter.conditions ?? []).every(({ key }) => key === card.group_by);
 
 /** The one condition on the rows' key the grid's rows column shows, if it can. */
 function shownRows(card: TableCard): DataGridColumnFilter | undefined {

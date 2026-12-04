@@ -1061,12 +1061,14 @@ export function CustomiseSelect({
 	value,
 	items,
 	onChange,
+	disabled,
 	children,
 }: {
 	id: string;
 	icon: ReactNode;
 	label: string;
 	value: string;
+	disabled?: boolean;
 	items: readonly {
 		value: string;
 		label: string;
@@ -1089,6 +1091,7 @@ export function CustomiseSelect({
 			<Select
 				value={value}
 				items={items}
+				disabled={disabled}
 				onValueChange={(next: string | null) => {
 					if (next !== null && next !== value) onChange(next);
 				}}

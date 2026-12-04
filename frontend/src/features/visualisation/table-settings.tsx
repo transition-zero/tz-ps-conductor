@@ -114,8 +114,10 @@ export function TableSettings({
 	const settings = formulaSettings(card);
 	const full = card.columns.length >= MOST_COLUMNS;
 	const count = t`${i18n.number(card.columns.length)} of ${i18n.number(MOST_COLUMNS)}`;
-	const add = (formula: Formula) =>
+	const add = (formula: Formula) => {
+		if (card.columns.some(({ id }) => id === formula.id)) return;
 		onChange(withColumns(card, [...card.columns, formula]));
+	};
 	if (writing)
 		return (
 			<CustomiseFormula
@@ -212,6 +214,7 @@ export function TableSettings({
 							columns: [],
 							sort: null,
 							filter: null,
+							row_filter: [],
 						});
 					}}
 				/>
@@ -268,6 +271,7 @@ export function TableSettings({
 							id={`${id}-order`}
 							icon={null}
 							label={t`Order`}
+							disabled={!card.sort}
 							value={card.sort?.descending === false ? "asc" : "desc"}
 							items={
 								card.sort?.column === null
@@ -418,6 +422,7 @@ export function TableSettings({
 			</div>
 		</ScrollArea>
 	);
+	const pypsa = network.framework.toLowerCase() === "pypsa";
 	const unfit =
 		card.columns.length === 0
 			? undefined
@@ -427,9 +432,7 @@ export function TableSettings({
 			<CustomiseHeader onHide={onHide}>
 				<CustomiseTitle>{t`Customise`}</CustomiseTitle>
 			</CustomiseHeader>
-			{network.framework.toLowerCase() !== "pypsa" ? (
-				<div className="min-h-0 flex-1">{form}</div>
-			) : (
+			{
 				<Tabs
 					value={tab}
 					onValueChange={(next) => onTab(next as CustomiseTab)}
@@ -444,7 +447,10 @@ export function TableSettings({
 						</TabsTrigger>
 						<TabsTrigger
 							value="filters"
-							disabled={card.component_type === "" || unfit === "named"}
+							disabled={
+								card.component_type === "" ||
+								(pypsa ? unfit === "named" : card.columns.length === 0)
+							}
 							className="flex-none px-0.5"
 						>
 							{t`Filters`}
@@ -452,23 +458,28 @@ export function TableSettings({
 					</TabsList>
 					<TabsContent value="filters" className="min-h-0">
 						<ScrollArea className="h-full">
-							<ChartFilters
-								network={network}
-								settings={settings}
-								descriptions={[
-									...catalogue.descriptions,
-									...catalogue.referenced,
-								]}
-								carriers={carriers}
-								typeNoun={typePlural(catalogue.framework, card.component_type)}
-								readOnly={readOnly}
-								onChange={(filter) =>
-									onChange({
-										...card,
-										filter: storedFilter({ ...settings, filter }),
-									})
-								}
-							/>
+							{pypsa && (
+								<ChartFilters
+									network={network}
+									settings={settings}
+									descriptions={[
+										...catalogue.descriptions,
+										...catalogue.referenced,
+									]}
+									carriers={carriers}
+									typeNoun={typePlural(
+										catalogue.framework,
+										card.component_type,
+									)}
+									readOnly={readOnly}
+									onChange={(filter) =>
+										onChange({
+											...card,
+											filter: storedFilter({ ...settings, filter }),
+										})
+									}
+								/>
+							)}
 							<TableSettingsColumnFilters
 								card={card}
 								readOnly={readOnly}
@@ -480,7 +491,7 @@ export function TableSettings({
 						{form}
 					</TabsContent>
 				</Tabs>
-			)}
+			}
 		</>
 	);
 }

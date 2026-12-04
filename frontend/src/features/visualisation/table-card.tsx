@@ -73,6 +73,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 const TOTAL = "\u0000total";
+const EMPTY = "\u0000empty";
 
 interface TableRow {
 	id: string;
@@ -159,6 +160,7 @@ export function TableCard({
 		// answer for other columns would put its values under the wrong headers.
 		placeholderData: (previous) =>
 			previous &&
+			previous.keys[0]?.by === card.group_by &&
 			JSON.stringify(
 				previous.columns.length > 0
 					? previous.columns.map(({ expression }) => expression)
@@ -215,7 +217,7 @@ export function TableCard({
 		const labels = groupLabels(i18n, key, carriers);
 		const values = card.columns.map((_, index) => columnValues(answer, index));
 		const made = key.values.map((value, at) => ({
-			id: `${value}`,
+			id: value === null ? EMPTY : value,
 			label: labels[at] ?? "",
 			empty: value === null,
 			colour:
@@ -253,11 +255,14 @@ export function TableCard({
 						{
 							id: TOTAL,
 							label: totalLabel,
-							values: summed.map((sums, index) =>
-								sums
-									? rows.reduce((sum, row) => sum + (row.values[index] ?? 0), 0)
-									: null,
-							),
+							values: summed.map((sums, index) => {
+								const numbers = rows.flatMap(
+									({ values }) => values[index] ?? [],
+								);
+								return sums && numbers.length > 0
+									? numbers.reduce((sum, value) => sum + value, 0)
+									: null;
+							}),
 						},
 					]
 				: [],

@@ -4,6 +4,7 @@ import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/com
 import type {
 	Capabilities,
 	ComponentBody,
+	FilterCondition,
 	GroupedValues,
 	Network,
 	TypeGlyph,
@@ -55,6 +56,7 @@ import type {
 	ChartCard,
 	Formula,
 	TableCard,
+	TableRowCondition,
 } from "@/features/visualisation/model";
 import type { ChartSettings } from "@/features/visualisation/utils";
 import { clipEvery } from "@/test/clipping";
@@ -225,6 +227,7 @@ function field(name: string) {
 				: ("float" as const),
 		group: "basics" as const,
 		default: null,
+		default_rank: null,
 		is_output: false,
 		references:
 			name === "carrier"
@@ -4648,6 +4651,8 @@ const attribute = (expression: string): Formula => ({
 	unit: null,
 });
 
+const P_NOM_COLUMN = "attribute:Generator.p_nom";
+
 const RATIO: Formula = {
 	id: "formula:Generator.marginal_cost / Generator.efficiency",
 	name: "Cost per efficiency",
@@ -5153,7 +5158,7 @@ test("a grid filter on a column whose own conditions it cannot show joins them",
 	// Arrange
 	respond = tableAnswer;
 	const cost = "attribute:Generator.marginal_cost";
-	const hidden = [
+	const hidden: TableRowCondition[] = [
 		{ column: cost, operator: ">", values: ["1"] },
 		{ column: cost, operator: "!=", values: ["4"] },
 	];
@@ -5180,7 +5185,11 @@ test("a grid filter on a column whose own conditions it cannot show joins them",
 test("a grid filter on the rows whose saved conditions it cannot show joins them", async () => {
 	// Arrange
 	respond = tableAnswer;
-	const hidden = { key: "carrier", operator: "in", values: ["wind", "solar"] };
+	const hidden: FilterCondition = {
+		key: "carrier",
+		operator: "in",
+		values: ["wind", "solar"],
+	};
 	serve([
 		{
 			...TABLE,
@@ -5557,6 +5566,160 @@ test("Write a formula… under the list opens an empty formula, and one applied 
 		await screen.findByRole("heading", { name: "Write a formula" }),
 	).toBeVisible();
 	expect(screen.getByRole("textbox", { name: "Expression" })).toHaveValue("");
+});
+
+test("a formula written again under another name is not added twice", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: /Write a formula/ }),
+	);
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Expression" }),
+		RATIO.expression,
+	);
+
+	// Act
+	const apply = screen.getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Assert
+	await pastSavePause();
+	expect(puts()).toEqual([]);
+});
+
+test("a new component clears the table's column conditions with its columns", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([
+		{
+			...TABLE,
+			row_filter: [{ column: P_NOM_COLUMN, operator: ">", values: ["1"] }],
+		},
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+
+	// Act
+	await pickIn(panel, "Component", "Buses");
+
+	// Assert
+	await pastSavePause();
+	expect(savedCard("table")).toMatchObject({ columns: [], row_filter: [] });
+});
+
+test("a table sorted by nothing offers no order until a sort is chosen", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([{ ...TABLE, sort: null }]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const panel = await tableEditor();
+
+	// Assert
+	expect(within(panel).getByLabelText("Order")).toBeDisabled();
+	await pickIn(panel, "Sort by", "marginal_cost");
+	expect(within(panel).getByLabelText("Order")).toBeEnabled();
+});
+
+test("on a Calliope network a table's Filters tab keeps its column conditions, without the component filter", async () => {
+	// Arrange
+	current = { ...current, framework: "calliope" };
+	respond = tableAnswer;
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+
+	// Act
+	await userEvent.click(within(panel).getByRole("tab", { name: "Filters" }));
+
+	// Assert
+	expect(
+		await within(panel).findByRole("region", { name: "Column values" }),
+	).toBeVisible();
+	expect(
+		within(panel).queryByRole("button", { name: /^Add a filter/ }),
+	).toBeNull();
+});
+
+test("a table keeps a group with no key apart from one named null", async () => {
+	// Arrange
+	respond = (body) => ({
+		...tableAnswer(body),
+		keys: [
+			{ by: "carrier", values: ["null", null], total: 2, has_other: false },
+		],
+	});
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const grid = await findGrid(await card("p_nom and 2 more by carrier"));
+
+	// Assert
+	await waitFor(() => expect(rowLabels(grid)).toHaveLength(3));
+	expect(rowLabels(grid)).toContain("null");
+	const ids = [...grid.querySelectorAll(".ag-row[row-id]")].map((row) =>
+		row.getAttribute("row-id"),
+	);
+	expect(new Set(ids).size).toBe(ids.length);
+});
+
+test("a summed column with no value in any row has a blank total, not zero", async () => {
+	// Arrange
+	respond = (body) => {
+		const answered = tableAnswer(body);
+		return {
+			...answered,
+			columns: answered.columns.map((column) =>
+				column.expression === "Generator.p_nom"
+					? {
+							...column,
+							series: [
+								{ groups: [], values: [null, null, null], negative: null },
+							],
+						}
+					: column,
+			),
+		};
+	};
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const grid = await findGrid(await card("p_nom and 2 more by carrier"));
+
+	// Assert
+	await waitFor(() =>
+		expect(gridRows(grid).at(-1)).toEqual(["Total", "", "6", ""]),
+	);
+});
+
+test("new rows never show the old rows' groups under their heading while they load", async () => {
+	// Arrange
+	respond = async (body) => {
+		if (body.group_by?.[0] !== "carrier") await new Promise(() => {});
+		return tableAnswer(body);
+	};
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await findGrid(await card("p_nom and 2 more by carrier"));
+	const panel = await tableEditor();
+
+	// Act
+	await pickIn(panel, "Rows", "bus");
+
+	// Assert
+	const tables = await screen.findAllByRole("region", {
+		name: "p_nom and 2 more by bus",
+	});
+	for (const table of tables)
+		await waitFor(() => expect(within(table).queryByText("wind")).toBeNull());
 });
 
 test("a table holding 24 columns can take no more, and its columns can still be unticked", async () => {
