@@ -1128,7 +1128,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         run values are copied out first, because a measure is read from a file.
 
         ``network`` is the model ``series.document`` was serialized from, where this write
-        had one, which saves it a parse of the whole document."""
+        had one."""
         with ExitStack() as stack:
             copied = self._find_staged_run_values(stack, run_values)
             return build_document_with_figures(

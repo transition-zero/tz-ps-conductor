@@ -170,7 +170,7 @@ def _build_row_values(
     attributes, fault = _build_attributes_by_row(
         statics, _list_mapped_fields(statics, defaults), defaults, built
     )
-    unmapped = _build_unmapped_by_row(statics, undeclared, component_type, built)
+    unmapped = _build_unmapped_by_row(statics, undeclared, component_type, built, fault)
     return _RowValues(attributes, unmapped.held, _find_the_earlier_fault(fault, unmapped.fault))
 
 
@@ -249,11 +249,18 @@ def _build_non_default_mask(
 
 def _as_float64_when_narrower(values: pd.Series) -> pd.Series:
     """A float narrower than 64 bits compared against a 64-bit default takes the narrower
-    width, which reads a value that differs from the default as equal to it."""
-    backing: Any = getattr(values.dtype, "numpy_dtype", values.dtype)
-    if backing.kind != "f" or backing.itemsize >= 8:
+    width, which reads a value that differs from the default as equal to it.
+
+    A dtype that reports no width, such as a sparse one, is left as it stands: the
+    comparison is then the one pandas makes for that dtype.
+    """
+    dtype: Any = values.dtype
+    backing: Any = getattr(dtype, "numpy_dtype", getattr(dtype, "subtype", dtype))
+    if getattr(backing, "kind", "") != "f" or getattr(backing, "itemsize", 8) >= 8:
         return values
-    return values.astype("float64" if backing is values.dtype else "Float64")
+    return values.astype(
+        "Float64" if isinstance(dtype, pd.api.extensions.ExtensionDtype) else "float64"
+    )
 
 
 def _build_mask_cell_by_cell(
@@ -283,6 +290,7 @@ def _build_unmapped_by_row(
     undeclared: Sequence[str],
     component_type: str,
     built: npt.NDArray[np.bool_],
+    held_fault: _RowFault | None,
 ) -> _UnmappedValues:
     """The values of the columns the framework declares nothing about.
 
@@ -307,7 +315,9 @@ def _build_unmapped_by_row(
                 held[position][column] = value
             else:
                 unstorable.append((position, column, value))
-    _log_every_unstorable_value(unstorable, statics.index, component_type, fault)
+    _log_every_unstorable_value(
+        unstorable, statics.index, component_type, _find_the_earlier_fault(fault, held_fault)
+    )
     return _UnmappedValues(held, fault)
 
 
@@ -338,9 +348,9 @@ def _log_every_unstorable_value(
     component_type: str,
     fault: _RowFault | None,
 ) -> None:
-    """A row the import never builds gets no warning, because the fault before it stops
-    the group there."""
-    for position, column, value in unstorable:
+    """In row order, and only for a row the import reaches: the fault stops the group, and
+    the cap on how many words the user is given takes the first of them."""
+    for position, column, value in sorted(unstorable, key=lambda found: (found[0], found[1])):
         if fault is not None and position >= fault.position:
             continue
         _log_unstorable_value(value, component_type, str(names[position]), column)

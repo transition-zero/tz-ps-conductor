@@ -547,6 +547,24 @@ class TestAnErrorOneRowOfAGroupDoesNotType:
         # Assert
         assert _list_places(problems) == [("value-required", "Generator", "solar", "bus")]
 
+    def test_a_row_the_import_never_reaches_is_not_warned_about(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Arrange
+        # The list in the second row stops the group, so the value the third row holds in
+        # an undeclared column is never carried and the user is told nothing about it.
+        generators = _build_generators(
+            {"solar": {"bus": 5}, "wind": {"p_max_pu": [1.0, 2.0]}, "gale": {}}
+        )
+        generators.static["odd_column"] = [None, None, pd.Timestamp("2024-01-01")]
+        network = _build_network([generators])
+
+        # Act
+        warnings = _catch_warnings(network, caplog)
+
+        # Assert
+        assert warnings == []
+
     def test_a_fault_in_an_undeclared_column_keeps_the_earlier_problems_too(self) -> None:
         # Arrange
         # An array of more than one value is a fault no pass of this rung types: ``item``

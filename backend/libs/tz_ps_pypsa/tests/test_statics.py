@@ -334,6 +334,25 @@ class TestCheckNonDefaultEdgeCases:
         assert generators[0].metadata == {"p_max_pu": pytest.approx(0.1)}
         assert generators[0].metadata["p_max_pu"] != 0.1
 
+    def test_a_sparse_column_still_imports(self) -> None:
+        """A caller can hand the importer a column of a sparse dtype, which reports no
+        width. The comparison must read it rather than fail on the dtype."""
+        defaults_df = pd.DataFrame({"default": {"p_nom": 0.0}})
+        static_df = pd.DataFrame(
+            {"p_nom": pd.Series(pd.arrays.SparseArray([0.0, 40.0]), index=["gen_1", "gen_2"])}
+        )
+        components = SimpleNamespace(
+            empty=False, name="Generator", defaults=defaults_df, static=static_df
+        )
+        network = SimpleNamespace(name="n", components=[components])
+        framework = Framework.get(FRAMEWORK_NAME)
+
+        result = framework.import_network(network)
+
+        generators = {one.name: one for one in result.list_components("Generator")}
+        assert generators["gen_1"].metadata == {}
+        assert generators["gen_2"].metadata == {"p_nom": 40.0}
+
     def test_a_nullable_column_with_an_absent_value_still_imports(self) -> None:
         """A caller can hand the importer a column of a nullable dtype, whose absent
         value is ``pd.NA``. The column comparison must not fail the file over it: every

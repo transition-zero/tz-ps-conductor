@@ -243,8 +243,7 @@ def build_document_with_figures(
     A None reader is a write that cannot read what it names: a figure that needs it is
     stored as not worked out, for the filling job to answer.
 
-    ``network`` is the model ``document`` was serialized from, where the caller holds it,
-    which saves this write a parse of the whole document.
+    ``network`` is the model ``document`` was serialized from, where the caller holds it.
     """
     built = dict(document)
     metadata = {

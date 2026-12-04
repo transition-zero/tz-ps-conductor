@@ -215,7 +215,8 @@ def build_version_values(
 
     ``network`` is the model ``document`` was serialized from, where the caller holds it.
     ``NetworkModel.build_without_series`` then gives the lookup its model, and the
-    document is not parsed again.
+    document is not parsed again, unless that model answers True to
+    ``has_a_generic_component_its_framework_declares``.
     """
     model = _build_lookup_model(document, network)
     framework = get_framework_or_fallback(model.framework_name)
