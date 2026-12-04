@@ -10,7 +10,7 @@ _LAYOUTS = REPOSITORY / "frontend" / "src" / "features" / "visualisation" / "sta
 
 def _presets_named(framework: str) -> set[str]:
     layouts = json.loads(_LAYOUTS.read_text(encoding="utf-8"))[framework]
-    return {entry for views in layouts.values() for entry in views if isinstance(entry, str)}
+    return {entry["preset"] for views in layouts.values() for entry in views if "preset" in entry}
 
 
 def test_every_preset_a_pypsa_starting_layout_names_is_one_pypsa_offers() -> None:

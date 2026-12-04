@@ -401,6 +401,7 @@ export function tableQuery(
 			? { expression: first.expression }
 			: { expressions: card.columns.map(({ expression }) => expression) }),
 		group_by: [card.group_by],
+		...(card.aggregate && { aggregate: card.aggregate }),
 		...(filtered && { filter: filtered }),
 		...(page.conditions.length > 0 && {
 			page_conditions: [...page.conditions],

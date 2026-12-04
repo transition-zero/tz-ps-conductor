@@ -3,6 +3,7 @@ import type { ViewWrite } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getQueryNetworkValuesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListFrameworkViewPresetsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getListNetworkViewsQueryKey } from "@tz-ps-conductor/sdk/generated/views/views";
@@ -22,7 +23,11 @@ import {
 } from "@/features/visualisation/use-dashboards";
 import { readPanel } from "@/features/visualisation/views";
 
-import { dashboardsServer, INPUT_CARDS } from "@/test/dashboards";
+import {
+	dashboardsServer,
+	INPUT_CARDS,
+	OVERVIEW_CARDS,
+} from "@/test/dashboards";
 import {
 	renderWithQuery,
 	renderWithRouter,
@@ -56,6 +61,8 @@ beforeEach(() => {
 				derived_values: [],
 			}),
 		),
+		// The starting cards draw; what they read is not under test.
+		getQueryNetworkValuesMockHandler(),
 		...dashboards.handlers,
 	);
 });
@@ -249,7 +256,7 @@ test("a network that has saved nothing shows its starting views and writes nothi
 
 	// Assert
 	expect(
-		await screen.findByText(`${INPUT_CARDS.length} cards · Saved`),
+		await screen.findByText(`${OVERVIEW_CARDS.length} cards · Saved`),
 	).toBeVisible();
 	expect(router.state.location.pathname).toBe(`${PAGE}/default`);
 	expect(
@@ -263,19 +270,21 @@ test("the first change saves the starting views in order, then the change, and t
 	dashboards = dashboardsServer([]);
 	server.use(...dashboards.handlers);
 	const { router } = await renderWithRouter({ initialLocation: PAGE });
-	await screen.findByText(`${INPUT_CARDS.length} cards · Saved`);
+	await screen.findByText(`${OVERVIEW_CARDS.length} cards · Saved`);
+	const endPauses = holdSavePauses();
 
 	// Act
 	await addTwoCards();
+	endPauses();
 
 	// Assert
 	expect(
-		await screen.findByText(`${INPUT_CARDS.length + 2} cards · Saved`),
+		await screen.findByText(`${OVERVIEW_CARDS.length + 2} cards · Saved`),
 	).toBeVisible();
 	expect(dashboards.state.requests).toEqual([
 		expect.objectContaining({
 			method: "POST",
-			body: { ...STARTING.overview, cards: INPUT_CARDS },
+			body: { ...STARTING.overview, cards: OVERVIEW_CARDS },
 		}),
 		expect.objectContaining({
 			method: "POST",
@@ -293,7 +302,7 @@ test("the first change saves the starting views in order, then the change, and t
 	).toEqual(["bus", "carrier"]);
 	expect(dashboards.state.dashboards.map(({ id }) => id)).toEqual(["d1", "d2"]);
 	expect(dashboards.state.dashboards[0]?.cards).toHaveLength(
-		INPUT_CARDS.length + 2,
+		OVERVIEW_CARDS.length + 2,
 	);
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe(`${PAGE}/d1`),
@@ -304,7 +313,7 @@ test("the first change saves the starting views in order, then the change, and t
 test("an encoded link to a card on a starting view opens the view saved from it", async () => {
 	// Arrange
 	dashboards = dashboardsServer([
-		{ id: "d1", name: "Summary", cards: INPUT_CARDS, layout: "default" },
+		{ id: "d1", name: "Summary", cards: OVERVIEW_CARDS, layout: "default" },
 	]);
 	server.use(...dashboards.handlers);
 

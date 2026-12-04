@@ -61,6 +61,11 @@ const CHART_AGGREGATES = oneOf<ChartCard["aggregate"]>([
 	"max",
 	"min",
 ]);
+const TABLE_AGGREGATES = oneOf<NonNullable<TableCard["aggregate"]>>([
+	"mean",
+	"max",
+	"min",
+]);
 
 type Named = Omit<Formula, "expression">;
 
@@ -149,6 +154,7 @@ function readTable(display: Fields, query: PanelQuery | null) {
 		sort: sort as TableCard["sort"],
 		total,
 		filter: query.filter ?? null,
+		...(TABLE_AGGREGATES(query.aggregate) && { aggregate: query.aggregate }),
 		...(row_filter !== undefined && {
 			row_filter: (row_filter as NonNullable<TableCard["row_filter"]>).map(
 				({ column, operator, values }) => ({ column, operator, values }),
@@ -255,6 +261,7 @@ export function writePanel(card: Card): Panel {
 						? { expression: expressions[0] }
 						: expressions.length > 1 && { expressions }),
 					group_by: groupBy(card.group_by),
+					...(card.aggregate && { aggregate: card.aggregate }),
 					filter: card.filter,
 				},
 				display: {
@@ -339,10 +346,18 @@ interface PresetLook {
 	result: boolean;
 	resolution?: ChartCard["resolution"];
 	formula?: Named;
+	/** A table's columns, in its query's order of `expressions`. */
+	columns?: Named[];
 }
 
+const column = (id: string, name: string, unit: string | null = null) => ({
+	id: `calculated:${id}`,
+	name,
+	unit,
+});
+
 const PRESET_LOOKS: Record<string, PresetLook> = {
-	dispatch: { type: "stacked-column", result: true },
+	dispatch: { type: "stacked-area", result: true },
 	"generation-share": { type: "pie", result: true },
 	"nodal-prices": { type: "line", result: true },
 	"state-of-charge": { type: "line", result: true },
@@ -404,6 +419,70 @@ const PRESET_LOOKS: Record<string, PresetLook> = {
 			unit: "%",
 		},
 	},
+	"total-capacity": {
+		kind: "metric",
+		result: false,
+		formula: {
+			id: "calculated:total-capacity",
+			name: "Installed capacity",
+			unit: "MW",
+		},
+	},
+	"total-storage-energy": {
+		kind: "metric",
+		result: false,
+		formula: {
+			id: "calculated:total-storage-energy",
+			name: "Storage energy",
+			unit: "MWh",
+		},
+	},
+	"total-line-capacity": {
+		kind: "metric",
+		result: false,
+		formula: {
+			id: "calculated:total-line-capacity",
+			name: "Line capacity",
+			unit: "MVA",
+		},
+	},
+	"peak-demand": {
+		kind: "metric",
+		result: false,
+		formula: { id: "calculated:peak-demand", name: "Peak demand", unit: "MW" },
+	},
+	"generator-assumptions": {
+		result: false,
+		columns: [
+			column("marginal-cost", "Marginal cost"),
+			column("capital-cost", "Capital cost"),
+			column("efficiency", "Efficiency"),
+		],
+	},
+	"storage-by-carrier": {
+		result: false,
+		columns: [
+			column("storage-power", "Power"),
+			column("storage-energy", "Energy", "MWh"),
+		],
+	},
+	"generation-by-carrier": {
+		result: true,
+		columns: [
+			column("installed-capacity", "Installed capacity"),
+			column("optimal-capacity", "Optimal capacity"),
+			column("supply", "Supply"),
+			column("curtailment", "Curtailment"),
+		],
+	},
+	"cost-by-carrier": {
+		result: true,
+		columns: [
+			column("investment", "Investment"),
+			column("operating", "Operating"),
+			column("total-cost", "Total", "currency"),
+		],
+	},
 };
 
 /** The formula of a preset's query as the Value list names it. */
@@ -441,6 +520,26 @@ function presetFormula(
 export function presetContent(preset: ViewPreset): CardContent | undefined {
 	const look = PRESET_LOOKS[preset.id];
 	const { query } = preset;
+	if (query.expressions) {
+		const aggregate = query.aggregate ?? "sum";
+		if (aggregate !== "sum" && !TABLE_AGGREGATES(aggregate)) return undefined;
+		return {
+			kind: "table",
+			cols: 6,
+			rows: 7,
+			title: null,
+			component_type: query.component_type ?? "",
+			group_by: query.group_by?.[0] ?? "",
+			columns: query.expressions.map((expression, at) => ({
+				...(look?.columns?.[at] ?? column(`${preset.id}-${at}`, expression)),
+				expression,
+			})),
+			sort: null,
+			total: false,
+			filter: query.filter ?? null,
+			...(aggregate !== "sum" && { aggregate }),
+		};
+	}
 	const value = presetFormula(preset, look);
 	if (look?.kind === "metric" && value)
 		return {
@@ -480,7 +579,12 @@ export function presetContent(preset: ViewPreset): CardContent | undefined {
 	};
 }
 
-type LayoutEntry = string | { fact: string };
+/** A card of a starting layout, and what the layout draws differently from its default. */
+interface LayoutEntry {
+	preset?: string;
+	fact?: string;
+	[drawn: string]: unknown;
+}
 type Layouts = Record<string, Record<string, LayoutEntry[]>>;
 
 const FACTS: Record<string, { id: string; label: string }> = {
@@ -499,25 +603,27 @@ function layoutCards(
 	presets: readonly ViewPreset[],
 ): Card[] {
 	return entries.flatMap((entry): Card[] => {
-		if (typeof entry !== "string") {
-			const fact = FACTS[entry.fact];
+		const { preset: id, fact: name, ...drawn } = entry;
+		if (name !== undefined) {
+			const fact = FACTS[name];
 			return fact
 				? [
 						{
 							kind: "metric",
-							id: fact.id,
 							cols: 3,
 							rows: 2,
 							label: fact.label,
-							source: { kind: "run_fact", name: entry.fact },
+							source: { kind: "run_fact", name },
 							trend: false,
-						},
+							...drawn,
+							id: fact.id,
+						} as Card,
 					]
 				: [];
 		}
-		const preset = presets.find(({ id }) => id === entry);
+		const preset = presets.find((each) => each.id === id);
 		const content = preset && presetContent(preset);
-		return content ? [{ ...content, id: entry } as Card] : [];
+		return content ? [{ ...content, ...drawn, id } as Card] : [];
 	});
 }
 

@@ -88,7 +88,7 @@ export const CHART_PRESETS: readonly ChartPreset[] = [
 		"Generator",
 		plain("Generator.p"),
 		"time",
-		"stacked-column",
+		"stacked-area",
 		true,
 		{ colour: "carrier" },
 	),
@@ -283,19 +283,12 @@ export const METRIC_PRESETS: readonly {
 	title: string;
 	card: Extract<CardContent, { kind: "metric" }>;
 }[] = [
-	[
-		"co2",
-		"CO₂",
-		"Generator",
-		`sum(${EMISSIONS})`,
-		"calculated:total-emissions",
-		"t",
-	],
+	["co2", "CO₂", "Generator", EMISSIONS, "calculated:total-emissions", "t"],
 	[
 		"total-curtailment",
 		"Total curtailment",
 		"Generator",
-		"sum(curtailment(Generator))",
+		"curtailment(Generator)",
 		"calculated:total-curtailment",
 		"MWh",
 	],
@@ -307,6 +300,39 @@ export const METRIC_PRESETS: readonly {
 		"calculated:peak-line-loading",
 		"%",
 	],
+	[
+		"total-capacity",
+		"Installed capacity",
+		"Generator",
+		"sum(Generator.p_nom)",
+		"calculated:total-capacity",
+		"MW",
+	],
+	[
+		"total-storage-energy",
+		"Storage energy",
+		"StorageUnit",
+		"sum(StorageUnit.p_nom * StorageUnit.max_hours)",
+		"calculated:total-storage-energy",
+		"MWh",
+	],
+	[
+		"total-line-capacity",
+		"Line capacity",
+		"Line",
+		"sum(Line.s_nom)",
+		"calculated:total-line-capacity",
+		"MVA",
+		"Line capacity",
+	],
+	[
+		"peak-demand",
+		"Peak demand",
+		"Load",
+		"max(sum(Load.p_set, over=components))",
+		"calculated:peak-demand",
+		"MW",
+	],
 ].map(
 	([
 		id = "",
@@ -315,6 +341,7 @@ export const METRIC_PRESETS: readonly {
 		expression = "",
 		formula = "",
 		unit = "",
+		label = title,
 	]) => ({
 		id,
 		title,
@@ -322,11 +349,11 @@ export const METRIC_PRESETS: readonly {
 			kind: "metric",
 			cols: 3,
 			rows: 2,
-			label: title,
+			label,
 			source: {
 				kind: "formula",
 				component_type,
-				value: { id: formula, name: title, expression, unit },
+				value: { id: formula, name: label, expression, unit },
 				aggregate: "sum",
 				filter: null,
 			},
@@ -334,6 +361,98 @@ export const METRIC_PRESETS: readonly {
 		},
 	}),
 );
+
+const column = (
+	id: string,
+	name: string,
+	expression: string,
+	unit: string | null = null,
+): Formula => ({ id: `calculated:${id}`, name, expression, unit });
+
+/** The PyPSA tables as a preset adds them. */
+export const TABLE_PRESETS: readonly {
+	id: string;
+	title: string;
+	card: Extract<CardContent, { kind: "table" }>;
+}[] = (
+	[
+		[
+			"generator-assumptions",
+			"Generator assumptions by carrier",
+			"Generator",
+			[
+				column("marginal-cost", "Marginal cost", "Generator.marginal_cost"),
+				column("capital-cost", "Capital cost", "Generator.capital_cost"),
+				column("efficiency", "Efficiency", "Generator.efficiency"),
+			],
+			"mean",
+		],
+		[
+			"storage-by-carrier",
+			"Storage by carrier",
+			"StorageUnit",
+			[
+				column("storage-power", "Power", "StorageUnit.p_nom"),
+				column(
+					"storage-energy",
+					"Energy",
+					"StorageUnit.p_nom * StorageUnit.max_hours",
+					"MWh",
+				),
+			],
+		],
+		[
+			"generation-by-carrier",
+			"Generation by carrier",
+			"Generator",
+			[
+				column(
+					"installed-capacity",
+					"Installed capacity",
+					"installed_capacity(Generator)",
+				),
+				column(
+					"optimal-capacity",
+					"Optimal capacity",
+					"optimal_capacity(Generator)",
+				),
+				column("supply", "Supply", "supply(Generator)"),
+				column("curtailment", "Curtailment", "curtailment(Generator)"),
+			],
+		],
+		[
+			"cost-by-carrier",
+			"Cost by carrier",
+			"Generator",
+			[
+				column("investment", "Investment", "capex(Generator)"),
+				column("operating", "Operating", "opex(Generator)"),
+				column(
+					"total-cost",
+					"Total",
+					"capex(Generator) + sum(opex(Generator), over=time)",
+					"currency",
+				),
+			],
+		],
+	] as const
+).map(([id, title, component_type, columns, aggregate]) => ({
+	id,
+	title,
+	card: {
+		kind: "table",
+		cols: 6,
+		rows: 7,
+		title: null,
+		component_type,
+		group_by: "carrier",
+		columns: [...columns],
+		sort: null,
+		total: false,
+		filter: null,
+		...(aggregate && { aggregate }),
+	},
+}));
 
 /** The PyPSA presets as the backend declares them. */
 export const PRESETS: readonly ViewPreset[] = [
@@ -359,6 +478,16 @@ export const PRESETS: readonly ViewPreset[] = [
 				card.source.kind === "formula" ? card.source.value.expression : "",
 			group_by: [],
 			aggregate: "sum" as const,
+		},
+	})),
+	...TABLE_PRESETS.map(({ id, title, card }) => ({
+		id,
+		title,
+		query: {
+			component_type: card.component_type,
+			expressions: card.columns.map(({ expression }) => expression),
+			group_by: [card.group_by],
+			aggregate: card.aggregate ?? ("sum" as const),
 		},
 	})),
 ];
@@ -387,15 +516,72 @@ export const DEFAULT_CARDS: readonly Card[] = CHART_PRESETS.map(({ id }) =>
 	presetCard(id),
 );
 
-/** The presets that read the network's inputs, which its Overview holds. */
+function placed(id: string, drawn: Partial<Card>): Card {
+	const found = [...CHART_PRESETS, ...METRIC_PRESETS, ...TABLE_PRESETS].find(
+		(each) => each.id === id,
+	);
+	if (!found) throw new Error(`no preset ${id}`);
+	return { ...found.card, ...drawn, id } as Card;
+}
+
+const BY_SECOND_COLUMN = { column: 1, descending: true };
+const BY_THIRD_COLUMN = { column: 2, descending: true };
+
+/** The presets that read the network's inputs. */
 export const INPUT_CARDS = DEFAULT_CARDS.filter(
 	(card) => card.kind === "chart" && !card.result,
 );
 
-/** The presets that read a solve's results, which its Results holds. */
+/** The presets that read a solve's results. */
 export const RESULT_CARDS = DEFAULT_CARDS.filter(
 	(card) => card.kind === "chart" && card.result,
 );
+
+/** The cards a PyPSA network's Overview starts with. */
+export const OVERVIEW_CARDS: Card[] = [
+	placed("total-capacity", { cols: 3, rows: 2 }),
+	placed("total-storage-energy", { cols: 3, rows: 2 }),
+	placed("total-line-capacity", { cols: 3, rows: 2 }),
+	placed("peak-demand", { cols: 3, rows: 2 }),
+	placed("installed-capacity", { cols: 4, rows: 8 }),
+	placed("capacity-by-bus", { cols: 8, rows: 8 }),
+	placed("demand", { cols: 12, rows: 7 }),
+	placed("availability", { cols: 12, rows: 8 }),
+	placed("generator-assumptions", { cols: 6, rows: 6 }),
+	placed("storage-by-carrier", {
+		cols: 6,
+		rows: 6,
+		sort: BY_SECOND_COLUMN,
+		total: true,
+	}),
+	placed("line-capacity", { cols: 6, rows: 8 }),
+	placed("link-capacity", { cols: 6, rows: 8 }),
+];
+
+/** The cards a PyPSA network's Results starts with. */
+export const RESULTS_CARDS: Card[] = [
+	{ ...OBJECTIVE_CARD, cols: 3, rows: 3 },
+	placed("co2", { cols: 3, rows: 3, trend: true }),
+	placed("total-curtailment", { cols: 3, rows: 3, trend: true }),
+	placed("peak-line-loading", { cols: 3, rows: 3 }),
+	placed("dispatch", { cols: 12, rows: 10, type: "stacked-area" }),
+	placed("generation-share", { cols: 4, rows: 7 }),
+	placed("generation-by-carrier", {
+		cols: 8,
+		rows: 7,
+		sort: BY_THIRD_COLUMN,
+		total: true,
+	}),
+	placed("nodal-prices", { cols: 8, rows: 9 }),
+	placed("state-of-charge", { cols: 4, rows: 9 }),
+	placed("cost-by-carrier", {
+		cols: 6,
+		rows: 8,
+		sort: BY_THIRD_COLUMN,
+		total: true,
+	}),
+	placed("line-loading", { cols: 6, rows: 8 }),
+];
 
 /** Every preset on one dashboard, for a test of the cards rather than the dashboards. */
 export const ALL_ON_ONE = [

@@ -64,6 +64,8 @@ export interface TableCard extends Placed {
 	sort: TableSort | null;
 	total: boolean;
 	filter: ValueFilter | null;
+	/** How each column combines a row's components; a sum when absent. */
+	aggregate?: Exclude<PanelQueryAggregate, "sum" | "count">;
 	/** The grid's column filters, the rows column's under `ROWS_COLUMN`, applied to the rows returned. */
 	row_filter?: TableRowCondition[];
 }

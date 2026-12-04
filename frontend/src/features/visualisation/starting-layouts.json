@@ -1,35 +1,56 @@
 {
 	"pypsa": {
 		"default": [
-			"installed-capacity",
-			"capacity-by-bus",
-			"demand",
-			"availability",
-			"line-capacity",
-			"link-capacity",
-			"storage-power",
-			"storage-energy",
-			"marginal-cost",
-			"capital-cost"
+			{ "preset": "total-capacity", "cols": 3, "rows": 2 },
+			{ "preset": "total-storage-energy", "cols": 3, "rows": 2 },
+			{ "preset": "total-line-capacity", "cols": 3, "rows": 2 },
+			{ "preset": "peak-demand", "cols": 3, "rows": 2 },
+			{ "preset": "installed-capacity", "cols": 4, "rows": 8 },
+			{ "preset": "capacity-by-bus", "cols": 8, "rows": 8 },
+			{ "preset": "demand", "cols": 12, "rows": 7 },
+			{ "preset": "availability", "cols": 12, "rows": 8 },
+			{ "preset": "generator-assumptions", "cols": 6, "rows": 6 },
+			{
+				"preset": "storage-by-carrier",
+				"cols": 6,
+				"rows": 6,
+				"sort": { "column": 1, "descending": true },
+				"total": true
+			},
+			{ "preset": "line-capacity", "cols": 6, "rows": 8 },
+			{ "preset": "link-capacity", "cols": 6, "rows": 8 }
 		],
 		"results": [
-			{ "fact": "objective" },
-			"co2",
-			"total-curtailment",
-			"peak-line-loading",
-			"dispatch",
-			"generation-share",
-			"nodal-prices",
-			"state-of-charge",
-			"curtailment",
-			"emissions",
-			"line-loading",
-			"investment-cost",
-			"operating-cost"
+			{ "fact": "objective", "cols": 3, "rows": 3 },
+			{ "preset": "co2", "cols": 3, "rows": 3, "trend": true },
+			{ "preset": "total-curtailment", "cols": 3, "rows": 3, "trend": true },
+			{ "preset": "peak-line-loading", "cols": 3, "rows": 3 },
+			{ "preset": "dispatch", "cols": 12, "rows": 10, "type": "stacked-area" },
+			{ "preset": "generation-share", "cols": 4, "rows": 7 },
+			{
+				"preset": "generation-by-carrier",
+				"cols": 8,
+				"rows": 7,
+				"sort": { "column": 2, "descending": true },
+				"total": true
+			},
+			{ "preset": "nodal-prices", "cols": 8, "rows": 9 },
+			{ "preset": "state-of-charge", "cols": 4, "rows": 9 },
+			{
+				"preset": "cost-by-carrier",
+				"cols": 6,
+				"rows": 8,
+				"sort": { "column": 2, "descending": true },
+				"total": true
+			},
+			{ "preset": "line-loading", "cols": 6, "rows": 8 }
 		]
 	},
 	"calliope": {
 		"default": [],
-		"results": [{ "fact": "objective" }, { "fact": "solve_seconds" }]
+		"results": [
+			{ "fact": "objective", "cols": 3, "rows": 2 },
+			{ "fact": "solve_seconds", "cols": 3, "rows": 2 }
+		]
 	}
 }
