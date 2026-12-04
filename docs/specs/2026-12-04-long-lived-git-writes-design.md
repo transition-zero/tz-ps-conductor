@@ -57,10 +57,14 @@ This step takes a save that writes no series to no process at all.
    before it kills git.
 6. **What the Python writer refuses.** A repository whose `extensions.objectformat` is not
    SHA-1, which the warehouse never creates, or whose `.git` is a file, is written through
-   `_run_git`, checked once per warehouse as the git version is for the reader. So is any
-   write while the off switch is off. A commit still goes through `commit-tree` when its
-   message holds a NUL, when the environment holds `GIT_AUTHOR_DATE` or
-   `GIT_COMMITTER_DATE` and no date is pinned, or when git would trim the identity.
+   `_run_git`. So is one whose git config sets `i18n.commitEncoding` to anything but UTF-8,
+   under which `commit-tree` writes an `encoding` header the Python writer leaves out, or
+   sets `extensions.compatObjectFormat`, whose map of each object to a second hash a Python
+   object would miss. Each is checked once per warehouse, as the git version is for the
+   reader, and the config in one `git config` call. So is any write while the off switch
+   is off. A commit still goes through `commit-tree` when its message holds a NUL, when the
+   environment holds `GIT_AUTHOR_DATE` or `GIT_COMMITTER_DATE` and no date is pinned, or
+   when git would trim the identity.
 7. **Durability as git's default.** Git's default `core.fsync` leaves loose objects
    unsynced, so the Python writer writes and renames without an `fsync`. A ref transaction
    still syncs as git does, because git writes the refs.
