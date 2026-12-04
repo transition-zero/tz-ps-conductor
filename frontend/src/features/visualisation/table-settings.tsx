@@ -3,7 +3,13 @@ import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { useLingui } from "@lingui/react/macro";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { useId, useRef, useState } from "react";
-import { ColumnChecklist } from "@/components/column-checklist";
+import {
+	type ColumnChecklistItem,
+	ColumnChecklistList,
+	ColumnChecklistRow,
+	ColumnChecklistSearch,
+	columnChecklistMatch,
+} from "@/components/column-checklist";
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import { typeLabel, typePlural } from "@/features/networks/utils";
 import {
@@ -95,6 +101,15 @@ export function TableSettings({
 	const id = useId();
 	const groupLabels = useGroupLabels();
 	const [writing, setWriting] = useState(false);
+	const [query, setQuery] = useState("");
+	// Ticked in a group but drawn there until the list settles, so nothing jumps under the pointer.
+	const [pending, setPending] = useState<readonly string[]>([]);
+	const [flash, setFlash] = useState<readonly string[]>([]);
+	const settle = () => {
+		if (pending.length === 0) return;
+		setFlash(pending);
+		setPending([]);
+	};
 	const solved = network.results_run_id != null;
 	const settings = formulaSettings(card);
 	const full = card.columns.length >= MOST_COLUMNS;
@@ -133,6 +148,33 @@ export function TableSettings({
 		catalogue.presets,
 	);
 	const taken = new Set(card.columns.map((formula) => formula.id));
+	const labels = new Map(
+		choices.flatMap(({ items }) =>
+			items.map(({ label, formula }) => [formula.id, label] as const),
+		),
+	);
+	const listed = (formula: Formula) =>
+		labels.get(formula.id) ?? nameOf(i18n, formula);
+	const top = card.columns.filter(
+		(formula) =>
+			!pending.includes(formula.id) &&
+			columnChecklistMatch(query, [listed(formula), formula.expression]),
+	);
+	const check = (formula: Formula, checked: boolean) => {
+		setPending((ids) =>
+			checked
+				? [...ids, formula.id]
+				: ids.filter((each) => each !== formula.id),
+		);
+		onChange(
+			withColumns(
+				card,
+				checked
+					? [...card.columns, formula]
+					: card.columns.filter(({ id }) => id !== formula.id),
+			),
+		);
+	};
 	const groupings = groupingsOf(
 		i18n,
 		[card.component_type],
@@ -142,8 +184,8 @@ export function TableSettings({
 	const label =
 		"flex items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:text-muted-foreground";
 	const form = (
-		<ScrollArea className="h-full">
-			<div className="flex flex-col gap-3.5 p-4">
+		<ScrollArea className="h-full" viewportClassName="*:h-full">
+			<div className="flex h-full flex-col gap-3.5 p-4">
 				<CustomiseSelect
 					id={`${id}-component`}
 					icon={<Blocks />}
@@ -181,116 +223,6 @@ export function TableSettings({
 					items={groupings.map(({ key, label }) => ({ value: key, label }))}
 					onChange={(group_by) => onChange({ ...card, group_by })}
 				/>
-				<div className="flex flex-col gap-1.5">
-					<span
-						id={`${id}-columns`}
-						className={cn(label, "font-medium text-sm")}
-					>
-						<Columns3 />
-						{t`Columns`}
-						<span className="ms-auto font-normal text-muted-foreground text-xs tabular-nums">
-							{count}
-						</span>
-					</span>
-					<DragDropProvider
-						onDragEnd={({ operation: { source }, canceled }) => {
-							if (canceled || !isSortable(source)) return;
-							const { initialIndex, index } = source;
-							if (initialIndex === index) return;
-							const moved = [...card.columns];
-							const [column] = moved.splice(initialIndex, 1);
-							if (column) moved.splice(index, 0, column);
-							onChange(withColumns(card, moved));
-						}}
-					>
-						<ul
-							aria-labelledby={`${id}-columns`}
-							className="flex flex-col gap-1"
-						>
-							{card.columns.map((formula, index) => (
-								<TableSettingsColumn
-									key={formula.id}
-									formula={formula}
-									index={index}
-									readOnly={readOnly}
-									onRemove={() =>
-										onChange(
-											withColumns(
-												card,
-												card.columns.filter((each) => each !== formula),
-											),
-										)
-									}
-								/>
-							))}
-						</ul>
-						<DragOverlay>
-							{(source) => {
-								const formula = card.columns.find(({ id }) => id === source.id);
-								return (
-									formula && (
-										<div className="rounded-md border bg-card px-2 py-1 text-sm shadow-float">
-											{nameOf(i18n, formula)}
-										</div>
-									)
-								);
-							}}
-						</DragOverlay>
-					</DragDropProvider>
-					<ColumnChecklist
-						disabled={readOnly || card.component_type === ""}
-						trigger={
-							<Button variant="ghost" size="sm" className="self-start" />
-						}
-						title={t`Columns`}
-						count={count}
-						groups={choices.map(({ value, items }) => ({
-							label: value,
-							toggle: false,
-							items: items.map(({ label, formula }) => ({
-								id: formula.id,
-								name: label,
-								detail: formula.unit,
-								label: t`Show ${label}`,
-								checked: taken.has(formula.id),
-								disabled: full && !taken.has(formula.id),
-								search: [label, formula.expression],
-							})),
-						}))}
-						onCheck={(items, checked) => {
-							const [item] = items;
-							const choice = choices
-								.flatMap((group) => group.items)
-								.find(({ formula }) => formula.id === item?.id);
-							if (!choice) return;
-							onChange(
-								withColumns(
-									card,
-									checked
-										? [...card.columns, choice.formula]
-										: card.columns.filter(({ id }) => id !== choice.formula.id),
-								),
-							);
-						}}
-						footer={
-							!readOnly && (
-								<Button
-									variant="ghost"
-									size="sm"
-									disabled={full}
-									className="w-full justify-start"
-									onClick={() => setWriting(true)}
-								>
-									<span className="text-primary italic">{FORMULA}</span>
-									{t`Write a formula…`}
-								</Button>
-							)
-						}
-					>
-						<PlusIcon />
-						{t`Add column`}
-					</ColumnChecklist>
-				</div>
 				{card.columns.length > 0 && (
 					<div className="grid grid-cols-2 gap-2">
 						<CustomiseSelect
@@ -369,6 +301,120 @@ export function TableSettings({
 					/>
 					<Label htmlFor={`${id}-total`}>{t`Show a total row`}</Label>
 				</div>
+				<section
+					aria-labelledby={`${id}-columns`}
+					className="flex min-h-50 flex-col gap-1.5"
+				>
+					<span
+						id={`${id}-columns`}
+						className={cn(label, "font-medium text-sm")}
+					>
+						<Columns3 />
+						{t`Columns`}
+						<span className="ms-auto font-normal text-muted-foreground text-xs tabular-nums">
+							{count}
+						</span>
+					</span>
+					<ColumnChecklistSearch
+						value={query}
+						onChange={(next) => {
+							setQuery(next);
+							settle();
+						}}
+					/>
+					<DragDropProvider
+						onDragEnd={({ operation: { source }, canceled }) => {
+							if (canceled || !isSortable(source)) return;
+							const { initialIndex, index } = source;
+							const from = card.columns.indexOf(top[initialIndex] as Formula);
+							const to = card.columns.indexOf(top[index] as Formula);
+							if (from === to || from < 0 || to < 0) return;
+							const moved = [...card.columns];
+							const [column] = moved.splice(from, 1);
+							if (column) moved.splice(to, 0, column);
+							onChange(withColumns(card, moved));
+						}}
+					>
+						<ColumnChecklistList
+							query={query}
+							className="min-h-0"
+							onLeave={settle}
+							lead={
+								top.length > 0
+									? {
+											label: t`In the table`,
+											children: top.map((formula, index) => (
+												<TableSettingsColumn
+													key={formula.id}
+													formula={formula}
+													name={listed(formula)}
+													index={index}
+													readOnly={readOnly}
+													flash={flash.includes(formula.id)}
+													onFlashed={() =>
+														setFlash((ids) =>
+															ids.filter((each) => each !== formula.id),
+														)
+													}
+													onRemove={() => check(formula, false)}
+												/>
+											)),
+										}
+									: undefined
+							}
+							groups={choices.map(({ value, items }) => ({
+								label: value,
+								toggle: false,
+								items: items
+									.filter(
+										({ formula }) =>
+											!taken.has(formula.id) || pending.includes(formula.id),
+									)
+									.map(({ label, formula }) => ({
+										id: formula.id,
+										name: label,
+										detail: formula.unit,
+										label: t`Show ${label}`,
+										checked: taken.has(formula.id),
+										disabled: readOnly || (full && !taken.has(formula.id)),
+										search: [label, formula.expression],
+									})),
+							}))}
+							onCheck={([item]) => {
+								const choice = choices
+									.flatMap((group) => group.items)
+									.find(({ formula }) => formula.id === item?.id);
+								if (choice) check(choice.formula, !taken.has(item?.id ?? ""));
+							}}
+						/>
+						<DragOverlay>
+							{(source) => {
+								const formula = card.columns.find(({ id }) => id === source.id);
+								return (
+									formula && (
+										<div className="rounded-md border bg-card px-2 py-1 text-sm shadow-float">
+											{nameOf(i18n, formula)}
+										</div>
+									)
+								);
+							}}
+						</DragOverlay>
+					</DragDropProvider>
+					{!readOnly && (
+						<div className="border-t pt-1.5">
+							<Button
+								variant="ghost"
+								size="sm"
+								disabled={full || card.component_type === ""}
+								className="w-full justify-start"
+								onClick={() => setWriting(true)}
+							>
+								<span className="text-primary italic">{FORMULA}</span>
+								{t`Write a formula…`}
+							</Button>
+						</div>
+					)}
+				</section>
 			</div>
 		</ScrollArea>
 	);
@@ -441,62 +487,69 @@ export function TableSettings({
 
 function TableSettingsColumn({
 	formula,
+	name,
 	index,
 	readOnly,
+	flash,
+	onFlashed,
 	onRemove,
 }: {
 	formula: Formula;
+	name: string;
 	index: number;
 	readOnly: boolean;
+	flash: boolean;
+	onFlashed: () => void;
 	onRemove: () => void;
 }) {
-	const { t, i18n } = useLingui();
+	const { t } = useLingui();
+	const id = useId();
 	const { ref, handleRef, isDragging } = useSortable({
 		id: formula.id,
 		index,
 		disabled: readOnly,
 	});
-	const name = nameOf(i18n, formula);
-	return (
-		<li
-			ref={ref}
-			data-table-column
-			className={cn(
-				"flex min-w-0 items-center gap-1.5 rounded-md border bg-card py-0.5 ps-0.5 pe-0.5 text-sm",
-				isDragging && "opacity-50",
-			)}
-		>
-			<Button
-				ref={handleRef}
-				variant="ghost"
-				size="icon-xs"
-				aria-label={t`Move ${name}`}
-				aria-roledescription={t`sortable`}
-				className="cursor-grab text-muted-foreground"
-			>
-				<GripVerticalIcon />
-			</Button>
-			{authored(formula) && (
-				<span aria-hidden className="text-primary italic">
+	const item: ColumnChecklistItem = {
+		id: formula.id,
+		name: authored(formula) ? (
+			<>
+				<span aria-hidden className="me-1.5 text-primary italic">
 					{FORMULA}
 				</span>
-			)}
-			<span className="min-w-0 flex-1 truncate">{name}</span>
-			{formula.unit && (
-				<span className="shrink-0 text-muted-foreground text-xs">
-					{formula.unit}
-				</span>
-			)}
-			<Button
-				variant="ghost"
-				size="icon-xs"
-				aria-label={t`Remove ${name}`}
-				disabled={readOnly}
-				onClick={onRemove}
-			>
-				<XIcon />
-			</Button>
-		</li>
+				{name}
+			</>
+		) : (
+			name
+		),
+		detail: formula.unit,
+		label: t`Show ${name}`,
+		checked: true,
+		disabled: readOnly,
+		search: [],
+	};
+	return (
+		<div ref={ref} data-table-column className={cn(isDragging && "opacity-50")}>
+			<ColumnChecklistRow
+				id={id}
+				item={item}
+				className={cn(flash && "animate-type-reveal-glow")}
+				onAnimationEnd={onFlashed}
+				onChange={onRemove}
+				handle={
+					<Button
+						ref={handleRef}
+						variant="ghost"
+						size="icon-xs"
+						aria-label={t`Move ${name}`}
+						aria-roledescription={t`sortable`}
+						disabled={readOnly}
+						className="-me-1 cursor-grab text-muted-foreground"
+					>
+						<GripVerticalIcon />
+					</Button>
+				}
+			/>
+		</div>
 	);
 }
 

@@ -326,12 +326,15 @@ async function settle() {
 
 // jsdom lays nothing out and has no Web Animations or IntersectionObserver, which dnd-kit
 // reads: each card is 400px below the last, and none comes near the viewport.
-function stubDrag() {
+function stubDrag(selector = "[data-chart-id]") {
 	const stubbed = Element.prototype.getBoundingClientRect;
 	Element.prototype.getBoundingClientRect = function (this: Element) {
-		const items = [...document.querySelectorAll("[data-chart-id]")];
+		const items = [...document.querySelectorAll(selector)];
 		const index = items.indexOf(this);
 		if (index >= 0) return new DOMRect(0, index * 400, 600, 380);
+		// A scroller jsdom leaves 0px tall would hide every item in it from the drag.
+		if (this.matches('[data-slot="scroll-area-viewport"]'))
+			return new DOMRect(0, 0, 600, 400 * items.length);
 		return stubbed.call(this);
 	};
 	document.getAnimations = () => [];
@@ -5168,65 +5171,235 @@ async function tableEditor() {
 	return screen.findByRole("complementary", { name: "Customise" });
 }
 
-async function columnChecklist(panel: HTMLElement) {
-	await userEvent.click(
-		within(panel).getByRole("button", { name: /Add column/ }),
-	);
-	return screen.findByRole("dialog", { name: "Columns" });
+function columnList(panel: HTMLElement) {
+	return within(panel).getByRole("group", { name: "In the table" })
+		.parentElement as HTMLElement;
 }
 
-// Reordering by pointer and by keyboard is checked in a browser: jsdom lays out no rows
-// for dnd-kit to find a drop target among.
-test("Add column opens a checklist of the type's values: each value ticked goes at the end, and one unticked goes", async () => {
+function box(panel: HTMLElement, name: string) {
+	return within(panel).getByRole("checkbox", {
+		name: new RegExp(`^Show ${name}`),
+	});
+}
+
+function sectionOf(element: HTMLElement) {
+	return element.closest("fieldset")?.getAttribute("aria-label");
+}
+
+// A value's row reads as its group shows it, "p_nom (p_nom)"; the order is what matters.
+function moves(panel: HTMLElement) {
+	return within(panel)
+		.getAllByRole("button", { name: /^Move / })
+		.map((grip) => grip.getAttribute("aria-label")?.replace(/ \(.*\)$/, ""));
+}
+
+test("the Columns section lists the table's columns first, ticked and in order, then every other value unticked in its group, with Write a formula… below and no popover", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const panel = await tableEditor();
+
+	// Assert
+	expect(within(panel).getByText("3 of 24")).toBeVisible();
+	expect(
+		within(panel).queryByRole("button", { name: /Add column/ }),
+	).toBeNull();
+	expect(
+		within(panel).getByRole("searchbox", { name: "Search columns" }),
+	).toBeVisible();
+	expect(moves(panel)).toEqual([
+		"Move p_nom",
+		"Move marginal_cost",
+		"Move Cost per efficiency",
+	]);
+	for (const name of ["p_nom", "marginal_cost", "Cost per efficiency"]) {
+		expect(box(panel, name)).toBeChecked();
+		expect(sectionOf(box(panel, name))).toBe("In the table");
+	}
+	expect(box(panel, "capital_cost")).not.toBeChecked();
+	expect(sectionOf(box(panel, "capital_cost"))).not.toBe("In the table");
+	expect(
+		within(panel).getByRole("button", { name: /Write a formula/ }),
+	).toBeVisible();
+	expect(
+		columnList(panel).contains(
+			within(panel).getByRole("button", { name: /Write a formula/ }),
+		),
+	).toBe(false);
+});
+
+test("a value ticked under the pointer stays in its group, ticked, until the pointer leaves the list; the count and the saved columns change at once", async () => {
 	// Arrange
 	respond = tableAnswer;
 	serve([TABLE]);
 	await renderWithRouter({ initialLocation: PAGE });
 	const panel = await tableEditor();
-	expect(within(panel).getByText("3 of 24")).toBeVisible();
 
 	// Act
-	const list = await columnChecklist(panel);
-	expect(
-		within(list).getByRole("checkbox", { name: /^Show p_nom / }),
-	).toBeChecked();
-	expect(within(list).getByText("3 of 24")).toBeVisible();
-	expect(
-		within(list).getByRole("button", { name: /Write a formula/ }),
-	).toBeVisible();
-	for (const name of ["capital_cost", "efficiency", "p_max_pu"])
-		await userEvent.click(
-			within(list).getByRole("checkbox", {
-				name: new RegExp(`^Show ${name} `),
-			}),
-		);
-	await userEvent.click(
-		within(list).getByRole("checkbox", { name: /^Show marginal_cost / }),
-	);
+	await userEvent.click(box(panel, "capital_cost"));
+	await userEvent.click(box(panel, "efficiency"));
 
 	// Assert
-	expect(
-		within(panel)
-			.getAllByRole("button", { name: /^Move / })
-			.map((grip) => grip.getAttribute("aria-label")),
-	).toEqual([
-		"Move p_nom",
-		"Move Cost per efficiency",
-		"Move capital_cost",
-		"Move efficiency",
-		"Move p_max_pu",
-	]);
+	expect(within(panel).getByText("5 of 24")).toBeVisible();
+	expect(box(panel, "capital_cost")).toBeChecked();
+	expect(sectionOf(box(panel, "capital_cost"))).not.toBe("In the table");
 	await pastSavePause();
 	expect(savedCard("table")).toMatchObject({
 		columns: [
 			attribute("Generator.p_nom"),
+			attribute("Generator.marginal_cost"),
 			RATIO,
 			expect.objectContaining({ expression: "Generator.capital_cost" }),
 			expect.objectContaining({ expression: "Generator.efficiency" }),
-			expect.objectContaining({ expression: "Generator.p_max_pu" }),
 		],
-		sort: { column: 0, descending: true },
 	});
+
+	// Act
+	fireEvent.pointerLeave(columnList(panel));
+
+	// Assert
+	expect(sectionOf(box(panel, "capital_cost"))).toBe("In the table");
+	expect(moves(panel)).toEqual([
+		"Move p_nom",
+		"Move marginal_cost",
+		"Move Cost per efficiency",
+		"Move capital_cost",
+		"Move efficiency",
+	]);
+});
+
+test("a value ticked from the keyboard moves into In the table once the focus leaves the list", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	act(() => box(panel, "capital_cost").focus());
+
+	// Act
+	await userEvent.keyboard(" ");
+	await userEvent.tab();
+
+	// Assert
+	expect(sectionOf(box(panel, "capital_cost"))).not.toBe("In the table");
+
+	// Act
+	act(() => within(panel).getByRole("searchbox").focus());
+
+	// Assert
+	expect(sectionOf(box(panel, "capital_cost"))).toBe("In the table");
+	expect(box(panel, "capital_cost")).toBeChecked();
+});
+
+test("the search narrows both parts of the list, and a change to it settles what was ticked", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	const search = within(panel).getByRole("searchbox", {
+		name: "Search columns",
+	});
+	await userEvent.type(search, "cost");
+	expect(moves(panel)).toEqual([
+		"Move marginal_cost",
+		"Move Cost per efficiency",
+	]);
+	expect(
+		within(panel).queryByRole("checkbox", { name: /^Show p_nom/ }),
+	).toBeNull();
+	expect(box(panel, "capital_cost")).not.toBeChecked();
+
+	// Act
+	await userEvent.click(box(panel, "capital_cost"));
+	expect(sectionOf(box(panel, "capital_cost"))).not.toBe("In the table");
+	await userEvent.type(search, "{Backspace}");
+
+	// Assert
+	expect(sectionOf(box(panel, "capital_cost"))).toBe("In the table");
+	expect(moves(panel)).toEqual([
+		"Move marginal_cost",
+		"Move Cost per efficiency",
+		"Move capital_cost",
+	]);
+});
+
+test("unticking a column in the table sends it back to its group and out of the saved columns", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+
+	// Act
+	await userEvent.click(box(panel, "marginal_cost"));
+
+	// Assert
+	expect(within(panel).getByText("2 of 24")).toBeVisible();
+	expect(box(panel, "marginal_cost")).not.toBeChecked();
+	expect(sectionOf(box(panel, "marginal_cost"))).not.toBe("In the table");
+	expect(moves(panel)).toEqual(["Move p_nom", "Move Cost per efficiency"]);
+	await pastSavePause();
+	expect(savedCard("table")).toMatchObject({
+		columns: [attribute("Generator.p_nom"), RATIO],
+	});
+});
+
+test("a column is moved by keyboard from its handle, and the new order is saved", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	stubDrag("[data-table-column]");
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	const handle = within(panel).getByRole("button", { name: /^Move p_nom / });
+	await waitFor(() => expect(handle).toHaveAttribute("aria-describedby"));
+
+	// Act
+	act(() => handle.focus());
+	await userEvent.keyboard(" ");
+	await announced("Picked up");
+	await userEvent.keyboard("{ArrowDown}");
+	await userEvent.keyboard(" ");
+
+	// Assert
+	await waitFor(() =>
+		expect(moves(panel)).toEqual([
+			"Move marginal_cost",
+			"Move p_nom",
+			"Move Cost per efficiency",
+		]),
+	);
+	await pastSavePause();
+	expect(savedCard("table")).toMatchObject({
+		columns: [
+			attribute("Generator.marginal_cost"),
+			attribute("Generator.p_nom"),
+			RATIO,
+		],
+	});
+});
+
+test("Write a formula… under the list opens an empty formula, and one applied joins the table", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+
+	// Act
+	await userEvent.click(
+		within(panel).getByRole("button", { name: /Write a formula/ }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Write a formula" }),
+	).toBeVisible();
+	expect(screen.getByRole("textbox", { name: "Expression" })).toHaveValue("");
 });
 
 test("a table holding 24 columns can take no more, and its columns can still be unticked", async () => {
@@ -5246,6 +5419,8 @@ test("a table holding 24 columns can take no more, and its columns can still be 
 		},
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
 	await userEvent.click(
 		within(await card("p_nom and 23 more by carrier")).getByRole("button", {
 			name: /^Customise/,
@@ -5253,21 +5428,16 @@ test("a table holding 24 columns can take no more, and its columns can still be 
 	);
 	const panel = await screen.findByRole("complementary", { name: "Customise" });
 
-	// Act
-	const list = await columnChecklist(panel);
-
 	// Assert
 	expect(within(panel).getByText("24 of 24")).toBeVisible();
-	const boxes = within(list).getAllByRole("checkbox");
+	const boxes = within(columnList(panel)).getAllByRole("checkbox");
 	expect(boxes.filter((box) => !box.matches("[data-checked]"))).not.toEqual([]);
-	for (const box of boxes)
-		if (box.getAttribute("aria-checked") !== "true")
-			expect(box).toHaveAttribute("aria-disabled", "true");
+	for (const each of boxes)
+		if (each.getAttribute("aria-checked") !== "true")
+			expect(each).toHaveAttribute("aria-disabled", "true");
+	expect(box(panel, "p_nom")).toBeEnabled();
 	expect(
-		within(list).getByRole("checkbox", { name: /^Show p_nom / }),
-	).toBeEnabled();
-	expect(
-		within(list).getByRole("button", { name: /Write a formula/ }),
+		within(panel).getByRole("button", { name: /Write a formula/ }),
 	).toBeDisabled();
 });
 
@@ -5280,15 +5450,11 @@ test("a new table is written on Add once it has a column, sorted by its rows, A 
 	await openNew("Table");
 	const panel = await screen.findByRole("complementary", { name: "Customise" });
 	expect(await addTo()).toBeDisabled();
+	expect(within(panel).queryByText(/No column matches/)).toBeNull();
 
 	// Act
 	await pickIn(panel, "Component", "Generators");
-	await userEvent.click(
-		within(await columnChecklist(panel)).getByRole("checkbox", {
-			name: /^Show p_nom /,
-		}),
-	);
-	await userEvent.keyboard("{Escape}");
+	await userEvent.click(box(panel, "p_nom"));
 	await userEvent.click(await addTo());
 
 	// Assert

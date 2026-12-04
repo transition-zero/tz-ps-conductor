@@ -2314,10 +2314,6 @@ msgstr "Add bus"
 msgid "Add card"
 msgstr "Add card"
 
-#: src/features/visualisation/table-settings.tsx
-msgid "Add column"
-msgstr "Add column"
-
 #: src/features/constraints/custom-constraints.tsx
 msgid "Add constraint"
 msgstr "Add constraint"
@@ -5172,6 +5168,10 @@ msgstr "in {project} · {when}"
 msgid "In progress"
 msgstr "In progress"
 
+#: src/features/visualisation/table-settings.tsx
+msgid "In the table"
+msgstr "In the table"
+
 #: src/features/visualisation/chart-filters.tsx
 msgid "In use"
 msgstr "In use"
@@ -7076,10 +7076,6 @@ msgstr "Remove"
 msgid "Remove {fileName}"
 msgstr "Remove {fileName}"
 
-#: src/features/visualisation/table-settings.tsx
-msgid "Remove {name}"
-msgstr "Remove {name}"
-
 #: src/features/component-panel/names-field.tsx
 msgid "Remove name {number}"
 msgstr "Remove name {number}"
@@ -7791,6 +7787,7 @@ msgid "Show {more} more"
 msgstr "Show {more} more"
 
 #: src/features/components/column-chooser.tsx
+#: src/features/visualisation/table-settings.tsx
 msgid "Show {name}"
 msgstr "Show {name}"
 
