@@ -2214,3 +2214,25 @@ test("Revert over renamed names puts each name back, in one change", async () =>
 	expect(cell("wind_share", "name")).toHaveTextContent("wind_share");
 	expect(cell("gas_cap", "name")).toHaveTextContent("gas_cap");
 });
+
+test("an Add in a panel on a list narrowed to some constraints shows and focuses the new one", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}?only=wind_share`,
+	});
+	await screen.findByTestId(gridTestId.cell("wind_share", "name"));
+	await addInPanel();
+	const name = within(panel()).getByLabelText("Name");
+	await userEvent.clear(name);
+	await userEvent.type(name, "coal_out");
+	await typeExpression('sum(Generator[carrier="coal"].p) == 0');
+	const apply = within(panel()).getByRole("button", { name: "Add to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+
+	// Act
+	await userEvent.click(apply);
+
+	// Assert
+	await waitFor(async () => expect(await findAdded("coal_out")).toHaveFocus());
+	expect(router.history.location.search).not.toContain("only");
+});
