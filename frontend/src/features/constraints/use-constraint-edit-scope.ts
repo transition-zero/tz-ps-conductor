@@ -90,27 +90,37 @@ export function useConstraintEditScope({
 		// `edit` runs again on another tab's draft until stored, and gives `refuse` each
 		// reason it left a change out of that draft. `settle` hears each outcome, with the
 		// reasons of the run it settled.
+		// A refresh can run the edit again before it settles, so `settle` hears the run the
+		// write stored, which `committed` is told of straight after it.
 		const write = (
 			edit: (part: Draft, refuse: (why: string) => void) => Draft,
 			keepEmptied = false,
 			settle?: (outcome: WriteOutcome, refused: string[]) => void,
+			committed?: () => void,
 		) => {
 			let refused: string[] = [];
+			let stored: string[] | undefined;
 			const replay = (current: Draft) => {
 				refused = [];
 				return edit(current, (why) => refused.push(why));
 			};
-			return useDraftUndo
-				.getState()
-				.undoable(
-					project,
-					name,
-					() =>
-						updateConstraints(project, name, base, replay, (outcome) =>
-							settle?.(outcome, refused),
-						),
-					keepEmptied,
-				);
+			return useDraftUndo.getState().undoable(
+				project,
+				name,
+				() =>
+					updateConstraints(
+						project,
+						name,
+						base,
+						replay,
+						(outcome) => settle?.(outcome, stored ?? refused),
+						() => {
+							stored = refused;
+							committed?.();
+						},
+					),
+				keepEmptied,
+			);
 		};
 		const settledWrite = (
 			edit: (part: Draft, refuse: (why: string) => void) => Draft,
@@ -186,6 +196,9 @@ export function useConstraintEditScope({
 		) => {
 			let count = 0;
 			let refusedCells = new Map<string, SkippedCells>();
+			let stored:
+				| { count: number; refusedCells: typeof refusedCells }
+				| undefined;
 			let settle = (_: CellsSettled & { reasons: string[] }) => {};
 			const settled = new Promise<CellsSettled & { reasons: string[] }>(
 				(resolve) => {
@@ -228,15 +241,19 @@ export function useConstraintEditScope({
 						settle({ count: 0, refused: [], reasons: [] });
 						return;
 					}
+					const run = stored ?? { count, refusedCells };
 					settle({
-						count,
-						refused: [...refusedCells.values()],
+						count: run.count,
+						refused: [...run.refusedCells.values()],
 						reasons,
 					});
 					if (outcome === "stored")
 						clearMarks(
-							writes.filter(({ row }) => !refusedCells.has(tickId(row))),
+							writes.filter(({ row }) => !run.refusedCells.has(tickId(row))),
 						);
+				},
+				() => {
+					stored = { count, refusedCells };
 				},
 			);
 			return { undo: stepUndo(step), settled };
