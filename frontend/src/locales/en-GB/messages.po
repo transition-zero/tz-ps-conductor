@@ -283,6 +283,11 @@ msgstr "{0, plural, one {Import # series} other {Import # series}}"
 msgid "{0, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 msgstr "{0, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 
+#. placeholder {0}: cells.length
+#: src/features/components/use-range-writes.tsx
+msgid "{0, plural, one {Removed # series} other {Removed # series}}"
+msgstr "{0, plural, one {Removed # series} other {Removed # series}}"
+
 #. placeholder {0}: reverted.length
 #: src/features/components/use-range-writes.tsx
 #: src/features/constraints/custom-constraints.tsx
@@ -9147,6 +9152,14 @@ msgstr "The series was not removed: it was not saved to your draft."
 #: src/features/series/series-panel.tsx
 msgid "The series was not removed: the draft changed while it waited."
 msgstr "The series was not removed: the draft changed while it waited."
+
+#: src/features/components/use-range-writes.tsx
+msgid "The series were not removed: it was not saved to your draft."
+msgstr "The series were not removed: it was not saved to your draft."
+
+#: src/features/components/use-range-writes.tsx
+msgid "The series were not removed: the draft changed while it waited."
+msgstr "The series were not removed: the draft changed while it waited."
 
 #: src/features/networks/utils.ts
 msgid "The server can no longer write this format."

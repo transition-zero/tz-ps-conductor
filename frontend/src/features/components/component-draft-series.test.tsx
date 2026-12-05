@@ -237,6 +237,29 @@ test("a paste over a series only the draft holds writes nothing there, and says 
 	expect(cell("Z1 gas", "p_max_pu")).toHaveTextContent("24 steps");
 });
 
+test("Delete removes a series only the draft holds without marking it removed, and removes a saved one with a marker", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeDraft(DRAFT_ONLY);
+	await open();
+	await user.click(cell("Z1 gas", "p_max_pu"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	expect(await screen.findByText("Removed 2 series")).toBeVisible();
+	const record = (await stored()) as {
+		values?: object;
+		seriesRemoved?: object;
+	};
+	expect(record.seriesRemoved).toEqual({
+		generators: { p_max_pu: { "Z2 wind": true } },
+	});
+	expect(JSON.stringify(record.values ?? {})).not.toContain("Z1 gas");
+});
+
 test("an import leaves the cell of a series only the draft holds as it is", async () => {
 	// Arrange
 	storeDraft(DRAFT_ONLY);

@@ -35,11 +35,15 @@ import {
 	revertedCells,
 	type SkippedCells,
 	spaceTicks,
+	stepsOf,
 	type TypeSeries,
 	tickedCells,
 	tickId,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
+import { removeSeries } from "@/features/drafts/series-draft";
+import { updateSeriesAt } from "@/features/drafts/store";
+import { writeSettled } from "@/features/series/write-settled";
 import { unguardFormula } from "@/lib/formula-guard";
 import { toast } from "@/ui/toast";
 
@@ -97,12 +101,15 @@ export interface RangeWrites {
 	dialog: ReactNode;
 }
 
+const NO_SERIES: TypeSeries = {};
+
 // What a range writes into the draft; none on an earlier version.
 export function useRangeWrites({
 	editing,
 	rows,
 	fields,
 	series,
+	draftSeries = NO_SERIES,
 	ticked,
 	shownTicked,
 	noun,
@@ -119,6 +126,8 @@ export function useRangeWrites({
 	rows: readonly DraftRow[];
 	fields: readonly FieldDescription[];
 	series: TypeSeries;
+	// The series of `series` that only the draft holds; their removal leaves no marker.
+	draftSeries?: TypeSeries;
 	ticked: readonly string[];
 	shownTicked: readonly string[];
 	noun: TypeNoun;
@@ -304,6 +313,73 @@ export function useRangeWrites({
 		warn(written.skipped, undefined, written.count > 0);
 	};
 
+	const seriesCells = ({ rowIds, colIds }: CellRange) => {
+		const now = shown.current;
+		const byKey = new Map(now.rows.map((row) => [row.key, row]));
+		const editable = now.fields.filter((field) => !field.is_output);
+		return rowIds.flatMap((rowId) => {
+			const row = byKey.get(rowId);
+			if (row === undefined || row.status === "deleted") return [];
+			return editable
+				.filter(
+					(field) =>
+						colIds.includes(field.name) &&
+						stepsOf(now.series, field.name, row.key) !== undefined,
+				)
+				.map((field) => ({ row, field: field.name }));
+		});
+	};
+	const removeSeriesCells = (
+		cells: readonly { row: DraftRow; field: string }[],
+	) => {
+		const addresses = cells.map(({ row, field }) => ({
+			type: editing.type,
+			attribute: field,
+			component: row.body.name,
+		}));
+		const heldAtBase = cells.map(
+			({ row, field }) => stepsOf(draftSeries, field, row.key) === undefined,
+		);
+		void writeSettled(
+			editing.project,
+			editing.name,
+			undefined,
+			(settle) =>
+				updateSeriesAt(
+					editing.project,
+					editing.name,
+					editing.base,
+					addresses,
+					(part, ats) =>
+						ats.reduce(
+							(draft, at, index) =>
+								removeSeries(draft, at, heldAtBase[index] ?? true),
+							part,
+						),
+					settle,
+					{ reports: true },
+				),
+			true,
+		).then((outcome) => {
+			toast.add(
+				outcome === "stored"
+					? {
+							title: plural(cells.length, {
+								one: "Removed # series",
+								other: "Removed # series",
+							}),
+						}
+					: {
+							title:
+								outcome === "changed"
+									? t`The series were not removed: the draft changed while it waited.`
+									: t`The series were not removed: it was not saved to your draft.`,
+							type: "error",
+						},
+			);
+		});
+	};
+
 	const set: SetCells = (range, text) => {
 		const written = write(allCells(range, text));
 		if (written.count === 0) warn(written.skipped);
@@ -311,8 +387,17 @@ export function useRangeWrites({
 
 	return {
 		clear: (range) => {
-			const written = write(allCells(range, ""));
+			const removed = seriesCells(range);
+			const held = new Set(
+				removed.map(({ row, field }) => `${row.key}\n${field}`),
+			);
+			const written = write(
+				allCells(range, "").filter(
+					({ rowId, colId }) => !held.has(`${rowId}\n${colId}`),
+				),
+			);
 			warn(written.skipped, undefined, written.count > 0);
+			if (removed.length > 0) removeSeriesCells(removed);
 		},
 		set,
 		fillDown: (range) => {

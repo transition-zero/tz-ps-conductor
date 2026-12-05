@@ -428,6 +428,38 @@ test("a range write skips a series cell, and says so", async () => {
 	expect(cell("Z2 wind", "p_max_pu")).toHaveTextContent("24 steps");
 });
 
+test("Delete removes a series in the range as it clears the rest, and Undo brings the series back", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z2 wind", "p_max_pu")).not.toHaveTextContent("24 steps"),
+	);
+	expect(await screen.findByText("Removed 1 series")).toBeVisible();
+	expect(screen.queryByText("p_max_pu is a series")).toBeNull();
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom: null }, { p_nom: 1600 }),
+			update("Z2 wind", { p_nom: null }, { p_nom: 900 }),
+		],
+	});
+
+	// Act
+	await user.keyboard("{Control>}z{/Control}");
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z2 wind", "p_max_pu")).toHaveTextContent("24 steps"),
+	);
+});
+
 test("Delete leaves a required cell as it was", async () => {
 	// Arrange
 	const user = userEvent.setup();

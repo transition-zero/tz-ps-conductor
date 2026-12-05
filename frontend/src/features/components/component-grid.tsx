@@ -650,6 +650,7 @@ export function ComponentGrid({
 		rows,
 		fields: rangeFields,
 		series,
+		draftSeries,
 		ticked,
 		shownTicked,
 		noun,
