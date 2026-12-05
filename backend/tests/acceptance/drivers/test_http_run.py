@@ -70,7 +70,7 @@ def test_a_measure_with_a_missing_snapshot_fails_naming_the_measure() -> None:
 
     # Act
     with pytest.raises(AssertionError) as failed:
-        driver.confirm_measure_matches_reference("opex", "Generator", "gas", [1.0, 2.0])
+        driver.confirm_measure("opex", "Generator", "gas", [1.0, 2.0])
 
     # Assert
     assert "opex of Generator 'gas' in every snapshot" in str(failed.value)
