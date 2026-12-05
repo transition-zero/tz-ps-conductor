@@ -328,15 +328,18 @@ export function SeriesPanel({
 		: Math.max(0, invalidCells(record) - bad.length);
 
 	const unitPart = field.unit === null ? [] : [field.unit];
-	const steps = shown?.length ?? savedSteps ?? timesteps?.length ?? 0;
+	const steps = shown?.length ?? savedSteps ?? timesteps?.length;
 	const axisLabels = labels ?? timesteps;
 	const isHourly = useMemo(
 		() => axisLabels !== undefined && hourly(axisLabels),
 		[axisLabels],
 	);
-	const lengthText = isHourly
-		? plural(steps, { one: "# hourly step", other: "# hourly steps" })
-		: plural(steps, { one: "# step", other: "# steps" });
+	const lengthText =
+		steps === undefined
+			? undefined
+			: isHourly
+				? plural(steps, { one: "# hourly step", other: "# hourly steps" })
+				: plural(steps, { one: "# step", other: "# steps" });
 	const versionText =
 		number === undefined ? undefined : t`Version ${i18n.number(number)}`;
 	const outputText =
@@ -348,8 +351,6 @@ export function SeriesPanel({
 	const subtitle = [
 		field.name,
 		...unitPart,
-		// The count before the run or version, which then truncates first.
-		lengthText,
 		...(output
 			? outputText === undefined
 				? []
@@ -392,6 +393,7 @@ export function SeriesPanel({
 				glyph={description.display.glyph}
 				title={row.body.name}
 				subtitle={subtitle}
+				subtitleEnd={lengthText}
 				tag={readOnly && <Badge variant="outline">{t`Read-only`}</Badge>}
 				headingId={headingId}
 				onClose={onClose}

@@ -26,6 +26,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { wholeText } from "@/test/text";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -526,7 +527,7 @@ test("an edit begun on one version is written on that version, though a newer on
 		{ version_id: "v8", timesteps: newer, values: [0, 0.5, 0.2, 0.3] },
 	);
 	await act(async () => queryClient.invalidateQueries());
-	await screen.findByText("p_max_pu · p.u. · 4 hourly steps");
+	await screen.findByText(wholeText("p_max_pu · p.u. · 4 hourly steps"));
 
 	// Act
 	await user.keyboard("{Enter}");
@@ -765,7 +766,7 @@ async function showNewerVersion(
 		{ version_id: "v8", timesteps: newer, values },
 	);
 	await act(async () => queryClient.invalidateQueries());
-	await screen.findByText("p_max_pu · p.u. · 4 hourly steps");
+	await screen.findByText(wholeText("p_max_pu · p.u. · 4 hourly steps"));
 }
 
 test("an edit begun on one version writes nothing once the draft rests on a newer one", async () => {

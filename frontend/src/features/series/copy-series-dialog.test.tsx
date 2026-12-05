@@ -266,6 +266,14 @@ test("the tiles under Source are the source's own, whatever the fit makes of it"
 	});
 
 	// Assert
+	const tiles = within(dialog.getByText("Length").closest("dl") as HTMLElement);
+	expect(tiles.getAllByRole("term").map((each) => each.textContent)).toEqual([
+		"Length",
+		"Mean",
+		"Min",
+		"Max",
+		"NaN / ±∞",
+	]);
 	expect(dialog.getByText("Length").nextElementSibling).toHaveTextContent("3");
 	expect(dialog.getByText("Max").nextElementSibling).toHaveTextContent("6");
 });

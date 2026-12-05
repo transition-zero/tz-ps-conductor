@@ -45,6 +45,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { wholeText } from "@/test/text";
 import { startUserpilot } from "@/test/usage-events";
 
 const FIELDS: FieldDescription[] = [
@@ -144,7 +145,7 @@ test("a chip opens its series in a side panel with the statistics and every valu
 	// Assert
 	const shown = await panel();
 	expect(
-		within(shown).getByText("p_max_pu · p.u. · 3 hourly steps"),
+		within(shown).getByText(wholeText("p_max_pu · p.u. · 3 hourly steps")),
 	).toBeVisible();
 	const values = await within(shown).findByRole("grid", {
 		name: "Values of p_max_pu",
@@ -282,7 +283,9 @@ test("an earlier version's series takes no edit and says why", async () => {
 	const shown = await panel();
 	expect(within(shown).getByText("Read-only")).toBeVisible();
 	expect(
-		within(shown).getByText("p_max_pu · p.u. · 3 hourly steps · Version 3"),
+		within(shown).getByText(
+			wholeText("p_max_pu · p.u. · Version 3 · 3 hourly steps"),
+		),
 	).toBeVisible();
 	expect(
 		within(shown).getByText("An earlier version is read-only."),
@@ -319,7 +322,7 @@ test("an output's series is read from the results, takes no edit and says why", 
 	expect(within(shown).getByText("Read-only")).toBeVisible();
 	expect(
 		within(shown).getByText(
-			"p · MW · 3 hourly steps · Output of run run12345, version 3",
+			wholeText("p · MW · Output of run run12345, version 3 · 3 hourly steps"),
 		),
 	).toBeVisible();
 	expect(within(shown).getByText("An output is read-only.")).toBeVisible();
@@ -1040,7 +1043,7 @@ test("an output's panel reopened after the version is solved again shows the lat
 	// Assert
 	const shown = await panel();
 	await within(shown).findByText(
-		"p · MW · 3 hourly steps · Output of run run12345, version 3",
+		wholeText("p · MW · Output of run run12345, version 3 · 3 hourly steps"),
 	);
 	await within(shown).findByRole("grid", { name: "Values of p" });
 	expect(statistic(shown, "Max")).toBe("300");
@@ -1112,7 +1115,9 @@ test("an output whose run cannot be read still shows its values", async () => {
 	expect(
 		await within(shown).findByRole("grid", { name: "Values of p" }),
 	).toBeInTheDocument();
-	expect(within(shown).getByText("p · MW · 3 hourly steps")).toBeVisible();
+	expect(
+		within(shown).getByText(wholeText("p · MW · 3 hourly steps")),
+	).toBeVisible();
 });
 
 test("Close hands focus back to the chip's cell, after another cell took it", async () => {
@@ -1160,7 +1165,9 @@ test("an axis whose steps are not all an hour apart does not read as hourly", as
 	// Assert
 	const shown = await panel();
 	await within(shown).findByRole("grid");
-	expect(within(shown).getByText("p_max_pu · p.u. · 3 steps")).toBeVisible();
+	expect(
+		within(shown).getByText(wholeText("p_max_pu · p.u. · 3 steps")),
+	).toBeVisible();
 });
 
 test("the panel closes when the draft removes its series", async () => {
@@ -2486,6 +2493,6 @@ test("a series of one step reads as one step", async () => {
 	const shown = await panel();
 	await within(shown).findByRole("grid");
 	expect(
-		within(shown).getByText("p_max_pu · p.u. · 1 hourly step"),
+		within(shown).getByText(wholeText("p_max_pu · p.u. · 1 hourly step")),
 	).toBeVisible();
 });

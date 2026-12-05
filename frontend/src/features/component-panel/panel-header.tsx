@@ -9,6 +9,7 @@ export function PanelHeader({
 	title,
 	savedAs,
 	subtitle,
+	subtitleEnd,
 	tag,
 	actions,
 	headingId,
@@ -21,6 +22,8 @@ export function PanelHeader({
 	title: string;
 	savedAs?: string;
 	subtitle?: string;
+	// Kept whole after `subtitle`, which truncates instead.
+	subtitleEnd?: string;
 	tag?: ReactNode;
 	actions?: ReactNode;
 	headingId: string;
@@ -54,8 +57,11 @@ export function PanelHeader({
 						{tag}
 					</div>
 					{subtitle !== undefined ? (
-						<p className="truncate ps-6 text-foreground-secondary text-xs">
-							{subtitle}
+						<p className="flex min-w-0 ps-6 text-foreground-secondary text-xs">
+							<span className="truncate">{subtitle}</span>
+							{subtitleEnd !== undefined && (
+								<span className="shrink-0 whitespace-pre">{` · ${subtitleEnd}`}</span>
+							)}
 						</p>
 					) : (
 						savedAs !== undefined && (
