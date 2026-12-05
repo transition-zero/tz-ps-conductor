@@ -312,6 +312,15 @@ def list_parquet_series(document: dict[str, Any]) -> list[SeriesIdentity]:
     ]
 
 
+def list_inline_series(document: dict[str, Any]) -> list[SeriesIdentity]:
+    """The series a document holds the numbers of, so no parquet file may hold them too."""
+    return [
+        _build_identity(parameter)
+        for parameter in document.get(_PARAMETERS, []) or []
+        if parameter.get(_FORM) == _INLINE
+    ]
+
+
 def holds_a_partition(document: dict[str, Any]) -> bool:
     return any(
         parameter.get(_FORM) == _PARQUET for parameter in document.get(_PARAMETERS, []) or []

@@ -26,6 +26,20 @@ def _build_stored_series(root: Path) -> StoredSeries:
     return StoredSeries(root / "series", DuckdbLimits.build_default(root))
 
 
+def test_a_record_that_sends_more_series_to_parquet_holds_the_document_s_own(
+    tmp_path: Path,
+) -> None:
+    """A record still holds its parent's output series in parquet, which an input write's
+    document does not name."""
+    document = {"parameters": [_build_parameter("gas", "parquet")]}
+    payload = {
+        "network": {
+            "parameters": [_build_parameter("gas", "parquet"), _build_parameter("coal", "parquet")]
+        }
+    }
+    assert holds_every_series_named(_build_stored_series(tmp_path), payload, document) is True
+
+
 def test_a_record_that_sends_the_same_series_to_parquet_holds_them(tmp_path: Path) -> None:
     document = {"parameters": [_build_parameter("gas", "parquet")]}
     payload = {"network": {"parameters": [_build_parameter("gas", "parquet")]}}

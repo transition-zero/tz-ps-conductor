@@ -54,6 +54,7 @@ from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     StoredSeries,
+    list_inline_series,
     list_parquet_series,
     parse_partition_pair,
 )
@@ -196,19 +197,24 @@ def _build_mirrored_series(
 def holds_every_series_named(
     stored: StoredSeries, payload: dict[str, Any], document: dict[str, Any]
 ) -> bool:
-    """Whether the record ``payload`` sends the same series to parquet as ``document``, and
-    holds a file for each of its partitions.
+    """Whether the record ``payload`` holds every series ``document`` sends to parquet: a
+    file for each partition, and its own document sends each of those series to parquet too.
+    The record may send more series to parquet than ``document`` does, because it still holds
+    its parent's outputs.
 
     A series can be shorter than the version's timesteps, so one partition can hold a series
     inline and another in parquet. The partitions alone would then say yes for a record that
-    holds inline what ``document`` sends to parquet, and that series reads as no values. The
-    two sets must match rather than nest: where the record holds in parquet a series
-    ``document`` holds inline, the kept file and the inline values are read together, and
-    that series answers two values for each index."""
+    holds inline what ``document`` sends to parquet, and that series reads as no values. A
+    series the record holds in parquet and ``document`` holds inline is the same fault the
+    other way round: the kept file and the inline values are read together, so that series
+    answers two values for each index."""
     held = payload.get(_NETWORK_KEY)
     if not isinstance(held, dict):
         return False
-    if set(list_parquet_series(document)) != set(list_parquet_series(held)):
+    in_parquet = set(list_parquet_series(held))
+    if not set(list_parquet_series(document)) <= in_parquet:
+        return False
+    if in_parquet & set(list_inline_series(document)):
         return False
     return _list_partitions_named(document) <= _list_partitions_held(stored, stored.list_files())
 

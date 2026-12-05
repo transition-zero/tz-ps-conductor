@@ -77,6 +77,11 @@ def _(
     _send(lifecycle_context, _build_url(read), offered)
 
 
+@when(parsers.parse("the {read} of the read network is read, offering a star"))
+def _(lifecycle_context: LifecycleContext, read: str) -> None:
+    _send(lifecycle_context, _build_url(read), "*")
+
+
 @when('the p_set of load "demand" is changed')
 def _(lifecycle_context: LifecycleContext, series_read_context: SeriesReadContext) -> None:
     count = len(series_read_context.timesteps)
