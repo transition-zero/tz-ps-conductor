@@ -70,6 +70,14 @@ person's approval first,** and states its reason.
   The rest loads in `loader`, with a `pendingComponent` drawn while it does.
 - **A write invalidates what it changed where it lands** (`onSuccess`, a poll that sees
   a run settle) with the SDK's `get…QueryKey`. No per-resource invalidation files.
+- **A desktop-bridge call (`window.desktop`) goes through TanStack Query, not an
+  effect.** A read is a `useQuery` under a `["desktop", <group>]` key, with `skipToken`
+  when the bridge is absent; a write is a `useMutation` under the same key, and
+  `useIsMutating` on it is the busy state. A write whose `onSettled` returns the
+  invalidation stays pending until the re-read lands.
+  The exception is a fire-and-forget write whose result the page ignores, such as the
+  welcome's `dismiss` and `cancelGurobi`: it calls the bridge directly, since a mutation
+  would count it in `useIsMutating` and make the page look busy.
 - **An API 404 is `isApiNotFound` from `@/lib/errors`:**
   `if (isApiNotFound(error)) throw notFound(); throw error;`. The router's `isNotFound`
   tests its own not-found. `_shell`'s one `notFoundComponent` draws it, and an

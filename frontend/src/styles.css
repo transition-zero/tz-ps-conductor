@@ -176,7 +176,7 @@
 	--brand-foreground: #ffffff;
 	--brand-soft: color-mix(in srgb, #3568d6 9%, transparent);
 	--brand-line: color-mix(in srgb, #3568d6 38%, transparent);
-	--success: #038c08;
+	--success: #027a06;
 	--warning: #b8860b;
 	--warning-text: color-mix(in srgb, var(--warning) 62%, var(--foreground));
 	--draft-mark: color-mix(in srgb, var(--warning) 85%, var(--foreground));

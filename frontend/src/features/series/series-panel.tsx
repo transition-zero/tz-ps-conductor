@@ -193,6 +193,7 @@ export function SeriesPanel({
 		savedSteps,
 		timesteps,
 		readOnly,
+		run: runId,
 	});
 	const number = useVersionNumber(
 		project,
