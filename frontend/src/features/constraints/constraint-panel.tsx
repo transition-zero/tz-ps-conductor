@@ -239,6 +239,20 @@ function EditPanel({
 				setAttempted(true);
 				if (ready) void form.handleSubmit();
 			}}
+			// Taken on the way down, before the expression editor takes Enter for a newline.
+			onKeyDownCapture={(event) => {
+				if (
+					event.key !== "Enter" ||
+					!(event.metaKey || event.ctrlKey) ||
+					event.nativeEvent.isComposing ||
+					// WebKit's Enter that confirms a composition.
+					event.nativeEvent.keyCode === 229
+				)
+					return;
+				event.preventDefault();
+				event.stopPropagation();
+				if (ready && !event.repeat) event.currentTarget.requestSubmit();
+			}}
 		>
 			<PanelHeader
 				glyph="custom_constraint"
@@ -314,7 +328,12 @@ function EditPanel({
 				<Button type="button" variant="outline" size="lg" onClick={onClose}>
 					{t`Cancel`}
 				</Button>
-				<Button type="submit" size="lg" disabled={!ready}>
+				<Button
+					type="submit"
+					size="lg"
+					disabled={!ready}
+					aria-keyshortcuts="Control+Enter Meta+Enter"
+				>
 					{t`Apply to draft`}
 				</Button>
 			</div>
