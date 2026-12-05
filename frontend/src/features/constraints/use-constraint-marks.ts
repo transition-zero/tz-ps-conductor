@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import type {
 	Constraint,
 	ConstraintCheck,
@@ -39,18 +39,24 @@ export function useConstraintMarks(
 	source: ConstraintCheckSource | undefined,
 ): ExpressionMarks | undefined {
 	const constraints = source?.constraints ?? [];
-	const check = useQuery({
-		...constraintCheckQueryOptions(
-			source?.network ?? { project: "", name: "", version_id: "" },
-			constraints,
-			source?.draft,
-		),
-		enabled: source !== undefined && constraints.length > 0,
-		placeholderData: undefined,
-		retry: false,
-	});
+	// No query at all without a list to check, so a page of components holds none.
+	const asked =
+		source === undefined || constraints.length === 0
+			? []
+			: [
+					{
+						...constraintCheckQueryOptions(
+							source.network,
+							constraints,
+							source.draft,
+						),
+						placeholderData: undefined,
+						retry: false,
+					},
+				];
+	const [check] = useQueries({ queries: asked });
 	const answer =
-		check.isSuccess && !check.isPlaceholderData ? check.data : undefined;
+		check?.isSuccess && !check.isPlaceholderData ? check.data : undefined;
 	const [held, setHeld] = useState<Answered>();
 	if (
 		source !== undefined &&
@@ -64,7 +70,7 @@ export function useConstraintMarks(
 			answer,
 		});
 	}
-	if (check.isError && held !== undefined) {
+	if (check?.isError && held !== undefined) {
 		setHeld(undefined);
 	}
 	const at = source === undefined ? undefined : checkedOn(source);

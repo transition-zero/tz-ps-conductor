@@ -2024,6 +2024,10 @@ msgid "{written} is not a function or a measure of a {shownFramework} network."
 msgstr "{written} is not a function or a measure of a {shownFramework} network."
 
 #: src/features/expressions/names-check.ts
+msgid "{written} is not a quantity a constraint can use."
+msgstr "{written} is not a quantity a constraint can use."
+
+#: src/features/expressions/names-check.ts
 msgid "{written} is not a quantity a constraint can use. {owner} has no quantity."
 msgstr "{written} is not a quantity a constraint can use. {owner} has no quantity."
 
@@ -2821,6 +2825,14 @@ msgstr "Calculated"
 #: src/features/visualisation/metric-settings.tsx
 msgid "Calculated when the card loads. It can take a while on a large model."
 msgstr "Calculated when the card loads. It can take a while on a large model."
+
+#: src/features/expressions/names-check.ts
+msgid "Calliope has no quantity {held}."
+msgstr "Calliope has no quantity {held}."
+
+#: src/features/expressions/names-check.ts
+msgid "Calliope has no quantity on {named}. Use {list}."
+msgstr "Calliope has no quantity on {named}. Use {list}."
 
 #: src/features/shell/activity-tray.tsx
 msgid "Can't check on solves. Trying again."

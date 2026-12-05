@@ -171,9 +171,13 @@ async function open() {
 }
 
 // What the form or another page would have read before the edit.
-async function readFields(queryClient: QueryClient, token = "generators") {
+async function readFields(
+	queryClient: QueryClient,
+	token = "generators",
+	framework = "pypsa",
+) {
 	await act(async () => {
-		await queryClient.fetchQuery(componentTypeQueryOptions("pypsa", token));
+		await queryClient.fetchQuery(componentTypeQueryOptions(framework, token));
 	});
 }
 
@@ -387,6 +391,62 @@ describe("a cell edit, with the facts it names read", () => {
 		expect(await stored()).toBeUndefined();
 	});
 
+	test("an unknown PyPSA attribute is refused from the fields read while the vocabulary is still read", async () => {
+		// Arrange
+		holdVocabulary();
+		const queryClient = await open();
+		await readFields(queryClient);
+
+		// Act
+		await editInCell("gas_cap", "sum(Generator.p_nmo) <= 5");
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"`Generator.p_nmo` is not a quantity a constraint can use.",
+		);
+		expect(await stored()).toBeUndefined();
+	});
+
+	test("like, a keyword, is refused as a call", async () => {
+		// Arrange
+		const queryClient = await open();
+		await measuresRead(queryClient);
+
+		// Act
+		await editInCell("gas_cap", "like(1) <= 1");
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"`like` is not a function or a measure of a pypsa network.",
+		);
+		expect(await stored()).toBeUndefined();
+	});
+
+	test.each([
+		['sum(Generator[carrier in ("wind", "solar")].p_nom) <= 5'],
+		['sum(Generator[carrier not in ("wind")].p_nom) <= 5'],
+		['sum(Generator[carrier like "w%"].p_nom) <= 5'],
+		[
+			"sum(where(Generator.p_nom > 1 and (Generator.p_nom < 5), Generator.p_nom)) <= 5",
+		],
+	])(
+		"%s, holding a keyword before a bracket that calls nothing, is written",
+		async (typed) => {
+			// Arrange
+			const queryClient = await open();
+			await measuresRead(queryClient);
+			await readFields(queryClient);
+
+			// Act
+			await editInCell("gas_cap", typed);
+
+			// Assert
+			expect(await stored()).toMatchObject({
+				constraints: [{ patch: { expression: typed } }],
+			});
+		},
+	);
+
 	test("objective, a result, is refused", async () => {
 		// Arrange
 		await open();
@@ -433,15 +493,18 @@ describe("a cell edit, with the facts it names read", () => {
 
 describe("a Calliope cell edit", () => {
 	beforeEach(() => {
-		arrangeWith([WIND, GAS], { framework: "calliope", types: CALLIOPE });
+		arrangeWith([WIND, GAS], {
+			framework: "calliope",
+			types: CALLIOPE,
+			fields: { tech_nodes: [field("flow_cap_max")] },
+		});
+		const keys = ["name", "nodes", "techs", "carriers"];
 		server.use(
 			getGetFrameworkConstraintVocabularyMockHandler({
 				quantities: [
-					{
-						name: "TechNode.flow_cap",
-						kind: "variable",
-						filter_keys: ["name", "nodes", "techs", "carriers"],
-					},
+					{ name: "TechNode.flow_cap", kind: "variable", filter_keys: keys },
+					{ name: "TechNode.storage_cap", kind: "variable", filter_keys: keys },
+					{ name: "Tech.flow_cap", kind: "variable", filter_keys: keys },
 				],
 				filter_keys: ["name", "nodes", "techs", "carriers"],
 				measure_keys: [],
@@ -460,6 +523,52 @@ describe("a Calliope cell edit", () => {
 		// Assert
 		expect(await screen.findByRole("alert")).toHaveTextContent(
 			"`flow_cap` cannot be filtered by `carier`. Use `name`, `nodes`, `techs` or `carriers`.",
+		);
+		expect(await stored()).toBeUndefined();
+	});
+
+	test("refuses a filter key on a holder the vocabulary does not list the quantity under, by the quantity's own keys", async () => {
+		// Arrange
+		const queryClient = await open();
+		await vocabularyRead(queryClient, "calliope");
+
+		// Act
+		await editInCell("gas_cap", "sum(Tech[carier=wind].storage_cap) <= 5");
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"`storage_cap` cannot be filtered by `carier`. Use `name`, `nodes`, `techs` or `carriers`.",
+		);
+		expect(await stored()).toBeUndefined();
+	});
+
+	test("refuses a component's input that is no quantity, once the vocabulary is read", async () => {
+		// Arrange
+		const queryClient = await open();
+		await vocabularyRead(queryClient, "calliope");
+		await readFields(queryClient, "tech_nodes", "calliope");
+
+		// Act
+		await editInCell("gas_cap", "sum(TechNode.flow_cap_max) <= 5");
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Calliope has no quantity `flow_cap_max`.",
+		);
+		expect(await stored()).toBeUndefined();
+	});
+
+	test("refuses a quantity on a type that holds none", async () => {
+		// Arrange
+		const queryClient = await open();
+		await vocabularyRead(queryClient, "calliope");
+
+		// Act
+		await editInCell("gas_cap", "sum(Node.flow_cap) <= 5");
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Calliope has no quantity on `Node`. Use `TechNode` or `Tech`.",
 		);
 		expect(await stored()).toBeUndefined();
 	});
@@ -1033,6 +1142,10 @@ describe("the server check", () => {
 			await waitFor(() => expect(marksOf("wind_share")).toEqual([]));
 			expect(marksOf("gas_cap")).toEqual([]);
 			release();
+			await waitFor(() =>
+				expect(marksOf("wind_share")).toEqual(["Error: No attribute p_nmo."]),
+			);
+			expect(marksOf("gas_cap")).toEqual(["Warning: Matches nothing."]);
 		});
 
 		test("a check that fails drops the marks", async () => {
@@ -1050,22 +1163,37 @@ describe("the server check", () => {
 		});
 	});
 
-	test("on an earlier version is held but never asked", async () => {
+	test("on an earlier version is never asked", async () => {
+		// Arrange
+		arrangeWith([WIND, GAS], {
+			status: "not_run",
+			versions: [
+				{
+					version_id: "v2",
+					version_number: 2,
+					title: "Edit 2",
+					created_at: "2026-11-01T09:30:00Z",
+					parent_version_id: null,
+					status: "succeeded",
+				},
+				{
+					version_id: "v3",
+					version_number: 3,
+					title: "Edit 3",
+					created_at: "2026-11-01T09:30:00Z",
+					parent_version_id: null,
+					status: "not_run",
+				},
+			],
+		});
+
 		// Act
-		const { queryClient } = await renderWithRouter({
+		await renderWithRouter({
 			initialLocation: `${NETWORK}/versions/v3/components/custom_constraints`,
 		});
-		await screen.findByTestId(gridTestId.cell("wind_share", "name"));
 
 		// Assert
-		const held = queryClient.getQueryCache().findAll({
-			predicate: ({ queryKey }) =>
-				String(queryKey[0]).endsWith("/constraints:check"),
-		});
-		expect(held).not.toHaveLength(0);
-		expect(held.map(({ state }) => state.fetchStatus)).toEqual(
-			held.map(() => "idle"),
-		);
+		expect(await screen.findByRole("link", { name: "Open v2" })).toBeVisible();
 		expect(checks).toEqual([]);
 	});
 });
