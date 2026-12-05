@@ -288,7 +288,7 @@ export function ChartTimeWindow({
 						<span className={cn("tabular-nums", page && "max-sm:sr-only")}>
 							{range}
 						</span>
-						{timeWindow && !page && !sameWindow(timeWindow, home) && (
+						{!page && !sameWindow(timeWindow, home) && (
 							<span
 								aria-hidden
 								data-slot="chart-window-set"
@@ -318,7 +318,7 @@ export function ChartTimeWindow({
 					<Button
 						variant="ghost"
 						size="sm"
-						disabled={!timeWindow || sameWindow(timeWindow, home)}
+						disabled={sameWindow(timeWindow, home)}
 						onClick={() => {
 							reset();
 							setOpen(false);

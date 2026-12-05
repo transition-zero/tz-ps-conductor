@@ -5097,6 +5097,92 @@ test("a page window that runs past the network's snapshots is ignored", async ()
 	).toBe(false);
 });
 
+test("a chart over time zoomed away then back to an empty page window by hand says the period holds nothing", async () => {
+	// Arrange
+	current = { ...current, component_counts: { loads: 5 } };
+	serve([presetCard("demand")]);
+	respond = (body) => {
+		const answered = answer(body);
+		return JSON.stringify(body).includes("wind") && body.time?.offset === 6
+			? {
+					...answered,
+					series: answered.series.map((series) => ({
+						...series,
+						values: series.values.map(() => null),
+					})),
+				}
+			: answered;
+	};
+	const { router } = await renderWithRouter({
+		initialLocation: filtered([], { offset: 6, length: 12 }),
+	});
+	const chart = await card("Demand over time");
+	await userEvent.click(
+		await within(chart).findByRole("button", { name: /^Time window/ }),
+	);
+	setWindow("2011-01-02T02:00", "2011-01-02T05:00");
+	await waitFor(() =>
+		expect(
+			windowsSent("Load.p_set").map(({ body }) => body.time),
+		).toContainEqual({ offset: 26, limit: 6 }),
+	);
+	await act(() =>
+		router.navigate({
+			href: filtered([CARRIER_WIND], { offset: 6, length: 12 }),
+		}),
+	);
+	await within(chart).findByRole("img", { name: "Demand over time" });
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: /^Time window/ }),
+	);
+	setWindow("2011-01-01T06:00", "2011-01-01T17:00");
+
+	// Assert
+	expect(
+		await within(chart).findByText("Nothing to show for this period."),
+	).toBeVisible();
+});
+
+test("a chart by a category of a value over time downloads the page window it shows, even one holding no values", async () => {
+	// Arrange
+	current = { ...current, component_counts: { loads: 5 } };
+	serve([presetCard("demand", { x: "bus", type: "column" })]);
+	respond = (body) => {
+		const answered = answer(body);
+		return body.time?.offset === 30
+			? {
+					...answered,
+					series: answered.series.map((series) => ({
+						...series,
+						values: series.values.map(() => null),
+					})),
+				}
+			: answered;
+	};
+	const { router } = await renderWithRouter({
+		initialLocation: filtered([], { offset: 6, length: 12 }),
+	});
+	await waitFor(() => expect(titles()).toHaveLength(1));
+	const chart = await card(titles()[0] as string);
+	await within(chart).findByRole("img");
+	await act(() =>
+		router.navigate({ href: filtered([], { offset: 30, length: 6 }) }),
+	);
+	await within(chart).findByText("Nothing to chart");
+
+	// Act
+	await exportAs(chart, "Download CSV");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(sent("Load.p_set").at(-1)?.body.time).toEqual({
+		offset: 30,
+		limit: 6,
+	});
+});
+
 test("a window picked in the toolbar goes into the address", async () => {
 	// Arrange
 	serve([presetCard("installed-capacity")]);

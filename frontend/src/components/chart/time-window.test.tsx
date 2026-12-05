@@ -391,6 +391,25 @@ test("a chart with a window to return to still widens to the whole period when i
 	expect(store.getState().window).toBeNull();
 });
 
+test("a chart widened to the whole period away from its window to return to can still go back to it", async () => {
+	// Arrange
+	stubPlotRect(WIDTH, HEIGHT);
+	const store = createChartStore(null, { offset: 6, length: 12 });
+	render(
+		<ChartStoreContext value={store}>
+			<Chart {...CHART} />
+		</ChartStoreContext>,
+	);
+	expect(screen.getByRole("button", { name: "Reset zoom" })).toBeVisible();
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Page window" }));
+
+	// Assert
+	expect(store.getState().window).toEqual({ offset: 6, length: 12 });
+});
+
 test("a chart over groups has no time window", () => {
 	// Act
 	renderChart({

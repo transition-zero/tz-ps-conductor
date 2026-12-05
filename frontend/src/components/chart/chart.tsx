@@ -126,7 +126,7 @@ function ChartLayout({
 	const pie = type === "pie";
 	const ownTimeWindow = timeWindowControl && positions.kind === "time";
 	const snapshots = positions.kind === "time" ? positions.snapshots : undefined;
-	const stripRow = snapshots && (silhouette || caption || timeWindow);
+	const stripRow = snapshots && (silhouette || caption || timeWindow || home);
 	// Without the period, a snapshot no position starts is labelled "".
 	const labels = useMemo(() => {
 		if (period || !snapshots) return period ?? [];
@@ -547,7 +547,7 @@ function ChartLayout({
 					>
 						{caption}
 					</p>
-					{timeWindow && !sameWindow(timeWindow, home) && (
+					{!sameWindow(timeWindow, home) && (
 						<Button variant="ghost" size="xs" onClick={reset}>
 							{t`Reset zoom`}
 						</Button>

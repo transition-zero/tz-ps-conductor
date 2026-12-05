@@ -30,6 +30,7 @@ import {
 	formatWindow,
 	HEIGHT,
 	openingWindow,
+	sameWindow,
 	timeQuery,
 } from "@/components/chart";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
@@ -510,7 +511,9 @@ export function ChartCard({
 		};
 	const kept =
 		drawn ??
-		(asked !== null && asked !== pageWindow && last.current?.chart === identity
+		(asked !== null &&
+		!sameWindow(asked, pageWindow) &&
+		last.current?.chart === identity
 			? last.current.view
 			: undefined);
 	// A window beyond the slice held draws from the whole period until its own slice lands.
@@ -605,7 +608,7 @@ export function ChartCard({
 	else if (view?.empty && error === null && !query.isPlaceholderData)
 		state = (
 			<ChartCardState title={t`Nothing to chart`}>
-				{asked !== null && asked === pageWindow
+				{asked !== null && sameWindow(asked, pageWindow)
 					? t`Nothing to show for this period.`
 					: t`No component gives this formula a value.`}
 			</ChartCardState>
@@ -784,7 +787,7 @@ export function ChartCard({
 	const dataDisabled = settings.value === null || noSnapshots || unsolved;
 	const tableRequest = beyond
 		? wholeDrawn
-		: last.current?.chart === identity
+		: overTime && last.current?.chart === identity
 			? last.current.request
 			: asking;
 	const queryClient = useQueryClient();
