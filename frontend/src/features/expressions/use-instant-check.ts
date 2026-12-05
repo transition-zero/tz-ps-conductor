@@ -1,8 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-	namedCalls,
-	namedReferences,
-} from "@tz-ps-conductor/sdk/expressions/names";
+import { namedCalls } from "@tz-ps-conductor/sdk/expressions/calls";
+import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import { syntaxRefusal } from "@tz-ps-conductor/sdk/expressions/syntax";
 import type { ConstraintCheckProblem } from "@tz-ps-conductor/sdk/generated/model";
 import {
@@ -76,13 +74,13 @@ export function useInstantCheck(
 			const declared = queryClient.getQueryData(
 				getGetFrameworkQueryOptions(framework).queryKey,
 			)?.name;
-			// Without the vocabulary a quantity that is no field would read as unknown.
 			return unknownNames({
 				named: namedReferences(expression),
 				calls: namedCalls(expression),
 				facts,
 				quantities: vocabulary ?? [],
-				typesRead: types !== undefined && vocabulary !== undefined,
+				typesRead: types !== undefined,
+				quantitiesRead: vocabulary !== undefined,
 				framework,
 				findMeasure:
 					measures === undefined ? undefined : measureFinder(measures),

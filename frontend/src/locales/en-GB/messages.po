@@ -1203,6 +1203,10 @@ msgstr "{held, plural, one {A series of # value} other {A series of # values}}"
 msgid "{held} and {next}"
 msgstr "{held} and {next}"
 
+#: src/features/expressions/names-check.ts
+msgid "{held} cannot be filtered by {written}. Use {list}."
+msgstr "{held} cannot be filtered by {written}. Use {list}."
+
 #: src/features/constraints/constraint-draft.ts
 #: src/features/constraints/use-constraint-edit-scope.ts
 msgid "{held} is already in use."
@@ -1598,6 +1602,7 @@ msgstr "{name} no longer exists, so it was not renamed."
 msgid "{name} now has a newer version, so nothing was solved."
 msgstr "{name} now has a newer version, so nothing was solved."
 
+#: src/features/components/use-range-writes.tsx
 #: src/features/components/utils.ts
 #: src/features/components/value-editor.tsx
 #: src/features/constraints/use-constraint-edit-scope.ts
@@ -1710,6 +1715,7 @@ msgctxt "list ending"
 msgid "{rest} and {last}"
 msgstr "{rest} and {last}"
 
+#: src/features/expressions/names-check.ts
 #: src/features/expressions/reading.ts
 #: src/features/visualisation/filters.ts
 msgid "{rest} or {last}"

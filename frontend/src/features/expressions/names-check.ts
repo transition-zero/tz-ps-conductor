@@ -58,14 +58,17 @@ export type Described = Pick<
 
 const NOTHING: Described = { fields: [], port_families: [] };
 
-// As the server's lookup reads a name: a declared field, or the one a filter key reads,
-// else a member of the first port family whose pattern it matches in full, described
-// as the family's base field.
+// As the server's lookup reads a name: a declared field, or for a filter key the one
+// it reads, else a member of the first port family whose pattern it matches in full,
+// described as the family's base field.
 function fieldIn(
 	{ fields, port_families }: Described,
 	name: string,
+	filterKey: boolean,
 ): FieldDescription | undefined {
-	const declared = fieldOfFilterKey(fields, name);
+	const declared = filterKey
+		? fieldOfFilterKey(fields, name)
+		: fields.find((field) => field.name === name);
 	if (declared !== undefined) return declared;
 	const family = port_families.find(({ pattern }) =>
 		new RegExp(pattern).test(name),
@@ -77,9 +80,12 @@ function fieldIn(
 }
 
 export interface Facts {
+	/** As the server's check reads an attribute, through a filter key's alias. */
 	find: FindAttribute;
-	/** The field `attribute` reads on `type`; undefined while its fields load. */
-	fieldOf: (type: string, attribute: string) => FieldDescription | undefined;
+	/** As the server names an attribute, which takes no filter key's alias. */
+	findNamed: FindAttribute;
+	/** The field the filter key `key` reads on `type`; undefined while its fields load. */
+	fieldOf: (type: string, key: string) => FieldDescription | undefined;
 	isType: (type: string) => boolean | undefined;
 	/** Whether a fact asked for was still loading. */
 	isUnsure: () => boolean;
@@ -127,15 +133,16 @@ export function factsOf({
 		}
 		return described;
 	};
-	const fieldOf = (type: string, attribute: string) => {
+	const fieldOf = (type: string, key: string) => {
 		const described = fieldsFor(type);
-		return described === undefined ? undefined : fieldIn(described, attribute);
+		return described === undefined ? undefined : fieldIn(described, key, true);
 	};
-	const find: FindAttribute = (type, attribute) => {
-		if (fieldsFor(type) === undefined) {
+	const lookup = (type: string, attribute: string, filterKey: boolean) => {
+		const described = fieldsFor(type);
+		if (described === undefined) {
 			return undefined;
 		}
-		const words = wordsOf(fieldOf(type, attribute));
+		const words = wordsOf(fieldIn(described, attribute, filterKey));
 		const quantity = vocabulary.find(
 			({ name }) => name === `${type}.${attribute}`,
 		);
@@ -148,7 +155,8 @@ export function factsOf({
 				};
 	};
 	return {
-		find,
+		find: (type, attribute) => lookup(type, attribute, true),
+		findNamed: (type, attribute) => lookup(type, attribute, false),
 		fieldOf,
 		isType,
 		isUnsure: () => unsure,
@@ -168,6 +176,7 @@ export function unknownNames({
 	facts,
 	quantities,
 	typesRead,
+	quantitiesRead,
 	framework,
 	findMeasure,
 	shownFramework,
@@ -176,7 +185,10 @@ export function unknownNames({
 	calls: readonly NameAt[];
 	facts: Facts;
 	quantities: readonly ConstraintQuantity[];
+	// Whether the framework's types are read, which a filter key's check needs; and its
+	// vocabulary, without which a quantity that is no field would read as unknown.
 	typesRead: boolean;
+	quantitiesRead: boolean;
 	framework: string;
 	findMeasure: FindMeasure | undefined;
 	shownFramework: string;
@@ -214,27 +226,60 @@ export function unknownNames({
 			end: at.end,
 		},
 	];
-	// Only PyPSA filters by a type's fields; Calliope filters by a cell's dimensions.
+	const keysOf = (quantity: ConstraintQuantity) => {
+		const keys = quantity.filter_keys.map((key) => `\`${key}\``);
+		const last = keys.at(-1) ?? "";
+		const rest = keys.slice(0, -1).join(", ");
+		return keys.length < 2 ? last : t`${rest} or ${last}`;
+	};
+	// A Calliope quantity takes the keys its vocabulary lists, and no step through one.
+	const unknownDimensions = (
+		type: string,
+		filters: NamedReference["filters"],
+		attribute: NameAt | undefined,
+	): ConstraintCheckProblem[] => {
+		const quantity = quantities.find(
+			({ name }) => name === `${type}.${attribute?.name}`,
+		);
+		if (quantity === undefined || attribute === undefined) return [];
+		const held = `\`${attribute.name}\``;
+		const list = keysOf(quantity);
+		return filters.flatMap(({ key, step }) => {
+			if (step === undefined && quantity.filter_keys.includes(key.name))
+				return [];
+			const written = `\`${key.name}\``;
+			return fault(
+				t`${held} cannot be filtered by ${written}. Use ${list}.`,
+				key,
+			);
+		});
+	};
+	// PyPSA filters by a type's fields.
 	const unknownFilters = (
 		type: string,
 		filters: NamedReference["filters"],
+		attribute: NameAt | undefined,
 	): ConstraintCheckProblem[] =>
-		label !== "PyPSA" || !typesRead
-			? []
-			: filters.flatMap(({ key, step }) => {
-					if (key.name === "name" && step === undefined) return [];
-					const found = facts.fieldOf(type, key.name);
-					if (found === undefined ? !facts.wanted.has(type) : found.is_output) {
-						const written = `\`${key.name}\``;
-						return fault(t`${type} cannot be filtered by ${written}.`, key);
-					}
-					const target = targetOf(found);
-					if (step === undefined || target === undefined) return [];
-					return facts.find(target, step.name) === undefined &&
-						!facts.wanted.has(target)
-						? fault(noAttribute(target, step.name, true), step)
-						: [];
-				});
+		label === "Calliope"
+			? unknownDimensions(type, filters, attribute)
+			: label !== "PyPSA" || !typesRead
+				? []
+				: filters.flatMap(({ key, step }) => {
+						if (key.name === "name" && step === undefined) return [];
+						const found = facts.fieldOf(type, key.name);
+						if (
+							found === undefined ? !facts.wanted.has(type) : found.is_output
+						) {
+							const written = `\`${key.name}\``;
+							return fault(t`${type} cannot be filtered by ${written}.`, key);
+						}
+						const target = targetOf(found);
+						if (step === undefined || target === undefined) return [];
+						return facts.findNamed(target, step.name) === undefined &&
+							!facts.wanted.has(target)
+							? fault(noAttribute(target, step.name, true), step)
+							: [];
+					});
 	// A constraint can use no measure, nor `objective`; only the language's functions.
 	const unknownCalls = calls.flatMap((call) => {
 		const name = resolveAlias(call.name);
@@ -260,7 +305,7 @@ export function unknownNames({
 				const name = type.name;
 				return known === false ? fault(noType(name), type) : [];
 			}
-			const filtered = unknownFilters(type.name, filters);
+			const filtered = unknownFilters(type.name, filters, attribute);
 			if (
 				step === undefined &&
 				quantities.some(
@@ -269,11 +314,11 @@ export function unknownNames({
 			) {
 				return filtered;
 			}
-			if (!typesRead) {
-				return [];
+			if (!typesRead || !quantitiesRead) {
+				return filtered;
 			}
 			const through =
-				step === undefined ? undefined : facts.find(type.name, step.name);
+				step === undefined ? undefined : facts.findNamed(type.name, step.name);
 			if (step !== undefined && through === undefined) {
 				const [owner, name] = [type.name, step.name];
 				return facts.wanted.has(type.name)
@@ -285,7 +330,8 @@ export function unknownNames({
 				return filtered;
 			}
 			const name = attribute.name;
-			return facts.find(owner, name) === undefined && !facts.wanted.has(owner)
+			return facts.findNamed(owner, name) === undefined &&
+				!facts.wanted.has(owner)
 				? [
 						...fault(noAttribute(owner, name, step !== undefined), attribute),
 						...filtered,

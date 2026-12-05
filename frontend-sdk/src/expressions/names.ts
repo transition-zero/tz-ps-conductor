@@ -32,40 +32,24 @@ export interface NamedReference {
  * names what it holds so far.
  */
 export function namedReferences(text: string): NamedReference[] {
-	return named(text).references;
-}
-
-/** Each function `text` calls, at each place it calls it, as far as the parser read it. */
-export function namedCalls(text: string): NameAt[] {
-	return named(text).calls;
-}
-
-interface Named {
-	references: NamedReference[];
-	calls: NameAt[];
-}
-
-function named(text: string): Named {
 	const parser = new ExpressionParser(tokenStream(text));
 	parser.removeErrorListeners();
-	const found: Named = { references: [], calls: [] };
+	const found: NamedReference[] = [];
 	collect(parser.constraint(), found);
 	return found;
 }
 
-function collect(node: ParseTree, found: Named) {
-	if (node instanceof FactorContext) {
+function collect(node: ParseTree, found: NamedReference[]) {
+	if (node instanceof FactorContext && node.arguments() === null) {
 		const head = node.head();
 		const reference = node.reference();
 		const type = head === null ? undefined : nameAt(head);
-		if (type !== undefined && node.arguments() !== null) {
-			found.calls.push(type);
-		} else if (type !== undefined && reference !== null) {
+		if (type !== undefined && reference !== null) {
 			const names = reference.name().map(nameAt);
 			if (names.every((name) => name !== undefined)) {
 				const [first, second] = names;
 				const filters = filtersOf(reference.selection());
-				found.references.push(
+				found.push(
 					second === undefined
 						? { type, attribute: first, filters }
 						: { type, step: first, attribute: second, filters },

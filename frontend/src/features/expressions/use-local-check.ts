@@ -3,11 +3,9 @@ import {
 	useQueries,
 	useQuery,
 } from "@tanstack/react-query";
+import { namedCalls } from "@tz-ps-conductor/sdk/expressions/calls";
 import { checkConstraint } from "@tz-ps-conductor/sdk/expressions/check";
-import {
-	namedCalls,
-	namedReferences,
-} from "@tz-ps-conductor/sdk/expressions/names";
+import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import type {
 	ComponentTypeDescription,
 	ConstraintCheckProblem,
@@ -102,6 +100,7 @@ export function useLocalCheck({
 			facts,
 			quantities,
 			typesRead: types !== undefined,
+			quantitiesRead: true,
 			framework,
 			findMeasure: shownName === undefined ? undefined : find,
 			shownFramework: shownName ?? framework,

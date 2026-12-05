@@ -10,13 +10,17 @@ import {
 	getCheckNetworkConstraintsMockHandler,
 	getPreviewNetworkExpressionMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { getGetFrameworkMeasuresQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { HttpResponse } from "msw";
+import {
+	getGetFrameworkConstraintVocabularyQueryKey,
+	getGetFrameworkMeasuresQueryKey,
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, describe, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { componentTypeQueryOptions } from "@/features/components/utils";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
-import { arrange, field, NETWORK } from "@/test/components";
+import { arrange, CALLIOPE, field, NETWORK } from "@/test/components";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -171,6 +175,25 @@ async function readFields(queryClient: QueryClient, token = "generators") {
 	await act(async () => {
 		await queryClient.fetchQuery(componentTypeQueryOptions("pypsa", token));
 	});
+}
+
+async function vocabularyRead(queryClient: QueryClient, framework = "pypsa") {
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData(
+				getGetFrameworkConstraintVocabularyQueryKey(framework),
+			),
+		).toBeDefined(),
+	);
+}
+
+function holdVocabulary() {
+	server.use(
+		getGetFrameworkConstraintVocabularyMockHandler(async () => {
+			await delay("infinite");
+			return { quantities: [], filter_keys: [], measure_keys: [] };
+		}),
+	);
 }
 
 async function measuresRead(queryClient: QueryClient) {
@@ -332,6 +355,38 @@ describe("a cell edit, with the facts it names read", () => {
 		},
 	);
 
+	test("bus, which only a filter key reads as bus0, is refused as an attribute", async () => {
+		// Arrange
+		const queryClient = await open();
+		await vocabularyRead(queryClient);
+		await readFields(queryClient, "links");
+
+		// Act
+		await editInCell("gas_cap", "sum(Link.bus) <= 5");
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"`Link.bus` is not a quantity a constraint can use.",
+		);
+		expect(await stored()).toBeUndefined();
+	});
+
+	test("an unknown PyPSA filter key is refused from the fields read while the vocabulary is still read", async () => {
+		// Arrange
+		holdVocabulary();
+		const queryClient = await open();
+		await readFields(queryClient);
+
+		// Act
+		await editInCell("gas_cap", 'sum(Generator[carier="wind"].p_nom) <= 5');
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Generator cannot be filtered by `carier`.",
+		);
+		expect(await stored()).toBeUndefined();
+	});
+
 	test("objective, a result, is refused", async () => {
 		// Arrange
 		await open();
@@ -373,6 +428,64 @@ describe("a cell edit, with the facts it names read", () => {
 			await screen.findByRole("textbox", { name: "Expression of gas_cap" }),
 		).toHaveValue(GAS.expression);
 		expect(screen.queryByRole("form")).not.toBeInTheDocument();
+	});
+});
+
+describe("a Calliope cell edit", () => {
+	beforeEach(() => {
+		arrangeWith([WIND, GAS], { framework: "calliope", types: CALLIOPE });
+		server.use(
+			getGetFrameworkConstraintVocabularyMockHandler({
+				quantities: [
+					{
+						name: "TechNode.flow_cap",
+						kind: "variable",
+						filter_keys: ["name", "nodes", "techs", "carriers"],
+					},
+				],
+				filter_keys: ["name", "nodes", "techs", "carriers"],
+				measure_keys: [],
+			}),
+		);
+	});
+
+	test("refuses a filter key the vocabulary does not give the quantity", async () => {
+		// Arrange
+		const queryClient = await open();
+		await vocabularyRead(queryClient, "calliope");
+
+		// Act
+		await editInCell("gas_cap", "sum(TechNode[carier=wind].flow_cap) <= 5");
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"`flow_cap` cannot be filtered by `carier`. Use `name`, `nodes`, `techs` or `carriers`.",
+		);
+		expect(await stored()).toBeUndefined();
+	});
+
+	test("writes a filter key the vocabulary gives the quantity", async () => {
+		// Arrange
+		const queryClient = await open();
+		await vocabularyRead(queryClient, "calliope");
+
+		// Act
+		await editInCell("gas_cap", "sum(TechNode[carriers=wind].flow_cap) <= 5");
+
+		// Assert
+		expect((await stored())?.constraints).toHaveLength(1);
+	});
+
+	test("writes any filter key while the vocabulary is still read", async () => {
+		// Arrange
+		holdVocabulary();
+		await open();
+
+		// Act
+		await editInCell("gas_cap", "sum(TechNode[carier=wind].flow_cap) <= 5");
+
+		// Assert
+		expect((await stored())?.constraints).toHaveLength(1);
 	});
 });
 
@@ -527,12 +640,12 @@ describe("a range write", () => {
 });
 
 describe("the form", () => {
-	test.each([['sum(Link[bus2="zone_1"].p_nom) <= 5'], ["sum(Link.p2) <= 5"]])(
-		"finds nothing unknown in a port-family member, as in %s",
-		async (typed) => {
+	test.each([['sum(Link[bus2="zone_1"].p_nom)'], ["sum(Link.p2)"]])(
+		"finds nothing unknown in a port-family member, as in %s, beside an unknown it does find",
+		async (member) => {
 			// Arrange
 			const user = userEvent.setup();
-			const queryClient = await open();
+			await open();
 			holdChecks();
 			await user.click(
 				screen.getByRole("button", {
@@ -549,23 +662,18 @@ describe("the form", () => {
 			// Act
 			fireEvent.change(
 				within(form).getByRole("textbox", { name: "expression" }),
-				{
-					target: { value: typed },
-				},
+				{ target: { value: `${member} <= sum(Link.p_nmo)` } },
 			);
 
 			// Assert
-			await waitFor(() =>
-				expect(
-					queryClient.getQueryData(
-						componentTypeQueryOptions("pypsa", "links").queryKey,
-					),
-				).toBeDefined(),
-			);
-			await act(async () => new Promise((done) => setTimeout(done, 50)));
 			expect(
-				within(form).getByRole("textbox", { name: "expression" }),
-			).not.toHaveAttribute("aria-invalid", "true");
+				await within(form).findByText(
+					/^`Link\.p_nmo` is not a quantity a constraint can use/,
+				),
+			).toBeVisible();
+			expect(
+				within(form).queryByText(/cannot be filtered|`Link\.p2`/),
+			).not.toBeInTheDocument();
 		},
 	);
 });
@@ -609,6 +717,37 @@ describe("a multi-line expression", () => {
 				{ expression: WIND.expression },
 			),
 		]);
+	});
+
+	test("is refused when pasted into Set selected cells over expressions", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		arrangeWith([WIND, GAS]);
+		await open();
+		await user.click(cell("wind_share", "expression"));
+		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+		await user.pointer({
+			keys: "[MouseRight]",
+			target: cell("gas_cap", "expression"),
+		});
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Set selected cells…" }),
+		);
+		const dialog = within(
+			await screen.findByRole("dialog", { name: "Set selected cells" }),
+		);
+		const box = dialog.getByRole("textbox", { name: "Expression" });
+		await user.click(box);
+
+		// Act
+		await user.paste('sum(Generator[carrier="wind\nfarm"].p_nom) <= 5');
+
+		// Assert
+		expect(await dialog.findByRole("alert")).toHaveTextContent(
+			"expression spans several lines",
+		);
+		expect(box).toHaveValue("");
+		expect(await stored()).toBeUndefined();
 	});
 
 	test("is refused when pasted into an open cell editor, which keeps its text", async () => {
@@ -845,28 +984,31 @@ describe("the server check", () => {
 			release();
 		});
 
-		test("a renamed row loses its mark until the check answers for its new name", async () => {
-			// Arrange
-			const user = userEvent.setup();
-			await openMarked();
-			const release = holdChecks();
-			const asked = checks.length;
+		test.each([["wind_min"], ["Wind_share"]])(
+			"a row renamed to %s loses its mark until the check answers for its new name",
+			async (to) => {
+				// Arrange
+				const user = userEvent.setup();
+				await openMarked();
+				const release = holdChecks();
+				const asked = checks.length;
 
-			// Act
-			await user.dblClick(cell("wind_share", "name"));
-			const name = await screen.findByRole("textbox", { name: "Name" });
-			await user.clear(name);
-			await user.type(name, "wind_min{Enter}");
+				// Act
+				await user.dblClick(cell("wind_share", "name"));
+				const name = await screen.findByRole("textbox", { name: "Name" });
+				await user.clear(name);
+				await user.type(name, `${to}{Enter}`);
 
-			// Assert
-			await waitFor(() => expect(checks.length).toBeGreaterThan(asked));
-			expect(marksOf("wind_share")).toEqual([]);
-			expect(marksOf("gas_cap")).toEqual(["Warning: Matches nothing."]);
-			release();
-			await waitFor(() =>
-				expect(marksOf("wind_share")).toEqual(["Error: No attribute p_nmo."]),
-			);
-		});
+				// Assert
+				await waitFor(() => expect(checks.length).toBeGreaterThan(asked));
+				expect(marksOf("wind_share")).toEqual([]);
+				expect(marksOf("gas_cap")).toEqual(["Warning: Matches nothing."]);
+				release();
+				await waitFor(() =>
+					expect(marksOf("wind_share")).toEqual(["Error: No attribute p_nmo."]),
+				);
+			},
+		);
 
 		test("a new current version saved elsewhere drops the marks until its check answers", async () => {
 			// Arrange
@@ -908,15 +1050,22 @@ describe("the server check", () => {
 		});
 	});
 
-	test("on an earlier version is not asked", async () => {
+	test("on an earlier version is held but never asked", async () => {
 		// Act
-		await renderWithRouter({
+		const { queryClient } = await renderWithRouter({
 			initialLocation: `${NETWORK}/versions/v3/components/custom_constraints`,
 		});
 		await screen.findByTestId(gridTestId.cell("wind_share", "name"));
 
 		// Assert
-		await act(async () => new Promise((done) => setTimeout(done, 50)));
+		const held = queryClient.getQueryCache().findAll({
+			predicate: ({ queryKey }) =>
+				String(queryKey[0]).endsWith("/constraints:check"),
+		});
+		expect(held).not.toHaveLength(0);
+		expect(held.map(({ state }) => state.fetchStatus)).toEqual(
+			held.map(() => "idle"),
+		);
 		expect(checks).toEqual([]);
 	});
 });

@@ -6,7 +6,6 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useCallback, useState } from "react";
 import { tickId } from "@/features/components/utils";
-import { constraintNameKey } from "@/features/constraints/constraint-draft";
 import type { ConstraintCheckSource } from "@/features/constraints/use-constraint-check-context";
 import type { DraftRow } from "@/features/drafts/draft";
 import { constraintCheckQueryOptions } from "@/features/expressions/use-constraint-check";
@@ -77,8 +76,7 @@ export function useConstraintMarks(
 			if (
 				sent === undefined ||
 				row.status === "deleted" ||
-				constraintNameKey(sent.name) !==
-					constraintNameKey(asText(row.body.name)) ||
+				sent.name !== asText(row.body.name) ||
 				sent.expression !== asText(row.body.expression)
 			)
 				return undefined;
