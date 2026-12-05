@@ -27,6 +27,7 @@ export default defineConfig({
 				"quitting.spec.ts",
 				"preferences.spec.ts",
 				"product-tips.spec.ts",
+				"notifications.spec.ts",
 				"nsis-guid.spec.ts",
 				"gurobi.spec.ts",
 				"welcome.spec.ts",

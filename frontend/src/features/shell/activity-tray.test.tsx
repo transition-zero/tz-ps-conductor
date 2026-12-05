@@ -5,7 +5,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { useImportTray } from "@/features/networks/use-import-tray";
 import { useDismissedRuns } from "@/features/runs/use-dismissed-runs";
 import {
@@ -437,4 +437,178 @@ test("after three failed reads the tray says it cannot check on solves, and keep
 		await tray.findByText("Can't check on solves. Trying again."),
 	).toBeVisible();
 	expect(tray.getByText("Solving base-2030")).toBeVisible();
+});
+
+const northSea = { project: "North Sea", name: "base-2030", id: "run-1" };
+
+function notifications() {
+	const show = vi.fn(async () => {});
+	const opened: { open?: (run: typeof northSea) => void } = {};
+	window.desktop = {
+		notifications: {
+			show,
+			onOpen: (listener) => {
+				opened.open = listener;
+				return () => {
+					opened.open = undefined;
+				};
+			},
+		},
+	};
+	const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+	onTestFinished(() => {
+		delete window.desktop;
+		hasFocus.mockRestore();
+	});
+	return { show, hasFocus, opened };
+}
+
+async function settle(...runs: Run[]) {
+	vi.useFakeTimers({
+		shouldAdvanceTime: true,
+		toFake: ["setInterval", "clearInterval"],
+	});
+	const view = await showTray(aRun());
+	await screen.findByRole("button", { name: "Activity: 1 running" });
+	server.use(getListRunsMockHandler(page(...runs)));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+	return view;
+}
+
+test("a solve that fails while the window is unfocused is notified with the tray's words", async () => {
+	// Arrange
+	const { show } = notifications();
+
+	// Act
+	await settle(
+		aRun({
+			status: "failed",
+			failure_reason: "infeasible",
+			finished_at: minutesAgo(0),
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(show).toHaveBeenCalledWith({
+			title: "Couldn't solve base-2030",
+			body: "Infeasible. The solver found no dispatch that meets every constraint.",
+			run: northSea,
+		}),
+	);
+	expect(show).toHaveBeenCalledOnce();
+});
+
+test("a solve that succeeds is notified with how long it took and the run to open", async () => {
+	// Arrange
+	const { show } = notifications();
+
+	// Act
+	await settle(
+		aRun({
+			status: "succeeded",
+			started_at: minutesAgo(4),
+			finished_at: minutesAgo(0),
+			objective: null,
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(show).toHaveBeenCalledWith({
+			title: "Solved base-2030",
+			body: "Took 4m 0s",
+			run: northSea,
+		}),
+	);
+});
+
+test("a solve that succeeds with an objective is notified with it", async () => {
+	// Arrange
+	const { show } = notifications();
+
+	// Act
+	await settle(
+		aRun({
+			status: "succeeded",
+			started_at: minutesAgo(4),
+			finished_at: minutesAgo(0),
+			objective: 1.24e9,
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(show).toHaveBeenCalledWith({
+			title: "Solved base-2030",
+			body: "Took 4m 0s · objective 1.24 × 10⁹",
+			run: northSea,
+		}),
+	);
+});
+
+test("a solve that partly converges is notified as such", async () => {
+	// Arrange
+	const { show } = notifications();
+
+	// Act
+	await settle(
+		aRun({
+			status: "succeeded",
+			finished_at: minutesAgo(0),
+			warnings: [{ type: "pf-not-converged", detail: "Not everywhere." }],
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(show).toHaveBeenCalledWith({
+			title: "Solved base-2030, partly converged",
+			body: "Power flow did not converge everywhere. Check the warnings before you use the results.",
+			run: northSea,
+		}),
+	);
+});
+
+test("the desktop app opening a run's notice opens its Solve page", async () => {
+	// Arrange
+	const { opened } = notifications();
+	const { router } = await showTray(aRun());
+	await screen.findByRole("button", { name: "Activity: 1 running" });
+
+	// Act
+	act(() => opened.open?.(northSea));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/North Sea/networks/base-2030/solve",
+		),
+	);
+	expect(router.state.location.search).toEqual({ run: "run-1" });
+});
+
+test("nothing is notified while the window is focused", async () => {
+	// Arrange
+	const { show, hasFocus } = notifications();
+	hasFocus.mockReturnValue(true);
+
+	// Act
+	await settle(aRun({ status: "succeeded", finished_at: minutesAgo(0) }));
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Activity" })).toBeVisible();
+	expect(show).not.toHaveBeenCalled();
+});
+
+test("nothing is notified for a cancelled solve", async () => {
+	// Arrange
+	const { show } = notifications();
+
+	// Act
+	await settle(aRun({ status: "cancelled", finished_at: minutesAgo(0) }));
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Activity" })).toBeVisible();
+	expect(show).not.toHaveBeenCalled();
 });
