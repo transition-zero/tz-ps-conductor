@@ -296,12 +296,15 @@ class TestResume:
         seen: list[Path] = []
 
         def fails_on_the_second(
-            root: Path, path: Path, published: Mapping[tuple[str, ...], _git.MirrorPublish]
+            root: Path,
+            path: Path,
+            published: Mapping[tuple[str, ...], _git.MirrorPublish],
+            reads: _git.CachedReads,
         ) -> bool:
             seen.append(path)
             if len(seen) == 2:
                 raise RuntimeError("interrupted")
-            return migrate_one(root, path, published)
+            return migrate_one(root, path, published, reads)
 
         monkeypatch.setattr(_git, "_migrate_network_file", fails_on_the_second)
         with pytest.raises(RuntimeError):

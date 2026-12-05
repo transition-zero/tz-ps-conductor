@@ -302,7 +302,7 @@ test("when a newer version's series fail to read, the card says so and Columns a
 	);
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	expect(await screen.findByText("No series.")).toBeVisible();
@@ -396,7 +396,7 @@ test("while a new version's rows and series are read, the grid keeps the last pa
 	);
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await waitFor(() => expect(asked).toBe(true));
 
 	// Assert
@@ -1403,7 +1403,7 @@ describe("Export", () => {
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
-		await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 		expect(track.mock.calls).toEqual([
 			["results_exported", { what: "grid", table: "generator" }],
 		]);
@@ -1655,7 +1655,7 @@ test("in Full view, Escape in Filter rows first clears the filter, then leaves F
 
 	// Assert
 	expect(filter).toHaveValue("");
-	await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 	expect(full()).toBeVisible();
 
 	// Act

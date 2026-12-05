@@ -65,6 +65,10 @@ class CurrentNetworkIndex:
         self._reads = reads
 
     @property
+    def reads(self) -> _git.CachedReads:
+        return self._reads
+
+    @property
     def is_new(self) -> bool:
         return self._index.is_new
 
@@ -157,7 +161,7 @@ class CurrentNetworkIndex:
         changed since that publish."""
         if not stale:
             return frozenset()
-        markers = _git.read_published_mirror_markers(self._root)
+        markers = _git.read_published_mirror_markers(self._root, reader=self._reads.reader)
         in_step = set()
         for network in stale:
             marker = markers.get(network.segments)
@@ -201,7 +205,7 @@ class CurrentNetworkIndex:
         blobs = dict(
             zip(
                 (network.segments for network in from_git),
-                _git.read_blobs_at_paths(self._root, entries),
+                _git.read_blobs_at_paths(self._root, entries, reader=self._reads.reader),
                 strict=True,
             )
         )

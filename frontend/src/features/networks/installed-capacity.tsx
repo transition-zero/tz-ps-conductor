@@ -9,6 +9,7 @@ import type {
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkFiguresQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { useState } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { useRefreshUnfilled } from "@/features/networks/use-refresh-unfilled";
@@ -21,7 +22,7 @@ import type {
 import { findStoredFigure } from "@/features/visualisation/stored-figure";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
-import { ArrowRight } from "@/ui/icons";
+import { ArrowRight, ChevronDownIcon, ChevronRightIcon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
 const SHOWN = 5;
@@ -95,6 +96,7 @@ export function InstalledCapacity({
 	version?: string;
 }) {
 	const { t, i18n } = useLingui();
+	const [expanded, setExpanded] = useState(false);
 	const { project, name, framework } = network;
 	const counts = network.component_counts ?? {};
 	const shown =
@@ -183,14 +185,18 @@ export function InstalledCapacity({
 		return t`${label} · ${amount}`;
 	};
 	// What the row cap of the stored figure dropped joins the tail this bar already folds.
-	const rest = parts.slice(SHOWN);
+	// A tail of one named carrier is shown by name, and the rows the cap dropped have no
+	// names, so they stay folded even when the tail is expanded.
+	const lone = parts.length === SHOWN + 1 && dropped.count === 0;
+	const listed = expanded || lone ? parts : parts.slice(0, SHOWN);
+	const folded = parts.slice(listed.length);
 	const restMw =
-		rest.reduce((sum, part) => sum + part.mw, 0) + Math.max(dropped.value, 0);
-	const restCount = rest.length + dropped.count;
+		folded.reduce((sum, part) => sum + part.mw, 0) + Math.max(dropped.value, 0);
+	const restCount = folded.length + dropped.count;
 	const drawn: Part[] =
 		restMw > 0
 			? [
-					...parts.slice(0, SHOWN),
+					...listed,
 					{
 						key: "more",
 						label: t`${i18n.number(restCount)} more`,
@@ -199,7 +205,8 @@ export function InstalledCapacity({
 						more: true,
 					},
 				]
-			: parts;
+			: listed;
+	const expandable = !expanded && folded.length > 0;
 
 	let body = null;
 	if (failed.length > 0)
@@ -259,38 +266,73 @@ export function InstalledCapacity({
 					aria-label={t`Installed capacity by carrier`}
 					className="mt-2 flex flex-col"
 				>
-					{drawn.map((part) => (
-						<li
-							key={part.key}
-							className="flex items-center gap-2 rounded-lg px-2 py-1.25 text-sm"
-						>
-							<span
-								aria-hidden
-								className="h-3 w-0.75 shrink-0 rounded-full"
-								style={{ backgroundColor: part.colour }}
-							/>
-							<span
-								className={cn(
-									"min-w-0 truncate",
-									part.more
-										? "text-muted-foreground"
-										: "text-foreground-secondary",
+					{drawn.map((part) => {
+						const row = (
+							<>
+								<span
+									aria-hidden
+									className="h-3 w-0.75 shrink-0 rounded-full"
+									style={{ backgroundColor: part.colour }}
+								/>
+								<span
+									className={cn(
+										"min-w-0 truncate",
+										part.more
+											? "text-muted-foreground"
+											: "text-foreground-secondary",
+									)}
+								>
+									{part.label}
+								</span>
+								{part.more && expandable && (
+									<ChevronRightIcon
+										aria-hidden
+										className="size-3.5 shrink-0 text-muted-foreground"
+									/>
 								)}
+								<span className="ms-auto text-foreground tabular-nums">
+									{power(part.mw)}
+								</span>
+								<span className="w-9 text-end text-muted-foreground tabular-nums">
+									{i18n.number(part.mw / drawnMw, {
+										style: "percent",
+										maximumFractionDigits: 0,
+									})}
+								</span>
+							</>
+						);
+						return part.more && expandable ? (
+							<li key={part.key}>
+								<button
+									type="button"
+									aria-expanded={false}
+									onClick={() => setExpanded(true)}
+									className="flex w-full items-center gap-2 rounded-lg px-2 py-1.25 text-start text-sm outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring"
+								>
+									{row}
+								</button>
+							</li>
+						) : (
+							<li
+								key={part.key}
+								className="flex items-center gap-2 rounded-lg px-2 py-1.25 text-sm"
 							>
-								{part.label}
-							</span>
-							<span className="ms-auto text-foreground tabular-nums">
-								{power(part.mw)}
-							</span>
-							<span className="w-9 text-end text-muted-foreground tabular-nums">
-								{i18n.number(part.mw / drawnMw, {
-									style: "percent",
-									maximumFractionDigits: 0,
-								})}
-							</span>
-						</li>
-					))}
+								{row}
+							</li>
+						);
+					})}
 				</ul>
+				{expanded && (
+					<button
+						type="button"
+						aria-expanded
+						onClick={() => setExpanded(false)}
+						className="mx-2 mt-1 inline-flex items-center gap-1 text-sm text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+					>
+						<ChevronDownIcon aria-hidden className="size-3.5" />
+						{t`Show fewer`}
+					</button>
+				)}
 			</>
 		);
 

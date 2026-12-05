@@ -39,7 +39,10 @@ type EditionNeutralKeys =
 	| "autoHeaderHeight"
 	| "resizable"
 	| "suppressMovable"
-	| "suppressNavigable";
+	| "lockPosition"
+	| "lockPinned"
+	| "suppressNavigable"
+	| "filterValueGetter";
 
 export type DataGridCellProps<TRow, TValue = unknown> = CustomCellRendererProps<
 	TRow,
@@ -50,6 +53,8 @@ type DataGridFilter = "text" | "number" | "date" | "set";
 
 export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	filter?: DataGridFilter | false;
+	// The only options the column's filter offers, one at a time; a range takes its ends.
+	filterOptions?: readonly string[];
 	groupBy?: boolean;
 	numeric?: boolean;
 	// Keeps a numeric column's name at the start, where its type puts it at the end.
@@ -172,6 +177,7 @@ const FILTERS: Record<DataGridFilter, Record<GridEditionName, string>> = {
 export function toColDef<TRow>(
 	{
 		filter,
+		filterOptions,
 		groupBy,
 		numeric,
 		nameAtStart = false,
@@ -250,6 +256,13 @@ export function toColDef<TRow>(
 		...(filter === undefined
 			? {}
 			: { filter: filter === false ? false : FILTERS[filter][edition] }),
+		...(filterOptions && {
+			filterParams: {
+				filterOptions: [...filterOptions],
+				maxNumConditions: 1,
+				inRangeInclusive: true,
+			},
+		}),
 		...(groupBy && edition === "enterprise" ? { rowGroup: true } : {}),
 		...(headerHint === undefined &&
 		headerStart === undefined &&

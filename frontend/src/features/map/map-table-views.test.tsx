@@ -440,7 +440,7 @@ test("Escape in the View menu in the Map's Full view closes the menu and keeps F
 
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-	await act(() => new Promise((done) => setTimeout(done, 10)));
+	await act(async () => new Promise((done) => setTimeout(done, 10)));
 	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
 });
 
@@ -462,7 +462,7 @@ test("Escape in the Save view dialog in the Map's Full view closes the dialog an
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog", { name: "Save view" })).toBeNull(),
 	);
-	await act(() => new Promise((done) => setTimeout(done, 10)));
+	await act(async () => new Promise((done) => setTimeout(done, 10)));
 	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
 });
 
@@ -567,7 +567,7 @@ test("on an earlier version, the View menu waits for the framework's types", asy
 				.some(([, data]) => data !== undefined),
 		).toBe(true),
 	);
-	await act(() => new Promise((done) => setTimeout(done, 50)));
+	await act(async () => new Promise((done) => setTimeout(done, 50)));
 
 	// Assert
 	const columns = await openColumns(table());
@@ -685,14 +685,14 @@ test("a failed re-read of the rows keeps the Map table's rows", async () => {
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getListComponentsQueryKey("gb", "zonal", "generators"),
 		}),
 	);
 
 	// Assert
-	await act(() => new Promise((done) => setTimeout(done, 50)));
+	await act(async () => new Promise((done) => setTimeout(done, 50)));
 	expect(
 		within(table()).getByTestId(gridTestId.cell("G1", "name")),
 	).toBeInTheDocument();
@@ -732,12 +732,12 @@ test("with the Map table closed, nothing is read again for its statistics", asyn
 	await userEvent.click(
 		within(table()).getByRole("button", { name: "Close table" }),
 	);
-	await act(() => vi.advanceTimersByTimeAsync(10));
+	await act(async () => vi.advanceTimersByTimeAsync(10));
 	asked.length = 0;
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
-	await act(() => vi.advanceTimersByTimeAsync(15_000));
+	await act(async () => queryClient.invalidateQueries());
+	await act(async () => vi.advanceTimersByTimeAsync(15_000));
 
 	// Assert
 	expect(asked).toEqual([]);
@@ -756,14 +756,14 @@ test("on an earlier version, a re-read of the rows that is not found keeps the M
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getListComponentsQueryKey("gb", "zonal", "generators"),
 		}),
 	);
 
 	// Assert
-	await act(() => new Promise((done) => setTimeout(done, 50)));
+	await act(async () => new Promise((done) => setTimeout(done, 50)));
 	expect(
 		within(table()).getByTestId(gridTestId.cell("G1", "name")),
 	).toBeInTheDocument();
@@ -785,10 +785,10 @@ test("a statistics read that fails after the Map table closes tells nothing", as
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({ queryKey: getGetCapabilitiesQueryKey() }),
 	);
-	await act(() => new Promise((done) => setTimeout(done, 100)));
+	await act(async () => new Promise((done) => setTimeout(done, 100)));
 
 	// Assert
 	expect(queryClient.getQueryState(getGetCapabilitiesQueryKey())?.status).toBe(

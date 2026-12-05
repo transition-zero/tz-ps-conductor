@@ -75,14 +75,12 @@ async function openPanel(base = NETWORK) {
 	return { ...shown, user, panel };
 }
 
-test("Open in editor in the series panel opens the full page for the attribute, filtered to the component", async () => {
+test("Open in the series panel opens the full page for the attribute, filtered to the component", async () => {
 	// Arrange
 	const { user, panel, router } = await openPanel();
 
 	// Act
-	await user.click(
-		await within(panel).findByRole("link", { name: "Open in editor" }),
-	);
+	await user.click(await within(panel).findByRole("link", { name: "Open" }));
 
 	// Assert
 	await screen.findByRole("grid", { name: "Values" });
@@ -99,13 +97,13 @@ test("Open in editor in the series panel opens the full page for the attribute, 
 	);
 });
 
-test("Open in editor on an earlier version opens that version's full page", async () => {
+test("Open on an earlier version opens that version's full page", async () => {
 	// Arrange / Act
 	const { panel } = await openPanel(`${NETWORK}/versions/v6`);
 
 	// Assert
 	const link = await within(panel).findByRole("link", {
-		name: "Open in editor",
+		name: "Open",
 	});
 	expect(link).toHaveAttribute(
 		"href",
@@ -146,7 +144,7 @@ test("a column header's series badge on an earlier version links to that version
 	);
 });
 
-test("Open in editor for G1 shows G1 alone, among G10 to G19", async () => {
+test("Open for G1 shows G1 alone, among G10 to G19", async () => {
 	// Arrange
 	const names = ["G1", ...Array.from({ length: 10 }, (_, at) => `G1${at}`)];
 	arrange({
@@ -171,9 +169,7 @@ test("Open in editor for G1 shows G1 alone, among G10 to G19", async () => {
 	const panel = await screen.findByRole("region", { name: "G1" });
 
 	// Act
-	await user.click(
-		await within(panel).findByRole("link", { name: "Open in editor" }),
-	);
+	await user.click(await within(panel).findByRole("link", { name: "Open" }));
 
 	// Assert
 	expect(
