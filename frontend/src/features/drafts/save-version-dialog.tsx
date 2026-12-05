@@ -322,15 +322,20 @@ function emptyRequired(
 	);
 }
 
-// A constraint the draft adds with a required field empty, as Add a row leaves its
-// expression; it is named by its create's id, as the grid knows it.
+// A constraint the draft adds with a required field blank, as Add a row leaves its
+// expression; spaces alone are blank, as the panel takes them. It is named by its
+// create's id, as the grid knows it.
 function emptyConstraints(part: Draft | undefined): BatchRefusal[] {
 	const { fields } = customConstraintsType();
 	return (part?.entries ?? []).flatMap((entry) =>
 		entry.op !== "create"
 			? []
 			: fields
-					.filter((field) => requiredEmpty(field, entry.body))
+					.filter(
+						(field) =>
+							field.required === true &&
+							String(entry.body[field.name] ?? "").trim() === "",
+					)
 					.map((field) => ({
 						entry: { type: entry.type, name: entry.id ?? entry.name },
 						shownName: entry.name,
