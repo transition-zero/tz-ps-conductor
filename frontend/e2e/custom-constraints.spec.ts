@@ -26,9 +26,6 @@ test("a custom constraint added in a panel, saved and solved, shows in the grid"
 		},
 	});
 	expect(created.ok()).toBe(true);
-	// Wind is free and gas is not, so a cap on wind's output binds, and each MWh more of
-	// it would save gas's marginal cost: a dual of -50, the sign linopy and PyPSA give a
-	// binding `<=` row in a minimisation.
 	const seeded = await request.post(
 		`/api/projects/${project}/networks/zonal/components:batch`,
 		{

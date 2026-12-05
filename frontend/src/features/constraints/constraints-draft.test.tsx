@@ -11,7 +11,6 @@ import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor
 import { delay, HttpResponse } from "msw";
 import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { useAddWay } from "@/features/components/use-add-way";
 import { type DraftEntry, editField } from "@/features/drafts/draft";
 import {
 	DRAFT_STORE,
@@ -1630,7 +1629,7 @@ test("a paste counts only the cells it changed, not one whose value another tab 
 	]);
 });
 
-test("a paste replayed over another tab's draft counts only the cells the replay changed", async () => {
+test("a paste replayed over another tab's draft counts only the cells the replay changed, and offers no Undo the replay replaced", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -1652,8 +1651,14 @@ test("a paste replayed over another tab's draft counts only the cells the replay
 	await user.paste("first\nsecond");
 
 	// Assert
-	await screen.findByText("Pasted into 1 cell");
+	const toast = (await screen.findByText("Pasted into 1 cell")).closest(
+		"[data-slot=toast]",
+	) as HTMLElement;
 	expect(screen.queryByText("Pasted into 2 cells")).not.toBeInTheDocument();
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(
+		within(toast).queryByRole("button", { name: "Undo" }),
+	).not.toBeInTheDocument();
 	expect((await stored())?.constraints).toEqual([
 		theirs,
 		update(
@@ -2142,14 +2147,11 @@ test("an Add in a panel that lands has the main Add open the panel next", async 
 	await typeExpression('sum(Generator[carrier="coal"].p) == 0');
 	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
 	await waitFor(() => expect(apply).toBeEnabled());
-	const release = holdIndexedDbWrites();
 	await userEvent.click(apply);
 	await findAdded("coal_out");
-	expect(useAddWay.getState().way).toBe("row");
+	await act(async () => draftsSettled());
 
 	// Act
-	release();
-	await act(async () => draftsSettled());
 	await userEvent.click(
 		screen.getByRole("button", { name: "Add custom constraint" }),
 	);
@@ -2158,6 +2160,31 @@ test("an Add in a panel that lands has the main Add open the panel next", async 
 	expect(
 		await screen.findByRole("region", { name: "New custom constraint" }),
 	).toBeVisible();
+});
+
+test("an Add in a panel not yet stored leaves the main Add adding a row", async () => {
+	// Arrange
+	await open();
+	await addInPanel();
+	await userEvent.type(within(panel()).getByLabelText("Name"), "coal_out");
+	await typeExpression('sum(Generator[carrier="coal"].p) == 0');
+	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	const release = holdIndexedDbWrites();
+	onTestFinished(release);
+	await userEvent.click(apply);
+	await findAdded("coal_out");
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Add custom constraint" }),
+	);
+
+	// Assert
+	expect(await findAdded("New custom constraint 1")).toBeVisible();
+	expect(
+		screen.queryByRole("region", { name: "New custom constraint" }),
+	).not.toBeInTheDocument();
 });
 
 test("a paste onto rows another tab deleted says so in one toast, not one a cell", async () => {
@@ -2327,4 +2354,27 @@ test("Ctrl+Enter over Expression and Description writes the description and list
 	expect((await stored())?.constraints).toEqual([
 		update("gas_cap", { description: "Cap" }, { description: "" }),
 	]);
+});
+
+test("a paste stored after the page is left says nothing there", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	const release = holdIndexedDbWrites();
+	await user.click(cell("wind_share", "description"));
+	await user.paste("first");
+	await user.click(
+		within(
+			screen.getByRole("navigation", { name: "Component types" }),
+		).getByRole("link", { name: /^Generators/ }),
+	);
+	await screen.findByRole("heading", { level: 1, name: /^Generators/ });
+
+	// Act
+	release();
+	await act(async () => draftsSettled());
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(screen.queryByText(/Pasted into/)).not.toBeInTheDocument();
 });

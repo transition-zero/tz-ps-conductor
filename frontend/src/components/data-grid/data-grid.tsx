@@ -404,6 +404,8 @@ export function DataGrid<TRow>({
 	useLayoutEffect(() => {
 		latestTakePaste.current = takePaste;
 	});
+	// Counts the pastes, so one whose write settles after a later paste's selects nothing.
+	const pastes = useRef(0);
 	// A menu Paste takes its target when the menu opens and lays out its cells once
 	// the clipboard is read, by when a sort, filter or hidden column may have moved them.
 	const paste =
@@ -425,6 +427,7 @@ export function DataGrid<TRow>({
 			}
 			const written = onPaste(cells, dropped);
 			if (written === undefined) return;
+			const pasted = ++pastes.current;
 			const { wrote } = written;
 			if (typeof wrote === "boolean") {
 				range.select(written.cells, wrote);
@@ -432,7 +435,10 @@ export function DataGrid<TRow>({
 			}
 			const before = JSON.stringify(range.current());
 			void wrote.then((landed) => {
-				if (JSON.stringify(range.current()) === before)
+				if (
+					pasted === pastes.current &&
+					JSON.stringify(range.current()) === before
+				)
 					range.select(written.cells, landed);
 			});
 		});

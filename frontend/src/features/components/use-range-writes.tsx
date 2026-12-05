@@ -182,12 +182,15 @@ export function useRangeWrites({
 			generation,
 		};
 	});
-	useLayoutEffect(
-		() => () => {
+	// A write that settles once the page has gone says nothing.
+	const left = useRef(false);
+	useLayoutEffect(() => {
+		left.current = false;
+		return () => {
+			left.current = true;
 			shown.current = { ...shown.current, editing: undefined };
-		},
-		[],
-	);
+		};
+	}, []);
 	// Each toast whose Undo still works, to its watch's unsubscribe. A closed toast
 	// stays mounted through its exit, so its Undo checks it is still here.
 	const undos = useRef(new Map<string, () => void>());
@@ -287,9 +290,11 @@ export function useRangeWrites({
 	// empties it.
 	const announce = (
 		title: string,
-		{ count, undo, skipped }: Written,
+		{ count, undo: held, skipped }: Written,
 		note?: string,
 	) => {
+		// A write that settles late can find its step already replaced.
+		const undo = held?.current() ? held : undefined;
 		if (count === 0) {
 			warn(skipped, note);
 			return;
@@ -336,15 +341,16 @@ export function useRangeWrites({
 			then(written);
 			return;
 		}
-		void written.settled.then(({ count, refused, undoable }) =>
+		void written.settled.then(({ count, refused }) => {
+			if (left.current) return;
 			then({
 				...written,
 				count,
-				undo: count === 0 || !undoable ? undefined : written.undo,
+				undo: count === 0 ? undefined : written.undo,
 				skipped: [...written.skipped, ...refused],
 				ruled: [...written.ruled, ...refused],
-			}),
-		);
+			});
+		});
 	};
 	const allCells = ({ rowIds, colIds }: CellRange, text: string) =>
 		rowIds.flatMap((rowId) => colIds.map((colId) => ({ rowId, colId, text })));

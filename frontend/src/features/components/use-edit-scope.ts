@@ -14,14 +14,14 @@ export type AddOutcome = WriteOutcome | { taken: readonly string[] };
 export interface WriteUndo {
 	undo: () => void;
 	onStale: (listener: () => void) => () => void;
+	// Whether it still takes the write back, which `onStale` hears only of later.
+	current: () => boolean;
 }
 
 // How many cells a write changed once it settled, and the cells it refused.
 export interface CellsSettled {
 	count: number;
 	refused: SkippedCells[];
-	// Whether its Undo still takes it back, which a later write can have replaced.
-	undoable: boolean;
 }
 
 export interface CellsWritten {

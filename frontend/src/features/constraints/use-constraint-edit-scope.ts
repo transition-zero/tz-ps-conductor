@@ -127,6 +127,7 @@ export function useConstraintEditScope({
 				: {
 						undo: () => useDraftUndo.getState().undoStep(project, name, step),
 						onStale: (listener) => watchStep(project, name, step, listener),
+						current: () => stepIsCurrent(project, name, step),
 					};
 		const tell = (refused: readonly string[]) => {
 			for (const title of refused) toast.add({ title, type: "error" });
@@ -185,14 +186,13 @@ export function useConstraintEditScope({
 		) => {
 			let count = 0;
 			let refusedCells = new Map<string, SkippedCells>();
-			let step: number | undefined;
 			let settle = (_: CellsSettled & { reasons: string[] }) => {};
 			const settled = new Promise<CellsSettled & { reasons: string[] }>(
 				(resolve) => {
 					settle = resolve;
 				},
 			);
-			step = write(
+			const step = write(
 				(current, refuse) => {
 					count = 0;
 					refusedCells = new Map();
@@ -225,14 +225,13 @@ export function useConstraintEditScope({
 				creates.length > 0,
 				(outcome, reasons) => {
 					if (outcome === "changed") {
-						settle({ count: 0, refused: [], reasons: [], undoable: false });
+						settle({ count: 0, refused: [], reasons: [] });
 						return;
 					}
 					settle({
 						count,
 						refused: [...refusedCells.values()],
 						reasons,
-						undoable: step !== undefined && stepIsCurrent(project, name, step),
 					});
 					if (outcome === "stored")
 						clearMarks(
