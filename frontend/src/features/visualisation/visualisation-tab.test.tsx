@@ -397,7 +397,9 @@ async function pickUp(title: string) {
 // dashboard tabs have a live region of their own.
 async function announced(text: string) {
 	await waitFor(async () => {
-		await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+		await act(async () => {
+			await new Promise((resolve) => requestAnimationFrame(resolve));
+		});
 		expect(
 			[...document.querySelectorAll('[id^="dnd-kit-announcement"]')].map(
 				({ textContent }) => textContent,

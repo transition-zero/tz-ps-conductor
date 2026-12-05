@@ -131,10 +131,6 @@ The spec is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
   Never assert on a faker value: it is random.
 - `src/test/setup.ts` keeps `server.listen({ onUnhandledFrame: "error" })`, and
   `src/styles.css` keeps `@import "shadcn/tailwind.css"`.
-- **An awaited `act` takes an async callback, and `act` comes from `src/test/render.tsx`,
-  never from `react`.** An awaited synchronous callback lets React flush after Testing
-  Library has unset its act flag, and React logs "not configured to support act" for
-  every update in that flush. Nothing fails, so CI stays green while the log fills.
 
 ## Commands and gotchas
 

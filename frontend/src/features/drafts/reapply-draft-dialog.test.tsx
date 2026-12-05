@@ -2077,8 +2077,8 @@ test("Re-apply keeps the draft's life, so another tab's rename begun on that dra
 
 	// Act
 	await act(
-		() =>
-			new Promise((resolve) =>
+		async () =>
+			new Promise<unknown>((resolve) =>
 				updateDraft(
 					"gb",
 					"zonal",
