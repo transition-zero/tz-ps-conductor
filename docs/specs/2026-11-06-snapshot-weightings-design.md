@@ -1008,4 +1008,4 @@ Sub-issues 4 and 5 together close #1025.
 - #937 becomes sub-issue 7.
 - #1303 builds the four-layer suite. Sub-issue 1 builds the part of its support code these scenarios need (decision 8).
 - #1201 (part i merged as #1227; part ii is PR #1228) sets the measures sub-issue 6 weights.
-- #1440 (CFE study, decision 8) defers weightings other than 1 to #1025. #1436 (one year at a time) also links #1025.
+- #1440 (the hourly supply study, decision 8) defers weightings other than 1 to #1025. #1436 (one year at a time) also links #1025.
