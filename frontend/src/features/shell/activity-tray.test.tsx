@@ -439,8 +439,10 @@ test("after three failed reads the tray says it cannot check on solves, and keep
 	expect(tray.getByText("Solving base-2030")).toBeVisible();
 });
 
-function notifications(clicked = false) {
-	const show = vi.fn(async () => clicked);
+const northSea = { project: "North Sea", name: "base-2030", id: "run-1" };
+
+function notifications() {
+	const show = vi.fn(async () => {});
 	window.desktop = { notifications: { show } };
 	const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
 	onTestFinished(() => {
@@ -479,19 +481,19 @@ test("a solve that fails while the window is unfocused is notified with the tray
 	await waitFor(() =>
 		expect(show).toHaveBeenCalledWith({
 			title: "Couldn't solve base-2030",
-			subtitle: "North Sea",
 			body: "Infeasible. The solver found no dispatch that meets every constraint.",
+			run: northSea,
 		}),
 	);
 	expect(show).toHaveBeenCalledOnce();
 });
 
-test("clicking the notification of a solve that succeeded opens its Solve page", async () => {
+test("a solve that succeeds is notified with how long it took and the run to open", async () => {
 	// Arrange
-	const { show } = notifications(true);
+	const { show } = notifications();
 
 	// Act
-	const { router } = await settle(
+	await settle(
 		aRun({
 			status: "succeeded",
 			started_at: minutesAgo(4),
@@ -502,16 +504,59 @@ test("clicking the notification of a solve that succeeded opens its Solve page",
 
 	// Assert
 	await waitFor(() =>
-		expect(router.state.location.pathname).toBe(
-			"/projects/North Sea/networks/base-2030/solve",
-		),
+		expect(show).toHaveBeenCalledWith({
+			title: "Solved base-2030",
+			body: "Took 4m 0s",
+			run: northSea,
+		}),
 	);
-	expect(show).toHaveBeenCalledWith({
-		title: "Solved base-2030",
-		subtitle: "North Sea",
-		body: "Took 4m 0s",
-	});
-	expect(router.state.location.search).toEqual({ run: "run-1" });
+});
+
+test("a solve that succeeds with an objective is notified with it", async () => {
+	// Arrange
+	const { show } = notifications();
+
+	// Act
+	await settle(
+		aRun({
+			status: "succeeded",
+			started_at: minutesAgo(4),
+			finished_at: minutesAgo(0),
+			objective: 1.24e9,
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(show).toHaveBeenCalledWith({
+			title: "Solved base-2030",
+			body: "Took 4m 0s · objective 1.24 × 10⁹",
+			run: northSea,
+		}),
+	);
+});
+
+test("a solve that partly converges is notified as such", async () => {
+	// Arrange
+	const { show } = notifications();
+
+	// Act
+	await settle(
+		aRun({
+			status: "succeeded",
+			finished_at: minutesAgo(0),
+			warnings: [{ type: "pf-not-converged", detail: "Not everywhere." }],
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(show).toHaveBeenCalledWith({
+			title: "Solved base-2030, partly converged",
+			body: "Power flow did not converge everywhere. Check the warnings before you use the results.",
+			run: northSea,
+		}),
+	);
 });
 
 test("nothing is notified while the window is focused", async () => {

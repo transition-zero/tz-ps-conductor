@@ -1,5 +1,4 @@
 import { useLingui } from "@lingui/react/macro";
-import { useNavigate } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useRef } from "react";
 import { useDuration } from "@/components/elapsed";
@@ -10,13 +9,12 @@ import {
 	isPartlyConverged,
 } from "@/features/runs/utils";
 
-// The desktop app's notification for a solve that ends while the window is unfocused,
-// so the toast and the tray, which say it already, are out of sight.
+/** The desktop app's notification for a solve that ends while the window is unfocused,
+ * so the toast and the tray, which say it already, are out of sight. */
 export function useEndingNotices(runs: readonly Run[] | undefined) {
 	const { t, i18n } = useLingui();
 	const failureWords = useFailureWords();
 	const duration = useDuration();
-	const navigate = useNavigate();
 	const seen = useRef(runs);
 
 	useEffect(() => {
@@ -71,14 +69,7 @@ export function useEndingNotices(runs: readonly Run[] | undefined) {
 							: t`Took ${took} · objective ${objective}`,
 				};
 			}
-			void bridge.show({ ...notice, subtitle: project }).then((clicked) => {
-				if (clicked)
-					void navigate({
-						to: "/projects/$project/networks/$name/solve",
-						params: { project, name },
-						search: { run: run.id },
-					});
-			});
+			void bridge.show({ ...notice, run: { project, name, id: run.id } });
 		}
-	}, [runs, t, i18n, failureWords, duration, navigate]);
+	}, [runs, t, i18n, failureWords, duration]);
 }

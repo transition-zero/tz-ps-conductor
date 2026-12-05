@@ -28,7 +28,7 @@ import {
 	sweepSolversAtStartUp,
 } from "./gurobi.ts";
 import { isMcpServed } from "./mcp.ts";
-import { parseNotice } from "./notifications.ts";
+import { parseNotice, solvePath } from "./notifications.ts";
 import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
@@ -758,35 +758,40 @@ function run(): void {
 		};
 	}
 
-	// Held until it settles: one the garbage collector takes no longer hears its click.
+	// Held until it is clicked or closed: one the garbage collector takes no longer hears
+	// its click.
 	const notices = new Set<Notification>();
 
-	function showNotice(value: unknown): Promise<boolean> {
+	function showNotice(value: unknown): void {
 		const notice = parseNotice(value);
 		if (notice === undefined || !Notification.isSupported()) {
-			return Promise.resolve(false);
+			return;
 		}
-		return new Promise((resolve) => {
-			const shown = new Notification(notice);
-			const settle = (clicked: boolean) => {
-				notices.delete(shown);
-				resolve(clicked);
-			};
-			shown.on("click", () => {
-				if (window !== undefined) {
-					if (window.isMinimized()) {
-						window.restore();
-					}
-					window.show();
-					app.focus({ steal: true });
-				}
-				settle(true);
-			});
-			shown.on("close", () => settle(false));
-			shown.on("failed", () => settle(false));
-			notices.add(shown);
-			shown.show();
+		const { title, body, run } = notice;
+		const shown = new Notification({
+			title,
+			subtitle: run.project,
+			// Electron shows a subtitle on macOS alone; #3103 leaves the project out on Windows only.
+			body: process.platform === "linux" ? `${run.project} · ${body}` : body,
 		});
+		shown.on("click", () => {
+			notices.delete(shown);
+			showWindow();
+			app.focus({ steal: true });
+			if (window !== undefined && backendOrigin !== undefined) {
+				loadBackend(window, `${backendOrigin}${solvePath(run)}`);
+			}
+		});
+		shown.on("close", ({ reason }) => {
+			// A Windows toast that times out moves to Action Center, where it can still be clicked.
+			// shortcut: held until clicked or quit, one per solve; cap it if that ever grows.
+			if (!(process.platform === "win32" && reason === "timedOut")) {
+				notices.delete(shown);
+			}
+		});
+		shown.on("failed", () => notices.delete(shown));
+		notices.add(shown);
+		shown.show();
 	}
 
 	function handleBridge(): void {
@@ -1035,6 +1040,10 @@ function run(): void {
 	});
 
 	void app.whenReady().then(() => {
+		// Windows shows a toast only under the AppUserModelId of the installer's shortcut.
+		if (process.platform === "win32" && app.isPackaged) {
+			app.setAppUserModelId("org.transitionzero.conductor");
+		}
 		if (!app.isPackaged) {
 			app.dock?.setIcon(DEV_ICON);
 		}

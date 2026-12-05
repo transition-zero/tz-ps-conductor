@@ -1,29 +1,40 @@
 /** `window.desktop.notifications` in the main window, which the web app's
  * `features/runs` calls when a solve ends while the window is unfocused. */
 export interface DesktopNotifications {
-	/** Resolves `true` once the person clicks it, which brings the window forward, and
-	 * `false` when it closes unclicked or cannot show. */
-	show(notice: Notice): Promise<boolean>;
+	/** Clicking it brings the window forward on the run's Solve page. */
+	show(notice: Notice): Promise<void>;
 }
 
 export interface Notice {
 	title: string;
-	/** macOS alone shows it. */
-	subtitle?: string;
 	body: string;
+	run: { project: string; name: string; id: string };
 }
 
 export function parseNotice(value: unknown): Notice | undefined {
 	if (typeof value !== "object" || value === null) {
 		return undefined;
 	}
-	const { title, subtitle, body } = value as Record<string, unknown>;
+	const { title, body, run } = value as Record<string, unknown>;
 	if (
 		typeof title !== "string" ||
 		typeof body !== "string" ||
-		(subtitle !== undefined && typeof subtitle !== "string")
+		typeof run !== "object" ||
+		run === null
 	) {
 		return undefined;
 	}
-	return subtitle === undefined ? { title, body } : { title, subtitle, body };
+	const { project, name, id } = run as Record<string, unknown>;
+	if (
+		typeof project !== "string" ||
+		typeof name !== "string" ||
+		typeof id !== "string"
+	) {
+		return undefined;
+	}
+	return { title, body, run: { project, name, id } };
+}
+
+export function solvePath({ project, name, id }: Notice["run"]): string {
+	return `/projects/${encodeURIComponent(project)}/networks/${encodeURIComponent(name)}/solve?${new URLSearchParams({ run: id })}`;
 }

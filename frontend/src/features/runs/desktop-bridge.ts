@@ -1,9 +1,9 @@
 /** The desktop app's `DesktopNotifications` (`desktop/src/notifications.ts`). */
 export interface DesktopNotifications {
-	/** `true` once the person clicks it, which brings the window forward. */
+	/** Clicking it brings the window forward on the run's Solve page. */
 	show(notice: {
 		title: string;
-		subtitle?: string;
 		body: string;
-	}): Promise<boolean>;
+		run: { project: string; name: string; id: string };
+	}): Promise<void>;
 }

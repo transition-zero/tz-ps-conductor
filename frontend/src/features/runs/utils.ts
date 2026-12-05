@@ -136,7 +136,7 @@ export const activityRunsQueryOptions = () => {
 		retry: false,
 		networkMode: "always",
 		// The desktop app notifies of a solve that ends while its window is hidden.
-		refetchIntervalInBackground: true,
+		refetchIntervalInBackground: window.desktop?.notifications !== undefined,
 		// A read that failed is tried again, so the tray can say when it cannot check.
 		refetchInterval: ({ state }) =>
 			!isClientError(state.error) &&
