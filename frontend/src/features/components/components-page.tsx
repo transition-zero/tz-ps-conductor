@@ -721,13 +721,18 @@ export function ComponentsPageCard({
 		rows: current,
 	});
 	const start = useStartingValues(editing);
-	const latestEditing = useRef(editing);
+	// Counts each change of scope and the page closing, so an add whose listings were
+	// read across one writes nothing.
+	const scopeGeneration = useRef(0);
+	const scopeKey = useRef(editing?.key);
 	useLayoutEffect(() => {
-		latestEditing.current = editing;
+		if (scopeKey.current === editing?.key) return;
+		scopeKey.current = editing?.key;
+		scopeGeneration.current += 1;
 	});
 	useLayoutEffect(
 		() => () => {
-			latestEditing.current = undefined;
+			scopeGeneration.current += 1;
 		},
 		[],
 	);
@@ -805,9 +810,9 @@ export function ComponentsPageCard({
 		if (editing === undefined) return;
 		unhide();
 		const base = noun.one;
+		const generation = scopeGeneration.current;
 		const starting = await start();
-		// The scope may have moved on, or closed, while the listings were read.
-		if (latestEditing.current?.key !== editing.key) return;
+		if (scopeGeneration.current !== generation) return;
 		const added = editing.addRow(t`New ${base}`, starting);
 		if (added === undefined) return;
 		if (remember) useAddWay.getState().setWay("row");

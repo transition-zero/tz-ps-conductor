@@ -700,6 +700,11 @@ export function FormPanel({
 	// Down to one name, each separate field takes that name's text as its single value.
 	const singleFrom = (entry: NameEntry) => {
 		const { separate } = form.state.values;
+		// A colour of the form's own goes on following the name left.
+		const colourKey = keyOf(COLOUR);
+		const kept = separate[colourKey]?.[entry.id];
+		if (kept !== undefined && kept === autoColours[entry.id])
+			setFilled((held) => ({ ...held, [colourKey]: kept }));
 		setAutoColours({});
 		setSplitAuto(false);
 		form.setFieldValue("separate", {});
@@ -770,17 +775,15 @@ export function FormPanel({
 			inUse.add(colour);
 			assigned[entry.id] = colour;
 		}
-		if (
-			Object.entries(assigned).every(
-				([id, colour]) => colourCells[Number(id)] === colour,
-			)
-		)
-			return;
-		form.setFieldValue("separate", (current) => ({
-			...current,
-			[key]: { ...current[key], ...assigned },
-		}));
-		setAutoColours((held) => ({ ...held, ...assigned }));
+		const entries = Object.entries(assigned);
+		// Recorded though a cell already shows its colour, so a later edit reads as the user's.
+		if (entries.some(([id, colour]) => autoColours[Number(id)] !== colour))
+			setAutoColours((held) => ({ ...held, ...assigned }));
+		if (entries.some(([id, colour]) => colourCells[Number(id)] !== colour))
+			form.setFieldValue("separate", (current) => ({
+				...current,
+				[key]: { ...current[key], ...assigned },
+			}));
 	}, [
 		editRow,
 		colourCells,
@@ -1261,6 +1264,8 @@ export function FormPanel({
 						event.key !== "Enter" ||
 						!(event.metaKey || event.ctrlKey) ||
 						event.nativeEvent.isComposing ||
+						// WebKit's Enter that confirms a composition.
+						event.nativeEvent.keyCode === 229 ||
 						event.repeat
 					)
 						return;

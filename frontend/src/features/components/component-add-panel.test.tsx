@@ -3730,6 +3730,36 @@ describe("starting values", () => {
 		);
 	});
 
+	test("a split colour cell the user clears stays clear, though it already showed its own colour", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to add carriers" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Add carriers" }),
+		);
+		await setText(panel, "Name", "wind");
+		await addName(panel);
+		await setText(panel, "Name 2", "onwind");
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Separate values for color/i }),
+		);
+		const second = panel.getByRole("textbox", { name: /^color for onwind/i });
+		await waitFor(() => expect(second).toHaveValue("#2a9d8f"));
+
+		// Act
+		await userEvent.clear(second);
+		await setText(panel, "Name 1", "onshore wind");
+
+		// Assert
+		expect(second).toHaveValue("");
+	});
+
 	test("the Add form's colour follows the name until it is changed, and each name takes its own", async () => {
 		// Arrange
 		arrangeCarriers();
