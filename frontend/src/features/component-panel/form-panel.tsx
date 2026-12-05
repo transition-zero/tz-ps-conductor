@@ -1298,6 +1298,7 @@ export function FormPanel({
 				return (
 					<NamesField
 						names={entries}
+						nameOf={editing.nameOf}
 						errors={entries.map((entry, index) =>
 							attempted ||
 							touched.has(entry.id) ||

@@ -879,16 +879,6 @@ export function ComponentsPageCard({
 	// discarded input starts afresh.
 	const [panel, setPanel] = useState<PanelRequest & { opened: number }>();
 	const panelHeading = useId();
-	// A constraint's panel whose row left the draft closes, so an Undo that brings the
-	// row back does not reopen it.
-	const panelRow =
-		panel?.source?.mode === "duplicate" ? undefined : panel?.source?.row;
-	if (
-		constraints &&
-		panelRow !== undefined &&
-		!draftRows.some((row) => tickId(row) === tickId(panelRow))
-	)
-		setPanel(undefined);
 	// The cells shown close once their row has no cells to show, such as when the draft
 	// changes it.
 	const cellsRow = panel?.cells;
@@ -1257,6 +1247,16 @@ export function ComponentsPageCard({
 			formCard.current?.contains(at) === true
 		);
 	};
+	// A read-only constraint whose row left the draft closes, so an Undo that brings the
+	// row back does not reopen it; a form keeps its input, and Apply says the row is gone.
+	const panelRow = panel?.source?.row;
+	if (
+		constraints &&
+		panelMode.kind === "view" &&
+		panelRow !== undefined &&
+		!draftRows.some((row) => tickId(row) === tickId(panelRow))
+	)
+		setPanel(undefined);
 	// Back to the expression of the row the panel opened on, while it shows.
 	const closeConstraint = () => {
 		const back = panel?.source?.row;

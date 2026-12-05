@@ -7,11 +7,11 @@ import {
 	getPreviewNetworkExpressionMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { HttpResponse } from "msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
-import { arrange, NETWORK } from "@/test/components";
+import { arrange, field, NETWORK } from "@/test/components";
 import {
 	holdIndexedDbWrites,
 	storedInIndexedDb,
@@ -703,3 +703,79 @@ test("a row deleted while its form is open keeps the form and its input, and App
 		),
 	).toBeVisible();
 });
+
+test("names pasted as lines keep what the type's own rule keeps, a leading U+FEFF among it", async () => {
+	// Arrange
+	await open();
+	const opened = await addInForm();
+	await userEvent.click(within(opened).getByLabelText("Name"));
+
+	// Act
+	await userEvent.paste("﻿gas_cap\n coal_cap ");
+
+	// Assert
+	const names = within(opened).getAllByRole("textbox", { name: /^Name \d/ });
+	expect(names.map((each) => (each as HTMLInputElement).value)).toEqual([
+		"﻿gas_cap",
+		"coal_cap",
+	]);
+	typeInto(expressionBox(), "sum(Generator.p_nom) <= 100");
+	const add = within(opened).getByRole("button", {
+		name: "Add 2 custom constraints to draft",
+	});
+	await waitFor(() => expect(add).toBeEnabled());
+	await userEvent.click(add);
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toMatchObject([
+			{ op: "create", name: "﻿gas_cap" },
+			{ op: "create", name: "coal_cap" },
+		]),
+	);
+});
+
+test.each(["Control", "Meta"])(
+	"after a checked expression is changed, Apply and %s+Enter write nothing until the new check answers",
+	async (modifier) => {
+		// Arrange
+		arrange({
+			supportsConstraints: true,
+			constraints: [WIND, GAS],
+			fields: { generators: [field("p_nom")] },
+		});
+		const held = "sum(Generator.p_nom) <= 2600";
+		const asked: string[] = [];
+		server.use(
+			getCheckNetworkConstraintsMockHandler(async ({ request }) => {
+				const body = (await request.json()) as ConstraintCheckRequest;
+				const expressions = body.constraints.map((each) => each.expression);
+				asked.push(...expressions);
+				if (expressions.includes(held)) await delay("infinite");
+				return {
+					constraints: body.constraints.map(({ name }) => ({
+						name,
+						problems: [],
+						quantities: [],
+					})),
+				};
+			}),
+		);
+		await open();
+		const opened = await fromRowMenu("gas_cap", "Edit…");
+		typeInto(expressionBox(), "sum(Generator.p_nom) <= 2500");
+		const apply = within(opened).getByRole("button", {
+			name: "Apply to draft",
+		});
+		await waitFor(() => expect(apply).toBeEnabled());
+
+		// Act
+		typeInto(expressionBox(), held);
+		await waitFor(() => expect(asked).toContain(held));
+		expressionBox().focus();
+		await userEvent.keyboard(`{${modifier}>}{Enter}{/${modifier}}`);
+
+		// Assert
+		expect(apply).toBeDisabled();
+		expect(form()).toBe(opened);
+		expect(await stored()).toBeUndefined();
+	},
+);

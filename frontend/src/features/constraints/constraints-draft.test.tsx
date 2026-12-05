@@ -832,36 +832,40 @@ test("Undo brings back a draft emptied by deleting the one constraint it added",
 	);
 });
 
-test("Undo of a delete does not reopen the panel the deleted added row had open", async () => {
+test("a draft-only constraint deleted while its form is open keeps the form and its input, and Apply says it is gone", async () => {
 	// Arrange
 	storeDraft([], [COAL]);
 	await open();
 	fireEvent.doubleClick(
 		await screen.findByTestId(gridTestId.cell("c1", "expression")),
 	);
-	await screen.findByRole("form", { name: "Edit coal_out" });
+	const form = await screen.findByRole("form", { name: "Edit coal_out" });
+	await userEvent.type(within(form).getByLabelText("description"), "No coal");
 	await userEvent.pointer({
 		keys: "[MouseRight]",
 		target: cell("c1", "name"),
 	});
+
+	// Act
 	await userEvent.click(
 		await screen.findByRole("menuitem", {
 			name: "Delete 1 custom constraint",
 		}),
 	);
-	await waitFor(async () => expect(await stored()).toBeUndefined());
-
-	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
 
 	// Assert
-	await waitFor(async () =>
-		expect((await stored())?.constraints).toEqual([COAL]),
-	);
-	await screen.findByTestId(gridTestId.cell("c1", "name"));
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+	expect(screen.getByRole("form", { name: "Edit coal_out" })).toBe(form);
+	expect(within(form).getByLabelText("description")).toHaveValue("No coal");
+	const apply = within(form).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
 	expect(
-		screen.queryByRole("form", { name: "Edit coal_out" }),
-	).not.toBeInTheDocument();
+		await within(form).findByText(
+			"coal_out is no longer in the draft, so nothing was applied.",
+		),
+	).toBeVisible();
+	expect(await stored()).toBeUndefined();
 });
 
 test("a tick on an added row follows it through a rename", async () => {
