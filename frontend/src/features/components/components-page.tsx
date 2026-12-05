@@ -725,6 +725,12 @@ export function ComponentsPageCard({
 	useLayoutEffect(() => {
 		latestEditing.current = editing;
 	});
+	useLayoutEffect(
+		() => () => {
+			latestEditing.current = undefined;
+		},
+		[],
+	);
 	// A row carries its component type while the type list is read again.
 	const noun = useMemo(() => {
 		const kind = componentType || (items[0]?.component_type ?? "");

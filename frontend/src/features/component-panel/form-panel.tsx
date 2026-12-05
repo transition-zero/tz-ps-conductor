@@ -522,7 +522,6 @@ export function FormPanel({
 			values: each.values,
 			axis: each.axis,
 		}));
-		// A colour the form filled gives each name its own.
 		const colourKey = keyOf(COLOUR);
 		const ownColours =
 			colourKey in filled &&
@@ -538,7 +537,9 @@ export function FormPanel({
 					name,
 				};
 				if (!ownColours) return body;
-				const color = colourFor(name, inUse);
+				// The first name keeps the colour the form shows.
+				const color =
+					index === 0 ? (filled[colourKey] ?? "") : colourFor(name, inUse);
 				inUse.add(color);
 				return { ...body, color };
 			}),
@@ -752,13 +753,11 @@ export function FormPanel({
 		const key = keyOf(COLOUR);
 		if (editRow !== undefined || colourCells === undefined || !splitAuto)
 			return;
-		const autos = new Set(Object.values(autoColours));
+		// A cell with no colour of the form's yet is new since the split, a name added or
+		// pasted, whatever it copied.
 		const ours = (id: number) => {
-			const cell = colourCells[id] ?? "";
 			const auto = autoColours[id];
-			return auto === undefined
-				? cell === filled[key] || autos.has(cell)
-				: cell === auto;
+			return auto === undefined || colourCells[id] === auto;
 		};
 		const inUse = new Set(editing.coloursInUse());
 		for (const entry of values.names)
@@ -787,7 +786,6 @@ export function FormPanel({
 		colourCells,
 		splitAuto,
 		values.names,
-		filled,
 		autoColours,
 		form,
 		editing,
@@ -1262,7 +1260,8 @@ export function FormPanel({
 					if (
 						event.key !== "Enter" ||
 						!(event.metaKey || event.ctrlKey) ||
-						event.nativeEvent.isComposing
+						event.nativeEvent.isComposing ||
+						event.repeat
 					)
 						return;
 					event.preventDefault();

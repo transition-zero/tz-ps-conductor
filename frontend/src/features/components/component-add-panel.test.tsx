@@ -3711,6 +3711,23 @@ describe("starting values", () => {
 				COLOUR_SEQUENCE[2],
 			]),
 		);
+
+		// Act
+		const last = panel.getAllByRole("textbox", { name: /^color for /i }).at(-1);
+		if (last === undefined) throw new Error("No colour cells");
+		await userEvent.clear(last);
+		await userEvent.type(last, "#123456");
+		await addName(panel);
+
+		// Assert
+		await waitFor(() =>
+			expect(cells()).toEqual([
+				"#f5c518",
+				COLOUR_SEQUENCE[1],
+				"#123456",
+				COLOUR_SEQUENCE[2],
+			]),
+		);
 	});
 
 	test("the Add form's colour follows the name until it is changed, and each name takes its own", async () => {

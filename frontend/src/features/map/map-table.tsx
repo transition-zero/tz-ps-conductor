@@ -348,6 +348,12 @@ export function MapTable({
 	useLayoutEffect(() => {
 		latestEditing.current = editing;
 	});
+	useLayoutEffect(
+		() => () => {
+			latestEditing.current = undefined;
+		},
+		[],
+	);
 	useEffect(() => {
 		if (editing === undefined) useMapTable.getState().grid?.cancelEdit();
 	}, [editing]);

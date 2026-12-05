@@ -1150,8 +1150,8 @@ export function loneReferenceTarget(
 		field.references.also_catalogue === true
 	)
 		return undefined;
-	const [target, ...others] = referenceTargets(field.references, tokens);
-	return others.length === 0 ? target : undefined;
+	if (field.references.component_types.length !== 1) return undefined;
+	return referenceTargets(field.references, tokens)[0];
 }
 
 // `text` is parsed as a person typed it; `value` is written as it is.
