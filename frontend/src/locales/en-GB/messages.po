@@ -7365,10 +7365,6 @@ msgstr "Rename"
 msgid "Rename {viewName}"
 msgstr "Rename {viewName}"
 
-#: src/features/visualisation/visualisation-tab.tsx
-msgid "Rename dashboard"
-msgstr "Rename dashboard"
-
 #: src/components/rename-dialog.tsx
 msgid "Rename network"
 msgstr "Rename network"

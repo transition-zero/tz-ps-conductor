@@ -356,12 +356,13 @@ test("renaming to a name in use keeps the field open and says why", async () => 
 	expect(await tab("Overview")).toBeVisible();
 });
 
-const title = () => screen.findByRole("button", { name: "Rename dashboard" });
+const title = () =>
+	screen.findByRole("button", { description: /Edit Dashboard name/ });
 
 test("the page title names the open dashboard, which a click renames: Enter saves, Escape cancels, and the tab follows", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
-	expect(await title()).toHaveTextContent("Overview");
+	expect(await title()).toHaveAccessibleName("Overview");
 	expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
 		"Visualisation",
 	);
