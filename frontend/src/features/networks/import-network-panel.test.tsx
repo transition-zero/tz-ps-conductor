@@ -388,6 +388,36 @@ test("an imported network's page opens while the read of that network is still i
 	expect(await screen.findByText("Saved since the import")).toBeVisible();
 });
 
+test("a failed read of the network an import opened replaces the page with the error", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const reported = vi.spyOn(console, "error").mockImplementation(() => {});
+	onTestFinished(() => reported.mockRestore());
+	const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+	onTestFinished(() => warned.mockRestore());
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			problem(500, "internal", "The stored network cannot be read."),
+		),
+	);
+	const { router } = await startImport();
+
+	// Act
+	current = succeeded(undefined, {
+		network: getGetNetworkResponseMock({
+			project: "vn",
+			name: "scigrid-de 2",
+			description: "As the import wrote it",
+		}),
+	});
+	await poll();
+
+	// Assert
+	expect(await screen.findByText(/Something went wrong/i)).toBeVisible();
+	expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2");
+	expect(screen.queryByText("As the import wrote it")).toBeNull();
+});
+
 test("a finished import forgets what was cached under its name", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });

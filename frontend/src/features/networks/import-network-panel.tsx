@@ -55,9 +55,9 @@ import {
 	countsOf,
 	fileSizeWords,
 	findImportFormat,
-	forgetCachedNetwork,
 	isFinished,
 	refusesOtherFiles,
+	resetNetworkPath,
 	seedCachedNetwork,
 	stemOf,
 } from "@/features/networks/utils";
@@ -104,7 +104,7 @@ function useImport(id: string) {
 
 function landImported(queryClient: QueryClient, imported: NetworkImport) {
 	// A network deleted under this name, here or elsewhere, may still be cached.
-	forgetCachedNetwork(queryClient, imported);
+	resetNetworkPath(queryClient, imported);
 	void queryClient.invalidateQueries({
 		queryKey: getListAllNetworksQueryKey(),
 	});

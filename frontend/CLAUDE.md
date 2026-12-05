@@ -65,11 +65,12 @@ person's approval first,** and states its reason.
 - **A route and its component read a query through one query-options call,** the SDK's
   or a feature's wrapper that fixes its parameters, so both use the same query key and
   the component reads what the route loaded.
-- **`beforeLoad` awaits `queryAgainIfCancelled(queryClient, { ...options, staleTime:
-  "static" })` from `@/lib/query-client` for what the page cannot render without,** and
-  holds any redirect that depends on data. The rest loads in `loader`, with a
-  `pendingComponent` drawn while it does. Use a bare `queryClient.query` only where
-  the hook swallows the failure, as inside `Promise.allSettled`.
+- **A route hook reads through `queryAgainIfCancelled(queryClient, { ...options,
+  staleTime: "static" })` from `@/lib/query-client`.** `beforeLoad` reads what the page
+  cannot render without, and holds any redirect that depends on data. The rest loads in
+  `loader`, with a `pendingComponent` drawn while it does. Use a bare
+  `queryClient.query` only where the hook swallows the failure, as inside
+  `Promise.allSettled`.
 - **A write invalidates what it changed where it lands** (`onSuccess`, a poll that sees
   a run settle) with the SDK's `get…QueryKey`. No per-resource invalidation files.
 - **A desktop-bridge call (`window.desktop`) goes through TanStack Query, not an

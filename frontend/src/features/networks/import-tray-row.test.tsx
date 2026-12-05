@@ -22,7 +22,14 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import {
 	rememberUpload,
 	useImportTray,
@@ -76,6 +83,14 @@ function anImport(overrides: Partial<NetworkImport> = {}): NetworkImport {
 // The place in front of the server's words, as a client renders one message.
 const REFUSED_LINK_BUS_LINE = `Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`;
 const MISALIGNED_SERIES_LINE = `Generator p_max_pu: ${MISALIGNED_SERIES.message}`;
+
+function deferred() {
+	let settle: () => void = () => {};
+	const promise = new Promise<void>((resolve) => {
+		settle = resolve;
+	});
+	return { promise, settle };
+}
 
 function problem(status: number, slug: string, detail: string) {
 	return HttpResponse.json(
@@ -357,14 +372,19 @@ test("a success stays in the tray until opened", async () => {
 	);
 });
 
-test("Open in the tray shows Page not found when the network is gone", async () => {
+test("Open in the tray draws no network while the read is held, then Page not found", async () => {
 	// Arrange
 	vi.useFakeTimers({
 		shouldAdvanceTime: true,
 		toFake: ["setInterval", "clearInterval"],
 	});
+	const asked = deferred();
+	const held = deferred();
+	onTestFinished(() => held.settle());
 	server.use(
-		getGetNetworkMockHandler(() => {
+		getGetNetworkMockHandler(async () => {
+			asked.settle();
+			await held.promise;
 			throw problem(404, "network-not-found", "No such network.");
 		}),
 	);
@@ -383,8 +403,14 @@ test("Open in the tray shows Page not found when the network is gone", async () 
 
 	// Act
 	await userEvent.click(tray.getByRole("button", { name: "Open" }));
+	await asked.promise;
+	await act(async () => {});
 
 	// Assert
+	expect(
+		screen.queryByRole("heading", { level: 1, name: "SciGRID 2035" }),
+	).toBeNull();
+	held.settle();
 	expect(
 		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();

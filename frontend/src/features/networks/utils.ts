@@ -18,7 +18,7 @@ import {
 	getGetNetworkQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { nameInUse, nextNewName } from "@/features/forms/names";
-import { NETWORKS_PAGE_SIZE } from "@/features/networks/constants";
+import { NETWORKS_PAGE_SIZE, SEEDED_AT } from "@/features/networks/constants";
 import { HOUR, labelInstant } from "@/features/networks/time-axis/timesteps";
 import type { QueuedFile } from "@/features/networks/use-import-queue";
 import { pageNumber, searchText } from "@/features/projects/utils";
@@ -27,7 +27,7 @@ import { isApiNotFound, problemOf } from "@/lib/errors";
 import { resetPath } from "@/lib/query-client";
 import { toast } from "@/ui/toast";
 
-export function forgetCachedNetwork(
+export function resetNetworkPath(
 	queryClient: QueryClient,
 	address: { project: string; name: string },
 ) {
@@ -37,12 +37,9 @@ export function forgetCachedNetwork(
 	);
 }
 
-// Stamps the seed as old as a read can be, so every page reads the network again.
-const ALREADY_STALE = 0;
-
 /**
  * Answers the read the page that opens next makes, so that page waits on nothing.
- * `forgetCachedNetwork` drops this seed, so call that first. The seed is stale, so the
+ * `resetNetworkPath` drops this seed, so call that first. The seed is stale, so the
  * page reads the network again behind what it draws: an import carries the version it
  * wrote, which a save in another tab leaves behind.
  */
@@ -50,7 +47,7 @@ export function seedCachedNetwork(queryClient: QueryClient, network: Network) {
 	queryClient.setQueryData(
 		getGetNetworkQueryKey(network.project, network.name),
 		network,
-		{ updatedAt: ALREADY_STALE },
+		{ updatedAt: SEEDED_AT },
 	);
 }
 

@@ -6,7 +6,7 @@ import {
 	type TrayEntry,
 	useImportTray,
 } from "@/features/networks/use-import-tray";
-import { forgetCachedNetwork } from "@/features/networks/utils";
+import { resetNetworkPath } from "@/features/networks/utils";
 
 // Another tab may have seen the import end while this tab's cache still holds it running.
 const succeededIn = (imported: NetworkImport | undefined) =>
@@ -37,7 +37,7 @@ export function useOpenImported() {
 		setOpen(false);
 		// Another tab may have landed the import, leaving this tab's cache of a network
 		// deleted under this name.
-		forgetCachedNetwork(queryClient, entry);
+		resetNetworkPath(queryClient, entry);
 		void navigate({
 			to: "/projects/$project/networks/$name",
 			params: { project: entry.project, name: entry.name },
