@@ -311,6 +311,23 @@ components:
         RFC 9457 Problem Details, served as application/problem+json.
         Extension members beyond those listed here are permitted and must
         be ignored rather than rejected.
+
+        Two refusals can answer any operation, so no operation lists them.
+        Each comes before the request body is read.
+
+          * 421 `/problems/misdirected-request`: a server listening on a
+            loopback address answers only a `Host` of `127.0.0.1`,
+            `localhost` or `[::1]`, on any port. A server listening on
+            another address checks `Host` only when
+            `http_server.allowed_hosts` is set, and then answers only
+            those names.
+          * 403 `/problems/cross-site-request`: wherever the `Host` check
+            applies, a request of any method but GET, HEAD and OPTIONS is
+            refused when its `Origin` is not trusted, when it carries more
+            than one `Origin`, or when it carries none and
+            `Sec-Fetch-Site` is `cross-site`. On a loopback address a
+            loopback origin or one of `http_server.allowed_origins` is
+            trusted; on another address only `http_server.allowed_origins`.
       required: [type, title, status, detail]
       properties:
         type:
