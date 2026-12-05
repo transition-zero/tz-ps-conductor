@@ -1120,6 +1120,30 @@ test("Enter on the Value cell moves focus into the cells, and Escape closes them
 	);
 });
 
+test("Enter on the Value cell of cells already open moves focus into them again", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	solved([PER_ZONE], [CELLS]);
+	await open(PAGE, "gas_per_zone");
+	await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+	await user.click(cell("gas_per_zone", "result:value"));
+	await user.keyboard("{Enter}");
+	const panel = await screen.findByRole("region", { name: "gas_per_zone" });
+	await waitFor(() =>
+		expect(panel).toContainElement(document.activeElement as HTMLElement),
+	);
+	await user.click(cell("gas_per_zone", "result:value"));
+	expect(cell("gas_per_zone", "result:value")).toHaveFocus();
+
+	// Act
+	await user.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(panel).toContainElement(document.activeElement as HTMLElement),
+	);
+});
+
 test("Close puts focus back on the Value cell that opened the cells, wherever focus went meanwhile", async () => {
 	// Arrange
 	const user = userEvent.setup();
