@@ -137,5 +137,13 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      # Maven Central answers GitHub's shared runners with 429 often enough to fail
+      # main, so the jar is fetched once and kept. The Makefile still checks its hash.
+      - name: Cache the ANTLR jar
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: backend/build/antlr
+          key: antlr-jar-${{ hashFiles('backend/Makefile') }}
+
       - name: Check the generated parser matches the grammar
         run: make grammar-check

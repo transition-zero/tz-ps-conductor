@@ -95,7 +95,7 @@ ANTLR_JAR_SHA256 = eae2dfa119a64327444672aff63e9ec35a20180dc5b8090b7a6ab85125df4
 
 $(ANTLR_JAR):
 	mkdir -p $(dir $@)
-	curl -fsSL -o $@.download $(ANTLR_JAR_URL)
+	curl -fsSL --retry 5 --retry-delay 10 -o $@.download $(ANTLR_JAR_URL)
 	echo "$(ANTLR_JAR_SHA256)  $@.download" | shasum -a 256 -c -
 	mv $@.download $@
 
