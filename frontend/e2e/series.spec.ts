@@ -383,15 +383,17 @@ async function loadCsv(
 	return dialog;
 }
 
-async function addInPanel(page: Page, name: string, bus: string) {
+// The network's only bus fills the required `bus` by itself.
+async function addInPanel(page: Page, name: string, onlyBus: string) {
 	await page
 		.getByRole("button", { name: "More ways to add generators" })
 		.click();
 	await page.getByRole("menuitem", { name: "Add in a panel…" }).click();
 	const form = page.getByRole("form", { name: "Add generators" });
 	await form.getByRole("textbox", { name: "Name" }).fill(name);
-	await form.getByRole("combobox", { name: /^bus\b/ }).fill(bus);
-	await page.getByRole("option", { name: bus, exact: true }).click();
+	await expect(form.getByRole("combobox", { name: /^bus\b/ })).toHaveValue(
+		onlyBus,
+	);
 	return form;
 }
 
