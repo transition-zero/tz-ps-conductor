@@ -28,8 +28,9 @@ class GitSettings(WarehouseSettings):
     through one git process it keeps running, rather than a process for each write. Off,
     every write starts git again. On a git older than 2.36, in a repository whose objects
     are not SHA-1, whose ``.git`` is a file, whose ``i18n.commitEncoding`` is not UTF-8,
-    whose ``core.hooksPath`` is relative or which sets ``extensions.compatObjectFormat``,
-    they stay off whatever this says."""
+    whose ``core.hooksPath`` is relative, or which sets ``extensions.compatObjectFormat``,
+    ``core.fsync``, ``core.fsyncObjectFiles`` or ``core.sharedRepository``, they stay off
+    whatever this says."""
 
 
 class NonVersionedSettings(WarehouseSettings):
