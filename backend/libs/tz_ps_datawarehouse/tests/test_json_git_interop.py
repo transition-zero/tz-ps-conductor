@@ -585,7 +585,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
     ) -> None:
         git = GitJsonNetworkWarehouse(tmp_path)
 
-        def rejected(root: Path, updates: list[_git.RefUpdate]) -> None:
+        def rejected(root: Path, updates: list[_git.RefUpdate], **_: object) -> None:
             raise GitCommandError(["update-ref", "--stdin"], 1, "interrupted")
 
         monkeypatch.setattr(_git, "update_refs", rejected)

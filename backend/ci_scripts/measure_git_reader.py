@@ -1,5 +1,6 @@
 """Time a component save, a version load and a ref lookup on the git warehouse, with its
-long-lived reader on and off (``storage.warehouse_settings.long_lived_reader``).
+long-lived reader off, with the reader on, and with the reader and in-process writes on
+(``storage.warehouse_settings.long_lived_reader`` and ``in_process_writes``).
 
 Usage: ``uv run python ci_scripts/measure_git_reader.py [--components N] [--repeats R]
 [--threads T] [--document-components D]``
@@ -97,10 +98,8 @@ def _build_generator(index: int, p_nom: float) -> ComponentModel:
     return generator
 
 
-def _build_networks(root: Path, components: int, is_on: bool) -> GitJsonNetworkWarehouse:
-    storage = StorageConfig(
-        root_path=str(root), warehouse_settings=GitSettings(long_lived_reader=is_on)
-    )
+def _build_networks(root: Path, components: int, settings: GitSettings) -> GitJsonNetworkWarehouse:
+    storage = StorageConfig(root_path=str(root), warehouse_settings=settings)
     warehouse = build_persistence(build_warehouse_dependencies(storage)).warehouse
     warehouse.projects.create(ProjectModel(name=_KEY.project))
     network = NetworkModel(project_name=_KEY.project, name=_KEY.name, framework_name=_FRAMEWORK)
@@ -141,8 +140,8 @@ def _summarise(seconds: list[float]) -> str:
     return f"{statistics.median(ordered) * 1000:.0f} ms / {p95 * 1000:.0f} ms"
 
 
-def _measure(root: Path, components: int, repeats: int, is_on: bool) -> dict[str, str]:
-    networks = _build_networks(root, components, is_on)
+def _measure(root: Path, components: int, repeats: int, settings: GitSettings) -> dict[str, str]:
+    networks = _build_networks(root, components, settings)
     saves: list[float] = []
     loads: list[float] = []
     lookups: list[float] = []
@@ -169,7 +168,7 @@ def _measure(root: Path, components: int, repeats: int, is_on: bool) -> dict[str
 
 
 def _measure_contention(root: Path, components: int, threads: int) -> list[str]:
-    networks = _build_networks(root, components, True)
+    networks = _build_networks(root, components, GitSettings())
     reader = networks.reads.reader
     assert reader is not None
     (current,) = [
@@ -229,17 +228,26 @@ def main(arguments: list[str]) -> None:
     parser.add_argument("--document-components", type=int, default=15_000)
     parsed = parser.parse_args(arguments)
     Framework.register(_GeneratorFramework())
+    settings = {
+        "reader off, writes off": GitSettings(long_lived_reader=False, in_process_writes=False),
+        "reader on, writes off": GitSettings(in_process_writes=False),
+        "reader on, writes on": GitSettings(),
+    }
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
-        off = _measure(Path(scratch) / "off", parsed.components, parsed.repeats, False)
-        on = _measure(Path(scratch) / "on", parsed.components, parsed.repeats, True)
+        measured = {
+            label: _measure(
+                Path(scratch) / f"setting {index}", parsed.components, parsed.repeats, chosen
+            )
+            for index, (label, chosen) in enumerate(settings.items())
+        }
         contention = _measure_contention(
             Path(scratch) / "threads", parsed.document_components, parsed.threads
         )
     print(f"{parsed.components} generators, {parsed.repeats} repeats, median / p95\n")
-    print("| | reader off | reader on |")
-    print("| --- | --- | --- |")
-    for name in off:
-        print(f"| {name} | {off[name]} | {on[name]} |")
+    print("| | " + " | ".join(measured) + " |")
+    print("| --- |" + " --- |" * len(measured))
+    for name in next(iter(measured.values())):
+        print(f"| {name} | " + " | ".join(row[name] for row in measured.values()) + " |")
     print()
     print("\n".join(contention))
 
