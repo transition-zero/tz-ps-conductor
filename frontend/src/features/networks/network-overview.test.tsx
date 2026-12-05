@@ -822,21 +822,16 @@ test("Reload keeps the description's draft and shows what it now reads beside it
 	await waitFor(() => expect(header().queryByText(/^Now reads:/)).toBeNull());
 });
 
-test("the rename hint shows only while the title is being edited", async () => {
+test("editing the title shows no save hint under it", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("heading", { level: 1, name: "zonal" });
-	expect(header().queryByText("Enter to save · Esc to cancel")).toBeNull();
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "zonal" }));
 
 	// Assert
-	expect(header().getByText("Enter to save · Esc to cancel")).toBeVisible();
-	await userEvent.type(
-		screen.getByRole("textbox", { name: "Network name" }),
-		"{Escape}",
-	);
+	expect(screen.getByRole("textbox", { name: "Network name" })).toBeVisible();
 	expect(header().queryByText("Enter to save · Esc to cancel")).toBeNull();
 });
 

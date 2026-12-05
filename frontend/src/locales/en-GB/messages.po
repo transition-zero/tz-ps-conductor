@@ -2930,6 +2930,10 @@ msgstr "Change any of this later in Settings."
 msgid "Change…"
 msgstr "Change…"
 
+#: src/features/components/components-page.tsx
+msgid "Changed · {changedCount}"
+msgstr "Changed · {changedCount}"
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "changed in {on}"
 msgstr "changed in {on}"
@@ -2937,6 +2941,10 @@ msgstr "changed in {on}"
 #: src/features/history/compare-table.tsx
 msgid "Changed length"
 msgstr "Changed length"
+
+#: src/features/components/components-page.tsx
+msgid "Changed only"
+msgstr "Changed only"
 
 #: src/features/networks/version-history.tsx
 #: src/features/shell/crumbs.tsx
@@ -4606,10 +4614,6 @@ msgstr "Enter the end date."
 #: src/features/networks/time-axis/timesteps.ts
 msgid "Enter the start."
 msgstr "Enter the start."
-
-#: src/features/networks/overview-header.tsx
-msgid "Enter to save · Esc to cancel"
-msgstr "Enter to save · Esc to cancel"
 
 #: src/features/components/utils.ts
 msgid "Enter true or false."

@@ -128,7 +128,7 @@ export function TypeCardHeader({
 				</div>
 				<h1
 					id={titleId}
-					className="flex min-w-0 items-center @max-3xl/toolbar:shrink-0"
+					className="flex min-w-0 items-center @max-3xl/toolbar:shrink-0 @4xl/toolbar:shrink-0"
 				>
 					<TypeSwitcher
 						project={project}
