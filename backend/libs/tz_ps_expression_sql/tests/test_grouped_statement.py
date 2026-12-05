@@ -16,6 +16,7 @@ import pytest
 from tz_ps_expression_sql import (
     AggregatePlan,
     build_aggregate_plan,
+    build_aggregate_statement,
     build_grouped_plan,
 )
 from tz_ps_expressions import parse_derived_value
@@ -31,6 +32,20 @@ _BY_CARRIER = (0, 1, 2, 2)
 _CARRIERS = 3
 
 
+def _build_grouped_plan(
+    source: ConformanceSource,
+    text: str,
+    aggregate: str,
+    *,
+    is_split_by_sign: bool = False,
+    codes: tuple[int, ...] = _BY_CARRIER,
+    count: int = _CARRIERS,
+) -> AggregatePlan:
+    plan = build_aggregate_plan(parse_derived_value(text), source)
+    assert isinstance(plan, AggregatePlan), plan
+    return build_grouped_plan(plan, aggregate, codes, count, is_split_by_sign=is_split_by_sign)
+
+
 def _build_rows(
     source: ConformanceSource,
     connection: duckdb.DuckDBPyConnection,
@@ -41,10 +56,46 @@ def _build_rows(
     codes: tuple[int, ...] = _BY_CARRIER,
     count: int = _CARRIERS,
 ) -> list[tuple[Any, ...]]:
-    plan = build_aggregate_plan(parse_derived_value(text), source)
-    assert isinstance(plan, AggregatePlan), plan
-    grouped = build_grouped_plan(plan, aggregate, codes, count, is_split_by_sign=is_split_by_sign)
+    grouped = _build_grouped_plan(
+        source, text, aggregate, is_split_by_sign=is_split_by_sign, codes=codes, count=count
+    )
     return sorted(BothPaths(source, connection).read_rows(grouped))
+
+
+def test_a_fallback_is_added_up_for_each_group_rather_than_read_at_every_timestep(
+    source: ConformanceSource,
+) -> None:
+    """g3 stores no series and reads 0.8 at every timestep, so its part of its group's sum
+    is the same at every timestep. One row for each group carries that part, in place of one
+    row for g3 at each timestep."""
+    # Arrange
+    plan = _build_grouped_plan(source, "Generator.p_max_pu", "sum")
+    leaf = plan.stored[0]
+
+    # Act
+    sql = build_aggregate_statement(plan).sql
+
+    # Assert
+    assert f"{leaf.alias}_static AS (" in sql
+    assert f"FROM {leaf.fallback} CROSS JOIN" not in sql
+
+
+def test_a_cell_that_reads_a_second_value_over_time_keeps_the_fallback_at_every_timestep(
+    source: ConformanceSource,
+) -> None:
+    """``Generator.p`` holds its own number at each timestep, so g3's one ``p_max_pu`` must
+    meet it there, and only a row at each timestep lines the two up."""
+    # Arrange
+    plan = _build_grouped_plan(source, "Generator.p_max_pu * Generator.p", "sum")
+    fallbacks = [leaf.fallback for leaf in plan.stored if leaf.fallback is not None]
+    assert fallbacks, plan
+
+    # Act
+    sql = build_aggregate_statement(plan).sql
+
+    # Assert
+    assert all(f"FROM {fallback} CROSS JOIN" in sql for fallback in fallbacks)
+    assert "_static AS (" not in sql
 
 
 def test_a_group_answers_the_sum_of_its_components_and_the_cells_behind_it(

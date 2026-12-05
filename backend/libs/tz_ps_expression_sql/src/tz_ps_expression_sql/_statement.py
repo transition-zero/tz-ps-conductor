@@ -5,7 +5,7 @@ size."""
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from tz_ps_models import ComponentKey
 
@@ -99,6 +99,16 @@ _GROUP = "group_index"
 
 _COUNT = "count"
 
+_FOLDED_AGGREGATE = "sum"
+"""The one aggregate over the components whose fallback is added up for each group. A mean
+asks for this one too, and divides the sum by the cells the answer counts."""
+
+_SUMMED = "summed"
+
+_COUNTED = "counted"
+
+_PARTS = "parts"
+
 
 @dataclass(frozen=True)
 class AggregateStatement:
@@ -124,6 +134,7 @@ class AggregateStatement:
 
 def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
     parameters: list[object] = []
+    folded = _find_folded_fallback(plan)
     parts = [
         _build_axis(plan, parameters),
         *(_build_given(leaf, parameters) for leaf in plan.given),
@@ -141,14 +152,82 @@ def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
             is_typed=_is_read_typed(plan),
         ),
         _build_weights(_WEIGHTS, plan.weighting, parameters, _find_window(plan)),
-        _build_cells(plan),
+        _build_cells(_build_cells_plan(plan, folded)),
         *(_build_divisor_cells(plan, divisor, parameters) for divisor in plan.divisors),
     ]
+    if folded is not None:
+        parts.append(_build_static_fallback(folded))
     return AggregateStatement(
-        f"WITH {', '.join(parts)} {_build_answer(plan)}",
+        f"WITH {', '.join(parts)} {_build_answer(plan, folded)}",
         tuple(parameters),
         tuple(divisor.alias for divisor in plan.divisors),
     )
+
+
+def _find_folded_fallback(plan: AggregatePlan) -> StoredLeaf | None:
+    """The leaf whose fallback this statement adds up once for each group, rather than
+    writing it out at every timestep. None keeps the rows.
+
+    A component that stores no series holds one number, so its part of a group's sum is the
+    same at every timestep. Writing that number out at each one costs a row for every
+    component and timestep the version has no series for, and the group adds them away.
+
+    Everything below needs the rows. A cell that reads a second value over time needs the
+    component's number to meet that value at each timestep. A count counts a component once
+    however many timesteps it holds, a reduction over time folded here reads the weighting
+    of each timestep, and the part below zero needs the cells apart from their sum.
+    """
+    grouping = plan.grouping
+    if grouping is None or grouping.over_time is not None or grouping.is_split_by_sign:
+        return None
+    if grouping.aggregate != _FOLDED_AGGREGATE:
+        return None
+    if not plan.has_components or not plan.has_time or plan.once is not None:
+        return None
+    if plan.reduced or plan.divisors or plan.by_timestep or plan.conditions:
+        return None
+    if len(plan.stored) != 1:
+        return None
+    leaf = plan.stored[0]
+    if leaf.fallback is None or not leaf.is_over_time or leaf.targets is not None:
+        return None
+    if leaf.is_optional or _is_typed(leaf) or plan.sql != leaf.alias:
+        return None
+    if plan.aliases - {leaf.alias, leaf.fallback}:
+        return None
+    return leaf
+
+
+def _build_cells_plan(plan: AggregatePlan, folded: StoredLeaf | None) -> AggregatePlan:
+    """The plan the cells are read from. A folded fallback is read beside them, so the leaf
+    there holds its stored rows alone."""
+    if folded is None:
+        return plan
+    return replace(plan, stored=(replace(folded, fallback=None),))
+
+
+def _build_static_fallback(leaf: StoredLeaf) -> str:
+    """What the components that store no series add to each group, as its own sum and its
+    own count of cells, in one row for each group.
+
+    Only a component with no stored row at all reads its one number, gap rows included, as
+    the rows this replaces read it. A number that is not held reads no cell, and a NaN reads
+    one, because the cells this replaces were not tested for one.
+    """
+    fallback = leaf.fallback
+    assert fallback is not None, "a folded leaf holds a fallback"
+    return (
+        f"{_build_static(leaf)} AS (SELECT named.{_GROUP}, sum({fallback}.value) AS {_SUMMED}, "
+        f"count(*) AS {_COUNTED} FROM {fallback} JOIN {_COMPONENTS} AS named "
+        f"ON named.{_COMPONENT} = {fallback}.{_COMPONENT} "
+        f"WHERE {fallback}.value IS NOT NULL AND NOT EXISTS "
+        f"(SELECT 1 FROM {_build_names(leaf)} AS stored "
+        f"WHERE stored.{_COMPONENT} = {fallback}.{_COMPONENT}) GROUP BY named.{_GROUP})"
+    )
+
+
+def _build_static(leaf: StoredLeaf) -> str:
+    return f"{leaf.alias}_static"
 
 
 def build_empty_series_select() -> str:
@@ -746,7 +825,7 @@ def _has_typed_leaf(leaves: Sequence[_ComponentLeaf]) -> bool:
     return any(_is_typed(leaf) for leaf in leaves)
 
 
-def _build_answer(plan: AggregatePlan) -> str:
+def _build_answer(plan: AggregatePlan, folded: StoredLeaf | None = None) -> str:
     """Each division reads its own cells, so each one aggregates separately, and its flag
     leads the statement: a grouped plan can answer no row at all while a division of it
     still divided by zero, so the flags must not hang off a row the answer may not hold."""
@@ -761,7 +840,7 @@ def _build_answer(plan: AggregatePlan) -> str:
     ]
     return (
         f"SELECT {', '.join(columns)} FROM {_build_flags(plan)} AS flags "
-        f"LEFT JOIN ({_build_answered(plan)}) AS answered ON true"
+        f"LEFT JOIN ({_build_answered(plan, folded)}) AS answered ON true"
     )
 
 
@@ -776,7 +855,9 @@ def _build_flags(plan: AggregatePlan) -> str:
     return f"(SELECT {found})"
 
 
-def _build_answered(plan: AggregatePlan) -> str:
+def _build_answered(plan: AggregatePlan, folded: StoredLeaf | None = None) -> str:
+    if folded is not None:
+        return _build_folded_answer(plan, folded)
     if plan.grouping is None:
         return (
             f"SELECT NULL::INTEGER AS {GROUP_COLUMN}, NULL::INTEGER AS {_TIMESTEP}, "
@@ -796,6 +877,42 @@ def _build_answered(plan: AggregatePlan) -> str:
         f"true AS {HELD_COLUMN}, count(*) AS {COUNT_COLUMN}, "
         f"{_build_negative(grouping)} AS {NEGATIVE_COLUMN} "
         f"FROM {_CELLS} GROUP BY {grouped}"
+    )
+
+
+def _build_folded_answer(plan: AggregatePlan, leaf: StoredLeaf) -> str:
+    """One row for each group and timestep, from two parts: the cells of the series the
+    version stores, and the one row for each group its fallback adds up to.
+
+    Each part carries its own sum and its own count, so this adds the parts rather than
+    counting the rows under them. A group and timestep that holds one part alone answers
+    from that part, as it answers today from the cells of it alone.
+    """
+    assert plan.grouping is not None, "a folded fallback answers a grouped plan"
+    return (
+        f"SELECT {_GROUP} AS {GROUP_COLUMN}, {_TIMESTEP}, "
+        f"sum({_SUMMED}) AS {ANSWER_COLUMN}, true AS {HELD_COLUMN}, "
+        f"sum({_COUNTED})::BIGINT AS {COUNT_COLUMN}, NULL::DOUBLE AS {NEGATIVE_COLUMN} "
+        f"FROM ({_build_cell_part()} UNION ALL {_build_static_part(leaf)}) AS {_PARTS} "
+        f"GROUP BY {_GROUP}, {_TIMESTEP}"
+    )
+
+
+def _build_cell_part() -> str:
+    return (
+        f"SELECT {_GROUP}, {_TIMESTEP}, sum({_VALUE}) AS {_SUMMED}, count(*) AS {_COUNTED} "
+        f"FROM {_CELLS} GROUP BY {_GROUP}, {_TIMESTEP}"
+    )
+
+
+def _build_static_part(leaf: StoredLeaf) -> str:
+    """The fallback's own sum and count, at each timestep the answer keeps. The axis a read
+    window narrows is the axis here, so a window reads no more of the fallback than it
+    reads of the stored rows."""
+    static = _build_static(leaf)
+    return (
+        f"SELECT {static}.{_GROUP}, axis.{_TIMESTEP}, {static}.{_SUMMED}, {static}.{_COUNTED} "
+        f"FROM {static} CROSS JOIN {_AXIS} AS axis"
     )
 
 
