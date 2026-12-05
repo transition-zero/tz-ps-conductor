@@ -4,6 +4,7 @@ import type {
 	FieldDescription,
 	TypeGlyph,
 } from "@tz-ps-conductor/sdk/generated/model";
+import type { Figures } from "@/features/constraints/constraint-results";
 
 // The Components tab's url token for a network's custom constraints, which are not a
 // component type and are listed beside them.
@@ -16,6 +17,20 @@ export const GLOBAL_CONSTRAINTS = "global_constraints";
 const EXPRESSION_FIELDS: Readonly<Record<string, readonly string[]>> = {
 	[CUSTOM_CONSTRAINTS]: ["expression"],
 };
+
+export const RESULT_FIGURES: readonly (keyof Figures)[] = [
+	"value",
+	"slack",
+	"dual",
+	"binding",
+];
+
+export const resultFigureHints = (): Record<keyof Figures, string> => ({
+	value: t`Value`,
+	slack: t`Slack`,
+	dual: t`Dual`,
+	binding: t`Binding`,
+});
 
 /** Whether a type's field holds an expression, which the SDK's `ValueType` cannot say. */
 export const isExpressionField = (type: string, field: string) =>

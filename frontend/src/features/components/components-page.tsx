@@ -206,7 +206,6 @@ interface SeriesSource {
 interface PanelRequest {
 	source?: PanelSource;
 	series?: SeriesSource;
-	// The custom constraint whose cells the panel shows.
 	cells?: DraftRow;
 	// The panel a series panel opened from, which Back shows again.
 	back?: PanelSource;
@@ -879,7 +878,25 @@ export function ComponentsPageCard({
 	const cellsResult =
 		cellsLive === undefined ? undefined : constraintResults.resultOf(cellsLive);
 	const cellsShown = cellsResult?.kind === "cells" ? cellsResult : undefined;
-	if (cellsRow !== undefined && cellsShown === undefined) setPanel(undefined);
+	const cellsCard = useRef<HTMLElement>(null);
+	// The row whose closed cells held focus, which their card took with it.
+	const [refocusCells, setRefocusCells] = useState<DraftRow>();
+	if (cellsRow !== undefined && cellsShown === undefined) {
+		if (cellsCard.current?.contains(document.activeElement))
+			setRefocusCells(cellsRow);
+		setPanel(undefined);
+	}
+	useEffect(() => {
+		if (refocusCells === undefined) return;
+		setRefocusCells(undefined);
+		if (grid.current?.isShown(refocusCells.key))
+			setAddedFocus({ rowId: refocusCells.key, colId: "result:value" });
+		else grid.current?.focus();
+	}, [refocusCells]);
+	const cellsOpened = panel?.cells === undefined ? undefined : panel.opened;
+	useEffect(() => {
+		if (cellsOpened !== undefined) cellsCard.current?.focus();
+	}, [cellsOpened]);
 	const seriesCard = useRef<HTMLElement>(null);
 	const seriesOpened = panel?.series === undefined ? undefined : panel.opened;
 	useEffect(() => {
@@ -1735,9 +1752,11 @@ export function ComponentsPageCard({
 							cellsLive !== undefined &&
 							panel !== undefined && (
 								<Card
+									ref={cellsCard}
+									tabIndex={-1}
 									aria-labelledby={panelHeading}
 									className={cn(
-										"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none",
+										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
 										barUp && "pb-28",
 									)}
 									onKeyDown={(event) => {

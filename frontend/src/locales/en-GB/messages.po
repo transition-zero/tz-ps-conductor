@@ -2697,8 +2697,7 @@ msgstr "Between the file's values"
 msgid "Between the source's values"
 msgstr "Between the source's values"
 
-#: src/features/constraints/constraint-cells-panel.tsx
-#: src/features/constraints/use-constraint-results.ts
+#: src/features/constraints/constants.ts
 #: src/features/constraints/use-global-constraint-results.ts
 msgid "Binding"
 msgstr "Binding"
@@ -4343,8 +4342,7 @@ msgstr "dropped"
 msgid "dropped with the series removal"
 msgstr "dropped with the series removal"
 
-#: src/features/constraints/constraint-cells-panel.tsx
-#: src/features/constraints/use-constraint-results.ts
+#: src/features/constraints/constants.ts
 msgid "Dual"
 msgstr "Dual"
 
@@ -8203,8 +8201,7 @@ msgstr "Skip"
 msgid "Skip setup"
 msgstr "Skip setup"
 
-#: src/features/constraints/constraint-cells-panel.tsx
-#: src/features/constraints/use-constraint-results.ts
+#: src/features/constraints/constants.ts
 #: src/features/constraints/use-global-constraint-results.ts
 msgid "Slack"
 msgstr "Slack"
@@ -9889,8 +9886,7 @@ msgid "V{staleOn} · Draft behind"
 msgstr "V{staleOn} · Draft behind"
 
 #: src/components/set-cells-dialog.tsx
-#: src/features/constraints/constraint-cells-panel.tsx
-#: src/features/constraints/use-constraint-results.ts
+#: src/features/constraints/constants.ts
 #: src/features/constraints/use-global-constraint-results.ts
 #: src/features/runs/option-rows.tsx
 #: src/features/visualisation/customise.tsx

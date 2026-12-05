@@ -9,8 +9,11 @@ import {
 import { TooltipButton } from "@/components/tooltip-button";
 import { PanelHeader } from "@/features/component-panel/panel-header";
 import {
+	RESULT_FIGURES,
+	resultFigureHints,
+} from "@/features/constraints/constants";
+import {
 	cellsCsv,
-	type Figures,
 	type ResultCell,
 	type ShownResult,
 } from "@/features/constraints/constraint-results";
@@ -19,13 +22,6 @@ import type { DraftRow } from "@/features/drafts/draft";
 import { track } from "@/features/product-tips/track";
 import { saveFile } from "@/lib/save-file";
 import { Download } from "@/ui/icons";
-
-const FIGURES: readonly (keyof Figures)[] = [
-	"value",
-	"slack",
-	"dual",
-	"binding",
-];
 
 interface CellRow {
 	id: string;
@@ -68,12 +64,7 @@ export function ConstraintCellsPanel({
 				? t`${shown} · ${timestep}`
 				: (shown ?? timestep ?? "");
 		};
-		const headers: Record<keyof Figures, string> = {
-			value: t`Value`,
-			slack: t`Slack`,
-			dual: t`Dual`,
-			binding: t`Binding`,
-		};
+		const hints = resultFigureHints();
 		return [
 			{
 				colId: "cell",
@@ -91,10 +82,11 @@ export function ConstraintCellsPanel({
 				flex: 1,
 				minWidth: 140,
 			},
-			...FIGURES.map(
+			...RESULT_FIGURES.map(
 				(field): DataGridColumn<CellRow> => ({
 					colId: field,
-					headerName: headers[field],
+					headerName: field,
+					headerHint: hints[field],
 					valueGetter: ({ data }) => {
 						const figure = data?.cell.figures[field] ?? null;
 						if (typeof figure !== "boolean") return figure;
@@ -105,6 +97,11 @@ export function ConstraintCellsPanel({
 							figure={data?.cell.figures[field] ?? null}
 						/>
 					),
+					// A spreadsheet reads 1 and 0, as Export cells writes binding.
+					exportValue: ({ cell }) => {
+						const figure = cell.figures[field];
+						return typeof figure === "boolean" ? (figure ? 1 : 0) : figure;
+					},
 					filter: field === "binding" ? "text" : "number",
 					numeric: field !== "binding",
 					initialWidth: 96,

@@ -155,7 +155,7 @@ async function shown(row: string, values: (string | null)[]) {
 	await waitFor(() => expect(figures(row)).toEqual(values));
 }
 
-test("a solved version shows each constraint's value, slack, dual and binding under Results", async () => {
+test("a solved version shows each constraint's value, slack, dual and binding beside its expression", async () => {
 	// Arrange
 	solved([WIND, BATTERY], SINGLE);
 
@@ -213,21 +213,22 @@ test("a version no solve wrote says which earlier version holds results, and ope
 	arrange({
 		supportsConstraints: true,
 		constraints: [WIND],
+		resultsRunId: "r1",
+		results: results(SINGLE),
+		versionStatuses: { v6: "succeeded" },
 		versions: [version("v6", 6, "succeeded"), version("v7", 7, "not_run")],
 	});
-
-	// Act
 	await open();
-
-	// Assert
 	const banner = await screen.findByRole("status");
 	expect(banner).toHaveTextContent(
 		"Results are for v6, the last version with results. v7 has not been solved.",
 	);
-	expect(within(banner).getByRole("link", { name: "Open v6" })).toHaveAttribute(
-		"href",
-		`${NETWORK}/versions/v6/components/custom_constraints`,
-	);
+
+	// Act
+	await userEvent.click(within(banner).getByRole("link", { name: "Open v6" }));
+
+	// Assert
+	await shown("wind_share", ["214,380", "0", "18.3", "Yes"]);
 });
 
 test("a solved version reads the results of its own version", async () => {
@@ -386,7 +387,7 @@ test("a failed read of the results shows the problem's detail", async () => {
 	expect(figures("wind_share")).toEqual(["—", "—", "—", "—"]);
 });
 
-test("with Results on, a draft-renamed constraint takes its saved name back", async () => {
+test("a draft-renamed constraint takes its saved name back, and its figures with it", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	solved([WIND, BATTERY], SINGLE);
@@ -402,6 +403,7 @@ test("with Results on, a draft-renamed constraint takes its saved name back", as
 	await waitFor(() =>
 		expect(cell("wind_share", "name")).toHaveTextContent("wind_min"),
 	);
+	expect(figures("wind_share")).toEqual(["—", "—", "—", "—"]);
 
 	// Act
 	await rename("wind_share");
@@ -410,6 +412,7 @@ test("with Results on, a draft-renamed constraint takes its saved name back", as
 	await waitFor(() =>
 		expect(cell("wind_share", "name")).toHaveTextContent("wind_share"),
 	);
+	await shown("wind_share", ["214,380", "0", "18.3", "Yes"]);
 	expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -742,25 +745,26 @@ test("an earlier version no solve wrote says which version before it holds resul
 		supportsConstraints: true,
 		constraints: [WIND],
 		currentVersion: "v9",
+		resultsRunId: "r1",
+		results: results(SINGLE),
+		versionStatuses: { v7: "succeeded" },
 		versions: [
 			version("v7", 7, "succeeded"),
 			version("v8", 8, "not_run"),
 			version("v9", 9, "not_run"),
 		],
 	});
-
-	// Act
 	await open(`${NETWORK}/versions/v8/components/custom_constraints`);
-
-	// Assert
 	const banner = await screen.findByRole("status");
 	expect(banner).toHaveTextContent(
 		"Results are for v7, the last version with results. v8 has not been solved.",
 	);
-	expect(within(banner).getByRole("link", { name: "Open v7" })).toHaveAttribute(
-		"href",
-		`${NETWORK}/versions/v7/components/custom_constraints`,
-	);
+
+	// Act
+	await userEvent.click(within(banner).getByRole("link", { name: "Open v7" }));
+
+	// Assert
+	await shown("wind_share", ["214,380", "0", "18.3", "Yes"]);
 });
 
 test("Binding sorts per-cell constraints by how many cells bind, and Value leaves their count out", async () => {
@@ -922,6 +926,11 @@ test("a per-cell constraint's Value cell opens its cells read-only in the side p
 
 	// Assert
 	await waitFor(() => expect(panelRows(panel)).toHaveLength(6));
+	expect(
+		within(panel)
+			.getAllByRole("columnheader")
+			.map((header) => header.textContent?.trim()),
+	).toEqual(["Component", "value", "slack", "dual", "binding"]);
 	expect(panelRows(panel)).toEqual([
 		["Z1 gas", "2,000", "0", "-42.1", "Yes"],
 		["Z2 gas", "2,000", "0", "-17.8", "Yes"],
@@ -1089,17 +1098,21 @@ test("an earlier version opens the cells of its own results", async () => {
 	expect(panelRows(panel)[0]).toEqual(["Z1 gas", "2,000", "0", "-42.1", "Yes"]);
 });
 
-test("Escape closes the cells and puts focus back on the Value cell that opened them", async () => {
+test("Enter on the Value cell moves focus into the cells, and Escape closes them and puts focus back on the Value cell", async () => {
 	// Arrange
-	solved([WIND, PER_ZONE], [SINGLE[0] as ConstraintResult, CELLS]);
-	await open();
+	const user = userEvent.setup();
+	solved([PER_ZONE], [CELLS]);
+	await open(PAGE, "gas_per_zone");
 	await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
-	const panel = await openCells("gas_per_zone");
-	await waitFor(() => expect(panelRows(panel)).toHaveLength(6));
-	await userEvent.click(cell("wind_share", "description"));
+	await user.click(cell("gas_per_zone", "result:value"));
+	await user.keyboard("{Enter}");
+	const panel = await screen.findByRole("region", { name: "gas_per_zone" });
+	await waitFor(() =>
+		expect(panel).toContainElement(document.activeElement as HTMLElement),
+	);
 
 	// Act
-	fireEvent.keyDown(panel, { key: "Escape" });
+	await user.keyboard("{Escape}");
 
 	// Assert
 	await waitFor(() =>
@@ -1108,6 +1121,94 @@ test("Escape closes the cells and puts focus back on the Value cell that opened 
 	await waitFor(() =>
 		expect(cell("gas_per_zone", "result:value")).toHaveFocus(),
 	);
+});
+
+test("Close puts focus back on the Value cell that opened the cells, wherever focus went meanwhile", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	solved([WIND, PER_ZONE], [SINGLE[0] as ConstraintResult, CELLS]);
+	await open();
+	await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+	const panel = await openCells("gas_per_zone");
+	await user.click(cell("wind_share", "description"));
+
+	// Act
+	await user.click(within(panel).getByRole("button", { name: "Close" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "gas_per_zone" })).toBeNull(),
+	);
+	await waitFor(() =>
+		expect(cell("gas_per_zone", "result:value")).toHaveFocus(),
+	);
+});
+
+test("cells that close as their results fail to read put focus back on the Value cell", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	solved([PER_ZONE], [CELLS]);
+	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
+	await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+	const panel = await openCells("gas_per_zone");
+	const exportCells = within(panel).getByRole("button", {
+		name: "Export cells",
+	});
+	await user.click(cell("gas_per_zone", "description"));
+	exportCells.focus();
+	server.use(
+		getGetNetworkResultsMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/internal-error",
+					title: "Failed",
+					status: 500,
+					detail: "The store is down.",
+				},
+				{
+					status: 500,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+
+	// Act
+	await act(async () => queryClient.refetchQueries());
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "gas_per_zone" })).toBeNull(),
+	);
+	await waitFor(() =>
+		expect(cell("gas_per_zone", "result:value")).toHaveFocus(),
+	);
+});
+
+test("a copy of the cells' figures reads binding as 1 or 0, as Export cells writes it", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	solved([PER_ZONE], [CELLS]);
+	await open(PAGE, "gas_per_zone");
+	await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+	const panel = await openCells("gas_per_zone");
+	await waitFor(() => expect(panelRows(panel)).toHaveLength(6));
+	await user.click(within(panel).getByTestId(gridTestId.cell("1", "dual")));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+
+	const copied: Record<string, string> = {};
+
+	// Act
+	fireEvent.copy(document.activeElement ?? document.body, {
+		clipboardData: {
+			setData: (type: string, text: string) => {
+				copied[type] = text;
+			},
+		},
+	});
+
+	// Assert
+	expect(copied["text/plain"]).toBe("-17.8\t1\n0\t0");
 });
 
 test("a draft edit to a constraint whose cells are open closes them, and its Undo leaves them closed", async () => {

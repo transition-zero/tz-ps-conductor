@@ -4,6 +4,10 @@ import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/c
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { createElement, useEffect, useMemo, useRef } from "react";
 import type { DataGridCellProps, DataGridColumn } from "@/components/data-grid";
+import {
+	RESULT_FIGURES,
+	resultFigureHints,
+} from "@/features/constraints/constants";
 import { ConstraintResultFigure } from "@/features/constraints/constraint-result-figure";
 import {
 	type Figures,
@@ -15,12 +19,9 @@ import type { DraftRow } from "@/features/drafts/draft";
 
 type Figure = keyof Figures;
 
-const FIGURES: readonly Figure[] = ["value", "slack", "dual", "binding"];
-
 // Prefixed, so no field of the type can share a column's id.
 const columnOf = (figure: Figure) => `result:${figure}`;
 
-// The field the results follow.
 const BESIDE = "expression";
 
 export interface ConstraintResults {
@@ -128,17 +129,9 @@ export function useConstraintResults({
 	useEffect(() => {
 		openCells.current = onOpenCells;
 	}, [onOpenCells]);
-	const hints = useMemo(
-		(): Record<Figure, string> => ({
-			value: t`Value`,
-			slack: t`Slack`,
-			dual: t`Dual`,
-			binding: t`Binding`,
-		}),
-		[t],
-	);
-	const beside = useMemo(() => {
-		const columns = FIGURES.map(
+	const { beside, besideFields } = useMemo(() => {
+		const hints = resultFigureHints();
+		const columns = RESULT_FIGURES.map(
 			(field): DataGridColumn<DraftRow> => ({
 				colId: columnOf(field),
 				headerName: field,
@@ -187,30 +180,26 @@ export function useConstraintResults({
 				cellClass: "text-foreground-secondary",
 			}),
 		);
-		return { [BESIDE]: columns };
-	}, [t, i18n, resultOf, hints]);
-	const besideFields = useMemo(
-		() =>
-			FIGURES.map(
-				(field): FieldDescription => ({
-					name: columnOf(field),
-					display_name: hints[field],
-					value_type: field === "binding" ? "bool" : "float",
-					unit: null,
-					default: null,
-					required: false,
-					series_support: "none",
-					is_output: true,
-					kind: "result",
-					curve: null,
-					references: null,
-					default_rank: null,
-					group: "constraint",
-					paired_input: null,
-				}),
-			),
-		[hints],
-	);
+		const fields = RESULT_FIGURES.map(
+			(field): FieldDescription => ({
+				name: columnOf(field),
+				display_name: hints[field],
+				value_type: field === "binding" ? "bool" : "float",
+				unit: null,
+				default: null,
+				required: false,
+				series_support: "none",
+				is_output: true,
+				kind: "result",
+				curve: null,
+				references: null,
+				default_rank: null,
+				group: "constraint",
+				paired_input: null,
+			}),
+		);
+		return { beside: { [BESIDE]: columns }, besideFields: fields };
+	}, [t, i18n, resultOf]);
 	return {
 		beside,
 		besideFields,
