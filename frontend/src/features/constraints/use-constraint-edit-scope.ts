@@ -7,6 +7,7 @@ import { useMemo } from "react";
 import type {
 	CellsSettled,
 	EditScope,
+	ImportLeft,
 	WriteUndo,
 } from "@/features/components/use-edit-scope";
 import { type SkippedCells, tickId } from "@/features/components/utils";
@@ -256,14 +257,33 @@ export function useConstraintEditScope({
 		// Every write as one draft change. `settled` answers, on every outcome, how many
 		// cells the run it settled changed, the cells it refused, and the refusals as
 		// sentences; a refused row's cells keep their marks.
+		// An import keeps its Undo though it empties the draft, hears what it left out, and
+		// writes `whole` values, which a multi-line expression takes as the form's do.
 		const writeCells = (
 			writes: readonly { row: DraftRow; field: string; value: unknown }[],
-			creates: readonly (Constraint & { id: string })[] = [],
+			{
+				creates = [],
+				keepEmptied = creates.length > 0,
+				left,
+				whole = false,
+			}: {
+				creates?: readonly (Constraint & { id: string })[];
+				keepEmptied?: boolean;
+				left?: (left: ImportLeft) => void;
+				whole?: boolean;
+			} = {},
 		) => {
 			let count = 0;
 			let refusedCells = new Map<string, SkippedCells>();
+			let refusedNames: string[] = [];
+			let changedRows = new Set<string>();
 			let stored:
-				| { count: number; refusedCells: typeof refusedCells }
+				| {
+						count: number;
+						refusedCells: typeof refusedCells;
+						refusedNames: readonly string[];
+						changedRows: ReadonlySet<string>;
+				  }
 				| undefined;
 			let settle = (_: CellsSettled & { reasons: string[] }) => {};
 			const settled = new Promise<CellsSettled & { reasons: string[] }>(
@@ -275,7 +295,9 @@ export function useConstraintEditScope({
 				(current, refuse) => {
 					count = 0;
 					refusedCells = new Map();
-					const spread = spreadIn(current, writes);
+					refusedNames = [];
+					changedRows = new Set();
+					const spread = whole ? NO_ROWS : spreadIn(current, writes);
 					const edited = writes.reduce((next, { row, field, value }) => {
 						const after = change(
 							next,
@@ -297,37 +319,60 @@ export function useConstraintEditScope({
 							},
 							spread,
 						);
-						if (!sameValue(after, next)) count += 1;
+						if (!sameValue(after, next)) {
+							count += 1;
+							changedRows.add(tickId(row));
+						}
 						return after;
 					}, current);
-					return creates.reduce(
-						(next, each) =>
-							addConstraint(next, each, each.id, takenIn()(next), (why) => {
-								const named = each.name;
-								refuse(t`${named} was not added: ${why}`);
-							}),
-						edited,
+					// By key, the name each is taken by, kept as each create lands rather than
+					// read again from the whole list.
+					const takenBy = new Map(
+						takenIn()(edited).map((each) => [constraintNameKey(each), each]),
 					);
+					return creates.reduce((next, each) => {
+						const named = each.name;
+						const held = takenBy.get(constraintNameKey(named));
+						if (held !== undefined) {
+							refusedNames.push(named);
+							const why = t`${held} is already in use.`;
+							refuse(t`${named} was not added: ${why}`);
+							return next;
+						}
+						takenBy.set(constraintNameKey(named), named);
+						return addConstraint(next, each, each.id);
+					}, edited);
 				},
-				creates.length > 0,
+				keepEmptied,
 				(outcome, reasons) => {
 					if (outcome === "changed") {
 						settle({ count: 0, refused: [], reasons: [] });
 						return;
 					}
-					const run = stored ?? { count, refusedCells };
+					const run = stored ?? {
+						count,
+						refusedCells,
+						refusedNames,
+						changedRows,
+					};
 					settle({
 						count: run.count,
 						refused: [...run.refusedCells.values()],
 						reasons,
 					});
-					if (outcome === "stored")
-						clearMarks(
-							writes.filter(({ row }) => !run.refusedCells.has(tickId(row))),
-						);
+					if (outcome !== "stored") return;
+					clearMarks(
+						writes.filter(({ row }) => !run.refusedCells.has(tickId(row))),
+					);
+					left?.({
+						rows: writes
+							.filter(({ row }) => !run.changedRows.has(tickId(row)))
+							.map(({ row }) => row),
+						names: run.refusedNames,
+					});
 				},
 				() => {
-					stored = { count, refusedCells };
+					stored = { count, refusedCells, refusedNames, changedRows };
 				},
 			);
 			return { undo: stepUndo(step), settled };
@@ -366,10 +411,9 @@ export function useConstraintEditScope({
 					settled: settled.then(({ reasons: _, ...each }) => each),
 				};
 			},
-			importRows: (writes, creates) => {
-				const { undo, settled } = writeCells(
-					writes,
-					creates.map((each) => ({
+			importRows: (writes, creates, stored) => {
+				const { undo, settled } = writeCells(writes, {
+					creates: creates.map((each) => ({
 						name: each.name,
 						expression: asText(each.expression),
 						...(typeof each.description === "string" && {
@@ -377,7 +421,10 @@ export function useConstraintEditScope({
 						}),
 						id: crypto.randomUUID(),
 					})),
-				);
+					keepEmptied: true,
+					left: stored,
+					whole: true,
+				});
 				void settled.then(({ reasons }) => tell(reasons));
 				return undo;
 			},

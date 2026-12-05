@@ -151,7 +151,7 @@ page tests stay green unchanged as the components regression guard.
 | --- | --- |
 | The table is `ComponentGrid` with the shared toolbar (filter, Changed, full view, Export) and no column chooser, statistics or series badge | Page test |
 | A Name or Description cell edit writes the constraint part; one Undo takes it back | Page test reading the stored record |
-| A name clash ignoring case, a blank name or NUL is refused in the cell, the form and the import | Page test per route |
+| A name clash ignoring case, a blank name or NUL is refused in the cell and the form; the import refuses a blank name, NUL or a name given twice in any case, and takes a name the table holds in another case as that constraint, to update, skip or rename | Page test per route |
 | Selection bar Edit, Duplicate, Export selected and Delete; Delete, Restore and Revert write the constraint part | Page test |
 | A save refusal and Go to cell land on an added constraint | Page test with an `invalid-constraints` problem |
 | Add a row adds "New custom constraint N" marked missing; the save will not send it | Page test |
