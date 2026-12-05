@@ -22,9 +22,18 @@ import {
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import {
+	DRAFT_STORE,
+	draftKey,
+	draftsSettled,
+	updateConstraints,
+} from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	holdIndexedDbWrites,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import { installMultipartFormData } from "@/test/multipart-form-data";
 import {
 	act,
@@ -1233,4 +1242,112 @@ test("a constraint refusal whose type list cannot be read sends version_save_ref
 			{ what: "constraints", reason: "invalid-constraints" },
 		],
 	]);
+});
+
+test("a constraint added with no expression keeps Save off, listed with the required fields left empty, and Go to cell reaches it", async () => {
+	// Arrange
+	storeDraft(
+		[],
+		[
+			{
+				op: "create",
+				type: "custom_constraints",
+				name: "New custom constraint 1",
+				id: "n1",
+				body: { expression: "" },
+			},
+		],
+	);
+	await open();
+	const dialog = await openSave();
+	const empty = within(
+		dialog.getByRole("list", { name: "Required fields left empty" }),
+	);
+	expect(empty.getByText("New custom constraint 1")).toBeVisible();
+	expect(dialog.getByRole("button", { name: /^Save v/ })).toBeDisabled();
+
+	// Act
+	await userEvent.click(empty.getByRole("button", { name: "Go to cell" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("n1", "expression")),
+		).toHaveFocus(),
+	);
+	expect(batches).toEqual([]);
+});
+
+test("a constraint added with no expression while Save waits for the draft to be stored is not sent", async () => {
+	// Arrange
+	storeDraft([], [EDIT_GAS]);
+	await open();
+	const dialog = await openSave();
+	const release = holdIndexedDbWrites();
+	act(() => {
+		updateConstraints("gb", "zonal", "v7", (part) => ({
+			...part,
+			entries: part.entries.map((entry) =>
+				entry.op === "update"
+					? { ...entry, patch: { expression: "sum(Generator.p_nom) <= 2600" } }
+					: entry,
+			),
+		}));
+	});
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+
+	// Act
+	act(() => {
+		updateConstraints("gb", "zonal", "v7", (part) => ({
+			...part,
+			entries: [
+				...part.entries,
+				{
+					op: "create",
+					type: "custom_constraints",
+					name: "New custom constraint 1",
+					id: "n1",
+					body: { expression: "" },
+				},
+			],
+		}));
+	});
+	release();
+
+	// Assert
+	await waitFor(() => expect(dialog.getByLabelText("Title")).toBeEnabled());
+	expect(
+		dialog.getByRole("list", { name: "Required fields left empty" }),
+	).toBeVisible();
+	expect(batches).toEqual([]);
+});
+
+test("a constraint added with an expression of spaces alone keeps Save off, listed with the required fields left empty", async () => {
+	// Arrange
+	storeDraft(
+		[],
+		[
+			{
+				op: "create",
+				type: "custom_constraints",
+				name: "New custom constraint 1",
+				id: "n1",
+				body: { expression: "   " },
+			},
+		],
+	);
+	await open();
+
+	// Act
+	const dialog = await openSave();
+
+	// Assert
+	expect(
+		within(
+			dialog.getByRole("list", { name: "Required fields left empty" }),
+		).getByText("New custom constraint 1"),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: /^Save v/ })).toBeDisabled();
+	expect(batches).toEqual([]);
 });

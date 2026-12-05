@@ -240,8 +240,7 @@ export function useRangeWrites({
 			now.rows,
 			now.fields,
 			now.series,
-			checkboxesOnly,
-			listUnwritable,
+			{ checkboxesOnly, listUnwritable, rules: now.editing ?? editing },
 		);
 		return {
 			written: accepted,

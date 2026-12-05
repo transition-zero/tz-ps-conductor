@@ -27,6 +27,7 @@ import type {
 	DataGridHandle,
 	KeptEdit,
 } from "@/components/data-grid";
+import type { EditScope } from "@/features/components/use-edit-scope";
 import {
 	CUSTOM_CONSTRAINTS,
 	GLOBAL_CONSTRAINTS,
@@ -1209,8 +1210,16 @@ export function planCells(
 	rows: readonly DraftRow[],
 	fields: readonly FieldDescription[],
 	series: TypeSeries,
-	checkboxesOnly = false,
-	listUnwritable = false,
+	{
+		checkboxesOnly = false,
+		listUnwritable = false,
+		rules,
+	}: {
+		checkboxesOnly?: boolean;
+		listUnwritable?: boolean;
+		// The type's own rules, which refuse a row or a field's text.
+		rules?: Pick<EditScope, "editable" | "fieldProblem">;
+	} = {},
 ): {
 	writes: CellWrite[];
 	skipped: SkippedCells[];
@@ -1252,6 +1261,14 @@ export function planCells(
 		}
 		const name = field.name;
 		const apart = heldApart(row, field, series);
+		const typed =
+			"text" in cell
+				? cell.text
+				: typeof cell.value === "string"
+					? cell.value
+					: undefined;
+		const problem =
+			typed === undefined ? undefined : rules?.fieldProblem?.(name, typed);
 		if (field.is_output) {
 			skip(readOnly(name));
 		} else if (row.status === "deleted") {
@@ -1260,6 +1277,10 @@ export function planCells(
 			skip(t`${name} is not a checkbox`);
 		} else if (apart !== undefined) {
 			skip(apart);
+		} else if (rules !== undefined && !rules.editable(row)) {
+			skip(readOnly(name));
+		} else if (problem !== undefined) {
+			skip(problem);
 		} else if (
 			field.required === true &&
 			blank("text" in cell ? cell.text : cell.value)

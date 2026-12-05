@@ -59,12 +59,14 @@ import {
 	type TypeSeries,
 	tickId,
 } from "@/features/components/utils";
+import { isExpressionField } from "@/features/constraints/constants";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
 	type BatchRefusal,
 	shownOrEmpty,
 	shownValue,
 } from "@/features/drafts/utils";
+import { ExpressionText } from "@/features/expressions/expression-text";
 import { FieldHelp } from "@/features/forms/field-help";
 import { hasFieldHelp } from "@/features/forms/utils";
 import { cssColour } from "@/features/networks/utils";
@@ -77,6 +79,7 @@ import { unboundedAsNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { ChartLineIcon, PlusIcon, Undo2Icon } from "@/ui/icons";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 export interface ComponentGridProps
 	extends Pick<
@@ -90,6 +93,8 @@ export interface ComponentGridProps
 		| "clearOf"
 	> {
 	label: string;
+	// The url token of the type shown.
+	type: string;
 	fields: readonly FieldDescription[];
 	visible: ReadonlySet<string>;
 	rows: DraftRow[];
@@ -137,6 +142,8 @@ export interface ComponentGridProps
 	besideFields?: readonly FieldDescription[];
 	nameNote?: (row: DraftRow) => ReactNode;
 	onOpenSeries?: (row: DraftRow, field: FieldDescription) => void;
+	// Enter or a double-click on an expression, which the grid does not edit.
+	onOpenExpression?: (row: DraftRow) => void;
 	// Previews a series' chip on hover and focus.
 	seriesCard?: SeriesCardContext;
 	// Offers "Add series" on an empty cell of a field that takes one.
@@ -474,7 +481,8 @@ function DraftedCell({
 	field: string;
 	label: string;
 	numeric: boolean;
-	saved: string;
+	// None where the cell's own hover card shows it whole.
+	saved: string | undefined;
 	// Revert takes back component edits only.
 	revertible?: boolean;
 	children: ReactNode;
@@ -565,13 +573,14 @@ function NameCell({
 	);
 }
 
-// A cell holds a series, a curve or an output, none of which it edits, and a row the
-// draft deletes edits nothing.
-function editableIn(field: FieldDescription, series: TypeSeries) {
+// A cell holds a series, a curve, an output or an expression, none of which it edits,
+// and a row the draft deletes edits nothing.
+function editableIn(field: FieldDescription, series: TypeSeries, type: string) {
 	return (row: DraftRow) => {
 		const value = row.body[field.name];
 		return (
 			!field.is_output &&
+			!isExpressionField(type, field.name) &&
 			row.status !== "deleted" &&
 			stepsOf(series, field.name, row.key) === undefined &&
 			(typeof value !== "object" || value === null)
@@ -581,6 +590,7 @@ function editableIn(field: FieldDescription, series: TypeSeries) {
 
 export function ComponentGrid({
 	label,
+	type,
 	fields,
 	visible,
 	rows,
@@ -613,6 +623,7 @@ export function ComponentGrid({
 	besideFields,
 	nameNote,
 	onOpenSeries,
+	onOpenExpression,
 	seriesCard,
 	onAddSeries,
 	opensSeries: chipOpens,
@@ -721,6 +732,8 @@ export function ComponentGrid({
 				revert: () => {},
 				revertible: () => false,
 				rename: undefined,
+				deleteRows: undefined,
+				restoreRow: undefined,
 				retry: () => {},
 			},
 		[lastScope],
@@ -737,6 +750,10 @@ export function ComponentGrid({
 	useLayoutEffect(() => {
 		addSeries.current = onAddSeries;
 	}, [onAddSeries]);
+	const openExpression = useRef(onOpenExpression);
+	useLayoutEffect(() => {
+		openExpression.current = onOpenExpression;
+	}, [onOpenExpression]);
 	const menuItems = useMemo(() => {
 		const range = writes?.menuItems;
 		if (range === undefined && rowMenuItems === undefined) return undefined;
@@ -851,7 +868,8 @@ export function ComponentGrid({
 			(row.status === undefined || row.status === "updated") &&
 			stepsOf(draftSeries, field.name, row.key) !== undefined;
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
-			const canEdit = editableIn(field, series);
+			const canEdit = editableIn(field, series, type);
+			const expression = isExpressionField(type, field.name);
 			const counted = seriesCounts.get(field.name) ?? 0;
 			const isBool = isTrueFalse(field);
 			return {
@@ -935,6 +953,17 @@ export function ComponentGrid({
 					const plain =
 						cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
+						) : expression ? (
+							<Tooltip>
+								<TooltipTrigger
+									render={<span className="block min-w-0 truncate font-mono" />}
+								>
+									<ExpressionText text={cell.text} />
+								</TooltipTrigger>
+								<TooltipContent className="max-w-xl font-mono break-all whitespace-pre-wrap">
+									{cell.text}
+								</TooltipContent>
+							</Tooltip>
 						) : cell.kind === "series" ? (
 							<span
 								data-slot="series-cell"
@@ -1020,7 +1049,7 @@ export function ComponentGrid({
 							field={field.name}
 							label={field.display_name}
 							numeric={numeric}
-							saved={savedText(field, data, held)}
+							saved={expression ? undefined : savedText(field, data, held)}
 							revertible={!held}
 						>
 							{value}
@@ -1040,16 +1069,26 @@ export function ComponentGrid({
 				initialWidth: columnWidth(headerOf(field), besideName(field, counted)),
 				minWidth: headerWidth(headerOf(field), besideName(field, counted)),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
+				...(expression && {
+					onOpen: (row: DraftRow) => openExpression.current?.(row),
+				}),
 				...(editable && {
 					editable: (row: DraftRow) =>
-						scope.current !== undefined && canEdit(row),
+						scope.current !== undefined &&
+						canEdit(row) &&
+						scope.current.editable(row),
 					editor: isBool ? BoolEditor : FieldEditor,
 				}),
 				...(editable &&
 					isBool && {
 						onSpace: (row: DraftRow) => {
 							const edit = scope.current?.edit;
-							if (edit === undefined || !canEdit(row)) return false;
+							if (
+								edit === undefined ||
+								!canEdit(row) ||
+								scope.current?.editable(row) === false
+							)
+								return false;
 							const value = missing(field, row)
 								? undefined
 								: isSet(row.body, field.name)
@@ -1097,7 +1136,8 @@ export function ComponentGrid({
 								...column,
 								editable: (row: DraftRow) =>
 									row.status !== "deleted" &&
-									scope.current?.rename !== undefined,
+									scope.current?.rename !== undefined &&
+									scope.current.editable(row),
 								editor: NameEditor,
 							}
 						: column,
@@ -1127,7 +1167,9 @@ export function ComponentGrid({
 						cellClass: "font-medium",
 						...(editable && {
 							editable: (row: DraftRow) =>
-								row.status !== "deleted" && scope.current?.rename !== undefined,
+								row.status !== "deleted" &&
+								scope.current?.rename !== undefined &&
+								scope.current.editable(row),
 							editor: NameEditor,
 						}),
 					} satisfies DataGridColumn<DraftRow>,
@@ -1153,6 +1195,7 @@ export function ComponentGrid({
 		opensSeries,
 		addsSeries,
 		seriesLink,
+		type,
 	]);
 
 	return (

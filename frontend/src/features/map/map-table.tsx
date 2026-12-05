@@ -571,6 +571,7 @@ export function MapTable({
 							) : (
 								<ComponentGrid
 									ref={registerGrid}
+									type={type}
 									label={typeLabel(type)}
 									fields={columnFields}
 									visible={visible}

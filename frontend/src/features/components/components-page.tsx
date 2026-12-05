@@ -27,17 +27,18 @@ import {
 import { type DataGridHandle, inGridPopup } from "@/components/data-grid";
 import { PopupContainer } from "@/components/popup-container";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
-import { TooltipButton } from "@/components/tooltip-button";
 import { ComponentPanel } from "@/features/component-panel/component-panel";
 import { DiscardDialog } from "@/features/component-panel/discard-dialog";
 import { namesCarrier } from "@/features/component-panel/panel-fields";
 import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
 import { AddMenu } from "@/features/components/add-menu";
 import { AddRow } from "@/features/components/add-row";
+import { ChangedFilter } from "@/features/components/changed-filter";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DeleteDialog } from "@/features/components/delete-dialog";
 import { ExportMenu } from "@/features/components/export-menu";
+import { FullViewButton } from "@/features/components/full-view-button";
 import { GridBesidePanel } from "@/features/components/grid-beside-panel";
 import {
 	type DroppedFiles,
@@ -51,9 +52,11 @@ import {
 } from "@/features/components/type-card";
 import { TypeList } from "@/features/components/type-list";
 import { useAddWay } from "@/features/components/use-add-way";
+import { useChangedOnly } from "@/features/components/use-changed-only";
 import { useColumnViews } from "@/features/components/use-column-views";
 import { useDeleteComponents } from "@/features/components/use-delete-components";
 import type { EditScope } from "@/features/components/use-edit-scope";
+import { useFullView } from "@/features/components/use-full-view";
 import { useStartingValues } from "@/features/components/use-starting-values";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeList } from "@/features/components/use-type-list";
@@ -102,7 +105,6 @@ import {
 } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
-import { inPlaceDialogClass } from "@/features/drafts/use-save-shortcut";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { type BatchRefusal, sentCell, singular } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -125,7 +127,6 @@ import {
 	WindowDropTag,
 	WindowDropTitle,
 } from "@/features/shell/window-drop";
-import { trapTab } from "@/lib/trap-tab";
 import { cn } from "@/lib/utils";
 import { Card } from "@/ui/card";
 import {
@@ -133,14 +134,11 @@ import {
 	DownloadIcon,
 	ListFilterIcon,
 	Loader2Icon,
-	Maximize2Icon,
-	Minimize2Icon,
 	PencilIcon,
 	Trash2Icon,
 	XIcon,
 } from "@/ui/icons";
-import { toast, useToastContainer } from "@/ui/toast";
-import { Toggle } from "@/ui/toggle";
+import { toast } from "@/ui/toast";
 
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
@@ -300,34 +298,6 @@ export function ComponentsPageCard({
 	// A confirmed delete hands focus on once it is written; the dialog then moves none.
 	const confirmed = useRef(false);
 	const [quickFilter, setQuickFilter] = useState("");
-	const [full, setFull] = useState(false);
-	const fullView = useRef<HTMLDivElement>(null);
-	useToastContainer(full ? fullView : undefined);
-	useEffect(() => {
-		if (!full) return;
-		// Tab stays in the full view, which covers the page. An Escape a form, a menu, a
-		// dialog, a field or a grid's popup takes is theirs; a search box takes one only
-		// to clear its text, and says so by preventing its default.
-		const keys = (event: KeyboardEvent) => {
-			const region = fullView.current;
-			if (event.key === "Tab" && region !== null) trapTab(region, event);
-			const owner =
-				event.target instanceof Element
-					? event.target.closest(
-							'form, [role="menu"], [role="dialog"], input:not([type="checkbox"]):not([type="radio"]):not([type="search"]), textarea',
-						)
-					: null;
-			const taken =
-				inGridPopup(event.target) || (owner !== null && owner !== region);
-			// The grid takes its keys after the document hears them, so this waits for it.
-			if (event.key === "Escape" && !taken)
-				setTimeout(() => {
-					if (!event.defaultPrevented) setFull(false);
-				});
-		};
-		document.addEventListener("keydown", keys);
-		return () => document.removeEventListener("keydown", keys);
-	}, [full]);
 	const [ticked, setTicked] = useState(NO_TICKS);
 	const [shownTicked, setShownTicked] = useState(NO_TICKS);
 	const [view, setView] = useState<{ count: number; filtered: boolean }>();
@@ -373,6 +343,7 @@ export function ComponentsPageCard({
 	const counts = network.data?.component_counts ?? {};
 	const summary = typeItems?.find((each) => each.url_token === type);
 	const label = typeLabel(type);
+	const { full, setFull, ref: fullView, region } = useFullView(label);
 	const lower = typeNoun(type);
 	// A read that failed again after it once answered keeps what it answered.
 	const error =
@@ -498,8 +469,7 @@ export function ComponentsPageCard({
 		network: network.data,
 		versionId: current?.version,
 	});
-	const changedOnly =
-		version === undefined && new URLSearchParams(typed).has("changed");
+	const changedOnly = useChangedOnly(version);
 	const changedKeys = useMemo(() => {
 		const keys = seriesChangedNames(savedSeries, draftSeries, series);
 		for (const row of draftRows)
@@ -1245,7 +1215,6 @@ export function ComponentsPageCard({
 		new Set(columnFields.map((each) => each.name)),
 	);
 	const onlyCount = i18n.number(only.size);
-	const changedCount = i18n.number(changedKeys.size);
 	const exportCsv = (allColumns: boolean) =>
 		exportShown(grid.current, {
 			type,
@@ -1259,19 +1228,7 @@ export function ComponentsPageCard({
 		});
 
 	return (
-		<div
-			ref={fullView}
-			{...(full && {
-				role: "dialog",
-				"data-full-view": "",
-				"aria-modal": true,
-				"aria-label": t`${label}, full view`,
-			})}
-			className={cn(
-				"flex min-h-0 flex-1 flex-col",
-				full && ["fixed inset-0 z-50 bg-background p-3", inPlaceDialogClass],
-			)}
-		>
+		<div {...region}>
 			<PopupContainer value={full ? fullView : undefined}>
 				<GridBesidePanel
 					panelKey={panel?.series === undefined ? "component" : "series"}
@@ -1297,33 +1254,10 @@ export function ComponentsPageCard({
 									<>
 										{version === undefined &&
 											(changedKeys.size > 0 || changedOnly) && (
-												<Toggle
-													size="sm"
+												<ChangedFilter
+													count={changedKeys.size}
 													pressed={changedOnly}
-													onPressedChange={(pressed) =>
-														void navigate({
-															to: ".",
-															search: ({
-																changed: _,
-																...rest
-															}: Record<string, unknown>) =>
-																pressed ? { ...rest, changed: true } : rest,
-														})
-													}
-													title={t`Changed only`}
-													className="shrink-0 gap-1.5 rounded-full border border-border-strong text-foreground-secondary data-pressed:border-brand/40 data-pressed:bg-brand/10 data-pressed:text-brand data-pressed:shadow-none"
-												>
-													<PencilIcon className="size-3.5" />
-													<span className="@max-5xl/toolbar:sr-only">
-														{t`Changed · ${changedCount}`}
-													</span>
-													<span
-														aria-hidden
-														className="hidden tabular-nums @max-5xl/toolbar:inline"
-													>
-														{changedCount}
-													</span>
-												</Toggle>
+												/>
 											)}
 										{only.size > 0 && (
 											<span className="flex h-7 min-w-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm @max-5xl/toolbar:ps-2">
@@ -1375,16 +1309,7 @@ export function ComponentsPageCard({
 									onChange={choose}
 									onResetWidths={() => grid.current?.resetColumnWidths()}
 								/>
-								<TooltipButton
-									variant="ghost"
-									size="icon-sm"
-									label={full ? t`Exit full view (Esc)` : t`Full view`}
-									aria-label={full ? t`Exit full view` : t`Full view`}
-									side="bottom"
-									onClick={() => setFull(!full)}
-								>
-									{full ? <Minimize2Icon /> : <Maximize2Icon />}
-								</TooltipButton>
+								<FullViewButton full={full} onToggle={() => setFull(!full)} />
 								<span
 									aria-hidden
 									className="h-5 w-px bg-border @max-sm/toolbar:hidden"
@@ -1450,6 +1375,7 @@ export function ComponentsPageCard({
 							) : (
 								<ComponentGrid
 									ref={grid}
+									type={type}
 									timesteps={axis}
 									timestepsFailed={axisError !== undefined}
 									label={label}
@@ -1731,7 +1657,7 @@ export function ComponentsPageCard({
 						return false;
 					}}
 				/>
-				{canImport && (
+				{canImport && description.data !== undefined && (
 					<ImportDialog
 						open={importing}
 						dropped={dropped}

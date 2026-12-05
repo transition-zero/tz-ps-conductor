@@ -160,7 +160,6 @@ test("a solved version shows each constraint's value, slack, dual and binding un
 	await open();
 
 	// Assert
-	expect(screen.getByRole("switch", { name: "Results" })).toBeChecked();
 	expect(leafColumns()).toEqual([
 		"name",
 		"expression",
@@ -175,22 +174,7 @@ test("a solved version shows each constraint's value, slack, dual and binding un
 	expect(cell("wind_share", "value")).toHaveClass("text-foreground-secondary");
 });
 
-test("turning Results off hides the results columns", async () => {
-	// Arrange
-	solved([WIND, BATTERY], SINGLE);
-	await open();
-	await shown("wind_share", ["214,380", "0", "18.3", "Yes"]);
-
-	// Act
-	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
-
-	// Assert
-	await waitFor(() =>
-		expect(leafColumns()).toEqual(["name", "expression", "description"]),
-	);
-});
-
-test("a version no solve wrote starts with Results off, and on shows its results empty without reading any", async () => {
+test("a version no solve wrote shows its results columns empty without reading any", async () => {
 	// Arrange
 	const reads: URL[] = [];
 	arrange({ supportsConstraints: true, constraints: [WIND] });
@@ -200,12 +184,9 @@ test("a version no solve wrote starts with Results off, and on shows its results
 			return results(SINGLE);
 		}),
 	);
-	await open();
-	const toggle = screen.getByRole("switch", { name: "Results" });
-	expect(toggle).not.toBeChecked();
 
 	// Act
-	await userEvent.click(toggle);
+	await open();
 
 	// Assert
 	await waitFor(() => expect(leafColumns()).toContain("value"));
@@ -938,17 +919,14 @@ test("a version that keeps a run's results but reads not solved shows none, as i
 			return results(SINGLE);
 		}),
 	);
+
+	// Act
 	await open();
+
+	// Assert
 	expect(await screen.findByRole("status")).toHaveTextContent(
 		"v7 has not been solved.",
 	);
-	const toggle = screen.getByRole("switch", { name: "Results" });
-	expect(toggle).not.toBeChecked();
-
-	// Act
-	await userEvent.click(toggle);
-
-	// Assert
 	await waitFor(() => expect(leafColumns()).toContain("value"));
 	expect(figures("wind_share")).toEqual(["—", "—", "—", "—"]);
 	expect(reads).toEqual([]);

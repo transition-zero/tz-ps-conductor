@@ -1379,7 +1379,7 @@ msgstr "{label} of {component}"
 msgid "{label} operator"
 msgstr "{label} operator"
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-full-view.ts
 msgid "{label}, full view"
 msgstr "{label}, full view"
 
@@ -2946,9 +2946,9 @@ msgstr "Change any of this later in Settings."
 msgid "Change…"
 msgstr "Change…"
 
-#: src/features/components/components-page.tsx
-msgid "Changed · {changedCount}"
-msgstr "Changed · {changedCount}"
+#: src/features/components/changed-filter.tsx
+msgid "Changed · {shown}"
+msgstr "Changed · {shown}"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "changed in {on}"
@@ -2958,7 +2958,7 @@ msgstr "changed in {on}"
 msgid "Changed length"
 msgstr "Changed length"
 
-#: src/features/components/components-page.tsx
+#: src/features/components/changed-filter.tsx
 msgid "Changed only"
 msgstr "Changed only"
 
@@ -3881,8 +3881,18 @@ msgid "Custom"
 msgstr "Custom"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "custom constraint"
+msgstr "custom constraint"
+
+#: src/features/networks/utils.ts
 msgid "Custom constraint"
 msgstr "Custom constraint"
+
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "custom constraints"
+msgstr "custom constraints"
 
 #: src/features/constraints/custom-constraints.tsx
 msgctxt "inside a sentence"
@@ -4116,6 +4126,7 @@ msgstr "Derived values added"
 msgid "Derived values removed"
 msgstr "Derived values removed"
 
+#: src/features/constraints/constants.ts
 #: src/features/constraints/constraint-panel.tsx
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/drafts/save-version-dialog.tsx
@@ -4715,13 +4726,13 @@ msgstr "excluding {named}"
 msgid "Existing"
 msgstr "Existing"
 
-#: src/features/components/components-page.tsx
+#: src/features/components/full-view-button.tsx
 #: src/features/map/map-controls.tsx
 #: src/features/map/map-pane.tsx
 msgid "Exit full view"
 msgstr "Exit full view"
 
-#: src/features/components/components-page.tsx
+#: src/features/components/full-view-button.tsx
 #: src/features/map/map-pane.tsx
 msgid "Exit full view (Esc)"
 msgstr "Exit full view (Esc)"
@@ -4765,6 +4776,7 @@ msgstr "Exporting"
 msgid "Exporting {title}"
 msgstr "Exporting {title}"
 
+#: src/features/constraints/constants.ts
 #: src/features/constraints/constraint-panel.tsx
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/history/compare-table.tsx
@@ -4994,7 +5006,7 @@ msgstr "From year"
 msgid "Full"
 msgstr "Full"
 
-#: src/features/components/components-page.tsx
+#: src/features/components/full-view-button.tsx
 #: src/features/map/map-controls.tsx
 #: src/features/visualisation/chart-card.tsx
 #: src/features/visualisation/table-card.tsx
@@ -7524,7 +7536,6 @@ msgid "result"
 msgstr "result"
 
 #: src/features/component-panel/use-group-names.ts
-#: src/features/components/results-switch.tsx
 #: src/features/components/use-group-labels.ts
 #: src/features/components/use-view-labels.ts
 #: src/features/visualisation/views.ts

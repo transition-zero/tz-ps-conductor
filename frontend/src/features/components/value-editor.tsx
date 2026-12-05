@@ -21,14 +21,14 @@ export function ValueEditor({
 	typed,
 }: DataGridEditorProps<DraftRow>) {
 	const { t, i18n } = useLingui();
-	const { fields, edit } = useEditScope();
+	const { fields, edit, fieldProblem } = useEditScope();
 	const setCells = use(SetCellsContext);
 	const field = fields.find((each) => each.name === colId);
 	if (field === undefined) return null;
 	const value = row.body[colId];
 	const defaultText = shownDefault(i18n, field);
 	const label = field.display_name;
-	const component = row.key;
+	const component = row.body.name;
 	return (
 		<TextCellEditor
 			label={t`${label} of ${component}`}
@@ -43,7 +43,12 @@ export function ValueEditor({
 			}
 			numeric={field.value_type === "float" || field.value_type === "int"}
 			cell={cell}
-			check={(text) => parseTyped(field, text)}
+			check={(text) => {
+				const problem = fieldProblem?.(field.name, text);
+				return problem === undefined
+					? parseTyped(field, text)
+					: { error: problem };
+			}}
 			onCommit={(parsed) => {
 				edit(row, field.name, parsed);
 				return keptAs(field.name, parsed);

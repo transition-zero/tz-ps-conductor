@@ -159,6 +159,63 @@ const update = (name: string, patch: object, before: object) => ({
 	before,
 });
 
+test("Changed shows only the constraints the draft changes", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Add constraint" }));
+	const name = within(panel()).getByLabelText("Name");
+	await userEvent.clear(name);
+	await userEvent.type(name, "coal_out");
+	await typeExpression('sum(Generator[carrier="coal"].p) == 0');
+	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+	await findAdded("coal_out");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Changed · 1" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("wind_share", "name")),
+		).toBeNull(),
+	);
+	expect(screen.queryByTestId(gridTestId.cell("gas_cap", "name"))).toBeNull();
+	expect(await findAdded("coal_out")).toBeVisible();
+});
+
+test.each(["Control", "Meta"])(
+	"%s+Enter in the expression applies the constraint to the draft, as Apply to draft does",
+	async (modifier) => {
+		// Arrange
+		await open();
+		await userEvent.click(
+			screen.getByRole("button", { name: "Add constraint" }),
+		);
+		const name = within(panel()).getByLabelText("Name");
+		await userEvent.clear(name);
+		await userEvent.type(name, "coal_out");
+		await typeExpression('sum(Generator[carrier="coal"].p) == 0');
+		await waitFor(() =>
+			expect(
+				within(panel()).getByRole("button", { name: "Apply to draft" }),
+			).toBeEnabled(),
+		);
+		within(panel())
+			.getByRole("textbox", { name: /^Expression/ })
+			.focus();
+
+		// Act
+		await userEvent.keyboard(`{${modifier}>}{Enter}{/${modifier}}`);
+
+		// Assert
+		expect(await findAdded("coal_out")).toHaveTextContent(
+			"Added in your draft",
+		);
+	},
+);
+
 test("Add constraint opens the panel, and Apply to draft adds the constraint to the draft, marked new and counted", async () => {
 	// Arrange
 	await open();
