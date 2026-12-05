@@ -1,6 +1,7 @@
 import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { useLingui } from "@lingui/react/macro";
+import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -35,7 +36,7 @@ import {
 	nameOf,
 	readsResults,
 	shapeOf,
-	typesRead,
+	unscopedMeasures,
 	valueChoices,
 	writtenFormula,
 } from "@/features/visualisation/utils";
@@ -107,9 +108,16 @@ export function TableSettings({
 	const refusal = (expression: string) => {
 		if (!solved && readsResults(expression, catalogue.descriptions))
 			return t`Reads results; solve this version first.`;
-		const other = typesRead(expression).find(
-			(type) => type !== card.component_type,
-		);
+		const other = [
+			...namedReferences(expression).map(({ type }) => type.name),
+			// A measure called with no type reads only the types it has rows of.
+			...unscopedMeasures(expression).flatMap((name) => {
+				const types =
+					catalogue.measures.find((measure) => measure.name === name)
+						?.component_types ?? [];
+				return types.includes(card.component_type) ? [] : types;
+			}),
+		].find((type) => type !== card.component_type);
 		if (other !== undefined)
 			return t`This table lists ${many}, and ${other} is another component. Use an attribute of the ${one}, or change the table's Component.`;
 		const shape = shapeOf(

@@ -969,8 +969,12 @@ function CustomiseFormulaWrite({
 	const expression = useStore(form.store, (state) => state.values.expression);
 	const preview = useMemo(() => networkPreview(network, "derived"), [network]);
 	const { check, canApply } = useFormulaCheck(network, expression, refusal);
-	// An unchanged formula keeps the value it opened on, with its name and unit.
-	const unchanged = initial !== "" && expression === initial;
+	// An unchanged formula keeps the value it opened on, with its name and unit,
+	// unless the place it is written refuses it.
+	const unchanged =
+		initial !== "" &&
+		expression === initial &&
+		refusal(expression) === undefined;
 	return (
 		<form
 			noValidate

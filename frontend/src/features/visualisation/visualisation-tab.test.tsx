@@ -6096,6 +6096,91 @@ test("a written formula's column opens again in Edit formula, and the edit repla
 	});
 });
 
+test("Write a formula… on a table refuses a measure called with no type when it has no rows of the table's component, and keeps an explicit other component refused beside one", async () => {
+	// Arrange
+	current = { ...current, results_run_id: "run-1" };
+	respond = tableAnswer;
+	serve([TABLE]);
+	server.use(
+		getPreviewNetworkExpressionMockHandler(),
+		getGetFrameworkMeasuresMockHandler({
+			measures: [
+				{ ...measure("price"), component_types: ["Bus"] },
+				measure("supply"),
+			],
+			built_ins: [],
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: /Write a formula/ }),
+	);
+	const expression = await screen.findByRole("textbox", { name: "Expression" });
+
+	// Act
+	await userEvent.type(expression, "price()");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			/^This table lists generators, and Bus is another component/,
+		),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+
+	// Act
+	await userEvent.clear(expression);
+	await userEvent.type(expression, "supply() + Bus.marginal_price");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			/^This table lists generators, and Bus is another component/,
+		),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("Edit formula on a saved column the table now refuses keeps Apply off for a new name alone", async () => {
+	// Arrange
+	const refused: Formula = {
+		id: "formula:sum(Generator.p_nom)",
+		name: "All capacity",
+		expression: "sum(Generator.p_nom)",
+		unit: null,
+	};
+	respond = tableAnswer;
+	serve([
+		{
+			...TABLE,
+			columns: [
+				attribute("Generator.p_nom"),
+				attribute("Generator.marginal_cost"),
+				refused,
+			],
+		},
+	]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit All capacity" }),
+	);
+
+	// Act
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Name" }),
+		" renamed",
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(/^This adds up every generator into one number/),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
 test("a table the server refuses shows the server's reason, not that the request is not valid", async () => {
 	// Arrange
 	respond = () => {
