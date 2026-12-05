@@ -372,9 +372,9 @@ test("a name another constraint holds in another case is refused in the form", a
 	// Act
 	await userEvent.clear(name);
 	await userEvent.type(name, "WIND_SHARE");
-	await userEvent.click(
-		within(opened).getByRole("button", { name: "Apply to draft" }),
-	);
+	const apply = within(opened).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
 
 	// Assert
 	expect(
