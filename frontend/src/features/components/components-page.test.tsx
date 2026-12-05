@@ -327,8 +327,8 @@ test("Hide components list folds the list away until Show components list, and i
 	).toBeNull();
 
 	// Act
-	await act(() => router.navigate({ href: NETWORK }));
-	await act(() =>
+	await act(async () => router.navigate({ href: NETWORK }));
+	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/generators` }),
 	);
 
@@ -747,7 +747,7 @@ const G2 = {
 };
 
 const moveNetworkTo = (queryClient: QueryClient, version: string) =>
-	act(() => {
+	act(async () => {
 		queryClient.setQueryData<Network>(
 			getGetNetworkQueryKey("gb", "zonal"),
 			(was) => was && { ...was, version_id: version },
@@ -892,12 +892,12 @@ test("rows newer than a network read that keeps failing say so, and Try again re
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
 	);
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
 		}),
@@ -943,7 +943,7 @@ test("rows read at a version newer than the network read the network again, and 
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
 		}),

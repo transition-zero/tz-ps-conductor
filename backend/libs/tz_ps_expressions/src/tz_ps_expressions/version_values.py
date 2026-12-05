@@ -56,7 +56,6 @@ class VersionValues:
         self.is_solved = is_solved
         self._metadata = metadata or {}
         self._lookup = lookup
-        self._timestep_count = timestep_count
         self._snapshot_weightings = snapshot_weightings or {}
         """Every weighting the framework declares, as ``build_snapshot_weightings`` gives
         them."""
@@ -65,6 +64,7 @@ class VersionValues:
         self._read_run_values = read_run_values
         self._hides_results = False
         self._read_kept_names: Callable[[str], frozenset[str] | None] | None = None
+        self._window = slice(0, timestep_count)
 
     @property
     def lookup(self) -> ValueLookup:
@@ -72,7 +72,7 @@ class VersionValues:
 
     @property
     def timestep_count(self) -> int:
-        return self._timestep_count
+        return self._window.stop - self._window.start
 
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         facts = self._lookup.find_attribute(component_type, attribute)
@@ -87,6 +87,13 @@ class VersionValues:
         hidden = copy(self)
         hidden._hides_results = True
         return hidden
+
+    def build_windowed(self, start: int, stop: int) -> VersionValues:
+        """These values over the snapshots from ``start`` to ``stop`` alone, so a formula
+        that reduces over time reduces over them."""
+        windowed = copy(self)
+        windowed._window = slice(start, stop)
+        return windowed
 
     def build_narrowed(
         self, read_kept_names: Callable[[str], frozenset[str] | None]
@@ -145,8 +152,8 @@ class VersionValues:
 
     def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
         if name is None or name not in self._snapshot_weightings:
-            return np.ones(self._timestep_count)
-        return np.asarray(self._snapshot_weightings[name], dtype=np.float64)
+            return np.ones(self.timestep_count)
+        return np.asarray(self._snapshot_weightings[name], dtype=np.float64)[self._window]
 
     def read_values(
         self,
@@ -155,7 +162,7 @@ class VersionValues:
         names: Sequence[str | None],
         is_over_time: bool,
     ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
-        width = self._timestep_count if is_over_time else 1
+        width = self.timestep_count if is_over_time else 1
         values = np.zeros((len(names), width))
         is_held = np.zeros((len(names), width), dtype=np.bool_)
         held = {name for name in names if name is not None}
@@ -172,7 +179,9 @@ class VersionValues:
             else {}
         )
         by_name = {
-            (identity.component_type.lower(), identity.component_name, identity.attribute): array
+            (identity.component_type.lower(), identity.component_name, identity.attribute): array[
+                self._window
+            ]
             for identity, array in series.items()
         }
         for row, name in enumerate(names):
@@ -221,7 +230,7 @@ class VersionValues:
         else:
             assert selection is not None
             types = [selection.component_type] * len(names)
-        width = self._timestep_count if measure.is_over_time else 1
+        width = self.timestep_count if measure.is_over_time else 1
         values = np.zeros((len(names), width))
         is_held = np.zeros((len(names), width), dtype=np.bool_)
         for row, key in enumerate(zip(types, names, strict=True)):
@@ -230,7 +239,7 @@ class VersionValues:
                 continue
             # A timestep no component of the group holds a row for reads None, which
             # numpy stores as NaN. Holding it would count a cell the run never wrote.
-            values[row] = group.total if group.values is None else group.values
+            values[row] = group.total if group.values is None else group.values[self._window]
             is_held[row] = ~np.isnan(values[row])
         return Cells(values, is_held, tuple(names), tuple(types), measure.is_over_time)
 

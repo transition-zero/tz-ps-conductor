@@ -1817,7 +1817,9 @@ components:
           default: null
           description: >-
             The window and its buckets. Left out: the whole period, one bucket per
-            snapshot.
+            snapshot. A formula whose answer has no time axis, such as a peak or a sum
+            over time, is worked out over the window's snapshots alone, and one that
+            reads no snapshots answers as it would without it.
         limits:
           type: object
           additionalProperties: {$ref: '#/components/schemas/GroupLimit'}

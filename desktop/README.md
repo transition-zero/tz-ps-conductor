@@ -13,8 +13,10 @@ read [`CLAUDE.md`](CLAUDE.md); the design is
 Conductor also ships as a desktop app that carries its own Python, so it needs no `uv` or
 Python install. It runs the same backend and shows the same web app in a window, on the same
 data under `~/tz-ps-conductor`. Each release carries an installer for each OS: a Windows
-`.exe`, a macOS `.dmg` for Apple silicon, and a Linux `.AppImage`. They are unsigned, so
-Windows and macOS warn on the first open (see the steps for each OS below).
+`.exe`, a macOS `.dmg` for Apple silicon, and a Linux `.AppImage`. A release from `main`
+signs the Windows installer, and signs the macOS app with a Developer ID and notarizes it.
+A build from any other branch, or from a pull request, is unsigned, and Windows and macOS
+warn on its first open (see the steps for each OS below).
 
 Download one from the [Releases page](https://github.com/transition-zero/tz-ps-conductor/releases).
 
@@ -22,7 +24,7 @@ Download one from the [Releases page](https://github.com/transition-zero/tz-ps-c
   prompt. SmartScreen shows "Windows protected your PC": select **More info**, then **Run
   anyway**.
 - **macOS** (14 or later, Apple silicon only). Open the `.dmg` and drag the app to
-  Applications. macOS refuses the first open of an unsigned app. Open it once, then go to
+  Applications. macOS refuses the first open of an unsigned copy. Open it once, then go to
   **System Settings → Privacy & Security**, scroll to the message about "Conductor",
   select **Open Anyway** and confirm. Or clear the quarantine mark from a terminal and
   open the app as usual:
@@ -48,6 +50,19 @@ Download one from the [Releases page](https://github.com/transition-zero/tz-ps-c
 - Logs are in `<root>/logs`, normally `~/tz-ps-conductor/logs/tz-ps-conductor.log`. **Help →
   Open Logs** opens the folder, and the app offers to open it in the dialog it shows when
   the backend stops unexpectedly or fails to start.
+- The app writes its own messages (such as why an update did not install, at `ERROR`,
+  with Squirrel.Mac's error domain and code), the updater's own warnings, the first line
+  of an updater error the app does not report itself, and a one-line summary of a backend
+  that failed to start to `desktop.log` in the same folder. Each is one line, stamped in
+  local time, without URL queries, and an error carries its first line only. It is
+  written whether or not the backend writes its own file. The folder follows a
+  `logging.file.path` in the config; while that file, the one the running backend was
+  started with, or the config file itself takes `desktop.log` or its `.1`, by name or
+  through a link, the app's is `conductor-desktop.log`, and a further name such as
+  `conductor-desktop-2.log` if that is taken too. At 1 MiB the file moves to
+  `<desktop log file>.1`, replacing the copy there. The cap is best effort: while the
+  move is blocked, as a Windows lock can block it, the file keeps growing and the move is
+  tried again at each line.
 - The app keeps its own small files in Electron's `userData` folder, apart from the Conductor
   data: `preferences.json` (your update channel and product tips choice), `backend.json` (the port) and, on macOS,
   `login-path.json` (see Git). The folder is `tz-ps-conductor`, not the app's name, which
@@ -105,10 +120,35 @@ pages that show history say so.
 The Help menu holds **Check for Updates…**, **Update Channel** (**Stable**, **Release
 Candidate**, **Beta** and **Nightly**)
 and **Releases Page**. The app checks when it starts and every 4 hours, but not when run
-from a source checkout. On Windows and in an AppImage, an update downloads in the
-background and installs when you quit with no run queued or running; **Restart to Install**
-appears in the Help menu when one is ready. A Linux build that is not an AppImage cannot
-update itself.
+from a source checkout. On Windows, in an AppImage and in a signed Mac app, an update
+downloads in the background and installs when you quit with no run queued or running. If
+the backend is up but cannot say whether a run is in progress, a quit installs nothing and
+**Restart to Install** asks whether to install anyway. A backend that is not up counts as
+no run, except while settings are being applied: the old backend may still be stopping, so
+that counts as not knowing.
+**Restart to Install** appears in the Help menu when one is ready. A Linux build that is not
+an AppImage cannot update itself.
+
+On macOS, an update installs only when the app is signed as the release is:
+
+- Run from its disk image, or from a quarantined download that macOS runs from a read-only
+  copy, the app offers to move itself to Applications when it finds an update, and does
+  not try to install there.
+- In a folder the user cannot write to, the app tries the install, and macOS asks for an
+  administrator's password. Cancelling it shows the failure, and the next quit tries
+  again.
+- An unsigned copy finds the newest release on its channel that carries an arm64 dmg and
+  offers its page. Replace the app by hand once with a signed release, and later versions
+  install themselves.
+- If macOS refuses an update as it installs, the app offers the release's page and the log
+  folder instead. A version whose signature macOS rejected is not installed again, and
+  **Check for Updates…** offers its page. Any other failure, such as a cancelled
+  administrator prompt, is tried again at the next quit. If it has not installed after 5
+  minutes, the app says so and tries again at the next quit, as it does after a quit
+  during the install. After any of these on **Restart to Install**, the app opens again
+  on the version it was running.
+- A copy that cannot be replaced where it is installs nothing, and **Restart to Install**
+  does not appear.
 
 The feed is the GitHub Releases of this repository, read without a token. A check that
 fails does not stop the app: **Check for Updates…** says so and offers the releases page,
@@ -116,9 +156,9 @@ and the log notes it.
 
 The app picks the newest release on its channel from the repository's list of releases
 (`src/update-providers.ts`), and electron-updater then reads and downloads that release.
-Windows and Linux updates normally download only the blocks that changed, by single-range requests
-to `…/releases/download/<tag>/<name>`. On macOS the app finds the newest release on the
-channel that carries an arm64 dmg and offers its page; you replace the app by hand.
+An update normally downloads only the blocks that changed, by single-range requests to
+`…/releases/download/<tag>/<name>`. On macOS that needs the zip of the previous update in
+the updater's cache, so the first update after installing from the dmg is a full download.
 
 ### Channels
 

@@ -297,7 +297,7 @@ test("Modified leaves out an attribute whose last series is removed in the draft
 	);
 	const panel = within(await screen.findByRole("region", { name: "G3" }));
 	await panel.findByRole("grid");
-	await userEvent.click(panel.getByRole("button", { name: "Remove" }));
+	await userEvent.click(panel.getByRole("button", { name: "Remove series" }));
 	await userEvent.click(
 		within(
 			await screen.findByRole("dialog", {
@@ -831,7 +831,7 @@ test("a view picked while the old app's solved choice waits stays that view when
 			},
 		},
 	});
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
@@ -880,7 +880,7 @@ test("a view kept only in memory, as storage refuses it, stays that view when a 
 			},
 		},
 	});
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
@@ -1320,7 +1320,7 @@ test("Statistics can be picked while the run's measures are still worked out, an
 
 	// Act
 	computing.length = 0;
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	await waitFor(() => expect(exportButton()).toBeEnabled());

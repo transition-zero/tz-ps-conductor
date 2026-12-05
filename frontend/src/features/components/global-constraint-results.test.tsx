@@ -592,7 +592,7 @@ test("Export waits while a read that failed after one that answered is tried aga
 			},
 		);
 	});
-	await act(() => reread());
+	await act(async () => reread());
 	await screen.findByRole("alert");
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
@@ -711,7 +711,7 @@ test("a version whose solve no longer reads as succeeded drops mu, its results a
 	});
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	await waitFor(() =>

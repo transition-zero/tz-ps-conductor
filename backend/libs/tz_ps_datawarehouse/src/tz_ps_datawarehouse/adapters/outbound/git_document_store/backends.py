@@ -52,11 +52,16 @@ class _FileWarehouseBackend(ABC):
         )
 
         warehouse = self.build_warehouse(dependencies)
+
+        async def stop() -> None:
+            warehouse.stop()
+
         return AsyncWarehouse(
             networks=ThreadedNetworkWarehouse(warehouse.networks),
             projects=ThreadedProjectWarehouse(warehouse.projects),
             workflows=ThreadedWorkflowWarehouse(warehouse.workflows),
             views=ThreadedViewWarehouse(warehouse.views),
+            stop=stop,
         )
 
     def build_persistence(self, dependencies: WarehouseDependencies) -> Persistence:
@@ -155,6 +160,8 @@ class GitBackend(_FileWarehouseBackend):
             storage.duckdb_limits,
             index_path=storage.state_path / _network_index.INDEX_FILE_NAME,
             parsed_document_bytes=settings.parsed_document_bytes,
+            long_lived_reader=settings.long_lived_reader,
+            in_process_writes=settings.in_process_writes,
         )
         workflows = git_json_workflow_warehouse.GitJsonWorkflowWarehouse(
             root,
@@ -167,6 +174,7 @@ class GitBackend(_FileWarehouseBackend):
             projects=projects,
             workflows=workflows,
             views=json_view_warehouse.JsonViewWarehouse(root, networks),
+            stop=networks.stop,
         )
         create_the_unassigned_project_if_it_holds_networks(warehouse)
         discard_an_empty_unassigned_project(warehouse.projects)

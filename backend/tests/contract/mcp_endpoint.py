@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -220,6 +221,59 @@ def test_serving_mcp_reads_its_folder_from_the_config(
     assert seen[-1] == McpSettings(
         import_folder=root / IMPORT_FOLDER_NAME, export_folder=root / EXPORT_FOLDER_NAME
     )
+
+
+def test_serving_mcp_takes_the_chart_view_it_is_given_not_one_from_the_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    seen: list[McpSettings] = []
+
+    def capture(settings: McpSettings) -> None:
+        seen.append(settings)
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(_APP_MODULE, "build_mcp_app", capture)
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(tmp_path)}}))
+    clear_dependencies()
+
+    # Act
+    with pytest.raises(RuntimeError, match="stop"):
+        build_app(serves_mcp=True, chart_view="<title>view</title>")
+    with pytest.raises(RuntimeError, match="stop"):
+        build_app(serves_mcp=True)
+
+    # Assert
+    assert [settings.chart_view for settings in seen] == ["<title>view</title>", None]
+
+
+def test_a_chart_view_given_beside_mcp_settings_takes_the_place_of_their_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    seen: list[McpSettings] = []
+
+    def capture(settings: McpSettings) -> None:
+        seen.append(settings)
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(_APP_MODULE, "build_mcp_app", capture)
+    held = replace(_SETTINGS, chart_view="<title>held</title>")
+
+    # Act
+    with pytest.raises(RuntimeError, match="stop"):
+        build_app(mcp=_SETTINGS, chart_view="<title>view</title>")
+    with pytest.raises(RuntimeError, match="stop"):
+        build_app(mcp=held, chart_view="<title>view</title>")
+    with pytest.raises(RuntimeError, match="stop"):
+        build_app(mcp=held)
+
+    # Assert
+    assert [settings.chart_view for settings in seen] == [
+        "<title>view</title>",
+        "<title>view</title>",
+        "<title>held</title>",
+    ]
 
 
 def test_serving_mcp_reads_its_response_cap_from_the_config(
