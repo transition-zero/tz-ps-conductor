@@ -37,7 +37,7 @@ def normalise_derived_values(value: Any) -> tuple[DerivedValue, ...]:
     return derived_values
 
 
-def parse_derived_values(
+def build_kept_derived_values(
     listed: Sequence[Any], log_warning: Callable[[str], None]
 ) -> tuple[DerivedValue, ...]:
     """Each derived value a file holds, less the ones the model refuses and the ones whose

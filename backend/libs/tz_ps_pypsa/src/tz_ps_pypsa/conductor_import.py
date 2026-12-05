@@ -7,8 +7,8 @@ from pydantic import ValidationError
 from tz_ps_models import (
     NetworkFileWarning,
     NetworkModel,
+    build_kept_derived_values,
     build_refusal_detail,
-    parse_derived_values,
 )
 
 from tz_ps_pypsa.conductor_meta import CONDUCTOR_META_KEY, find_conductor_block
@@ -42,7 +42,7 @@ def import_derived_values(model: NetworkModel, meta: Any) -> None:
             _DERIVED_VALUES,
         )
         return
-    model.derived_values = parse_derived_values(held, _log_derived_value_warning)
+    model.derived_values = build_kept_derived_values(held, _log_derived_value_warning)
 
 
 def _log_derived_value_warning(message: str) -> None:

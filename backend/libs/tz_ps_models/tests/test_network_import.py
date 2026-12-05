@@ -10,7 +10,7 @@ from tz_ps_models import (
     NetworkFileWarning,
 )
 from tz_ps_models.component import ComponentKey
-from tz_ps_models.derived_values import parse_derived_values
+from tz_ps_models.derived_values import build_kept_derived_values
 from tz_ps_models.errors import Inconsistency
 from tz_ps_models.network_import import (
     IMPORT_WORDS_BEYOND_THE_CAP,
@@ -520,7 +520,9 @@ class TestParsingTheDerivedValuesAFileHolds:
     def test_it_keeps_a_whole_derived_value(self) -> None:
         said: list[str] = []
 
-        kept = parse_derived_values([{"name": "peak", "expression": "sum(Bus.v_nom)"}], said.append)
+        kept = build_kept_derived_values(
+            [{"name": "peak", "expression": "sum(Bus.v_nom)"}], said.append
+        )
 
         assert [held.name for held in kept] == ["peak"]
         assert said == []
@@ -528,7 +530,7 @@ class TestParsingTheDerivedValuesAFileHolds:
     def test_it_leaves_out_one_the_model_refuses_and_says_why(self) -> None:
         said: list[str] = []
 
-        kept = parse_derived_values([{"name": "peak"}], said.append)
+        kept = build_kept_derived_values([{"name": "peak"}], said.append)
 
         assert kept == ()
         assert said == ["Derived value 1 was left out: `expression` Field required."]
@@ -540,7 +542,7 @@ class TestParsingTheDerivedValuesAFileHolds:
             {"name": "PEAK", "expression": "sum(Bus.v_mag_pu_set)"},
         ]
 
-        kept = parse_derived_values(listed, said.append)
+        kept = build_kept_derived_values(listed, said.append)
 
         assert [held.expression for held in kept] == ["sum(Bus.v_nom)"]
         assert said == ["Derived value 2 repeats the name `PEAK`, so it is left out."]
@@ -550,7 +552,7 @@ class TestParsingTheDerivedValuesAFileHolds:
         takes it off wherever a pydantic message enters a reader's text."""
         said: list[str] = []
 
-        parse_derived_values([{"name": "a\x00b", "expression": "sum(Bus.v_nom)"}], said.append)
+        build_kept_derived_values([{"name": "a\x00b", "expression": "sum(Bus.v_nom)"}], said.append)
 
         assert said == [
             "Derived value 1 was left out: `name` 'a\\x00b' holds the NUL character, "
@@ -564,6 +566,6 @@ class TestParsingTheDerivedValuesAFileHolds:
             {"name": "third", "expression": "sum(Bus.v_mag_pu_set)"},
         ]
 
-        kept = parse_derived_values(listed, lambda message: None)
+        kept = build_kept_derived_values(listed, lambda message: None)
 
         assert [held.name for held in kept] == ["first", "third"]

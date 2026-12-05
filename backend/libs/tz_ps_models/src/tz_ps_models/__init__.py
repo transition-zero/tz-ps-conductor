@@ -38,7 +38,7 @@ from tz_ps_models.derived_values import (
     ExpressionMode,
     ReferencePreview,
     build_document_with_derived_values,
-    parse_derived_values,
+    build_kept_derived_values,
 )
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
@@ -333,7 +333,7 @@ __all__ = [
     "build_document_with_constraints",
     "build_document_with_derived_values",
     "build_refusal_detail",
-    "parse_derived_values",
+    "build_kept_derived_values",
     "build_column_document",
     "build_component_page_document",
     "build_results_only_document",

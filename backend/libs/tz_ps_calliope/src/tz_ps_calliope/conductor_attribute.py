@@ -16,8 +16,8 @@ from tz_ps_models import (
     CustomConstraint,
     NetworkFileWarning,
     NetworkModel,
+    build_kept_derived_values,
     build_refusal_detail,
-    parse_derived_values,
 )
 from tz_ps_models.derived_values import serialize_derived_values
 from tz_ps_models.values import normalise_timestep
@@ -163,7 +163,7 @@ def import_derived_values(model: NetworkModel, held: Any) -> None:
             _DERIVED_VALUES,
         )
         return
-    model.derived_values = parse_derived_values(listed, _log_derived_value_warning)
+    model.derived_values = build_kept_derived_values(listed, _log_derived_value_warning)
 
 
 def _log_derived_value_warning(message: str) -> None:
