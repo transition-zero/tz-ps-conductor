@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-router";
 import type {
 	ComponentBody,
+	Constraint,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
@@ -82,7 +83,9 @@ import {
 	CUSTOM_CONSTRAINTS,
 	GLOBAL_CONSTRAINTS,
 } from "@/features/constraints/constants";
-import { CustomConstraints } from "@/features/constraints/custom-constraints";
+import { constraintRows } from "@/features/constraints/constraint-draft";
+import { ConstraintPanelSlot } from "@/features/constraints/constraint-panel-slot";
+import { useConstraintEditScope } from "@/features/constraints/use-constraint-edit-scope";
 import { useGlobalConstraintResults } from "@/features/constraints/use-global-constraint-results";
 import {
 	currentName,
@@ -92,6 +95,7 @@ import {
 	sameValue,
 } from "@/features/drafts/draft";
 import {
+	constraintPart,
 	type DraftRecord,
 	sameArray,
 	seriesPart,
@@ -141,6 +145,8 @@ import {
 import { toast } from "@/ui/toast";
 
 const NO_ROWS: ComponentBody[] = [];
+const NO_CONSTRAINTS: Constraint[] = [];
+const NO_HELD = {};
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: string[] = [];
 const NO_TIMESTEPS: readonly string[] = [];
@@ -184,7 +190,8 @@ function holdsRefused(
 }
 
 interface PanelSource {
-	mode: "duplicate" | "edit";
+	// "view" opens a custom constraint read-only.
+	mode: "duplicate" | "edit" | "view";
 	row: DraftRow;
 }
 
@@ -263,22 +270,13 @@ export function ComponentsPage({
 					listHidden ? "lg:ps-4" : "lg:ps-0",
 				)}
 			>
-				{type === CUSTOM_CONSTRAINTS ? (
-					<CustomConstraints
-						key={`${project}/${name}/${version ?? ""}`}
-						project={project}
-						name={name}
-						version={version}
-					/>
-				) : (
-					<ComponentsPageCard
-						key={`${project}/${name}/${version ?? ""}/${type}`}
-						project={project}
-						name={name}
-						version={version}
-						type={type}
-					/>
-				)}
+				<ComponentsPageCard
+					key={`${project}/${name}/${version ?? ""}/${type}`}
+					project={project}
+					name={name}
+					version={version}
+					type={type}
+				/>
 			</div>
 		</div>
 	);
@@ -313,11 +311,16 @@ export function ComponentsPageCard({
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const framework = network.data?.framework ?? "";
 	const networkVersion = network.data?.version_id;
+	// Custom constraints are a list on the network, read with it, with no series.
+	const constraints = type === CUSTOM_CONSTRAINTS;
+	const savedConstraints =
+		(constraints && network.data?.constraints) || NO_CONSTRAINTS;
 	const { typeItems, componentType, description, tokens, incoming } =
 		useTypeReferences(framework, type);
-	const rows = useQuery(
-		componentRowsQueryOptions(project, name, type, version),
-	);
+	const rows = useQuery({
+		...componentRowsQueryOptions(project, name, type, version),
+		enabled: !constraints,
+	});
 	const seriesIndex = useQuery({
 		...componentSeriesQueryOptions(project, name, rows.data?.version_id ?? ""),
 		enabled: rows.data !== undefined,
@@ -347,6 +350,7 @@ export function ComponentsPageCard({
 	const lower = typeNoun(type);
 	// A read that failed again after it once answered keeps what it answered.
 	const error =
+		(constraints && network.data === undefined && network.error) ||
 		(rows.data === undefined && rows.error) ||
 		(description.data === undefined && description.error) ||
 		(seriesIndex.data === undefined && seriesIndex.error) ||
@@ -356,8 +360,16 @@ export function ComponentsPageCard({
 	// Rows and the series read at their version, kept while a newer pair is read so the
 	// grid keeps its sort, filters and widths; never one version's rows with another's
 	// series.
-	const fresh =
-		rows.data !== undefined && seriesIndex.data !== undefined
+	const fresh = constraints
+		? network.data?.version_id == null
+			? undefined
+			: {
+					items: savedConstraints as unknown as ComponentBody[],
+					held: NO_HELD,
+					outputs: undefined,
+					version: network.data.version_id,
+				}
+		: rows.data !== undefined && seriesIndex.data !== undefined
 			? {
 					items: rows.data.items,
 					held: seriesIndex.data.series,
@@ -388,7 +400,7 @@ export function ComponentsPageCard({
 	);
 	const wrote = useSaveVersion((state) => state.wrote[recordKey]);
 	const target =
-		version === undefined &&
+		focus?.version === version &&
 		focus?.project === project &&
 		focus.name === name &&
 		focus.type === type
@@ -403,9 +415,26 @@ export function ComponentsPageCard({
 				: { fields: referenceFields(description.data), tokens },
 		[description.data, typeItems, tokens],
 	);
+	const constraintsHeld = constraints ? constraintPart(record) : undefined;
 	const draftRows = useMemo(
-		() => overlayRows(draft, type, componentType, items, references),
-		[draft, type, componentType, items, references],
+		() =>
+			constraints
+				? // The grid knows a row by its key, and an added constraint by its create's
+					// id, which the save's refusals and Go to cell name it by.
+					constraintRows(constraintsHeld, savedConstraints).map((row) =>
+						row.id === undefined ? row : { ...row, key: row.id },
+					)
+				: overlayRows(draft, type, componentType, items, references),
+		[
+			constraints,
+			constraintsHeld,
+			savedConstraints,
+			draft,
+			type,
+			componentType,
+			items,
+			references,
+		],
 	);
 	const bodies = useMemo(
 		() =>
@@ -534,6 +563,7 @@ export function ComponentsPageCard({
 		outputs: current?.outputs,
 		ready: showsGrid,
 		beside: globals?.beside,
+		enabled: !constraints,
 	});
 	const shownVersion = current?.version;
 	// A failed refresh keeps the previous read's run, which may be an earlier solve's.
@@ -662,7 +692,7 @@ export function ComponentsPageCard({
 		name,
 		framework,
 		type,
-		base,
+		base: constraints ? undefined : base,
 		current: networkVersion,
 		componentType,
 		tokens: typeItems === undefined ? undefined : tokens,
@@ -681,7 +711,7 @@ export function ComponentsPageCard({
 			if (!focusMovedOn(deleting.opener())) setHandOff({ rowIds: [] });
 		},
 	});
-	const editing = useTypeEditScope({
+	const typeScope = useTypeEditScope({
 		project,
 		name,
 		version,
@@ -690,6 +720,26 @@ export function ComponentsPageCard({
 		fields: shownFields,
 		rows: current,
 	});
+	const constraintScope = useConstraintEditScope({
+		project,
+		name,
+		version,
+		base: constraints ? (networkVersion ?? undefined) : undefined,
+		saved: constraints ? savedConstraints : undefined,
+		fields: shownFields,
+	});
+	const editing = typeScope ?? constraintScope;
+	const deleteRows =
+		editing?.deleteRows === undefined
+			? deleting.available
+				? deleting.start
+				: undefined
+			: (chosen: DraftRow[]) => {
+					editing.deleteRows?.(chosen);
+					setTicked(NO_TICKS);
+					setHandOff({ rowIds: chosen.map((row) => row.key) });
+				};
+	const restoreRow = editing?.restoreRow ?? deleting.restore;
 	const start = useStartingValues(editing);
 	// Counts each change of scope and the page closing, so an add whose listings were
 	// read across one writes nothing.
@@ -792,6 +842,16 @@ export function ComponentsPageCard({
 	// discarded input starts afresh.
 	const [panel, setPanel] = useState<PanelRequest & { opened: number }>();
 	const panelHeading = useId();
+	// A constraint's panel whose row left the draft closes, so an Undo that brings the
+	// row back does not reopen it.
+	const panelRow =
+		panel?.source?.mode === "duplicate" ? undefined : panel?.source?.row;
+	if (
+		constraints &&
+		panelRow !== undefined &&
+		!draftRows.some((row) => tickId(row) === tickId(panelRow))
+	)
+		setPanel(undefined);
 	const seriesCard = useRef<HTMLElement>(null);
 	const seriesOpened = panel?.series === undefined ? undefined : panel.opened;
 	useEffect(() => {
@@ -1059,6 +1119,29 @@ export function ComponentsPageCard({
 				colId: from.field.name,
 			});
 	};
+	// Back to the expression of the row the panel opened on, while it shows.
+	const closeConstraint = () => {
+		const back = panel?.source?.row;
+		showPanel(undefined);
+		if (back !== undefined && grid.current?.isShown(back.key))
+			setAddedFocus({ rowId: back.key, colId: "expression" });
+	};
+	// The filter's edits and the panels opened, so an Apply stored after either leaves
+	// the filter and focus where the person put them.
+	const moves = useRef(0);
+	const changeFilter = (text: string) => {
+		moves.current += 1;
+		setQuickFilter(text);
+	};
+	const landWhereUnmoved = () => {
+		const moved = moves.current;
+		const opened = openings.current;
+		return (rowId: string, colId: string) => {
+			if (moves.current !== moved || openings.current !== opened) return;
+			setQuickFilter("");
+			setAddedFocus({ rowId, colId });
+		};
+	};
 	const retryRead = () => {
 		if (network.isError) void network.refetch();
 		// The series' version may have gone, and the rows read the current one.
@@ -1146,7 +1229,7 @@ export function ComponentsPageCard({
 	const canDrop = canImport && editing !== undefined;
 	const networkFile = useNetworkFileDrop();
 	useWindowDropHandler(
-		version !== undefined
+		version !== undefined || constraints
 			? undefined
 			: {
 					label: (
@@ -1203,7 +1286,7 @@ export function ComponentsPageCard({
 			return;
 		event.preventDefault();
 		event.stopPropagation();
-		if (deleting.available) deleting.start(liveTicked);
+		deleteRows?.(liveTicked);
 	};
 	useEffect(() => {
 		if (editing === undefined) grid.current?.cancelEdit();
@@ -1224,7 +1307,9 @@ export function ComponentsPageCard({
 			narrowed,
 			lower,
 			i18n,
-			sent: { what: "grid", table: tableOf(componentType) },
+			sent: constraints
+				? { what: "constraints" }
+				: { what: "grid", table: tableOf(componentType) },
 		});
 
 	return (
@@ -1248,7 +1333,7 @@ export function ComponentsPageCard({
 								declared={typeItems ?? []}
 								counts={shownCounts}
 								quickFilter={quickFilter}
-								onQuickFilterChange={setQuickFilter}
+								onQuickFilterChange={changeFilter}
 								listCovered={full}
 								filterEnd={
 									<>
@@ -1300,15 +1385,17 @@ export function ComponentsPageCard({
 										{t`Updating…`}
 									</span>
 								)}
-								<ColumnChooser
-									views={{ ...picker, disabled: !showsGrid }}
-									container={full ? fullView : undefined}
-									fields={listed}
-									visible={visible}
-									disabled={!showsGrid}
-									onChange={choose}
-									onResetWidths={() => grid.current?.resetColumnWidths()}
-								/>
+								{!constraints && (
+									<ColumnChooser
+										views={{ ...picker, disabled: !showsGrid }}
+										container={full ? fullView : undefined}
+										fields={listed}
+										visible={visible}
+										disabled={!showsGrid}
+										onChange={choose}
+										onResetWidths={() => grid.current?.resetColumnWidths()}
+									/>
+								)}
 								<FullViewButton full={full} onToggle={() => setFull(!full)} />
 								<span
 									aria-hidden
@@ -1336,21 +1423,31 @@ export function ComponentsPageCard({
 										}
 										onAddRow={() => addRow(true)}
 										onAddInPanel={() => requestPanel({})}
-										onImport={() => {
-											setDropped(undefined);
-											setImporting(true);
-										}}
+										onImport={
+											constraints
+												? undefined
+												: () => {
+														setDropped(undefined);
+														setImporting(true);
+													}
+										}
 									/>
 								)}
 							</TypeCardHeader>
-							{(version === undefined || type === GLOBAL_CONSTRAINTS) &&
+							{(version === undefined ||
+								type === GLOBAL_CONSTRAINTS ||
+								constraints) &&
 								loaded && (
 									<ResultsBanner
 										project={project}
 										name={name}
 										type={type}
 										current={current?.version}
-										status={current?.outputs?.status}
+										status={
+											constraints
+												? network.data?.status
+												: current?.outputs?.status
+										}
 									/>
 								)}
 							{solved && globals?.failure !== undefined && (
@@ -1394,8 +1491,20 @@ export function ComponentsPageCard({
 									noun={noun}
 									onEditRow={openRow("edit")}
 									onDuplicateRow={openRow("duplicate")}
-									onDeleteRows={deleting.available ? deleting.start : undefined}
-									onRestoreRow={deleting.restore}
+									onDeleteRows={deleteRows}
+									onRestoreRow={restoreRow}
+									{...(constraints && {
+										onOpenExpression: (row: DraftRow) =>
+											requestPanel({
+												source: {
+													mode:
+														editing === undefined || row.status === "deleted"
+															? "view"
+															: "edit",
+													row,
+												},
+											}),
+									})}
 									deletedReference={deletedReferenceOf}
 									onOpenSeries={(row, field) =>
 										requestPanel({ series: { row, field } })
@@ -1477,9 +1586,11 @@ export function ComponentsPageCard({
 									</SelectionBarAction>
 									<SelectionBarAction
 										variant="destructive"
-										disabled={liveTicked.length === 0 || !deleting.available}
+										disabled={
+											liveTicked.length === 0 || deleteRows === undefined
+										}
 										aria-busy={deleting.reading}
-										onClick={() => deleting.start(liveTicked)}
+										onClick={() => deleteRows?.(liveTicked)}
 									>
 										{deleting.reading ? (
 											<Loader2Icon className="animate-spin" />
@@ -1558,7 +1669,46 @@ export function ComponentsPageCard({
 									/>
 								</Card>
 							)) ||
-						(panel !== undefined &&
+						(constraints &&
+							panel !== undefined &&
+							network.data !== undefined &&
+							loaded && (
+								<Card
+									aria-labelledby={panelHeading}
+									className={cn(
+										"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none",
+										barUp && "pb-28",
+									)}
+									onKeyDown={(event) => {
+										if (event.key !== "Escape" || event.defaultPrevented)
+											return;
+										event.preventDefault();
+										closeConstraint();
+									}}
+								>
+									<ConstraintPanelSlot
+										key={panel.opened}
+										project={project}
+										name={name}
+										version={version}
+										network={network.data}
+										rows={draftRows}
+										mode={
+											panel.source === undefined
+												? { kind: "add" }
+												: panel.source.mode === "duplicate"
+													? { kind: "add", source: panel.source.row }
+													: { kind: panel.source.mode, row: panel.source.row }
+										}
+										editing={editing}
+										headingId={panelHeading}
+										onClose={closeConstraint}
+										onApplyStart={landWhereUnmoved}
+									/>
+								</Card>
+							)) ||
+						(!constraints &&
+							panel !== undefined &&
 							panel.series === undefined &&
 							panelScope !== undefined &&
 							loaded && (
@@ -1657,7 +1807,7 @@ export function ComponentsPageCard({
 						return false;
 					}}
 				/>
-				{canImport && description.data !== undefined && (
+				{canImport && !constraints && description.data !== undefined && (
 					<ImportDialog
 						open={importing}
 						dropped={dropped}

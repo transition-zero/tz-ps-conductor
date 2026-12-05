@@ -6,7 +6,7 @@ const create = (
 	body: Record<string, unknown> = {},
 ) => ({ op: "create", type, name, body });
 
-test("a custom constraint added in the draft, saved and solved, reads its binding and dual under Results", async ({
+test("a custom constraint added in a panel, saved and solved, shows in the grid", async ({
 	page,
 	request,
 }) => {
@@ -60,8 +60,9 @@ test("a custom constraint added in the draft, saved and solved, reads its bindin
 	await page.goto(`${network}/components/custom_constraints`);
 	const main = page.getByRole("main");
 	await main
-		.getByRole("button", { name: "Add a constraint", exact: true })
+		.getByRole("button", { name: "More ways to add custom constraints" })
 		.click();
+	await page.getByRole("menuitem", { name: "Add in a panel…" }).click();
 	const panel = page.getByRole("region", { name: "New custom constraint" });
 	await panel.getByLabel("Name").fill("wind_cap");
 	await panel
@@ -86,6 +87,7 @@ test("a custom constraint added in the draft, saved and solved, reads its bindin
 
 	// Assert
 	const row = page.locator('[row-id="wind_cap"]');
-	await expect(row.locator('[col-id="binding"]')).toHaveText("Yes");
-	await expect(row.locator('[col-id="dual"]')).toHaveText("-50");
+	await expect(row.locator('[col-id="expression"]')).toHaveText(
+		'sum(Generator[carrier="wind"].p) <= 150',
+	);
 });

@@ -794,11 +794,16 @@ test("a refusal's mark stays on its constraint through a rename, and no constrai
 
 	// Act
 	await user.dblClick(screen.getByTestId(gridTestId.cell("c1", "name")));
-	const name = await screen.findByRole("textbox", { name: "Name of coal_out" });
+	const name = await screen.findByRole("textbox", { name: "Name" });
 	await user.clear(name);
 	await user.type(name, "coal_x{Enter}");
 	await act(async () => draftsSettled());
-	await user.click(screen.getByRole("button", { name: "Add constraint" }));
+	await user.click(
+		screen.getByRole("button", { name: "More ways to add custom constraints" }),
+	);
+	await user.click(
+		await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+	);
 	const added = screen.getByRole("region", { name: "New custom constraint" });
 	await user.type(within(added).getByLabelText("Name"), "coal_out");
 	fireEvent.change(within(added).getByLabelText("Expression"), {
