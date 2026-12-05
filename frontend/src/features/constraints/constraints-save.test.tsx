@@ -22,9 +22,18 @@ import {
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import {
+	DRAFT_STORE,
+	draftKey,
+	draftsSettled,
+	updateConstraints,
+} from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	holdIndexedDbWrites,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import { installMultipartFormData } from "@/test/multipart-form-data";
 import {
 	act,
@@ -1267,5 +1276,49 @@ test("a constraint added with no expression keeps Save off, listed with the requ
 			screen.getByTestId(gridTestId.cell("n1", "expression")),
 		).toHaveFocus(),
 	);
+	expect(batches).toEqual([]);
+});
+
+test("a constraint added with no expression while Save waits for the draft to be stored is not sent", async () => {
+	// Arrange
+	storeDraft([], [EDIT_GAS]);
+	await open();
+	const dialog = await openSave();
+	const release = holdIndexedDbWrites();
+	act(() => {
+		updateConstraints("gb", "zonal", "v7", (part) => ({
+			...part,
+			entries: part.entries.map((entry) =>
+				entry.op === "update"
+					? { ...entry, patch: { expression: "sum(Generator.p_nom) <= 2600" } }
+					: entry,
+			),
+		}));
+	});
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+
+	// Act
+	act(() => {
+		updateConstraints("gb", "zonal", "v7", (part) => ({
+			...part,
+			entries: [
+				...part.entries,
+				{
+					op: "create",
+					type: "custom_constraints",
+					name: "New custom constraint 1",
+					id: "n1",
+					body: { expression: "" },
+				},
+			],
+		}));
+	});
+	release();
+
+	// Assert
+	await waitFor(() => expect(dialog.getByLabelText("Title")).toBeEnabled());
+	expect(
+		dialog.getByRole("list", { name: "Required fields left empty" }),
+	).toBeVisible();
 	expect(batches).toEqual([]);
 });
