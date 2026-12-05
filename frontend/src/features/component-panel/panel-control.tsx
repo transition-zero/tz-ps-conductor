@@ -44,7 +44,6 @@ export interface PanelControlProps {
 	curve?: unknown;
 	// The plain size, for a control among several in one outline.
 	compact?: boolean;
-	// Text that keeps its line breaks.
 	multiline?: boolean;
 }
 

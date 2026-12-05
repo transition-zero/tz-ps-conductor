@@ -1208,29 +1208,55 @@ export function ComponentsPageCard({
 					savedConstraints,
 				)
 			: overlayRows(readDraft(project, name), type, componentType, items);
+	// Settled as the panel opens, so a form whose row the draft deletes meanwhile keeps
+	// its input, and Apply says the row is gone.
+	const [readOnlyAt, setReadOnlyAt] = useState<{
+		opened: number;
+		readOnly: boolean;
+		because?: string;
+	}>();
+	// A constraint the draft cannot edit opens read only, saying why where it can.
+	const readOnlyNow = (row: DraftRow) => {
+		const because = clashOf(constraintsHeld, row);
+		return {
+			opened: panel?.opened ?? 0,
+			readOnly:
+				panel?.source?.mode === "view" ||
+				because !== undefined ||
+				editing === undefined ||
+				row.status === "deleted",
+			...(because !== undefined && { because }),
+		};
+	};
 	const panelMode = ((): PanelMode => {
 		const source = panel?.source;
 		if (source === undefined) return { kind: "add" };
 		if (source.mode === "duplicate") return { kind: "add", source: source.row };
-		if (!constraints) return { kind: "edit", row: source.row };
-		const row =
+		if (!constraints || panel === undefined)
+			return { kind: "edit", row: source.row };
+		const live =
 			draftRows.find((each) => tickId(each) === tickId(source.row)) ??
 			source.row;
-		// A constraint the draft cannot edit opens read only, saying why where it can.
-		const because = clashOf(constraintsHeld, row);
-		if (
-			source.mode === "view" ||
-			because !== undefined ||
-			editing === undefined ||
-			row.status === "deleted"
-		)
-			return {
-				kind: "view",
-				row,
-				...(because !== undefined && { notes: [because] }),
-			};
-		return { kind: "edit", row };
+		const opening =
+			readOnlyAt?.opened === panel.opened ? readOnlyAt : readOnlyNow(live);
+		if (opening.opened !== readOnlyAt?.opened) setReadOnlyAt(opening);
+		if (!opening.readOnly) return { kind: "edit", row: source.row };
+		return {
+			kind: "view",
+			row: live,
+			...(opening.because !== undefined && { notes: [opening.because] }),
+		};
 	})();
+	// A write can settle after the person has moved on, and focus and the filter then
+	// stay where they put them.
+	const focusInForm = () => {
+		const at = document.activeElement;
+		return (
+			at === null ||
+			at === document.body ||
+			formCard.current?.contains(at) === true
+		);
+	};
 	// Back to the expression of the row the panel opened on, while it shows.
 	const closeConstraint = () => {
 		const back = panel?.source?.row;
@@ -1898,7 +1924,7 @@ export function ComponentsPageCard({
 												)
 											}
 											onAdded={(names, mounted) => {
-												if (!mounted) return;
+												if (!mounted || !focusInForm()) return;
 												setQuickFilter("");
 												// One history step for both, so neither undoes the other.
 												if (askedToAdd) takeOff(["add", "only"]);
@@ -1916,18 +1942,7 @@ export function ComponentsPageCard({
 													setAddedFocus({ rowId: added, colId: "name" });
 											}}
 											onUnsavedChange={onPanelUnsaved}
-											onDone={() => {
-												// A write can settle after the person has moved on, and focus stays
-												// where they put it.
-												const at = document.activeElement;
-												showPanel(
-													undefined,
-													true,
-													at === null ||
-														at === document.body ||
-														formCard.current?.contains(at) === true,
-												);
-											}}
+											onDone={() => showPanel(undefined, true, focusInForm())}
 											onCancel={() => requestPanel(undefined)}
 										/>
 									</ConstraintCheckContext>

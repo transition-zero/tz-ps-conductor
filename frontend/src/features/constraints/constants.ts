@@ -40,7 +40,7 @@ const MULTILINE_FIELDS: Readonly<Record<string, readonly string[]>> = {
 	[CUSTOM_CONSTRAINTS]: ["description"],
 };
 
-/** Whether a type's text field keeps line breaks, which a one-line input would drop. */
+/** A field whose line breaks a one-line input would drop. */
 export const isMultilineField = (type: string, field: string) =>
 	MULTILINE_FIELDS[type]?.includes(field) ?? false;
 

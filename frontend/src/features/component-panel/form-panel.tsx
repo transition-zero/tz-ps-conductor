@@ -227,11 +227,8 @@ export function FormPanel({
 	const inUse = editing.namesInUse(editRow?.key ?? "");
 	const { one, other } = noun;
 	const base = t`New ${one}`;
-	// The first name `next` gives that the type's own rule takes and no name in `taken`
-	// matches, which may refuse more than `taken` holds, such as the same name in another
-	// case. Past one refusal per name held, a name is refused for itself, as one holding
-	// NUL is, and every name `next` gives would be too, so the names go on from the type's
-	// noun instead.
+	// Past one refusal per name held, `next` gives only names refused for themselves, such
+	// as one holding NUL, so the names go on from the type's noun.
 	const freeName = (
 		next: (taken: ReadonlySet<string>) => string,
 		taken: ReadonlySet<string>,

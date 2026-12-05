@@ -12,7 +12,11 @@ import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, NETWORK } from "@/test/components";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	holdIndexedDbWrites,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
 	fireEvent,
@@ -619,4 +623,83 @@ test("a description's line breaks are kept through an edit", async () => {
 			},
 		]),
 	);
+});
+
+test("a blank name is refused in the form, and nothing is added", async () => {
+	// Arrange
+	await open();
+	const opened = await addInForm();
+	await userEvent.clear(within(opened).getByLabelText("Name"));
+	typeInto(expressionBox(), "sum(Generator.p_nom) <= 100");
+	const add = within(opened).getByRole("button", { name: "Add to draft" });
+	await waitFor(() => expect(add).toBeEnabled());
+
+	// Act
+	await userEvent.click(add);
+
+	// Assert
+	expect(await within(opened).findByText("Enter a name")).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("an Add stored after the filter was typed keeps the filter as typed, and focus in it", async () => {
+	// Arrange
+	await open();
+	const opened = await addInForm();
+	const name = within(opened).getByLabelText("Name");
+	await userEvent.clear(name);
+	await userEvent.type(name, "coal_out");
+	typeInto(expressionBox(), "sum(Generator.p_nom) <= 100");
+	const add = within(opened).getByRole("button", { name: "Add to draft" });
+	await waitFor(() => expect(add).toBeEnabled());
+	const release = holdIndexedDbWrites();
+
+	// Act
+	await userEvent.click(add);
+	const filter = screen.getByRole("searchbox", { name: "Filter rows" });
+	await userEvent.type(filter, "wind");
+	act(() => release());
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toHaveLength(1),
+	);
+	await act(async () => draftsSettled());
+	expect(filter).toHaveValue("wind");
+	expect(filter).toHaveFocus();
+});
+
+test("a row deleted while its form is open keeps the form and its input, and Apply says it is gone", async () => {
+	// Arrange
+	await open();
+	const opened = await fromRowMenu("gas_cap", "Edit…");
+	await userEvent.type(within(opened).getByLabelText("description"), "Gas");
+	await userEvent.click(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("gas_cap")),
+	);
+
+	// Act
+	await userEvent.click(
+		within(screen.getByRole("toolbar", { name: "Selected" })).getByRole(
+			"button",
+			{ name: "Delete" },
+		),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toMatchObject([
+			{ op: "delete", name: "gas_cap" },
+		]),
+	);
+	const form = screen.getByRole("form", { name: "Edit gas_cap" });
+	expect(within(form).getByLabelText("description")).toHaveValue("Gas");
+	const apply = within(form).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+	expect(
+		await within(form).findByText(
+			"gas_cap is no longer in the draft, so nothing was applied.",
+		),
+	).toBeVisible();
 });

@@ -16,7 +16,6 @@ import type { ExpressionNetwork } from "@/features/expressions/expression-editor
 import type { ExpressionPreviewSource } from "@/features/expressions/expression-reference";
 import { networkPreview } from "@/features/expressions/preview";
 
-/** What a form's expression field is checked and previewed against. */
 export interface ConstraintCheckSource {
 	network: ExpressionNetwork;
 	// The draft's base with its component operations, so a draft behind the network is
@@ -58,10 +57,10 @@ export function useConstraintCheckSource({
 	network: Network | undefined;
 	rows: readonly DraftRow[];
 }): ConstraintCheckSource | undefined {
-	const record = useDraftRecord(project, name, version === undefined);
+	const checks = network !== undefined;
+	const record = useDraftRecord(project, name, checks && version === undefined);
 	const components = componentPart(record);
 	const draftBase = record?.baseVersion;
-	const checks = network !== undefined;
 	const draft = useMemo((): ComponentDraft | undefined => {
 		if (!checks || draftBase === undefined) return undefined;
 		const operations =
