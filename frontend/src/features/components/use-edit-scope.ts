@@ -55,6 +55,8 @@ export interface EditScope {
 	// The names a rename of the row keyed `key` may not take: every other row's name,
 	// and the saved name a rename gave up, which stays taken until the save.
 	namesInUse: (key: string) => ReadonlySet<string>;
+	// A typed name as the type stores it, trimmed by its own rule.
+	nameOf: (text: string) => string;
 	// Why `text` cannot name `own`, or a new row without it, by the type's own rule.
 	nameProblem: (text: string, own?: DraftRow) => string | undefined;
 	// Why the type's own rule refuses `text` for a field, which the shared parse does

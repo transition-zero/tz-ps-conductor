@@ -891,6 +891,7 @@ const EDITING: EditScope = {
 	retry: () => {},
 	rename: () => {},
 	namesInUse: () => new Set(),
+	nameOf: (text: string) => text.trim(),
 	nameProblem: () => undefined,
 	editable: () => true,
 	coloursInUse: () => new Set(),

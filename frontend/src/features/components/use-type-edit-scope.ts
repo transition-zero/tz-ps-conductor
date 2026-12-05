@@ -66,9 +66,9 @@ const NO_ROWS: readonly ComponentBody[] = [];
 
 /**
  * The draft scope for one component type of a network. Undefined for an earlier
- * version, before `rows` are read, while they are of a version the network has moved
- * past, and for custom constraints, which `useConstraintEditScope` writes. `fields` are those the host shows; `rows`, the saved rows it shows and their
- * version.
+ * version, for custom constraints, before `rows` are read, or while they are of a
+ * version the network has moved past. `fields` are those the host shows; `rows`, the
+ * saved rows it shows and their version.
  */
 export function useTypeEditScope({
 	project,
@@ -586,6 +586,7 @@ export function useTypeEditScope({
 					typed,
 				),
 			namesInUse: (key) => taken(readDraft(project, name), key),
+			nameOf: (text) => text.trim(),
 			nameProblem: (text, own) =>
 				nameProblem(
 					text,

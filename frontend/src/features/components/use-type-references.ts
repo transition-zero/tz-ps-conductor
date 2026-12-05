@@ -31,11 +31,15 @@ export function useTypeReferences(framework: string, type: string) {
 		() => (constraints ? customConstraintsType() : undefined),
 		[constraints],
 	);
-	const description = (
+	const description =
 		described === undefined
-			? read
-			: { ...read, data: described, error: null, isError: false }
-	) as typeof read;
+			? {
+					data: read.data,
+					error: read.error,
+					isError: read.isError,
+					refetch: read.refetch,
+				}
+			: { data: described, error: null, isError: false, refetch: read.refetch };
 	const typeItems = types.data?.items;
 	const componentType =
 		typeItems?.find((each) => each.url_token === type)?.component_type ?? "";

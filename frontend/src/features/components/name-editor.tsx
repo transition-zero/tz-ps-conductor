@@ -11,7 +11,7 @@ export function NameEditor({
 	typed,
 }: DataGridEditorProps<DraftRow>) {
 	const { t } = useLingui();
-	const { rename, nameProblem, retry } = useEditScope();
+	const { rename, nameOf, nameProblem, retry } = useEditScope();
 	const own = row.body.name;
 	return (
 		<TextCellEditor<string>
@@ -20,8 +20,9 @@ export function NameEditor({
 			typed={typed}
 			cell={cell}
 			check={(text) => {
-				const error = nameProblem(text, row);
-				return error === undefined ? { value: text.trim() } : { error };
+				const name = nameOf(text);
+				const error = nameProblem(name, row);
+				return error === undefined ? { value: name } : { error };
 			}}
 			onCommit={(name) => {
 				if (name === own) {

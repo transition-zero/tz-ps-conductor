@@ -1210,9 +1210,16 @@ export function planCells(
 	rows: readonly DraftRow[],
 	fields: readonly FieldDescription[],
 	series: TypeSeries,
-	checkboxesOnly = false,
-	listUnwritable = false,
-	rules?: Pick<EditScope, "editable" | "fieldProblem">,
+	{
+		checkboxesOnly = false,
+		listUnwritable = false,
+		rules,
+	}: {
+		checkboxesOnly?: boolean;
+		listUnwritable?: boolean;
+		// The type's own rules, which refuse a row or a field's text.
+		rules?: Pick<EditScope, "editable" | "fieldProblem">;
+	} = {},
 ): {
 	writes: CellWrite[];
 	skipped: SkippedCells[];

@@ -1657,7 +1657,7 @@ export function ComponentsPageCard({
 						return false;
 					}}
 				/>
-				{canImport && (
+				{canImport && description.data !== undefined && (
 					<ImportDialog
 						open={importing}
 						dropped={dropped}

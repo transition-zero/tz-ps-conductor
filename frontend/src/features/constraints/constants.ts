@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import type {
 	ComponentTypeDescription,
 	FieldDescription,
+	TypeGlyph,
 } from "@tz-ps-conductor/sdk/generated/model";
 
 // The Components tab's url token for a network's custom constraints, which are not a
@@ -50,7 +51,9 @@ export const customConstraintsType = (): ComponentTypeDescription => ({
 	component_type: "",
 	url_token: CUSTOM_CONSTRAINTS,
 	display: {
-		glyph: "constraint",
+		// The frontend's own glyph, which `ComponentGlyph` draws; the SDK lists only the
+		// server's.
+		glyph: "custom_constraint" as TypeGlyph,
 		rank: 0,
 		visibility: "always",
 		section: { slug: "network", rank: 0 },
