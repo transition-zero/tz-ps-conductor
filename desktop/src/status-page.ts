@@ -9,8 +9,8 @@ const STYLE = `
 body{margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;background:var(--bg) radial-gradient(var(--dot) 1px,transparent 1px) 0 0/24px 24px;color:var(--fg);font:600 17px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.01em;overflow:hidden}
 p{margin:0}
 .mark{position:relative;width:112px;height:112px}
-.tile{position:relative;display:block;border-radius:12px;box-shadow:0 10px 30px -10px rgba(36,75,225,.5)}
-.ping{position:absolute;inset:0;border-radius:12px;border:2px solid var(--bar);opacity:0}
+.tile{position:relative;display:block;border-radius:calc(15px * 112 / 156);box-shadow:0 10px 30px -10px rgba(36,75,225,.5)}
+.ping{position:absolute;inset:0;border-radius:calc(15px * 112 / 156);border:2px solid var(--bar);opacity:0}
 .s1,.s2,.s3{transform-box:fill-box;transform-origin:center}
 .bar{width:168px;height:3px;border-radius:3px;background:var(--track);overflow:hidden}
 .fill{height:100%;border-radius:3px;background:var(--bar)}
@@ -25,7 +25,7 @@ p{margin:0}
 .quit .s1{animation:flow 2.4s ease-in-out .6s infinite}
 .quit .s2{animation:flow 2.4s ease-in-out .45s infinite}
 .quit .s3{animation:flow 2.4s ease-in-out .3s infinite}
-.quit .fill{transform-origin:right;animation:drain 2.4s cubic-bezier(.45,0,.55,1) .3s infinite}
+.quit .fill{transform-origin:left;animation:drain 2.4s cubic-bezier(.45,0,.55,1) .3s infinite}
 @keyframes tile-in{from{opacity:0;transform:scale(.88)}}
 @keyframes ping{0%{opacity:.4;transform:none}80%,100%{opacity:0;transform:scale(1.55)}}
 @keyframes s1-in{from{opacity:0;transform:translateX(-26px)}}
@@ -40,7 +40,7 @@ p{margin:0}
 `;
 
 /** A `data:` URL, as it loads before the backend can serve anything: so no scripts,
- * fonts or images from elsewhere. `message` is markup, never user input. */
+ * fonts or images from elsewhere. `message` is inserted unescaped: fixed text and the update's version only. */
 export function statusPage(
 	message: string,
 	mode: StatusMode = "start",

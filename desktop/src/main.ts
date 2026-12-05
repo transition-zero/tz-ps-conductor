@@ -158,6 +158,9 @@ function run(): void {
 	let readOnly: boolean | undefined;
 	const readOnlyCopy = () => (readOnly ??= runsFromReadOnlyCopy());
 	let movedPages: { page: BrowserWindow; url: URL }[] = [];
+	// Status pages a quit replaced, and the status page each showed before.
+	let statusPages: { page: BrowserWindow; url: string }[] = [];
+	let quitPage = "";
 	// Pages a called-off quit puts back once the backend is ready again.
 	// Backend loads not yet committed: getURL() still answers the page before.
 	const loadingBackend = new WeakMap<BrowserWindow, string>();
@@ -795,6 +798,8 @@ function run(): void {
 
 	async function leavePages(message: string): Promise<boolean> {
 		movedPages = [];
+		statusPages = [];
+		quitPage = statusPage(message, "quit");
 		// First, as they cannot keep themselves and may commit while another page decides.
 		for (const page of BrowserWindow.getAllWindows()) {
 			const target = page.isDestroyed() ? undefined : loadingBackend.get(page);
@@ -808,6 +813,16 @@ function run(): void {
 				page.webContents.stop();
 				void page.loadURL(statusPage(message, "quit")).catch(() => {});
 				movedPages.push({ page, url: new URL(target) });
+			}
+		}
+		for (const page of BrowserWindow.getAllWindows()) {
+			const url = page.isDestroyed() ? "" : page.webContents.getURL();
+			if (
+				url.startsWith("data:") &&
+				!movedPages.some((moved) => moved.page === page)
+			) {
+				statusPages.push({ page, url });
+				void page.loadURL(quitPage).catch(() => {});
 			}
 		}
 		// Not by origin: a backend restart can move to a new port, and a page on the old
@@ -851,14 +866,22 @@ function run(): void {
 	}
 
 	function showStatus(message: string): void {
-		for (const { page } of movedPages) {
+		quitPage = statusPage(message, "quit");
+		for (const { page } of [...movedPages, ...statusPages]) {
 			if (!page.isDestroyed()) {
-				void page.loadURL(statusPage(message, "quit")).catch(() => {});
+				void page.loadURL(quitPage).catch(() => {});
 			}
 		}
 	}
 
 	function restorePages(): void {
+		for (const { page, url } of statusPages) {
+			// One a crash or settings apply has moved on since is left where it is.
+			if (!page.isDestroyed() && page.webContents.getURL() === quitPage) {
+				void page.loadURL(url).catch(() => {});
+			}
+		}
+		statusPages = [];
 		// Not goBack(): a backend crash or restart during the quit navigates the pages too.
 		pendingPages = [
 			...pendingPages.filter(

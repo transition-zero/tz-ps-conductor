@@ -696,6 +696,60 @@ test("a backend page still loading when a quit starts is stopped on a status pag
 	});
 });
 
+test("a quit moves a window on a status page to the quitting page, and puts its status page back when the quit is called off", async () => {
+	// Arrange
+	const { app, output } = await launchOnFakeBackend({});
+	const other = createHttpServer((_request, response) =>
+		response.end("<p>other</p>"),
+	);
+	servers.add(other);
+	await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+	const port = (other.address() as AddressInfo).port;
+	const keeperOpened = app.waitForEvent("window");
+	await app.evaluate(
+		({ BrowserWindow }, address) => void new BrowserWindow().loadURL(address),
+		`http://127.0.0.1:${port}/`,
+	);
+	const keeper = await keeperOpened;
+	await keeper.waitForLoadState();
+	await keepUntilReleased(keeper);
+	// A page with no user gesture cannot keep itself.
+	await keeper.mouse.click(1, 1);
+	const starting = "data:text/html,<p>Starting</p>";
+	const statusOpened = app.waitForEvent("window");
+	await app.evaluate(
+		({ BrowserWindow }, address) => void new BrowserWindow().loadURL(address),
+		starting,
+	);
+	const status = await statusOpened;
+	await expect.poll(() => status.url()).toBe(starting);
+
+	// Act
+	await app.evaluate(({ app }) => app.quit());
+	const quitting = await expect
+		.poll(() => decodeURIComponent(status.url()))
+		.toContain('<body class="quit">')
+		.then(
+			() => true,
+			() => false,
+		);
+	await release(app, 1);
+	await expect
+		.poll(output)
+		.toContain("A page is still saving, so Conductor did not quit");
+	const restored = await expect
+		.poll(() => status.url())
+		.toBe(starting)
+		.then(
+			() => true,
+			() => false,
+		);
+	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
+
+	// Assert
+	expect({ quitting, restored }).toEqual({ quitting: true, restored: true });
+});
+
 test("a page whose load back onto the backend fails when the backend restarts is loaded again at the next ready", async () => {
 	// Arrange
 	const { app, page, backendPids, output } = await launchOnFakeBackend({});
