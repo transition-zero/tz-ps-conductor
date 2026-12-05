@@ -44,6 +44,9 @@ export interface ColumnChooserProps {
 
 const ORDER = [...Object.values(ParameterGroup), null] as const;
 
+// "Columns ·" goes first where a view is named, which then names the button alone.
+const NAMED_WORDS = "@max-6xl/toolbar:sr-only";
+
 export function ColumnChooser({
 	fields,
 	visible,
@@ -67,8 +70,6 @@ export function ColumnChooser({
 	const { onSave, onRename, ...picker } = views;
 	const name = views.matched && labelOf(views.matched[0] ?? "custom");
 	const trigger = name === undefined ? t`Columns` : t`Columns: ${name}`;
-	// Without `crowded` the toolbar wraps rather than shrinks, so the words go below
-	// 56rem, before they would push the row onto a second line.
 	const words = crowded
 		? "@max-3xl/toolbar:sr-only"
 		: "@max-4xl/toolbar:sr-only";
@@ -192,10 +193,12 @@ export function ColumnChooser({
 				}
 			>
 				<Columns3 />
-				<span className={words}>{t`Columns`}</span>
+				<span className={name === undefined ? words : NAMED_WORDS}>
+					{t`Columns`}
+				</span>
 				{name !== undefined && (
 					<>
-						<span className={cn("text-muted-foreground", words)}>·</span>
+						<span className={cn("text-muted-foreground", NAMED_WORDS)}>·</span>
 						<span
 							className={cn(
 								"max-w-32 truncate text-muted-foreground",
