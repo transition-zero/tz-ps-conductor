@@ -145,7 +145,8 @@ export function CardFrame({
 		<div
 			ref={setFrame}
 			className={cn(
-				"relative size-full",
+				// A card as tall as its content keeps that height, under the whole rows it spans.
+				fitHeight ? "relative" : "relative size-full",
 				resizing &&
 					"pointer-events-none select-none overflow-hidden rounded-lg",
 			)}
