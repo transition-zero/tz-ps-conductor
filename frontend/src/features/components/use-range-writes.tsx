@@ -150,9 +150,23 @@ export function useRangeWrites({
 	const { generation } = scopeKey;
 	// A menu Paste writes once the clipboard is read, through the scope shown then if
 	// it is the one it started in, and onto the rows and fields shown then.
-	const shown = useRef({ editing, rows, fields, series, generation });
+	const shown = useRef({
+		editing,
+		rows,
+		fields,
+		series,
+		draftSeries,
+		generation,
+	});
 	useLayoutEffect(() => {
-		shown.current = { editing, rows, fields, series, generation };
+		shown.current = {
+			editing,
+			rows,
+			fields,
+			series,
+			draftSeries,
+			generation,
+		};
 	});
 	useLayoutEffect(
 		() => () => {
@@ -340,7 +354,8 @@ export function useRangeWrites({
 			component: row.key,
 		}));
 		const heldAtBase = cells.map(
-			({ row, field }) => stepsOf(draftSeries, field, row.key) === undefined,
+			({ row, field }) =>
+				stepsOf(shown.current.draftSeries, field, row.key) === undefined,
 		);
 		let refusal: SeriesRefusal | undefined;
 		void writeSettled(
@@ -406,7 +421,8 @@ export function useRangeWrites({
 			// the draft from emptying until it goes, so the clear goes first, and the
 			// removal keeps the history though it empties the draft.
 			const marks = removed.some(
-				({ row, field }) => stepsOf(draftSeries, field, row.key) === undefined,
+				({ row, field }) =>
+					stepsOf(shown.current.draftSeries, field, row.key) === undefined,
 			);
 			if (marks) removeSeriesCells(removed);
 			const held = new Set(
