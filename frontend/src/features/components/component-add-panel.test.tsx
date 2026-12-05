@@ -361,6 +361,43 @@ test("Add fills a required reference that has one name to choose, leaves an advi
 	).toBeNull();
 });
 
+test("a filled reference the user clears stays clear", async () => {
+	// Arrange
+	arrange({
+		fields: FIELDS_BY_TYPE,
+		rows: {
+			...ROWS,
+			buses: [{ component_type: "Bus", name: "Z1" }] as ComponentBody[],
+		},
+	});
+	await open();
+	const panel = await openPanel();
+	const bus = panel.getByRole("combobox", { name: /^bus/ });
+	await waitFor(() => expect(bus).toHaveValue("Z1"));
+
+	// Act
+	await userEvent.clear(bus);
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: [
+				...draft.entries,
+				{
+					op: "update",
+					type: "buses",
+					name: "Z1",
+					patch: { name: "Z1 north" },
+					before: { name: "Z1" },
+				},
+			],
+		}));
+	});
+	await userEvent.type(panel.getByRole("textbox", { name: "Name" }), "x");
+
+	// Assert
+	expect(bus).toHaveValue("");
+});
+
 test("Escape in a closed reference list keeps the value and asks to discard", async () => {
 	// Arrange
 	await open();
@@ -3705,6 +3742,19 @@ describe("starting values", () => {
 					?.querySelector("span[style]") as HTMLElement | null
 			)?.style.backgroundColor,
 		).toBe("rgb(245, 197, 24)");
+
+		// Act
+		await userEvent.clear(colour());
+		await userEvent.type(colour(), "#123456");
+		await setText(panel, "Name", "wind");
+
+		// Assert
+		expect(colour()).toHaveValue("#123456");
+
+		// Act
+		await userEvent.clear(colour());
+		await userEvent.type(colour(), "#f5c518");
+		await setText(panel, "Name", "solar");
 
 		// Act
 		await addName(panel);

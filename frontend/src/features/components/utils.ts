@@ -1136,6 +1136,24 @@ export function referenceTargets(
 	});
 }
 
+/**
+ * The one component type an input's required reference names, where it names one and
+ * no catalogue: a new component may take the name when that type holds one component.
+ */
+export function loneReferenceTarget(
+	field: FieldDescription,
+	tokens: ReadonlyMap<string, string>,
+): { componentType: string; token: string } | undefined {
+	if (
+		field.is_output ||
+		field.references?.strength !== "required" ||
+		field.references.also_catalogue === true
+	)
+		return undefined;
+	const [target, ...others] = referenceTargets(field.references, tokens);
+	return others.length === 0 ? target : undefined;
+}
+
 // `text` is parsed as a person typed it; `value` is written as it is.
 export type GridCell = { rowId: string; colId: string } & (
 	| { text: string }

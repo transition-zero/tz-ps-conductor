@@ -9,7 +9,9 @@ import {
 	useCallback,
 	useContext,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import type {
@@ -342,6 +344,10 @@ export function MapTable({
 	const editing =
 		stale === undefined && heldDraft === undefined ? scope : undefined;
 	const start = useStartingValues(editing);
+	const latestEditing = useRef(editing);
+	useLayoutEffect(() => {
+		latestEditing.current = editing;
+	});
 	useEffect(() => {
 		if (editing === undefined) useMapTable.getState().grid?.cancelEdit();
 	}, [editing]);
@@ -359,6 +365,8 @@ export function MapTable({
 		onClearFilter();
 		const base = noun.one;
 		const starting = await start();
+		// The scope may have moved on, or closed, while the listings were read.
+		if (latestEditing.current?.key !== editing.key) return;
 		const added = editing.addRow(t`New ${base}`, starting);
 		if (added !== undefined) setAddedFocus({ rowId: added, colId: "name" });
 	};

@@ -126,6 +126,7 @@ function show(
 		fields = FIELDS,
 		scope = stubScope(),
 		series = SERIES as TypeSeries,
+		writable = true,
 	} = {},
 ) {
 	const editing = { ...scope, fields };
@@ -139,7 +140,7 @@ function show(
 			headingId="panel-heading"
 			onClose={closable ? vi.fn() : undefined}
 			editing={editing}
-			writable
+			writable={writable}
 			noun={{ one: "generator", other: "generators" }}
 			add={withAdd ? editing.addComponents : undefined}
 			liveRow={(row) => row}
@@ -736,6 +737,23 @@ test.each(["Control", "Meta"])(
 		]);
 	},
 );
+
+test("Ctrl+Enter applies nothing while Apply to draft is off", async () => {
+	// Arrange
+	const scope = stubScope();
+	const panel = show(
+		{ kind: "edit", row: UNBOUNDED_ROW },
+		{ fields: UNBOUNDED, scope, writable: false },
+	);
+	expect(panel.getByRole("button", { name: "Apply to draft" })).toBeDisabled();
+	panel.getByRole("textbox", { name: "p_nom" }).focus();
+
+	// Act
+	await userEvent.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	expect(scope.applyEdit).not.toHaveBeenCalled();
+});
 
 test("a field that takes an unbounded value names ∞ and -∞ when it refuses one", async () => {
 	// Arrange

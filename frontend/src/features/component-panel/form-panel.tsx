@@ -41,6 +41,7 @@ import type { TypeNoun } from "@/features/components/use-range-writes";
 import type { TypeSeries } from "@/features/components/utils";
 import {
 	hasNoValue,
+	loneReferenceTarget,
 	nameAfter,
 	nameProblem,
 	nextFreeName,
@@ -666,6 +667,14 @@ export function FormPanel({
 		const key = keyOf(field.name);
 		const { separate, names } = form.state.values;
 		const cells = separate[key];
+		if (field.name === COLOUR) {
+			setAutoColours({});
+			setSplitAuto(
+				cells === undefined &&
+					key in filled &&
+					form.getFieldValue(`values.${key}`) === filled[key],
+			);
+		}
 		if (cells === undefined) {
 			const text = form.getFieldValue(`values.${key}`) ?? "";
 			form.setFieldValue("separate", {
@@ -690,13 +699,16 @@ export function FormPanel({
 	// Down to one name, each separate field takes that name's text as its single value.
 	const singleFrom = (entry: NameEntry) => {
 		const { separate } = form.state.values;
+		setAutoColours({});
+		setSplitAuto(false);
 		form.setFieldValue("separate", {});
 		for (const [key, cells] of Object.entries(separate))
 			form.setFieldValue(`values.${key}`, cells[entry.id] ?? "");
 		recheck(Object.keys(separate));
 	};
-	// An Add fills a required reference whose names hold just one, once, so a field the
-	// user then clears stays clear. The fill counts as the field's starting value.
+	// An Add fills a required reference whose one target holds just one name, once, so a
+	// field the user then clears stays clear. The fill counts as the field's starting
+	// value, and passes by a field split into separate values.
 	const [filled, setFilled] = useState<Readonly<Record<string, string>>>({});
 	useEffect(() => {
 		if (editRow !== undefined) return;
@@ -704,9 +716,10 @@ export function FormPanel({
 			const key = keyOf(field.name);
 			const names = references.get(field.name)?.names;
 			if (
-				field.references?.strength !== "required" ||
+				loneReferenceTarget(field, editing.tokens) === undefined ||
 				names?.size !== 1 ||
 				key in filled ||
+				form.state.values.separate[key] !== undefined ||
 				(form.getFieldValue(`values.${key}`) ?? "") !== ""
 			)
 				continue;
@@ -714,7 +727,7 @@ export function FormPanel({
 			form.setFieldValue(`values.${key}`, only);
 			setFilled((current) => ({ ...current, [key]: only }));
 		}
-	}, [editRow, inputs, references, filled, form]);
+	}, [editRow, inputs, references, filled, form, editing]);
 	// An Add's `color` takes the first name's colour, and follows the name until the user
 	// changes or clears it.
 	const firstName = values.names[0]?.text ?? "";
@@ -728,22 +741,23 @@ export function FormPanel({
 		form.setFieldValue(`values.${key}`, colour);
 		setFilled((held) => ({ ...held, [key]: colour }));
 	}, [editRow, inputs, firstName, filled, form, editing]);
-	// Separate colours the form filled give each name its own, in name order after the
-	// colours the user typed, and follow each name as the shared one does.
+	// A colour split while the form's own gives each name its own, in name order after
+	// the colours the user typed, and follows each name as the shared one does.
+	const [splitAuto, setSplitAuto] = useState(false);
 	const [autoColours, setAutoColours] = useState<
 		Readonly<Record<number, string>>
 	>({});
 	const colourCells = values.separate[keyOf(COLOUR)];
 	useEffect(() => {
 		const key = keyOf(COLOUR);
-		if (editRow !== undefined || colourCells === undefined || !(key in filled))
+		if (editRow !== undefined || colourCells === undefined || !splitAuto)
 			return;
 		const autos = new Set(Object.values(autoColours));
 		const ours = (id: number) => {
 			const cell = colourCells[id] ?? "";
 			const auto = autoColours[id];
 			return auto === undefined
-				? cell === "" || cell === filled[key] || autos.has(cell)
+				? cell === filled[key] || autos.has(cell)
 				: cell === auto;
 		};
 		const inUse = new Set(editing.coloursInUse());
@@ -768,7 +782,16 @@ export function FormPanel({
 			[key]: { ...current[key], ...assigned },
 		}));
 		setAutoColours((held) => ({ ...held, ...assigned }));
-	}, [editRow, colourCells, values.names, filled, autoColours, form, editing]);
+	}, [
+		editRow,
+		colourCells,
+		splitAuto,
+		values.names,
+		filled,
+		autoColours,
+		form,
+		editing,
+	]);
 	// A reference's check waits on its names, so it runs again once they are read.
 	useEffect(() => {
 		for (const [field] of references) {
@@ -1234,17 +1257,20 @@ export function FormPanel({
 					event.preventDefault();
 					if (writable) void form.handleSubmit();
 				}}
+				// Taken on the way down, before a control that takes Enter for its own use.
+				onKeyDownCapture={(event) => {
+					if (
+						event.key !== "Enter" ||
+						!(event.metaKey || event.ctrlKey) ||
+						event.nativeEvent.isComposing
+					)
+						return;
+					event.preventDefault();
+					event.stopPropagation();
+					if (!submitDisabled) formElement.current?.requestSubmit();
+				}}
 				// An open list's own Escape closes the list, not the panel.
 				onKeyDown={(event) => {
-					if (
-						event.key === "Enter" &&
-						(event.metaKey || event.ctrlKey) &&
-						!event.defaultPrevented
-					) {
-						event.preventDefault();
-						if (!submitDisabled) formElement.current?.requestSubmit();
-						return;
-					}
 					const target = event.target as HTMLElement;
 					if (
 						event.key !== "Escape" ||
@@ -1349,7 +1375,12 @@ export function FormPanel({
 							{t`Cancel`}
 						</Button>
 					)}
-					<Button type="submit" size="lg" disabled={submitDisabled}>
+					<Button
+						type="submit"
+						size="lg"
+						disabled={submitDisabled}
+						aria-keyshortcuts="Control+Enter Meta+Enter"
+					>
 						{submitting
 							? editRow !== undefined
 								? t`Applying to draft…`

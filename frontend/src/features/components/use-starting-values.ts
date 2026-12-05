@@ -2,8 +2,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { colourFor } from "@/features/components/colour-sequence";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import {
+	loneReferenceTarget,
 	referenceRowsQueryOptions,
-	referenceTargets,
 } from "@/features/components/utils";
 import { type Attributes, overlayRows } from "@/features/drafts/draft";
 import { readDraft } from "@/features/drafts/store";
@@ -12,7 +12,7 @@ import { readDraft } from "@/features/drafts/store";
  * Reads what a new component of the scope's type starts with and answers it by the
  * component's name: a required reference whose one target type holds one component
  * takes its name, and a `color` takes `colourFor`. It reads each listing only when
- * called, from the cache where it is fresh, and leaves out a reference it cannot read.
+ * called, from the cache whatever its age, and leaves out a reference it cannot read.
  */
 export function useStartingValues(
 	editing: EditScope | undefined,
@@ -23,16 +23,10 @@ export function useStartingValues(
 		const { project, name, base, tokens, fields } = editing;
 		const lone: [string, string][] = [];
 		for (const field of fields) {
-			if (
-				field.is_output ||
-				field.references?.strength !== "required" ||
-				field.references.also_catalogue === true
-			)
-				continue;
-			const [target, ...others] = referenceTargets(field.references, tokens);
-			if (target === undefined || others.length > 0) continue;
+			const target = loneReferenceTarget(field, tokens);
+			if (target === undefined) continue;
 			try {
-				const listed = await queryClient.fetchQuery(
+				const listed = await queryClient.ensureQueryData(
 					referenceRowsQueryOptions(project, name, target.token, base),
 				);
 				const names = overlayRows(
@@ -46,9 +40,7 @@ export function useStartingValues(
 				const [only] = names;
 				if (only !== undefined && names.length === 1)
 					lone.push([field.name, only]);
-			} catch {
-				// An unread listing fills nothing; the user picks the reference.
-			}
+			} catch {}
 		}
 		const colours = fields.some(
 			(field) => field.name === "color" && !field.is_output,

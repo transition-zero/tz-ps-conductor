@@ -83,7 +83,6 @@ export function PanelControl({
 			.join(" ") || undefined;
 	const { t, i18n } = useLingui();
 	const shown = useShownValue();
-	// A `color` field shows its own colour, as a reference shows its target's.
 	const dot = field.name === "color" ? cssColour(text) : colour;
 	const measure = { numeric: numericOf(field), unit: field.unit };
 	const toggle = useRef<HTMLDivElement>(null);

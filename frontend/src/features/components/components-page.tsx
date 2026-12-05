@@ -19,6 +19,7 @@ import {
 	useEffect,
 	useEffectEvent,
 	useId,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -720,6 +721,10 @@ export function ComponentsPageCard({
 		rows: current,
 	});
 	const start = useStartingValues(editing);
+	const latestEditing = useRef(editing);
+	useLayoutEffect(() => {
+		latestEditing.current = editing;
+	});
 	// A row carries its component type while the type list is read again.
 	const noun = useMemo(() => {
 		const kind = componentType || (items[0]?.component_type ?? "");
@@ -795,6 +800,8 @@ export function ComponentsPageCard({
 		unhide();
 		const base = noun.one;
 		const starting = await start();
+		// The scope may have moved on, or closed, while the listings were read.
+		if (latestEditing.current?.key !== editing.key) return;
 		const added = editing.addRow(t`New ${base}`, starting);
 		if (added === undefined) return;
 		if (remember) useAddWay.getState().setWay("row");
