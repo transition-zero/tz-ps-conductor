@@ -1203,7 +1203,8 @@ const readOnly = (name: string) => t`${name} is read-only`;
  * Plans the writes for pasted or typed cell text. A Results cell is listed as
  * read-only. A name is never written, and is listed only with `listUnwritable`. A
  * deleted row is listed once. A cell the text leaves as it is is neither written nor
- * listed, but is accepted, as every cell written is.
+ * listed, but is accepted, as every cell written is. `ruled` holds the skipped cells
+ * the type's own `rules` refused.
  */
 export function planCells(
 	cells: readonly GridCell[],
@@ -1223,12 +1224,14 @@ export function planCells(
 ): {
 	writes: CellWrite[];
 	skipped: SkippedCells[];
+	ruled: SkippedCells[];
 	accepted: { rowId: string; colId: string }[];
 } {
 	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
 	const writes: CellWrite[] = [];
 	const skipped: SkippedCells[] = [];
+	const ruled: SkippedCells[] = [];
 	const accepted: { rowId: string; colId: string }[] = [];
 	const deleted = new Map<string, SkippedCells>();
 	for (const cell of cells) {
@@ -1237,6 +1240,10 @@ export function planCells(
 		if (row === undefined) continue;
 		const skip = (reason: string) =>
 			skipped.push({ key: row.key, name: row.body.name, reason, cells: 1 });
+		const rule = (reason: string) => {
+			skip(reason);
+			ruled.push({ key: row.key, name: row.body.name, reason, cells: 1 });
+		};
 		const listDeleted = () => {
 			const listed = deleted.get(row.key);
 			if (listed === undefined) {
@@ -1278,9 +1285,9 @@ export function planCells(
 		} else if (apart !== undefined) {
 			skip(apart);
 		} else if (rules !== undefined && !rules.editable(row)) {
-			skip(readOnly(name));
+			rule(readOnly(name));
 		} else if (problem !== undefined) {
-			skip(problem);
+			rule(problem);
 		} else if (
 			field.required === true &&
 			blank("text" in cell ? cell.text : cell.value)
@@ -1302,7 +1309,7 @@ export function planCells(
 			}
 		}
 	}
-	return { writes, skipped, accepted };
+	return { writes, skipped, ruled, accepted };
 }
 
 /**
@@ -1424,13 +1431,14 @@ export function tickedCells(
 	);
 }
 
-// Each cell of the range the draft changes, but a name: only its own Revert and Undo
-// put a rename back, which takes the references to it back too, and a held typed
-// reference at its saved text, which a Revert would only hold again.
+// Each cell of the range the draft changes, but a name, unless `names`: only its own
+// Revert and Undo put a rename back, which takes the references to it back too, and a
+// held typed reference at its saved text, which a Revert would only hold again.
 export function revertedCells(
 	{ rowIds, colIds }: CellRange,
 	rows: readonly DraftRow[],
 	revertible: (row: DraftRow, field: string) => boolean,
+	names = false,
 ): { row: DraftRow; field: string }[] {
 	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 	return rowIds.flatMap((rowId) => {
@@ -1439,7 +1447,9 @@ export function revertedCells(
 		return row.changed
 			.filter(
 				(field) =>
-					field !== "name" && colIds.includes(field) && revertible(row, field),
+					(names || field !== "name") &&
+					colIds.includes(field) &&
+					revertible(row, field),
 			)
 			.map((field) => ({ row, field }));
 	});

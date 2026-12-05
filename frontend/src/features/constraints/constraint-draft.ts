@@ -35,7 +35,11 @@ const keyOf = (row: DraftRow): EntryKey => ({
 	name: row.key,
 });
 
-export type ConstraintField = "name" | "expression" | "description";
+type ConstraintField = "name" | "expression" | "description";
+
+/** A row's text field as a string: "" for one it does not hold. */
+export const asText = (value: unknown) =>
+	typeof value === "string" ? value : "";
 
 /** The saved constraints with the draft's changes over them, as the grid shows them. */
 export const constraintRows = (

@@ -56,7 +56,11 @@ import {
 	updateDraft,
 	type WriteOutcome,
 } from "@/features/drafts/store";
-import { useDraftUndo, watchStep } from "@/features/drafts/use-draft-undo";
+import {
+	stepIsCurrent,
+	useDraftUndo,
+	watchStep,
+} from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { addWithSeries } from "@/features/series/add-with-series";
@@ -455,6 +459,7 @@ export function useTypeEditScope({
 				: {
 						undo: () => useDraftUndo.getState().undoStep(project, name, step),
 						onStale: (listener) => watchStep(project, name, step, listener),
+						current: () => stepIsCurrent(project, name, step),
 					};
 		return {
 			key: JSON.stringify([project, name, type, base]),
@@ -530,7 +535,7 @@ export function useTypeEditScope({
 							.clearRefusals(draftKey(project, name), type, reverts);
 				});
 			},
-			editCells: (writes) => stepUndo(writeCells(writes, []).step),
+			editCells: (writes) => ({ undo: stepUndo(writeCells(writes, []).step) }),
 			importRows: (writes, creates) => {
 				const before = readDraftRecord(project, name);
 				const { step, edit } = writeCells(writes, creates);
@@ -553,6 +558,7 @@ export function useTypeEditScope({
 						});
 						return stop;
 					},
+					current: () => draftRevision(project, name) === revision,
 				};
 			},
 			...(typeItems !== undefined && {

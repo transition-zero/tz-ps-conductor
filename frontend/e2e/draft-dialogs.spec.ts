@@ -53,8 +53,9 @@ test("a change to a component whose name cannot wrap stays inside the Discard di
 	);
 	const main = page.getByRole("main");
 	await main
-		.getByRole("button", { name: "Add a constraint", exact: true })
+		.getByRole("button", { name: "More ways to add custom constraints" })
 		.click();
+	await page.getByRole("menuitem", { name: "Add in a panel…" }).click();
 	const panel = page.getByRole("region", { name: "New custom constraint" });
 	await panel
 		.getByLabel("Name")

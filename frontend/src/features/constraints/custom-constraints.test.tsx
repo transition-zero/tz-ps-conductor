@@ -1,5 +1,7 @@
 import type { Constraint } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { arrange, NETWORK } from "@/test/components";
@@ -13,6 +15,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
+import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
 
 const LONG =
@@ -149,7 +152,7 @@ test("the grid lists each constraint's name, expression and description, the hea
 	expect(cell("battery_ratio", "description")).toHaveTextContent(
 		"Charger sized to the discharger, less losses",
 	);
-	expect(cell("gas_per_zone", "description")).toHaveTextContent("");
+	expect(cell("gas_per_zone", "description")).toHaveTextContent("—");
 });
 
 test("a long expression keeps its row one line high, and a hover shows it whole", async () => {
@@ -194,14 +197,14 @@ test("Filter rows narrows the list to the constraints whose text holds it", asyn
 	await waitFor(() => expect(shownNames()).toEqual(["battery_ratio"]));
 });
 
-test("a click on Name sorts the list by name", async () => {
+test("a click on name sorts the list by name", async () => {
 	// Arrange
 	await open();
 
 	// Act
 	await userEvent.click(
 		await within(screen.getByTestId(gridTestId.headerCell("name"))).findByText(
-			"Name",
+			"name",
 		),
 	);
 
@@ -218,6 +221,25 @@ test("a click on Name sorts the list by name", async () => {
 describe("Export", () => {
 	const downloads = captureDownloads();
 
+	async function exportAll() {
+		await userEvent.click(screen.getByRole("button", { name: "Export" }));
+	}
+
+	test("is a button that writes every column, with no menu to choose from", async () => {
+		// Arrange
+		await open();
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Export" }));
+
+		// Assert
+		expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect((await downloads[0]?.text)?.split(/\r?\n/)[0]).toBe(
+			'"name","expression","description"',
+		);
+	});
+
 	test("writes the rows shown as CSV, each column by its key", async () => {
 		// Arrange
 		await open();
@@ -228,15 +250,15 @@ describe("Export", () => {
 		await waitFor(() => expect(shownNames()).toEqual(["wind_share"]));
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Export" }));
+		await exportAll();
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		expect(await screen.findByText("Exported 1 row as CSV")).toBeVisible();
 		expect(downloads[0]?.fileName).toBe("custom_constraints-filtered.csv");
 		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
-			'"name","expression","description","value","slack","dual","binding"',
-			'"wind_share","sum(Generator[carrier=""wind""].p) >= 0.4 * sum(Load.p_set)","At least 40% of demand from wind","","","",""',
+			'"name","expression","description"',
+			'"wind_share","sum(Generator[carrier=""wind""].p) >= 0.4 * sum(Load.p_set)","At least 40% of demand from wind"',
 		]);
 	});
 
@@ -246,7 +268,7 @@ describe("Export", () => {
 		await open();
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Export" }));
+		await exportAll();
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
@@ -416,7 +438,7 @@ describe("the panel", () => {
 	});
 });
 
-test("a network with no custom constraints shows its grid with only Add a constraint", async () => {
+test("a network with no custom constraints shows its grid with only Add a row", async () => {
 	// Arrange
 	arrange({ supportsConstraints: true, constraints: [] });
 
@@ -425,10 +447,53 @@ test("a network with no custom constraints shows its grid with only Add a constr
 
 	// Assert
 	expect(
-		await screen.findByRole("button", { name: "Add a constraint" }),
+		await screen.findByRole("button", { name: "Add a row" }),
 	).toBeVisible();
 	expect(screen.queryByText("No custom constraints")).toBeNull();
 	expect(
 		screen.getByRole("heading", { level: 1, name: "Custom constraints" }),
 	).toHaveTextContent("Custom constraints0");
+});
+
+test("the table is the shared grid's, with Filter rows, Full view, Export and Add, no Columns, and no type read from the server", async () => {
+	// Arrange
+	const described: string[] = [];
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => {
+			described.push(String(params.type));
+			throw HttpResponse.json(
+				{ type: "/problems/not-found", title: "Not found", status: 404 },
+				{ status: 404 },
+			);
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(screen.getByRole("searchbox", { name: "Filter rows" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Full view" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Export" })).toBeVisible();
+	expect(
+		screen.getByRole("button", { name: "Add custom constraint" }),
+	).toBeVisible();
+	expect(screen.queryByRole("button", { name: /^Columns/ })).toBeNull();
+	expect(described).not.toContain("custom_constraints");
+});
+
+test("Add offers no Import CSV… for custom constraints", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "More ways to add custom constraints" }),
+	);
+
+	// Assert
+	const menu = within(await screen.findByRole("menu"));
+	expect(menu.getByRole("menuitem", { name: "Add a row" })).toBeVisible();
+	expect(menu.getByRole("menuitem", { name: "Add in a panel…" })).toBeVisible();
+	expect(menu.queryByRole("menuitem", { name: "Import CSV…" })).toBeNull();
 });
