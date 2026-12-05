@@ -39,7 +39,7 @@ on:
         type: boolean
         default: false
       common:
-        description: Whether to run the jobs every change runs, all but the three optional ones
+        description: Whether to run the jobs every change runs, all but the optional ones
         type: boolean
         default: true
       postgresql:
