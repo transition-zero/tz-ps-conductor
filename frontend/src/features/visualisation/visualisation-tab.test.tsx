@@ -5022,7 +5022,7 @@ test("the page filter and window are in the address, kept across dashboards and 
 	expect(JSON.stringify(puts()[0]?.body)).not.toMatch(/wind|window|filter":\[/);
 });
 
-test("the page's window sets a chart over time's window, and Reset zoom returns to it", async () => {
+test("the page's window sets a chart over time's window", async () => {
 	// Arrange
 	current = { ...current, component_counts: { loads: 5 } };
 	serve([presetCard("demand")]);
@@ -5043,6 +5043,126 @@ test("the page's window sets a chart over time's window, and Reset zoom returns 
 			name: "Reset zoom",
 		}),
 	).toBeNull();
+});
+
+test("Reset zoom returns a chart over time to the page's window", async () => {
+	// Arrange
+	current = { ...current, component_counts: { loads: 5 } };
+	serve([presetCard("demand")]);
+	await renderWithRouter({
+		initialLocation: filtered([], { offset: 6, length: 12 }),
+	});
+	const chart = await card("Demand over time");
+	const timeWindow = () =>
+		within(chart).getByRole("button", { name: /^Time window/ });
+	await waitFor(() =>
+		expect(
+			windowsSent("Load.p_set").map(({ body }) => body.time),
+		).toContainEqual({ offset: 6, limit: 12 }),
+	);
+	const pageRange = timeWindow().textContent;
+	await userEvent.click(timeWindow());
+	setWindow("2011-01-02T02:00", "2011-01-02T05:00");
+	const reset = await within(chart).findByRole("button", {
+		name: "Reset zoom",
+	});
+
+	// Act
+	await userEvent.click(reset);
+
+	// Assert
+	await waitFor(() => expect(timeWindow()).toHaveTextContent(pageRange ?? ""));
+	expect(
+		within(chart).queryByRole("button", { name: "Reset zoom" }),
+	).toBeNull();
+});
+
+test("a page window that runs past the network's snapshots is ignored", async () => {
+	// Arrange
+	current = { ...current, component_counts: { loads: 5 } };
+	serve([presetCard("demand")]);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: filtered([], { offset: LABELS.length - 2, length: 12 }),
+	});
+
+	// Assert
+	await card("Demand over time");
+	await waitFor(() => expect(sent("Load.p_set").length).toBeGreaterThan(0));
+	expect(
+		sent("Load.p_set").some(
+			({ body }) => (body.time?.offset ?? 0) >= LABELS.length - 2,
+		),
+	).toBe(false);
+});
+
+test("a window picked in the toolbar goes into the address", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity")]);
+	const { router } = await renderWithRouter({ initialLocation: filtered([]) });
+	await card("Installed capacity by carrier");
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Act
+	setWindow("2011-01-01T06:00", "2011-01-01T17:00");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toMatchObject({
+			window: { offset: 6, length: 12 },
+		}),
+	);
+});
+
+test("a metric over time reads the page's window, and a count of it and a static metric do not", async () => {
+	// Arrange
+	const metric = (id: string, expression: string, aggregate: "sum" | "count") =>
+		({
+			...FILTERED_METRIC,
+			id,
+			label: id,
+			source: {
+				kind: "formula",
+				component_type: "Generator",
+				value: {
+					id: `attribute:${expression}`,
+					name: id,
+					expression,
+					unit: null,
+				},
+				aggregate,
+				filter: null,
+			},
+		}) as Card;
+	serve([
+		metric("Mean p_max_pu", "Generator.p_max_pu", "sum"),
+		metric("Generators with p_max_pu", "Generator.p_max_pu", "count"),
+		metric("Capacity", "Generator.p_nom", "sum"),
+	]);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: filtered([], { offset: 6, length: 12 }),
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			sent("Generator.p_max_pu").map(({ body }) => [body.aggregate, body.time]),
+		).toEqual(
+			expect.arrayContaining([
+				["sum", { offset: 6, limit: 12 }],
+				["count", undefined],
+			]),
+		),
+	);
+	await waitFor(() =>
+		expect(sent("Generator.p_nom").map(({ body }) => body.time)).toContainEqual(
+			undefined,
+		),
+	);
+	expect(sent("Generator.p_nom").every(({ body }) => !body.time)).toBe(true);
 });
 
 test("a new page window replaces a chart's own zoom", async () => {
@@ -6404,6 +6524,9 @@ test("a chart over time whose page window holds no values says so, and keeps the
 	// Assert
 	const chart = await card("Demand over time");
 	expect(await within(chart).findByText("Nothing to chart")).toBeVisible();
+	expect(
+		within(chart).getByText("Nothing to show for this period."),
+	).toBeVisible();
 	expect(
 		windowsSent("Load.p_set").every(
 			({ body }) => body.time?.offset === 6 && body.time.limit === 12,

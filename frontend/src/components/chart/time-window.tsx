@@ -47,6 +47,7 @@ export function ChartTimeWindow({
 	const timeWindow = useChartStore((state) => state.window);
 	const home = useChartStore((state) => state.home);
 	const zoom = useChartStore((state) => state.zoom);
+	const reset = useChartStore((state) => state.reset);
 	const [open, setOpen] = useState(false);
 	const [months, setMonths] = useState<[number, number]>([0, 0]);
 	const [picking, setPicking] = useState<number | null>(null);
@@ -287,7 +288,7 @@ export function ChartTimeWindow({
 						<span className={cn("tabular-nums", page && "max-sm:sr-only")}>
 							{range}
 						</span>
-						{timeWindow && !page && (
+						{timeWindow && !page && !sameWindow(timeWindow, home) && (
 							<span
 								aria-hidden
 								data-slot="chart-window-set"
@@ -319,7 +320,7 @@ export function ChartTimeWindow({
 						size="sm"
 						disabled={!timeWindow || sameWindow(timeWindow, home)}
 						onClick={() => {
-							zoom(null);
+							reset();
 							setOpen(false);
 						}}
 					>

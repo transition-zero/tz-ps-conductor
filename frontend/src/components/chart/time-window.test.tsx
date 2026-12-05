@@ -370,6 +370,27 @@ test("a chart with a window of its own to return to offers it in place of the wh
 	expect(screen.queryByRole("button", { name: "Whole period" })).toBeNull();
 });
 
+test("a chart with a window to return to still widens to the whole period when it is picked", async () => {
+	// Arrange
+	stubPlotRect(WIDTH, HEIGHT);
+	const store = createChartStore(
+		{ offset: 2, length: 10 },
+		{ offset: 6, length: 12 },
+	);
+	render(
+		<ChartStoreContext value={store}>
+			<Chart {...CHART} />
+		</ChartStoreContext>,
+	);
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Act
+	setWindow("2011-01-01T00:00", "2011-01-02T23:00");
+
+	// Assert
+	expect(store.getState().window).toBeNull();
+});
+
 test("a chart over groups has no time window", () => {
 	// Act
 	renderChart({

@@ -336,7 +336,6 @@ export function ChartCard({
 				: null,
 		[overTime, settings.resolution, period],
 	);
-	// The page's window, where it sets one, takes the place of the first week.
 	const opening =
 		overTime && pageWindow
 			? pageWindow
@@ -347,9 +346,9 @@ export function ChartCard({
 	const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
 	// A new page window replaces the card's own zoom.
 	const pageKey = JSON.stringify(pageWindow);
-	const [zoomedIn, setZoomedIn] = useState(pageKey);
-	if (zoomedIn !== pageKey) {
-		setZoomedIn(pageKey);
+	const [zoomPageKey, setZoomPageKey] = useState(pageKey);
+	if (zoomPageKey !== pageKey) {
+		setZoomPageKey(pageKey);
 		clearTimeout(pause.current);
 		setAsked(undefined);
 		setShown(undefined);
@@ -359,18 +358,18 @@ export function ChartCard({
 	if (askedShape !== shape) {
 		setAskedShape(shape);
 		if (
-			zoomedIn === pageKey &&
+			zoomPageKey === pageKey &&
 			askedZoom === undefined &&
 			shownZoom !== undefined
 		)
 			setAsked(shownZoom);
 	}
 	const asked =
-		askedZoom === undefined || zoomedIn !== pageKey ? opening : askedZoom;
+		askedZoom === undefined || zoomPageKey !== pageKey ? opening : askedZoom;
 	const shown =
-		shownZoom === undefined || zoomedIn !== pageKey ? opening : shownZoom;
+		shownZoom === undefined || zoomPageKey !== pageKey ? opening : shownZoom;
 	// The chart reads its window only when it mounts, so each mount gets a store of its own.
-	const chartKey = `${resets}:${pageKey}:${opening?.offset}:${opening?.length}`;
+	const chartKey = `${resets}:${overTime ? pageKey : ""}:${opening?.offset}:${opening?.length}`;
 	const [mounted, setMounted] = useState(() => ({
 		key: chartKey,
 		store: createChartStore(shown, home),
@@ -511,7 +510,7 @@ export function ChartCard({
 		};
 	const kept =
 		drawn ??
-		(asked !== null && last.current?.chart === identity
+		(asked !== null && asked !== pageWindow && last.current?.chart === identity
 			? last.current.view
 			: undefined);
 	// A window beyond the slice held draws from the whole period until its own slice lands.
@@ -606,7 +605,9 @@ export function ChartCard({
 	else if (view?.empty && error === null && !query.isPlaceholderData)
 		state = (
 			<ChartCardState title={t`Nothing to chart`}>
-				{t`No component gives this formula a value.`}
+				{asked !== null && asked === pageWindow
+					? t`Nothing to show for this period.`
+					: t`No component gives this formula a value.`}
 			</ChartCardState>
 		);
 	else if (problem?.type === "/problems/query-too-large")
@@ -795,7 +796,11 @@ export function ChartCard({
 				.filter(Boolean)
 				.join(" · "),
 			(overTime || answered?.varies_over_time) &&
-				formatWindow(i18n, period, overTime ? shown : null),
+				formatWindow(
+					i18n,
+					period,
+					overTime ? shown : reducedWindow ? pageWindow : null,
+				),
 		].filter((line): line is string => typeof line === "string" && line !== ""),
 		notes: [limitLine, ...keyLimits].filter((line) => line !== undefined),
 		csv: async () =>

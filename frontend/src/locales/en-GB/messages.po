@@ -6682,6 +6682,10 @@ msgstr "Nothing to import. The file matches the table."
 msgid "Nothing to show"
 msgstr "Nothing to show"
 
+#: src/features/visualisation/chart-card.tsx
+msgid "Nothing to show for this period."
+msgstr "Nothing to show for this period."
+
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Nothing was saved. Your draft is kept."
 msgstr "Nothing was saved. Your draft is kept."

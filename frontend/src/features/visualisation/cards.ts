@@ -394,6 +394,7 @@ export function tableQuery(
 		...(more.length === 0
 			? { expression: first.expression }
 			: { expressions: card.columns.map(({ expression }) => expression) }),
+		// The server drops the window from each column of several that is static.
 		...(page.window &&
 			(more.length > 0 || overTime) && {
 				time: { offset: page.window.offset, limit: page.window.length },

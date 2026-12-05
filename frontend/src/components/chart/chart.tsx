@@ -121,6 +121,7 @@ function ChartLayout({
 	const timeWindow = useChartStore((state) => state.window);
 	const home = useChartStore((state) => state.home);
 	const zoom = useChartStore((state) => state.zoom);
+	const reset = useChartStore((state) => state.reset);
 	const shareY = useChartStore((state) => state.shareY);
 	const pie = type === "pie";
 	const ownTimeWindow = timeWindowControl && positions.kind === "time";
@@ -430,7 +431,7 @@ function ChartLayout({
 				onHover={hovers[index]}
 				readout={readout}
 				onZoom={zoomTo}
-				onReset={() => zoom(null)}
+				onReset={reset}
 			/>
 		) : (
 			<ChartPanel
@@ -547,7 +548,7 @@ function ChartLayout({
 						{caption}
 					</p>
 					{timeWindow && !sameWindow(timeWindow, home) && (
-						<Button variant="ghost" size="xs" onClick={() => zoom(null)}>
+						<Button variant="ghost" size="xs" onClick={reset}>
 							{t`Reset zoom`}
 						</Button>
 					)}

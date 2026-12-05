@@ -373,7 +373,7 @@ function VisualisationTabCharts({
 	version,
 	dashboard,
 	editing,
-	page: pageFilter,
+	page: held,
 	onCover,
 	saveState,
 	onChange,
@@ -615,6 +615,11 @@ function VisualisationTabCharts({
 	].filter((read) => read.isError);
 	const add = (kind: CardContent["kind"]) => edit(NEW_CARD, { kind });
 	const filterable = framework.toLowerCase() === "pypsa";
+	const snapshots = network.timesteps?.length ?? 0;
+	const pageFilter = useMemo((): PageSearch => {
+		const { window, ...rest } = held;
+		return window && window.offset + window.length <= snapshots ? held : rest;
+	}, [held, snapshots]);
 	const pageContext = useMemo(
 		() => ({
 			conditions: filterable ? (pageFilter.filter ?? []) : [],
@@ -754,6 +759,7 @@ function VisualisationTabCharts({
 	const varies = (card: Card) =>
 		card.kind === "metric" &&
 		card.source.kind === "formula" &&
+		card.source.aggregate !== "count" &&
 		shapeOf(
 			card.source.value.expression,
 			catalogue.descriptions,
