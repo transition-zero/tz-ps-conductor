@@ -109,7 +109,7 @@ export function colourFor(name: string, inUse: ReadonlySet<string>): string {
 	if (free !== undefined) return free;
 	// Every colour is taken: the name picks one, so a batch spreads over them.
 	let hash = 0;
-	for (const unit of name)
+	for (const unit of name.trim())
 		hash = (hash * 31 + (unit.codePointAt(0) ?? 0)) >>> 0;
 	return COLOUR_SEQUENCE[hash % COLOUR_SEQUENCE.length] ?? "";
 }

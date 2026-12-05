@@ -671,8 +671,9 @@ export function FormPanel({
 	) => {
 		const key = keyOf(COLOUR);
 		const kept = cells[id];
-		if (kept !== undefined && kept === autoColours[id])
-			setFilled((held) => ({ ...held, [key]: kept }));
+		const auto = kept !== undefined && kept === autoColours[id];
+		setColourMine(!auto);
+		if (auto) setFilled((held) => ({ ...held, [key]: kept }));
 		else setFilled(({ [key]: _, ...held }) => held);
 	};
 	const toggleSeparate = (field: FieldDescription) => {
@@ -726,6 +727,9 @@ export function FormPanel({
 	// field the user then clears stays clear. The fill counts as the field's starting
 	// value, and passes by a field split into separate values.
 	const [filled, setFilled] = useState<Readonly<Record<string, string>>>({});
+	// Set once a merge leaves the user's own colour, typed or cleared, which the form
+	// then never fills.
+	const [colourMine, setColourMine] = useState(false);
 	useEffect(() => {
 		if (editRow !== undefined) return;
 		for (const field of inputs) {
@@ -748,7 +752,7 @@ export function FormPanel({
 	// changes or clears it.
 	const firstName = values.names[0]?.text ?? "";
 	useEffect(() => {
-		if (editRow !== undefined || !inputs.some(isColour)) return;
+		if (editRow !== undefined || colourMine || !inputs.some(isColour)) return;
 		const key = keyOf(COLOUR);
 		const current = form.getFieldValue(`values.${key}`) ?? "";
 		if (key in filled ? current !== filled[key] : current !== "") return;
@@ -756,7 +760,7 @@ export function FormPanel({
 		if (colour === current) return;
 		form.setFieldValue(`values.${key}`, colour);
 		setFilled((held) => ({ ...held, [key]: colour }));
-	}, [editRow, inputs, firstName, filled, form, editing]);
+	}, [editRow, colourMine, inputs, firstName, filled, form, editing]);
 	// A colour split while the form's own gives each name its own, in name order after
 	// the colours the user typed, and follows each name as the shared one does.
 	const [splitAuto, setSplitAuto] = useState(false);

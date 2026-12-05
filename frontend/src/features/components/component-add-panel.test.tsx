@@ -3850,6 +3850,42 @@ describe("starting values", () => {
 		).toHaveValue(COLOUR_SEQUENCE[1]);
 	});
 
+	test("a split colour the user cleared stays empty once merged back", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to add carriers" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Add carriers" }),
+		);
+		await addName(panel);
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Separate values for color/i }),
+		);
+		const [first] = panel.getAllByRole("textbox", {
+			name: /^color for /i,
+		}) as HTMLInputElement[];
+		if (first === undefined) throw new Error("No colour cells");
+		await waitFor(() => expect(first).toHaveValue(COLOUR_SEQUENCE[1]));
+		await userEvent.clear(first);
+
+		// Act
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Single value for color/i }),
+		);
+		await setText(panel, "Name 1", "solar");
+
+		// Assert
+		expect(
+			panel.getByLabelText("color", { exact: false, selector: "input" }),
+		).toHaveValue("");
+	});
+
 	test("a split colour cell the user clears stays clear, though it already showed its own colour", async () => {
 		// Arrange
 		arrangeCarriers();
