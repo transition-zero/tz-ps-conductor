@@ -125,7 +125,7 @@ const changed = (
 		if (card.id !== id || card.kind !== "chart") return card;
 		const settings = settingsOf(card);
 		const next = change(settings);
-		return next === settings ? card : cardOf(next);
+		return next === settings ? card : { ...cardOf(next), cell: card.cell };
 	});
 
 /**
@@ -252,26 +252,6 @@ export function duplicateCard(cards: readonly Card[], id: string): Card[] {
 					},
 				]
 			: [card],
-	);
-}
-
-/** Puts `id` where `to` is among the `shown` cards; a card the version hides keeps its slot. */
-export function moveCard(
-	cards: readonly Card[],
-	id: string,
-	to: string,
-	shown: readonly string[],
-): Card[] {
-	const index = shown.indexOf(to);
-	if (!shown.includes(id) || index < 0) return [...cards];
-	const order = shown.filter((each) => each !== id);
-	order.splice(index, 0, id);
-	const byId = new Map(cards.map((card) => [card.id, card]));
-	const slots = order.values();
-	return cards.map((card) =>
-		shown.includes(card.id)
-			? (byId.get(slots.next().value ?? "") ?? card)
-			: card,
 	);
 }
 

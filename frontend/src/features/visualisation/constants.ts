@@ -1,3 +1,4 @@
+import type { ResizeHandleAxis } from "react-grid-layout";
 import type { ChartFilter } from "@/features/visualisation/filters";
 
 export const FACET_LIMIT = 12;
@@ -46,6 +47,16 @@ export const GROUPS_KEPT = {
 	12: 100,
 } as const;
 export const SMALLEST_CHART = { cols: 3, rows: 5 } as const;
+export const CARD_EDGES: ResizeHandleAxis[] = [
+	"n",
+	"s",
+	"e",
+	"w",
+	"nw",
+	"ne",
+	"sw",
+	"se",
+];
 // The most points a metric's trend asks for: the finest resolution that fits. Past
 // five years even monthly gives more, and the trend takes monthly.
 export const TREND_POINTS = 60;

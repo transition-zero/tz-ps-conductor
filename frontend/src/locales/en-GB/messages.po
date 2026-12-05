@@ -556,13 +556,13 @@ msgstr "{0} to {1}"
 msgid "{0} unchanged"
 msgstr "{0} unchanged"
 
-#. placeholder {0}: widthName(i18n, resize.cols)
+#. placeholder {0}: widthName(i18n, sizing.cols as ChartCardCols)
 #: src/features/visualisation/card-frame.tsx
 msgid "{0} wide"
 msgstr "{0} wide"
 
-#. placeholder {0}: widthName(i18n, resize.cols)
-#. placeholder {1}: resize.rows
+#. placeholder {0}: widthName(i18n, sizing.cols as ChartCardCols)
+#. placeholder {1}: sizing.rows
 #: src/features/visualisation/card-frame.tsx
 msgid "{0} wide · {1} rows"
 msgstr "{0} wide · {1} rows"
@@ -5003,7 +5003,7 @@ msgstr "Full view"
 msgid "Full width"
 msgstr "Full width"
 
-#. placeholder {0}: resize.rows
+#. placeholder {0}: sizing.rows
 #: src/features/visualisation/card-frame.tsx
 msgid "Full width · {0} rows"
 msgstr "Full width · {0} rows"
@@ -6026,6 +6026,10 @@ msgstr "More ways to load or save"
 #: src/features/visualisation/filter-values.tsx
 msgid "Most {typeNoun} first"
 msgstr "Most {typeNoun} first"
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "movable"
+msgstr "movable"
 
 #: src/features/visualisation/table-settings.tsx
 msgid "Move {name}"
@@ -8426,7 +8430,6 @@ msgid "Sort by"
 msgstr "Sort by"
 
 #: src/features/visualisation/table-settings.tsx
-#: src/features/visualisation/visualisation-tab.tsx
 msgid "sortable"
 msgstr "sortable"
 

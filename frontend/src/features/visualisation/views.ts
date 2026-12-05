@@ -222,15 +222,27 @@ function readMarkdown({ markdown }: Fields) {
 const labelOf = (display: Fields) =>
 	[display.title, display.label, display.heading].find(isText) ?? "";
 
+// Far below any dashboard's last card: a saved row or height past it is not on the grid.
+const LAST_ROW = 10_000;
+
 /** A stored panel as a card, or a card that says it cannot be drawn: never a throw. */
 export function readPanel(panel: Panel): Card {
 	const { id, query, display } = panel;
 	const fields = isFields(display) ? display : {};
 	const placed =
 		(CARD_WIDTHS as readonly unknown[]).includes(fields.cols) &&
-		Number.isInteger(fields.rows);
+		Number.isInteger(fields.rows) &&
+		Number(fields.rows) < LAST_ROW;
 	const cols = (placed ? fields.cols : 6) as ChartCardCols;
 	const rows = placed ? Math.max(1, Number(fields.rows)) : 2;
+	const stored = isFields(fields.cell) ? fields.cell : {};
+	const within = (value: unknown, end: number) =>
+		Number.isInteger(value) && Number(value) >= 0 && Number(value) < end;
+	// A cell off the grid is read as none, and the card flows in order.
+	const cell =
+		within(stored.x, 12) && within(stored.y, LAST_ROW)
+			? { cell: { x: Number(stored.x), y: Number(stored.y) } }
+			: {};
 	const read =
 		placed && fields.v === DISPLAY && rows === fields.rows
 			? fields.kind === "chart"
@@ -244,8 +256,16 @@ export function readPanel(panel: Panel): Card {
 							: undefined
 			: undefined;
 	return read
-		? ({ ...read, id, cols, rows } as Card)
-		: { kind: "unreadable", id, cols, rows, label: labelOf(fields), panel };
+		? ({ ...read, id, cols, rows, ...cell } as Card)
+		: {
+				kind: "unreadable",
+				id,
+				cols,
+				rows,
+				...cell,
+				label: labelOf(fields),
+				panel,
+			};
 }
 
 const groupBy = (...keys: (string | null)[]) =>
@@ -253,11 +273,19 @@ const groupBy = (...keys: (string | null)[]) =>
 
 /** The panel a card is stored as, which reads back as that card. */
 export function writePanel(card: Card): Panel {
-	const { id, cols, rows } = card;
-	const placed = { v: DISPLAY, kind: card.kind, cols, rows };
+	const { id, cols, rows, cell } = card;
+	const placed = {
+		v: DISPLAY,
+		kind: card.kind,
+		cols,
+		rows,
+		...(cell && { cell }),
+	};
 	switch (card.kind) {
 		case "unreadable":
-			return { ...card.panel, id };
+			return cell && isFields(card.panel.display)
+				? { ...card.panel, id, display: { ...card.panel.display, cell } }
+				: { ...card.panel, id };
 		case "chart":
 			return {
 				id,
