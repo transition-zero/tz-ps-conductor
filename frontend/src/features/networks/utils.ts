@@ -225,6 +225,10 @@ export function typeNoun(token: string): string {
 			message: "global constraints",
 			context: "a component type inside a sentence",
 		}),
+		custom_constraints: t({
+			message: "custom constraints",
+			context: "a component type inside a sentence",
+		}),
 		shapes: t({
 			message: "shapes",
 			context: "a component type inside a sentence",
@@ -307,6 +311,10 @@ export function typeNounOne(token: string): string | undefined {
 		}),
 		global_constraints: t({
 			message: "global constraint",
+			context: "a single component of a type, inside a sentence",
+		}),
+		custom_constraints: t({
+			message: "custom constraint",
 			context: "a single component of a type, inside a sentence",
 		}),
 		shapes: t({

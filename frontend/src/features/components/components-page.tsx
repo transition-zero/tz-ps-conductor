@@ -1375,6 +1375,7 @@ export function ComponentsPageCard({
 							) : (
 								<ComponentGrid
 									ref={grid}
+									type={type}
 									timesteps={axis}
 									timestepsFailed={axisError !== undefined}
 									label={label}

@@ -3881,8 +3881,18 @@ msgid "Custom"
 msgstr "Custom"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "custom constraint"
+msgstr "custom constraint"
+
+#: src/features/networks/utils.ts
 msgid "Custom constraint"
 msgstr "Custom constraint"
+
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "custom constraints"
+msgstr "custom constraints"
 
 #: src/features/constraints/custom-constraints.tsx
 msgctxt "inside a sentence"
@@ -4116,6 +4126,7 @@ msgstr "Derived values added"
 msgid "Derived values removed"
 msgstr "Derived values removed"
 
+#: src/features/constraints/constants.ts
 #: src/features/constraints/constraint-panel.tsx
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/drafts/save-version-dialog.tsx
@@ -4765,6 +4776,7 @@ msgstr "Exporting"
 msgid "Exporting {title}"
 msgstr "Exporting {title}"
 
+#: src/features/constraints/constants.ts
 #: src/features/constraints/constraint-panel.tsx
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/history/compare-table.tsx

@@ -110,6 +110,8 @@ function stubScope(): EditScope {
 		revertCells: vi.fn(),
 		rename: vi.fn(),
 		namesInUse: () => new Set(["G1"]),
+		nameProblem: () => undefined,
+		editable: () => true,
 		coloursInUse: () => new Set(),
 		addRow: vi.fn(),
 		addComponents: vi.fn(),

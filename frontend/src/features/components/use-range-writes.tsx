@@ -242,6 +242,7 @@ export function useRangeWrites({
 			now.series,
 			checkboxesOnly,
 			listUnwritable,
+			now.editing ?? editing,
 		);
 		return {
 			written: accepted,

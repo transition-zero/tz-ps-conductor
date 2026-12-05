@@ -6,21 +6,36 @@ import {
 	incomingFields,
 	typeTokens,
 } from "@/features/components/utils";
+import {
+	CUSTOM_CONSTRAINTS,
+	customConstraintsType,
+} from "@/features/constraints/constants";
 
 /**
  * The framework's types and one type's description, with what names a component of
  * that type: `tokens` maps component_type to url token, and `incoming` lists the fields
- * of other types that refer to it, empty until the types are read.
+ * of other types that refer to it, empty until the types are read. Custom constraints
+ * are described here, never read: the server knows no such type.
  */
 export function useTypeReferences(framework: string, type: string) {
+	const constraints = type === CUSTOM_CONSTRAINTS;
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
 		enabled: framework !== "",
 	});
-	const description = useQuery({
+	const read = useQuery({
 		...componentTypeQueryOptions(framework, type),
-		enabled: framework !== "",
+		enabled: framework !== "" && !constraints,
 	});
+	const described = useMemo(
+		() => (constraints ? customConstraintsType() : undefined),
+		[constraints],
+	);
+	const description = (
+		described === undefined
+			? read
+			: { ...read, data: described, error: null, isError: false }
+	) as typeof read;
 	const typeItems = types.data?.items;
 	const componentType =
 		typeItems?.find((each) => each.url_token === type)?.component_type ?? "";

@@ -1234,3 +1234,38 @@ test("a constraint refusal whose type list cannot be read sends version_save_ref
 		],
 	]);
 });
+
+test("a constraint added with no expression keeps Save off, listed with the required fields left empty, and Go to cell reaches it", async () => {
+	// Arrange
+	storeDraft(
+		[],
+		[
+			{
+				op: "create",
+				type: "custom_constraints",
+				name: "New custom constraint 1",
+				id: "n1",
+				body: { expression: "" },
+			},
+		],
+	);
+	await open();
+	const dialog = await openSave();
+	const empty = within(
+		dialog.getByRole("list", { name: "Required fields left empty" }),
+	);
+	expect(empty.getByText("New custom constraint 1")).toBeVisible();
+	expect(dialog.getByRole("button", { name: /^Save v/ })).toBeDisabled();
+
+	// Act
+	await userEvent.click(empty.getByRole("button", { name: "Go to cell" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("n1", "expression")),
+		).toHaveFocus(),
+	);
+	expect(batches).toEqual([]);
+});

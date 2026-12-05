@@ -15,9 +15,11 @@ import {
 	componentTypeQueryOptions,
 	type LoadedRenameScope,
 	loadRenameScope,
+	nameProblem,
 	nextFreeName,
 	typedFields,
 } from "@/features/components/utils";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import {
 	type Attributes,
 	createComponent,
@@ -64,8 +66,8 @@ const NO_ROWS: readonly ComponentBody[] = [];
 
 /**
  * The draft scope for one component type of a network. Undefined for an earlier
- * version, before `rows` are read, or while they are of a version the network has moved
- * past. `fields` are those the host shows; `rows`, the saved rows it shows and their
+ * version, before `rows` are read, while they are of a version the network has moved
+ * past, and for custom constraints, which `useConstraintEditScope` writes. `fields` are those the host shows; `rows`, the saved rows it shows and their
  * version.
  */
 export function useTypeEditScope({
@@ -108,7 +110,12 @@ export function useTypeEditScope({
 		})),
 	});
 	return useMemo((): EditScope | undefined => {
-		if (version !== undefined || base === undefined) return undefined;
+		if (
+			version !== undefined ||
+			base === undefined ||
+			type === CUSTOM_CONSTRAINTS
+		)
+			return undefined;
 		// The rows are those of a version the network has moved past, such as one a save
 		// just wrote, until they are read again.
 		if (networkVersion !== undefined && networkVersion !== base)
@@ -579,6 +586,13 @@ export function useTypeEditScope({
 					typed,
 				),
 			namesInUse: (key) => taken(readDraft(project, name), key),
+			nameProblem: (text, own) =>
+				nameProblem(
+					text,
+					own?.body.name ?? "",
+					taken(readDraft(project, name), own?.key ?? ""),
+				),
+			editable: () => true,
 			coloursInUse: (draft = readDraft(project, name)) =>
 				new Set(
 					overlayRows(draft, type, componentType, items)
