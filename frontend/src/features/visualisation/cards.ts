@@ -11,6 +11,7 @@ import type {
 	DataGridColumnFilter,
 	DataGridFilters,
 } from "@/components/data-grid";
+import { isCalculated } from "@/features/visualisation/calculated-columns";
 import { NO_FILTER } from "@/features/visualisation/constants";
 import { sentFilter } from "@/features/visualisation/filters";
 import type {
@@ -288,7 +289,10 @@ export function formulaSettings(card: MetricCard | TableCard): ChartSettings {
 		card.kind === "metric" && card.source.kind === "formula"
 			? card.source
 			: undefined;
-	const value = card.kind === "table" ? card.columns[0] : formula?.value;
+	const value =
+		card.kind === "table"
+			? card.columns.find((column) => !isCalculated(column))
+			: formula?.value;
 	const settings = settingsOf({
 		kind: "chart",
 		id: card.id,
@@ -375,7 +379,7 @@ export function metricQuery(
 }
 
 /**
- * The one request a table reads all its columns with: `expressions` for two or more,
+ * The one request a table reads its formula columns with: `expressions` for two or more,
  * over its rows' grouping, under its filter on a framework that takes one.
  */
 export function tableQuery(
@@ -383,14 +387,15 @@ export function tableQuery(
 	framework: string,
 	page: { conditions: readonly FilterCondition[] },
 ): ValueQuery | undefined {
-	const [first, ...more] = card.columns;
+	const formulas = card.columns.filter((column) => !isCalculated(column));
+	const [first, ...more] = formulas;
 	if (first === undefined || card.group_by === "") return undefined;
 	const filtered =
 		framework.toLowerCase() === "pypsa" && sentFilter(card.filter);
 	return {
 		...(more.length === 0
 			? { expression: first.expression }
-			: { expressions: card.columns.map(({ expression }) => expression) }),
+			: { expressions: formulas.map(({ expression }) => expression) }),
 		group_by: [card.group_by],
 		...(card.aggregate && { aggregate: card.aggregate }),
 		...(filtered && { filter: filtered }),

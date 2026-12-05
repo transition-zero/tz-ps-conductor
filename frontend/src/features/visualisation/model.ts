@@ -43,6 +43,16 @@ export interface ChartCard extends Placed {
 	filter: ValueFilter | null;
 }
 
+/**
+ * A table's column: a formula the server works out, or, with `inputs`, one calculated
+ * row by row from the table's own formula columns, its expression naming `inputs[0]` as
+ * `#1`.
+ */
+export interface TableColumn extends Formula {
+	inputs?: string[];
+	percent?: boolean;
+}
+
 export interface TableSort {
 	column: number | null;
 	descending: boolean;
@@ -60,7 +70,7 @@ export interface TableCard extends Placed {
 	title: string | null;
 	component_type: string;
 	group_by: string;
-	columns: Formula[];
+	columns: TableColumn[];
 	sort: TableSort | null;
 	total: boolean;
 	filter: ValueFilter | null;
