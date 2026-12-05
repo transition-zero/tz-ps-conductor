@@ -673,6 +673,39 @@ describe("a range write", () => {
 		expect(await stored()).toBeUndefined();
 	});
 
+	test("a Set over Expression through Description, from the Description editor, writes the descriptions and lists each expression it refuses", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		const typed = "sum(Generator.p_nom <= 1";
+		await open();
+		await user.click(cell("wind_share", "expression"));
+		await user.keyboard("{Shift>}");
+		await user.click(cell("gas_cap", "description"));
+		await user.keyboard("{/Shift}");
+		await user.keyboard("{Enter}");
+		const box = await screen.findByRole("textbox", {
+			name: "Description of gas_cap",
+		});
+
+		// Act
+		fireEvent.change(box, { target: { value: typed } });
+		await user.keyboard("{Control>}{Enter}{/Control}");
+
+		// Assert
+		const listed = await screen.findByRole("list", { name: "Not written" });
+		const why = "Expected `,` or `)`, but found the end.";
+		expect(listed).toHaveTextContent(`wind_share${why}`);
+		expect(listed).toHaveTextContent(`gas_cap${why}`);
+		expect((await stored())?.constraints).toEqual([
+			update(
+				"wind_share",
+				{ description: typed },
+				{ description: WIND.description },
+			),
+			update("gas_cap", { description: typed }, { description: "" }),
+		]);
+	});
+
 	test("a paste holding NUL is refused and listed", async () => {
 		// Arrange
 		const user = userEvent.setup();
@@ -952,11 +985,10 @@ describe("a multi-line expression", () => {
 		await user.paste("sum(Generator.p_nom) <= 1");
 
 		// Assert
-		expect(
-			await screen.findByText(
-				"gas_cap was not changed: expression spans several lines",
-			),
-		).toBeVisible();
+		expect(await screen.findByText("1 cell not written")).toBeVisible();
+		expect(screen.getByRole("list", { name: "Not written" })).toHaveTextContent(
+			"gas_capexpression spans several lines",
+		);
 		expect((await stored())?.constraints).toEqual([fromForm]);
 	});
 

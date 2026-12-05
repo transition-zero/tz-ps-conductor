@@ -2064,7 +2064,7 @@ test("of two pastes made while the first waits to be stored, only the last offer
 	expect(await offersUndo("Pasted into 1 cell")).toBe(true);
 });
 
-test("Ctrl+Enter over Expression and Description writes the description and lists the expression as not written", async () => {
+test("Ctrl+Enter over Expression and Description writes the description and lists the expression the instant check refuses", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -2083,7 +2083,7 @@ test("Ctrl+Enter over Expression and Description writes the description and list
 	expect(await screen.findByText("1 cell not written")).toBeVisible();
 	expect(
 		within(screen.getByRole("list", { name: "Not written" })).getByText(
-			"expression is written in its panel",
+			"Expected `==`, `<=` or `>=`, but found the end.",
 		),
 	).toBeVisible();
 	expect((await stored())?.constraints).toEqual([
@@ -2173,7 +2173,7 @@ test("a paste stored after the page is left still lists the cells it did not wri
 	await user.click(cell("wind_share", "expression"));
 	const release = holdIndexedDbWrites();
 	onTestFinished(release);
-	await user.paste("sum(Generator.p) <= 1\t\t\t\t\tfirst");
+	await user.paste("sum(Generator.p <= 1\t\t\t\t\tfirst");
 	await user.click(
 		within(
 			screen.getByRole("navigation", { name: "Component types" }),
