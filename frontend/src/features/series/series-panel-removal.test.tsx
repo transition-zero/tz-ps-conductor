@@ -106,7 +106,9 @@ async function openPanel(location?: string) {
 async function removeSeries() {
 	const opened = await openPanel();
 	await opened.panel.findByRole("grid");
-	await opened.user.click(opened.panel.getByRole("button", { name: "Remove" }));
+	await opened.user.click(
+		opened.panel.getByRole("button", { name: "Remove series" }),
+	);
 	const dialog = await screen.findByRole("dialog", {
 		name: "Remove the p_max_pu series of Z2 wind?",
 	});
@@ -314,7 +316,7 @@ test("an output's panel offers no Remove and takes no drop", async () => {
 	dragOver([csv(FILE)]);
 
 	// Assert
-	expect(panel.queryByRole("button", { name: "Remove" })).toBeNull();
+	expect(panel.queryByRole("button", { name: "Remove series" })).toBeNull();
 	expect(screen.queryByText(/^Drop to load into/)).toBeNull();
 });
 
@@ -515,7 +517,7 @@ test("Remove is off for a draft on another time axis", async () => {
 	await panel.findByRole("grid");
 
 	// Assert
-	expect(panel.getByRole("button", { name: "Remove" })).toBeDisabled();
+	expect(panel.getByRole("button", { name: "Remove series" })).toBeDisabled();
 	expect(
 		panel.getByText(
 			"Changes are off: the draft rests on another version or time axis. Save or discard the draft first.",
@@ -649,7 +651,7 @@ test("Remove on a series only the draft holds leaves no marker, since the saved 
 	await panel.findByRole("grid");
 
 	// Act
-	await user.click(panel.getByRole("button", { name: "Remove" }));
+	await user.click(panel.getByRole("button", { name: "Remove series" }));
 	await user.click(
 		await screen.findByRole("button", { name: "Remove series" }),
 	);
@@ -694,7 +696,7 @@ test("removing a series only the draft holds over a saved value says the attribu
 	await panel.findByRole("grid");
 
 	// Act
-	await user.click(panel.getByRole("button", { name: "Remove" }));
+	await user.click(panel.getByRole("button", { name: "Remove series" }));
 
 	// Assert
 	expect(

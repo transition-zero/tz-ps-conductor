@@ -9,7 +9,9 @@ export function PanelHeader({
 	title,
 	savedAs,
 	subtitle,
+	subtitleEnd,
 	tag,
+	actions,
 	headingId,
 	onClose,
 	closeContainer,
@@ -20,7 +22,10 @@ export function PanelHeader({
 	title: string;
 	savedAs?: string;
 	subtitle?: string;
+	// Kept whole after `subtitle`, which truncates instead.
+	subtitleEnd?: string;
 	tag?: ReactNode;
+	actions?: ReactNode;
 	headingId: string;
 	onClose: (() => void) | undefined;
 	closeContainer?: HTMLElement;
@@ -52,8 +57,11 @@ export function PanelHeader({
 						{tag}
 					</div>
 					{subtitle !== undefined ? (
-						<p className="truncate ps-6 text-foreground-secondary text-xs">
-							{subtitle}
+						<p className="flex min-w-0 ps-6 text-foreground-secondary text-xs">
+							<span className="truncate">{subtitle}</span>
+							{subtitleEnd !== undefined && (
+								<span className="shrink-0 whitespace-pre">{` · ${subtitleEnd}`}</span>
+							)}
 						</p>
 					) : (
 						savedAs !== undefined && (
@@ -64,20 +72,23 @@ export function PanelHeader({
 					)}
 				</div>
 			</div>
-			{onClose !== undefined && (
-				<TooltipButton
-					type="button"
-					variant="ghost"
-					size="icon-sm"
-					label={t`Close`}
-					side="left"
-					container={closeContainer}
-					disabled={closeDisabled}
-					onClick={onClose}
-				>
-					<XIcon />
-				</TooltipButton>
-			)}
+			<div className="flex shrink-0 items-center gap-1">
+				{actions}
+				{onClose !== undefined && (
+					<TooltipButton
+						type="button"
+						variant="ghost"
+						size="icon-sm"
+						label={t`Close`}
+						side="left"
+						container={closeContainer}
+						disabled={closeDisabled}
+						onClick={onClose}
+					>
+						<XIcon />
+					</TooltipButton>
+				)}
+			</div>
 		</div>
 	);
 }

@@ -284,7 +284,9 @@ async function copyInto(dialog: Locator) {
 }
 
 async function removeSeries(page: Page, panel: Locator, component: string) {
-	await panel.getByRole("button", { name: "Remove", exact: true }).click();
+	await panel
+		.getByRole("button", { name: "Remove series", exact: true })
+		.click();
 	const confirm = page.getByRole("dialog", {
 		name: `Remove the p_max_pu series of ${component}?`,
 	});
@@ -1019,7 +1021,7 @@ const sheetOf = (
 		),
 	].join("\n");
 
-test("Open in editor in the series panel opens the full page on its attribute and component", async ({
+test("Open in the series panel opens the full page on its attribute and component", async ({
 	page,
 	request,
 }) => {
@@ -1029,7 +1031,7 @@ test("Open in editor in the series panel opens the full page on its attribute an
 	const panel = await openPanel(page, "Z2 wind");
 
 	// Act
-	await panel.getByRole("link", { name: "Open in editor" }).click();
+	await panel.getByRole("link", { name: "Open" }).click();
 
 	// Assert
 	await expect(page).toHaveURL(
