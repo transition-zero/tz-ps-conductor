@@ -54,6 +54,8 @@ export function ExpressionField({
 	const blocked =
 		value.trim() !== "" &&
 		(check.problems === undefined ||
+			// The browser's own findings can stand beside a failed server check, which
+			// leaves the text unchecked all the same.
 			check.failure !== undefined ||
 			check.problems.some((problem) => problem.severity === "error"));
 	useEffect(() => onBlocked(blockKey, blocked), [blockKey, blocked, onBlocked]);
@@ -71,6 +73,8 @@ export function ExpressionField({
 				onBlur={onBlur}
 				check={check}
 				preview={source.preview}
+				invalid={error !== undefined}
+				describedBy={error === undefined ? undefined : `${id}-error`}
 			/>
 			{error !== undefined && (
 				<FieldError id={`${id}-error`} className="text-xs">

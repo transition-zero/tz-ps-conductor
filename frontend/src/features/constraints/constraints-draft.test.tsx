@@ -1574,9 +1574,16 @@ test("a name the API keeps apart, a leading U+FEFF, is taken beside its plain sp
 	});
 	await typeExpression("sum(Generator.p) <= 1");
 
+	const add = within(panel()).getByRole("button", { name: "Add to draft" });
+	await waitFor(() => expect(add).toBeEnabled());
+	await userEvent.click(add);
+
 	// Assert
-	const apply = within(panel()).getByRole("button", { name: "Add to draft" });
-	await waitFor(() => expect(apply).toBeEnabled());
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toMatchObject([
+			{ op: "create", name: "\ufeffgas_cap" },
+		]),
+	);
 });
 
 test("Cancel on a Duplicate of an added row puts focus back in the grid", async () => {
@@ -1636,11 +1643,15 @@ test("a name of U+FEFF alone, which the API takes, is taken", async () => {
 	});
 	await typeExpression("sum(Generator.p) <= 1");
 
+	const add = within(panel()).getByRole("button", { name: "Add to draft" });
+	await waitFor(() => expect(add).toBeEnabled());
+	await userEvent.click(add);
+
 	// Assert
-	await waitFor(() =>
-		expect(
-			within(panel()).getByRole("button", { name: "Add to draft" }),
-		).toBeEnabled(),
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toMatchObject([
+			{ op: "create", name: "\ufeff" },
+		]),
 	);
 });
 
@@ -1662,7 +1673,7 @@ test("Cancel on Add in a panel from an empty grid puts focus on the Add button",
 	await waitFor(() => expect(add).toHaveFocus());
 });
 
-test("an Apply stored after the filter changed keeps the filter as typed", async () => {
+test("an Apply stored after the filter changed keeps the filter as typed, and focus in it", async () => {
 	// Arrange
 	await open();
 	await openPanelOn("gas_cap");
@@ -1683,9 +1694,10 @@ test("an Apply stored after the filter changed keeps the filter as typed", async
 	await waitFor(async () =>
 		expect((await stored())?.constraints).toHaveLength(1),
 	);
-	expect(screen.getByRole("searchbox", { name: "Filter rows" })).toHaveValue(
-		"wind",
-	);
+	await act(async () => draftsSettled());
+	const filter = screen.getByRole("searchbox", { name: "Filter rows" });
+	expect(filter).toHaveValue("wind");
+	expect(filter).toHaveFocus();
 });
 
 const bar = () => within(screen.getByRole("toolbar", { name: "Selected" }));

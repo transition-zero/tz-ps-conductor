@@ -19,6 +19,7 @@ import {
 	asText,
 	clashOf,
 	constraintNameInUse,
+	constraintNameKey,
 	constraintNameProblem,
 	constraintNameTaken,
 	constraintRows,
@@ -325,6 +326,7 @@ export function useConstraintEditScope({
 					(held === undefined ? undefined : t`${held} is already in use.`)
 				);
 			},
+			nameKey: constraintNameKey,
 			fieldProblem: (field, text) => {
 				if (isExpressionField(CUSTOM_CONSTRAINTS, field))
 					return t`expression is written in its panel`;
@@ -382,7 +384,7 @@ export function useConstraintEditScope({
 				const { outcome } = await settledWrite(
 					(current, refuse) => {
 						clashes.length = 0;
-						return bodies.reduce((next, body) => {
+						const added = bodies.reduce((next, body) => {
 							const held = constraintNameInUse(body.name, takenIn()(next));
 							if (held !== undefined) {
 								clashes.push(held);
@@ -402,6 +404,7 @@ export function useConstraintEditScope({
 								refuse,
 							);
 						}, current);
+						return clashes.length > 0 ? current : added;
 					},
 					["stored", "changed", "refused"],
 				);

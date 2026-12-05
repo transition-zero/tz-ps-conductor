@@ -893,6 +893,7 @@ const EDITING: EditScope = {
 	namesInUse: () => new Set(),
 	nameOf: (text: string) => text.trim(),
 	nameProblem: () => undefined,
+	nameKey: (text: string) => text.trim(),
 	editable: () => true,
 	coloursInUse: () => new Set(),
 	addRow: () => undefined,

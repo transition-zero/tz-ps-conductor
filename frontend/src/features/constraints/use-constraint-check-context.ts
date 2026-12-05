@@ -40,9 +40,10 @@ const asText = (value: unknown) => (typeof value === "string" ? value : "");
 
 /**
  * The check source for a network's custom constraints as `rows` show them, or none
- * before the network is read. A blank expression is left out of the list, which the
- * check would refuse; a stale draft can add a name the current version has since taken,
- * so each name goes once, the first, and Re-apply settles the clash.
+ * without a network, which reads nothing of the draft. A blank expression is left out
+ * of the list, which the check would refuse; a stale draft can add a name the current
+ * version has since taken, so each name goes once, the first, and Re-apply settles the
+ * clash.
  */
 export function useConstraintCheckSource({
 	project,
@@ -60,15 +61,17 @@ export function useConstraintCheckSource({
 	const record = useDraftRecord(project, name, version === undefined);
 	const components = componentPart(record);
 	const draftBase = record?.baseVersion;
+	const checks = network !== undefined;
 	const draft = useMemo((): ComponentDraft | undefined => {
-		if (draftBase === undefined) return undefined;
+		if (!checks || draftBase === undefined) return undefined;
 		const operations =
 			components === undefined
 				? []
 				: toBatch(components, "", "").batch.operations;
 		return { version_id: draftBase, operations };
-	}, [components, draftBase]);
+	}, [checks, components, draftBase]);
 	const checked = useMemo(() => {
+		if (!checks) return [];
 		const seen = new Set<string>();
 		return rows.filter((row) => {
 			if (row.status === "deleted") return false;
@@ -78,7 +81,7 @@ export function useConstraintCheckSource({
 			seen.add(key);
 			return true;
 		});
-	}, [rows]);
+	}, [checks, rows]);
 	const constraints = useMemo(() => checked.map(rowConstraint), [checked]);
 	return useMemo(() => {
 		if (network === undefined) return undefined;

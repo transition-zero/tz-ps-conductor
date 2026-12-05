@@ -50,7 +50,10 @@ import {
 	stepsOf,
 	unboundedAsGlyph,
 } from "@/features/components/utils";
-import { isExpressionField } from "@/features/constraints/constants";
+import {
+	isExpressionField,
+	isMultilineField,
+} from "@/features/constraints/constants";
 import { useConstraintCheckContext } from "@/features/constraints/use-constraint-check-context";
 import type { DraftRow } from "@/features/drafts/draft";
 import { componentPart, seriesPart } from "@/features/drafts/record";
@@ -222,23 +225,39 @@ export function FormPanel({
 	});
 	const references = useReferenceNames(editing, inputs);
 	const inUse = editing.namesInUse(editRow?.key ?? "");
-	// The first name `next` gives that the type's own rule takes, which may refuse more
-	// than `inUse` holds, such as the same name in another case.
+	const { one, other } = noun;
+	const base = t`New ${one}`;
+	// The first name `next` gives that the type's own rule takes and no name in `taken`
+	// matches, which may refuse more than `taken` holds, such as the same name in another
+	// case. Past one refusal per name held, a name is refused for itself, as one holding
+	// NUL is, and every name `next` gives would be too, so the names go on from the type's
+	// noun instead.
 	const freeName = (
 		next: (taken: ReadonlySet<string>) => string,
 		taken: ReadonlySet<string>,
 	) => {
 		const held = new Set(taken);
-		for (;;) {
-			const name = next(held);
-			if (editing.nameProblem(name) === undefined) return name;
-			held.add(name);
-		}
+		const keys = new Set([...taken].map(editing.nameKey));
+		const tries = held.size + 1;
+		let name = "";
+		for (const each of [
+			next,
+			(all: ReadonlySet<string>) => nextFreeName(base, all),
+		])
+			for (let tried = 0; tried < tries; tried++) {
+				name = each(held);
+				if (
+					editing.nameProblem(name) === undefined &&
+					!keys.has(editing.nameKey(name))
+				)
+					return name;
+				held.add(name);
+			}
+		return name;
 	};
 	const checkSource = useConstraintCheckContext();
 	const expressive = (field: FieldDescription) =>
 		checkSource !== undefined && isExpressionField(editing.type, field.name);
-	// Opened on a row, the form starts in its expression rather than its name.
 	const expressionFirst = row !== undefined && inputs.some(expressive);
 	const [blocked, setBlockedKeys] = useState<ReadonlySet<string>>(new Set());
 	const setBlocked = useCallback(
@@ -252,8 +271,6 @@ export function FormPanel({
 			}),
 		[],
 	);
-	const { one, other } = noun;
-	const base = t`New ${one}`;
 	const [defaults] = useState<FormValues>(() => ({
 		names: [
 			{
@@ -356,14 +373,16 @@ export function FormPanel({
 	}, []);
 
 	const nameErrors = (names: readonly NameEntry[]) => {
-		const trimmed = names.map((entry) => entry.text.trim());
-		return trimmed.map(
-			(name, index) =>
-				editing.nameProblem(names[index]?.text ?? "", editRow) ??
-				(trimmed.indexOf(name) < index
+		const keys = names.map((entry) => editing.nameKey(entry.text));
+		return names.map((entry, index) => {
+			const name = editing.nameOf(entry.text);
+			return (
+				editing.nameProblem(entry.text, editRow) ??
+				(keys.indexOf(keys[index] ?? "") < index
 					? t`${name} is listed twice.`
-					: undefined),
-		);
+					: undefined)
+			);
+		});
 	};
 	// A blank name is numbered, and so is a name another cell's label shares, until
 	// every label is distinct: a name takes its number once, which no other label ends
@@ -373,7 +392,7 @@ export function FormPanel({
 			const number = i18n.number(at + 1);
 			return t`Name ${number}`;
 		};
-		const trimmed = names.map((entry) => entry.text.trim());
+		const trimmed = names.map((entry) => editing.nameOf(entry.text));
 		let labels = trimmed.map((name, at) => name || numberAt(at));
 		for (;;) {
 			const next = labels.map((label, at) => {
@@ -479,7 +498,7 @@ export function FormPanel({
 			);
 			return;
 		}
-		const name = value.names[0]?.text.trim() ?? "";
+		const name = editing.nameOf(value.names[0]?.text ?? "");
 		const to = name === defaults.names[0]?.text ? undefined : name;
 		if (writes.length === 0 && to === undefined) {
 			onDone?.();
@@ -554,7 +573,7 @@ export function FormPanel({
 				? (value.values[keyOf(field.name)] ?? "")
 				: undefined,
 		);
-		const names = value.names.map((entry) => entry.text.trim());
+		const names = value.names.map((entry) => editing.nameOf(entry.text));
 		if (add === undefined) return;
 		const held = Object.entries(pending).map(([attribute, each]) => ({
 			attribute,
@@ -883,7 +902,7 @@ export function FormPanel({
 	const count = values.names.length;
 	// What each name will submit: its own value for a separate field, else the shared one.
 	const senseWarnings = values.names.map((entry) => ({
-		name: entry.text.trim(),
+		name: editing.nameOf(entry.text),
 		warning: senseWarning(
 			componentType,
 			inputs,
@@ -1108,6 +1127,7 @@ export function FormPanel({
 										listed={references.get(field.name)}
 										disabled={submitting}
 										colours={namesCarrier(field) ? colours : undefined}
+										multiline={isMultilineField(editing.type, field.name)}
 										onText={(text) =>
 											form.setFieldValue("separate", (current) => ({
 												...current,
@@ -1215,6 +1235,7 @@ export function FormPanel({
 									disabled={submitting}
 									invalid={error !== undefined}
 									onText={input.handleChange}
+									multiline={isMultilineField(editing.type, field.name)}
 									colour={
 										namesCarrier(field) && colours?.has(typed)
 											? (colours.get(typed) ?? null)
@@ -1286,7 +1307,7 @@ export function FormPanel({
 							entries.some(
 								(other, earlier) =>
 									earlier < index &&
-									other.text.trim() === entry.text.trim() &&
+									editing.nameKey(other.text) === editing.nameKey(entry.text) &&
 									touched.has(other.id),
 							)
 								? errors[index]
@@ -1303,7 +1324,9 @@ export function FormPanel({
 							touch([entry]);
 						}}
 						onAdd={(after) => {
-							const trimmed = entries.map((entry) => entry.text.trim());
+							const trimmed = entries.map((entry) =>
+								editing.nameOf(entry.text),
+							);
 							const taken = new Set([...inUse, ...trimmed]);
 							const added = fresh([
 								freeName(
@@ -1355,14 +1378,14 @@ export function FormPanel({
 
 	const list = listNames(
 		values.names
-			.map((entry) => entry.text.trim())
+			.map((entry) => editing.nameOf(entry.text))
 			.filter((name) => name !== ""),
 	);
 
 	const dialogAddress = (field: FieldDescription) => ({
 		type: editing.type,
 		attribute: field.name,
-		component: values.names[0]?.text.trim() || base,
+		component: editing.nameOf(values.names[0]?.text ?? "") || base,
 	});
 	const submitDisabled =
 		submitting || !writable || seeding || waitingOnAxis || blocked.size > 0;
@@ -1452,7 +1475,9 @@ export function FormPanel({
 							listed={listed}
 							renderField={renderField}
 							lead={names}
-							leadSet={values.names.some((entry) => entry.text.trim() !== "")}
+							leadSet={values.names.some(
+								(entry) => editing.nameOf(entry.text) !== "",
+							)}
 							unlisted={heldFields}
 							isSet={({ field }) => {
 								if (
@@ -1587,6 +1612,7 @@ function SeparateCell({
 	listed,
 	disabled,
 	colours,
+	multiline,
 	onText,
 }: {
 	id: string;
@@ -1598,6 +1624,7 @@ function SeparateCell({
 	listed: ReferenceNames | undefined;
 	disabled: boolean;
 	colours: ComponentPanelProps["colours"];
+	multiline: boolean;
 	onText: (text: string) => void;
 }) {
 	const { t } = useLingui();
@@ -1628,6 +1655,7 @@ function SeparateCell({
 						invalid={error !== undefined}
 						onText={onText}
 						compact
+						multiline={multiline}
 						colour={
 							colours?.has(typed) ? (colours.get(typed) ?? null) : undefined
 						}

@@ -112,6 +112,7 @@ function stubScope(): EditScope {
 		namesInUse: () => new Set(["G1"]),
 		nameOf: (text: string) => text.trim(),
 		nameProblem: () => undefined,
+		nameKey: (text: string) => text.trim(),
 		editable: () => true,
 		coloursInUse: () => new Set(),
 		addRow: vi.fn(),

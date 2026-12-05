@@ -197,6 +197,21 @@ export function useTypeEditScope({
 					.filter((each) => each.type === type && each.name !== key)
 					.flatMap((each) => [each.name, currentName(each)]),
 			]);
+		// Kept for the draft it was read from: a form checks each of its names on every
+		// render.
+		let lastTaken:
+			| { draft: Draft | undefined; key: string; names: ReadonlySet<string> }
+			| undefined;
+		const takenNow = (key: string) => {
+			const draft = readDraft(project, name);
+			if (
+				lastTaken === undefined ||
+				lastTaken.draft !== draft ||
+				lastTaken.key !== key
+			)
+				lastTaken = { draft, key, names: taken(draft, key) };
+			return lastTaken.names;
+		};
 		// A rename and a name's Revert may wait on a read, and apply only to the draft
 		// they began on, in this tab or a replay of another tab's, while the row keeps the
 		// name it showed.
@@ -594,11 +609,8 @@ export function useTypeEditScope({
 			namesInUse: (key) => taken(readDraft(project, name), key),
 			nameOf: (text) => text.trim(),
 			nameProblem: (text, own) =>
-				nameProblem(
-					text,
-					own?.body.name ?? "",
-					taken(readDraft(project, name), own?.key ?? ""),
-				),
+				nameProblem(text, own?.body.name ?? "", takenNow(own?.key ?? "")),
+			nameKey: (text) => text.trim(),
 			editable: () => true,
 			coloursInUse: (draft = readDraft(project, name)) =>
 				new Set(

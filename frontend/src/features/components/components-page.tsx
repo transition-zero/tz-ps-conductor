@@ -919,6 +919,7 @@ export function ComponentsPageCard({
 		if (cellsOpened !== undefined) cellsCard.current?.focus();
 	}, [cellsOpened]);
 	const seriesCard = useRef<HTMLElement>(null);
+	const formCard = useRef<HTMLElement>(null);
 	const seriesOpened = panel?.series === undefined ? undefined : panel.opened;
 	useEffect(() => {
 		if (seriesOpened !== undefined) seriesCard.current?.focus();
@@ -1133,7 +1134,11 @@ export function ComponentsPageCard({
 			createIdOf(readDraftRecord(project, name), type, latest.key),
 		);
 	};
-	const showPanel = (next: PanelRequest | undefined, request = true) => {
+	const showPanel = (
+		next: PanelRequest | undefined,
+		request = true,
+		focus = true,
+	) => {
 		const token = request ? ++requested.current : requested.current;
 		if (next?.add) {
 			startSeries(next, token);
@@ -1142,7 +1147,7 @@ export function ComponentsPageCard({
 		panelUnsaved.current = false;
 		if (next === undefined) {
 			if (askedToAdd) takeOff(["add"]);
-			focusPastPanel();
+			if (focus) focusPastPanel();
 			setPanel(undefined);
 			return;
 		}
@@ -1825,6 +1830,7 @@ export function ComponentsPageCard({
 							(!constraints || checkSource !== undefined) &&
 							loaded && (
 								<Card
+									ref={formCard}
 									aria-labelledby={
 										panelMode.kind === "view" ? panelHeading : undefined
 									}
@@ -1910,7 +1916,18 @@ export function ComponentsPageCard({
 													setAddedFocus({ rowId: added, colId: "name" });
 											}}
 											onUnsavedChange={onPanelUnsaved}
-											onDone={() => showPanel(undefined)}
+											onDone={() => {
+												// A write can settle after the person has moved on, and focus stays
+												// where they put it.
+												const at = document.activeElement;
+												showPanel(
+													undefined,
+													true,
+													at === null ||
+														at === document.body ||
+														formCard.current?.contains(at) === true,
+												);
+											}}
 											onCancel={() => requestPanel(undefined)}
 										/>
 									</ConstraintCheckContext>

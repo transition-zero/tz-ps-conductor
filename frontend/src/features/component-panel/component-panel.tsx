@@ -25,7 +25,10 @@ import {
 	stepsOf,
 	type TypeSeries,
 } from "@/features/components/utils";
-import { isExpressionField } from "@/features/constraints/constants";
+import {
+	isExpressionField,
+	isMultilineField,
+} from "@/features/constraints/constants";
 import { useConstraintCheckContext } from "@/features/constraints/use-constraint-check-context";
 import type { DraftRow } from "@/features/drafts/draft";
 import { ExpressionEditor } from "@/features/expressions/expression-editor";
@@ -260,6 +263,7 @@ function ViewBody({
 					<PanelControl
 						id={id}
 						field={field}
+						multiline={isMultilineField(description.url_token, field.name)}
 						describedBy={changed.has(field.name) ? `${id}-drafted` : undefined}
 						text={
 							field.value_type === "bool"

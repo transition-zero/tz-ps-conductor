@@ -232,7 +232,7 @@ test("an error from the check keeps Apply to draft off, and a warning does not",
 	await waitFor(() => expect(apply).toBeEnabled());
 });
 
-test("Apply to draft stays off while the server cannot check the expression", async () => {
+test("Apply to draft stays off while the server cannot check an expression the browser finds nothing in", async () => {
 	// Arrange
 	server.use(
 		getCheckNetworkConstraintsMockHandler(() => {
@@ -443,6 +443,180 @@ test("a constraint the draft adds with no expression is left out of the list the
 				description: WIND.description,
 			},
 			{ name: "Draft", expression: "sum(Generator.p_nom) <= 2500" },
+		]),
+	);
+});
+
+test("Add another name after a name the type refuses suggests one from the type's noun", async () => {
+	// Arrange
+	await open();
+	const opened = await addInForm();
+	fireEvent.change(within(opened).getByLabelText("Name"), {
+		target: { value: "coal\u0000out" },
+	});
+
+	// Act
+	await userEvent.click(
+		within(opened).getByRole("button", { name: "Add another name" }),
+	);
+
+	// Assert
+	const names = within(opened).getAllByRole("textbox", { name: /^Name \d/ });
+	expect(names.map((each) => (each as HTMLInputElement).value)).toEqual([
+		"coal\u0000out",
+		"New custom constraint 1",
+	]);
+});
+
+test("two names alike but for case are refused as listed twice, and nothing is added", async () => {
+	// Arrange
+	await open();
+	const opened = await addInForm();
+	await userEvent.click(
+		within(opened).getByRole("button", { name: "Add another name" }),
+	);
+	const [first, second] = within(opened).getAllByRole("textbox", {
+		name: /^Name \d/,
+	});
+	fireEvent.change(first as HTMLElement, { target: { value: "Gas" } });
+	fireEvent.change(second as HTMLElement, { target: { value: "gas" } });
+	typeInto(expressionBox(), "sum(Generator.p_nom) <= 100");
+	const add = within(opened).getByRole("button", {
+		name: "Add 2 custom constraints to draft",
+	});
+	await waitFor(() => expect(add).toBeEnabled());
+
+	// Act
+	await userEvent.click(add);
+
+	// Assert
+	expect(await within(opened).findByText("gas is listed twice.")).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("an add of two names, one of which another tab took meanwhile, adds neither and says so", async () => {
+	// Arrange
+	await open();
+	const opened = await addInForm();
+	await userEvent.click(
+		within(opened).getByRole("button", { name: "Add another name" }),
+	);
+	const [first, second] = within(opened).getAllByRole("textbox", {
+		name: /^Name \d/,
+	});
+	fireEvent.change(first as HTMLElement, { target: { value: "cap" } });
+	fireEvent.change(second as HTMLElement, { target: { value: "floor" } });
+	typeInto(expressionBox(), "sum(Generator.p_nom) <= 100");
+	const add = within(opened).getByRole("button", {
+		name: "Add 2 custom constraints to draft",
+	});
+	await waitFor(() => expect(add).toBeEnabled());
+	const theirs = {
+		op: "create",
+		type: "custom_constraints",
+		name: "CAP",
+		body: { expression: "sum(Generator.p) <= 1" },
+		id: "other",
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		constraints: [theirs],
+		series: {},
+	});
+
+	// Act
+	await userEvent.click(add);
+
+	// Assert
+	expect(
+		await within(opened).findByText(
+			"CAP is already in use, so nothing was added.",
+		),
+	).toBeVisible();
+	expect((await stored())?.constraints).toEqual([theirs]);
+});
+
+test("an expression the form refuses is marked invalid, described by why, and focused", async () => {
+	// Arrange
+	await open();
+	const opened = await addInForm();
+
+	// Act
+	await userEvent.click(
+		within(opened).getByRole("button", { name: "Add to draft" }),
+	);
+
+	// Assert
+	const box = expressionBox();
+	await waitFor(() => expect(box).toHaveFocus());
+	expect(box).toHaveAttribute("aria-invalid", "true");
+	expect(box).toHaveAccessibleDescription(
+		expect.stringContaining("Expression is required."),
+	);
+});
+
+test("a separate expression the form refuses is marked invalid and described by why", async () => {
+	// Arrange
+	await open();
+	const opened = await addInForm();
+	await userEvent.click(
+		within(opened).getByRole("button", { name: "Add another name" }),
+	);
+	await userEvent.click(
+		within(opened).getByRole("button", {
+			name: "Separate values for Expression",
+		}),
+	);
+	typeInto(
+		expressionBox("Expression for New custom constraint 1"),
+		"sum(Generator.p_nom) <= 100",
+	);
+
+	const add = within(opened).getByRole("button", {
+		name: "Add 2 custom constraints to draft",
+	});
+	await waitFor(() => expect(add).toBeEnabled());
+
+	// Act
+	await userEvent.click(add);
+
+	// Assert
+	const blank = expressionBox("Expression for New custom constraint 2");
+	await waitFor(() => expect(blank).toHaveAttribute("aria-invalid", "true"));
+	expect(blank).toHaveAccessibleDescription(
+		expect.stringContaining("Expression is required."),
+	);
+	expect(
+		expressionBox("Expression for New custom constraint 1"),
+	).not.toHaveAttribute("aria-invalid");
+});
+
+test("a description's line breaks are kept through an edit", async () => {
+	// Arrange
+	arrange({
+		supportsConstraints: true,
+		constraints: [WIND, { ...GAS, description: "First line\nSecond line" }],
+	});
+	await open();
+	const opened = await fromRowMenu("gas_cap", "Edit…");
+	const description = within(opened).getByLabelText("description");
+	expect(description).toHaveValue("First line\nSecond line");
+
+	// Act
+	await userEvent.type(description, " more");
+	const apply = within(opened).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toMatchObject([
+			{
+				op: "update",
+				name: "gas_cap",
+				patch: { description: "First line\nSecond line more" },
+			},
 		]),
 	);
 });
