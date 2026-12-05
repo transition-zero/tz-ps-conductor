@@ -62,11 +62,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 
+from tz_ps_models import HeldSeries, TimestepWindow
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import write_both_objects
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     StoredSeries,
+    list_inline_series,
     list_parquet_series,
     parse_partition_pair,
 )
@@ -205,14 +207,26 @@ def write_mirrored_series(
     target: StoredObject,
     select: Callable[[dict[str, Any]], dict[str, Any]],
     limits: DuckdbLimits,
-) -> bool:
-    """Whether ``target`` holds the mirror's rows. ``select`` keeps the wanted series of
-    the mirror's own document."""
-    return run_the_mirrors_write(
-        mirrored,
-        lambda stored: write_selected_series(target, select(mirrored.document), stored, limits),
-        target.discard,
-    )
+    window: TimestepWindow,
+) -> tuple[HeldSeries, ...] | None:
+    """The series ``target`` holds from the mirror, and None where the mirror could not
+    answer. ``select`` keeps the wanted series of the mirror's own document, and ``window``
+    the timesteps. The target is discarded where the mirror could not answer, so the caller
+    writes it again from the commit. This answers the series rather than whether it wrote
+    them, so it cannot go through ``run_the_mirrors_write``."""
+
+    def _write(stored: StoredSeries) -> tuple[HeldSeries, ...]:
+        return write_selected_series(target, select(mirrored.document), stored, limits, window)
+
+    try:
+        written = find_the_mirrors_answer(mirrored, _write)
+    except Exception:
+        target.discard()
+        raise
+    if written is not None:
+        return written
+    target.discard()
+    return None
 
 
 def write_mirrored_handover(
@@ -256,6 +270,41 @@ def _build_mirrored_series(
         _read_the_commits_files(root, published),
     )
     return mirrored if mirrored.can_be_read_in_place() else None
+
+
+def holds_every_series_named(
+    stored: StoredSeries, payload: dict[str, Any], document: dict[str, Any]
+) -> bool:
+    """Whether the record ``payload`` holds every series ``document`` sends to parquet: a
+    file for each partition, and its own document sends each of those series to parquet too.
+    The record may send more series to parquet than ``document`` does, because it still holds
+    its parent's outputs.
+
+    A series can be shorter than the version's timesteps, so one partition can hold a series
+    inline and another in parquet. The partitions alone would then say yes for a record that
+    holds inline what ``document`` sends to parquet, and that series reads as no values. A
+    series the record holds in parquet and ``document`` holds inline is the same fault the
+    other way round: the kept file and the inline values are read together, so that series
+    answers two values for each index."""
+    held = payload.get(_NETWORK_KEY)
+    if not isinstance(held, dict):
+        return False
+    in_parquet = set(list_parquet_series(held))
+    if not set(list_parquet_series(document)) <= in_parquet:
+        return False
+    if in_parquet & set(list_inline_series(document)):
+        return False
+    return _list_partitions_named(document) <= _list_partitions_held(stored, stored.list_files())
+
+
+def _list_partitions_named(document: dict[str, Any]) -> set[tuple[str, str]]:
+    return {
+        (identity.component_type, identity.attribute) for identity in list_parquet_series(document)
+    }
+
+
+def _list_partitions_held(stored: StoredSeries, files: Sequence[Path]) -> set[tuple[str, str]]:
+    return {parse_partition_pair(stored.build_relative_name(file)) for file in files}
 
 
 def _read_the_commits_files(root: Path, published: MirrorPublish) -> frozenset[str]:

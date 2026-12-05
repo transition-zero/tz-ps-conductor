@@ -212,7 +212,7 @@ class ThreadedNetworkWarehouse:
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return await to_thread(
             self._networks.write_input_series,
             key,
@@ -256,7 +256,7 @@ class ThreadedNetworkWarehouse:
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return await to_thread(
             self._networks.write_output_series,
             key,

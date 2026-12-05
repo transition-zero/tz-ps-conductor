@@ -26,6 +26,7 @@ from tz_ps_models.parameter import ValueKind, ValueType
 from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+    IncompleteSeries,
     SeriesReader,
     _build_document_without_dropped,
     build_parameter_identity,
@@ -159,6 +160,9 @@ class ChangedInputsReader:
     @property
     def max_inline_length(self) -> int | None:
         return self.reader.max_inline_length
+
+    def read_incomplete_series(self) -> dict[SeriesIdentity, IncompleteSeries]:
+        return self.reader.read_incomplete_series()
 
     def read_lengths(self) -> dict[SeriesIdentity, int]:
         lengths = self.reader.read_lengths()

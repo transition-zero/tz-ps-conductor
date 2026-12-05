@@ -117,6 +117,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesReader,
     StoredSeries,
     build_document_with_kept_timesteps,
+    build_window,
     parse_partition_pairs,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
@@ -973,12 +974,12 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
-        record = self._write_selected_series(
-            key, target, version_id, partial(build_selected_inputs, selection=selection)
+    ) -> SeriesIndex:
+        index = self._write_selected_series(
+            key, target, version_id, partial(build_selected_inputs, selection=selection), selection
         )
         logger.debug("wrote the input series of network %r (project %r)", key.name, key.project)
-        return record
+        return index
 
     def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1047,12 +1048,16 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
-        record = self._write_selected_series(
-            key, target, version_id, partial(build_selected_outputs, selection=selection)
+    ) -> SeriesIndex:
+        index = self._write_selected_series(
+            key,
+            target,
+            version_id,
+            partial(build_selected_outputs, selection=selection),
+            selection,
         )
         logger.debug("wrote the output series of network %r (project %r)", key.name, key.project)
-        return record
+        return index
 
     def get_output_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1067,19 +1072,22 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         target: StoredObject,
         version_id: VersionId | None,
         select: Callable[[dict[str, Any]], dict[str, Any]],
-    ) -> NetworkRecord:
+        selection: SeriesSelection | None,
+    ) -> SeriesIndex:
         with self._hold_existing_record(key) as path:
             record = self._read_record(path)
             if version_id is not None and version_id != record.version.version_id:
                 raise_logged(logger, VersionNotFoundError(key, version_id))
             payload = StoredNetwork.payload_in(path)
-            write_selected_series(
+            written = write_selected_series(
                 target,
                 select(self._build_document(payload, path)),
                 self._build_stored_series(payload, path),
                 self._limits,
+                build_window(selection),
             )
-        return record if record.key == key else record.model_copy(update={"key": key})
+        at_key = record if record.key == key else record.model_copy(update={"key": key})
+        return SeriesIndex(at_key, written)
 
     def get_document(
         self,

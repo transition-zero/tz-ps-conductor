@@ -47,6 +47,7 @@ from tz_ps_models import (
     ComponentSelection,
     CopiedFrom,
     FloatArray,
+    HeldSeries,
     MeasureFailure,
     NetworkAlias,
     NetworkDiff,
@@ -69,6 +70,7 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    TimestepWindow,
     UnresolvedReference,
     VersionId,
     VersionInfo,
@@ -122,9 +124,11 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
     build_version_with_incoming_series,
     build_version_without_removed_series,
+    build_window,
     parse_partition_pairs,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
+from tz_ps_datawarehouse.adapters.outbound._series_files import read_parquet_series_lengths
 from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     ChangedInputsReader,
     build_document_with_changed_inputs,
@@ -138,7 +142,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_network_rename,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggregates import (
-    build_wanted_partitions,
+    build_wanted_series_lengths,
     holds_a_measure,
     read_expression_aggregate,
 )
@@ -871,8 +875,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
 
     def _publish_onto_held_partitions(self, key: NetworkKey, save: _Save, commit_sha: str) -> None:
         """Call under ``self._mirror.hold(key)``. The mirror keeps its own partitions only
-        while it holds the parent: one a failed publish left behind holds other numbers,
-        so it takes the whole commit instead."""
+        while it holds the parent: one a failed publish left behind holds other numbers, and
+        one written under another inline limit holds inline what this document sends to
+        parquet, so either way it takes the whole commit instead."""
         project, name = _build_segments(key)
         if not self._holds_the_parent_of(key, save):
             self._publish_version(key, project, name, commit_sha)
@@ -880,6 +885,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         mtime_ns = self._mirror.save_network_onto_held_partitions(
             key, save.document, keeps_run_values=save.keeps_parent_run_values
         )
+        if mtime_ns is None:
+            self._publish_version(key, project, name, commit_sha)
+            return
         _git.record_mirror_publish(
             self._root,
             _git.build_network_mirror_ref(project, name),
@@ -1652,12 +1660,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
-        record = self._write_selected_series(
-            key, target, version_id, partial(build_selected_inputs, selection=selection)
+    ) -> SeriesIndex:
+        index = self._write_selected_series(
+            key, target, version_id, partial(build_selected_inputs, selection=selection), selection
         )
         logger.debug("wrote the input series of network %r (project %r)", key.name, key.project)
-        return record
+        return index
 
     def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1694,19 +1702,19 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
     ) -> ExpressionAggregate:
         """A commit holds the partitions and the run values as blobs, so the query reads
-        them from one extraction of the partitions the plan names, and of the run values
-        only where the plan reads a measure."""
+        them from an extraction of the files that hold the series the plan names, and of
+        the run values only where the plan reads a measure."""
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
         document = self._read_document_at_commit(name, commit_sha)
         record = self._build_record_at_commit(name, commit_sha, document)
         with TemporaryDirectory() as scratch:
-            stored = _git.extract_series(
+            stored = _git.extract_series_holding(
                 self._root,
                 commit_sha,
                 Path(scratch),
                 self._limits,
-                wanted=build_wanted_partitions(plan, document),
+                build_wanted_series_lengths(plan, document),
             )
             run_values = (
                 _git.find_run_values(self._root, commit_sha, Path(scratch))
@@ -1726,12 +1734,16 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
-        record = self._write_selected_series(
-            key, target, version_id, partial(build_selected_outputs, selection=selection)
+    ) -> SeriesIndex:
+        index = self._write_selected_series(
+            key,
+            target,
+            version_id,
+            partial(build_selected_outputs, selection=selection),
+            selection,
         )
         logger.debug("wrote the output series of network %r (project %r)", key.name, key.project)
-        return record
+        return index
 
     def get_output_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1746,15 +1758,19 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         target: StoredObject,
         version_id: VersionId | None,
         select: Callable[[dict[str, Any]], dict[str, Any]],
-    ) -> NetworkRecord:
+        selection: SeriesSelection | None,
+    ) -> SeriesIndex:
         _, name = _build_segments(key)
+        window = build_window(selection)
         commit_sha = self._get_commit_sha(key, version_id)
         content = self._read_commit_content(name, commit_sha)
-        if not self._write_the_mirrored_series(key, commit_sha, target, select):
+        written = self._write_the_mirrored_series(key, commit_sha, target, select, window)
+        if written is None:
             selected = select(self._read_commit_document(content, name, commit_sha))
-            self._write_the_committed_series(commit_sha, target, selected)
+            written = self._write_the_committed_series(commit_sha, target, selected, window)
         record = content.record
-        return record if record.key == key else record.model_copy(update={"key": key})
+        at_key = record if record.key == key else record.model_copy(update={"key": key})
+        return SeriesIndex(at_key, written)
 
     def _read_the_mirrored_aggregates(
         self,
@@ -1792,14 +1808,14 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 aggregates,
                 self._limits,
             )
-            # Only the partitions the stored aggregates do not answer for, which is none
-            # for a version the write stored them for.
-            stored = _git.extract_series(
+            # Only the series the stored aggregates do not answer for, which is none for a
+            # version the write stored them for.
+            stored = _git.extract_series_holding(
                 self._root,
                 commit_sha,
                 Path(scratch),
                 self._limits,
-                wanted=stored_aggregates.build_partitions_still_to_read(),
+                stored_aggregates.build_lengths_still_to_read(),
             )
             return read_selected_aggregates(
                 selected, stored, aggregates, self._limits, stored_aggregates
@@ -1811,26 +1827,32 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         commit_sha: str,
         target: StoredObject,
         select: Callable[[dict[str, Any]], dict[str, Any]],
-    ) -> bool:
+        window: TimestepWindow,
+    ) -> tuple[HeldSeries, ...] | None:
         """``select`` runs on the mirror's own document, never on the commit's."""
         project, name = _build_segments(key)
         mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
         if mirrored is None:
-            return False
-        return write_mirrored_series(mirrored, target, select, self._limits)
+            return None
+        return write_mirrored_series(mirrored, target, select, self._limits, window)
 
     def _write_the_committed_series(
-        self, commit_sha: str, target: StoredObject, selected: dict[str, Any]
-    ) -> None:
+        self,
+        commit_sha: str,
+        target: StoredObject,
+        selected: dict[str, Any],
+        window: TimestepWindow,
+    ) -> tuple[HeldSeries, ...]:
         with TemporaryDirectory() as scratch:
-            stored = _git.extract_series(
-                self._root,
-                commit_sha,
-                Path(scratch),
-                self._limits,
-                wanted=parse_partition_pairs(selected),
-            )
-            write_selected_series(target, selected, stored, self._limits)
+            stored = self._extract_the_selected_series(commit_sha, Path(scratch), selected)
+            return write_selected_series(target, selected, stored, self._limits, window)
+
+    def _extract_the_selected_series(
+        self, commit_sha: str, scratch: Path, selected: dict[str, Any]
+    ) -> StoredSeries:
+        return _git.extract_series_holding(
+            self._root, commit_sha, scratch, self._limits, read_parquet_series_lengths(selected)
+        )
 
     def list_held_component_keys(
         self,

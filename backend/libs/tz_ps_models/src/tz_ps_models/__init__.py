@@ -58,6 +58,7 @@ from tz_ps_models.errors import (
     InvalidObjectKeyError,
     InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
+    InvalidTimestepWindowError,
     MalformedParameterError,
     MalformedPreviewError,
     MethodNotApplicableError,
@@ -265,6 +266,7 @@ from tz_ps_models.run_warning import RunWarning, RunWarningType, build_run_warni
 from tz_ps_models.saved_step_output import SavedStepOutput
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
+    WHOLE_AXIS,
     HeldSeries,
     SeriesAggregate,
     SeriesAggregates,
@@ -273,6 +275,7 @@ from tz_ps_models.series_table import (
     SeriesSelection,
     SeriesSummary,
     SolvedSeriesFile,
+    TimestepWindow,
 )
 from tz_ps_models.snapshot_weightings import PartYearInvestment
 from tz_ps_models.solve_options import (
@@ -424,6 +427,7 @@ __all__ = [
     "UndeclarableFigureError",
     "Inconsistency",
     "InvalidComponentSelectionError",
+    "InvalidTimestepWindowError",
     "InvalidConstraintsError",
     "InvalidDerivedValuesError",
     "InvalidSnapshotWeightingsError",
@@ -570,6 +574,8 @@ __all__ = [
     "SeriesSelection",
     "SeriesSummary",
     "SolvedSeriesFile",
+    "TimestepWindow",
+    "WHOLE_AXIS",
     "ObjectKey",
     "Outcome",
     "Job",

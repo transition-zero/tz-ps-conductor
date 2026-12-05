@@ -80,6 +80,17 @@ components:
         The network's `version_id` as a strong entity-tag, which an `If-Match` on a
         later write repeats.
       schema: {type: string}
+    ConditionalETag:
+      description: >-
+        A digest of everything the body depends on, as a strong entity-tag: the
+        version, the time the network was first written, the version's status, the
+        read that answers it, the network's framework where the body names what the
+        framework declares, and every parameter that shapes the body. Two reads of
+        one version therefore carry different tags where their bodies differ. Send
+        it back as `If-None-Match` to be answered 304 while the body would not
+        change. It is not the `version_id`, so an `If-Match` on a later write takes
+        the `version_id` from the body instead.
+      schema: {type: string}
     ViewETag:
       description: >-
         The view's `revision` as a strong entity-tag, which an `If-Match` on a
@@ -2176,7 +2187,7 @@ components:
       properties:
         version_id:
           type: string
-          description: The version the series were read at, as the `ETag` repeats it.
+          description: The version the series were read at, as the `ETag` digests it.
         timesteps:
           type: array
           items: {type: string}
@@ -2312,7 +2323,7 @@ components:
       properties:
         version_id:
           type: string
-          description: The version the series were listed at, as the `ETag` repeats it.
+          description: The version the series were listed at, as the `ETag` digests it.
         series:
           type: object
           description: |
@@ -2334,7 +2345,7 @@ components:
       properties:
         version_id:
           type: string
-          description: The version the series was read at, as the `ETag` repeats it.
+          description: The version the series was read at, as the `ETag` digests it.
         timesteps:
           type: array
           items: {type: string}
@@ -7376,22 +7387,39 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The series, at the version the `ETag` names.
+          description: The series, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeries'}
+        '304':
+          description: The series named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network or version not found (`project-not-found`,
@@ -7574,22 +7602,39 @@ paths:
           style: form
           explode: true
           description: Keep the series of the components with these names.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The series held, at the version the `ETag` names.
+          description: The series held, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
+        '304':
+          description: The index named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network or version not found (`project-not-found`,
@@ -7731,22 +7776,39 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The series, at the version the `ETag` names.
+          description: The series, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesItem'}
+        '304':
+          description: The series named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network, version, component type, component or series not
@@ -8552,22 +8614,39 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The output series, at the version the `ETag` names.
+          description: The output series, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeries'}
+        '304':
+          description: The series named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network or version not found (`project-not-found`,
@@ -8653,22 +8732,39 @@ paths:
           style: form
           explode: true
           description: Keep the series of the components with these names.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The output series held, at the version the `ETag` names.
+          description: The output series held, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
+        '304':
+          description: The index named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network or version not found (`project-not-found`,
@@ -8814,22 +8910,39 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The output series, at the version the `ETag` names.
+          description: The output series, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesItem'}
+        '304':
+          description: The series named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network, version, component type, component or series not
@@ -8979,7 +9092,7 @@ paths:
             because the framework can move the body while the stored version stays, so no
             read of this route may be kept without revalidation.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
               schema: {type: string, const: no-cache}
           content:
@@ -8988,7 +9101,7 @@ paths:
         '304':
           description: The columns named by If-None-Match are still current.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
               schema: {type: string, const: no-cache}
         '404':
@@ -9060,7 +9173,7 @@ paths:
           description: >-
             One page of the components, by name in code-point order.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
               schema: {type: string, const: no-cache}
           content:
@@ -9069,7 +9182,7 @@ paths:
         '304':
           description: The page named by If-None-Match is still current.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
               schema: {type: string, const: no-cache}
         '404':
