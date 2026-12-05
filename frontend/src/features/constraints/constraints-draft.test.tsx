@@ -1247,9 +1247,9 @@ test("a description holding NUL is refused in the form and over a range", async 
 	});
 
 	// Assert
-	await user.click(
-		within(panel()).getByRole("button", { name: "Apply to draft" }),
-	);
+	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await user.click(apply);
 	expect(
 		await within(panel()).findByText(
 			"A description cannot hold the NUL character",
