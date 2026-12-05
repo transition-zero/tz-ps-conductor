@@ -39,23 +39,77 @@ vi.mock("@/features/welcome/welcome-dialog", () => ({
 	WelcomeDialog: () => null,
 }));
 
-// Taken before any test can fake timers, or a fake one would hold this hook.
-const { setImmediate: nextTurn } = globalThis;
+// Taken before any test can fake timers, or a fake one would hold these hooks.
+const { setImmediate: nextTurn, queueMicrotask: afterDispatch } = globalThis;
 
 const unhandled: { test: string | undefined; request: string }[] = [];
 
-function failOnUnhandled(running: string | undefined) {
+const navigations: { test: string | undefined; error: Error }[] = [];
+
+// Both records are emptied before either fails, so neither falls to the next test.
+function failOnStray(running: string | undefined) {
 	const requests = unhandled
 		.splice(0)
 		.map(({ test, request }) =>
 			test === running ? request : `${request} (from "${test}")`,
 		);
-	if (requests.length > 0) {
-		throw new Error(
-			`No handler answered: ${[...new Set(requests)].join(", ")}`,
-		);
+	const loads = navigations.splice(0);
+	const problems = [
+		...(requests.length > 0
+			? [`No handler answered: ${[...new Set(requests)].join(", ")}`]
+			: []),
+		...(loads.length > 0
+			? [
+					`jsdom was asked to load another document while ${[...new Set(loads.map(({ test }) => `"${test}"`))].join(", ")} ran`,
+				]
+			: []),
+	];
+	if (problems.length > 0) {
+		throw new Error(problems.join("; "), { cause: loads[0]?.error });
 	}
 }
+
+(
+	globalThis as unknown as {
+		jsdom: {
+			virtualConsole: {
+				on(event: "jsdomError", listener: (error: Error) => void): void;
+			};
+		};
+	}
+).jsdom.virtualConsole.on("jsdomError", (error) => {
+	if (error.message === "Not implemented: navigation to another Document") {
+		navigations.push({ test: expect.getState().currentTestName, error });
+	}
+});
+
+// jsdom drops a link that opens a new browsing context instead of loading it. Present
+// from a modified click on a link to the next microtask, and never for a plain click,
+// which must still follow a fragment. Cancelling the click instead would skip a
+// TanStack Link's handlers.
+const newTab = Object.assign(document.createElement("base"), {
+	target: "_blank",
+});
+window.addEventListener(
+	"click",
+	(event) => {
+		const modified =
+			event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+		const onLink = event
+			.composedPath()
+			.some(
+				(node) =>
+					node instanceof Element && node.matches("a[href], area[href]"),
+			);
+		if (!modified || !onLink) {
+			newTab.remove();
+			return;
+		}
+		document.head.append(newTab);
+		afterDispatch(() => newTab.remove());
+	},
+	true,
+);
 
 beforeAll(() => {
 	server.listen({ onUnhandledFrame: "error" });
@@ -70,7 +124,7 @@ beforeAll(() => {
 
 afterAll(() => {
 	server.close();
-	failOnUnhandled(undefined);
+	failOnStray(undefined);
 });
 
 // jsdom lacks these. The theme provider reads matchMedia, and Base UI popups observe
@@ -124,5 +178,5 @@ afterEach(async () => {
 	clearIndexedDb();
 	forgetLoadedDrafts();
 	document.documentElement.className = "";
-	failOnUnhandled(expect.getState().currentTestName);
+	failOnStray(expect.getState().currentTestName);
 });

@@ -937,6 +937,81 @@ test("a series only the draft holds says so when its version's time axis cannot 
 	expect(await within(shown).findByRole("grid")).toBeInTheDocument();
 });
 
+test("an output's panel reopened after the version is solved again shows the latest run's values", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const solved = (resultsRunId: string) =>
+		arrange({
+			fields: { generators: FIELDS },
+			rows: { generators: GENERATORS },
+			outputs: { generators: SOLVED },
+			columns: { generators: FIELDS.map((each) => each.name) },
+			status: "succeeded",
+			resultsRunId,
+			timesteps: LABELS,
+		});
+	solved("run00000000");
+	const first = countReads(getGetNetworkOutputSeriesMockHandler, [1, 2, 3]);
+	const { queryClient } = await open();
+	await user.click(chip("Z2 wind", "p"));
+	await within(await panel()).findByRole("grid", { name: "Values of p" });
+	await user.click(screen.getByRole("button", { name: "Close" }));
+	solved("run12345678");
+	const second = countReads(
+		getGetNetworkOutputSeriesMockHandler,
+		[100, 200, 300],
+	);
+	await queryClient.invalidateQueries();
+
+	// Act
+	await user.click(chip("Z2 wind", "p"));
+
+	// Assert
+	const shown = await panel();
+	await within(shown).findByText("p · MW · Output of run run12345, version 3");
+	await within(shown).findByRole("grid", { name: "Values of p" });
+	expect(statistic(shown, "Max")).toBe("300");
+	expect(first).toHaveLength(1);
+	expect(second).toHaveLength(1);
+});
+
+test("an output's hover card shows the latest run's figures, and its panel then sends no second read", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		outputs: { generators: SOLVED },
+		columns: { generators: FIELDS.map((each) => each.name) },
+		status: "succeeded",
+		resultsRunId: "run12345678",
+		timesteps: LABELS,
+	});
+	const reads = countReads(
+		getGetNetworkOutputSeriesMockHandler,
+		[100, 200, 300],
+	);
+	await open();
+	await user.hover(chip("Z2 wind", "p"));
+	const card = await waitFor(() => {
+		const found = document.querySelector<HTMLElement>(
+			"[data-slot=series-card]",
+		);
+		expect(found).not.toBeNull();
+		return found as HTMLElement;
+	});
+	await within(card).findByText("200", { selector: "dd" });
+
+	// Act
+	await user.click(chip("Z2 wind", "p"));
+
+	// Assert
+	const shown = await panel();
+	await within(shown).findByRole("grid", { name: "Values of p" });
+	expect(statistic(shown, "Max")).toBe("300");
+	expect(reads).toHaveLength(1);
+});
+
 test("an output whose run cannot be read still shows its values", async () => {
 	// Arrange
 	const user = userEvent.setup();

@@ -821,6 +821,22 @@ export function withoutRemoved(
 	return kept;
 }
 
+// From the table's own series, so a removal that does not apply to the version shown
+// is not counted.
+export function seriesChangedNames(
+	saved: TypeSeries,
+	draft: TypeSeries,
+	shown: TypeSeries,
+): Set<string> {
+	const names = new Set<string>();
+	for (const attribute of Object.keys(draft))
+		for (const name of Object.keys(draft[attribute] ?? {})) names.add(name);
+	for (const attribute of Object.keys(saved))
+		for (const name of Object.keys(saved[attribute] ?? {}))
+			if (!Object.hasOwn(shown[attribute] ?? {}, name)) names.add(name);
+	return names;
+}
+
 // `fields` as the contract lists the type's attributes, a family member after its base.
 export function inDeclaredOrder(
 	description: ComponentTypeDescription,

@@ -554,6 +554,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         index_path: Path | None = None,
         parsed_document_bytes: int = PARSED_DOCUMENT_CACHE_BYTES,
         long_lived_reader: bool = True,
+        in_process_writes: bool = True,
     ) -> None:
         _git.validate_git_installed()
         self._root = root
@@ -569,6 +570,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             before_the_scan=partial(_git_rename.finish_every_pending_rename, index=self._index),
             reads=self._reads,
         )
+        if in_process_writes and _git.can_write_in_process(root):
+            self._reads.writer = _git.build_git_writer(root)
         self._records = RecordCache()
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.build_default(root)
@@ -716,7 +719,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 ),
             )
         _git.record_mirror_publish(
-            self._root, _git.build_network_mirror_ref(project, name), mtime_ns, commit_sha
+            self._root,
+            _git.build_network_mirror_ref(project, name),
+            mtime_ns,
+            commit_sha,
+            writer=self._reads.writer,
         )
         logger.info(
             "published network %r (project %r) where NON_VERSIONED reads it", key.name, key.project
@@ -838,7 +845,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             authoring_step=_find_step_the_mirror_keeps(save.authoring_step, save.parent_sha),
         )
         _git.record_mirror_publish(
-            self._root, _git.build_network_mirror_ref(project, name), mtime_ns, committed.commit_sha
+            self._root,
+            _git.build_network_mirror_ref(project, name),
+            mtime_ns,
+            committed.commit_sha,
+            writer=self._reads.writer,
         )
 
     def _publish_onto_held_partitions(self, key: NetworkKey, save: _Save, commit_sha: str) -> None:
@@ -853,7 +864,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             key, save.document, keeps_run_values=save.keeps_parent_run_values
         )
         _git.record_mirror_publish(
-            self._root, _git.build_network_mirror_ref(project, name), mtime_ns, commit_sha
+            self._root,
+            _git.build_network_mirror_ref(project, name),
+            mtime_ns,
+            commit_sha,
+            writer=self._reads.writer,
         )
 
     def _publish_over_carried_partitions(
@@ -879,7 +894,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             self._publish_version(key, project, name, committed.commit_sha)
             return
         _git.record_mirror_publish(
-            self._root, _git.build_network_mirror_ref(project, name), mtime_ns, committed.commit_sha
+            self._root,
+            _git.build_network_mirror_ref(project, name),
+            mtime_ns,
+            committed.commit_sha,
+            writer=self._reads.writer,
         )
 
     def _holds_the_parent_of(self, key: NetworkKey, save: _Save) -> bool:
@@ -959,14 +978,20 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def _point_refs_at(self, key: NetworkKey, commit_sha: str, save: _Save) -> bool:
         """Whether the current ref now points at this version."""
         try:
-            _git.update_refs(self._root, self._build_ref_updates(key, commit_sha, save))
+            _git.update_refs(
+                self._root,
+                self._build_ref_updates(key, commit_sha, save),
+                writer=self._reads.writer,
+            )
         except GitCommandError:
             guard = save.current
             if not guard.required and self._has_tip_moved(guard):
                 # Someone saved while the solve ran. The results are still a version;
                 # they just do not become the current one.
                 _git.update_refs(
-                    self._root, self._build_ref_updates(key, commit_sha, save, advance=False)
+                    self._root,
+                    self._build_ref_updates(key, commit_sha, save, advance=False),
+                    writer=self._reads.writer,
                 )
                 return False
             self._validate_unmoved_tip(key, guard)
@@ -1041,6 +1066,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             identity=self._reads.read_commit_identity(),
             authoring_import_id=save.authoring_import_id,
             authoring_step=save.authoring_step,
+            writer=self._reads.writer,
         )
         self._reads.set_commit_root(commit_sha, save.parent_sha)
         return _Committed(
@@ -1059,6 +1085,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 save.parent_sha,
                 keeps_run_values=save.keeps_parent_run_values,
                 reader=self._reader,
+                writer=self._reads.writer,
             )
             return tree_sha, save.document
         version_to_write = build_version_without_removed_series(
@@ -1079,6 +1106,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             save.run_values,
             aggregates,
             save.carried_files,
+            writer=self._reads.writer,
         )
         return tree_sha, version_to_write.document
 
@@ -1122,7 +1150,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if record.exists():
             return
         if stale is not None:
-            _git.delete_ref_unless_moved(self._root, marker, stale)
+            _git.delete_ref_unless_moved(self._root, marker, stale, writer=self._reads.writer)
         with self._mirror.hold(key):
             if not record.exists() and self.exists(key):
                 self._publish_version(key, project, name, self._get_commit_sha(key, None))
@@ -2157,6 +2185,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 commit_sha,
                 json.dumps(dict(figures)).encode("utf-8"),
                 expected=expected,
+                writer=self._reads.writer,
             )
             self._records.discard_record(commit_sha)
             if current_sha == commit_sha:
@@ -2214,7 +2243,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 raise_logged(logger, NetworkNotFoundError(key))
             if not self._has_version(key, VersionId(commit_sha), refs):
                 raise_logged(logger, VersionNotFoundError(key, VersionId(commit_sha)))
-            _git.write_run_values_ref(self._root, commit_sha, run_values, expected=expected)
+            _git.write_run_values_ref(
+                self._root, commit_sha, run_values, expected=expected, writer=self._reads.writer
+            )
             if current_sha == commit_sha:
                 self._publish_version(key, *_build_segments(key), commit_sha)
 
@@ -2310,7 +2341,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 raise_logged(logger, VersionHasDerivedVersionsError(key, version_id, derived_count))
 
             _git.delete_refs(
-                self._root, [version_ref, *self._list_refs_going_with({target_sha}, held)]
+                self._root,
+                [version_ref, *self._list_refs_going_with({target_sha}, held)],
+                writer=self._reads.writer,
             )
 
     def delete(
@@ -2373,6 +2406,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     _git.build_network_mirror_ref(project, name),
                     *self._list_refs_going_with({sha for _, sha in version_refs}, held),
                 ],
+                writer=self._reads.writer,
             )
             self._index.delete_network(NetworkSegments(project, name))
             # After the refs, which are the network: a delete that failed above leaves a

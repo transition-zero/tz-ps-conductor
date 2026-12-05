@@ -398,7 +398,9 @@ async function pickUp(title: string) {
 // dashboard tabs have a live region of their own.
 async function announced(text: string) {
 	await waitFor(async () => {
-		await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+		await act(async () => {
+			await new Promise((resolve) => requestAnimationFrame(resolve));
+		});
 		expect(
 			[...document.querySelectorAll('[id^="dnd-kit-announcement"]')].map(
 				({ textContent }) => textContent,
@@ -997,7 +999,7 @@ test("a result card starts afresh when the version's results run changes", async
 
 	// Act
 	current = { ...current, results_run_id: "run-2" };
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			exact: true,
@@ -1744,14 +1746,14 @@ test("a card whose answer is cached still draws nothing until it nears the viewp
 	await within(await card("Installed capacity by carrier")).findByRole("img", {
 		name: "Installed capacity by carrier",
 	});
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			href: "/projects/gb/networks/zonal/versions/v6/visualisation",
 		}),
 	);
 
 	// Act
-	await act(() => router.navigate({ href: PAGE }));
+	await act(async () => router.navigate({ href: PAGE }));
 
 	// Assert
 	const back = await card("Installed capacity by carrier");
@@ -3073,7 +3075,9 @@ const heightOf = (rows: number) =>
 	`${rows * CARD_ROW + (rows - 1) * CARD_GAP}px`;
 
 async function pastSavePause() {
-	await act(() => new Promise((resolve) => setTimeout(resolve, SAVE_PAUSE)));
+	await act(
+		async () => new Promise((resolve) => setTimeout(resolve, SAVE_PAUSE)),
+	);
 	await settle();
 }
 
@@ -3472,7 +3476,7 @@ test("a resized card follows the pointer, and its content lays out again every s
 	expect(screen.getByText("1/2 wide · 8 rows")).toBeVisible();
 	const outline = slot.querySelector(".border-dashed") as HTMLElement;
 	expect(outline.style.height).toBe(heightOf(8));
-	await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 150)));
 	expect(content().style.width).toBe("572px");
 	expect(content().style.height).toBe("444px");
 	fireEvent.pointerUp(handle, { clientX: 1200, clientY: 444 });

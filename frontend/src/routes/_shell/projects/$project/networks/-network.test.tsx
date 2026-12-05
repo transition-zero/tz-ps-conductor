@@ -250,7 +250,9 @@ test("the redirect reads the network afresh, not a current version cached earlie
 	);
 
 	// Act
-	await act(() => router.navigate({ href: `${NETWORK}/versions/v2/map` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/versions/v2/map` }),
+	);
 
 	// Assert
 	expect(router.state.location.pathname).toBe(`${NETWORK}/versions/v2/map`);

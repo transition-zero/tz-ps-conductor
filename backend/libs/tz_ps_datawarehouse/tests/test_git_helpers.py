@@ -142,6 +142,19 @@ class TestResolveCommitIdentity:
         assert name == "TZ PS Conductor"
         assert email == "warehouse@transitionzero.org"
 
+    def test_falls_back_to_bot_identity_when_name_is_only_spaces(
+        self, tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        empty_config = tmp_path / "empty-gitconfig"
+        empty_config.write_text("")
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty_config))
+
+        subprocess.run(["git", "config", "user.name", "   "], cwd=repo)
+        subprocess.run(["git", "config", "user.email", "ada@example.com"], cwd=repo)
+        name, email = _git._read_commit_identity(repo)
+        assert name == "TZ PS Conductor"
+        assert email == "warehouse@transitionzero.org"
+
     def test_falls_back_to_bot_identity_when_both_are_unset(
         self, tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
