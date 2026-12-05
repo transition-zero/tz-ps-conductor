@@ -80,6 +80,7 @@ import {
 import {
 	CARD_GAP,
 	CARD_ROW,
+	GRID_HALVES,
 	SMALLEST_CHART,
 } from "@/features/visualisation/constants";
 import { DashboardTabs } from "@/features/visualisation/dashboard-tabs";
@@ -505,8 +506,11 @@ function VisualisationTabCharts({
 	const [moving, setMoving] = useState(false);
 	// The card the pointer drags, read by the compactor as the grid lays the others out.
 	const dragging = useRef<Drag>(undefined);
+	// The layout as a pointer drag or resize began.
+	const begun = useRef<readonly LayoutItem[]>([]);
 	// Escape during a pointer drag or resize puts the card back: the pointer is sent back
-	// to where it was pressed and released there, and nothing is saved.
+	// to where it was pressed, and released there once the grid has drawn the card back,
+	// as the grid keeps the layout it last drew. Nothing is saved.
 	const pressed = useRef<{ x: number; y: number }>(undefined);
 	const cancelled = useRef(false);
 	const busy = moving || resizing !== undefined;
@@ -516,10 +520,12 @@ function VisualisationTabCharts({
 			const home = pressed.current;
 			if (event.key !== "Escape" || !home) return;
 			cancelled.current = true;
-			for (const type of ["mousemove", "mouseup"])
+			const send = (type: string) =>
 				document.dispatchEvent(
 					new MouseEvent(type, { clientX: home.x, clientY: home.y }),
 				);
+			send("mousemove");
+			requestAnimationFrame(() => send("mouseup"));
 		};
 		window.addEventListener("keydown", cancel);
 		return () => window.removeEventListener("keydown", cancel);
@@ -809,7 +815,7 @@ function VisualisationTabCharts({
 		drawnCols(card.cols, gridWidth || Number.POSITIVE_INFINITY);
 	// A narrow window draws cards wider than their cells, so they flow in reading order,
 	// and only the keyboard moves them.
-	const narrow = shown.some((card) => drawnOf(card) !== card.cols);
+	const narrow = gridWidth > 0 && gridWidth < GRID_HALVES;
 	const byId = new Map(shown.map((card) => [card.id, card]));
 	const layout = (
 		narrow
@@ -1126,20 +1132,27 @@ function VisualisationTabCharts({
 	const total = i18n.number(shown.length);
 	const placeOf = (laidOut: readonly LayoutItem[], id: string) =>
 		i18n.number(readingOrder(laidOut).findIndex((item) => item.i === id) + 1);
-	// The cards in reading order, each in its cell; a card the version hides keeps its slot.
-	const place = (laidOut: readonly LayoutItem[]) => {
+	// The cards in reading order, each in its cell, once any moved from where it was
+	// `before`. A card the version hides, or one added or removed since, keeps its slot.
+	const place = (
+		laidOut: readonly LayoutItem[],
+		before: readonly LayoutItem[],
+	) => {
+		const was = new Map(before.map((item) => [item.i, item]));
 		const kept = laidOut.every(
-			(item) =>
-				cellOf.get(item.i)?.x === item.x && cellOf.get(item.i)?.y === item.y,
+			(item) => was.get(item.i)?.x === item.x && was.get(item.i)?.y === item.y,
 		);
 		if (kept) return;
 		const cells = new Map(laidOut.map((item) => [item.i, item]));
-		const order = readingOrder(laidOut).map((item) => item.i);
 		onChange((current) => {
 			const own = new Map(current.map((card) => [card.id, card]));
+			const order = readingOrder(laidOut)
+				.map((item) => item.i)
+				.filter((id) => own.has(id));
+			const moved = new Set(order);
 			const slots = order.values();
 			return current.map((card) => {
-				if (!cells.has(card.id)) return card;
+				if (!moved.has(card.id)) return card;
 				const next = own.get(slots.next().value ?? "") ?? card;
 				const item = cells.get(next.id);
 				return item
@@ -1178,7 +1191,7 @@ function VisualisationTabCharts({
 		} else if (pick) {
 			event.preventDefault();
 			setHeld(undefined);
-			place(held.layout);
+			place(held.layout, laid);
 			const at = placeOf(held.layout, id);
 			setAnnouncement(t`${title} dropped at position ${at} of ${total}.`);
 		} else if (event.key === "Escape") {
@@ -1259,6 +1272,10 @@ function VisualisationTabCharts({
 				<div
 					ref={setGrid}
 					data-dashboard-grid
+					// The grid reports a drag only once the pointer has moved a few pixels.
+					onMouseDownCapture={(event) => {
+						pressed.current = { x: event.clientX, y: event.clientY };
+					}}
 					className={cn(
 						"relative",
 						GRID_MOTION,
@@ -1305,9 +1322,9 @@ function VisualisationTabCharts({
 						}}
 						constraints={[gridBounds, widthSteps, minMaxSize]}
 						compactor={compactor}
-						onDragStart={(start, item, _, __, event) => {
+						onDragStart={(start, item) => {
 							if (item) dragging.current = { id: item.i, start };
-							pressed.current = pointOf(event);
+							begun.current = start;
 							setMoving(true);
 						}}
 						onDragStop={(next) => {
@@ -1315,10 +1332,10 @@ function VisualisationTabCharts({
 							pressed.current = undefined;
 							setMoving(false);
 							if (cancelled.current) cancelled.current = false;
-							else place(next);
+							else place(next, begun.current);
 						}}
-						onResizeStart={(_, __, item, ___, event) => {
-							pressed.current = pointOf(event);
+						onResizeStart={(start, _, item) => {
+							begun.current = start;
 							if (item) setResizing({ id: item.i, cols: item.w, rows: item.h });
 						}}
 						onResize={(_, __, item) =>
@@ -1337,7 +1354,7 @@ function VisualisationTabCharts({
 							const rows = fitsContent(card) ? card.rows : item.h;
 							if (cols !== card.cols || rows !== card.rows)
 								size(item.i, () => ({ cols, rows }));
-							place(next);
+							place(next, begun.current);
 						}}
 					>
 						{shown.map((card, index) => {
@@ -1617,11 +1634,6 @@ const GRID_MOTION = cn(
 
 // How near the window's top or bottom, in pixels, a dragged card scrolls the page.
 const EDGE = 60;
-
-const pointOf = (event: Event) =>
-	event instanceof MouseEvent
-		? { x: event.clientX, y: event.clientY }
-		: undefined;
 
 function VisualisationTabColumns({ width }: { width: number }) {
 	const column = (width - 11 * CARD_GAP) / 12;

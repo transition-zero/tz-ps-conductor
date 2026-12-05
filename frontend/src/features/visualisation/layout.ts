@@ -110,12 +110,19 @@ export function swappingCompactor(drag: () => Drag | undefined): Compactor {
 			for (const other of hit) {
 				const covered =
 					overlapArea(moved, other) > Math.min(area(moved), area(other)) / 2;
-				// The dragged card is left out: packing puts it below a card swapped above it.
 				const rest = others.filter((each) => each !== other);
-				const swap = [
-					{ x: from.x, y: from.y },
-					{ x: other.x, y: from.y },
-				].find((cell) => fits({ ...other, ...cell }, rest));
+				const cell = (x: number) => ({ x, y: from.y });
+				// The dragged card's old cell, or the nearest span of its row clear of it.
+				const row = [
+					from.x,
+					...Array.from({ length: COLS - other.w + 1 }, (_, x) => x).sort(
+						(a, b) => Math.abs(a - other.x) - Math.abs(b - other.x),
+					),
+				].map(cell);
+				const swap =
+					row.find((each) => fits({ ...other, ...each }, [moved, ...rest])) ??
+					// Above the dragged card, which packing then puts below it.
+					[cell(from.x)].find((each) => fits({ ...other, ...each }, rest));
 				if (covered && swap) Object.assign(other, swap);
 				else other.y = moved.y + moved.h;
 			}
@@ -130,8 +137,9 @@ export const readingOrder = (layout: readonly LayoutItem[]) =>
 /**
  * The layout with `id` one place later in reading order, or earlier: how the keyboard
  * moves a card. It swaps cells with its neighbour, or failing that takes the neighbour's
- * cell and pushes it on; only when neither lands it exactly one place along do all the
- * cards flow again in the new order.
+ * cell and pushes it on; only when neither gives exactly that reading order do all the
+ * cards flow again in it. Packing upwards can still lift a card back past one it was
+ * moved after, where a gap above lets it rise.
  */
 export function stepCard(
 	layout: readonly LayoutItem[],
@@ -162,14 +170,17 @@ export function stepCard(
 		"vertical",
 		COLS,
 	);
+	const next = order.filter((item) => item.i !== id);
+	next.splice(at + by, 0, held);
+	const wanted = next.map((item) => item.i).join();
 	const landed = [swapped, pushed]
 		.map((each) => [...verticalCompactor.compact(each, COLS)])
 		.find(
 			(each) =>
-				readingOrder(each).findIndex((item) => item.i === id) === at + by,
+				readingOrder(each)
+					.map((item) => item.i)
+					.join() === wanted,
 		);
 	if (landed) return landed;
-	const next = order.filter((item) => item.i !== id);
-	next.splice(at + by, 0, held);
 	return arrange(next.map(({ x: _x, y: _y, ...item }) => item));
 }

@@ -89,6 +89,15 @@ test("each step of the keyboard moves a card exactly one place, to either end", 
 	}
 });
 
+test("a keyboard step keeps every other card in its order", () => {
+	const start = arrange([
+		{ i: "a", w: 3, h: 2 },
+		{ i: "b", w: 6, h: 2 },
+		{ i: "c", w: 3, h: 2 },
+	]);
+	expect(ids(stepCard(start, "b", -1))).toEqual(["b", "a", "c"]);
+});
+
 test("the keyboard leaves a card at either end where it is", () => {
 	const start = arrange([
 		{ i: "a", w: 6, h: 2 },
@@ -144,6 +153,25 @@ test("the dragged card keeps the row it is dragged to over a card on its left", 
 		{ i: "b", w: 6, h: 5 },
 	]);
 	expect(at(dragTo(start, "a", 5, 0))).toEqual({ a: [5, 0], b: [0, 5] });
+});
+
+test("a wide card swapped with a narrow one takes the free span of its old row", () => {
+	const start = arrange([
+		{ i: "wide", w: 9, h: 2 },
+		{ i: "small", w: 3, h: 2 },
+	]);
+	expect(at(dragTo(start, "small", 0, 0))).toEqual({
+		small: [0, 0],
+		wide: [3, 0],
+	});
+});
+
+test("a card that cannot take the dragged card's old cell moves along the row", () => {
+	const start = arrange([
+		{ i: "a", w: 3, h: 2 },
+		{ i: "b", w: 6, h: 2 },
+	]);
+	expect(at(dragTo(start, "a", 3, 0))).toEqual({ a: [3, 0], b: [6, 0] });
 });
 
 test("nudging a card one row into a tall one does not reorder them", () => {

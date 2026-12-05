@@ -109,6 +109,20 @@ test("each kind of card reads back from its panel as it was written", () => {
 	expect(read).toEqual(CARDS);
 });
 
+test("a cell off the grid reads as none", () => {
+	// Arrange
+	const [card] = CARDS;
+	const panel = writePanel({ ...(card as Card), cell: { x: 0, y: 0 } });
+	const off = (cell: unknown) =>
+		readPanel({ ...panel, display: { ...panel.display, cell } }).cell;
+
+	// Act / Assert
+	expect(off({ x: 0, y: 2 ** 54 })).toBeUndefined();
+	expect(off({ x: 12, y: 0 })).toBeUndefined();
+	expect(off({ x: -1, y: 0 })).toBeUndefined();
+	expect(off({ x: 11, y: 9_999 })).toEqual({ x: 11, y: 9_999 });
+});
+
 test("each kind of card keeps its cell on the grid through a save", () => {
 	// Arrange
 	const placed = CARDS.map((card, at) => ({

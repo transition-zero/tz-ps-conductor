@@ -3296,6 +3296,7 @@ test("dragging a card's corner shows the size it snaps to, and saves that size o
 		"role",
 		"status",
 	);
+	await pastSavePause();
 	expect(puts()).toEqual([]);
 	fireEvent.mouseUp(document, { clientX: 812, clientY: 464 });
 	expect(screen.queryByText("2/3 wide · 8 rows")).toBeNull();
@@ -3439,8 +3440,11 @@ test("Escape during a drag puts the card back and saves nothing", async () => {
 test("Escape during a resize puts the card back and saves nothing", async () => {
 	// Arrange
 	const { slot, handle } = await resizable("Installed capacity by carrier");
+	const drawn = () => [slot.style.width, slot.style.height];
+	const before = drawn();
 	pull(handle("se"), [612, 404], [812, 464], false);
 	expect(screen.getByText("2/3 wide · 8 rows")).toBeVisible();
+	expect(drawn()).not.toEqual(before);
 
 	// Act
 	fireEvent.keyDown(window, { key: "Escape" });
@@ -3449,6 +3453,7 @@ test("Escape during a resize puts the card back and saves nothing", async () => 
 	await waitFor(() =>
 		expect(screen.queryByText("2/3 wide · 8 rows")).toBeNull(),
 	);
+	expect(drawn()).toEqual(before);
 	expect(slot).toHaveAttribute("data-cols", "6");
 	expect(slot.dataset.spanRows).toEqual(spans(7));
 	await pastSavePause();
@@ -3780,9 +3785,12 @@ test("Escape puts a dragged card back, and says where", async () => {
 	serve(INPUT_CARDS);
 	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
+	const slot = frameOf(await card("Installed capacity by carrier"));
+	const before = slot?.style.transform;
 	await pickUp("Installed capacity by carrier");
 	await userEvent.keyboard("{ArrowDown}");
 	await announced("Installed capacity by carrier is at position 2 of 5.");
+	expect(slot?.style.transform).not.toBe(before);
 
 	// Act
 	await userEvent.keyboard("{Escape}");
@@ -3791,7 +3799,25 @@ test("Escape puts a dragged card back, and says where", async () => {
 	await announced(
 		"Installed capacity by carrier was put back at position 1 of 5.",
 	);
-	expect(titles()[0]).toBe("Installed capacity by carrier");
+	expect(slot?.style.transform).toBe(before);
+	await pastSavePause();
+	expect(puts()).toEqual([]);
+});
+
+test("a card picked up and dropped where it was saves nothing, on a dashboard saved before cells", async () => {
+	// Arrange
+	serve(INPUT_CARDS);
+	stubDrag();
+	await renderWithRouter({ initialLocation: PAGE });
+	await pickUp("Installed capacity by carrier");
+
+	// Act
+	await userEvent.keyboard(" ");
+
+	// Assert
+	await announced("Installed capacity by carrier dropped at position 1 of 5.");
+	await pastSavePause();
+	expect(puts()).toEqual([]);
 });
 
 test("a card held with the keyboard is put back when its grip loses the focus", async () => {
