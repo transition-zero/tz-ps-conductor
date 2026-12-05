@@ -1379,7 +1379,7 @@ msgstr "{label} of {component}"
 msgid "{label} operator"
 msgstr "{label} operator"
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-full-view.ts
 msgid "{label}, full view"
 msgstr "{label}, full view"
 
@@ -4715,13 +4715,13 @@ msgstr "excluding {named}"
 msgid "Existing"
 msgstr "Existing"
 
-#: src/features/components/components-page.tsx
+#: src/features/components/full-view-button.tsx
 #: src/features/map/map-controls.tsx
 #: src/features/map/map-pane.tsx
 msgid "Exit full view"
 msgstr "Exit full view"
 
-#: src/features/components/components-page.tsx
+#: src/features/components/full-view-button.tsx
 #: src/features/map/map-pane.tsx
 msgid "Exit full view (Esc)"
 msgstr "Exit full view (Esc)"
@@ -4994,7 +4994,7 @@ msgstr "From year"
 msgid "Full"
 msgstr "Full"
 
-#: src/features/components/components-page.tsx
+#: src/features/components/full-view-button.tsx
 #: src/features/map/map-controls.tsx
 #: src/features/visualisation/chart-card.tsx
 #: src/features/visualisation/table-card.tsx
@@ -7524,7 +7524,6 @@ msgid "result"
 msgstr "result"
 
 #: src/features/component-panel/use-group-names.ts
-#: src/features/components/results-switch.tsx
 #: src/features/components/use-group-labels.ts
 #: src/features/components/use-view-labels.ts
 #: src/features/visualisation/views.ts

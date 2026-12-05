@@ -85,7 +85,6 @@ test("a custom constraint added in the draft, saved and solved, reads its bindin
 	await page.goto(`${network}/components/custom_constraints`);
 
 	// Assert
-	await expect(page.getByRole("switch", { name: "Results" })).toBeChecked();
 	const row = page.locator('[row-id="wind_cap"]');
 	await expect(row.locator('[col-id="binding"]')).toHaveText("Yes");
 	await expect(row.locator('[col-id="dual"]')).toHaveText("-50");
