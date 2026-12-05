@@ -25,6 +25,7 @@ import {
 	ChartStoreContext,
 	createChartStore,
 	entryId,
+	sameWindow,
 	useChartStore,
 } from "@/components/chart/store";
 import {
@@ -118,12 +119,14 @@ function ChartLayout({
 	const highlighted = useChartStore((state) => state.highlighted);
 	const hover = useChartStore((state) => state.hover);
 	const timeWindow = useChartStore((state) => state.window);
+	const home = useChartStore((state) => state.home);
 	const zoom = useChartStore((state) => state.zoom);
+	const reset = useChartStore((state) => state.reset);
 	const shareY = useChartStore((state) => state.shareY);
 	const pie = type === "pie";
 	const ownTimeWindow = timeWindowControl && positions.kind === "time";
 	const snapshots = positions.kind === "time" ? positions.snapshots : undefined;
-	const stripRow = snapshots && (silhouette || caption || timeWindow);
+	const stripRow = snapshots && (silhouette || caption || timeWindow || home);
 	// Without the period, a snapshot no position starts is labelled "".
 	const labels = useMemo(() => {
 		if (period || !snapshots) return period ?? [];
@@ -429,7 +432,7 @@ function ChartLayout({
 				onHover={hovers[index]}
 				readout={readout}
 				onZoom={zoomTo}
-				onReset={() => zoom(null)}
+				onReset={reset}
 			/>
 		) : (
 			<ChartPanel
@@ -545,8 +548,8 @@ function ChartLayout({
 					>
 						{caption}
 					</p>
-					{timeWindow && (
-						<Button variant="ghost" size="xs" onClick={() => zoom(null)}>
+					{!sameWindow(timeWindow, home) && (
+						<Button variant="ghost" size="xs" onClick={reset}>
 							{t`Reset zoom`}
 						</Button>
 					)}

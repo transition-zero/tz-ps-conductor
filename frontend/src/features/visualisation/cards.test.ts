@@ -229,7 +229,10 @@ test("a table and a metric send only their applied filter rows, numbers made pla
 	};
 
 	// Act
-	const table = tableQuery({ ...TABLE, filter }, "pypsa", { conditions: [] });
+	const table = tableQuery({ ...TABLE, filter }, "pypsa", {
+		conditions: [],
+		window: null,
+	});
 	const number = metricQuery(metric);
 
 	// Assert

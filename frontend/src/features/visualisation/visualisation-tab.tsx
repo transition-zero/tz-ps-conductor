@@ -87,6 +87,7 @@ import {
 	type PageSearch,
 	savedLink,
 	sayGone,
+	windowAt,
 } from "@/features/visualisation/dashboards";
 import { followedType } from "@/features/visualisation/filters";
 import {
@@ -617,8 +618,9 @@ function VisualisationTabCharts({
 	const pageContext = useMemo(
 		() => ({
 			conditions: filterable ? (pageFilter.filter ?? []) : [],
+			window: windowAt(network.timesteps ?? [], pageFilter.window),
 		}),
-		[filterable, pageFilter],
+		[filterable, pageFilter, network.timesteps],
 	);
 	const page = (body?: ReactNode) => (
 		<PageFilterContext value={pageContext}>
@@ -638,12 +640,13 @@ function VisualisationTabCharts({
 						data ? [data] : [],
 					)}
 					carriers={looks}
-					onChange={({ filter }) =>
+					onChange={({ filter, window }) =>
 						void navigate({
 							to: ".",
 							search: (held: Record<string, unknown>) => ({
 								...held,
 								filter: filter?.length ? filter : undefined,
+								window,
 							}),
 							replace: true,
 							resetScroll: false,

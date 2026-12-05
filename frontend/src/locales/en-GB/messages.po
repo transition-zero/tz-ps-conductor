@@ -6706,6 +6706,10 @@ msgstr "Nothing to import. The file matches the table."
 msgid "Nothing to show"
 msgstr "Nothing to show"
 
+#: src/features/visualisation/chart-card.tsx
+msgid "Nothing to show for this period."
+msgstr "Nothing to show for this period."
+
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Nothing was saved. Your draft is kept."
 msgstr "Nothing was saved. Your draft is kept."
@@ -7027,6 +7031,10 @@ msgstr "Page filter not applied: a run fact covers the whole network"
 #: src/features/shell/shell-not-found.tsx
 msgid "Page not found"
 msgstr "Page not found"
+
+#: src/components/chart/time-window.tsx
+msgid "Page window"
+msgstr "Page window"
 
 #: src/ui/pagination.tsx
 msgid "Pagination"
@@ -9506,6 +9514,10 @@ msgstr "Time series"
 #: src/components/chart/time-window.tsx
 msgid "Time window"
 msgstr "Time window"
+
+#: src/components/chart/time-window.tsx
+msgid "Time window for all cards"
+msgstr "Time window for all cards"
 
 #: src/features/runs/use-failure-words.ts
 msgid "timed out"

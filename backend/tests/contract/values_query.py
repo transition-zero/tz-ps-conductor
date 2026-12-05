@@ -1090,11 +1090,6 @@ def test_a_measure_before_a_solve_answers_409(inputs: TestClient) -> None:
     ("body", "location"),
     [
         pytest.param(
-            {"expression": "Generator.capital_cost", "time": {"offset": 1}},
-            "body.time",
-            id="a-window-on-a-value-that-does-not-vary",
-        ),
-        pytest.param(
             {"expression": _AVAILABLE, "time": {"bucket_starts": [0, 2]}},
             "body.time.bucket_starts",
             id="buckets-with-no-time-key",
@@ -2567,6 +2562,63 @@ def test_a_time_window_reaches_only_the_formulas_that_vary_over_time(inputs: Tes
         dict(zip(rows, column["series"][0]["values"], strict=True)) for column in answer["columns"]
     )
     assert capital_cost == {"wind": 50.0, "gas": 10.0, "solar": 5.0}
+    assert available["wind"] == pytest.approx(14.0)
+
+
+@pytest.mark.parametrize(
+    ("expression", "whole", "window"),
+    [
+        pytest.param(f"max(sum({_AVAILABLE}, over=components))", 55.0, 26.0, id="a-peak"),
+        pytest.param(f"sum({_AVAILABLE}, over=time)", 313.0, 25.0 + 26.0 * 2, id="a-sum-over-time"),
+        pytest.param("sum(Generator.capital_cost)", 65.0, 65.0, id="a-formula-of-no-time"),
+    ],
+)
+def test_a_window_narrows_the_snapshots_a_formula_with_no_time_axis_reads(
+    inputs: TestClient, expression: str, whole: float, window: float
+) -> None:
+    # Act
+    answers = [
+        _answer(inputs, {"expression": expression, **body})
+        for body in ({}, {"time": {"offset": 0, "limit": 2}})
+    ]
+
+    # Assert
+    assert [_series(answer) for answer in answers] == [[([], [whole])], [([], [window])]]
+    assert [answer["time"] for answer in answers] == [None, None]
+
+
+def test_a_window_past_the_snapshots_of_a_formula_with_no_time_axis_is_refused(
+    inputs: TestClient,
+) -> None:
+    # Act
+    response = _query(inputs, {"expression": "Generator.capital_cost", "time": {"offset": 4}})
+
+    # Assert
+    problem = _assert_problem(response, 422, "validation-failed")
+    assert [error["location"] for error in problem["errors"]] == ["body.time.offset"]
+
+
+def test_a_window_reaches_a_column_that_sums_over_time_as_it_reaches_one_over_time(
+    inputs: TestClient,
+) -> None:
+    """Wind holds 10 and 16 in the first two snapshots, of 1 and 2 hours: 42 summed and
+    a mean of 14."""
+    # Act
+    answer = _answer(
+        inputs,
+        {
+            "expressions": [f"sum({_AVAILABLE}, over=time)", _AVAILABLE],
+            "group_by": ["carrier"],
+            "time": {"offset": 0, "limit": 2},
+        },
+    )
+
+    # Assert
+    rows = answer["keys"][0]["values"]
+    summed, available = (
+        dict(zip(rows, column["series"][0]["values"], strict=True)) for column in answer["columns"]
+    )
+    assert summed["wind"] == pytest.approx(42.0)
     assert available["wind"] == pytest.approx(14.0)
 
 
