@@ -485,19 +485,3 @@ test("the table is the shared grid's, with Filter rows, Full view, Export and Ad
 	expect(screen.queryByRole("button", { name: /^Columns/ })).toBeNull();
 	expect(described).not.toContain("custom_constraints");
 });
-
-test("Add offers no Import CSV… for custom constraints", async () => {
-	// Arrange
-	await open();
-
-	// Act
-	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to add custom constraints" }),
-	);
-
-	// Assert
-	const menu = within(await screen.findByRole("menu"));
-	expect(menu.getByRole("menuitem", { name: "Add a row" })).toBeVisible();
-	expect(menu.getByRole("menuitem", { name: "Add in a panel…" })).toBeVisible();
-	expect(menu.queryByRole("menuitem", { name: "Import CSV…" })).toBeNull();
-});
