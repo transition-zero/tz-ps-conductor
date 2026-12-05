@@ -62,9 +62,11 @@ length that its numbers do not fill.
 
 That guard ran only where a short series came back into the document. With every series in
 parquet, that path no longer runs, and such a series would have been published and found
-short on a later read. `ParquetSeriesReader.read_lengths` now counts the rows holding a
-number, in the query it already runs, and refuses the series there. The guard therefore
-covers both forms and costs nothing.
+short on a later read. `ParquetSeriesReader.read_incomplete_series` now counts the rows
+holding a number, in the query `read_lengths` already runs, and
+`_validate_every_series_is_whole` refuses the series from what it answers, under
+`build_version_with_incoming_series`. The guard therefore covers both forms and costs
+nothing.
 
 ## What the tests had to say instead
 

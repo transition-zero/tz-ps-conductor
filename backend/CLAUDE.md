@@ -349,9 +349,9 @@ section keeps only what none of them states.
 - **A project name is checked by `validate_project_name` (tz_ps_models `project.py`)
   alone.** `ProjectModel`, the warehouse's `validate_renameable` and
   `tz_ps_http.schemas.ProjectName` call it; do not copy it.
-- **A response that answers a network's version carries `version_id` in the body as well
-  as in the `ETag`,** and a component is never the bare body, because the SDK cannot read
-  headers.
+- **A response that answers a network's version carries `version_id` in its body,**
+  because the SDK cannot read headers, and a component is never the bare body. The
+  response's `ETag` is a digest and is not that id.
 - **Nothing can hang below a component's path.** The name is the rest of the path
   (`{component_name:name_path}`), so it may hold `/` and `:`. A verb on one component goes
   on the network, as `components:referrers` does.
@@ -391,12 +391,10 @@ section keeps only what none of them states.
 - **A framework read's `ETag` moves whenever its body would.** The headers are set by
   hand, so a new framework read answers through `_respond_unless_unchanged`.
 - **A conditional read of a stored version digests `_build_version_revision`, never the
-  bare `version_id`.** That revision holds the version id, the record's `created_at` and
-  the version's status, and the route adds every parameter the body moves with. A
+  bare `version_id`,** and the route adds every parameter the body moves with. A
   PostgreSQL warehouse gives a network created again under a name it held before the
   version ids of the network before it, so a tag of the version id alone would answer 304
-  for another network's body; `created_at` never moves and tells the two apart. A write's
-  `If-Match` takes the `version_id` out of the body, which every such response carries.
+  for another network's body.
 - **A part of a body that few readers need is opt-in through a boolean query parameter
   named for it,** as `?descriptions=true` is. Without it the property is left out of the
   body, never sent as null, and the contract makes it optional. The read's `ETag` digests

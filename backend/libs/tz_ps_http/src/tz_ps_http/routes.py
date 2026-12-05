@@ -3954,23 +3954,35 @@ def _is_unchanged(etag: str, if_none_match: str | None) -> bool:
     if if_none_match is None:
         return False
     offered = _parse_offered_tags(if_none_match)
-    return "*" in offered or etag in offered
+    return _ANY_TAG in offered or etag in offered
 
 
-_OFFERED_TAG = re.compile(r'W/"[^"]*"|"[^"]*"|\*')
-"""One entity-tag of an ``If-None-Match``: a quoted tag, weak or strong, or a bare star. A
-tag may hold the comma that separates two of them, so the list is read tag by tag rather
-than split on every comma."""
+_ANY_TAG = "*"
+
+_OFFERED_TAG = re.compile(r'(?:W/)?"[^"]*"')
+"""One entity-tag of an ``If-None-Match``: a quoted tag, weak or strong. A tag may hold the
+comma that separates two of them, so the list is read tag by tag rather than split on every
+comma."""
+
+_OFFERED_TAG_LIST = re.compile(rf"\s*{_OFFERED_TAG.pattern}(?:\s*,\s*{_OFFERED_TAG.pattern})*\s*")
+"""A whole ``If-None-Match`` field of entity-tags."""
 
 
 def _parse_offered_tags(if_none_match: str) -> set[str]:
+    """RFC 9110 has ``*`` as the whole field, and otherwise a complete list of entity-tags.
+    A malformed field offers nothing: reading the tags out of what is left of it would let
+    ``junk"a-digest"`` answer 304."""
+    if if_none_match.strip() == _ANY_TAG:
+        return {_ANY_TAG}
+    if _OFFERED_TAG_LIST.fullmatch(if_none_match) is None:
+        return set()
     return {tag.removeprefix("W/") for tag in _OFFERED_TAG.findall(if_none_match)}
 
 
 def _is_any_tag_offered(if_none_match: str | None) -> bool:
     """Whether the request offers ``*``, which RFC 9110 has match every representation the
     server holds."""
-    return if_none_match is not None and "*" in _parse_offered_tags(if_none_match)
+    return if_none_match is not None and _ANY_TAG in _parse_offered_tags(if_none_match)
 
 
 @router.get(

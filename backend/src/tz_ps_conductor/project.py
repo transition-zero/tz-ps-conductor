@@ -1234,8 +1234,7 @@ class Project:
             url_tokens=url_tokens,
             attributes=attributes,
             component_names=component_names,
-            offset=offset,
-            limit=limit,
+            window=_build_timestep_window(record, offset, limit),
             staging_id=staging_id,
         )
 
@@ -1290,8 +1289,7 @@ class Project:
             url_tokens=url_tokens,
             attributes=attributes,
             component_names=component_names,
-            offset=offset,
-            limit=limit,
+            window=_build_timestep_window(record, offset, limit),
             staging_id=staging_id,
             are_outputs=True,
         )
@@ -1343,8 +1341,7 @@ class Project:
             url_tokens=(item.url_token,),
             attributes=(item.attribute,),
             component_names=(item.component_name,),
-            offset=offset,
-            limit=limit,
+            window=_build_timestep_window(record, offset, limit),
             staging_id=staging_id,
             are_outputs=True,
         )
@@ -1431,10 +1428,9 @@ class Project:
             url_tokens=sorted({token for token, _, _ in wanted}),
             attributes=sorted({attribute for _, attribute, _ in wanted}),
             component_names=sorted({component for _, _, component in wanted}),
-            offset=0,
-            # A window indexes the axis, so a one-row limit on an empty axis keeps no row,
-            # where a scalar output holds its one value whatever the axis holds.
-            limit=1 if index.record.timesteps else None,
+            # A public read clips its window to the axis, where a scalar output holds its
+            # one value whatever the axis holds.
+            window=WHOLE_AXIS,
             staging_id=None,
             are_outputs=True,
         )
@@ -1483,8 +1479,7 @@ class Project:
             url_tokens=(item.url_token,),
             attributes=(item.attribute,),
             component_names=(item.component_name,),
-            offset=offset,
-            limit=limit,
+            window=_build_timestep_window(record, offset, limit),
             staging_id=staging_id,
         )
         return self._validate_the_item_was_staged(read, name, item)
@@ -1509,13 +1504,10 @@ class Project:
         url_tokens: Collection[str],
         attributes: Collection[str],
         component_names: Collection[str],
-        offset: int,
-        limit: int | None,
+        window: TimestepWindow,
         staging_id: str | None,
         are_outputs: bool = False,
     ) -> NetworkSeriesRead:
-        window = _build_timestep_window(record, offset, limit)
-        version = _build_version_to_copy(record, version_id, offset, limit)
         staging = self._build_staging(record.framework_name, staging_id)
         networks = self._warehouse.networks
         write = networks.write_output_series if are_outputs else networks.write_input_series
@@ -1523,7 +1515,7 @@ class Project:
             selection = build_selection(
                 staging.spellings, url_tokens, attributes, component_names, window=window
             )
-            index = write(key, staging.staged_parquet, version_id=version, selection=selection)
+            index = write(key, staging.staged_parquet, version_id=version_id, selection=selection)
         except BaseException:
             staging.discard()
             raise
@@ -2107,28 +2099,11 @@ def _build_wanted_single_values[Value](
 
 def _build_timestep_window(record: NetworkRecord, offset: int, limit: int | None) -> TimestepWindow:
     """What ``timesteps[offset : offset + limit]`` resolves to, against the axis ``record``
-    holds. A read that narrows names that version too (``_build_version_to_copy``), so the
-    values and the timesteps it answers come from one axis."""
-    if _is_the_whole_axis(offset, limit):
-        return WHOLE_AXIS
+    holds. Every public read takes a window of the axis, whether or not it narrows one, so
+    a read that names no bounds answers the values of the axis and no more."""
     stop = None if limit is None else offset + limit
     start, resolved, _ = slice(offset, stop).indices(len(record.timesteps))
     return TimestepWindow(start, max(start, resolved))
-
-
-def _is_the_whole_axis(offset: int, limit: int | None) -> bool:
-    return offset == 0 and limit is None
-
-
-def _build_version_to_copy(
-    record: NetworkRecord, version_id: VersionId | None, offset: int, limit: int | None
-) -> VersionId | None:
-    """The version the copy reads. A narrowed read's bounds are indexes into the axis
-    ``record`` holds, so the copy names that version rather than reading whatever is current
-    when it runs, which a save in between would make another axis."""
-    if _is_the_whole_axis(offset, limit):
-        return version_id
-    return record.version.version_id
 
 
 def _build_wide_series_csv(

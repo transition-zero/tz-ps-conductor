@@ -5,6 +5,7 @@ A read of one component's outputs stages one parquet, whatever the attributes it
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -230,3 +231,32 @@ def test_a_single_value_output_is_answered_where_the_network_has_no_timesteps() 
     assert found == {
         "generators": {attribute: dict.fromkeys(_GENERATORS, _VALUE) for attribute in _SCALARS}
     }
+
+
+def _read_output_body(limit: int | None) -> dict[str, Any]:
+    read = Project.get(_PROJECT).read_output_series(
+        _NETWORK, url_tokens=("generators",), attributes=("p_nom_opt",), limit=limit
+    )
+    body: dict[str, Any] = json.loads(b"".join(read.iterate_json()))
+    return body
+
+
+def test_a_public_read_clips_its_values_to_an_empty_time_axis() -> None:
+    """A read that names no bounds clips to the axis, as a read that names a limit does, so
+    the two answer one body."""
+    # Arrange
+    warehouse = get_warehouse()
+    warehouse.projects.create(ProjectModel(name=_PROJECT))
+    network = _build_network()
+    network.timesteps = ()
+    warehouse.networks.add(network, "create network")
+    write_solved_version(_KEY, _GENERATORS, (), _VALUE, scalar_attributes=_SCALARS)
+
+    # Act
+    whole = _read_output_body(None)
+    limited = _read_output_body(1)
+
+    # Assert
+    assert whole == limited
+    assert whole["timesteps"] == []
+    assert whole["series"]["generators"]["p_nom_opt"] == dict.fromkeys(_GENERATORS, [])
