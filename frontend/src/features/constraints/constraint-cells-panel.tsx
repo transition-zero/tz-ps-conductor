@@ -104,8 +104,8 @@ export function ConstraintCellsPanel({
 					},
 					filter: field === "binding" ? "text" : "number",
 					numeric: field !== "binding",
-					initialWidth: 96,
-					minWidth: 80,
+					initialWidth: 88,
+					minWidth: 64,
 				}),
 			),
 		];

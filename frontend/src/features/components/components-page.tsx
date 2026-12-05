@@ -1379,9 +1379,11 @@ export function ComponentsPageCard({
 								: "component"
 					}
 					initial={
-						panel?.series === undefined && panel?.cells === undefined
-							? 360
-							: 400
+						panel?.series !== undefined
+							? 400
+							: panel?.cells !== undefined
+								? 520
+								: 360
 					}
 					grid={
 						<TypeCard
