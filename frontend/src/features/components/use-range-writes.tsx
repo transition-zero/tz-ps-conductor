@@ -41,7 +41,10 @@ import {
 	tickId,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
-import { axisFingerprint, removeSeries } from "@/features/drafts/series-draft";
+import {
+	axisFingerprint,
+	removeSeriesEach,
+} from "@/features/drafts/series-draft";
 import { type SeriesRefusal, updateSeriesAt } from "@/features/drafts/store";
 import { writeSettled } from "@/features/series/write-settled";
 import { unguardFormula } from "@/lib/formula-guard";
@@ -101,15 +104,13 @@ export interface RangeWrites {
 	dialog: ReactNode;
 }
 
-const NO_SERIES: TypeSeries = {};
-
 // What a range writes into the draft; none on an earlier version.
 export function useRangeWrites({
 	editing,
 	rows,
 	fields,
 	series,
-	draftSeries = NO_SERIES,
+	draftSeries,
 	timesteps,
 	timestepsFailed = false,
 	ticked,
@@ -129,7 +130,7 @@ export function useRangeWrites({
 	fields: readonly FieldDescription[];
 	series: TypeSeries;
 	// The series of `series` that only the draft holds; their removal leaves no marker.
-	draftSeries?: TypeSeries;
+	draftSeries: TypeSeries;
 	timesteps?: readonly string[];
 	timestepsFailed?: boolean;
 	ticked: readonly string[];
@@ -158,6 +159,8 @@ export function useRangeWrites({
 		fields,
 		series,
 		draftSeries,
+		timesteps,
+		timestepsFailed,
 		generation,
 	});
 	useLayoutEffect(() => {
@@ -167,6 +170,8 @@ export function useRangeWrites({
 			fields,
 			series,
 			draftSeries,
+			timesteps,
+			timestepsFailed,
 			generation,
 		};
 	});
@@ -350,7 +355,8 @@ export function useRangeWrites({
 	const removeSeriesCells = (
 		cells: readonly { row: DraftRow; field: string }[],
 	) => {
-		if (timestepsFailed) {
+		const { timesteps: axis, timestepsFailed: axisFailed } = shown.current;
+		if (axisFailed) {
 			toast.add({
 				title: t`The series were not removed: the time axis could not be read.`,
 				type: "error",
@@ -378,10 +384,9 @@ export function useRangeWrites({
 					editing.base,
 					addresses,
 					(part, ats) =>
-						ats.reduce(
-							(draft, at, index) =>
-								removeSeries(draft, at, heldAtBase[index] ?? true),
+						removeSeriesEach(
 							part,
+							ats.map((at, index) => [at, heldAtBase[index] ?? true] as const),
 						),
 					(outcome, reason) => {
 						refusal = reason;
@@ -389,8 +394,8 @@ export function useRangeWrites({
 					},
 					{
 						reports: true,
-						...(timesteps !== undefined && {
-							axis: axisFingerprint(timesteps),
+						...(axis !== undefined && {
+							axis: axisFingerprint(axis),
 						}),
 					},
 				),

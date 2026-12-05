@@ -103,7 +103,7 @@ export function TypeCardHeader({
 			ref={toolbar}
 			className="@container/toolbar flex min-h-12 shrink-0 items-center gap-3 border-b px-3 py-2"
 		>
-			<div className="flex min-w-0 flex-1 items-center gap-3 overflow-x-clip">
+			<div className="-ms-1 flex min-w-0 flex-1 items-center gap-3 overflow-x-clip ps-1">
 				<div
 					className={cn(
 						"flex items-center gap-3 self-stretch max-lg:hidden",

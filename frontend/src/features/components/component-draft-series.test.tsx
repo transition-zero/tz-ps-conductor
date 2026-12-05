@@ -2,8 +2,12 @@ import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import axe from "axe-core";
-import { HttpResponse, http } from "msw";
+import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { axisFingerprint } from "@/features/drafts/series-draft";
@@ -21,6 +25,8 @@ import {
 import { server } from "@/test/server";
 
 const KEY = draftKey("gb", "zonal");
+
+const TIMESTEPS = ["2019-01-01 00:00", "2019-01-01 01:00", "2019-01-01 02:00"];
 
 const FIELDS: FieldDescription[] = [
 	field("bus", { value_type: "string", required: true, rank: 1 }),
@@ -44,7 +50,7 @@ beforeEach(() => {
 		fields: { generators: FIELDS },
 		rows: { generators: GENERATORS },
 		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
-		timesteps: ["2019-01-01 00:00", "2019-01-01 01:00", "2019-01-01 02:00"],
+		timesteps: TIMESTEPS,
 	});
 });
 
@@ -291,11 +297,22 @@ test("Delete removes no series while the time axis cannot be read, and says why"
 	// Arrange
 	const user = userEvent.setup();
 	server.use(
-		http.get("*/api/projects/:project/networks/:name", ({ request }) =>
-			new URL(request.url).searchParams.get("version") === null
-				? undefined
-				: HttpResponse.json({ title: "Down" }, { status: 500 }),
-		),
+		getGetNetworkMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== null)
+				throw HttpResponse.json({ title: "Down" }, { status: 500 });
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: "v7",
+				status: "not_run",
+				timesteps: TIMESTEPS,
+				component_counts: { generators: GENERATORS.length },
+				derived_values: [],
+				results_run_id: null,
+				constraints: [],
+			});
+		}),
 	);
 	await open();
 	await user.click(cell("Z2 wind", "p_max_pu"));
