@@ -41,6 +41,7 @@ import {
 } from "./settings-window/controller.ts";
 import { isSettingsPage, SettingsWindow } from "./settings-window/window.ts";
 import { isSignedBuild } from "./signed-build.ts";
+import { statusPage } from "./status-page.ts";
 import {
 	BackendSupervisor,
 	describeFailure,
@@ -218,7 +219,9 @@ function run(): void {
 					`Backend stopped (code ${exit.code}, signal ${exit.signal}); restarting in ${restartInMs} ms`,
 				);
 				backendOrigin = undefined;
-				void window?.loadURL(statusPage("Conductor stopped. Restarting…"));
+				void window?.loadURL(
+					statusPage("Conductor stopped. Restarting…", "crash"),
+				);
 				void offerLog();
 			},
 			failed: (error) => void failed(error),
@@ -805,7 +808,7 @@ function run(): void {
 				(committed === "" || committed.startsWith("data:"))
 			) {
 				page.webContents.stop();
-				void page.loadURL(statusPage(message)).catch(() => {});
+				void page.loadURL(statusPage(message, "quit")).catch(() => {});
 				movedPages.push({ page, url: new URL(target) });
 			}
 		}
@@ -837,7 +840,7 @@ function run(): void {
 			};
 			contents.once("will-prevent-unload", keep);
 			// A page that keeps itself rejects this with ERR_ABORTED.
-			await page.loadURL(statusPage(message)).catch(() => {});
+			await page.loadURL(statusPage(message, "quit")).catch(() => {});
 			if (!contents.isDestroyed()) {
 				contents.off("will-prevent-unload", keep);
 			}
@@ -852,7 +855,7 @@ function run(): void {
 	function showStatus(message: string): void {
 		for (const { page } of movedPages) {
 			if (!page.isDestroyed()) {
-				void page.loadURL(statusPage(message)).catch(() => {});
+				void page.loadURL(statusPage(message, "quit")).catch(() => {});
 			}
 		}
 	}
@@ -1070,9 +1073,4 @@ function runsFromReadOnlyCopy(): boolean {
 	}
 	// app.asar is in Conductor.app/Contents/Resources.
 	return cannotInstallInPlace(path.resolve(app.getAppPath(), "..", "..", ".."));
-}
-
-function statusPage(message: string): string {
-	const html = `<!doctype html><html><head><meta charset="utf-8"><title>${PRODUCT_NAME}</title><style>:root{color-scheme:light dark;font-family:system-ui,sans-serif}body{display:grid;place-items:center;height:100vh;margin:0}</style></head><body><p role="status">${message}</p></body></html>`;
-	return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
