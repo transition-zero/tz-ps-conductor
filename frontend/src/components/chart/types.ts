@@ -80,6 +80,11 @@ interface PanelProps {
 	 * again only when the rectangle changes.
 	 */
 	onPlot?: (plot: PlotRect) => void;
+	/**
+	 * A one-line readout of the position and the first entry with a value there, for a
+	 * chart of one series in a narrow place.
+	 */
+	compactReadout?: boolean;
 }
 
 export interface ChartProps extends PanelProps {

@@ -20,6 +20,7 @@ export function ChartReadout({
 	room,
 	announce = true,
 	zeroRows = false,
+	compact = false,
 	hovered,
 }: {
 	/** The position under the pointer or chosen by key, within `positions`. */
@@ -32,6 +33,7 @@ export function ChartReadout({
 	room?: number;
 	announce?: boolean;
 	zeroRows?: boolean;
+	compact?: boolean;
 }) {
 	const { t, i18n } = useLingui();
 	const title =
@@ -52,6 +54,24 @@ export function ChartReadout({
 						: (entry.values[hovered] ?? 0) + (entry.negative[hovered] ?? 0),
 		}))
 		.filter((row) => Number.isFinite(row.value));
+	if (compact) {
+		const [first] = values;
+		return (
+			<div
+				role={announce ? "status" : undefined}
+				aria-live={announce ? "polite" : "off"}
+			>
+				{title !== undefined && (
+					<div className="flex w-full items-baseline justify-between gap-2 rounded-md border border-border-strong bg-popover px-2 py-1 text-popover-foreground text-xs shadow-float">
+						<span className="truncate">{title}</span>
+						<span className="font-medium tabular-nums">
+							{first === undefined ? "—" : formatValue(i18n, first.value)}
+						</span>
+					</div>
+				)}
+			</div>
+		);
+	}
 	const rows = values
 		.filter((row) => zeroRows || row.value !== 0)
 		.sort((left, right) => right.value - left.value);

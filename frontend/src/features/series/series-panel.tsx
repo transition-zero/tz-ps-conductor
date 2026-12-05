@@ -9,6 +9,7 @@ import type {
 import {
 	type Ref,
 	type RefObject,
+	useCallback,
 	useContext,
 	useEffect,
 	useLayoutEffect,
@@ -627,6 +628,12 @@ function SeriesPanelBody({
 	const { t } = useLingui();
 	const container = useContext(PopupContainer);
 	const [goTo, setGoTo] = useState<{ rowId: string; colId: string }>();
+	// The first step of the bucket under the pointer, the one its readout dates.
+	const [hovered, setHovered] = useState<number | null>(null);
+	const hover = useCallback((from: number | null) => setHovered(from), []);
+	useEffect(() => {
+		if (hovered !== null) grid.current?.scrollToRow(String(hovered));
+	}, [hovered, grid]);
 	const viewport = useRef<HTMLDivElement>(null);
 	const above = useRef<HTMLDivElement>(null);
 	const [gridHeight, setGridHeight] = useState(MIN_GRID_HEIGHT);
@@ -685,9 +692,11 @@ function SeriesPanelBody({
 							labels={labels}
 							series={chartSeries}
 							height={200}
+							compactReadout
 							onWindowChange={(window) =>
 								grid.current?.scrollToRow(String(window?.offset ?? 0))
 							}
+							onHover={hover}
 						/>
 					</div>
 					<div style={{ height: gridHeight }} className="flex flex-col">
@@ -703,6 +712,7 @@ function SeriesPanelBody({
 							writes={writes}
 							focusCell={goTo}
 							onFocusCellUsed={() => setGoTo(undefined)}
+							hovered={hovered}
 						/>
 					</div>
 				</div>
@@ -818,6 +828,7 @@ export function SeriesPanelValues({
 	writes,
 	focusCell,
 	onFocusCellUsed,
+	hovered = null,
 	ref,
 }: {
 	field: FieldDescription;
@@ -834,6 +845,8 @@ export function SeriesPanelValues({
 	writes?: SeriesWrites;
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
+	// The timestep under the chart's pointer.
+	hovered?: number | null;
 	ref?: Ref<DataGridHandle>;
 }) {
 	const { t, i18n } = useLingui();
@@ -979,6 +992,12 @@ export function SeriesPanelValues({
 		],
 		[field.name, field.unit, t, i18n, editable],
 	);
+	const rowClasses = useMemo(
+		() => ({
+			"bg-brand-soft!": (row: SeriesValueRow) => Number(row.id) === hovered,
+		}),
+		[hovered],
+	);
 	const clearText = fallback === undefined ? undefined : String(fallback);
 	const menu =
 		editing &&
@@ -1048,6 +1067,7 @@ export function SeriesPanelValues({
 					columns={columns}
 					rows={rows}
 					rowId={rowIdOf}
+					rowClasses={rowClasses}
 					focusCell={focusCell}
 					onFocusCellUsed={onFocusCellUsed}
 					{...(editing && {
