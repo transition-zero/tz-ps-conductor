@@ -355,6 +355,7 @@ export function useRangeWrites({
 	const removeSeriesCells = (
 		cells: readonly { row: DraftRow; field: string }[],
 	) => {
+		const scope = shown.current.editing ?? editing;
 		const { timesteps: axis, timestepsFailed: axisFailed } = shown.current;
 		if (axisFailed) {
 			toast.add({
@@ -364,7 +365,7 @@ export function useRangeWrites({
 			return;
 		}
 		const addresses = cells.map(({ row, field }) => ({
-			type: editing.type,
+			type: scope.type,
 			attribute: field,
 			component: row.key,
 		}));
@@ -374,14 +375,14 @@ export function useRangeWrites({
 		);
 		let refusal: SeriesRefusal | undefined;
 		void writeSettled(
-			editing.project,
-			editing.name,
+			scope.project,
+			scope.name,
 			addresses,
 			(settle) =>
 				updateSeriesAt(
-					editing.project,
-					editing.name,
-					editing.base,
+					scope.project,
+					scope.name,
+					scope.base,
 					addresses,
 					(part, ats) =>
 						removeSeriesEach(
