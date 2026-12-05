@@ -138,6 +138,14 @@ test("a small card dragged down a column leaves the other column alone", () => {
 	});
 });
 
+test("the dragged card keeps the row it is dragged to over a card on its left", () => {
+	const start = arrange([
+		{ i: "a", w: 6, h: 5 },
+		{ i: "b", w: 6, h: 5 },
+	]);
+	expect(at(dragTo(start, "a", 5, 0))).toEqual({ a: [5, 0], b: [0, 5] });
+});
+
 test("nudging a card one row into a tall one does not reorder them", () => {
 	const start = arrange([
 		{ i: "a", w: 12, h: 2 },

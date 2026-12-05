@@ -524,6 +524,40 @@ function VisualisationTabCharts({
 		window.addEventListener("keydown", cancel);
 		return () => window.removeEventListener("keydown", cancel);
 	}, [busy]);
+	// react-grid-layout scrolls only an element with an overflow of its own, and the page
+	// scrolls the window: a pointer near the window's top or bottom scrolls it here, then
+	// moves again where it is so the card follows.
+	useEffect(() => {
+		if (!busy) return;
+		let pointer: { x: number; y: number } | undefined;
+		let frame = 0;
+		const track = (event: MouseEvent) => {
+			if (event.isTrusted) pointer = { x: event.clientX, y: event.clientY };
+		};
+		const step = () => {
+			frame = requestAnimationFrame(step);
+			if (!pointer) return;
+			const over =
+				pointer.y < EDGE
+					? pointer.y - EDGE
+					: Math.max(0, pointer.y - (window.innerHeight - EDGE));
+			const before = window.scrollY;
+			if (over !== 0) window.scrollBy(0, Math.round(over / 2));
+			if (window.scrollY !== before)
+				document.dispatchEvent(
+					new MouseEvent("mousemove", {
+						clientX: pointer.x,
+						clientY: pointer.y,
+					}),
+				);
+		};
+		window.addEventListener("mousemove", track);
+		frame = requestAnimationFrame(step);
+		return () => {
+			cancelAnimationFrame(frame);
+			window.removeEventListener("mousemove", track);
+		};
+	}, [busy]);
 	const [compactor] = useState(() => swappingCompactor(() => dragging.current));
 	const [announcement, setAnnouncement] = useState("");
 	const instructions = useId();
@@ -1580,6 +1614,9 @@ const GRID_MOTION = cn(
 	"[&_.react-grid-placeholder]:z-0 [&_.react-grid-placeholder]:rounded-lg [&_.react-grid-placeholder]:border-2 [&_.react-grid-placeholder]:border-brand [&_.react-grid-placeholder]:border-dashed [&_.react-grid-placeholder]:bg-brand/6 [&_.react-grid-placeholder]:duration-100",
 	"motion-reduce:[&_.react-grid-item]:transition-none motion-reduce:[&_.react-grid-layout]:transition-none",
 );
+
+// How near the window's top or bottom, in pixels, a dragged card scrolls the page.
+const EDGE = 60;
 
 const pointOf = (event: Event) =>
 	event instanceof MouseEvent

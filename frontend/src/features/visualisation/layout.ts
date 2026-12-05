@@ -58,6 +58,26 @@ const fits = (item: LayoutItem, others: readonly LayoutItem[]) =>
 	item.x + item.w <= COLS &&
 	!others.some((other) => other.i !== item.i && overlaps(item, other));
 
+/**
+ * Every card moved up as far as it goes, top first; one that overlaps another is pushed
+ * below it. `first` wins a tie for a row, where react-grid-layout's packing goes by
+ * column and can push the dragged card itself down.
+ */
+function packFirst(items: readonly LayoutItem[], first: string): LayoutItem[] {
+	const placed: LayoutItem[] = [];
+	const sorted = [...items].sort(
+		(a, b) =>
+			a.y - b.y || Number(b.i === first) - Number(a.i === first) || a.x - b.x,
+	);
+	for (const item of sorted) {
+		const at = { ...item, x: Math.min(Math.max(0, item.x), COLS - item.w) };
+		while (placed.some((other) => overlaps(at, other))) at.y++;
+		while (at.y > 0 && fits({ ...at, y: at.y - 1 }, placed)) at.y--;
+		placed.push(at);
+	}
+	return placed;
+}
+
 export interface Drag {
 	id: string;
 	start: readonly LayoutItem[];
@@ -99,7 +119,7 @@ export function swappingCompactor(drag: () => Drag | undefined): Compactor {
 				if (covered && swap) Object.assign(other, swap);
 				else other.y = moved.y + moved.h;
 			}
-			return verticalCompactor.compact([moved, ...others], cols);
+			return packFirst([moved, ...others], held.id);
 		},
 	};
 }
