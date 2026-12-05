@@ -35,11 +35,18 @@ import {
 	revertedCells,
 	type SkippedCells,
 	spaceTicks,
+	stepsOf,
 	type TypeSeries,
 	tickedCells,
 	tickId,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
+import {
+	axisFingerprint,
+	removeSeriesEach,
+} from "@/features/drafts/series-draft";
+import { type SeriesRefusal, updateSeriesAt } from "@/features/drafts/store";
+import { writeSettled } from "@/features/series/write-settled";
 import { unguardFormula } from "@/lib/formula-guard";
 import { toast } from "@/ui/toast";
 
@@ -103,6 +110,9 @@ export function useRangeWrites({
 	rows,
 	fields,
 	series,
+	draftSeries,
+	timesteps,
+	timestepsFailed = false,
 	ticked,
 	shownTicked,
 	noun,
@@ -119,6 +129,10 @@ export function useRangeWrites({
 	rows: readonly DraftRow[];
 	fields: readonly FieldDescription[];
 	series: TypeSeries;
+	// The series of `series` that only the draft holds; their removal leaves no marker.
+	draftSeries: TypeSeries;
+	timesteps?: readonly string[];
+	timestepsFailed?: boolean;
 	ticked: readonly string[];
 	shownTicked: readonly string[];
 	noun: TypeNoun;
@@ -139,9 +153,27 @@ export function useRangeWrites({
 	const { generation } = scopeKey;
 	// A menu Paste writes once the clipboard is read, through the scope shown then if
 	// it is the one it started in, and onto the rows and fields shown then.
-	const shown = useRef({ editing, rows, fields, series, generation });
+	const shown = useRef({
+		editing,
+		rows,
+		fields,
+		series,
+		draftSeries,
+		timesteps,
+		timestepsFailed,
+		generation,
+	});
 	useLayoutEffect(() => {
-		shown.current = { editing, rows, fields, series, generation };
+		shown.current = {
+			editing,
+			rows,
+			fields,
+			series,
+			draftSeries,
+			timesteps,
+			timestepsFailed,
+			generation,
+		};
 	});
 	useLayoutEffect(
 		() => () => {
@@ -304,6 +336,93 @@ export function useRangeWrites({
 		warn(written.skipped, undefined, written.count > 0);
 	};
 
+	const seriesCells = ({ rowIds, colIds }: CellRange) => {
+		const now = shown.current;
+		const byKey = new Map(now.rows.map((row) => [row.key, row]));
+		const editable = now.fields.filter((field) => !field.is_output);
+		return rowIds.flatMap((rowId) => {
+			const row = byKey.get(rowId);
+			if (row === undefined || row.status === "deleted") return [];
+			return editable
+				.filter(
+					(field) =>
+						colIds.includes(field.name) &&
+						stepsOf(now.series, field.name, row.key) !== undefined,
+				)
+				.map((field) => ({ row, field: field.name }));
+		});
+	};
+	const removeSeriesCells = (
+		cells: readonly { row: DraftRow; field: string }[],
+	) => {
+		const scope = shown.current.editing ?? editing;
+		const { timesteps: axis, timestepsFailed: axisFailed } = shown.current;
+		if (axisFailed) {
+			toast.add({
+				title: t`The series were not removed: the time axis could not be read.`,
+				type: "error",
+			});
+			return;
+		}
+		const addresses = cells.map(({ row, field }) => ({
+			type: scope.type,
+			attribute: field,
+			component: row.key,
+		}));
+		const heldAtBase = cells.map(
+			({ row, field }) =>
+				stepsOf(shown.current.draftSeries, field, row.key) === undefined,
+		);
+		let refusal: SeriesRefusal | undefined;
+		void writeSettled(
+			scope.project,
+			scope.name,
+			addresses,
+			(settle) =>
+				updateSeriesAt(
+					scope.project,
+					scope.name,
+					scope.base,
+					addresses,
+					(part, ats) =>
+						removeSeriesEach(
+							part,
+							ats.map((at, index) => [at, heldAtBase[index] ?? true] as const),
+						),
+					(outcome, reason) => {
+						refusal = reason;
+						settle(outcome);
+					},
+					{
+						reports: true,
+						...(axis !== undefined && {
+							axis: axisFingerprint(axis),
+						}),
+					},
+				),
+			true,
+		).then((outcome) => {
+			toast.add(
+				outcome === "stored"
+					? {
+							title: plural(cells.length, {
+								one: "Removed # series",
+								other: "Removed # series",
+							}),
+						}
+					: {
+							title:
+								refusal === "version" || refusal === "axis"
+									? t`Changes are off: the draft rests on another version or time axis. Save or discard the draft first.`
+									: outcome === "changed"
+										? t`The series were not removed: the draft changed while they waited.`
+										: t`The series were not removed: they were not saved to your draft.`,
+							type: "error",
+						},
+			);
+		});
+	};
+
 	const set: SetCells = (range, text) => {
 		const written = write(allCells(range, text));
 		if (written.count === 0) warn(written.skipped);
@@ -311,7 +430,25 @@ export function useRangeWrites({
 
 	return {
 		clear: (range) => {
-			const written = write(allCells(range, ""));
+			const removed = seriesCells(range);
+			// A change that empties the draft drops its Undo history. A saved series leaves a
+			// removal marker, so its removal goes first; a series only the draft holds keeps
+			// the draft from emptying until it goes, so the clear goes first, and the
+			// removal keeps the history though it empties the draft.
+			const marks = removed.some(
+				({ row, field }) =>
+					stepsOf(shown.current.draftSeries, field, row.key) === undefined,
+			);
+			if (marks) removeSeriesCells(removed);
+			const held = new Set(
+				removed.map(({ row, field }) => `${row.key}\n${field}`),
+			);
+			const written = write(
+				allCells(range, "").filter(
+					({ rowId, colId }) => !held.has(`${rowId}\n${colId}`),
+				),
+			);
+			if (!marks && removed.length > 0) removeSeriesCells(removed);
 			warn(written.skipped, undefined, written.count > 0);
 		},
 		set,

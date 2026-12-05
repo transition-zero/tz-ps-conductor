@@ -303,6 +303,8 @@ export function MapTable({
 		choose,
 		shownOutputs,
 		picker,
+		axis,
+		axisError,
 	} = useColumnViews({
 		project,
 		name,
@@ -552,6 +554,8 @@ export function MapTable({
 									rows={listed}
 									series={shownSeries}
 									draftSeries={draftSeries}
+									timesteps={axis}
+									timestepsFailed={axisError !== undefined}
 									outputs={shownOutputs}
 									identity={IDENTITY}
 									editing={editing}

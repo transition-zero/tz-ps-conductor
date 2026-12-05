@@ -34,6 +34,7 @@ const BAR_ROOM = 32;
 const READOUT_GAP = 12;
 // The readout card's width where the plot has room for it.
 const READOUT_WIDTH = 240;
+const COMPACT_READOUT_WIDTH = 176;
 // Plot left beside a readout that opens to the side, so it can flip at either edge.
 const FLIP_ROOM = 40;
 const DOT_RADIUS = 3.5;
@@ -142,6 +143,7 @@ export function ChartPanel({
 	onHover,
 	readout,
 	onPlot,
+	compactReadout = false,
 }: ChartPanelProps) {
 	const { i18n } = useLingui();
 	const [cursor] = useState(() => createChartCursor<number, number>());
@@ -258,7 +260,14 @@ export function ChartPanel({
 		}),
 		[type, overTime, input, title, width, height, pinAxis],
 	);
-	const anchor = readoutAnchor(scene, hovered, horizontal, readoutHeight);
+	const readoutWidth = compactReadout ? COMPACT_READOUT_WIDTH : READOUT_WIDTH;
+	const anchor = readoutAnchor(
+		scene,
+		hovered,
+		horizontal,
+		readoutHeight,
+		readoutWidth,
+	);
 	// A key that moves past what a scrolling card shows brings the position into view.
 	const keyed = useRef(false);
 	useEffect(() => {
@@ -401,7 +410,7 @@ export function ChartPanel({
 					data-slot="chart-readout"
 					className="pointer-events-none absolute z-10"
 					style={{
-						width: READOUT_WIDTH,
+						width: readoutWidth,
 						...anchor,
 						// A key scrolls the readout and the bar beside it clear of the pinned axis.
 						...(pinAxis && {
@@ -422,6 +431,7 @@ function readoutAnchor(
 	hovered: number | null,
 	horizontal: boolean,
 	height: number,
+	readoutWidth: number,
 ) {
 	if (!scene || hovered === null) return undefined;
 	const { chart, scales } = scene;
@@ -429,7 +439,7 @@ function readoutAnchor(
 	if (!scale) return undefined;
 	const at = scale.map(hovered);
 	if (horizontal) {
-		const width = Math.min(READOUT_WIDTH, chart.width);
+		const width = Math.min(readoutWidth, chart.width);
 		const end = chart.y + chart.height;
 		const below = at + READOUT_GAP;
 		const top = below + height <= end ? below : at - READOUT_GAP - height;
@@ -439,7 +449,7 @@ function readoutAnchor(
 			width,
 		};
 	}
-	const width = Math.max(0, Math.min(READOUT_WIDTH, chart.width - FLIP_ROOM));
+	const width = Math.max(0, Math.min(readoutWidth, chart.width - FLIP_ROOM));
 	const side =
 		at + READOUT_GAP + width > chart.x + chart.width
 			? at - READOUT_GAP - width

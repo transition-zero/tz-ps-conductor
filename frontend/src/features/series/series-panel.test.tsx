@@ -80,10 +80,11 @@ const SOLVED: ComponentOutputs = {
 function answer(
 	values: NetworkSeries["series"][string][string][string],
 	attribute = "p_max_pu",
+	timesteps: readonly string[] = LABELS,
 ): NetworkSeries {
 	return {
 		version_id: "v7",
-		timesteps: LABELS,
+		timesteps: [...timesteps],
 		series: { generators: { [attribute]: { "Z2 wind": values } } },
 	};
 }
@@ -92,13 +93,14 @@ function answer(
 function countReads(
 	handler = getGetNetworkSeriesMockHandler,
 	values: NetworkSeries["series"][string][string][string] = [0.2, "NaN", 0.8],
+	timesteps: readonly string[] = LABELS,
 ) {
 	const reads: URL[] = [];
 	server.use(
 		handler(({ request }) => {
 			const url = new URL(request.url);
 			reads.push(url);
-			return answer(values, url.searchParams.get("attribute") ?? "");
+			return answer(values, url.searchParams.get("attribute") ?? "", timesteps);
 		}),
 	);
 	return reads;
@@ -527,6 +529,70 @@ test("a panel under 384px shows Mean and Range, and moves Copy from… into Load
 	expect(
 		await screen.findByRole("dialog", { name: "Copy from another series" }),
 	).toBeVisible();
+});
+
+test("moving over the chart shows the step's date and value alone, and highlights its row in view", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	stubPlotRect(600, 200);
+	await open();
+	await user.click(chip("Z2 wind"));
+	const shown = await panel();
+	await within(shown).findByRole("grid");
+
+	// Act
+	within(shown).getByRole("img", { name: "p_max_pu of Z2 wind" }).focus();
+	await user.keyboard("{End}");
+
+	// Assert
+	const row = (step: string) =>
+		within(shown)
+			.getByTestId(gridTestId.cell(step, "timestep"))
+			.closest('[role="row"]');
+	await waitFor(() => expect(row("2")).toHaveClass("bg-brand-soft!"));
+	expect(row("0")).not.toHaveClass("bg-brand-soft!");
+	const readout = shown.querySelector('[data-slot="chart-readout"]');
+	expect(readout).toHaveTextContent(/^7 Jan 2019, 02:00\s*0\.8$/);
+	expect(readout).not.toHaveTextContent("p_max_pu");
+});
+
+test("over a bucket of many hours the chart highlights one row, its first", async () => {
+	// Arrange
+	const year = Array.from({ length: 8760 }, (_, index) =>
+		new Date(Date.UTC(2019, 0, 1, index))
+			.toISOString()
+			.slice(0, 16)
+			.replace("T", " "),
+	);
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		series: { generators: { p_max_pu: { "Z2 wind": year.length } } },
+		timesteps: year,
+	});
+	const user = userEvent.setup();
+	countReads(
+		getGetNetworkSeriesMockHandler,
+		year.map(() => 0.5),
+		year,
+	);
+	stubPlotRect(600, 200);
+	await open();
+	await user.click(chip("Z2 wind"));
+	const shown = await panel();
+	await within(shown).findByRole("grid");
+
+	// Act
+	within(shown).getByRole("img", { name: "p_max_pu of Z2 wind" }).focus();
+	await user.keyboard("{Home}");
+
+	// Assert
+	const highlighted = () =>
+		[...shown.querySelectorAll('[role="row"].bg-brand-soft\\!')].map((row) =>
+			row.getAttribute("row-id"),
+		);
+	await waitFor(() => expect(highlighted()).toEqual(["0"]));
 });
 
 test("a series only the draft holds opens with the draft's values and reads nothing", async () => {

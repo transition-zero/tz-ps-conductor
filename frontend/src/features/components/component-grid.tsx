@@ -95,6 +95,10 @@ export interface ComponentGridProps
 	series: TypeSeries;
 	// The series of `series` that only the draft holds, drawn as draft edits.
 	draftSeries?: TypeSeries;
+	// The time axis shown; a series removal made over a draft on another one is refused,
+	// as is one made while the axis could not be read.
+	timesteps?: readonly string[];
+	timestepsFailed?: boolean;
 	outputs?: OutputValues;
 	quickFilter?: string;
 	rowFilter?: (row: DraftRow) => boolean;
@@ -581,6 +585,8 @@ export function ComponentGrid({
 	rows,
 	series,
 	draftSeries = NO_SERIES,
+	timesteps,
+	timestepsFailed = false,
 	outputs = NO_OUTPUTS,
 	quickFilter,
 	rowFilter,
@@ -650,6 +656,9 @@ export function ComponentGrid({
 		rows,
 		fields: rangeFields,
 		series,
+		draftSeries,
+		timesteps,
+		timestepsFailed,
 		ticked,
 		shownTicked,
 		noun,

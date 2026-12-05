@@ -129,6 +129,7 @@ import { Card } from "@/ui/card";
 import {
 	CopyIcon,
 	DownloadIcon,
+	ListFilterIcon,
 	Loader2Icon,
 	Maximize2Icon,
 	Minimize2Icon,
@@ -1304,8 +1305,20 @@ export function ComponentsPageCard({
 												</Toggle>
 											)}
 										{only.size > 0 && (
-											<span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm">
-												{t`Only ${onlyCount} ${lower}`}
+											<span className="flex h-7 min-w-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm @max-5xl/toolbar:ps-2">
+												<ListFilterIcon
+													aria-hidden
+													className="hidden size-3.5 shrink-0 @max-5xl/toolbar:inline"
+												/>
+												<span className="truncate @max-5xl/toolbar:sr-only">
+													{t`Only ${onlyCount} ${lower}`}
+												</span>
+												<span
+													aria-hidden
+													className="hidden tabular-nums @max-5xl/toolbar:inline"
+												>
+													{onlyCount}
+												</span>
 												<button
 													type="button"
 													aria-label={t`Show every row`}
@@ -1318,7 +1331,7 @@ export function ComponentsPageCard({
 															}: Record<string, unknown>) => rest,
 														})
 													}
-													className="flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+													className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
 												>
 													<XIcon className="size-3" />
 												</button>
@@ -1416,6 +1429,8 @@ export function ComponentsPageCard({
 							) : (
 								<ComponentGrid
 									ref={grid}
+									timesteps={axis}
+									timestepsFailed={axisError !== undefined}
 									label={label}
 									seriesLink={seriesLink}
 									fields={columnFields}

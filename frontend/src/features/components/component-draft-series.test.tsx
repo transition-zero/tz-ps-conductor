@@ -2,9 +2,15 @@ import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import axe from "axe-core";
+import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { axisFingerprint } from "@/features/drafts/series-draft";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
@@ -16,8 +22,11 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
+import { server } from "@/test/server";
 
 const KEY = draftKey("gb", "zonal");
+
+const TIMESTEPS = ["2019-01-01 00:00", "2019-01-01 01:00", "2019-01-01 02:00"];
 
 const FIELDS: FieldDescription[] = [
 	field("bus", { value_type: "string", required: true, rank: 1 }),
@@ -41,7 +50,7 @@ beforeEach(() => {
 		fields: { generators: FIELDS },
 		rows: { generators: GENERATORS },
 		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
-		timesteps: ["2019-01-01 00:00", "2019-01-01 01:00", "2019-01-01 02:00"],
+		timesteps: TIMESTEPS,
 	});
 });
 
@@ -235,6 +244,89 @@ test("a paste over a series only the draft holds writes nothing there, and says 
 	expect(await screen.findByText("p_max_pu is a series")).toBeVisible();
 	expect((await stored())?.entries).toEqual([]);
 	expect(cell("Z1 gas", "p_max_pu")).toHaveTextContent("24 steps");
+});
+
+test("Delete removes a series only the draft holds without marking it removed, and removes a saved one with a marker", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeDraft(DRAFT_ONLY);
+	await open();
+	await user.click(cell("Z1 gas", "p_max_pu"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	expect(await screen.findByText("Removed 2 series")).toBeVisible();
+	const record = (await stored()) as {
+		values?: object;
+		seriesRemoved?: object;
+	};
+	expect(record.seriesRemoved).toEqual({
+		generators: { p_max_pu: { "Z2 wind": true } },
+	});
+	expect(JSON.stringify(record.values ?? {})).not.toContain("Z1 gas");
+});
+
+test("Delete removes no series from a draft on another time axis, and says why", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeDraft({
+		series: { generators: { p_max_pu: { "Z3 solar": { "0": "0.5" } } } },
+		seriesBaseAxis: axisFingerprint(["a", "b"]),
+	});
+	await open();
+	await user.click(cell("Z2 wind", "p_max_pu"));
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Changes are off: the draft rests on another version or time axis. Save or discard the draft first.",
+		),
+	).toBeVisible();
+	expect(
+		((await stored()) as { seriesRemoved?: object } | undefined)?.seriesRemoved,
+	).toBeUndefined();
+});
+
+test("Delete removes no series while the time axis cannot be read, and says why", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== null)
+				throw HttpResponse.json({ title: "Down" }, { status: 500 });
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: "v7",
+				status: "not_run",
+				timesteps: TIMESTEPS,
+				component_counts: { generators: GENERATORS.length },
+				derived_values: [],
+				results_run_id: null,
+				constraints: [],
+			});
+		}),
+	);
+	await open();
+	await user.click(cell("Z2 wind", "p_max_pu"));
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The series were not removed: the time axis could not be read.",
+		),
+	).toBeVisible();
+	expect(cell("Z2 wind", "p_max_pu")).toHaveTextContent("24 steps");
 });
 
 test("an import leaves the cell of a series only the draft holds as it is", async () => {
