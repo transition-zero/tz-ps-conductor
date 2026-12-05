@@ -518,6 +518,64 @@ class TestTheSyncWrapper:
         assert not caller.is_alive()
         assert len(raised) == 1
 
+    def test_a_call_made_while_the_block_closes_raises_rather_than_waiting_forever(
+        self,
+    ) -> None:
+        # Arrange
+        is_writing, is_holding = threading.Event(), threading.Event()
+        has_next_call_started, is_next_call_refused = threading.Event(), threading.Event()
+        raised: list[BaseException] = []
+
+        async def write() -> None:
+            is_writing.set()
+            await asyncio.sleep(3600)
+
+        async def hold_the_close_once_cancelled() -> None:
+            # A driver that rolls back a cancelled transaction keeps the loop from closing
+            # while the cancelled writer makes its next call.
+            try:
+                is_holding.set()
+                await asyncio.sleep(3600)
+            except asyncio.CancelledError:
+                for _ in range(1000):
+                    if has_next_call_started.is_set() or is_next_call_refused.is_set():
+                        break
+                    await asyncio.sleep(0.01)
+                raise
+
+        async def read() -> None:
+            has_next_call_started.set()
+            await asyncio.sleep(3600)
+
+        running = ExitStack()
+        event_loop_thread = running.enter_context(EventLoopThread())
+
+        def write_then_read() -> None:
+            with suppress(concurrent.futures.CancelledError):
+                event_loop_thread.run_until_complete(write())
+            try:
+                event_loop_thread.run_until_complete(read())
+            except RuntimeError as error:
+                raised.append(error)
+                is_next_call_refused.set()
+
+        holder = _build_blocking_caller(event_loop_thread, hold_the_close_once_cancelled())
+        holder.start()
+        assert is_holding.wait(timeout=5)
+        caller = threading.Thread(target=write_then_read, daemon=True)
+        caller.start()
+        assert is_writing.wait(timeout=5)
+
+        # Act
+        running.close()
+        caller.join(timeout=10)
+
+        # Assert
+        assert not caller.is_alive()
+        assert [str(error) for error in raised] == [
+            "a warehouse call outside the loop's with block would never finish"
+        ]
+
     def test_a_call_longer_than_the_call_limit_raises_and_is_cancelled(self) -> None:
         # Arrange
         is_cancelled = threading.Event()
