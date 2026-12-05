@@ -117,6 +117,7 @@ import {
 	carrierLooks,
 	markdownName,
 	readableMeasures,
+	shapeOf,
 	titleOf,
 } from "@/features/visualisation/utils";
 import { isApiNotFound } from "@/lib/errors";
@@ -617,6 +618,7 @@ function VisualisationTabCharts({
 	const pageContext = useMemo(
 		() => ({
 			conditions: filterable ? (pageFilter.filter ?? []) : [],
+			window: pageFilter.window ?? null,
 		}),
 		[filterable, pageFilter],
 	);
@@ -638,12 +640,13 @@ function VisualisationTabCharts({
 						data ? [data] : [],
 					)}
 					carriers={looks}
-					onChange={({ filter }) =>
+					onChange={({ filter, window }) =>
 						void navigate({
 							to: ".",
 							search: (held: Record<string, unknown>) => ({
 								...held,
 								filter: filter?.length ? filter : undefined,
+								window,
 							}),
 							replace: true,
 							resetScroll: false,
@@ -748,6 +751,15 @@ function VisualisationTabCharts({
 						: card.kind === "unreadable"
 							? card.label
 							: "";
+	const varies = (card: Card) =>
+		card.kind === "metric" &&
+		card.source.kind === "formula" &&
+		shapeOf(
+			card.source.value.expression,
+			catalogue.descriptions,
+			catalogue.measures,
+			catalogue.builtIns,
+		)?.time === true;
 	const size = (id: string, change: (card: Card) => Partial<Card>) =>
 		onChange((held) =>
 			held.map((card) =>
@@ -856,7 +868,12 @@ function VisualisationTabCharts({
 		const label = metricLabel(i18n, target, facts);
 		editorCard = sized(
 			target,
-			<MetricCard network={network} card={target} label={label} />,
+			<MetricCard
+				network={network}
+				card={target}
+				label={label}
+				varies={varies(target)}
+			/>,
 		);
 		editorPanel = (
 			<MetricSettings
@@ -1198,6 +1215,7 @@ function VisualisationTabCharts({
 														network={network}
 														card={card}
 														label={title}
+														varies={varies(card)}
 														actions={
 															<>
 																{grip}

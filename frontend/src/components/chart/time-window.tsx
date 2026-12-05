@@ -1,7 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useId, useMemo, useRef, useState } from "react";
-import { useChartStore } from "@/components/chart/store";
+import { sameWindow, useChartStore } from "@/components/chart/store";
 import {
 	DAY,
 	formatWindow,
@@ -32,10 +32,20 @@ const addMonths = (time: number, months: number) => {
 };
 const monthOf = (time: number) => addMonths(time, 0);
 
-/** Renders nothing when the labels are not dates. */
-export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
+/**
+ * Renders nothing when the labels are not dates. `page` draws it as the page's own
+ * control: outlined, and an icon alone on a narrow window.
+ */
+export function ChartTimeWindow({
+	labels,
+	page = false,
+}: {
+	labels: readonly string[];
+	page?: boolean;
+}) {
 	const { t, i18n } = useLingui();
 	const timeWindow = useChartStore((state) => state.window);
+	const home = useChartStore((state) => state.home);
 	const zoom = useChartStore((state) => state.zoom);
 	const [open, setOpen] = useState(false);
 	const [months, setMonths] = useState<[number, number]>([0, 0]);
@@ -267,11 +277,17 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 		>
 			<PopoverTrigger
 				render={
-					<Button variant="ghost" size="sm" className="font-normal">
+					<Button
+						variant={page ? "outline" : "ghost"}
+						size={page ? "default" : "sm"}
+						className={page ? "bg-card max-sm:px-2" : "font-normal"}
+					>
 						<CalendarRangeIcon />
 						<span className="sr-only">{t`Time window`}</span>
-						<span className="tabular-nums">{range}</span>
-						{timeWindow && (
+						<span className={cn("tabular-nums", page && "max-sm:sr-only")}>
+							{range}
+						</span>
+						{timeWindow && !page && (
 							<span
 								aria-hidden
 								data-slot="chart-window-set"
@@ -301,13 +317,13 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 					<Button
 						variant="ghost"
 						size="sm"
-						disabled={!timeWindow}
+						disabled={!timeWindow || sameWindow(timeWindow, home)}
 						onClick={() => {
 							zoom(null);
 							setOpen(false);
 						}}
 					>
-						{t`Whole period`}
+						{home ? t`Page window` : t`Whole period`}
 					</Button>
 				</div>
 			</PopoverContent>

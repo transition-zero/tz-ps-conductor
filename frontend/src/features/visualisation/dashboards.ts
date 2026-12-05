@@ -6,6 +6,7 @@ import {
 	getListNetworkViewsQueryKey,
 	listNetworkViews,
 } from "@tz-ps-conductor/sdk/generated/views/views";
+import type { ChartWindow } from "@/components/chart";
 import type { CardSearch } from "@/features/shell/tab-links";
 import type { CardContent, Dashboard } from "@/features/visualisation/model";
 import { readView, STARTING_IDS } from "@/features/visualisation/views";
@@ -117,7 +118,16 @@ export const PAGE_KEYS: readonly string[] = ["carrier", "bus", "bus.carrier"];
 /** The page filter as the dashboard's address holds it. */
 export interface PageSearch {
 	filter?: FilterCondition[];
+	window?: ChartWindow;
 }
+
+const isWindow = (window: unknown): window is ChartWindow =>
+	typeof window === "object" &&
+	window !== null &&
+	Number.isInteger((window as ChartWindow).offset) &&
+	Number.isInteger((window as ChartWindow).length) &&
+	(window as ChartWindow).offset >= 0 &&
+	(window as ChartWindow).length > 0;
 
 const isCondition = (condition: unknown): condition is FilterCondition => {
 	const { key, operator, values } = (condition ?? {}) as FilterCondition;
@@ -130,12 +140,15 @@ const isCondition = (condition: unknown): condition is FilterCondition => {
 	);
 };
 
-/** The page filter from a dashboard's search: conditions on the page's keys. */
+/** The page filter from a dashboard's search: conditions on the page's keys, and a window. */
 export function pageSearch(search: Record<string, unknown>): PageSearch {
 	const filter = Array.isArray(search.filter)
 		? search.filter.filter(isCondition)
 		: [];
-	return filter.length > 0 ? { filter } : {};
+	return {
+		...(filter.length > 0 && { filter }),
+		...(isWindow(search.window) && { window: search.window }),
+	};
 }
 
 /** `href`, an address under the starting view `from`, under the view saved from it. */

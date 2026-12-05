@@ -28,11 +28,19 @@ export interface MetricCardProps {
 	label?: string;
 	/** The grip and the ⋯ menu, shown at the top right on hover and focus. */
 	actions?: ReactNode;
+	/** Whether the formula varies over time, so the page's window narrows it. */
+	varies?: boolean;
 }
 
-export function MetricCard({ network, card, label, actions }: MetricCardProps) {
+export function MetricCard({
+	network,
+	card,
+	label,
+	actions,
+	varies = false,
+}: MetricCardProps) {
 	const { t } = useLingui();
-	const { conditions } = usePageFilter();
+	const { conditions, window: pageWindow } = usePageFilter();
 	const [ref, near] = useNearViewport<HTMLElement>();
 	const { source } = card;
 	const runId = network.results_run_id;
@@ -41,7 +49,11 @@ export function MetricCard({ network, card, label, actions }: MetricCardProps) {
 		enabled: source.kind === "run_fact" && runId != null,
 	});
 	const paged = pageConditions(conditions);
-	const number = metricQuery(card);
+	const reduced =
+		varies && pageWindow
+			? { offset: pageWindow.offset, limit: pageWindow.length }
+			: undefined;
+	const number = metricQuery(card, { time: reduced });
 	const body = number && { ...number, ...paged };
 	const value = useQuery({
 		...valuesQueryOptions(network.project, network.name, network, body ?? {}),
@@ -51,7 +63,7 @@ export function MetricCard({ network, card, label, actions }: MetricCardProps) {
 	const course =
 		card.trend && period.length > 1
 			? metricQuery(card, {
-					time: timeQuery(period, "as-modelled", null, TREND_POINTS),
+					time: timeQuery(period, "as-modelled", pageWindow, TREND_POINTS),
 					trend: true,
 				})
 			: undefined;
