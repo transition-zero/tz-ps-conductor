@@ -5,6 +5,7 @@ import type {
 import axe from "axe-core";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { axisFingerprint } from "@/features/drafts/series-draft";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
@@ -258,6 +259,30 @@ test("Delete removes a series only the draft holds without marking it removed, a
 		generators: { p_max_pu: { "Z2 wind": true } },
 	});
 	expect(JSON.stringify(record.values ?? {})).not.toContain("Z1 gas");
+});
+
+test("Delete removes no series from a draft on another time axis, and says why", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeDraft({
+		series: { generators: { p_max_pu: { "Z3 solar": { "0": "0.5" } } } },
+		seriesBaseAxis: axisFingerprint(["a", "b"]),
+	});
+	await open();
+	await user.click(cell("Z2 wind", "p_max_pu"));
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Changes are off: the draft rests on another version or time axis. Save or discard the draft first.",
+		),
+	).toBeVisible();
+	expect(
+		((await stored()) as { seriesRemoved?: object } | undefined)?.seriesRemoved,
+	).toBeUndefined();
 });
 
 test("an import leaves the cell of a series only the draft holds as it is", async () => {

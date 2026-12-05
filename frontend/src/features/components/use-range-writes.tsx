@@ -41,7 +41,7 @@ import {
 	tickId,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
-import { removeSeries } from "@/features/drafts/series-draft";
+import { axisFingerprint, removeSeries } from "@/features/drafts/series-draft";
 import { type SeriesRefusal, updateSeriesAt } from "@/features/drafts/store";
 import { writeSettled } from "@/features/series/write-settled";
 import { unguardFormula } from "@/lib/formula-guard";
@@ -110,6 +110,7 @@ export function useRangeWrites({
 	fields,
 	series,
 	draftSeries = NO_SERIES,
+	timesteps,
 	ticked,
 	shownTicked,
 	noun,
@@ -128,6 +129,7 @@ export function useRangeWrites({
 	series: TypeSeries;
 	// The series of `series` that only the draft holds; their removal leaves no marker.
 	draftSeries?: TypeSeries;
+	timesteps?: readonly string[];
 	ticked: readonly string[];
 	shownTicked: readonly string[];
 	noun: TypeNoun;
@@ -361,7 +363,12 @@ export function useRangeWrites({
 						refusal = reason;
 						settle(outcome);
 					},
-					{ reports: true },
+					{
+						reports: true,
+						...(timesteps !== undefined && {
+							axis: axisFingerprint(timesteps),
+						}),
+					},
 				),
 			true,
 		).then((outcome) => {
@@ -394,9 +401,14 @@ export function useRangeWrites({
 	return {
 		clear: (range) => {
 			const removed = seriesCells(range);
-			// The removal goes first: a clear that empties the draft would drop its Undo,
-			// where a removal marker keeps the draft from emptying.
-			if (removed.length > 0) removeSeriesCells(removed);
+			// A change that empties the draft drops its Undo history. A saved series leaves a
+			// removal marker, so its removal goes first; a series only the draft holds keeps
+			// the draft from emptying until it goes, so the clear goes first, and the
+			// removal keeps the history though it empties the draft.
+			const marks = removed.some(
+				({ row, field }) => stepsOf(draftSeries, field, row.key) === undefined,
+			);
+			if (marks) removeSeriesCells(removed);
 			const held = new Set(
 				removed.map(({ row, field }) => `${row.key}\n${field}`),
 			);
@@ -405,6 +417,7 @@ export function useRangeWrites({
 					({ rowId, colId }) => !held.has(`${rowId}\n${colId}`),
 				),
 			);
+			if (!marks && removed.length > 0) removeSeriesCells(removed);
 			warn(written.skipped, undefined, written.count > 0);
 		},
 		set,

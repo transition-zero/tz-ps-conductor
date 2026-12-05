@@ -81,8 +81,8 @@ interface PanelProps {
 	 */
 	onPlot?: (plot: PlotRect) => void;
 	/**
-	 * A one-line readout of the position and the first entry with a value there, for a
-	 * chart of one series in a narrow place.
+	 * A one-line readout of the position and the first solid entry's value there, or a
+	 * dashed one's where every entry is dashed, for a chart of one series in a narrow place.
 	 */
 	compactReadout?: boolean;
 }

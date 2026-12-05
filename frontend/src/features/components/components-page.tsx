@@ -1320,7 +1320,7 @@ export function ComponentsPageCard({
 															}: Record<string, unknown>) => rest,
 														})
 													}
-													className="flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+													className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
 												>
 													<XIcon className="size-3" />
 												</button>
@@ -1418,6 +1418,7 @@ export function ComponentsPageCard({
 							) : (
 								<ComponentGrid
 									ref={grid}
+									timesteps={axis}
 									label={label}
 									seriesLink={seriesLink}
 									fields={columnFields}
