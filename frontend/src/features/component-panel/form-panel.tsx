@@ -256,6 +256,12 @@ export function FormPanel({
 	const expressive = (field: FieldDescription) =>
 		checkSource !== undefined && isExpressionField(editing.type, field.name);
 	const expressionFirst = row !== undefined && inputs.some(expressive);
+	// Once per opening: the field is drawn again when separate values merge, and focus
+	// then stays where the names put it.
+	const [focusExpression, setFocusExpression] = useState(
+		expressionFirst && !standing,
+	);
+	const expressionFocused = useCallback(() => setFocusExpression(false), []);
 	const [blocked, setBlockedKeys] = useState<ReadonlySet<string>>(new Set());
 	const setBlocked = useCallback(
 		(key: string, is: boolean) =>
@@ -1084,7 +1090,8 @@ export function FormPanel({
 									value={input.state.value ?? ""}
 									row={editRow}
 									error={typeof error === "string" ? error : undefined}
-									autoFocus={expressionFirst && !standing}
+									autoFocus={focusExpression}
+									onAutoFocused={expressionFocused}
 									onChange={input.handleChange}
 									onBlur={input.handleBlur}
 									blockKey={key}
@@ -1397,7 +1404,7 @@ export function FormPanel({
 				className="flex min-h-0 flex-1 flex-col"
 				onSubmit={(event) => {
 					event.preventDefault();
-					if (writable) void form.handleSubmit();
+					if (writable && blocked.size === 0) void form.handleSubmit();
 				}}
 				// Taken on the way down, before a control that takes Enter for its own use.
 				onKeyDownCapture={(event) => {

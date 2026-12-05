@@ -21,7 +21,6 @@ import {
 	constraintNameInUse,
 	constraintNameKey,
 	constraintNameProblem,
-	constraintNameTaken,
 	constraintRows,
 	deleteConstraints,
 	descriptionProblem,
@@ -81,6 +80,33 @@ export function useConstraintEditScope({
 		const recordKey = draftKey(project, name);
 		const part = () => constraintPart(readDraftRecord(project, name));
 		const rowsNow = () => constraintRows(part(), saved);
+		// Kept for the draft it was read from: a form checks each of its names on every
+		// render. Each key holds the first name the rows give it.
+		let lastTaken:
+			| {
+					part: Draft | undefined;
+					own: string | undefined;
+					byKey: ReadonlyMap<string, string>;
+			  }
+			| undefined;
+		const takenNow = (own: DraftRow | undefined) => {
+			const current = part();
+			const ownId = own === undefined ? undefined : tickId(own);
+			if (
+				lastTaken === undefined ||
+				lastTaken.part !== current ||
+				lastTaken.own !== ownId
+			) {
+				const rows = constraintRows(current, saved);
+				const byKey = new Map<string, string>();
+				for (const held of namesTaken(rows, ownRow(rows, own))) {
+					const key = constraintNameKey(held);
+					if (!byKey.has(key)) byKey.set(key, held);
+				}
+				lastTaken = { part: current, own: ownId, byKey };
+			}
+			return lastTaken.byKey;
+		};
 		const ownRow = (rows: readonly DraftRow[], row: DraftRow | undefined) =>
 			row === undefined
 				? undefined
@@ -315,16 +341,16 @@ export function useConstraintEditScope({
 			},
 			nameOf: trimName,
 			nameProblem: (text, own) => {
-				const rows = rowsNow();
-				const held = constraintNameTaken(
-					text,
-					own === undefined ? undefined : asText(own.body.name),
-					namesTaken(rows, ownRow(rows, own)),
-				);
-				return (
-					constraintNameProblem(text) ??
-					(held === undefined ? undefined : t`${held} is already in use.`)
-				);
+				const problem = constraintNameProblem(text);
+				if (problem !== undefined) return problem;
+				const key = constraintNameKey(text);
+				if (
+					own !== undefined &&
+					key === constraintNameKey(asText(own.body.name))
+				)
+					return undefined;
+				const held = takenNow(own).get(key);
+				return held === undefined ? undefined : t`${held} is already in use.`;
 			},
 			nameKey: constraintNameKey,
 			fieldProblem: (field, text) => {

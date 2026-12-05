@@ -910,6 +910,15 @@ export function ComponentsPageCard({
 	}, [cellsOpened]);
 	const seriesCard = useRef<HTMLElement>(null);
 	const formCard = useRef<HTMLElement>(null);
+	const focusLeftForm = useRef(false);
+	useEffect(() => {
+		const track = (event: FocusEvent) => {
+			focusLeftForm.current =
+				formCard.current?.contains(event.target as Node) !== true;
+		};
+		document.addEventListener("focusin", track);
+		return () => document.removeEventListener("focusin", track);
+	}, []);
 	const seriesOpened = panel?.series === undefined ? undefined : panel.opened;
 	useEffect(() => {
 		if (seriesOpened !== undefined) seriesCard.current?.focus();
@@ -1238,17 +1247,15 @@ export function ComponentsPageCard({
 		};
 	})();
 	// A write can settle after the person has moved on, and focus and the filter then
-	// stay where they put them.
+	// stay where they put them. Focus on the body counts as the form's only while the
+	// last control to take focus was the form's, as a submit that disables it leaves it.
 	const focusInForm = () => {
 		const at = document.activeElement;
-		return (
-			at === null ||
-			at === document.body ||
-			formCard.current?.contains(at) === true
-		);
+		if (at !== null && formCard.current?.contains(at) === true) return true;
+		return (at === null || at === document.body) && !focusLeftForm.current;
 	};
-	// A read-only constraint whose row left the draft closes, so an Undo that brings the
-	// row back does not reopen it; a form keeps its input, and Apply says the row is gone.
+	// A read-only constraint whose row leaves the list, as a save that drops a deleted
+	// row does, closes; a form keeps its input, and Apply says the row is gone.
 	const panelRow = panel?.source?.row;
 	if (
 		constraints &&

@@ -338,6 +338,8 @@ test("separate values give each name its own expression and its own check, and a
 		expect(sent).toContain("sum(Generator.p_nmo) <= 200");
 	});
 	expect(await within(opened).findByText("No attribute p_nmo.")).toBeVisible();
+	await waitFor(() => expect(second).toHaveAttribute("aria-invalid", "true"));
+	expect(first).not.toHaveAttribute("aria-invalid");
 	const add = within(opened).getByRole("button", {
 		name: "Add 2 custom constraints to draft",
 	});
@@ -669,6 +671,35 @@ test("an Add stored after the filter was typed keeps the filter as typed, and fo
 	expect(filter).toHaveFocus();
 });
 
+test("an Add stored after the filter was typed and focus then left it for the page keeps the filter, and moves no focus", async () => {
+	// Arrange
+	await open();
+	const opened = await addInForm();
+	const name = within(opened).getByLabelText("Name");
+	await userEvent.clear(name);
+	await userEvent.type(name, "coal_out");
+	typeInto(expressionBox(), "sum(Generator.p_nom) <= 100");
+	const add = within(opened).getByRole("button", { name: "Add to draft" });
+	await waitFor(() => expect(add).toBeEnabled());
+	const release = holdIndexedDbWrites();
+
+	// Act
+	await userEvent.click(add);
+	const filter = screen.getByRole("searchbox", { name: "Filter rows" });
+	await userEvent.type(filter, "wind");
+	await userEvent.click(document.body);
+	expect(document.activeElement).toBe(document.body);
+	act(() => release());
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toHaveLength(1),
+	);
+	await act(async () => draftsSettled());
+	expect(filter).toHaveValue("wind");
+	expect(document.activeElement).toBe(document.body);
+});
+
 test("a row deleted while its form is open keeps the form and its input, and Apply says it is gone", async () => {
 	// Arrange
 	await open();
@@ -779,3 +810,46 @@ test.each(["Control", "Meta"])(
 		expect(await stored()).toBeUndefined();
 	},
 );
+
+test("a form whose expression is drawn again, as when separate values merge, leaves focus on the name it chose", async () => {
+	// Arrange
+	await open();
+	const opened = await fromRowMenu("gas_cap", "Duplicate…");
+	await waitFor(() => expect(expressionBox()).toHaveFocus());
+	await userEvent.click(
+		within(opened).getByRole("button", { name: "Add another name" }),
+	);
+	await userEvent.click(
+		within(opened).getByRole("button", {
+			name: "Separate values for Expression",
+		}),
+	);
+
+	// Act
+	await userEvent.click(
+		within(opened).getByRole("button", { name: "Remove name 2" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(within(opened).getByLabelText("Name")).toHaveFocus(),
+	);
+	await act(async () => draftsSettled());
+	expect(within(opened).getByLabelText("Name")).toHaveFocus();
+});
+
+test("a submit by another path than Apply writes nothing while the check refuses the expression", async () => {
+	// Arrange
+	await open();
+	const opened = await fromRowMenu("gas_cap", "Edit…");
+	typeInto(expressionBox(), "sum(Generator.p_nmo) <= 2000");
+	expect(await within(opened).findByText("No attribute p_nmo.")).toBeVisible();
+
+	// Act
+	act(() => (opened as HTMLFormElement).requestSubmit());
+
+	// Assert
+	await act(async () => draftsSettled());
+	expect(form()).toBe(opened);
+	expect(await stored()).toBeUndefined();
+});

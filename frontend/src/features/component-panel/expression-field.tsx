@@ -20,6 +20,7 @@ export function ExpressionField({
 	row,
 	error,
 	autoFocus = false,
+	onAutoFocused,
 	onChange,
 	onBlur,
 	blockKey,
@@ -34,6 +35,7 @@ export function ExpressionField({
 	row: DraftRow | undefined;
 	error: string | undefined;
 	autoFocus?: boolean;
+	onAutoFocused?: () => void;
 	onChange: (value: string) => void;
 	onBlur?: () => void;
 	blockKey: string;
@@ -42,8 +44,10 @@ export function ExpressionField({
 }) {
 	const box = useRef<HTMLTextAreaElement>(null);
 	useEffect(() => {
-		if (autoFocus) box.current?.focus();
-	}, [autoFocus]);
+		if (!autoFocus) return;
+		box.current?.focus();
+		onAutoFocused?.();
+	}, [autoFocus, onAutoFocused]);
 	const check = useConstraintCheck({
 		network: source.network,
 		constraints: source.constraints,

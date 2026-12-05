@@ -321,18 +321,6 @@ export const namesTaken = (
 		.filter((row) => row !== except)
 		.flatMap((row) => [row.body.name, row.saved?.name ?? row.key]);
 
-/** Why `text` cannot name a constraint; `own` is the name it already holds. */
-export function constraintNameTaken(
-	text: string,
-	own: string | undefined,
-	taken: readonly string[],
-): string | undefined {
-	const name = trimName(text);
-	if (own !== undefined && constraintNameKey(name) === constraintNameKey(own))
-		return undefined;
-	return constraintNameInUse(name, taken);
-}
-
 /** A name as the API compares names: stripped as Python strips, then lower-cased. */
 export const constraintNameKey = (name: string) => trimName(name).toLowerCase();
 
