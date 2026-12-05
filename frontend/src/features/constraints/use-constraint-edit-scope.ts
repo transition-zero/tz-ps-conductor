@@ -290,6 +290,7 @@ export function useConstraintEditScope({
 				void settled.then(({ reasons }) => tell(reasons));
 				return undo;
 			},
+			revertsNames: true,
 			revertCells: (cells) =>
 				void write(
 					(current) => revertConstraintCells(current, cells),

@@ -219,14 +219,17 @@ export interface DataGridProps<TRow> {
 	// top-left or the focused cell, and how many fell past the grid's edge.
 	// Returns the cells it took, which the grid then selects, and whether any value
 	// changed, which is when a model update follows. A write still in flight answers
-	// with a promise; the grid selects once it settles, unless the range has moved on.
+	// with a promise, which may name the cells the write kept in place of `cells`; the
+	// grid selects once it settles, unless the range or focus has moved on.
 	onPaste?: (
 		cells: PastedCell[],
 		dropped: number,
 	) =>
 		| {
 				cells: readonly { rowId: string; colId: string }[];
-				wrote: boolean | Promise<boolean>;
+				wrote:
+					| boolean
+					| Promise<boolean | readonly { rowId: string; colId: string }[]>;
 		  }
 		| undefined;
 	// A paste on one cell, by key or menu, with no block selected, that the page takes
@@ -436,10 +439,13 @@ export function DataGrid<TRow>({
 			const before = JSON.stringify(range.current());
 			void wrote.then((landed) => {
 				if (
-					pasted === pastes.current &&
-					JSON.stringify(range.current()) === before
+					pasted !== pastes.current ||
+					JSON.stringify(range.current()) !== before ||
+					root.current?.contains(document.activeElement) !== true
 				)
-					range.select(written.cells, landed);
+					return;
+				if (typeof landed === "boolean") range.select(written.cells, landed);
+				else range.select(landed, landed.length > 0);
 			});
 		});
 	const editorContext = useMemo(

@@ -66,6 +66,9 @@ export interface EditScope {
 	// Each cell back to the value the draft recorded before its edit, as one draft
 	// change.
 	revertCells: (cells: readonly { row: DraftRow; field: string }[]) => void;
+	// Whether a range's Revert puts a name back too, for a type whose names nothing
+	// refers to.
+	revertsNames?: boolean;
 	// Absent while the framework's types are read, which tell what can name the row.
 	rename?: (row: DraftRow, name: string) => void;
 	// The names a rename of the row keyed `key` may not take: every other row's name,

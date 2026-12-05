@@ -1431,13 +1431,14 @@ export function tickedCells(
 	);
 }
 
-// Each cell of the range the draft changes, but a name: only its own Revert and Undo
-// put a rename back, which takes the references to it back too, and a held typed
-// reference at its saved text, which a Revert would only hold again.
+// Each cell of the range the draft changes, but a name, unless `names`: only its own
+// Revert and Undo put a rename back, which takes the references to it back too, and a
+// held typed reference at its saved text, which a Revert would only hold again.
 export function revertedCells(
 	{ rowIds, colIds }: CellRange,
 	rows: readonly DraftRow[],
 	revertible: (row: DraftRow, field: string) => boolean,
+	names = false,
 ): { row: DraftRow; field: string }[] {
 	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 	return rowIds.flatMap((rowId) => {
@@ -1446,7 +1447,9 @@ export function revertedCells(
 		return row.changed
 			.filter(
 				(field) =>
-					field !== "name" && colIds.includes(field) && revertible(row, field),
+					(names || field !== "name") &&
+					colIds.includes(field) &&
+					revertible(row, field),
 			)
 			.map((field) => ({ row, field }));
 	});

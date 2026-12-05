@@ -1493,6 +1493,8 @@ test("a clear says nothing when every cell is written", async () => {
 		expect((await stored())?.constraints).toHaveLength(1),
 	);
 	expect(screen.queryByText(/^Cleared/)).not.toBeInTheDocument();
+	await act(async () => draftsSettled());
+	expect(screen.queryByText(/not written/)).not.toBeInTheDocument();
 });
 
 const STALE_ADD = { ...COAL, name: "gas_cap", id: "c9" };
@@ -2377,4 +2379,105 @@ test("a paste stored after the page is left says nothing there", async () => {
 
 	// Assert
 	expect(screen.queryByText(/Pasted into/)).not.toBeInTheDocument();
+});
+
+test("a paste a replay refuses in part selects only the cells it wrote", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("wind_share", "description"));
+	storeDraft(
+		[],
+		[
+			{
+				op: "delete",
+				type: "custom_constraints",
+				name: "gas_cap",
+				cascade: false,
+				referrers: [],
+			},
+		],
+	);
+
+	// Act
+	await user.paste("first\nsecond");
+
+	// Assert
+	expect(await screen.findByText("Pasted into 1 cell")).toBeVisible();
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+	expect(
+		["wind_share", "gas_cap"].map((row) =>
+			cell(row, "description").classList.contains("data-grid-range"),
+		),
+	).toEqual([true, false]);
+	expect(cell("gas_cap", "description")).not.toHaveFocus();
+});
+
+test("a paste stored after focus moved to Filter rows leaves focus there", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	const release = holdIndexedDbWrites();
+	onTestFinished(release);
+	await user.click(cell("wind_share", "description"));
+	await user.paste("first");
+	const filter = screen.getByRole("searchbox", { name: "Filter rows" });
+	await user.click(filter);
+
+	// Act
+	release();
+	await act(async () => draftsSettled());
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+
+	// Assert
+	expect(filter).toHaveFocus();
+});
+
+test("a paste stored after the page is left still lists the cells it did not write", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("wind_share", "expression"));
+	const release = holdIndexedDbWrites();
+	onTestFinished(release);
+	await user.paste("sum(Generator.p) <= 1\tfirst");
+	await user.click(
+		within(
+			screen.getByRole("navigation", { name: "Component types" }),
+		).getByRole("link", { name: /^Generators/ }),
+	);
+	await screen.findByRole("heading", { level: 1, name: /^Generators/ });
+
+	// Act
+	release();
+
+	// Assert
+	expect(await screen.findByText("1 cell not written")).toBeVisible();
+	expect(screen.queryByText(/Pasted into/)).not.toBeInTheDocument();
+});
+
+test("Revert over renamed names puts each name back, in one change", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeDraft(
+		[],
+		[
+			update("wind_share", { name: "wind_min" }, { name: "wind_share" }),
+			update("gas_cap", { name: "gas_max" }, { name: "gas_cap" }),
+		],
+	);
+	await open();
+	await user.click(cell("wind_share", "name"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.pointer({ keys: "[MouseRight]", target: cell("gas_cap", "name") });
+	await user.click(
+		await screen.findByRole("menuitem", { name: "Revert 2 cells" }),
+	);
+
+	// Assert
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+	expect(cell("wind_share", "name")).toHaveTextContent("wind_share");
+	expect(cell("gas_cap", "name")).toHaveTextContent("gas_cap");
 });

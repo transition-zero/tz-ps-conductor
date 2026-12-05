@@ -102,7 +102,9 @@ export interface RangeWrites {
 	) =>
 		| {
 				cells: { rowId: string; colId: string }[];
-				wrote: boolean | Promise<boolean>;
+				wrote:
+					| boolean
+					| Promise<boolean | readonly { rowId: string; colId: string }[]>;
 		  }
 		| undefined;
 	space: (range: CellRange) => boolean;
@@ -182,7 +184,6 @@ export function useRangeWrites({
 			generation,
 		};
 	});
-	// A write that settles once the page has gone says nothing.
 	const left = useRef(false);
 	useLayoutEffect(() => {
 		left.current = false;
@@ -293,9 +294,10 @@ export function useRangeWrites({
 		{ count, undo: held, skipped }: Written,
 		note?: string,
 	) => {
-		// A write that settles late can find its step already replaced.
+		// A write that settles late can find its step already replaced, or its page gone,
+		// where only what it left out is still worth saying.
 		const undo = held?.current() ? held : undefined;
-		if (count === 0) {
+		if (count === 0 || left.current) {
 			warn(skipped, note);
 			return;
 		}
@@ -342,7 +344,6 @@ export function useRangeWrites({
 			return;
 		}
 		void written.settled.then(({ count, refused }) => {
-			if (left.current) return;
 			then({
 				...written,
 				count,
@@ -534,7 +535,13 @@ export function useRangeWrites({
 			return {
 				cells: written.written,
 				wrote:
-					written.settled?.then(({ count }) => count > 0) ?? written.count > 0,
+					written.settled?.then(({ count, refused }) =>
+						count === 0
+							? []
+							: written.written.filter(
+									({ rowId }) => !refused.some(({ key }) => key === rowId),
+								),
+					) ?? written.count > 0,
 			};
 		},
 		space: (range) => {
@@ -543,7 +550,12 @@ export function useRangeWrites({
 			return true;
 		},
 		menuItems: (range) => {
-			const reverted = revertedCells(range, rows, editing.revertible);
+			const reverted = revertedCells(
+				range,
+				rows,
+				editing.revertible,
+				editing.revertsNames,
+			);
 			const ticks = holdsTrueFalse(range);
 			const spaced = !ticks || spaceTicks(range, rows, fields, series);
 			const space = t`Space`;
