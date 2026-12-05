@@ -21,14 +21,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import {
-	afterEach,
-	beforeEach,
-	expect,
-	onTestFinished,
-	test,
-	vi,
-} from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { isActivityRead } from "@/test/activity";
 import {
@@ -1206,10 +1199,6 @@ test("A Ctrl-click on a link in Quick look leaves it open", async () => {
 	await renderWithRouter({ initialLocation: "/" });
 	const drawer = await quickLookFromInfo();
 	const buses = await drawer.findByRole("link", { name: /^Buses/ });
-	// jsdom cannot open a new tab, so it would try to load the link as a document.
-	const openInNewTab = (event: MouseEvent) => event.preventDefault();
-	window.addEventListener("click", openInNewTab);
-	onTestFinished(() => window.removeEventListener("click", openInNewTab));
 
 	// Act
 	const user = userEvent.setup();
