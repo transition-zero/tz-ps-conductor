@@ -30,6 +30,8 @@ export interface SeriesCardContext {
 	timesteps: readonly string[] | undefined;
 	// Why that axis could not be read.
 	axisError?: unknown;
+	// The solve that wrote the outputs; undefined while it is read, null when unknown.
+	run?: string | null;
 }
 
 export interface SeriesHoverCardProps {
@@ -188,8 +190,16 @@ function SeriesCard({
 	onOpen,
 }: Omit<SeriesHoverCardProps, "children">) {
 	const { t, i18n } = useLingui();
-	const { project, network, version, earlier, type, timesteps, axisError } =
-		context;
+	const {
+		project,
+		network,
+		version,
+		earlier,
+		type,
+		timesteps,
+		axisError,
+		run,
+	} = context;
 	const {
 		axisChanged,
 		read,
@@ -210,6 +220,7 @@ function SeriesCard({
 		savedSteps,
 		timesteps,
 		readOnly: earlier || field.is_output,
+		run,
 	});
 	const stale = draft !== undefined && savedSteps === undefined && !applies;
 	const figure = (value: number | undefined) =>

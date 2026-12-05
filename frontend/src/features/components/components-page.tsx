@@ -546,6 +546,12 @@ export function ComponentsPageCard({
 		beside: globals?.beside,
 	});
 	const shownVersion = current?.version;
+	// A failed refresh keeps the previous read's run, which may be an earlier solve's.
+	const outputRun = atRows.isError
+		? null
+		: statisticSource === undefined
+			? undefined
+			: (statisticSource.results_run_id ?? null);
 	const hoverCard = useMemo(
 		(): SeriesCardContext | undefined =>
 			shownVersion === undefined
@@ -558,8 +564,9 @@ export function ComponentsPageCard({
 						type,
 						timesteps: axis,
 						axisError,
+						run: outputRun,
 					},
-		[shownVersion, project, name, version, type, axis, axisError],
+		[shownVersion, project, name, version, type, axis, axisError, outputRun],
 	);
 	// The Global constraints' results sit beside mu, so only an export holding mu waits.
 	const allColumnsWait = statisticsWait || globals?.loading === true;
@@ -1503,13 +1510,7 @@ export function ComponentsPageCard({
 										landing={landing !== undefined}
 										pageError={error ?? undefined}
 										onPageRetry={retryRead}
-										runId={
-											statisticSource !== undefined
-												? statisticSource.results_run_id
-												: atRows.isError
-													? null
-													: undefined
-										}
+										runId={outputRun}
 										headingId={panelHeading}
 										onClose={closeSeries}
 										onBack={
