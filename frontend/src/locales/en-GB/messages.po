@@ -97,6 +97,11 @@ msgstr "{0, plural, one {# {one}} other {# {many}}}"
 msgid "{0, plural, one {# bus} other {# buses}}"
 msgstr "{0, plural, one {# bus} other {# buses}}"
 
+#. placeholder {0}: result.cells.length
+#: src/features/constraints/constraint-cells-panel.tsx
+msgid "{0, plural, one {# cell} other {# cells}}"
+msgstr "{0, plural, one {# cell} other {# cells}}"
+
 #. placeholder {0}: plan?.columns ?? 0
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {# column} other {# columns}}"
@@ -614,6 +619,11 @@ msgctxt "list separator"
 msgid "{before}, {after}"
 msgstr "{before}, {after}"
 
+#: src/features/constraints/constraint-result-figure.tsx
+#: src/features/constraints/use-constraint-results.ts
+msgid "{binds} of {of}"
+msgstr "{binds} of {of}"
+
 #: src/features/map/map-filter-chip.tsx
 msgid "{bus} bus"
 msgstr "{bus} bus"
@@ -675,6 +685,10 @@ msgstr "{chip}, read-only, open versions"
 #: src/features/runs/solve-advanced.tsx
 msgid "{chosen, plural, one {# set} other {# set}}"
 msgstr "{chosen, plural, one {# set} other {# set}}"
+
+#: src/features/constraints/constraint-cells-panel.tsx
+msgid "{component} ({componentType})"
+msgstr "{component} ({componentType})"
 
 #: src/features/series/series-page.tsx
 msgid "{component} (static)"
@@ -757,6 +771,10 @@ msgstr "{count, plural, one {# cell is not a number} other {# cells are not numb
 #: src/features/components/utils.ts
 msgid "{count, plural, one {# cell not written} other {# cells not written}}"
 msgstr "{count, plural, one {# cell not written} other {# cells not written}}"
+
+#: src/features/constraints/constraint-result-figure.tsx
+msgid "{count, plural, one {# cell} other {# cells}}"
+msgstr "{count, plural, one {# cell} other {# cells}}"
 
 #: src/features/shell/crumbs.tsx
 msgid "{count, plural, one {# change drafted on an earlier version} other {# changes drafted on an earlier version}}"
@@ -1742,6 +1760,10 @@ msgstr "{set} of {total} set"
 msgid "{shown, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
 msgstr "{shown, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
 
+#: src/features/constraints/constraint-cells-panel.tsx
+msgid "{shown} · {timestep}"
+msgstr "{shown} · {timestep}"
+
 #: src/features/components/import-dialog.tsx
 msgid "{shown} and {more} more"
 msgstr "{shown} and {more} more"
@@ -2675,6 +2697,7 @@ msgstr "Between the file's values"
 msgid "Between the source's values"
 msgstr "Between the source's values"
 
+#: src/features/constraints/constants.ts
 #: src/features/constraints/use-global-constraint-results.ts
 msgid "Binding"
 msgstr "Binding"
@@ -2878,6 +2901,14 @@ msgstr "carriers"
 #: src/features/networks/utils.ts
 msgid "Carriers"
 msgstr "Carriers"
+
+#: src/features/constraints/constraint-cells-panel.tsx
+msgid "Cell"
+msgstr "Cell"
+
+#: src/features/constraints/constraint-cells-panel.tsx
+msgid "Cells of {name}"
+msgstr "Cells of {name}"
 
 #: src/features/components/import-dialog.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -3210,6 +3241,7 @@ msgctxt "a single component of an unknown type, inside a sentence"
 msgid "component"
 msgstr "component"
 
+#: src/features/constraints/constraint-cells-panel.tsx
 #: src/features/history/compare-table.tsx
 #: src/features/series/copy-series-dialog.tsx
 #: src/features/visualisation/customise.tsx
@@ -3217,6 +3249,10 @@ msgstr "component"
 #: src/features/visualisation/table-settings.tsx
 msgid "Component"
 msgstr "Component"
+
+#: src/features/constraints/constraint-cells-panel.tsx
+msgid "Component · timestep"
+msgstr "Component · timestep"
 
 #: src/features/inspector/component-inspector.tsx
 msgid "Component not found"
@@ -4306,6 +4342,14 @@ msgstr "dropped"
 msgid "dropped with the series removal"
 msgstr "dropped with the series removal"
 
+#: src/features/constraints/constants.ts
+msgid "Dual"
+msgstr "Dual"
+
+#: src/features/constraints/constraint-result-figure.tsx
+msgid "Duals not stored"
+msgstr "Duals not stored"
+
 #: src/features/components/components-page.tsx
 #: src/features/visualisation/chart-card-menu.tsx
 #: src/features/visualisation/dashboard-tabs.tsx
@@ -4548,6 +4592,10 @@ msgstr "Enter a whole number of years of at least 1."
 msgid "Enter a whole number."
 msgstr "Enter a whole number."
 
+#: src/features/constraints/constraint-result-figure.tsx
+msgid "Enter shows its cells"
+msgstr "Enter shows its cells"
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "Enter the end date."
 msgstr "Enter the end date."
@@ -4663,6 +4711,10 @@ msgstr "Export again"
 #: src/features/networks/export-menu-items.tsx
 msgid "Export as {title}"
 msgstr "Export as {title}"
+
+#: src/features/constraints/constraint-cells-panel.tsx
+msgid "Export cells"
+msgstr "Export cells"
 
 #: src/features/components/components-page.tsx
 msgid "Export selected"
@@ -5879,6 +5931,11 @@ msgstr "Metric"
 msgid "Min"
 msgstr "Min"
 
+#. placeholder {0}: shownNumber(i18n, least)
+#: src/features/constraints/constraint-result-figure.tsx
+msgid "min {0}"
+msgstr "min {0}"
+
 #: src/features/visualisation/utils.ts
 msgid "Minimum"
 msgstr "Minimum"
@@ -6208,7 +6265,10 @@ msgstr "Next page"
 msgid "no"
 msgstr "no"
 
+#: src/features/constraints/constraint-cells-panel.tsx
+#: src/features/constraints/constraint-result-figure.tsx
 #: src/features/constraints/global-constraint-figure.tsx
+#: src/features/constraints/use-constraint-results.ts
 #: src/features/constraints/use-global-constraint-results.ts
 #: src/features/series/series-page-filters.tsx
 #: src/features/visualisation/chart-filters.tsx
@@ -7445,7 +7505,7 @@ msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v
 msgid "Results could not be read."
 msgstr "Results could not be read."
 
-#. placeholder {0}: globals.failure.detail
+#. placeholder {0}: results.failure.detail
 #: src/features/components/components-page.tsx
 msgid "Results could not be read. {0}"
 msgstr "Results could not be read. {0}"
@@ -8141,6 +8201,7 @@ msgstr "Skip"
 msgid "Skip setup"
 msgstr "Skip setup"
 
+#: src/features/constraints/constants.ts
 #: src/features/constraints/use-global-constraint-results.ts
 msgid "Slack"
 msgstr "Slack"
@@ -9443,6 +9504,10 @@ msgstr "Times are converted from {zones}."
 msgid "timestep"
 msgstr "timestep"
 
+#: src/features/constraints/constraint-cells-panel.tsx
+msgid "Timestep"
+msgstr "Timestep"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Timestep labels"
 msgstr "Timestep labels"
@@ -9821,6 +9886,7 @@ msgid "V{staleOn} · Draft behind"
 msgstr "V{staleOn} · Draft behind"
 
 #: src/components/set-cells-dialog.tsx
+#: src/features/constraints/constants.ts
 #: src/features/constraints/use-global-constraint-results.ts
 #: src/features/runs/option-rows.tsx
 #: src/features/visualisation/customise.tsx
@@ -10168,7 +10234,10 @@ msgstr "Years differ"
 msgid "yes"
 msgstr "yes"
 
+#: src/features/constraints/constraint-cells-panel.tsx
+#: src/features/constraints/constraint-result-figure.tsx
 #: src/features/constraints/global-constraint-figure.tsx
+#: src/features/constraints/use-constraint-results.ts
 #: src/features/constraints/use-global-constraint-results.ts
 #: src/features/series/series-page-filters.tsx
 #: src/features/visualisation/chart-filters.tsx

@@ -141,6 +141,7 @@ export function arrange({
 	supportsConstraints = false,
 	constraints = [],
 	versionConstraints = constraints,
+	versionStatuses = {},
 	timesteps = [],
 	columns = {},
 }: {
@@ -174,6 +175,8 @@ export function arrange({
 	// The network's custom constraints, and an earlier version's.
 	constraints?: Constraint[];
 	versionConstraints?: Constraint[];
+	// An earlier version's status, by its id, where it is not the network's.
+	versionStatuses?: Record<string, Network["status"]>;
 	timesteps?: string[];
 	// By url token: a column choice stored as a person's, as outputs show only by one.
 	columns?: Record<string, string[]>;
@@ -204,6 +207,7 @@ export function arrange({
 				: {
 						...network,
 						version_id: asked,
+						status: versionStatuses[asked] ?? status,
 						component_counts: versionCounts,
 						constraints: versionConstraints,
 					};

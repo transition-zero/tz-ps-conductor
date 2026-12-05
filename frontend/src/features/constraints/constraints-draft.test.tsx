@@ -2049,8 +2049,8 @@ describe("Export selected", () => {
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		expect(downloads[0]?.fileName).toBe("custom_constraints-selected.csv");
 		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
-			'"name","expression","description"',
-			'"gas_cap","sum(Generator.p_nom) <= 2000",""',
+			'"name","expression","value","slack","dual","binding","description"',
+			'"gas_cap","sum(Generator.p_nom) <= 2000","","","","",""',
 		]);
 	});
 });
@@ -2338,7 +2338,9 @@ test("Ctrl+Enter over Expression and Description writes the description and list
 	const user = userEvent.setup();
 	await open();
 	await user.click(cell("gas_cap", "expression"));
-	await user.keyboard("{Shift>}{ArrowRight}{/Shift}{Enter}");
+	await user.keyboard(
+		"{Shift>}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{/Shift}{Enter}",
+	);
 	const description = await screen.findByRole("textbox", {
 		name: "Description of gas_cap",
 	});
@@ -2440,7 +2442,7 @@ test("a paste stored after the page is left still lists the cells it did not wri
 	await user.click(cell("wind_share", "expression"));
 	const release = holdIndexedDbWrites();
 	onTestFinished(release);
-	await user.paste("sum(Generator.p) <= 1\tfirst");
+	await user.paste("sum(Generator.p) <= 1\t\t\t\t\tfirst");
 	await user.click(
 		within(
 			screen.getByRole("navigation", { name: "Component types" }),
@@ -2452,7 +2454,7 @@ test("a paste stored after the page is left still lists the cells it did not wri
 	release();
 
 	// Assert
-	expect(await screen.findByText("1 cell not written")).toBeVisible();
+	expect(await screen.findByText("5 cells not written")).toBeVisible();
 	expect(screen.queryByText(/Pasted into/)).not.toBeInTheDocument();
 });
 
