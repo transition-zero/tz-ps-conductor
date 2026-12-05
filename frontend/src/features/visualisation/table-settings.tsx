@@ -87,7 +87,6 @@ export function TableSettings({
 	const { t, i18n } = useLingui();
 	const id = useId();
 	const groupLabels = useGroupLabels();
-	// The written formula being edited, or "new" for Write a formula….
 	const [writing, setWriting] = useState<Formula | "new" | null>(null);
 	const [query, setQuery] = useState("");
 	const [flash, setFlash] = useState<readonly string[]>([]);
@@ -108,18 +107,33 @@ export function TableSettings({
 	const refusal = (expression: string) => {
 		if (!solved && readsResults(expression, catalogue.descriptions))
 			return t`Reads results; solve this version first.`;
+		if (
+			writing !== "new" &&
+			card.columns.some(
+				({ id }) =>
+					id === writtenFormula(expression, "").id && id !== writing?.id,
+			)
+		)
+			return t`This table already has this formula.`;
+		// A measure called with no type reads only the types it has rows of.
+		const measures = unscopedMeasures(expression).flatMap((name) => {
+			const measure = catalogue.measures.find((each) => each.name === name);
+			return measure ? [{ name, types: measure.component_types ?? null }] : [];
+		});
 		const other = [
 			...namedReferences(expression).map(({ type }) => type.name),
-			// A measure called with no type reads only the types it has rows of.
-			...unscopedMeasures(expression).flatMap((name) => {
-				const types =
-					catalogue.measures.find((measure) => measure.name === name)
-						?.component_types ?? [];
-				return types.includes(card.component_type) ? [] : types;
-			}),
+			...measures.flatMap(({ types }) =>
+				types && !types.includes(card.component_type) ? types : [],
+			),
 		].find((type) => type !== card.component_type);
 		if (other !== undefined)
 			return t`This table lists ${many}, and ${other} is another component. Use an attribute of the ${one}, or change the table's Component.`;
+		// The table never sends its Component, so the server reads every type the measure covers.
+		const wide = measures.find(
+			({ types }) => types?.length !== 1 || types[0] !== card.component_type,
+		)?.name;
+		if (wide !== undefined)
+			return t`${wide}() also reads components other than ${many}. Name the component: ${wide}(${card.component_type}).`;
 		const shape = shapeOf(
 			expression,
 			catalogue.descriptions,
@@ -127,7 +141,7 @@ export function TableSettings({
 			catalogue.builtIns,
 		);
 		if (shape?.components === false)
-			return t`This adds up every ${one} into one number, so there is nothing to split into rows. Write the value for one ${one}; the table adds each column up.`;
+			return t`This gives one number, not one per ${one}, so there is nothing to split into rows. Write the value for each ${one}; the table adds each column up.`;
 		return undefined;
 	};
 	// In place, so the column keeps its position, its sort and its conditions.

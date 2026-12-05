@@ -6044,7 +6044,7 @@ test("Write a formula… on a table refuses a formula over every component or ov
 
 	// Assert
 	expect(
-		await screen.findByText(/^This adds up every generator into one number/),
+		await screen.findByText(/^This gives one number, not one per generator/),
 	).toBeVisible();
 	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
 
@@ -6064,7 +6064,13 @@ test("Write a formula… on a table refuses a formula over every component or ov
 test("a written formula's column opens again in Edit formula, and the edit replaces it in place under its name", async () => {
 	// Arrange
 	respond = tableAnswer;
-	serve([{ ...TABLE, sort: { column: 2, descending: true } }]);
+	serve([
+		{
+			...TABLE,
+			sort: { column: 2, descending: true },
+			row_filter: [{ column: RATIO.id, operator: ">", values: ["0.3"] }],
+		},
+	]);
 	server.use(getPreviewNetworkExpressionMockHandler());
 	await renderWithRouter({ initialLocation: PAGE });
 	const panel = await tableEditor();
@@ -6097,7 +6103,117 @@ test("a written formula's column opens again in Edit formula, and the edit repla
 			},
 		],
 		sort: { column: 2, descending: true },
+		row_filter: [
+			{
+				column: "formula:Generator.marginal_cost / Generator.p_nom",
+				operator: ">",
+				values: ["0.3"],
+			},
+		],
 	});
+});
+
+test("Edit formula refuses a formula another column already has, and keeps Apply off", async () => {
+	// Arrange
+	const capital: Formula = {
+		id: "formula:Generator.capital_cost",
+		name: "Capital",
+		expression: "Generator.capital_cost",
+		unit: null,
+	};
+	respond = tableAnswer;
+	serve([
+		{
+			...TABLE,
+			columns: [attribute("Generator.p_nom"), capital, RATIO],
+		},
+	]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit Cost per efficiency" }),
+	);
+	const expression = await screen.findByRole("textbox", { name: "Expression" });
+
+	// Act
+	await userEvent.clear(expression);
+	await userEvent.type(expression, capital.expression);
+
+	// Assert
+	expect(
+		await screen.findByText("This table already has this formula."),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("Write a formula… on a table allows a reduction over time", async () => {
+	// Arrange
+	current = { ...current, results_run_id: "run-1" };
+	respond = tableAnswer;
+	serve([TABLE]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: /Write a formula/ }),
+	);
+
+	// Act
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Expression" }),
+		"sum(Generator.p, over=time)",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled(),
+	);
+	expect(screen.queryByText(/^This gives one number/)).toBeNull();
+});
+
+test("Write a formula… on a table refuses a measure called with no type unless it reads only the table's component", async () => {
+	// Arrange
+	current = { ...current, results_run_id: "run-1" };
+	respond = tableAnswer;
+	serve([TABLE]);
+	server.use(
+		getPreviewNetworkExpressionMockHandler(),
+		getGetFrameworkMeasuresMockHandler({
+			measures: [
+				measure("supply"),
+				{ ...measure("demand"), component_types: ["Generator", "Link"] },
+			],
+			built_ins: [],
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: /Write a formula/ }),
+	);
+	const expression = await screen.findByRole("textbox", { name: "Expression" });
+
+	// Act
+	await userEvent.type(expression, "supply()");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"supply() also reads components other than generators. Name the component: supply(Generator).",
+		),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+
+	// Act
+	await userEvent.clear(expression);
+	await userEvent.type(expression, "demand()");
+
+	// Assert
+	expect(
+		await screen.findByText(/^demand\(\) also reads components other than/),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
 });
 
 test("Write a formula… on a table refuses a measure called with no type when it has no rows of the table's component, and keeps an explicit other component refused beside one", async () => {
@@ -6180,7 +6296,7 @@ test("Edit formula on a saved column the table now refuses keeps Apply off for a
 
 	// Assert
 	expect(
-		await screen.findByText(/^This adds up every generator into one number/),
+		await screen.findByText(/^This gives one number, not one per generator/),
 	).toBeVisible();
 	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
 });
