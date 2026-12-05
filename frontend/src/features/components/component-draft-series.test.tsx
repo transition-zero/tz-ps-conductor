@@ -13,6 +13,7 @@ import {
 	renderWithRouter,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "@/test/render";
 
@@ -70,7 +71,7 @@ const cell = (row: string, column: string) =>
 	screen.getByTestId(gridTestId.cell(row, column));
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| { entries: unknown[] }
 		| undefined;
@@ -294,4 +295,27 @@ test("the version chip counts a series only the draft holds and one it removes",
 			name: "V3 · Draft · 2 changes, open versions",
 		}),
 	).toHaveTextContent("V3 · Draft · 2 changes");
+});
+
+test("Changed counts and shows the rows whose only change is a series the draft adds or removes", async () => {
+	// Arrange
+	storeDraft({
+		...DRAFT_ONLY,
+		seriesRemoved: { generators: { p_max_pu: { "Z2 wind": true } } },
+	});
+	await open();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Changed · 2" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("Z3 solar", "name")),
+		).toBeNull(),
+	);
+	expect(cell("Z1 gas", "name")).toBeVisible();
+	expect(cell("Z2 wind", "name")).toBeVisible();
 });

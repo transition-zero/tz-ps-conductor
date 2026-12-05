@@ -150,7 +150,7 @@ test("renaming a network from its menu takes its draft to the new name", async (
 
 	// Assert
 	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base 2030")),
 	).toMatchObject(drafted);
@@ -372,7 +372,7 @@ test("a delete that finds the network already gone counts as deleted, forgets it
 	await waitFor(() =>
 		expect(screen.queryByRole("region", { name: "Networks" })).toBeNull(),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base")),
 	).toBeUndefined();

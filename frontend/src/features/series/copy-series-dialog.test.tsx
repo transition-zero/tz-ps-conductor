@@ -222,7 +222,7 @@ const meanOf = (panel: HTMLElement) =>
 	within(panel).getByText("Mean").nextElementSibling;
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| {
 				values?: Record<string, Record<string, Record<string, Float64Array>>>;
@@ -377,7 +377,7 @@ test("a failed refresh of the cached series list takes Copy away, not just the p
 
 	// Act
 	failing = true;
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkSeriesIndexQueryKey("gb", "zonal", {
 				version: "v7",
@@ -412,7 +412,7 @@ test("a failed refresh of the source series takes its fit and Copy away, and a f
 
 	// Act
 	failing = true;
-	await act(() =>
+	await act(async () =>
 		Promise.allSettled(
 			queryClient
 				.getQueryCache()
@@ -456,7 +456,7 @@ test("a failed refresh of the source network takes its field and Copy away", asy
 
 	// Act
 	failing = true;
-	await act(() =>
+	await act(async () =>
 		Promise.allSettled(
 			queryClient
 				.getQueryCache()
@@ -915,7 +915,7 @@ test("a refused copy leaves the Undo of an edit made after it on another series,
 	);
 
 	// Assert
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(await stored()).toBeUndefined();
 });
 
@@ -994,7 +994,7 @@ test("after a refused copy, a cell edit to the series and an unrelated edit are 
 	await waitFor(() => expect(meanOf(panel)).toHaveTextContent("0.557"));
 
 	// Assert
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		screen.queryByRole("button", { name: "Undo last edit" }),
 	).not.toBeInTheDocument();

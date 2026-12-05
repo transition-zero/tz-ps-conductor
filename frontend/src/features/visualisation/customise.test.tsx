@@ -836,7 +836,7 @@ test("a zoom is not carried to the card on an earlier version", async () => {
 	bodies = [];
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name/versions/$version/visualisation",
 			params: { project: "gb", name: "zonal", version: "v6" },
@@ -3259,10 +3259,10 @@ test("a burst of ticks in the picker saves once and sends one chart request, 300
 
 	// Act
 	fireEvent.click(within(dialog).getByRole("checkbox", { name: "coal" }));
-	await act(() => vi.advanceTimersByTime(200));
+	await act(async () => vi.advanceTimersByTime(200));
 	await settle();
 	fireEvent.click(within(dialog).getByRole("checkbox", { name: "solar" }));
-	await act(() => vi.advanceTimersByTime(299));
+	await act(async () => vi.advanceTimersByTime(299));
 	await settle();
 	const early = {
 		ticked: within(dialog).getByRole("checkbox", { name: "solar" }),
@@ -3270,9 +3270,9 @@ test("a burst of ticks in the picker saves once and sends one chart request, 300
 		counts: counts(),
 		sent: sentFilters().filter(Boolean),
 	};
-	await act(() => vi.advanceTimersByTime(1));
+	await act(async () => vi.advanceTimersByTime(1));
 	await settle();
-	await act(() => vi.advanceTimersByTime(SAVE_PAUSE));
+	await act(async () => vi.advanceTimersByTime(SAVE_PAUSE));
 	await settle();
 
 	// Assert
@@ -3481,7 +3481,7 @@ test("the number box saves 300 ms after the last key, though its card redraws me
 
 	// Act
 	fireEvent.change(box, { target: { value: "250" } });
-	await act(() => vi.advanceTimersByTime(200));
+	await act(async () => vi.advanceTimersByTime(200));
 	act(() =>
 		queryClient.setQueryData<DashboardList>(
 			getListNetworkViewsQueryKey("gb", "zonal"),
@@ -3498,13 +3498,13 @@ test("the number box saves 300 ms after the last key, though its card redraws me
 				},
 		),
 	);
-	await act(() => vi.advanceTimersByTime(99));
+	await act(async () => vi.advanceTimersByTime(99));
 	await settle();
 	const early = applied();
-	await act(() => vi.advanceTimersByTime(1));
+	await act(async () => vi.advanceTimersByTime(1));
 	await settle();
 	const late = applied();
-	await act(() => vi.advanceTimersByTime(SAVE_PAUSE));
+	await act(async () => vi.advanceTimersByTime(SAVE_PAUSE));
 	await settle();
 
 	// Assert
@@ -3733,7 +3733,7 @@ test("the match line keeps its last count while a change is counted", async () =
 
 	// Act
 	fireEvent.click(solar);
-	await act(() => vi.advanceTimersByTime(FILTER_PAUSE));
+	await act(async () => vi.advanceTimersByTime(FILTER_PAUSE));
 	await settle();
 
 	// Assert
@@ -3745,7 +3745,7 @@ test("the match line keeps its last count while a change is counted", async () =
 	// Act
 	release();
 	await settle();
-	await act(() => vi.advanceTimersByTime(1));
+	await act(async () => vi.advanceTimersByTime(1));
 
 	// Assert
 	expect(
@@ -4073,7 +4073,7 @@ test("a change made on an earlier version keeps the filter another tab saved sin
 			}),
 		],
 	}));
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getListNetworkViewsQueryKey("gb", "zonal"),
 		}),
@@ -4339,12 +4339,12 @@ test("the no-match state stays until a tick in the picker is saved", async () =>
 
 	// Act
 	fireEvent.click(coal);
-	await act(() => vi.advanceTimersByTime(299));
+	await act(async () => vi.advanceTimersByTime(299));
 	await settle();
 	const held = within(editing()).queryByText(
 		"No generators match these filters",
 	);
-	await act(() => vi.advanceTimersByTime(1));
+	await act(async () => vi.advanceTimersByTime(1));
 	await settle();
 
 	// Assert
