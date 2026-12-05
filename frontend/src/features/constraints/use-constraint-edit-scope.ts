@@ -46,6 +46,7 @@ import {
 	watchStep,
 } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
+import { useInstantCheck } from "@/features/expressions/use-instant-check";
 import { toast } from "@/ui/toast";
 
 const NO_TOKENS: ReadonlyMap<string, string> = new Map();
@@ -54,7 +55,8 @@ const NO_COLOURS: ReadonlySet<string> = new Set();
 /**
  * The draft scope for a network's custom constraints, written to the draft's
  * constraint part by the constraint rules. Undefined for an earlier version and before
- * the network is read. `saved` is the version's list, `base` its version.
+ * the network is read. `saved` is the version's list, `base` its version. An expression
+ * is refused only by the instant check against `framework`'s facts.
  */
 export function useConstraintEditScope({
 	project,
@@ -74,6 +76,9 @@ export function useConstraintEditScope({
 	fields: readonly FieldDescription[];
 }): EditScope | undefined {
 	const { t } = useLingui();
+	const instant = useInstantCheck(
+		version === undefined && base !== undefined ? framework : undefined,
+	);
 	return useMemo((): EditScope | undefined => {
 		if (version !== undefined || base === undefined || saved === undefined)
 			return undefined;
@@ -355,7 +360,7 @@ export function useConstraintEditScope({
 			nameKey: constraintNameKey,
 			fieldProblem: (field, text) => {
 				if (isExpressionField(CUSTOM_CONSTRAINTS, field))
-					return t`expression is written in its panel`;
+					return instant(text)?.message;
 				return field === "description" ? descriptionProblem(text) : undefined;
 			},
 			editable: (row) =>
@@ -468,5 +473,5 @@ export function useConstraintEditScope({
 			},
 			retry: () => void write((current) => current),
 		};
-	}, [version, framework, base, saved, project, name, fields, t]);
+	}, [version, framework, base, saved, project, name, fields, instant, t]);
 }

@@ -246,36 +246,6 @@ test("Add constraint opens the form, and Add to draft adds the constraint to the
 	});
 });
 
-test("an expression opened from its cell is editable, and Apply to draft records the change on the constraint's saved name", async () => {
-	// Arrange
-	await open();
-	fireEvent.doubleClick(cell("gas_cap", "expression"));
-	await screen.findByRole("form", { name: "Edit gas_cap" });
-
-	// Act
-	await typeExpression("sum(Generator.p_nom) <= 2500");
-	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
-	await waitFor(() => expect(apply).toBeEnabled());
-	await userEvent.click(apply);
-
-	// Assert
-	await waitFor(() =>
-		expect(cell("gas_cap", "expression")).toHaveTextContent(
-			"sum(Generator.p_nom) <= 2500",
-		),
-	);
-	expect(cell("gas_cap", "expression")).toHaveTextContent(
-		"Edited in your draft",
-	);
-	expect((await stored())?.constraints).toEqual([
-		update(
-			"gas_cap",
-			{ expression: "sum(Generator.p_nom) <= 2500" },
-			{ expression: "sum(Generator.p_nom) <= 2000" },
-		),
-	]);
-});
-
 test("the check sends the list the draft leaves, with the draft's component operations on its base", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -301,8 +271,7 @@ test("the check sends the list the draft leaves, with the draft's component oper
 		series: {},
 	});
 	await open();
-	fireEvent.doubleClick(cell("gas_cap", "expression"));
-	await screen.findByRole("form", { name: "Edit gas_cap" });
+	await openPanelOn("gas_cap");
 
 	// Act
 	await typeExpression("sum(Generator.p_nom) <= 2400");
@@ -593,8 +562,9 @@ function storeDraft(
 	});
 }
 
-async function openPanelOn(row: string) {
-	fireEvent.doubleClick(cell(row, "expression"));
+async function openPanelOn(row: string, key = row) {
+	await userEvent.pointer({ keys: "[MouseRight]", target: cell(key, "name") });
+	await userEvent.click(await screen.findByRole("menuitem", { name: "Edit…" }));
 	return screen.findByRole("form", { name: `Edit ${row}` });
 }
 
@@ -836,10 +806,8 @@ test("a draft-only constraint deleted while its form is open keeps the form and 
 	// Arrange
 	storeDraft([], [COAL]);
 	await open();
-	fireEvent.doubleClick(
-		await screen.findByTestId(gridTestId.cell("c1", "expression")),
-	);
-	const form = await screen.findByRole("form", { name: "Edit coal_out" });
+	await screen.findByTestId(gridTestId.cell("c1", "expression"));
+	const form = await openPanelOn("coal_out", "c1");
 	await userEvent.type(within(form).getByLabelText("description"), "No coal");
 	await userEvent.pointer({
 		keys: "[MouseRight]",
@@ -1061,8 +1029,15 @@ function anotherTabAdds(name: string) {
 	});
 }
 
-test("Enter on an expression opens the editable form with the expression focused, and Escape puts focus back in the grid", async () => {
+test("Enter on an expression over several lines opens the editable form with the expression focused, and Escape puts focus back in the grid", async () => {
 	// Arrange
+	arrange({
+		supportsConstraints: true,
+		constraints: [
+			WIND,
+			{ ...GAS, expression: "sum(Generator.p_nom)\n<= 2000" },
+		],
+	});
 	await open();
 	cell("gas_cap", "expression").focus();
 
@@ -1848,25 +1823,6 @@ test("a paste, a clear or a fill down into Name renames nothing, and a paste lis
 	expect(await stored()).toBeUndefined();
 	expect(cell("wind_share", "name")).toHaveTextContent("wind_share");
 	expect(cell("gas_cap", "name")).toHaveTextContent("gas_cap");
-});
-
-test("an expression takes no edit in its cell: a paste into it is listed as not written", async () => {
-	// Arrange
-	const user = userEvent.setup();
-	await open();
-	await user.click(cell("wind_share", "expression"));
-
-	// Act
-	await user.paste("sum(Generator.p) <= 1");
-
-	// Assert
-	expect(await screen.findByText("1 cell not written")).toBeVisible();
-	expect(
-		within(screen.getByRole("list", { name: "Not written" })).getByText(
-			"expression is written in its panel",
-		),
-	).toBeVisible();
-	expect(await stored()).toBeUndefined();
 });
 
 test("a name typed into its cell keeps a leading U+FEFF, which the API keeps", async () => {
