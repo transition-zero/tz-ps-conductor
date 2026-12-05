@@ -60,6 +60,19 @@ test("a card without a cell before every card with one goes first", () => {
 	).toEqual({ hidden: [0, 0], a: [0, 2] });
 });
 
+test("cards without a cell in a row keep their saved order", () => {
+	expect(
+		ids(
+			arrange([
+				{ i: "a", w: 12, h: 2, x: 0, y: 0 },
+				{ i: "h1", w: 12, h: 2 },
+				{ i: "h2", w: 12, h: 2 },
+				{ i: "b", w: 12, h: 2, x: 0, y: 2 },
+			]),
+		),
+	).toEqual(["a", "h1", "h2", "b"]);
+});
+
 test("a card made wider than its saved cell allows is brought back inside the grid", () => {
 	expect(
 		at(

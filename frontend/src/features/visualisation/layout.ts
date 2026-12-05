@@ -37,23 +37,14 @@ export function arrange(cards: readonly Sized[]): LayoutItem[] {
 		if (index > last) return;
 		const w = Math.min(card.w, COLS);
 		const right = before !== undefined && before.x + before.w + w <= COLS;
-		const item = {
-			...card,
-			w,
-			x: 0,
-			y: Math.max(0, ...placed.map((each) => each.y + each.h)),
-		};
+		const x = right && before ? before.x + before.w : 0;
+		const y = before ? (right ? before.y : before.y + before.h) : 0;
+		// Every card at or after the new one in reading order moves down by its height;
+		// packing then closes the gaps.
+		for (const each of placed)
+			if (each.y > y || (each.y === y && each.x >= x)) each.y += card.h;
+		const item = { ...card, w, x, y };
 		placed.push(item);
-		moveElement(
-			placed,
-			item,
-			right && before ? before.x + before.w : 0,
-			before ? (right ? before.y : before.y + before.h) : 0,
-			false,
-			false,
-			"vertical",
-			COLS,
-		);
 		before = item;
 	});
 	let cursor = {
