@@ -2,7 +2,6 @@ import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { TooltipButton } from "@/components/tooltip-button";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
-import { Badge } from "@/ui/badge";
 import { ArrowLeftIcon, XIcon } from "@/ui/icons";
 
 export function PanelHeader({
@@ -10,8 +9,9 @@ export function PanelHeader({
 	title,
 	savedAs,
 	subtitle,
+	subtitleEnd,
 	tag,
-	typeName,
+	actions,
 	headingId,
 	onClose,
 	closeContainer,
@@ -22,8 +22,10 @@ export function PanelHeader({
 	title: string;
 	savedAs?: string;
 	subtitle?: string;
+	// Kept whole after `subtitle`, which truncates instead.
+	subtitleEnd?: string;
 	tag?: ReactNode;
-	typeName: string;
+	actions?: ReactNode;
 	headingId: string;
 	onClose: (() => void) | undefined;
 	closeContainer?: HTMLElement;
@@ -52,12 +54,14 @@ export function PanelHeader({
 						<h2 id={headingId} className="truncate text-base font-semibold">
 							{title}
 						</h2>
-						<Badge variant="secondary">{typeName}</Badge>
 						{tag}
 					</div>
 					{subtitle !== undefined ? (
-						<p className="truncate ps-6 text-foreground-secondary text-xs">
-							{subtitle}
+						<p className="flex min-w-0 ps-6 text-foreground-secondary text-xs">
+							<span className="truncate">{subtitle}</span>
+							{subtitleEnd !== undefined && (
+								<span className="shrink-0 whitespace-pre">{` · ${subtitleEnd}`}</span>
+							)}
 						</p>
 					) : (
 						savedAs !== undefined && (
@@ -68,20 +72,23 @@ export function PanelHeader({
 					)}
 				</div>
 			</div>
-			{onClose !== undefined && (
-				<TooltipButton
-					type="button"
-					variant="ghost"
-					size="icon-sm"
-					label={t`Close`}
-					side="left"
-					container={closeContainer}
-					disabled={closeDisabled}
-					onClick={onClose}
-				>
-					<XIcon />
-				</TooltipButton>
-			)}
+			<div className="flex shrink-0 items-center gap-1">
+				{actions}
+				{onClose !== undefined && (
+					<TooltipButton
+						type="button"
+						variant="ghost"
+						size="icon-sm"
+						label={t`Close`}
+						side="left"
+						container={closeContainer}
+						disabled={closeDisabled}
+						onClick={onClose}
+					>
+						<XIcon />
+					</TooltipButton>
+				)}
+			</div>
 		</div>
 	);
 }

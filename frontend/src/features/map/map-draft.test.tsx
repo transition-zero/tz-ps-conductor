@@ -234,7 +234,7 @@ test("a first rename keeps the map drawn while the framework's types are read, t
 	act(() => {
 		writeDraft("gb", "zonal", { baseVersion: "v2", entries: [RENAME_NORTH] });
 	});
-	await act(() => delay(50));
+	await act(async () => delay(50));
 
 	// Assert
 	expect(screen.getByTestId("map")).toBeInTheDocument();
@@ -284,7 +284,7 @@ test("an earlier version draws no draft", async () => {
 
 	// Act
 	await openMap(`${NETWORK}/versions/v1/map`);
-	await act(() => delay(100));
+	await act(async () => delay(100));
 
 	// Assert
 	expect(names("buses")).toEqual(["North", "Capital", "South"]);
@@ -450,7 +450,7 @@ test("Save keeps the draft drawn until the saved version's map is", async () => 
 	// Act
 	await saveVersion();
 	await waitFor(() => expect(mapReads).toContain("v3"));
-	await act(() => delay(50));
+	await act(async () => delay(50));
 	release();
 
 	// Assert
@@ -476,7 +476,7 @@ test("while Save lands, the Split table, its count and the inspector keep the dr
 			screen.queryByRole("dialog", { name: "Save a new version" }),
 		).toBeNull(),
 	);
-	await act(() => delay(50));
+	await act(async () => delay(50));
 
 	// Assert
 	expect(names("buses")).toContain("East");
@@ -721,7 +721,7 @@ test("while Save lands, the inspector keeps the draft's series", async () => {
 			screen.queryByRole("dialog", { name: "Save a new version" }),
 		).toBeNull(),
 	);
-	await act(() => delay(50));
+	await act(async () => delay(50));
 
 	// Assert
 	expect(names("buses")).toContain("East");
@@ -1540,7 +1540,7 @@ describe("marks and ghosts", () => {
 		for (const to of [8, 11]) {
 			// Act
 			zoom(to);
-			await act(() => delay(20));
+			await act(async () => delay(20));
 
 			// Assert
 			expect(ghosts("markers")).toEqual([]);
@@ -1832,7 +1832,7 @@ describe("marks and ghosts", () => {
 		// Act
 		await saveVersion();
 		await waitFor(() => expect(mapReads).toContain("v3"));
-		await act(() => delay(50));
+		await act(async () => delay(50));
 
 		// Assert
 		expect(ghostNames("branches")).toEqual(["c-s"]);

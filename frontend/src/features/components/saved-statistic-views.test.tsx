@@ -166,8 +166,15 @@ async function open() {
 	await screen.findByTestId(gridTestId.cell("G1", "name"));
 }
 
+async function openColumns() {
+	if (screen.queryByRole("dialog", { name: "Columns" }) === null)
+		await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+	return within(await screen.findByRole("dialog", { name: "Columns" }));
+}
+
 async function openMenu() {
-	await userEvent.click(screen.getByRole("button", { name: /^View: / }));
+	const columns = await openColumns();
+	await userEvent.click(columns.getByRole("button", { name: /^View/ }));
 	return within(await screen.findByRole("menu"));
 }
 
@@ -289,43 +296,20 @@ test("a saved view of statistics waits, saying it is loading, until the network 
 	).not.toHaveAttribute("aria-disabled", "true");
 });
 
-test("Save keeps a chosen statistic the statistics read has not listed yet", async () => {
-	// Arrange
-	const network = arrangeStatistics();
-	server.use(networkAtRows(network, () => new Promise(() => {})));
-	localStorage.setItem(CHOICE, JSON.stringify(["bus", "statistic:wind_share"]));
-	await open();
-	await userEvent.click(screen.getByRole("button", { name: /^View/ }));
-	const menu = within(await screen.findByRole("menu"));
-	await userEvent.click(menu.getByRole("menuitem", { name: "Save view…" }));
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Save view" }),
-	);
-	await userEvent.type(dialog.getByRole("textbox", { name: "Name" }), "Mine");
-
-	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Save" }));
-
-	// Assert
-	await waitFor(() =>
-		expect(
-			JSON.parse(localStorage.getItem(STORE) ?? "{}").state?.views[
-				"pypsa:generators"
-			]?.[0]?.columns,
-		).toContain("statistic:wind_share"),
-	);
-});
-
 test("Save leaves out a chosen custom statistic the network, once read, does not have", async () => {
 	// Arrange
 	arrangeStatistics({ custom: [] });
 	localStorage.setItem(CHOICE, JSON.stringify(["bus", "statistic:wind_share"]));
 	await open();
-	await userEvent.click(screen.getByRole("button", { name: /^View/ }));
-	const menu = within(await screen.findByRole("menu"));
+	const menu = await openMenu();
 	// The statistics read is in once Statistics can be picked.
 	await menu.findByRole("menuitemcheckbox", { name: /^Statistics, / });
-	await userEvent.click(menu.getByRole("menuitem", { name: "Save view…" }));
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(
+		(await openColumns()).getByRole("button", {
+			name: "Save current columns as a view…",
+		}),
+	);
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Save view" }),
 	);
@@ -341,6 +325,43 @@ test("Save leaves out a chosen custom statistic the network, once read, does not
 				"pypsa:generators"
 			]?.[0]?.columns,
 		).toEqual(["bus"]),
+	);
+});
+
+test("Save keeps a chosen statistic the statistics read has not listed yet", async () => {
+	// Arrange
+	const network = arrange({
+		fields: { generators: [...FIELDS, field("active", { group: "basics" })] },
+		rows: { generators: ROWS },
+		measures: MEASURES,
+		derivedValues: [{ name: "wind_share", expression: "x", unit: "%" }],
+	});
+	server.use(networkAtRows(network, () => new Promise(() => {})));
+	localStorage.setItem(
+		CHOICE,
+		JSON.stringify(["bus", "active", "statistic:wind_share"]),
+	);
+	await open();
+	await userEvent.click(
+		(await openColumns()).getByRole("button", {
+			name: "Save current columns as a view…",
+		}),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save view" }),
+	);
+	await userEvent.type(dialog.getByRole("textbox", { name: "Name" }), "Mine");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			JSON.parse(localStorage.getItem(STORE) ?? "{}").state?.views[
+				"pypsa:generators"
+			]?.[0]?.columns,
+		).toContain("statistic:wind_share"),
 	);
 });
 

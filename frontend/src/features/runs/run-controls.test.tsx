@@ -174,7 +174,7 @@ test("a running run's elapsed time ticks each second", async () => {
 	await screen.findByRole("link", { name: "Running · 42s" });
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(1000));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
 
 	// Assert
 	expect(screen.getByRole("link", { name: "Running · 43s" })).toBeVisible();
@@ -203,14 +203,14 @@ test("a run that goes queued, running, succeeded is read three times, then refre
 	);
 	expect(screen.getByRole("button", { name: "Cancel solve" })).toBeVisible();
 	runs = [run("running", 5)];
-	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
 	await screen.findByRole("link", { name: /^Running · / });
 	const before = networkReads;
 
 	// Act
 	runs = [run("succeeded")];
 	currentVersion = 6;
-	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
 
 	// Assert
 	expect(
@@ -219,7 +219,7 @@ test("a run that goes queued, running, succeeded is read three times, then refre
 	expect(await screen.findByText("V6")).toBeVisible();
 	expect(networkReads).toBeGreaterThan(before);
 	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
-	await act(() => vi.advanceTimersByTimeAsync(15000));
+	await act(async () => vi.advanceTimersByTimeAsync(15000));
 	expect(runReads).toBe(3);
 });
 
@@ -233,7 +233,7 @@ test("a run replaced by another in flight between two polls refreshes the networ
 	// Act
 	runs = [{ ...run("queued"), id: "r2" }];
 	currentVersion = 6;
-	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
 
 	// Assert
 	expect(await screen.findByText("V6")).toBeVisible();
@@ -257,8 +257,8 @@ test("a poll answered 4xx keeps the run shown and stops polling", async () => {
 	const before = runReads;
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5000));
-	await act(() => vi.advanceTimersByTimeAsync(20000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(20000));
 
 	// Assert
 	expect(runReads).toBe(before + 1);
@@ -422,7 +422,7 @@ test("Cancel solve closes, cancelling nothing, when another run replaces the one
 
 	// Act
 	runs = [{ ...run("queued"), id: "r2" }];
-	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
 
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -629,7 +629,7 @@ test("the ⋯ menu's Cancel solve keeps naming the network it was opened for aft
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name",
 			params: { project: "gb", name: "other" },
@@ -673,7 +673,7 @@ test("the ⋯ menu's Cancel solve closes, cancelling nothing, when another run t
 
 	// Act
 	runs = [{ ...run("queued"), id: "r2" }];
-	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
 
 	// Assert
 	await waitFor(() =>
@@ -900,7 +900,7 @@ async function land(location: string, landed: Run) {
 	await screen.findByRole("link", { name: /^Running · / });
 	runs = [landed];
 	currentVersion = 6;
-	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
 	return rendered;
 }
 
@@ -953,7 +953,7 @@ test("a run that lands while the Solve page is open does not toast", async () =>
 	expect(
 		await screen.findByRole("button", { name: "Failed · infeasible" }),
 	).toBeVisible();
-	await act(() => vi.advanceTimersByTimeAsync(1000));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
 	expect(screen.queryByText("Solve failed · infeasible")).toBeNull();
 });
 
@@ -968,7 +968,7 @@ test("a run that had finished when the page opened does not toast", async () => 
 	expect(
 		await screen.findByRole("button", { name: "Failed · infeasible" }),
 	).toBeVisible();
-	await act(() => vi.advanceTimersByTimeAsync(1000));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
 	expect(screen.queryByText("Solve failed · infeasible")).toBeNull();
 });
 
@@ -986,7 +986,7 @@ test("a solve cancelled from the header says so once", async () => {
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
 	await screen.findByRole("button", { name: "Cancelled" });
-	await act(() => vi.advanceTimersByTimeAsync(1000));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
 
 	// Assert
 	expect(screen.getAllByText("Solve cancelled.")).toHaveLength(1);
@@ -998,20 +998,20 @@ test("a solve cancelled from the header, its toast gone before the runs read it 
 	const dialog = await openCancel();
 	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
 	await screen.findByText("Solve cancelled.");
-	await act(() => vi.advanceTimersByTimeAsync(10_000));
+	await act(async () => vi.advanceTimersByTimeAsync(10_000));
 	await waitFor(() =>
 		expect(screen.queryByText("Solve cancelled.")).toBeNull(),
 	);
 
 	// Act
 	runs = [run("cancelled")];
-	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
 
 	// Assert
 	expect(
 		await screen.findByRole("button", { name: "Cancelled" }),
 	).toBeVisible();
-	await act(() => vi.advanceTimersByTimeAsync(1000));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
 	expect(screen.queryByText("Solve cancelled.")).toBeNull();
 });
 
@@ -1026,7 +1026,7 @@ test("a run that lands while an earlier version is open toasts, with Open to tha
 
 	// Act
 	runs = [run("failed", 0, { failure_reason: "infeasible" })];
-	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(async () => vi.advanceTimersByTimeAsync(5000));
 
 	// Assert
 	expect(await screen.findByText("Solve failed · infeasible")).toBeVisible();
@@ -1131,7 +1131,7 @@ test("an accepted cancel sends run_cancelled once", async () => {
 
 	// Assert
 	await screen.findByRole("button", { name: "Cancelled" });
-	await act(() => vi.advanceTimersByTimeAsync(1000));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
 	expect(
 		track.mock.calls.filter(([event]) => event === "run_cancelled"),
 	).toEqual([["run_cancelled"]]);
@@ -1148,6 +1148,6 @@ test("a cancel the server refuses sends no run_cancelled", async () => {
 
 	// Assert
 	await screen.findByText("The solve had finished, so it was not cancelled.");
-	await act(() => vi.advanceTimersByTimeAsync(1000));
+	await act(async () => vi.advanceTimersByTimeAsync(1000));
 	expect(track).not.toHaveBeenCalled();
 });

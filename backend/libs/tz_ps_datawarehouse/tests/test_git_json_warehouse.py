@@ -31,6 +31,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
     git_json_network_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_writer import GitWriter
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
     build_project_record_path,
@@ -275,7 +276,7 @@ class TestRefWritesAreAtomic:
     ) -> None:
         # A version ref without its current ref would read as an absent
         # network whose data is still on disk, so the pair goes in together.
-        def rejected(root: Path, updates: list[_git.RefUpdate]) -> None:
+        def rejected(root: Path, updates: list[_git.RefUpdate], **_: object) -> None:
             raise GitCommandError(["update-ref", "--stdin"], 1, "interrupted")
 
         monkeypatch.setattr(_git, "update_refs", rejected)
@@ -477,6 +478,12 @@ class TestASaveReadsItsRefsOncePerStep:
     """Once to prepare the save and once under the network lock, however many refs each
     step checks."""
 
+    @pytest.fixture()
+    def warehouse(self, tmp_path: Path) -> GitJsonNetworkWarehouse:
+        # What this counts is a git process for each read, which only the reader's off
+        # switch still starts.
+        return GitJsonNetworkWarehouse(tmp_path, long_lived_reader=False)
+
     def test_an_update_naming_its_parent(
         self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -554,15 +561,19 @@ class TestAWarehouseReadsItsCommitIdentityOnce:
 
 
 def _record_ref_patterns(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Each ref name or prefix a read asks for, whether the reader answers it or a
+    ``for-each-ref`` does."""
     patterns: list[str] = []
-    real = subprocess.run
 
-    def _recording(args: list[str], *rest: Any, **kwargs: Any) -> Any:
-        if args[1:2] == ["for-each-ref"]:
-            patterns.extend(arg for arg in args[2:] if not arg.startswith("--"))
-        return real(args, *rest, **kwargs)
+    def _recording(real: Callable[..., Any]) -> Callable[..., Any]:
+        def recorded(root: Path, *requested: str, **named: Any) -> Any:
+            patterns.extend(requested)
+            return real(root, *requested, **named)
 
-    monkeypatch.setattr(subprocess, "run", _recording)
+        return recorded
+
+    monkeypatch.setattr(_git, "read_refs", _recording(_git.read_refs))
+    monkeypatch.setattr(_git, "list_refs", _recording(_git.list_refs))
     return patterns
 
 
@@ -607,9 +618,9 @@ def _count_the_parses(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     parsed: list[str] = []
     held = _git._parse_document_blob
 
-    def counted(root: Path, commit_sha: str, entry_name: str) -> _git.ParsedDocument:
+    def counted(root: Path, commit_sha: str, entry_name: str, *rest: Any) -> _git.ParsedDocument:
         parsed.append(entry_name)
-        return held(root, commit_sha, entry_name)
+        return held(root, commit_sha, entry_name, *rest)
 
     monkeypatch.setattr(_git, "_parse_document_blob", counted)
     return parsed
@@ -673,12 +684,12 @@ class TestRecords:
         reader = GitJsonNetworkWarehouse(tmp_path)
         reads: list[str] = []
 
-        def counted(name: str) -> Callable[[Path, str], Any]:
+        def counted(name: str) -> Callable[..., Any]:
             original = getattr(_git, name)
 
-            def read(root: Path, sha: str) -> Any:
+            def read(root: Path, sha: str, **named: Any) -> Any:
                 reads.append(name)
-                return original(root, sha)
+                return original(root, sha, **named)
 
             return read
 
@@ -980,9 +991,9 @@ class TestAProjectDeletedWithItsNetworks:
         transactions: list[list[str]] = []
         real_delete_refs = _git.delete_refs
 
-        def recording(root: Path, refs: list[str]) -> None:
+        def recording(root: Path, refs: list[str], *, writer: GitWriter | None = None) -> None:
             transactions.append(refs)
-            real_delete_refs(root, refs)
+            real_delete_refs(root, refs, writer=writer)
 
         monkeypatch.setattr(_git, "delete_refs", recording)
 
@@ -1258,7 +1269,7 @@ def _run_git(root: Path, *args: str, environment: dict[str, str] | None = None) 
     ).stdout.decode()
 
 
-def _write_tree_entry_by_entry(root: Path, entries: Mapping[str, str]) -> str:
+def _write_tree_entry_by_entry(root: Path, entries: Mapping[str, str], **_: object) -> str:
     with tempfile.TemporaryDirectory() as scratch:
         environment = {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
         for name, blob_sha in sorted(entries.items()):
