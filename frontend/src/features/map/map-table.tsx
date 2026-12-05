@@ -9,7 +9,9 @@ import {
 	useCallback,
 	useContext,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import type {
@@ -25,6 +27,7 @@ import { ComponentGrid } from "@/features/components/component-grid";
 import { ADD_OUTLINE } from "@/features/components/constants";
 import { DraftMark } from "@/features/components/draft-mark";
 import { useColumnViews } from "@/features/components/use-column-views";
+import { useStartingValues } from "@/features/components/use-starting-values";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import { useTypeSeries } from "@/features/components/use-type-series";
@@ -340,6 +343,23 @@ export function MapTable({
 	const stale = useStaleDraft(project, name, pinned === undefined);
 	const editing =
 		stale === undefined && heldDraft === undefined ? scope : undefined;
+	const start = useStartingValues(editing);
+	// Counts each change of scope, the table closing and the page closing, so an add
+	// whose listings were read across one writes nothing.
+	const scopeGeneration = useRef(0);
+	const scopeKey = useRef(`${open}|${editing?.key}`);
+	useLayoutEffect(() => {
+		const key = `${open}|${editing?.key}`;
+		if (scopeKey.current === key) return;
+		scopeKey.current = key;
+		scopeGeneration.current += 1;
+	});
+	useLayoutEffect(
+		() => () => {
+			scopeGeneration.current += 1;
+		},
+		[],
+	);
 	useEffect(() => {
 		if (editing === undefined) useMapTable.getState().grid?.cancelEdit();
 	}, [editing]);
@@ -352,11 +372,14 @@ export function MapTable({
 		rowId: string;
 		colId: string;
 	}>();
-	const addRow = () => {
+	const addRow = async () => {
 		if (editing === undefined) return;
 		onClearFilter();
 		const base = noun.one;
-		const added = editing.addRow(t`New ${base}`);
+		const generation = scopeGeneration.current;
+		const starting = await start();
+		if (scopeGeneration.current !== generation) return;
+		const added = editing.addRow(t`New ${base}`, starting);
 		if (added !== undefined) setAddedFocus({ rowId: added, colId: "name" });
 	};
 	const { one } = noun;

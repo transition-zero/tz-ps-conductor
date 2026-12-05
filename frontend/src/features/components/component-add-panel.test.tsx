@@ -18,6 +18,7 @@ import axe from "axe-core";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { COLOUR_SEQUENCE } from "@/features/components/colour-sequence";
 import { useAddWay } from "@/features/components/use-add-way";
 import {
 	DRAFT_STORE,
@@ -325,6 +326,106 @@ test("one failed Add shows every error, including an untouched required field", 
 	expect(panel.getByRole("combobox", { name: /^bus/ })).toHaveFocus();
 	expect(screen.getByRole("form", { name: "Add generators" })).toBeVisible();
 	expect(await stored()).toBeUndefined();
+});
+
+test("Add fills a required reference that has one name to choose, leaves an advisory one empty, and counts the fill as no input", async () => {
+	// Arrange
+	arrange({
+		fields: FIELDS_BY_TYPE,
+		rows: {
+			...ROWS,
+			buses: [{ component_type: "Bus", name: "Z1" }] as ComponentBody[],
+		},
+	});
+	await open();
+
+	// Act
+	const panel = await openPanel();
+
+	// Assert
+	await waitFor(() =>
+		expect(panel.getByRole("combobox", { name: /^bus/ })).toHaveValue("Z1"),
+	);
+	expect(panel.getByRole("combobox", { name: /^carrier/ })).toHaveValue("");
+
+	// Act
+	await userEvent.click(panel.getByRole("textbox", { name: "Name" }));
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull(),
+	);
+	expect(
+		screen.queryByRole("dialog", { name: "Discard your input?" }),
+	).toBeNull();
+});
+
+test("Add leaves an optional port empty though its reference has one name to choose", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			...FIELDS_BY_TYPE,
+			generators: [
+				...FIELDS,
+				{
+					...field("bus2", { value_type: "string", rank: 4 }),
+					references: BUS_REFERENCE,
+				},
+			],
+		},
+		rows: {
+			...ROWS,
+			buses: [{ component_type: "Bus", name: "Z1" }] as ComponentBody[],
+		},
+	});
+	await open();
+
+	// Act
+	const panel = await openPanel();
+
+	// Assert
+	await waitFor(() =>
+		expect(panel.getByRole("combobox", { name: /^bus\b/ })).toHaveValue("Z1"),
+	);
+	expect(panel.getByRole("combobox", { name: /^bus2/ })).toHaveValue("");
+});
+
+test("a filled reference the user clears stays clear", async () => {
+	// Arrange
+	arrange({
+		fields: FIELDS_BY_TYPE,
+		rows: {
+			...ROWS,
+			buses: [{ component_type: "Bus", name: "Z1" }] as ComponentBody[],
+		},
+	});
+	await open();
+	const panel = await openPanel();
+	const bus = panel.getByRole("combobox", { name: /^bus/ });
+	await waitFor(() => expect(bus).toHaveValue("Z1"));
+
+	// Act
+	await userEvent.clear(bus);
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: [
+				...draft.entries,
+				{
+					op: "update",
+					type: "buses",
+					name: "Z1",
+					patch: { name: "Z1 north" },
+					before: { name: "Z1" },
+				},
+			],
+		}));
+	});
+	await userEvent.type(panel.getByRole("textbox", { name: "Name" }), "x");
+
+	// Assert
+	expect(bus).toHaveValue("");
 });
 
 test("Escape in a closed reference list keeps the value and asks to discard", async () => {
@@ -2809,26 +2910,31 @@ describe("several names", () => {
 		expect(nameValues(panel)).toEqual(["G1", "G2", "G3,G4"]);
 	});
 
-	test("Enter in a name adds the next name after it instead of submitting", async () => {
-		// Arrange
-		await open();
-		const panel = await openPanel();
-		await pickBus(panel, "Z1");
-		await addName(panel);
-		await userEvent.click(panel.getByRole("textbox", { name: "Name 1" }));
+	test.each([
+		"{Enter}",
+		"{Control>}{Enter}{/Control}",
+		"{Meta>}{Enter}{/Meta}",
+	])(
+		"%s in a name adds every name to the draft rather than another name",
+		async (keys) => {
+			// Arrange
+			await open();
+			const panel = await openPanel();
+			await pickBus(panel, "Z1");
+			await addName(panel);
+			await userEvent.click(panel.getByRole("textbox", { name: "Name 1" }));
 
-		// Act
-		await userEvent.keyboard("{Enter}");
+			// Act
+			await userEvent.keyboard(keys);
 
-		// Assert
-		expect(nameValues(panel)).toEqual([
-			"New generator 1",
-			"New generator 3",
-			"New generator 2",
-		]);
-		expect(panel.getByRole("textbox", { name: "Name 2" })).toHaveFocus();
-		expect(await stored()).toBeUndefined();
-	});
+			// Assert
+			await waitFor(async () =>
+				expect(
+					((await stored()) as { entries: unknown[] } | undefined)?.entries,
+				).toHaveLength(2),
+			);
+		},
+	);
 
 	test("pasting lines into the second name puts focus on the last pasted name", async () => {
 		// Arrange
@@ -2845,19 +2951,6 @@ describe("several names", () => {
 		await waitFor(() =>
 			expect(panel.getByRole("textbox", { name: "Name 3" })).toHaveFocus(),
 		);
-	});
-
-	test("Enter that confirms an IME composition adds no name", async () => {
-		// Arrange
-		await open();
-		const panel = await openPanel();
-		const name = panel.getByRole("textbox", { name: "Name" });
-
-		// Act
-		fireEvent.keyDown(name, { key: "Enter", isComposing: true });
-
-		// Assert
-		expect(panel.getAllByRole("textbox", { name: /^Name/ })).toHaveLength(1);
 	});
 
 	test("the number in a name's label follows the locale", async () => {
@@ -3540,5 +3633,344 @@ describe("separate values", () => {
 		expect(
 			panel.queryByRole("button", { name: "Separate values for P max pu" }),
 		).toBeNull();
+	});
+});
+
+describe("starting values", () => {
+	const CARRIERS = [
+		{ component_type: "Carrier", name: "gas", color: COLOUR_SEQUENCE[0] },
+	] as ComponentBody[];
+
+	function arrangeCarriers() {
+		arrange({
+			fields: {
+				...FIELDS_BY_TYPE,
+				carriers: [field("color", { value_type: "string", rank: 1 })],
+			},
+			rows: { ...ROWS, carriers: CARRIERS },
+		});
+	}
+
+	async function openCarriers() {
+		await renderWithRouter({
+			initialLocation: `${NETWORK}/components/carriers`,
+		});
+		await screen.findByTestId(gridTestId.cell("gas", "name"));
+	}
+
+	const createdBodies = async () =>
+		(
+			(await stored()) as { entries: { body: Record<string, unknown> }[] }
+		).entries.map((entry) => entry.body);
+
+	test("Add a row gives a carrier the first colour no carrier uses, drawn as a box beside its text", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Add carrier" }));
+
+		// Assert
+		await waitFor(async () =>
+			expect(await createdBodies()).toEqual([{ color: COLOUR_SEQUENCE[1] }]),
+		);
+		const added = await screen.findByTestId(
+			gridTestId.cell("New carrier 1", "color"),
+		);
+		expect(added).toHaveTextContent(COLOUR_SEQUENCE[1] ?? "");
+		expect(
+			(added.querySelector("[aria-hidden]") as HTMLElement | null)?.style
+				.backgroundColor,
+		).not.toBe("");
+	});
+
+	test("Add a row fills a required reference that has one name to choose", async () => {
+		// Arrange
+		arrange({
+			fields: FIELDS_BY_TYPE,
+			rows: {
+				...ROWS,
+				buses: [{ component_type: "Bus", name: "Z1" }] as ComponentBody[],
+			},
+		});
+		await open();
+
+		// Act
+		await userEvent.click(
+			screen.getByRole("button", { name: "Add generator" }),
+		);
+
+		// Assert
+		await waitFor(async () =>
+			expect(await createdBodies()).toEqual([{ bus: "Z1" }]),
+		);
+	});
+
+	test("separate colours give each name its own, and a name added later the next free one", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to add carriers" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Add carriers" }),
+		);
+		await setText(panel, "Name", "solar");
+		await addName(panel);
+
+		// Act
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Separate values for color/i }),
+		);
+		await addName(panel);
+
+		// Assert
+		const cells = () =>
+			panel
+				.getAllByRole("textbox", { name: /^color for /i })
+				.map((each) => (each as HTMLInputElement).value);
+		await waitFor(() =>
+			expect(cells()).toEqual([
+				"#f5c518",
+				COLOUR_SEQUENCE[1],
+				COLOUR_SEQUENCE[2],
+			]),
+		);
+
+		// Act
+		const last = panel.getAllByRole("textbox", { name: /^color for /i }).at(-1);
+		if (last === undefined) throw new Error("No colour cells");
+		await userEvent.clear(last);
+		await userEvent.type(last, "#123456");
+		await addName(panel);
+
+		// Assert
+		await waitFor(() =>
+			expect(cells()).toEqual([
+				"#f5c518",
+				COLOUR_SEQUENCE[1],
+				"#123456",
+				COLOUR_SEQUENCE[2],
+			]),
+		);
+	});
+
+	test("merging split colours back keeps a colour of the form's own following the first name", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to add carriers" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Add carriers" }),
+		);
+		await addName(panel);
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Separate values for color/i }),
+		);
+		const cells = () =>
+			panel.getAllByRole("textbox", {
+				name: /^color for /i,
+			}) as HTMLInputElement[];
+		await waitFor(() =>
+			expect(cells().map((each) => each.value)).toEqual([
+				COLOUR_SEQUENCE[1],
+				COLOUR_SEQUENCE[2],
+			]),
+		);
+		const second = cells()[1];
+		if (second === undefined) throw new Error("No second cell");
+		await userEvent.clear(second);
+		await userEvent.type(second, COLOUR_SEQUENCE[1] ?? "");
+		await waitFor(() => expect(cells()[0]).toHaveValue(COLOUR_SEQUENCE[2]));
+
+		// Act
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Single value for color/i }),
+		);
+		await setText(panel, "Name 1", "solar");
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				panel.getByLabelText("color", { exact: false, selector: "input" }),
+			).toHaveValue("#f5c518"),
+		);
+	});
+
+	test("a colour the user types into the first split cell stays theirs once merged back", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to add carriers" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Add carriers" }),
+		);
+		await addName(panel);
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Separate values for color/i }),
+		);
+		const cells = () =>
+			panel.getAllByRole("textbox", {
+				name: /^color for /i,
+			}) as HTMLInputElement[];
+		await waitFor(() => expect(cells()[0]).toHaveValue(COLOUR_SEQUENCE[1]));
+		const [first, second] = cells();
+		if (first === undefined || second === undefined)
+			throw new Error("No colour cells");
+		await userEvent.clear(second);
+		await userEvent.type(second, COLOUR_SEQUENCE[1] ?? "");
+		await waitFor(() => expect(first).toHaveValue(COLOUR_SEQUENCE[2]));
+		await userEvent.clear(first);
+		await userEvent.type(first, COLOUR_SEQUENCE[1] ?? "");
+
+		// Act
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Single value for color/i }),
+		);
+		await setText(panel, "Name 1", "solar");
+
+		// Assert
+		expect(
+			panel.getByLabelText("color", { exact: false, selector: "input" }),
+		).toHaveValue(COLOUR_SEQUENCE[1]);
+	});
+
+	test("a split colour the user cleared stays empty once merged back", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to add carriers" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Add carriers" }),
+		);
+		await addName(panel);
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Separate values for color/i }),
+		);
+		const [first] = panel.getAllByRole("textbox", {
+			name: /^color for /i,
+		}) as HTMLInputElement[];
+		if (first === undefined) throw new Error("No colour cells");
+		await waitFor(() => expect(first).toHaveValue(COLOUR_SEQUENCE[1]));
+		await userEvent.clear(first);
+
+		// Act
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Single value for color/i }),
+		);
+		await setText(panel, "Name 1", "solar");
+
+		// Assert
+		expect(
+			panel.getByLabelText("color", { exact: false, selector: "input" }),
+		).toHaveValue("");
+	});
+
+	test("a split colour cell the user clears stays clear, though it already showed its own colour", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to add carriers" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Add carriers" }),
+		);
+		await setText(panel, "Name", "wind");
+		await addName(panel);
+		await setText(panel, "Name 2", "onwind");
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Separate values for color/i }),
+		);
+		const second = panel.getByRole("textbox", { name: /^color for onwind/i });
+		await waitFor(() => expect(second).toHaveValue("#2a9d8f"));
+
+		// Act
+		await userEvent.clear(second);
+		await setText(panel, "Name 1", "onshore wind");
+
+		// Assert
+		expect(second).toHaveValue("");
+	});
+
+	test("the Add form's colour follows the name until it is changed, and each name takes its own", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to add carriers" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Add carriers" }),
+		);
+		const colour = () =>
+			panel.getByLabelText("color", { exact: false, selector: "input" });
+		await waitFor(() => expect(colour()).toHaveValue(COLOUR_SEQUENCE[1]));
+
+		// Act
+		await setText(panel, "Name", "solar");
+
+		// Assert
+		await waitFor(() => expect(colour()).toHaveValue("#f5c518"));
+		expect(
+			(
+				colour()
+					.closest('[data-slot="input-group"]')
+					?.querySelector("span[style]") as HTMLElement | null
+			)?.style.backgroundColor,
+		).toBe("rgb(245, 197, 24)");
+
+		// Act
+		await userEvent.clear(colour());
+		await userEvent.type(colour(), "#123456");
+		await setText(panel, "Name", "wind");
+
+		// Assert
+		expect(colour()).toHaveValue("#123456");
+
+		// Act
+		await userEvent.clear(colour());
+		await userEvent.type(colour(), "#f5c518");
+		await setText(panel, "Name", "solar");
+
+		// Act
+		await addName(panel);
+		await userEvent.click(
+			panel.getByRole("button", { name: "Add 2 carriers to draft" }),
+		);
+
+		// Assert
+		await waitFor(async () =>
+			expect((await createdBodies()).map((body) => body.color)).toEqual([
+				"#f5c518",
+				COLOUR_SEQUENCE[1],
+			]),
+		);
 	});
 });

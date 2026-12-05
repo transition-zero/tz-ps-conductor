@@ -19,6 +19,7 @@ import {
 	useEffect,
 	useEffectEvent,
 	useId,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -53,6 +54,7 @@ import { useAddWay } from "@/features/components/use-add-way";
 import { useColumnViews } from "@/features/components/use-column-views";
 import { useDeleteComponents } from "@/features/components/use-delete-components";
 import type { EditScope } from "@/features/components/use-edit-scope";
+import { useStartingValues } from "@/features/components/use-starting-values";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeList } from "@/features/components/use-type-list";
 import { useTypeReferences } from "@/features/components/use-type-references";
@@ -718,6 +720,22 @@ export function ComponentsPageCard({
 		fields: shownFields,
 		rows: current,
 	});
+	const start = useStartingValues(editing);
+	// Counts each change of scope and the page closing, so an add whose listings were
+	// read across one writes nothing.
+	const scopeGeneration = useRef(0);
+	const scopeKey = useRef(editing?.key);
+	useLayoutEffect(() => {
+		if (scopeKey.current === editing?.key) return;
+		scopeKey.current = editing?.key;
+		scopeGeneration.current += 1;
+	});
+	useLayoutEffect(
+		() => () => {
+			scopeGeneration.current += 1;
+		},
+		[],
+	);
 	// A row carries its component type while the type list is read again.
 	const noun = useMemo(() => {
 		const kind = componentType || (items[0]?.component_type ?? "");
@@ -788,11 +806,14 @@ export function ComponentsPageCard({
 			});
 	};
 	// Only the Add menu changes what its main click remembers.
-	const addRow = (remember: boolean) => {
+	const addRow = async (remember: boolean) => {
 		if (editing === undefined) return;
 		unhide();
 		const base = noun.one;
-		const added = editing.addRow(t`New ${base}`);
+		const generation = scopeGeneration.current;
+		const starting = await start();
+		if (scopeGeneration.current !== generation) return;
+		const added = editing.addRow(t`New ${base}`, starting);
 		if (added === undefined) return;
 		if (remember) useAddWay.getState().setWay("row");
 		setAddedFocus({ rowId: added, colId: "name" });

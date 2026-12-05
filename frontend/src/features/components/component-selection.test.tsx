@@ -891,6 +891,7 @@ const EDITING: EditScope = {
 	retry: () => {},
 	rename: () => {},
 	namesInUse: () => new Set(),
+	coloursInUse: () => new Set(),
 	addRow: () => undefined,
 	addComponents: async () => "stored",
 	applyEdit: async () => "dropped" as const,

@@ -67,6 +67,7 @@ import {
 } from "@/features/drafts/utils";
 import { FieldHelp } from "@/features/forms/field-help";
 import { hasFieldHelp } from "@/features/forms/utils";
+import { cssColour } from "@/features/networks/utils";
 import {
 	type SeriesCardContext,
 	SeriesHoverCard,
@@ -962,16 +963,13 @@ export function ComponentGrid({
 								)}
 							</span>
 						) : (
-							<span
-								className={cn(
-									"min-w-0 truncate",
-									// An italic glyph overhangs its box; the margin keeps it in line with numbers.
-									cell.kind === "default" &&
-										"-me-0.5 pe-0.5 text-foreground-faint italic",
-								)}
-							>
-								{cell.text}
-							</span>
+							<CellText
+								text={cell.text}
+								fallback={cell.kind === "default"}
+								swatch={
+									field.name === "color" ? cssColour(cell.text) : undefined
+								}
+							/>
 						);
 					const startable =
 						addsSeries && cell.kind !== "series" && canStartSeries(field, data);
@@ -1199,5 +1197,38 @@ export function ComponentGrid({
 				</SeriesOpensContext>
 			</SeriesCardSource>
 		</DeletedReferenceContext>
+	);
+}
+
+function CellText({
+	text,
+	fallback,
+	swatch,
+}: {
+	text: string;
+	fallback: boolean;
+	swatch: string | undefined;
+}) {
+	const shown = (
+		<span
+			className={cn(
+				"min-w-0 truncate",
+				// An italic glyph overhangs its box; the margin keeps it in line with numbers.
+				fallback && "-me-0.5 pe-0.5 text-foreground-faint italic",
+			)}
+		>
+			{text}
+		</span>
+	);
+	if (swatch === undefined) return shown;
+	return (
+		<span className="flex min-w-0 items-center gap-1.5">
+			<span
+				aria-hidden
+				className="size-3 shrink-0 rounded-sm border border-border-strong"
+				style={{ backgroundColor: swatch }}
+			/>
+			{shown}
+		</span>
 	);
 }

@@ -1,6 +1,6 @@
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { createContext, use } from "react";
-import type { Attributes, DraftRow } from "@/features/drafts/draft";
+import type { Attributes, Draft, DraftRow } from "@/features/drafts/draft";
 import type { AxisFingerprint } from "@/features/drafts/series-draft";
 import type { WriteOutcome } from "@/features/drafts/store";
 import type { HeldSeries } from "@/features/series/add-with-series";
@@ -55,9 +55,16 @@ export interface EditScope {
 	// The names a rename of the row keyed `key` may not take: every other row's name,
 	// and the saved name a rename gave up, which stays taken until the save.
 	namesInUse: (key: string) => ReadonlySet<string>;
-	// Appends an empty component named `<base> N`, N free, as one draft change, and
-	// answers its name at once; none when the draft took no create.
-	addRow: (base: string) => string | undefined;
+	// Every `color` the type's components hold as `draft` leaves them, else the draft
+	// shown, trimmed and lower-cased.
+	coloursInUse: (draft?: Draft) => ReadonlySet<string>;
+	// Appends a component named `<base> N`, N free, with what `start` gives for that
+	// name over the draft the write runs on, as one draft change, and answers its name
+	// at once; none when the draft took no create.
+	addRow: (
+		base: string,
+		start?: (name: string, draft: Draft | undefined) => Attributes,
+	) => string | undefined;
 	// Every body as a create, in one draft change, or none when a name is in use or
 	// repeated where the write lands. Settles a refused write too.
 	// With `series`, each one goes to every body in the same draft change, which settles
