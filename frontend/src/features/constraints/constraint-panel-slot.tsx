@@ -55,8 +55,8 @@ export interface ConstraintPanelSlotProps {
 	headingId: string;
 	onClose: () => void;
 	// As an Apply starts; what it answers hears, once the Apply is stored with nothing
-	// refused, the row it wrote and the cell to focus.
-	onApplyStart: () => (rowId: string, colId: string) => void;
+	// refused, the row it wrote, the cell to focus, and whether it added the row.
+	onApplyStart: () => (rowId: string, colId: string, added: boolean) => void;
 }
 
 export function ConstraintPanelSlot({
@@ -154,7 +154,7 @@ export function ConstraintPanelSlot({
 						).find(
 							(each) => each.status === "created" && each.body.name === named,
 						);
-						if (row !== undefined) landed(tickId(row), "name");
+						if (row !== undefined) landed(tickId(row), "name", true);
 					},
 				},
 			};
@@ -190,7 +190,7 @@ export function ConstraintPanelSlot({
 						),
 						changed.name,
 					);
-					if (outcome === "applied") landed(tickId(row), "expression");
+					if (outcome === "applied") landed(tickId(row), "expression", false);
 				},
 			},
 		};

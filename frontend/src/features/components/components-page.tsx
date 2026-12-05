@@ -1138,9 +1138,13 @@ export function ComponentsPageCard({
 	const landWhereUnmoved = () => {
 		const moved = moves.current;
 		const opened = openings.current;
-		return (rowId: string, colId: string) => {
+		return (rowId: string, colId: string, added: boolean) => {
 			if (moves.current !== moved || openings.current !== opened) return;
-			setQuickFilter("");
+			if (!added) setQuickFilter("");
+			// An added row is shown, as the components panel shows one, though the list
+			// was narrowed to other rows.
+			else if (askedToAdd) takeOff(["add", "only"]);
+			else unhide();
 			setAddedFocus({ rowId, colId });
 		};
 	};
