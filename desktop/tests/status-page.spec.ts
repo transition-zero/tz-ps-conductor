@@ -15,5 +15,4 @@ test("announces the message", () => {
 test("animates by mode, starting by default", () => {
 	expect(html("a")).toContain('<body class="start">');
 	expect(html("a", "quit")).toContain('<body class="quit">');
-	expect(html("a", "crash")).toContain('<body class="crash">');
 });

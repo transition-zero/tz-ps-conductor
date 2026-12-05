@@ -219,9 +219,7 @@ function run(): void {
 					`Backend stopped (code ${exit.code}, signal ${exit.signal}); restarting in ${restartInMs} ms`,
 				);
 				backendOrigin = undefined;
-				void window?.loadURL(
-					statusPage("Conductor stopped. Restarting…", "crash"),
-				);
+				void window?.loadURL(statusPage("Conductor stopped. Restarting…"));
 				void offerLog();
 			},
 			failed: (error) => void failed(error),
