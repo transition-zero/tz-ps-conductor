@@ -22,7 +22,6 @@ export function PanelHeader({
 	savedAs?: string;
 	subtitle?: string;
 	tag?: ReactNode;
-	// Icon buttons drawn before Close.
 	actions?: ReactNode;
 	headingId: string;
 	onClose: (() => void) | undefined;

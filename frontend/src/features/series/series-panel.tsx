@@ -356,7 +356,8 @@ export function SeriesPanel({
 				? versionText === undefined
 					? []
 					: [versionText]
-				: [lengthText]),
+				: []),
+		lengthText,
 	].join(" · ");
 
 	const failure = landing
@@ -797,7 +798,7 @@ function SeriesPanelBody({
 
 const VALUE = "value";
 
-// Below this panel width, the statistics show two tiles and Copy from… moves into
+// Below this footer width, the statistics show two tiles and Copy from… moves into
 // Load's menu.
 const NARROW_FOOTER = 384;
 

@@ -32,6 +32,7 @@ import {
 } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { seriesQueryOptions } from "@/features/series/series-read";
+import { captureResizeObservers } from "@/test/clipping";
 import { arrange, COUNTS, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import { storeInIndexedDb } from "@/test/indexed-db";
@@ -280,7 +281,9 @@ test("an earlier version's series takes no edit and says why", async () => {
 	// Assert
 	const shown = await panel();
 	expect(within(shown).getByText("Read-only")).toBeVisible();
-	expect(within(shown).getByText("p_max_pu · p.u. · Version 3")).toBeVisible();
+	expect(
+		within(shown).getByText("p_max_pu · p.u. · Version 3 · 3 hourly steps"),
+	).toBeVisible();
 	expect(
 		within(shown).getByText("An earlier version is read-only."),
 	).toBeVisible();
@@ -315,7 +318,9 @@ test("an output's series is read from the results, takes no edit and says why", 
 	const shown = await panel();
 	expect(within(shown).getByText("Read-only")).toBeVisible();
 	expect(
-		within(shown).getByText("p · MW · Output of run run12345, version 3"),
+		within(shown).getByText(
+			"p · MW · Output of run run12345, version 3 · 3 hourly steps",
+		),
 	).toBeVisible();
 	expect(within(shown).getByText("An output is read-only.")).toBeVisible();
 	await within(shown).findByRole("grid", { name: "Values of p" });
@@ -449,6 +454,62 @@ test("Download saves this series as a CSV", async () => {
 			'"2019-01-07 02:00","0.8"',
 		].join("\r\n"),
 	);
+});
+
+test("Download CSV in Load's menu saves the same CSV", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	await user.click(chip("Z2 wind"));
+	const shown = await panel();
+	await within(shown).findByRole("grid");
+
+	// Act
+	await user.click(
+		within(shown).getByRole("button", { name: "More ways to load or save" }),
+	);
+	await user.click(
+		await screen.findByRole("menuitem", { name: "Download CSV" }),
+	);
+
+	// Assert
+	expect(downloads.map((each) => each.fileName)).toEqual([
+		"Z2 wind-p_max_pu.csv",
+	]);
+});
+
+test("a narrow panel shows Mean and Range, and moves Copy from… into Load's menu", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	const resize = captureResizeObservers();
+	await user.click(chip("Z2 wind"));
+	const shown = await panel();
+	await within(shown).findByRole("grid");
+	const footer = within(shown)
+		.getByRole("button", { name: "Load CSV" })
+		.closest(".border-t");
+	Object.defineProperty(footer, "clientWidth", { value: 383 });
+
+	// Act
+	act(() => resize());
+
+	// Assert
+	await waitFor(() => expect(statistic(shown, "Range")).toBe("0.2 – 0.8"));
+	expect(statistic(shown, "Mean")).toBe("0.5");
+	expect(within(shown).queryByText("Min", { selector: "dt" })).toBeNull();
+	expect(within(shown).queryByText("NaN / ±∞", { selector: "dt" })).toBeNull();
+	expect(
+		within(shown).queryByRole("button", { name: "Copy from…" }),
+	).toBeNull();
+	await user.click(
+		within(shown).getByRole("button", { name: "More ways to load or save" }),
+	);
+	expect(
+		await screen.findByRole("menuitem", { name: "Copy from…" }),
+	).toBeVisible();
 });
 
 test("a series only the draft holds opens with the draft's values and reads nothing", async () => {
@@ -964,7 +1025,9 @@ test("an output's panel reopened after the version is solved again shows the lat
 
 	// Assert
 	const shown = await panel();
-	await within(shown).findByText("p · MW · Output of run run12345, version 3");
+	await within(shown).findByText(
+		"p · MW · Output of run run12345, version 3 · 3 hourly steps",
+	);
 	await within(shown).findByRole("grid", { name: "Values of p" });
 	expect(statistic(shown, "Max")).toBe("300");
 	expect(first).toHaveLength(1);
@@ -1035,7 +1098,7 @@ test("an output whose run cannot be read still shows its values", async () => {
 	expect(
 		await within(shown).findByRole("grid", { name: "Values of p" }),
 	).toBeInTheDocument();
-	expect(within(shown).getByText("p · MW")).toBeVisible();
+	expect(within(shown).getByText("p · MW · 3 hourly steps")).toBeVisible();
 });
 
 test("Close hands focus back to the chip's cell, after another cell took it", async () => {

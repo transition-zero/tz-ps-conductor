@@ -302,9 +302,12 @@ msgstr "{0, plural, one {Unsaved edits to # series this import replaces} other {
 
 #. placeholder {0}: formatLabel(i18n, labelOf(start), { hour })
 #. placeholder {0}: formatLabel(i18n, labelOf(start), { year: !sameYear })
+#. placeholder {0}: min[0]
 #. placeholder {1}: formatLabel(i18n, labelOf(last))
 #. placeholder {1}: i18n.date( new Date(lastTime), { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC", }, )
+#. placeholder {1}: max[0]
 #: src/components/chart/time.ts
+#: src/features/series/series-panel-statistics.tsx
 msgid "{0} – {1}"
 msgstr "{0} – {1}"
 
@@ -346,6 +349,12 @@ msgstr "{0} · output"
 #: src/features/constraints/custom-constraints.tsx
 msgid "{0} ({componentType})"
 msgstr "{0} ({componentType})"
+
+#. placeholder {0}: i18n.number(statistics.nan)
+#. placeholder {1}: i18n.number(statistics.infinite)
+#: src/features/series/series-panel-statistics.tsx
+msgid "{0} / {1}"
+msgstr "{0} / {1}"
 
 #. placeholder {0}: i18n.number(group.added.length)
 #. placeholder {0}: i18n.number(n)

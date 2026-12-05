@@ -13,7 +13,6 @@ export function SeriesPanelStatistics({
 }: {
 	statistics: SeriesStatistics;
 	withLength?: boolean;
-	// Two tiles, Mean and Range, in place of Min, Max and NaN / ±∞.
 	narrow?: boolean;
 	className?: string;
 }) {
@@ -50,7 +49,7 @@ export function SeriesPanelStatistics({
 						t`Range`,
 						min[1] === undefined
 							? ["—"]
-							: [`${min[0]} – ${max[0]}`, `${min[1]} – ${max[1]}`],
+							: [t`${min[0]} – ${max[0]}`, t`${min[1]} – ${max[1]}`],
 					] as [string, [string, string?]],
 				]
 			: [
@@ -59,7 +58,7 @@ export function SeriesPanelStatistics({
 					[
 						t`NaN / ±∞`,
 						[
-							`${i18n.number(statistics.nan)} / ${i18n.number(statistics.infinite)}`,
+							t`${i18n.number(statistics.nan)} / ${i18n.number(statistics.infinite)}`,
 						],
 					] as [string, [string, string?]],
 				]),
