@@ -271,11 +271,22 @@ def stop_durable_runtime() -> None:
     with _lock:
         if _runtime is None:
             return
+        executor_id = DBOS.executor_id
         _stop_take_over()
         # Plain destroy: destroy_registry=True would drop solve_durably's registration,
         # leaving a later start_durable_runtime() with nothing to recover interrupted work into.
         DBOS.destroy()
+        _discard_the_beat(_runtime, executor_id)
         _runtime = None
+
+
+def _discard_the_beat(runtime: DurableRuntime, executor_id: str) -> None:
+    """Runs after ``_stop_take_over``, or a cycle writes the beat again. A failure costs the
+    next process the take-over limit and no more, so it is logged."""
+    try:
+        runtime.heartbeats.discard_beat(executor_id)
+    except Exception:
+        logger.exception("could not discard the beat of executor %r", executor_id)
 
 
 def _stop_take_over() -> None:
