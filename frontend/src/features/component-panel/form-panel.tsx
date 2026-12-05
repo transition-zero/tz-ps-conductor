@@ -677,6 +677,26 @@ export function FormPanel({
 			form.setFieldValue(`values.${key}`, cells[entry.id] ?? "");
 		recheck(Object.keys(separate));
 	};
+	// An Add fills a required reference whose names hold just one, once, so a field the
+	// user then clears stays clear. The fill counts as the field's starting value.
+	const [filled, setFilled] = useState<Readonly<Record<string, string>>>({});
+	useEffect(() => {
+		if (editRow !== undefined) return;
+		for (const field of inputs) {
+			const key = keyOf(field.name);
+			const names = references.get(field.name)?.names;
+			if (
+				field.references?.strength !== "required" ||
+				names?.size !== 1 ||
+				key in filled ||
+				(form.getFieldValue(`values.${key}`) ?? "") !== ""
+			)
+				continue;
+			const [only = ""] = names;
+			form.setFieldValue(`values.${key}`, only);
+			setFilled((current) => ({ ...current, [key]: only }));
+		}
+	}, [editRow, inputs, references, filled, form]);
 	// A reference's check waits on its names, so it runs again once they are read.
 	useEffect(() => {
 		for (const [field] of references) {
@@ -693,7 +713,8 @@ export function FormPanel({
 		values.names[0]?.text !== defaults.names[0]?.text ||
 		inputs.some(
 			(field) =>
-				values.values[keyOf(field.name)] !== defaults.values[keyOf(field.name)],
+				values.values[keyOf(field.name)] !==
+				(filled[keyOf(field.name)] ?? defaults.values[keyOf(field.name)]),
 		);
 	useEffect(() => {
 		onUnsavedChange?.(unsaved);

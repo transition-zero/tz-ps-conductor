@@ -327,6 +327,39 @@ test("one failed Add shows every error, including an untouched required field", 
 	expect(await stored()).toBeUndefined();
 });
 
+test("Add fills a required reference that has one name to choose, leaves an advisory one empty, and counts the fill as no input", async () => {
+	// Arrange
+	arrange({
+		fields: FIELDS_BY_TYPE,
+		rows: {
+			...ROWS,
+			buses: [{ component_type: "Bus", name: "Z1" }] as ComponentBody[],
+		},
+	});
+	await open();
+
+	// Act
+	const panel = await openPanel();
+
+	// Assert
+	await waitFor(() =>
+		expect(panel.getByRole("combobox", { name: /^bus/ })).toHaveValue("Z1"),
+	);
+	expect(panel.getByRole("combobox", { name: /^carrier/ })).toHaveValue("");
+
+	// Act
+	await userEvent.click(panel.getByRole("textbox", { name: "Name" }));
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull(),
+	);
+	expect(
+		screen.queryByRole("dialog", { name: "Discard your input?" }),
+	).toBeNull();
+});
+
 test("Escape in a closed reference list keeps the value and asks to discard", async () => {
 	// Arrange
 	await open();
