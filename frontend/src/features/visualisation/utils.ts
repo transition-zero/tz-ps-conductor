@@ -811,17 +811,20 @@ export function readsResults(
 	);
 }
 
-/** The component types a formula's references name, once each; none it cannot tell. */
-export function typesRead(expression: string): string[] {
+/** The measures a formula calls with no type, such as `congestion_rent()`. */
+export function unscopedMeasures(expression: string): string[] {
 	const language = new Set(listLanguageFunctions());
-	// A measure called with no type, such as congestion_rent(), reads types only an
-	// answer names.
-	const unscoped = calledFunctions(expression).some(
+	return calledFunctions(expression).filter(
 		(name) =>
 			!language.has(resolveAlias(name)) &&
 			new RegExp(`(^|[^\\w.])${name}\\s*\\(\\s*\\)`).test(expression),
 	);
-	return unscoped
+}
+
+/** The component types a formula's references name, once each; none it cannot tell. */
+export function typesRead(expression: string): string[] {
+	// A measure called with no type reads types only an answer names.
+	return unscopedMeasures(expression).length > 0
 		? []
 		: [...new Set(namedReferences(expression).map(({ type }) => type.name))];
 }

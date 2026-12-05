@@ -1992,6 +1992,11 @@ msgstr "{what} by {x}"
 msgid "{what} over time"
 msgstr "{what} over time"
 
+#. placeholder {0}: card.component_type
+#: src/features/visualisation/table-settings.tsx
+msgid "{wide}() also reads components other than {many}. Name the component: {wide}({0})."
+msgstr "{wide}() also reads components other than {many}. Name the component: {wide}({0})."
+
 #. placeholder {0}: i18n.number(number)
 #: src/features/networks/network-facts.tsx
 msgid "{word} on v{0}"
@@ -4462,6 +4467,10 @@ msgstr "edit {count} series"
 #: src/ui/editable.tsx
 msgid "Edit {label}"
 msgstr "Edit {label}"
+
+#: src/features/visualisation/table-settings.tsx
+msgid "Edit {name}"
+msgstr "Edit {name}"
 
 #: src/features/drafts/utils.ts
 msgid "edit {parts}"
@@ -9370,6 +9379,10 @@ msgstr "This draft holds over {cap} values."
 msgid "This formula could not be worked out"
 msgstr "This formula could not be worked out"
 
+#: src/features/visualisation/table-settings.tsx
+msgid "This gives one number, not one per {one}, so there is nothing to split into rows. Write the value for each {one}; the table adds each column up."
+msgstr "This gives one number, not one per {one}, so there is nothing to split into rows. Write the value for each {one}; the table adds each column up."
+
 #: src/features/map/map-page.tsx
 msgid "This network has no buses"
 msgstr "This network has no buses"
@@ -9421,6 +9434,18 @@ msgstr "This server does not import {framework} files."
 #: src/features/runs/solve-form.tsx
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
+
+#: src/features/visualisation/table-settings.tsx
+msgid "This table already has this formula."
+msgstr "This table already has this formula."
+
+#: src/features/visualisation/table-card.tsx
+msgid "This table could not be worked out"
+msgstr "This table could not be worked out"
+
+#: src/features/visualisation/table-settings.tsx
+msgid "This table lists {many}, and {other} is another component. Use an attribute of the {one}, or change the table's Component."
+msgstr "This table lists {many}, and {other} is another component. Use an attribute of the {one}, or change the table's Component."
 
 #: src/features/components/use-column-views.ts
 msgid "This type no longer has any of its columns."

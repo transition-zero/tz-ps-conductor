@@ -14,6 +14,7 @@ import {
 	getCheckNetworkDerivedValuesMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getPreviewNetworkExpressionMockHandler,
 	getQueryNetworkValuesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
@@ -2710,6 +2711,8 @@ const FILTERED_METRIC: Card = {
 
 async function writeMetricFormula() {
 	serve([FILTERED_METRIC]);
+	// A slow run reaches the box's paused preview before the test ends.
+	server.use(getPreviewNetworkExpressionMockHandler());
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("figure", { name: "Capacity" });
 	await userEvent.click(
@@ -6022,6 +6025,313 @@ test("a formula written again under another name is not added twice", async () =
 	// Assert
 	await pastSavePause();
 	expect(puts()).toEqual([]);
+});
+
+test("Write a formula… on a table refuses a formula over every component or over another component, before it joins the table", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: /Write a formula/ }),
+	);
+	const expression = await screen.findByRole("textbox", { name: "Expression" });
+
+	// Act
+	await userEvent.type(expression, "sum(Generator.p_nom)");
+
+	// Assert
+	expect(
+		await screen.findByText(/^This gives one number, not one per generator/),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+
+	// Act
+	await userEvent.clear(expression);
+	await userEvent.type(expression, "Bus.marginal_price");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			/^This table lists generators, and Bus is another component/,
+		),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("a written formula's column opens again in Edit formula, and the edit replaces it in place under its name", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([
+		{
+			...TABLE,
+			sort: { column: 2, descending: true },
+			row_filter: [{ column: RATIO.id, operator: ">", values: ["0.3"] }],
+		},
+	]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+
+	// Act
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit Cost per efficiency" }),
+	);
+	const expression = await screen.findByRole("textbox", { name: "Expression" });
+	expect(expression).toHaveValue(RATIO.expression);
+	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
+		"Cost per efficiency",
+	);
+	await userEvent.clear(expression);
+	await userEvent.type(expression, "Generator.marginal_cost / Generator.p_nom");
+	const apply = screen.getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Assert
+	await pastSavePause();
+	expect(savedCard("table")).toMatchObject({
+		columns: [
+			attribute("Generator.p_nom"),
+			attribute("Generator.marginal_cost"),
+			{
+				id: "formula:Generator.marginal_cost / Generator.p_nom",
+				name: "Cost per efficiency",
+				expression: "Generator.marginal_cost / Generator.p_nom",
+			},
+		],
+		sort: { column: 2, descending: true },
+		row_filter: [
+			{
+				column: "formula:Generator.marginal_cost / Generator.p_nom",
+				operator: ">",
+				values: ["0.3"],
+			},
+		],
+	});
+});
+
+test("Edit formula refuses a formula another column already has, and keeps Apply off", async () => {
+	// Arrange
+	const capital: Formula = {
+		id: "formula:Generator.capital_cost",
+		name: "Capital",
+		expression: "Generator.capital_cost",
+		unit: null,
+	};
+	respond = tableAnswer;
+	serve([
+		{
+			...TABLE,
+			columns: [attribute("Generator.p_nom"), capital, RATIO],
+		},
+	]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit Cost per efficiency" }),
+	);
+	const expression = await screen.findByRole("textbox", { name: "Expression" });
+
+	// Act
+	await userEvent.clear(expression);
+	await userEvent.type(expression, capital.expression);
+
+	// Assert
+	expect(
+		await screen.findByText("This table already has this formula."),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("Write a formula… on a table allows a reduction over time", async () => {
+	// Arrange
+	current = { ...current, results_run_id: "run-1" };
+	respond = tableAnswer;
+	serve([TABLE]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: /Write a formula/ }),
+	);
+
+	// Act
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Expression" }),
+		"sum(Generator.p, over=time)",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled(),
+	);
+	expect(screen.queryByText(/^This gives one number/)).toBeNull();
+});
+
+test("Write a formula… on a table refuses a measure called with no type unless it reads only the table's component", async () => {
+	// Arrange
+	current = { ...current, results_run_id: "run-1" };
+	respond = tableAnswer;
+	serve([TABLE]);
+	server.use(
+		getPreviewNetworkExpressionMockHandler(),
+		getGetFrameworkMeasuresMockHandler({
+			measures: [
+				measure("supply"),
+				{ ...measure("demand"), component_types: ["Generator", "Link"] },
+			],
+			built_ins: [],
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: /Write a formula/ }),
+	);
+	const expression = await screen.findByRole("textbox", { name: "Expression" });
+
+	// Act
+	await userEvent.type(expression, "supply()");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"supply() also reads components other than generators. Name the component: supply(Generator).",
+		),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+
+	// Act
+	await userEvent.clear(expression);
+	await userEvent.type(expression, "demand()");
+
+	// Assert
+	expect(
+		await screen.findByText(/^demand\(\) also reads components other than/),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("Write a formula… on a table refuses a measure called with no type when it has no rows of the table's component, and keeps an explicit other component refused beside one", async () => {
+	// Arrange
+	current = { ...current, results_run_id: "run-1" };
+	respond = tableAnswer;
+	serve([TABLE]);
+	server.use(
+		getPreviewNetworkExpressionMockHandler(),
+		getGetFrameworkMeasuresMockHandler({
+			measures: [
+				{ ...measure("price"), component_types: ["Bus"] },
+				measure("supply"),
+			],
+			built_ins: [],
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: /Write a formula/ }),
+	);
+	const expression = await screen.findByRole("textbox", { name: "Expression" });
+
+	// Act
+	await userEvent.type(expression, "price()");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			/^This table lists generators, and Bus is another component/,
+		),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+
+	// Act
+	await userEvent.clear(expression);
+	await userEvent.type(expression, "supply() + Bus.marginal_price");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			/^This table lists generators, and Bus is another component/,
+		),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("Edit formula on a saved column the table now refuses keeps Apply off for a new name alone", async () => {
+	// Arrange
+	const refused: Formula = {
+		id: "formula:sum(Generator.p_nom)",
+		name: "All capacity",
+		expression: "sum(Generator.p_nom)",
+		unit: null,
+	};
+	respond = tableAnswer;
+	serve([
+		{
+			...TABLE,
+			columns: [
+				attribute("Generator.p_nom"),
+				attribute("Generator.marginal_cost"),
+				refused,
+			],
+		},
+	]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit All capacity" }),
+	);
+
+	// Act
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Name" }),
+		" renamed",
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(/^This gives one number, not one per generator/),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("a table the server refuses shows the server's reason, not that the request is not valid", async () => {
+	// Arrange
+	respond = () => {
+		throw HttpResponse.json(
+			{
+				type: "/problems/validation-failed",
+				title: "Validation failed",
+				status: 422,
+				detail: "the request is not valid",
+				errors: [
+					{
+						location: "body.group_by",
+						message: "the formula has no components to group",
+					},
+				],
+			},
+			{ status: 422, headers: { "content-type": "application/problem+json" } },
+		);
+	};
+	serve([TABLE]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const table = await card("p_nom and 2 more by carrier");
+	expect(
+		await within(table).findByText("This table could not be worked out"),
+	).toBeVisible();
+	expect(table).toHaveTextContent("the formula has no components to group");
+	expect(table).not.toHaveTextContent("the request is not valid");
 });
 
 test("a new component clears the table's column conditions with its columns", async () => {

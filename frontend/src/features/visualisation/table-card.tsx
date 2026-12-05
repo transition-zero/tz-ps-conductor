@@ -360,6 +360,7 @@ export function TableCard({
 				problem.detail?.includes(expression),
 			)
 		: undefined;
+	const refused = problem?.errors?.[0]?.message;
 	const typeNoun = typePlural(catalogue.framework, card.component_type);
 	const ignored =
 		page.conditions.length > 0 ? (answer?.ignored_page_keys ?? []) : [];
@@ -380,6 +381,12 @@ export function TableCard({
 				}
 			>
 				{problem.detail}
+			</ChartCardState>
+		);
+	else if (problem?.type === "/problems/validation-failed" && refused)
+		content = (
+			<ChartCardState title={t`This table could not be worked out`}>
+				{refused}
 			</ChartCardState>
 		);
 	else if (query.error)

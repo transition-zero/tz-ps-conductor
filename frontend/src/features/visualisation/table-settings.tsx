@@ -1,6 +1,7 @@
 import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { useLingui } from "@lingui/react/macro";
+import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -11,7 +12,7 @@ import {
 	columnChecklistMatch,
 } from "@/components/column-checklist";
 import { useGroupLabels } from "@/features/components/use-group-labels";
-import { typeLabel, typePlural } from "@/features/networks/utils";
+import { typeLabel, typeNounOne, typePlural } from "@/features/networks/utils";
 import {
 	formulaSettings,
 	ROWS_COLUMN,
@@ -34,6 +35,8 @@ import {
 	groupingsOf,
 	nameOf,
 	readsResults,
+	shapeOf,
+	unscopedMeasures,
 	valueChoices,
 	writtenFormula,
 } from "@/features/visualisation/utils";
@@ -44,6 +47,7 @@ import {
 	Blocks,
 	Columns3,
 	GripVerticalIcon,
+	PencilIcon,
 	Rows3,
 } from "@/ui/icons";
 import { Label } from "@/ui/label";
@@ -83,7 +87,7 @@ export function TableSettings({
 	const { t, i18n } = useLingui();
 	const id = useId();
 	const groupLabels = useGroupLabels();
-	const [writing, setWriting] = useState(false);
+	const [writing, setWriting] = useState<Formula | "new" | null>(null);
 	const [query, setQuery] = useState("");
 	const [flash, setFlash] = useState<readonly string[]>([]);
 	const solved = network.results_run_id != null;
@@ -94,23 +98,85 @@ export function TableSettings({
 		if (card.columns.some(({ id }) => id === formula.id)) return;
 		onChange(withColumns(card, [...card.columns, formula]));
 	};
+	const tableType = catalogue.types.find(
+		({ component_type }) => component_type === card.component_type,
+	);
+	const one = typeNounOne(tableType?.url_token ?? "") ?? card.component_type;
+	const many = typePlural(catalogue.framework, card.component_type);
+	// A column is one value per component of the table's type, which the table adds up.
+	const refusal = (expression: string) => {
+		if (!solved && readsResults(expression, catalogue.descriptions))
+			return t`Reads results; solve this version first.`;
+		if (
+			writing !== "new" &&
+			card.columns.some(
+				({ id }) =>
+					id === writtenFormula(expression, "").id && id !== writing?.id,
+			)
+		)
+			return t`This table already has this formula.`;
+		// A measure called with no type reads only the types it has rows of.
+		const measures = unscopedMeasures(expression).flatMap((name) => {
+			const measure = catalogue.measures.find((each) => each.name === name);
+			return measure ? [{ name, types: measure.component_types ?? null }] : [];
+		});
+		const other = [
+			...namedReferences(expression).map(({ type }) => type.name),
+			...measures.flatMap(({ types }) =>
+				types && !types.includes(card.component_type) ? types : [],
+			),
+		].find((type) => type !== card.component_type);
+		if (other !== undefined)
+			return t`This table lists ${many}, and ${other} is another component. Use an attribute of the ${one}, or change the table's Component.`;
+		// The table never sends its Component, so the server reads every type the measure covers.
+		const wide = measures.find(
+			({ types }) => types?.length !== 1 || types[0] !== card.component_type,
+		)?.name;
+		if (wide !== undefined)
+			return t`${wide}() also reads components other than ${many}. Name the component: ${wide}(${card.component_type}).`;
+		const shape = shapeOf(
+			expression,
+			catalogue.descriptions,
+			catalogue.measures,
+			catalogue.builtIns,
+		);
+		if (shape?.components === false)
+			return t`This gives one number, not one per ${one}, so there is nothing to split into rows. Write the value for each ${one}; the table adds each column up.`;
+		return undefined;
+	};
+	// In place, so the column keeps its position, its sort and its conditions.
+	const replace = (old: Formula, formula: Formula) => {
+		if (card.columns.some(({ id }) => id === formula.id && id !== old.id))
+			return;
+		onChange({
+			...card,
+			columns: card.columns.map((column) =>
+				column.id === old.id ? formula : column,
+			),
+			...(card.row_filter && {
+				row_filter: card.row_filter.map((condition) =>
+					condition.column === old.id
+						? { ...condition, column: formula.id }
+						: condition,
+				),
+			}),
+		});
+	};
 	if (writing)
 		return (
 			<CustomiseFormula
 				visible
 				network={network}
-				initial=""
-				initialName=""
-				refusal={(expression) =>
-					!solved && readsResults(expression, catalogue.descriptions)
-						? t`Reads results; solve this version first.`
-						: undefined
-				}
+				initial={writing === "new" ? "" : writing.expression}
+				initialName={writing === "new" ? "" : givenName(writing)}
+				refusal={refusal}
 				onApply={(expression, name) => {
-					setWriting(false);
-					add(writtenFormula(expression, name));
+					setWriting(null);
+					const formula = writtenFormula(expression, name);
+					if (writing === "new") add(formula);
+					else replace(writing, formula);
 				}}
-				onClose={() => setWriting(false)}
+				onClose={() => setWriting(null)}
 				onHide={onHide}
 			/>
 		);
@@ -332,6 +398,7 @@ export function TableSettings({
 														)
 													}
 													onRemove={() => check(formula, false)}
+													onEdit={() => setWriting(formula)}
 												/>
 											)),
 										}
@@ -379,7 +446,7 @@ export function TableSettings({
 								size="sm"
 								disabled={full || card.component_type === ""}
 								className="w-full justify-start"
-								onClick={() => setWriting(true)}
+								onClick={() => setWriting("new")}
 							>
 								<span className="text-primary italic">{FORMULA}</span>
 								{t`Write a formula…`}
@@ -461,6 +528,7 @@ function TableSettingsColumn({
 	flash,
 	onFlashed,
 	onRemove,
+	onEdit,
 }: {
 	formula: Formula;
 	name: string;
@@ -469,6 +537,7 @@ function TableSettingsColumn({
 	flash: boolean;
 	onFlashed: () => void;
 	onRemove: () => void;
+	onEdit: () => void;
 }) {
 	const { t } = useLingui();
 	const id = useId();
@@ -502,11 +571,15 @@ function TableSettingsColumn({
 		search: [],
 	};
 	return (
-		<div ref={ref} data-table-column className={cn(isDragging && "opacity-50")}>
+		<div
+			ref={ref}
+			data-table-column
+			className={cn("flex items-center", isDragging && "opacity-50")}
+		>
 			<ColumnChecklistRow
 				id={id}
 				item={item}
-				className={cn(flash && "animate-type-reveal-glow")}
+				className={cn("min-w-0 flex-1", flash && "animate-type-reveal-glow")}
 				onAnimationEnd={onFlashed}
 				onChange={onRemove}
 				handle={
@@ -523,6 +596,23 @@ function TableSettingsColumn({
 					</Button>
 				}
 			/>
+			{authored(formula) && !readOnly && (
+				<Button
+					variant="ghost"
+					size="icon-xs"
+					aria-label={t`Edit ${name}`}
+					className="text-muted-foreground"
+					onClick={onEdit}
+				>
+					<PencilIcon />
+				</Button>
+			)}
 		</div>
 	);
 }
+
+/** The name a person gave a written formula; empty where it is named by its text. */
+const givenName = (formula: Formula) =>
+	formula.name === writtenFormula(formula.expression, "").name
+		? ""
+		: formula.name;
