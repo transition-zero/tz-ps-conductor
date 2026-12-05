@@ -52,11 +52,15 @@ class StepInvocation:
 
 @dataclass(frozen=True)
 class CurrentStep:
+    """``is_cancel_requested`` lets a long step, such as a solve, stop the work it waits on
+    (decision 6 of #1439)."""
+
     workflow_run_id: str
     step_key: str
     solve_params: SolveParamsByFramework
     object_store: ObjectStore
     workflow_run_store: WorkflowRunStore
+    is_cancel_requested: Callable[[], bool]
 
 
 @dataclass(frozen=True)
@@ -111,6 +115,7 @@ class _ActiveRun:
                 self.solve_params,
                 self.object_store,
                 self.workflow_run_store,
+                self.report.is_cancel_requested,
             )
         )
         write_steps = self._build_step_writer(invocation.definition)
@@ -121,6 +126,11 @@ class _ActiveRun:
         except StepNotRecordedError:
             raise
         except asyncio.CancelledError:
+            self.report.record_step_cancelled(step_key)
+            raise
+        except RunCancelledError:
+            # No write here: the run's end writes this record, and a store that failed here
+            # would end a cancelled run as failed.
             self.report.record_step_cancelled(step_key)
             raise
         except Exception as error:
@@ -137,8 +147,8 @@ class _ActiveRun:
         return self.outputs.normalise_output(step_key, output)
 
     async def _validate_not_cancelled(self, step_key: str) -> None:
-        """A step that runs when the cancel comes, such as a solve, runs to its end and keeps
-        its output; the run stops before the next step."""
+        """A step that runs when the cancel comes keeps its output, and the run stops before
+        the next step. The solve step is the exception: it stops the network run it waits on."""
         if await asyncio.to_thread(self.report.is_cancel_requested):
             raise RunCancelledError(f"the run was cancelled before the step {step_key!r}")
 

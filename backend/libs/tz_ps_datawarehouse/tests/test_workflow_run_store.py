@@ -10,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     EmptyIdempotencyKeyError,
+    ExecutorHeartbeatStore,
     IdempotencyConflictError,
     IdempotencyKeyTooLongError,
     SavedProjectSpan,
@@ -973,6 +974,149 @@ def test_a_retry_of_a_stored_workflow_run_answers_the_first_run_rather_than_the_
 
     # Assert
     assert retried == created
+
+
+_NOW = 1_800_000_000.0
+
+_TAKEOVER_SECONDS = 300.0
+
+_SINCE = _NOW - _TAKEOVER_SECONDS
+
+# Before any run of this suite, so the end of a cancelled run moves the last use forward.
+_LONG_AGO = datetime(2020, 1, 1, tzinfo=UTC)
+
+
+def test_a_cancel_of_a_run_a_live_process_holds_marks_it_and_leaves_it_running(
+    store: WorkflowRunStore, heartbeat_store: ExecutorHeartbeatStore
+) -> None:
+    """The step too: the process that holds the run is the one that ends its steps, so a
+    cancel that ended them would show a step as cancelled while it still runs."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.mark_running(_RUN)
+    store.record_steps(_RUN, [_build_running("solve")])
+    heartbeat_store.record_beat("executor-1", _NOW)
+
+    # Act
+    answer = store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert answer is RecordResult.APPLIED
+    read = store.get(_RUN)
+    assert (read.status, read.is_cancel_requested) == (WorkflowRunStatus.RUNNING, True)
+    assert [step.status for step in store.list_steps(_RUN)] == [StepStatus.RUNNING]
+
+
+def test_a_cancel_of_a_run_no_live_process_holds_ends_it_as_cancelled(
+    store: WorkflowRunStore, heartbeat_store: ExecutorHeartbeatStore
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    heartbeat_store.record_beat("executor-1", _SINCE - 1.0)
+
+    # Act
+    answer = store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert answer is RecordResult.APPLIED
+    read = store.get(_RUN)
+    assert (read.status, read.is_cancel_requested) == (WorkflowRunStatus.CANCELLED, True)
+    assert read.finished_at is not None
+
+
+def test_a_cancel_of_a_run_whose_executor_never_beat_ends_it_as_cancelled(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    # Act
+    store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert store.get(_RUN).status is WorkflowRunStatus.CANCELLED
+
+
+def test_a_cancel_of_an_unheld_run_ends_its_running_steps(
+    store: WorkflowRunStore,
+) -> None:
+    """The run ends at once because no live process holds it, so no process is left to end
+    the step; a reader would otherwise see a running step on an ended run."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_steps(_RUN, [_build_running("solve")])
+
+    # Act
+    store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert [step.status for step in store.list_steps(_RUN)] == [StepStatus.CANCELLED]
+
+
+def test_a_cancel_of_an_unheld_run_frees_its_workflow(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+    store.record_cancel("first", _SINCE)
+
+    # Act
+    _create_stored(store, "second")
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_a_cancel_of_an_unheld_run_clears_the_note_it_waited_under(
+    store: WorkflowRunStore,
+) -> None:
+    """A run that no process can run carries the note that it waits for one, which is the
+    run this cancel ends. A reader of the cancelled run must not still read that it waits."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_note(_RUN, "executor-1", "waiting for a process with step package 'costs'")
+
+    # Act
+    store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert store.get(_RUN).note is None
+
+
+def test_a_cancel_of_an_unheld_run_starts_the_cache_of_its_outputs(
+    store: WorkflowRunStore,
+) -> None:
+    """The end of a run is the first use of its outputs, as it is when a held run ends.
+    Without it, a run whose outputs were last read before the limit is swept at once."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_outputs_used(_RUN, _LONG_AGO)
+
+    # Act
+    store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    listed = store.list_runs_with_unused_outputs(_LONG_AGO + timedelta(seconds=1))
+    assert [record.run_id for record in listed] == []
+
+
+def test_a_cancel_of_a_run_that_has_ended_changes_nothing(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.SUCCEEDED)
+
+    # Act
+    answer = store.record_cancel(_RUN, _SINCE)
+
+    # Assert
+    assert answer is RecordResult.CONFLICT
+    read = store.get(_RUN)
+    assert (read.status, read.is_cancel_requested) == (WorkflowRunStatus.SUCCEEDED, False)
+
+
+def test_a_cancel_of_a_run_that_nobody_created_is_not_found(store: WorkflowRunStore) -> None:
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.record_cancel(_RUN, _SINCE)
 
 
 def _end_run(store: WorkflowRunStore, run_id: str = _RUN) -> None:
