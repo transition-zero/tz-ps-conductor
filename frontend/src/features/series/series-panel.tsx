@@ -348,6 +348,8 @@ export function SeriesPanel({
 	const subtitle = [
 		field.name,
 		...unitPart,
+		// The count before the run or version, which then truncates first.
+		lengthText,
 		...(output
 			? outputText === undefined
 				? []
@@ -357,7 +359,6 @@ export function SeriesPanel({
 					? []
 					: [versionText]
 				: []),
-		lengthText,
 	].join(" · ");
 
 	const failure = landing
@@ -632,7 +633,7 @@ function SeriesPanelBody({
 	useLayoutEffect(() => {
 		const bar = footer.current;
 		if (bar === null) return;
-		// An unmeasured footer (width 0) counts as wide.
+		// jsdom has no layout and measures 0: keep the wide default there.
 		const update = () =>
 			setNarrow(bar.clientWidth > 0 && bar.clientWidth < NARROW_FOOTER);
 		update();

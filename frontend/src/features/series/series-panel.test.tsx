@@ -282,7 +282,7 @@ test("an earlier version's series takes no edit and says why", async () => {
 	const shown = await panel();
 	expect(within(shown).getByText("Read-only")).toBeVisible();
 	expect(
-		within(shown).getByText("p_max_pu · p.u. · Version 3 · 3 hourly steps"),
+		within(shown).getByText("p_max_pu · p.u. · 3 hourly steps · Version 3"),
 	).toBeVisible();
 	expect(
 		within(shown).getByText("An earlier version is read-only."),
@@ -319,7 +319,7 @@ test("an output's series is read from the results, takes no edit and says why", 
 	expect(within(shown).getByText("Read-only")).toBeVisible();
 	expect(
 		within(shown).getByText(
-			"p · MW · Output of run run12345, version 3 · 3 hourly steps",
+			"p · MW · 3 hourly steps · Output of run run12345, version 3",
 		),
 	).toBeVisible();
 	expect(within(shown).getByText("An output is read-only.")).toBeVisible();
@@ -469,6 +469,10 @@ test("Download CSV in Load's menu saves the same CSV", async () => {
 	await user.click(
 		within(shown).getByRole("button", { name: "More ways to load or save" }),
 	);
+	expect(
+		await screen.findByRole("menuitem", { name: "Download CSV" }),
+	).toBeVisible();
+	expect(screen.queryByRole("menuitem", { name: "Copy from…" })).toBeNull();
 	await user.click(
 		await screen.findByRole("menuitem", { name: "Download CSV" }),
 	);
@@ -479,7 +483,7 @@ test("Download CSV in Load's menu saves the same CSV", async () => {
 	]);
 });
 
-test("a narrow panel shows Mean and Range, and moves Copy from… into Load's menu", async () => {
+test("a panel under 384px shows Mean and Range, and moves Copy from… into Load's menu", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	countReads();
@@ -491,24 +495,34 @@ test("a narrow panel shows Mean and Range, and moves Copy from… into Load's me
 	const footer = within(shown)
 		.getByRole("button", { name: "Load CSV" })
 		.closest(".border-t");
-	Object.defineProperty(footer, "clientWidth", { value: 383 });
+	let width = 384;
+	Object.defineProperty(footer, "clientWidth", { get: () => width });
+	act(() => resize());
+	const terms = () =>
+		within(shown)
+			.getAllByRole("term")
+			.map((each) => each.textContent);
+	expect(terms()).toEqual(["Mean", "Min", "Max", "NaN / ±∞"]);
+	expect(
+		within(shown).getByRole("button", { name: "Copy from…" }),
+	).toBeVisible();
 
 	// Act
+	width = 383;
 	act(() => resize());
 
 	// Assert
-	await waitFor(() => expect(statistic(shown, "Range")).toBe("0.2 – 0.8"));
-	expect(statistic(shown, "Mean")).toBe("0.5");
-	expect(within(shown).queryByText("Min", { selector: "dt" })).toBeNull();
-	expect(within(shown).queryByText("NaN / ±∞", { selector: "dt" })).toBeNull();
+	await waitFor(() => expect(terms()).toEqual(["Mean", "Range"]));
+	expect(statistic(shown, "Range")).toBe("0.2 – 0.8");
 	expect(
 		within(shown).queryByRole("button", { name: "Copy from…" }),
 	).toBeNull();
 	await user.click(
 		within(shown).getByRole("button", { name: "More ways to load or save" }),
 	);
+	await user.click(await screen.findByRole("menuitem", { name: "Copy from…" }));
 	expect(
-		await screen.findByRole("menuitem", { name: "Copy from…" }),
+		await screen.findByRole("dialog", { name: "Copy from another series" }),
 	).toBeVisible();
 });
 
@@ -1026,7 +1040,7 @@ test("an output's panel reopened after the version is solved again shows the lat
 	// Assert
 	const shown = await panel();
 	await within(shown).findByText(
-		"p · MW · Output of run run12345, version 3 · 3 hourly steps",
+		"p · MW · 3 hourly steps · Output of run run12345, version 3",
 	);
 	await within(shown).findByRole("grid", { name: "Values of p" });
 	expect(statistic(shown, "Max")).toBe("300");

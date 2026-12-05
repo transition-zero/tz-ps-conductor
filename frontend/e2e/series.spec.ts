@@ -284,7 +284,9 @@ async function copyInto(dialog: Locator) {
 }
 
 async function removeSeries(page: Page, panel: Locator, component: string) {
-	await panel.getByRole("button", { name: "Remove series", exact: true }).click();
+	await panel
+		.getByRole("button", { name: "Remove series", exact: true })
+		.click();
 	const confirm = page.getByRole("dialog", {
 		name: `Remove the p_max_pu series of ${component}?`,
 	});

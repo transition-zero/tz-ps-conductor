@@ -516,6 +516,7 @@ function CopySeriesContent({
 					) : (
 						<SeriesPanelStatistics
 							withLength
+							className="max-sm:grid-cols-3"
 							statistics={seriesStatistics(sourceData.values)}
 						/>
 					)}
