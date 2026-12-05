@@ -1146,6 +1146,7 @@ export function loneReferenceTarget(
 ): { componentType: string; token: string } | undefined {
 	if (
 		field.is_output ||
+		field.required !== true ||
 		field.references?.strength !== "required" ||
 		field.references.also_catalogue === true
 	)

@@ -579,9 +579,9 @@ export function useTypeEditScope({
 					typed,
 				),
 			namesInUse: (key) => taken(readDraft(project, name), key),
-			coloursInUse: () =>
+			coloursInUse: (draft = readDraft(project, name)) =>
 				new Set(
-					overlayRows(readDraft(project, name), type, componentType, items)
+					overlayRows(draft, type, componentType, items)
 						.filter((each) => each.status !== "deleted")
 						.flatMap((each) =>
 							typeof each.body.color === "string"
@@ -593,13 +593,12 @@ export function useTypeEditScope({
 			// name is known, and the row drawn, at once.
 			addRow: (base, start) => {
 				let added: string | undefined;
-				// Taken on the first run alone: a replay sees the row it added, whose
-				// colour would then count as in use.
-				let body: Attributes | undefined;
 				void write((record) => {
 					const name = nextFreeName(base, taken(record, ""));
-					body ??= start?.(name);
-					const next = createComponent(record, type, { ...body, name });
+					const next = createComponent(record, type, {
+						...start?.(name, record),
+						name,
+					});
 					added = next === record ? undefined : name;
 					return next;
 				});

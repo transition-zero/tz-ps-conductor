@@ -97,8 +97,8 @@ const RECOGNISED: ReadonlyMap<string, string> = new Map([
 
 /**
  * The colour a new component named `name` takes: its conventional colour where the
- * name is recognised, else the first of the sequence `inUse` lacks, else the sequence
- * again from the start once every colour is taken.
+ * name is recognised, else the first of the sequence `inUse` lacks, else one the
+ * name picks once every colour is taken.
  */
 export function colourFor(name: string, inUse: ReadonlySet<string>): string {
 	const recognised = RECOGNISED.get(
@@ -106,5 +106,10 @@ export function colourFor(name: string, inUse: ReadonlySet<string>): string {
 	);
 	if (recognised !== undefined) return recognised;
 	const free = COLOUR_SEQUENCE.find((colour) => !inUse.has(colour));
-	return free ?? COLOUR_SEQUENCE[inUse.size % COLOUR_SEQUENCE.length] ?? "";
+	if (free !== undefined) return free;
+	// Every colour is taken: the name picks one, so a batch spreads over them.
+	let hash = 0;
+	for (const unit of name)
+		hash = (hash * 31 + (unit.codePointAt(0) ?? 0)) >>> 0;
+	return COLOUR_SEQUENCE[hash % COLOUR_SEQUENCE.length] ?? "";
 }

@@ -361,6 +361,36 @@ test("Add fills a required reference that has one name to choose, leaves an advi
 	).toBeNull();
 });
 
+test("Add leaves an optional port empty though its reference has one name to choose", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			...FIELDS_BY_TYPE,
+			generators: [
+				...FIELDS,
+				{
+					...field("bus2", { value_type: "string", rank: 4 }),
+					references: BUS_REFERENCE,
+				},
+			],
+		},
+		rows: {
+			...ROWS,
+			buses: [{ component_type: "Bus", name: "Z1" }] as ComponentBody[],
+		},
+	});
+	await open();
+
+	// Act
+	const panel = await openPanel();
+
+	// Assert
+	await waitFor(() =>
+		expect(panel.getByRole("combobox", { name: /^bus\b/ })).toHaveValue("Z1"),
+	);
+	expect(panel.getByRole("combobox", { name: /^bus2/ })).toHaveValue("");
+});
+
 test("a filled reference the user clears stays clear", async () => {
 	// Arrange
 	arrange({
@@ -3775,6 +3805,49 @@ describe("starting values", () => {
 				panel.getByLabelText("color", { exact: false, selector: "input" }),
 			).toHaveValue("#f5c518"),
 		);
+	});
+
+	test("a colour the user types into the first split cell stays theirs once merged back", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to add carriers" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Add carriers" }),
+		);
+		await addName(panel);
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Separate values for color/i }),
+		);
+		const cells = () =>
+			panel.getAllByRole("textbox", {
+				name: /^color for /i,
+			}) as HTMLInputElement[];
+		await waitFor(() => expect(cells()[0]).toHaveValue(COLOUR_SEQUENCE[1]));
+		const [first, second] = cells();
+		if (first === undefined || second === undefined)
+			throw new Error("No colour cells");
+		await userEvent.clear(second);
+		await userEvent.type(second, COLOUR_SEQUENCE[1] ?? "");
+		await waitFor(() => expect(first).toHaveValue(COLOUR_SEQUENCE[2]));
+		await userEvent.clear(first);
+		await userEvent.type(first, COLOUR_SEQUENCE[1] ?? "");
+
+		// Act
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Single value for color/i }),
+		);
+		await setText(panel, "Name 1", "solar");
+
+		// Assert
+		expect(
+			panel.getByLabelText("color", { exact: false, selector: "input" }),
+		).toHaveValue(COLOUR_SEQUENCE[1]);
 	});
 
 	test("a split colour cell the user clears stays clear, though it already showed its own colour", async () => {

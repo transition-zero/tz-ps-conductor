@@ -6,8 +6,11 @@ import {
 	loneReferenceTarget,
 	referenceRowsQueryOptions,
 } from "@/features/components/utils";
-import { type Attributes, overlayRows } from "@/features/drafts/draft";
-import { readDraft } from "@/features/drafts/store";
+import {
+	type Attributes,
+	type Draft,
+	overlayRows,
+} from "@/features/drafts/draft";
 
 /**
  * Reads what a new component of the scope's type starts with and answers it by the
@@ -17,7 +20,7 @@ import { readDraft } from "@/features/drafts/store";
  */
 export function useStartingValues(
 	editing: EditScope | undefined,
-): () => Promise<(name: string) => Attributes> {
+): () => Promise<(name: string, draft: Draft | undefined) => Attributes> {
 	const queryClient = useQueryClient();
 	return async () => {
 		if (editing === undefined) return () => ({});
@@ -40,10 +43,9 @@ export function useStartingValues(
 		const colours = fields.some(
 			(field) => field.name === "color" && !field.is_output,
 		);
-		// Named against the draft as the row is made, which may have moved on while
-		// the listings were read.
-		return (added) => {
-			const draft = readDraft(project, name);
+		// Named against the draft the write runs on, which may have moved on while the
+		// listings were read, and lacks the row being added.
+		return (added, draft) => {
 			const lone = listings.flatMap(({ field, target, items }) => {
 				const names = overlayRows(
 					draft,
@@ -60,7 +62,9 @@ export function useStartingValues(
 			});
 			return {
 				...Object.fromEntries(lone),
-				...(colours && { color: colourFor(added, editing.coloursInUse()) }),
+				...(colours && {
+					color: colourFor(added, editing.coloursInUse(draft)),
+				}),
 			};
 		};
 	};

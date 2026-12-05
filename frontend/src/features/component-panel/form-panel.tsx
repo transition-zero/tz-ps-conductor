@@ -663,15 +663,25 @@ export function FormPanel({
 	const recheck = (keys: readonly string[]) => {
 		for (const key of keys) void form.validateField(`values.${key}`, "change");
 	};
+	// Merging split colours back to one: the colour the name left holds goes on
+	// following it where it was the form's own, and stays the user's where they typed it.
+	const keepColourOf = (
+		cells: Readonly<Record<number, string>>,
+		id: number,
+	) => {
+		const key = keyOf(COLOUR);
+		const kept = cells[id];
+		if (kept !== undefined && kept === autoColours[id])
+			setFilled((held) => ({ ...held, [key]: kept }));
+		else setFilled(({ [key]: _, ...held }) => held);
+	};
 	const toggleSeparate = (field: FieldDescription) => {
 		const key = keyOf(field.name);
 		const { separate, names } = form.state.values;
 		const cells = separate[key];
 		if (field.name === COLOUR) {
-			// A merged colour of the form's own goes on following the first name.
-			const first = cells?.[names[0]?.id ?? -1];
-			if (first !== undefined && first === autoColours[names[0]?.id ?? -1])
-				setFilled((held) => ({ ...held, [key]: first }));
+			const first = names[0]?.id ?? -1;
+			if (cells !== undefined) keepColourOf(cells, first);
 			setAutoColours({});
 			setSplitAuto(
 				cells === undefined &&
@@ -703,11 +713,8 @@ export function FormPanel({
 	// Down to one name, each separate field takes that name's text as its single value.
 	const singleFrom = (entry: NameEntry) => {
 		const { separate } = form.state.values;
-		// A colour of the form's own goes on following the name left.
-		const colourKey = keyOf(COLOUR);
-		const kept = separate[colourKey]?.[entry.id];
-		if (kept !== undefined && kept === autoColours[entry.id])
-			setFilled((held) => ({ ...held, [colourKey]: kept }));
+		const colourCells = separate[keyOf(COLOUR)];
+		if (colourCells !== undefined) keepColourOf(colourCells, entry.id);
 		setAutoColours({});
 		setSplitAuto(false);
 		form.setFieldValue("separate", {});
@@ -770,7 +777,7 @@ export function FormPanel({
 		const inUse = new Set(editing.coloursInUse());
 		for (const entry of values.names)
 			if (!ours(entry.id))
-				inUse.add((colourCells[entry.id] ?? "").toLowerCase());
+				inUse.add((colourCells[entry.id] ?? "").trim().toLowerCase());
 		const assigned: Record<number, string> = {};
 		for (const entry of values.names) {
 			if (!ours(entry.id)) continue;
