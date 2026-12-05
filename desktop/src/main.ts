@@ -28,6 +28,7 @@ import {
 	sweepSolversAtStartUp,
 } from "./gurobi.ts";
 import { isMcpServed } from "./mcp.ts";
+import { parseNotice } from "./notifications.ts";
 import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
@@ -757,7 +758,39 @@ function run(): void {
 		};
 	}
 
+	// Held until it settles: one the garbage collector takes no longer hears its click.
+	const notices = new Set<Notification>();
+
+	function showNotice(value: unknown): Promise<boolean> {
+		const notice = parseNotice(value);
+		if (notice === undefined || !Notification.isSupported()) {
+			return Promise.resolve(false);
+		}
+		return new Promise((resolve) => {
+			const shown = new Notification(notice);
+			const settle = (clicked: boolean) => {
+				notices.delete(shown);
+				resolve(clicked);
+			};
+			shown.on("click", () => {
+				if (window !== undefined) {
+					if (window.isMinimized()) {
+						window.restore();
+					}
+					window.show();
+					app.focus({ steal: true });
+				}
+				settle(true);
+			});
+			shown.on("close", () => settle(false));
+			shown.on("failed", () => settle(false));
+			notices.add(shown);
+			shown.show();
+		});
+	}
+
 	function handleBridge(): void {
+		ipcMain.handle("notifications:show", fromBackend(showNotice));
 		ipcMain.handle(
 			"product-tips:token",
 			fromBackend(() => productTips.token),

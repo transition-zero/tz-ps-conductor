@@ -1892,6 +1892,7 @@ msgid "{title}: {facetTitle}"
 msgstr "{title}: {facetTitle}"
 
 #: src/features/runs/run-tray-row.tsx
+#: src/features/runs/use-ending-notices.ts
 msgid "{title}. {meaning}"
 msgstr "{title}. {meaning}"
 
@@ -3773,6 +3774,7 @@ msgid "Couldn't rename {from}."
 msgstr "Couldn't rename {from}."
 
 #: src/features/runs/run-tray-row.tsx
+#: src/features/runs/use-ending-notices.ts
 msgid "Couldn't solve {name}"
 msgstr "Couldn't solve {name}"
 
@@ -7071,6 +7073,10 @@ msgstr "Point these at a component your draft keeps to save."
 msgid "Power"
 msgstr "Power"
 
+#: src/features/runs/use-ending-notices.ts
+msgid "Power flow did not converge everywhere. Check the warnings before you use the results."
+msgstr "Power flow did not converge everywhere. Check the warnings before you use the results."
+
 #: src/features/history/compare-table.tsx
 msgid "Present"
 msgstr "Present"
@@ -8335,8 +8341,13 @@ msgid "Solved {0}"
 msgstr "Solved {0}"
 
 #: src/features/runs/run-tray-row.tsx
+#: src/features/runs/use-ending-notices.ts
 msgid "Solved {name}"
 msgstr "Solved {name}"
+
+#: src/features/runs/use-ending-notices.ts
+msgid "Solved {name}, partly converged"
+msgstr "Solved {name}, partly converged"
 
 #: src/features/solve/solve-page.tsx
 #: src/features/welcome/welcome-dialog.tsx
@@ -9536,9 +9547,17 @@ msgstr "Too many values"
 msgid "Too much data"
 msgstr "Too much data"
 
+#: src/features/runs/use-ending-notices.ts
+msgid "Took {took}"
+msgstr "Took {took}"
+
 #: src/features/runs/run-tray-row.tsx
 msgid "Took {took} · {when}"
 msgstr "Took {took} · {when}"
+
+#: src/features/runs/use-ending-notices.ts
+msgid "Took {took} · objective {objective}"
+msgstr "Took {took} · objective {objective}"
 
 #: src/components/chart/readout.tsx
 #: src/features/visualisation/table-card.tsx

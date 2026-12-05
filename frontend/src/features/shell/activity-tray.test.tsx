@@ -5,7 +5,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { useImportTray } from "@/features/networks/use-import-tray";
 import { useDismissedRuns } from "@/features/runs/use-dismissed-runs";
 import {
@@ -437,4 +437,104 @@ test("after three failed reads the tray says it cannot check on solves, and keep
 		await tray.findByText("Can't check on solves. Trying again."),
 	).toBeVisible();
 	expect(tray.getByText("Solving base-2030")).toBeVisible();
+});
+
+function notifications(clicked = false) {
+	const show = vi.fn(async () => clicked);
+	window.desktop = { notifications: { show } };
+	const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+	onTestFinished(() => {
+		delete window.desktop;
+		hasFocus.mockRestore();
+	});
+	return { show, hasFocus };
+}
+
+async function settle(...runs: Run[]) {
+	vi.useFakeTimers({
+		shouldAdvanceTime: true,
+		toFake: ["setInterval", "clearInterval"],
+	});
+	const view = await showTray(aRun());
+	await screen.findByRole("button", { name: "Activity: 1 running" });
+	server.use(getListRunsMockHandler(page(...runs)));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+	return view;
+}
+
+test("a solve that fails while the window is unfocused is notified with the tray's words", async () => {
+	// Arrange
+	const { show } = notifications();
+
+	// Act
+	await settle(
+		aRun({
+			status: "failed",
+			failure_reason: "infeasible",
+			finished_at: minutesAgo(0),
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(show).toHaveBeenCalledWith({
+			title: "Couldn't solve base-2030",
+			subtitle: "North Sea",
+			body: "Infeasible. The solver found no dispatch that meets every constraint.",
+		}),
+	);
+	expect(show).toHaveBeenCalledOnce();
+});
+
+test("clicking the notification of a solve that succeeded opens its Solve page", async () => {
+	// Arrange
+	const { show } = notifications(true);
+
+	// Act
+	const { router } = await settle(
+		aRun({
+			status: "succeeded",
+			started_at: minutesAgo(4),
+			finished_at: minutesAgo(0),
+			objective: null,
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/North Sea/networks/base-2030/solve",
+		),
+	);
+	expect(show).toHaveBeenCalledWith({
+		title: "Solved base-2030",
+		subtitle: "North Sea",
+		body: "Took 4m 0s",
+	});
+	expect(router.state.location.search).toEqual({ run: "run-1" });
+});
+
+test("nothing is notified while the window is focused", async () => {
+	// Arrange
+	const { show, hasFocus } = notifications();
+	hasFocus.mockReturnValue(true);
+
+	// Act
+	await settle(aRun({ status: "succeeded", finished_at: minutesAgo(0) }));
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Activity" })).toBeVisible();
+	expect(show).not.toHaveBeenCalled();
+});
+
+test("nothing is notified for a cancelled solve", async () => {
+	// Arrange
+	const { show } = notifications();
+
+	// Act
+	await settle(aRun({ status: "cancelled", finished_at: minutesAgo(0) }));
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Activity" })).toBeVisible();
+	expect(show).not.toHaveBeenCalled();
 });

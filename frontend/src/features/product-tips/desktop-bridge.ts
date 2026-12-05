@@ -1,3 +1,4 @@
+import type { DesktopNotifications } from "@/features/runs/desktop-bridge";
 import type { DesktopWelcome } from "@/features/welcome/desktop-bridge";
 
 /** The desktop app's `DesktopProductTips` (`desktop/src/product-tips.ts`). */
@@ -15,6 +16,8 @@ declare global {
 			/** Absent from a desktop build older than its product tips. */
 			readonly productTips?: DesktopProductTips;
 			readonly welcome?: DesktopWelcome;
+			/** Absent from a desktop build older than its notifications. */
+			readonly notifications?: DesktopNotifications;
 		};
 	}
 }
