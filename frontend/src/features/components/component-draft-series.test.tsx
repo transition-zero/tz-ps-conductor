@@ -3,6 +3,7 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import axe from "axe-core";
+import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { axisFingerprint } from "@/features/drafts/series-draft";
@@ -17,6 +18,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
+import { server } from "@/test/server";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -283,6 +285,31 @@ test("Delete removes no series from a draft on another time axis, and says why",
 	expect(
 		((await stored()) as { seriesRemoved?: object } | undefined)?.seriesRemoved,
 	).toBeUndefined();
+});
+
+test("Delete removes no series while the time axis cannot be read, and says why", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	server.use(
+		http.get("*/api/projects/:project/networks/:name", ({ request }) =>
+			new URL(request.url).searchParams.get("version") === null
+				? undefined
+				: HttpResponse.json({ title: "Down" }, { status: 500 }),
+		),
+	);
+	await open();
+	await user.click(cell("Z2 wind", "p_max_pu"));
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The series were not removed: the time axis could not be read.",
+		),
+	).toBeVisible();
+	expect(cell("Z2 wind", "p_max_pu")).toHaveTextContent("24 steps");
 });
 
 test("an import leaves the cell of a series only the draft holds as it is", async () => {

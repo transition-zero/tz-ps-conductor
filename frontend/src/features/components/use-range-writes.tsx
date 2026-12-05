@@ -111,6 +111,7 @@ export function useRangeWrites({
 	series,
 	draftSeries = NO_SERIES,
 	timesteps,
+	timestepsFailed = false,
 	ticked,
 	shownTicked,
 	noun,
@@ -130,6 +131,7 @@ export function useRangeWrites({
 	// The series of `series` that only the draft holds; their removal leaves no marker.
 	draftSeries?: TypeSeries;
 	timesteps?: readonly string[];
+	timestepsFailed?: boolean;
 	ticked: readonly string[];
 	shownTicked: readonly string[];
 	noun: TypeNoun;
@@ -348,6 +350,13 @@ export function useRangeWrites({
 	const removeSeriesCells = (
 		cells: readonly { row: DraftRow; field: string }[],
 	) => {
+		if (timestepsFailed) {
+			toast.add({
+				title: t`The series were not removed: the time axis could not be read.`,
+				type: "error",
+			});
+			return;
+		}
 		const addresses = cells.map(({ row, field }) => ({
 			type: editing.type,
 			attribute: field,

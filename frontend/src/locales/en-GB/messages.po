@@ -9159,6 +9159,10 @@ msgid "The series were not removed: the draft changed while they waited."
 msgstr "The series were not removed: the draft changed while they waited."
 
 #: src/features/components/use-range-writes.tsx
+msgid "The series were not removed: the time axis could not be read."
+msgstr "The series were not removed: the time axis could not be read."
+
+#: src/features/components/use-range-writes.tsx
 msgid "The series were not removed: they were not saved to your draft."
 msgstr "The series were not removed: they were not saved to your draft."
 

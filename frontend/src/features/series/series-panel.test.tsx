@@ -80,10 +80,11 @@ const SOLVED: ComponentOutputs = {
 function answer(
 	values: NetworkSeries["series"][string][string][string],
 	attribute = "p_max_pu",
+	timesteps: readonly string[] = LABELS,
 ): NetworkSeries {
 	return {
 		version_id: "v7",
-		timesteps: LABELS,
+		timesteps: [...timesteps],
 		series: { generators: { [attribute]: { "Z2 wind": values } } },
 	};
 }
@@ -92,13 +93,14 @@ function answer(
 function countReads(
 	handler = getGetNetworkSeriesMockHandler,
 	values: NetworkSeries["series"][string][string][string] = [0.2, "NaN", 0.8],
+	timesteps: readonly string[] = LABELS,
 ) {
 	const reads: URL[] = [];
 	server.use(
 		handler(({ request }) => {
 			const url = new URL(request.url);
 			reads.push(url);
-			return answer(values, url.searchParams.get("attribute") ?? "");
+			return answer(values, url.searchParams.get("attribute") ?? "", timesteps);
 		}),
 	);
 	return reads;
@@ -551,7 +553,7 @@ test("moving over the chart shows the step's date and value alone, and highlight
 	await waitFor(() => expect(row("2")).toHaveClass("bg-brand-soft!"));
 	expect(row("0")).not.toHaveClass("bg-brand-soft!");
 	const readout = shown.querySelector('[data-slot="chart-readout"]');
-	expect(readout).toHaveTextContent(/^\S.*0\.8$/);
+	expect(readout).toHaveTextContent(/^7 Jan 2019, 02:00\s*0\.8$/);
 	expect(readout).not.toHaveTextContent("p_max_pu");
 });
 
@@ -573,6 +575,7 @@ test("over a bucket of many hours the chart highlights one row, its first", asyn
 	countReads(
 		getGetNetworkSeriesMockHandler,
 		year.map(() => 0.5),
+		year,
 	);
 	stubPlotRect(600, 200);
 	await open();

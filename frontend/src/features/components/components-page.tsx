@@ -129,6 +129,7 @@ import { Card } from "@/ui/card";
 import {
 	CopyIcon,
 	DownloadIcon,
+	ListFilterIcon,
 	Loader2Icon,
 	Maximize2Icon,
 	Minimize2Icon,
@@ -1304,9 +1305,19 @@ export function ComponentsPageCard({
 												</Toggle>
 											)}
 										{only.size > 0 && (
-											<span className="flex h-7 min-w-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm">
-												<span className="truncate">
+											<span className="flex h-7 min-w-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm @max-5xl/toolbar:ps-2">
+												<ListFilterIcon
+													aria-hidden
+													className="hidden size-3.5 shrink-0 @max-5xl/toolbar:inline"
+												/>
+												<span className="truncate @max-5xl/toolbar:sr-only">
 													{t`Only ${onlyCount} ${lower}`}
+												</span>
+												<span
+													aria-hidden
+													className="hidden tabular-nums @max-5xl/toolbar:inline"
+												>
+													{onlyCount}
 												</span>
 												<button
 													type="button"
@@ -1419,6 +1430,7 @@ export function ComponentsPageCard({
 								<ComponentGrid
 									ref={grid}
 									timesteps={axis}
+									timestepsFailed={axisError !== undefined}
 									label={label}
 									seriesLink={seriesLink}
 									fields={columnFields}
