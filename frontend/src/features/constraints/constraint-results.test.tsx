@@ -482,9 +482,6 @@ test("an export holds each constraint's results, not its cells", async () => {
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Export" }));
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /^CSV \(all columns\)/ }),
-	);
 
 	// Assert
 	await waitFor(() => expect(downloads).toHaveLength(1));

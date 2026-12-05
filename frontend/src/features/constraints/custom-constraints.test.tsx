@@ -236,7 +236,7 @@ describe("Export", () => {
 		expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		expect((await downloads[0]?.text)?.split(/\r?\n/)[0]).toBe(
-			'"name","expression","description"',
+			'"name","expression","value","slack","dual","binding","description"',
 		);
 	});
 

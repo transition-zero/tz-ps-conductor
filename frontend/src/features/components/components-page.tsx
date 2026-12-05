@@ -1470,7 +1470,7 @@ export function ComponentsPageCard({
 									// No column is hidden, so the shown columns are all of them.
 									<Button
 										variant="ghost"
-										disabled={!showsGrid}
+										disabled={!showsGrid || allColumnsWait}
 										onClick={() => exportCsv(true)}
 										title={t`Export`}
 										className="@max-sm/toolbar:px-1.5"
