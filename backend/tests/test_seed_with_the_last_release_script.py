@@ -37,6 +37,9 @@ if arguments[:1] == ["api"]:
     refusal = os.environ.get("FAKE_GH_API_EXIT")
     if refusal:
         sys.exit(int(refusal))
+    if os.environ.get("FAKE_GH_API_PARTIAL"):
+        print("2026-01-01T00:00:00Z\tv0.0.1")
+        sys.exit(1)
     releases = os.environ.get("FAKE_RELEASES")
     if releases is None:
         tag = os.environ.get("FAKE_TAG", "")
@@ -323,7 +326,20 @@ def test_a_first_run_whose_listing_it_cannot_read_fails(tmp_path: Path) -> None:
 
     # Assert
     assert run.returncode == 1
-    assert "nothing to read back" in run.stderr
+    assert "could not be read to its end" in run.stderr
+
+
+def test_a_listing_that_fails_after_a_page_pins_nothing(tmp_path: Path) -> None:
+    """gh prints a page before it fails, and the newest release can be on a page it never
+    reached, so the partial answer must not be pinned or installed."""
+    # Act
+    run = _run_script(tmp_path, {"FAKE_GH_API_PARTIAL": "1"}, *_work_arguments(tmp_path))
+
+    # Assert
+    assert run.returncode == 1
+    assert "could not be read to its end" in run.stderr
+    assert not (tmp_path / "work" / _CHECKOUT / "release").exists()
+    assert not any(isinstance(call, list) and call[:2] == ["gh", "release"] for call in run.calls)
 
 
 def test_a_seeding_that_failed_fails_the_run(tmp_path: Path) -> None:

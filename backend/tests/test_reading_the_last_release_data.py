@@ -12,6 +12,7 @@ them and skips them.
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -174,7 +175,7 @@ def test_the_inline_series_reads_back_with_the_values_the_last_release_wrote(
     values = _read_series(opened_root, expected)
 
     # Assert
-    assert values == expected["values"]
+    assert _spell_the_non_finite(values) == _spell_the_non_finite(expected["values"])
 
 
 def test_the_parquet_series_reads_back_whole_with_the_values_the_last_release_wrote(
@@ -232,6 +233,36 @@ def test_the_solved_version_reads_back_through_the_results_read(opened_root: _Se
     # Assert
     assert network.version == expected["version_id"]
     _assert_the_components(_read_components(network), expected["components"], "the results read")
+
+
+def test_the_undeclared_values_an_import_kept_read_back(opened_root: _Seeded) -> None:
+    """The imported file carries a column the registry declares nothing about, which the
+    release kept in the component's `unmapped` mapping. A read that dropped that mapping
+    answers a component the file's own values are missing from."""
+    # Arrange
+    expected = opened_root.manifest["unmapped"]
+
+    # Act
+    network = Project.get(opened_root.project).get_network(expected["network"])
+    read = _read_components(network)
+
+    # Assert
+    held = read[(expected["component_type"], expected["component_name"])]
+    assert held["unmapped"] == expected["values"]
+
+
+def _spell_the_non_finite(values: list[Any]) -> list[Any]:
+    """A read answers a non-finite number as its spelling, and NaN is equal to nothing,
+    not even itself, so both sides of the comparison take the spelling."""
+    return [_spell(value) for value in values]
+
+
+def _spell(value: Any) -> Any:
+    if not isinstance(value, float) or math.isfinite(value):
+        return value
+    if math.isnan(value):
+        return "NaN"
+    return "Infinity" if value > 0 else "-Infinity"
 
 
 def _assert_the_version_facts(read: dict[str, Any], expected: dict[str, Any], where: str) -> None:

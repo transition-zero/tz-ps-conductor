@@ -86,7 +86,8 @@ def test_a_night_whose_release_went_out_anyway_does_not_say_it_was_held_back(
     tmp_path: Path,
 ) -> None:
     """The nightly does not wait on every leg, and a reader told that no nightly exists
-    looks for a release blocker that is not there."""
+    looks for a release blocker that is not there. The sentence says nothing about whether
+    a nightly was published, which this script is never told."""
     # Act
     plan = _plan(
         tmp_path,
@@ -98,8 +99,8 @@ def test_a_night_whose_release_went_out_anyway_does_not_say_it_was_held_back(
     # Assert
     assert plan["action"] == "create"
     assert "| The last release's data | failed |" in plan["body.md"]
-    assert "released anyway" in plan["body.md"]
-    assert "no nightly was released" not in plan["body.md"]
+    assert "only a leg the release does not wait on failed" in plan["body.md"]
+    assert "released" not in plan["body.md"]
 
 
 def test_a_night_that_failed_a_leg_the_release_waits_on_says_it_was_held_back(

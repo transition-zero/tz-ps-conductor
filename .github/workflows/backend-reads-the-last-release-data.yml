@@ -21,10 +21,6 @@ on:
 permissions:
   contents: read
 
-# `--no-group registry` keeps the codegen-only pypsa pin, read by generate_registry.py, out
-# of CI: installing it makes the solver look provisioned, silently skipping the tests that
-# assert the un-provisioned path. `--no-group calliope-registry` does the same for the
-# Calliope pin read by generate_calliope_registry.py.
 defaults:
   run:
     working-directory: backend
@@ -39,11 +35,12 @@ jobs:
       # The python this build's own tests run on. The release is installed on the python
       # its own wheel allows instead.
       UV_PYTHON: ${{ inputs.python }}
-      # scripts/seed-with-the-last-release.sh reads the release listing and downloads the
-      # wheel with gh.
-      GH_TOKEN: ${{ github.token }}
     steps:
+      # The job installs and runs a published release's own code, so it keeps every
+      # credential out of the environment that code sees.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -54,12 +51,21 @@ jobs:
       - name: Set up Python ${{ env.UV_PYTHON }}
         run: uv python install ${{ env.UV_PYTHON }}
 
+      # `--no-group registry` keeps the codegen-only pypsa pin, read by
+      # generate_registry.py, out of CI: installing it makes the solver look provisioned,
+      # silently skipping the tests that assert the un-provisioned path. `--no-group
+      # calliope-registry` does the same for the Calliope pin read by
+      # generate_calliope_registry.py.
       - name: Sync dependencies
         run: >-
           uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
           --no-install-package calliope
 
       - name: Fill a storage root with the last release, then read it with this build
+        env:
+          # scripts/seed-with-the-last-release.sh reads the release listing and downloads
+          # the wheel with gh.
+          GH_TOKEN: ${{ github.token }}
         run: >-
           uv run pytest tests/test_reading_the_last_release_data.py --last-release-data
           --durations=30

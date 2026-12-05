@@ -22,6 +22,10 @@ PARQUET_NETWORK = "hourly-demand"
 IMPORTED_NETWORK = "imported-market"
 SOLVED_NETWORK = "solved-market"
 IMPORT_ID = "seed-import"
+# A column the registry declares nothing about, which the import keeps in the component's
+# `unmapped` mapping rather than as an attribute.
+UNMAPPED_COLUMN = "seed_note"
+UNMAPPED_VALUE = "kept by the import"
 INLINE_TIMESTEP_COUNT = 12
 PARQUET_TIMESTEP_COUNT = 600
 SLICE_OFFSET = 100
@@ -49,7 +53,7 @@ def _fill_the_root(project_class: object, arguments: argparse.Namespace) -> dict
     project = project_class.create(PROJECT, "written by the release before this build")
     inline_values = _add_the_inline_network(project)
     parquet_values = _add_the_parquet_network(project)
-    _import_a_network_file(project, arguments.root)
+    unmapped = _import_a_network_file(project, arguments.root)
     run = _solve_a_network_of_its_own(project, arguments.kind)
     return {
         "tag": arguments.tag,
@@ -80,6 +84,7 @@ def _fill_the_root(project_class: object, arguments: argparse.Namespace) -> dict
             "limit": SLICE_LIMIT,
             "values": parquet_values[SLICE_OFFSET : SLICE_OFFSET + SLICE_LIMIT],
         },
+        "unmapped": unmapped,
         "run": run,
     }
 
@@ -101,6 +106,11 @@ def _add_the_inline_network(project: object) -> list[float]:
     older = _build_values(INLINE_TIMESTEP_COUNT, offset=0.0)
     _save_a_market(project, INLINE_NETWORK, older)
     current = _build_values(INLINE_TIMESTEP_COUNT, offset=7.25)
+    # Two non-finite numbers, which the stored document holds as spellings rather than as
+    # numbers: a read that answers 0.0, or drops the value, fails. They go in the network
+    # no solve reads, because a solver refuses them.
+    current[-2] = float("nan")
+    current[-1] = float("inf")
     _save_a_further_version(project, INLINE_NETWORK, current)
     return current
 
@@ -147,13 +157,14 @@ def _save_a_further_version(project: object, name: str, values: list[float]) -> 
     )
 
 
-def _import_a_network_file(project: object, root: Path) -> None:
+def _import_a_network_file(project: object, root: Path) -> dict[str, object]:
     import pypsa
 
     reference = pypsa.Network()
     reference.set_snapshots(_build_timesteps(4))
     reference.add("Bus", "electricity")
     reference.add("Load", "demand", bus="electricity", p_set=250.0)
+    reference.loads[UNMAPPED_COLUMN] = UNMAPPED_VALUE
     path = root.parent / "imported.nc"
     reference.export_to_netcdf(str(path))
     project.import_network(
@@ -163,6 +174,28 @@ def _import_a_network_file(project: object, root: Path) -> None:
         title="imported by the last release",
         import_id=IMPORT_ID,
     )
+    return _record_the_unmapped_value(project)
+
+
+# The import keeps an undeclared column in `unmapped`, and a read that drops that mapping
+# answers a component the file's own values are missing from. A release that keeps none
+# fails the seeding, because the manifest must claim nothing the root does not hold.
+def _record_the_unmapped_value(project: object) -> dict[str, object]:
+    network = project.get_network(IMPORTED_NETWORK)
+    [load] = [
+        component
+        for component in network.components
+        if component.component_type == "Load" and component.name == "demand"
+    ]
+    kept = dict(load.unmapped)
+    if kept.get(UNMAPPED_COLUMN) != UNMAPPED_VALUE:
+        raise SystemExit(f"the import kept no {UNMAPPED_COLUMN!r} in unmapped, only {kept}")
+    return {
+        "network": IMPORTED_NETWORK,
+        "component_type": "Load",
+        "component_name": "demand",
+        "values": kept,
+    }
 
 
 # A solve writes a new current version, so it takes a network of its own and leaves the

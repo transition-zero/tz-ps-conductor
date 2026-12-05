@@ -125,14 +125,16 @@ def _describe(name: str, result: str, mac: str) -> str:
 
 
 # A leg the release waits on holds the night's release back; a leg of its own does not,
-# and a reader told otherwise looks for a blocker that is not there.
+# and a reader told otherwise looks for a blocker that is not there. The sentence says
+# which kind of leg failed and never that a nightly was published, because the publishing
+# jobs are not among the legs this script is given.
 def _describe_a_failing_night(
     sha: str, failing: Sequence[str], does_not_wait_on: Sequence[str]
 ) -> str:
     opening = f"The nightly backend tests of {sha} did not pass"
     if any(name not in does_not_wait_on for name in failing):
         return f"{opening} on every platform, so no nightly was released"
-    return f"{opening}, and tonight's nightly was released anyway"
+    return f"{opening}, and only a leg the release does not wait on failed"
 
 
 def _parse_leg(text: str) -> tuple[str, str]:

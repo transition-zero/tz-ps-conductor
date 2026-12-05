@@ -107,7 +107,13 @@ find_the_last_release() {
     cat "$kept"
     return
   fi
-  answer=$(ask_the_listing_for_the_last_release)
+  # A pinned answer must come from a listing that was read to its end: gh prints a page
+  # before it fails, so a partial listing would pin a release that is not the last one.
+  if ! answer=$(ask_the_listing_for_the_last_release); then
+    echo "The release listing could not be read to its end, so this run proves nothing" >&2
+    echo "about what the last release wrote. Check the listing, then run again." >&2
+    exit 1
+  fi
   if [[ -n "$answer" ]]; then
     mkdir -p "$(dirname "$kept")"
     printf '%s\n' "$answer" > "$kept"
@@ -138,13 +144,20 @@ ask_the_listing_for_the_last_release() {
 }
 
 download_the_wheel() {
-  local tag="$1" directory wheels=()
+  local tag="$1" directory staging wheels=()
   directory="$work/wheel/$(name_the_cache "$tag")"
   mkdir -p "$directory"
   shopt -s nullglob
   wheels=("$directory"/*.whl)
   if ((${#wheels[@]} == 0)); then
-    gh release download "$tag" ${repo:+--repo "$repo"} --pattern '*.whl' --dir "$directory"
+    # Downloaded beside the folder and moved in, so an interrupted download leaves no
+    # half a wheel that every later run of this work directory would install.
+    staging="$directory.downloading"
+    rm -rf "$staging"
+    mkdir -p "$staging"
+    gh release download "$tag" ${repo:+--repo "$repo"} --pattern '*.whl' --dir "$staging"
+    mv "$staging"/*.whl "$directory"/
+    rm -rf "$staging"
     wheels=("$directory"/*.whl)
   fi
   if ((${#wheels[@]} != 1)); then
@@ -170,7 +183,9 @@ install_the_wheel() {
   # The branch's python must not reach the release's virtualenv: a branch that raises its
   # floor above the release's would fail the install rather than a read.
   unset UV_PYTHON
-  uv venv ${floor:+--python "$floor"} "$venv"
+  # Built from the work directory, because uv reads the .python-version of the folder it
+  # runs in, and the branch's own pin sits beside this script.
+  (cd "$work" && uv venv ${floor:+--python "$floor"} "$venv")
   uv pip install --python "$venv/bin/python" --exclude-newer "$published" "$wheel[postgresql]"
   touch "$venv/installed"
 }

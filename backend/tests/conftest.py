@@ -67,8 +67,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         LAST_RELEASE_DATA_OPTION,
         action="store_true",
         help=(
-            "run the upgrade tests, which download the last published release's wheel; "
-            "skipped by default"
+            "read a storage root the last published release filled, which downloads that "
+            "release's wheel; skipped by default"
         ),
     )
 

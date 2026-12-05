@@ -49,6 +49,17 @@ def _load_jobs(workflow: str) -> dict[str, Any]:
     return jobs
 
 
+def _find_the_callers(called: str) -> list[tuple[str, str]]:
+    """Every workflow file is read, so a `uses:` added anywhere fails the test that says
+    one caller runs this workflow."""
+    return sorted(
+        (workflow.name, name)
+        for workflow in sorted(_WORKFLOWS.glob("*.yml"))
+        for name, job in _load_jobs(workflow.name).items()
+        if job.get("uses") == called
+    )
+
+
 def _read_pytest_arguments(job: dict[str, Any]) -> list[str]:
     [run] = [str(step["run"]) for step in job["steps"] if "pytest" in step.get("run", "")]
     match = _PYTEST_ARGS.search(run)
@@ -110,20 +121,13 @@ def test_only_the_nightly_reads_a_root_the_last_release_filled() -> None:
     runs it and only the nightly does (owner, 2026-12-03). It has a workflow of its own, so
     no caller can turn it on by accident."""
     # Act
-    callers = [
-        job.get("uses")
-        for workflow in ("backend.yml", "nightly-release.yml")
-        for job in _load_jobs(workflow).values()
-    ]
+    callers = _find_the_callers(_CALLS_READS_THE_LAST_RELEASE_DATA)
 
     # Assert
     assert list(_load_jobs("backend-reads-the-last-release-data.yml")) == [
         "reads-the-last-release-data"
     ]
-    assert callers.count(_CALLS_READS_THE_LAST_RELEASE_DATA) == 1
-    assert _load_jobs("nightly-release.yml")["reads-the-last-release-data"]["uses"] == (
-        _CALLS_READS_THE_LAST_RELEASE_DATA
-    )
+    assert callers == [("nightly-release.yml", "reads-the-last-release-data")]
 
 
 def test_the_nightly_release_does_not_wait_on_reading_the_last_release_data() -> None:

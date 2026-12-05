@@ -33,8 +33,10 @@ defaults:
 # A scheduled run has no inputs, so `!inputs.dry_run` holds and it publishes.
 #
 # Nothing is built unless the backend's drift checks pass and its tests pass first on
-# every platform: Linux on every Python requires-python admits, with the Calliope tests on
-# the floor Python, and Windows and macOS on the floor (owner, 2026-10-26). The macOS tests
+# every platform, with one leg left out: reading a storage root the last published release
+# filled runs its own code, so that leg reports and does not hold a night's release back.
+# The platform tests are: Linux on every Python requires-python admits, with the Calliope
+# tests on the floor Python, and Windows and macOS on the floor (owner, 2026-10-26). The macOS tests
 # run on GitHub's macos-15, and wait for the self-hosted Mac, which signs the app: a Mac
 # offline as the nightly starts counts as a failure. A failure opens or updates the tracking issue, labelled
 # nightly-tests and carrying a hidden marker, and comments on it each night it still fails;
