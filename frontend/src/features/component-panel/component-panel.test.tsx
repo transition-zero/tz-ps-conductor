@@ -109,6 +109,7 @@ function stubScope(): EditScope {
 		revertCells: vi.fn(),
 		rename: vi.fn(),
 		namesInUse: () => new Set(["G1"]),
+		coloursInUse: () => new Set(),
 		addRow: vi.fn(),
 		addComponents: vi.fn(),
 		applyEdit: vi.fn(),

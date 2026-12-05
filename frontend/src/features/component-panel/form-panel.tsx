@@ -34,6 +34,7 @@ import {
 	type ReferenceNames,
 	useReferenceNames,
 } from "@/features/component-panel/use-reference-names";
+import { colourFor } from "@/features/components/colour-sequence";
 import { DraftMark } from "@/features/components/draft-mark";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
@@ -70,6 +71,9 @@ import { CopyIcon, FileUpIcon } from "@/ui/icons";
 import { InputGroup, InputGroupInput } from "@/ui/input-group";
 import { ScrollArea } from "@/ui/scroll-area";
 import { toast } from "@/ui/toast";
+
+const COLOUR = "color";
+const isColour = (field: FieldDescription) => field.name === COLOUR;
 
 type Texts = Record<string, string>;
 // A separate field's texts, by `keyOf` its name and then by `NameEntry.id`.
@@ -517,12 +521,26 @@ export function FormPanel({
 			values: each.values,
 			axis: each.axis,
 		}));
+		// A colour the form filled gives each name its own.
+		const colourKey = keyOf(COLOUR);
+		const ownColours =
+			colourKey in filled &&
+			value.values[colourKey] === filled[colourKey] &&
+			value.separate[colourKey] === undefined;
+		const inUse = new Set(editing.coloursInUse());
 		const outcome = await add(
-			value.names.map((entry, index) => ({
-				...shared,
-				...bodyOf((field) => value.separate[keyOf(field.name)]?.[entry.id]),
-				name: names[index] ?? "",
-			})),
+			value.names.map((entry, index) => {
+				const name = names[index] ?? "";
+				const body = {
+					...shared,
+					...bodyOf((field) => value.separate[keyOf(field.name)]?.[entry.id]),
+					name,
+				};
+				if (!ownColours) return body;
+				const color = colourFor(name, inUse);
+				inUse.add(color);
+				return { ...body, color };
+			}),
 			held.length === 0
 				? undefined
 				: {
@@ -697,6 +715,60 @@ export function FormPanel({
 			setFilled((current) => ({ ...current, [key]: only }));
 		}
 	}, [editRow, inputs, references, filled, form]);
+	// An Add's `color` takes the first name's colour, and follows the name until the user
+	// changes or clears it.
+	const firstName = values.names[0]?.text ?? "";
+	useEffect(() => {
+		if (editRow !== undefined || !inputs.some(isColour)) return;
+		const key = keyOf(COLOUR);
+		const current = form.getFieldValue(`values.${key}`) ?? "";
+		if (key in filled ? current !== filled[key] : current !== "") return;
+		const colour = colourFor(firstName, editing.coloursInUse());
+		if (colour === current) return;
+		form.setFieldValue(`values.${key}`, colour);
+		setFilled((held) => ({ ...held, [key]: colour }));
+	}, [editRow, inputs, firstName, filled, form, editing]);
+	// Separate colours the form filled give each name its own, in name order after the
+	// colours the user typed, and follow each name as the shared one does.
+	const [autoColours, setAutoColours] = useState<
+		Readonly<Record<number, string>>
+	>({});
+	const colourCells = values.separate[keyOf(COLOUR)];
+	useEffect(() => {
+		const key = keyOf(COLOUR);
+		if (editRow !== undefined || colourCells === undefined || !(key in filled))
+			return;
+		const autos = new Set(Object.values(autoColours));
+		const ours = (id: number) => {
+			const cell = colourCells[id] ?? "";
+			const auto = autoColours[id];
+			return auto === undefined
+				? cell === "" || cell === filled[key] || autos.has(cell)
+				: cell === auto;
+		};
+		const inUse = new Set(editing.coloursInUse());
+		for (const entry of values.names)
+			if (!ours(entry.id))
+				inUse.add((colourCells[entry.id] ?? "").toLowerCase());
+		const assigned: Record<number, string> = {};
+		for (const entry of values.names) {
+			if (!ours(entry.id)) continue;
+			const colour = colourFor(entry.text, inUse);
+			inUse.add(colour);
+			assigned[entry.id] = colour;
+		}
+		if (
+			Object.entries(assigned).every(
+				([id, colour]) => colourCells[Number(id)] === colour,
+			)
+		)
+			return;
+		form.setFieldValue("separate", (current) => ({
+			...current,
+			[key]: { ...current[key], ...assigned },
+		}));
+		setAutoColours((held) => ({ ...held, ...assigned }));
+	}, [editRow, colourCells, values.names, filled, autoColours, form, editing]);
 	// A reference's check waits on its names, so it runs again once they are read.
 	useEffect(() => {
 		for (const [field] of references) {

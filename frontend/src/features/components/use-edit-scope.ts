@@ -55,9 +55,15 @@ export interface EditScope {
 	// The names a rename of the row keyed `key` may not take: every other row's name,
 	// and the saved name a rename gave up, which stays taken until the save.
 	namesInUse: (key: string) => ReadonlySet<string>;
-	// Appends an empty component named `<base> N`, N free, as one draft change, and
-	// answers its name at once; none when the draft took no create.
-	addRow: (base: string) => string | undefined;
+	// Every `color` the type's components hold as the draft leaves them, lower-cased.
+	coloursInUse: () => ReadonlySet<string>;
+	// Appends a component named `<base> N`, N free, with what `start` gives for that
+	// name, as one draft change, and answers its name at once; none when the draft took
+	// no create.
+	addRow: (
+		base: string,
+		start?: (name: string) => Attributes,
+	) => string | undefined;
 	// Every body as a create, in one draft change, or none when a name is in use or
 	// repeated where the write lands. Settles a refused write too.
 	// With `series`, each one goes to every body in the same draft change, which settles
