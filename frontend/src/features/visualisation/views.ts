@@ -222,7 +222,7 @@ function readMarkdown({ markdown }: Fields) {
 const labelOf = (display: Fields) =>
 	[display.title, display.label, display.heading].find(isText) ?? "";
 
-// Far below any dashboard's last card: a saved row past it is not a place on the grid.
+// Far below any dashboard's last card: a saved row or height past it is not on the grid.
 const LAST_ROW = 10_000;
 
 /** A stored panel as a card, or a card that says it cannot be drawn: never a throw. */
@@ -231,7 +231,8 @@ export function readPanel(panel: Panel): Card {
 	const fields = isFields(display) ? display : {};
 	const placed =
 		(CARD_WIDTHS as readonly unknown[]).includes(fields.cols) &&
-		Number.isInteger(fields.rows);
+		Number.isInteger(fields.rows) &&
+		Number(fields.rows) < LAST_ROW;
 	const cols = (placed ? fields.cols : 6) as ChartCardCols;
 	const rows = placed ? Math.max(1, Number(fields.rows)) : 2;
 	const stored = isFields(fields.cell) ? fields.cell : {};

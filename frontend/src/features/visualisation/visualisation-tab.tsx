@@ -542,7 +542,8 @@ function VisualisationTabCharts({
 		};
 		const step = () => {
 			frame = requestAnimationFrame(step);
-			if (!pointer) return;
+			// After Escape the pointer is on its way back: scrolling would send it to the edge.
+			if (!pointer || cancelled.current) return;
 			const over =
 				pointer.y < EDGE
 					? pointer.y - EDGE

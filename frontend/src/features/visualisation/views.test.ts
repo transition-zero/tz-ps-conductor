@@ -123,6 +123,21 @@ test("a cell off the grid reads as none", () => {
 	expect(off({ x: 11, y: 9_999 })).toEqual({ x: 11, y: 9_999 });
 });
 
+test("a card saved taller than the grid can hold reads as one that cannot be drawn", () => {
+	// Arrange
+	const [card] = CARDS;
+	const panel = writePanel(card as Card);
+
+	// Act
+	const read = readPanel({
+		...panel,
+		display: { ...panel.display, rows: 2 ** 54 },
+	});
+
+	// Assert
+	expect(read.kind).toBe("unreadable");
+});
+
 test("each kind of card keeps its cell on the grid through a save", () => {
 	// Arrange
 	const placed = CARDS.map((card, at) => ({
