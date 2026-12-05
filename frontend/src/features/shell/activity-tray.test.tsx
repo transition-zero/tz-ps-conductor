@@ -343,7 +343,7 @@ test("a finished run leaves when its 24 hours run out, with nothing else happeni
 	await screen.findByRole("button", { name: "Activity: 1 failed" });
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(2 * 60_000));
+	await act(async () => vi.advanceTimersByTimeAsync(2 * 60_000));
 
 	// Assert
 	expect(screen.getByRole("button", { name: "Activity" })).toBeVisible();
@@ -429,7 +429,7 @@ test("after three failed reads the tray says it cannot check on solves, and keep
 
 	// Act
 	for (let read = 0; read < 2; read++)
-		await act(() => vi.advanceTimersByTimeAsync(5_000));
+		await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	const tray = await openTray("Activity: 1 running");
 
 	// Assert

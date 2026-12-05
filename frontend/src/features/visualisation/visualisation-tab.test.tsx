@@ -396,7 +396,9 @@ async function pickUp(title: string) {
 // their own.
 async function announced(text: string) {
 	await waitFor(async () => {
-		await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+		await act(async () => {
+			await new Promise((resolve) => requestAnimationFrame(resolve));
+		});
 		expect(
 			[
 				...document.querySelectorAll(
@@ -997,7 +999,7 @@ test("a result card starts afresh when the version's results run changes", async
 
 	// Act
 	current = { ...current, results_run_id: "run-2" };
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			exact: true,
@@ -1744,14 +1746,14 @@ test("a card whose answer is cached still draws nothing until it nears the viewp
 	await within(await card("Installed capacity by carrier")).findByRole("img", {
 		name: "Installed capacity by carrier",
 	});
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			href: "/projects/gb/networks/zonal/versions/v6/visualisation",
 		}),
 	);
 
 	// Act
-	await act(() => router.navigate({ href: PAGE }));
+	await act(async () => router.navigate({ href: PAGE }));
 
 	// Assert
 	const back = await card("Installed capacity by carrier");
@@ -3065,7 +3067,9 @@ const savedCard = (id: string) =>
 	dashboards.state.dashboards[0]?.cards.find((each) => each.id === id);
 
 async function pastSavePause() {
-	await act(() => new Promise((resolve) => setTimeout(resolve, SAVE_PAUSE)));
+	await act(
+		async () => new Promise((resolve) => setTimeout(resolve, SAVE_PAUSE)),
+	);
 	await settle();
 }
 

@@ -1631,12 +1631,7 @@ function VisualisationTabTitle({
 		>
 			<OverflowTooltip
 				text={name}
-				render={
-					<EditablePreview
-						aria-label={t`Rename dashboard`}
-						className="truncate whitespace-nowrap"
-					/>
-				}
+				render={<EditablePreview className="truncate whitespace-nowrap" />}
 			/>
 			<EditableInput
 				maxLength={60}

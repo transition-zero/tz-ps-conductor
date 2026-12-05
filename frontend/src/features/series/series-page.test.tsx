@@ -1427,7 +1427,7 @@ test("an output whose results go after a solve falls back to the default attribu
 	countReads();
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	await waitFor(() =>
@@ -1670,7 +1670,7 @@ test("a page step that first finds the output gone shows the default attribute, 
 	});
 	countReads();
 	// As time passing does: the next navigation reads them again.
-	await act(() => queryClient.invalidateQueries({ refetchType: "none" }));
+	await act(async () => queryClient.invalidateQueries({ refetchType: "none" }));
 
 	// Act
 	await user.click(screen.getByRole("button", { name: "Next page" }));
@@ -1773,7 +1773,7 @@ test("an earlier version's page whose output goes falls back there, keeping the 
 	countReads();
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	await waitFor(() => expect(searchOf(router).has("attribute")).toBe(false));
@@ -1806,7 +1806,7 @@ test("another version's page for an output that version's solve does not hold is
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name/versions/$version/components/$type/series",
 			params: {
@@ -1829,7 +1829,7 @@ test("a filter given as null is left out", async () => {
 	const { router } = await open(`${PAGE}?attribute=p_max_pu&name=G0`);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name/components/$type/series",
 			params: { project: "gb", name: "zonal", type: "generators" },
@@ -1850,7 +1850,7 @@ test("a page that is no number opens page 1", async () => {
 	const { router } = await open(`${PAGE}?attribute=p_max_pu&name=G0`);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name/components/$type/series",
 			params: { project: "gb", name: "zonal", type: "generators" },
@@ -1869,7 +1869,7 @@ test("a filter keeps only the values that are text or numbers", async () => {
 	const { router } = await open(`${PAGE}?attribute=p_max_pu&name=G0`);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name/components/$type/series",
 			params: { project: "gb", name: "zonal", type: "generators" },
@@ -2091,7 +2091,7 @@ test("an output is read again after another solve of the same version", async ()
 	const again = countReads(getGetNetworkOutputSeriesMockHandler);
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	await waitFor(() => expect(again).toHaveLength(1));

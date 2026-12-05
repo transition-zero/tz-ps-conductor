@@ -154,7 +154,11 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             self._read_stored_project_at_commit(segment, commit_sha)
         )
         _git.record_mirror_publish(
-            self._root, _git.build_project_mirror_ref(segment), mtime_ns, commit_sha
+            self._root,
+            _git.build_project_mirror_ref(segment),
+            mtime_ns,
+            commit_sha,
+            writer=self._reads.writer,
         )
         logger.info("published project %r where NON_VERSIONED reads it", project.name)
 
@@ -186,6 +190,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
                 GitJsonProjectWarehouse.build_project_current_ref(segment),
                 _git.build_project_mirror_ref(segment),
             ],
+            writer=self._reads.writer,
         )
 
     @classmethod
@@ -212,8 +217,9 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         """
         segment = encode_project_segment(project.name)
         content = project.model_dump_json(indent=2) + "\n"
-        blob_sha = _git.write_object(self._root, content.encode("utf-8"))
-        tree_sha = _git.write_tree(self._root, {f"{segment}.json": blob_sha})
+        writer = self._reads.writer
+        blob_sha = _git.write_object(self._root, content.encode("utf-8"), writer=writer)
+        tree_sha = _git.write_tree(self._root, {f"{segment}.json": blob_sha}, writer=writer)
         ref = GitJsonProjectWarehouse.build_project_current_ref(segment)
         with self._mirror.hold(project.name):
             commit_sha = self._commit_project_onto(ref, tree_sha, title)
@@ -221,7 +227,11 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             stored = self._read_stored_project_at_commit(segment, commit_sha)
             mtime_ns = self._mirror.save_project(stored)
             _git.record_mirror_publish(
-                self._root, _git.build_project_mirror_ref(segment), mtime_ns, commit_sha
+                self._root,
+                _git.build_project_mirror_ref(segment),
+                mtime_ns,
+                commit_sha,
+                writer=self._reads.writer,
             )
         return stored
 
@@ -238,13 +248,16 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             "",
             version_number,
             identity=self._reads.read_commit_identity(),
+            writer=self._reads.writer,
         )
 
     def _point_ref_at(
         self, project: ProjectModel, ref: str, commit_sha: str, expected: str
     ) -> None:
         try:
-            _git.update_refs(self._root, [_git.RefUpdate(ref, commit_sha, expected)])
+            _git.update_refs(
+                self._root, [_git.RefUpdate(ref, commit_sha, expected)], writer=self._reads.writer
+            )
         except GitCommandError:
             self._validate_no_duplicate_project(project, ref, expected)
             raise
@@ -430,7 +443,9 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             # mirror never actually lost.
             self._mirror.discard_project(name)
             _git.delete_refs(
-                self._root, [ref, _git.build_project_mirror_ref(encode_project_segment(name))]
+                self._root,
+                [ref, _git.build_project_mirror_ref(encode_project_segment(name))],
+                writer=self._reads.writer,
             )
         return True
 
@@ -461,7 +476,9 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
                     self._network_mirror.discard_network(key)
                 self._workflows.delete_every_record_in_a_cascade(name)
                 self._mirror.discard_project(name)
-                _git.delete_refs(self._root, self._list_refs_naming(name))
+                _git.delete_refs(
+                    self._root, self._list_refs_naming(name), writer=self._reads.writer
+                )
                 self._index.delete_project(encode_project_segment(name))
                 # After the refs, as a network's own delete does, and for every network
                 # git held: one whose mirror record is missing is not in the mirror's list.

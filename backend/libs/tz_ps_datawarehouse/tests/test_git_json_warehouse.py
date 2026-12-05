@@ -31,6 +31,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
     git_json_network_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_writer import GitWriter
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
     build_project_record_path,
@@ -275,7 +276,7 @@ class TestRefWritesAreAtomic:
     ) -> None:
         # A version ref without its current ref would read as an absent
         # network whose data is still on disk, so the pair goes in together.
-        def rejected(root: Path, updates: list[_git.RefUpdate]) -> None:
+        def rejected(root: Path, updates: list[_git.RefUpdate], **_: object) -> None:
             raise GitCommandError(["update-ref", "--stdin"], 1, "interrupted")
 
         monkeypatch.setattr(_git, "update_refs", rejected)
@@ -990,9 +991,9 @@ class TestAProjectDeletedWithItsNetworks:
         transactions: list[list[str]] = []
         real_delete_refs = _git.delete_refs
 
-        def recording(root: Path, refs: list[str]) -> None:
+        def recording(root: Path, refs: list[str], *, writer: GitWriter | None = None) -> None:
             transactions.append(refs)
-            real_delete_refs(root, refs)
+            real_delete_refs(root, refs, writer=writer)
 
         monkeypatch.setattr(_git, "delete_refs", recording)
 
@@ -1268,7 +1269,7 @@ def _run_git(root: Path, *args: str, environment: dict[str, str] | None = None) 
     ).stdout.decode()
 
 
-def _write_tree_entry_by_entry(root: Path, entries: Mapping[str, str]) -> str:
+def _write_tree_entry_by_entry(root: Path, entries: Mapping[str, str], **_: object) -> str:
     with tempfile.TemporaryDirectory() as scratch:
         environment = {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
         for name, blob_sha in sorted(entries.items()):
