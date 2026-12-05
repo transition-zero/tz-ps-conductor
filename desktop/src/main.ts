@@ -28,7 +28,7 @@ import {
 	sweepSolversAtStartUp,
 } from "./gurobi.ts";
 import { isMcpServed } from "./mcp.ts";
-import { parseNotice, solvePath } from "./notifications.ts";
+import { type Notice, parseNotice, solvePath } from "./notifications.ts";
 import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
@@ -776,11 +776,7 @@ function run(): void {
 		});
 		shown.on("click", () => {
 			notices.delete(shown);
-			showWindow();
-			app.focus({ steal: true });
-			if (window !== undefined && backendOrigin !== undefined) {
-				loadBackend(window, `${backendOrigin}${solvePath(run)}`);
-			}
+			openRun(run);
 		});
 		shown.on("close", ({ reason }) => {
 			// A Windows toast that times out moves to Action Center, where it can still be clicked.
@@ -792,6 +788,30 @@ function run(): void {
 		shown.on("failed", () => notices.delete(shown));
 		notices.add(shown);
 		shown.show();
+	}
+
+	function openRun(run: Notice["run"]): void {
+		showWindow();
+		app.focus({ steal: true });
+		if (window === undefined) {
+			return;
+		}
+		const path = solvePath(run);
+		if (backendOrigin === undefined) {
+			// Loaded on the next backend's origin once it is ready.
+			pendingPages = [
+				...pendingPages.filter(({ page }) => page !== window),
+				{ page: window, url: new URL(path, "http://pending") },
+			];
+		} else if (
+			!loadingBackend.has(window) &&
+			isBackend(window.webContents.getURL())
+		) {
+			// The page's router opens it: a reload would drop in-memory state such as chosen imports.
+			window.webContents.send("notifications:open", run);
+		} else {
+			loadBackend(window, `${backendOrigin}${path}`);
+		}
 	}
 
 	function handleBridge(): void {

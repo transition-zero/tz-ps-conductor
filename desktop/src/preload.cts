@@ -1,6 +1,6 @@
 import type { IpcRendererEvent } from "electron";
 import type { InstallProgress } from "./gurobi.ts";
-import type { DesktopNotifications } from "./notifications.ts";
+import type { DesktopNotifications, Notice } from "./notifications.ts";
 import type { DesktopProductTips } from "./product-tips.ts";
 import type { DesktopUpdates, UpdateState } from "./updates.ts";
 import type { DesktopWelcome } from "./welcome.ts";
@@ -62,6 +62,14 @@ const welcome: DesktopWelcome = {
 
 const notifications: DesktopNotifications = {
 	show: (notice) => ipcRenderer.invoke("notifications:show", notice),
+	onOpen: (listener) => {
+		const forward = (_event: IpcRendererEvent, run: Notice["run"]) =>
+			listener(run);
+		ipcRenderer.on("notifications:open", forward);
+		return () => {
+			ipcRenderer.removeListener("notifications:open", forward);
+		};
+	},
 };
 
 // Its presence alone tells the web app it runs in the desktop app.

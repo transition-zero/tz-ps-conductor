@@ -1,8 +1,10 @@
 /** `window.desktop.notifications` in the main window, which the web app's
  * `features/runs` calls when a solve ends while the window is unfocused. */
 export interface DesktopNotifications {
-	/** Clicking it brings the window forward on the run's Solve page. */
+	/** Clicking it brings the window forward on the run's Solve page: through `onOpen`
+	 * when the window already shows Conductor, else by loading that page. */
 	show(notice: Notice): Promise<void>;
+	onOpen(listener: (run: Notice["run"]) => void): () => void;
 }
 
 export interface Notice {

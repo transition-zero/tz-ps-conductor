@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { useNavigate } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useRef } from "react";
 import { useDuration } from "@/components/elapsed";
@@ -15,7 +16,20 @@ export function useEndingNotices(runs: readonly Run[] | undefined) {
 	const { t, i18n } = useLingui();
 	const failureWords = useFailureWords();
 	const duration = useDuration();
+	const navigate = useNavigate();
 	const seen = useRef(runs);
+
+	useEffect(
+		() =>
+			window.desktop?.notifications?.onOpen(({ project, name, id }) => {
+				void navigate({
+					to: "/projects/$project/networks/$name/solve",
+					params: { project, name },
+					search: { run: id },
+				});
+			}),
+		[navigate],
+	);
 
 	useEffect(() => {
 		const before = seen.current;

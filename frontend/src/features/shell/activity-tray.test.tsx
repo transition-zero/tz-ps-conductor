@@ -443,13 +443,24 @@ const northSea = { project: "North Sea", name: "base-2030", id: "run-1" };
 
 function notifications() {
 	const show = vi.fn(async () => {});
-	window.desktop = { notifications: { show } };
+	const opened: { open?: (run: typeof northSea) => void } = {};
+	window.desktop = {
+		notifications: {
+			show,
+			onOpen: (listener) => {
+				opened.open = listener;
+				return () => {
+					opened.open = undefined;
+				};
+			},
+		},
+	};
 	const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
 	onTestFinished(() => {
 		delete window.desktop;
 		hasFocus.mockRestore();
 	});
-	return { show, hasFocus };
+	return { show, hasFocus, opened };
 }
 
 async function settle(...runs: Run[]) {
@@ -557,6 +568,24 @@ test("a solve that partly converges is notified as such", async () => {
 			run: northSea,
 		}),
 	);
+});
+
+test("the desktop app opening a run's notice opens its Solve page", async () => {
+	// Arrange
+	const { opened } = notifications();
+	const { router } = await showTray(aRun());
+	await screen.findByRole("button", { name: "Activity: 1 running" });
+
+	// Act
+	act(() => opened.open?.(northSea));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/North Sea/networks/base-2030/solve",
+		),
+	);
+	expect(router.state.location.search).toEqual({ run: "run-1" });
 });
 
 test("nothing is notified while the window is focused", async () => {
