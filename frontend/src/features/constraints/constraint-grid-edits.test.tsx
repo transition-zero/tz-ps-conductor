@@ -447,6 +447,24 @@ describe("a cell edit, with the facts it names read", () => {
 		},
 	);
 
+	test("a keyword read as a filter key before in (…) calls nothing, whatever the fields read", async () => {
+		// Arrange
+		const queryClient = await open();
+		await measuresRead(queryClient);
+
+		// Act
+		await editInCell("gas_cap", 'sum(Generator[like in ("wind")].p_nom) <= 5');
+
+		// Assert
+		expect(await stored()).toMatchObject({
+			constraints: [
+				{
+					patch: { expression: 'sum(Generator[like in ("wind")].p_nom) <= 5' },
+				},
+			],
+		});
+	});
+
 	test("objective, a result, is refused", async () => {
 		// Arrange
 		await open();
@@ -554,6 +572,36 @@ describe("a Calliope cell edit", () => {
 		// Assert
 		expect(await screen.findByRole("alert")).toHaveTextContent(
 			"Calliope has no quantity `flow_cap_max`.",
+		);
+		expect(await stored()).toBeUndefined();
+	});
+
+	test("refuses a step through a reference", async () => {
+		// Arrange
+		const queryClient = await open();
+		await vocabularyRead(queryClient, "calliope");
+
+		// Act
+		await editInCell("gas_cap", "sum(TechNode.typo.flow_cap) <= 5");
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"A Calliope constraint can't follow a reference.",
+		);
+		expect(await stored()).toBeUndefined();
+	});
+
+	test("refuses a type Calliope does not have as one that holds no quantity", async () => {
+		// Arrange
+		const queryClient = await open();
+		await vocabularyRead(queryClient, "calliope");
+
+		// Act
+		await editInCell("gas_cap", "sum(TechNod.flow_cap) <= 5");
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Calliope has no quantity on `TechNod`. Use `TechNode` or `Tech`.",
 		);
 		expect(await stored()).toBeUndefined();
 	});

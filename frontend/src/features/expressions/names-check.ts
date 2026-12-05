@@ -84,7 +84,10 @@ export interface Facts {
 	find: FindAttribute;
 	/** As the server names an attribute, which takes no filter key's alias. */
 	findNamed: FindAttribute;
-	/** The field the filter key `key` reads on `type`; undefined while its fields load. */
+	/**
+	 * The field the filter key `key` reads on `type`: undefined for a key it lacks, or
+	 * while its fields load (then `wanted` holds the type).
+	 */
 	fieldOf: (type: string, key: string) => FieldDescription | undefined;
 	isType: (type: string) => boolean | undefined;
 	/** Whether a fact asked for was still loading. */
@@ -235,6 +238,15 @@ export function unknownNames({
 		const rest = quoted.slice(0, -1).join(", ");
 		return quoted.length < 2 ? last : t`${rest} or ${last}`;
 	};
+	const holders = [
+		...new Set(quantities.map(({ name }) => name.split(".")[0] ?? "")),
+	];
+	// As the server words it, a type Calliope lacks holds no quantity either.
+	const noHolder = (type: NameAt) => {
+		const named = `\`${type.name}\``;
+		const list = either(holders);
+		return fault(t`Calliope has no quantity on ${named}. Use ${list}.`, type);
+	};
 	// Calliope names a quantity by its attribute alone, on any type that holds one, and
 	// filters it by the keys the vocabulary lists for it, with no step through one.
 	const calliopeProblems = ({
@@ -243,16 +255,10 @@ export function unknownNames({
 		attribute,
 		filters,
 	}: NamedReference): ConstraintCheckProblem[] => {
-		if (!quantitiesRead || attribute === undefined || step !== undefined)
-			return [];
-		const holders = [
-			...new Set(quantities.map(({ name }) => name.split(".")[0] ?? "")),
-		];
-		if (!holders.includes(type.name)) {
-			const named = `\`${type.name}\``;
-			const list = either(holders);
-			return fault(t`Calliope has no quantity on ${named}. Use ${list}.`, type);
-		}
+		if (!quantitiesRead || attribute === undefined) return [];
+		if (!holders.includes(type.name)) return noHolder(type);
+		if (step !== undefined)
+			return fault(t`A Calliope constraint can't follow a reference.`, step);
 		const quantity = quantities.find(
 			({ name }) => name.slice(name.indexOf(".") + 1) === attribute.name,
 		);
@@ -271,7 +277,6 @@ export function unknownNames({
 			);
 		});
 	};
-	// PyPSA filters by a type's fields.
 	const unknownFilters = (
 		type: string,
 		filters: NamedReference["filters"],
@@ -315,6 +320,8 @@ export function unknownNames({
 	const unknownReferences = named.flatMap((reference) => {
 		const { type, step, attribute, filters } = reference;
 		const known = facts.isType(type.name);
+		if (known === false && label === "Calliope" && quantitiesRead)
+			return noHolder(type);
 		if (known !== true) {
 			const name = type.name;
 			return known === false ? fault(noType(name), type) : [];

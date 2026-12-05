@@ -53,6 +53,7 @@ import { toast } from "@/ui/toast";
 
 const NO_TOKENS: ReadonlyMap<string, string> = new Map();
 const NO_COLOURS: ReadonlySet<string> = new Set();
+const NO_ROWS: ReadonlySet<string> = new Set();
 
 /**
  * The draft scope for a network's custom constraints, written to the draft's
@@ -189,20 +190,37 @@ export function useConstraintEditScope({
 		};
 		// An expression another tab has since written over several lines takes only the
 		// form's edit.
-		const spreadIn = (next: Draft, row: DraftRow, field: string) =>
-			spansLines(
-				CUSTOM_CONSTRAINTS,
-				field,
-				ownRow(constraintRows(next, saved), row)?.body[field],
-			);
+		// The rows whose expression `part` holds over several lines, read only for a write
+		// of an expression.
+		const spreadIn = (
+			part: Draft,
+			writes: readonly { field: string }[],
+		): ReadonlySet<string> =>
+			writes.some(({ field }) => isExpressionField(CUSTOM_CONSTRAINTS, field))
+				? new Set(
+						constraintRows(part, saved)
+							.filter((each) =>
+								spansLines(
+									CUSTOM_CONSTRAINTS,
+									"expression",
+									each.body.expression,
+								),
+							)
+							.map(tickId),
+					)
+				: NO_ROWS;
 		const change = (
 			next: Draft,
 			row: DraftRow,
 			field: string,
 			value: unknown,
 			refuse: (why: string) => void,
+			spread: ReadonlySet<string>,
 		) => {
-			if (spreadIn(next, row, field)) {
+			if (
+				isExpressionField(CUSTOM_CONSTRAINTS, field) &&
+				spread.has(tickId(row))
+			) {
 				const name = field;
 				refuse(t`${name} spans several lines`);
 				return next;
@@ -244,20 +262,28 @@ export function useConstraintEditScope({
 				(current, refuse) => {
 					count = 0;
 					refusedCells = new Map();
+					const spread = spreadIn(current, writes);
 					const edited = writes.reduce((next, { row, field, value }) => {
-						const after = change(next, row, field, value, (why) => {
-							const key = tickId(row);
-							const held = refusedCells.get(key);
-							if (held === undefined)
-								refusedCells.set(key, {
-									key,
-									name: asText(row.body.name),
-									reason: why,
-									cells: 1,
-								});
-							else held.cells += 1;
-							notChanged(row, refuse)(why);
-						});
+						const after = change(
+							next,
+							row,
+							field,
+							value,
+							(why) => {
+								const key = tickId(row);
+								const held = refusedCells.get(key);
+								if (held === undefined)
+									refusedCells.set(key, {
+										key,
+										name: asText(row.body.name),
+										reason: why,
+										cells: 1,
+									});
+								else held.cells += 1;
+								notChanged(row, refuse)(why);
+							},
+							spread,
+						);
 						if (!sameValue(after, next)) count += 1;
 						return after;
 					}, current);

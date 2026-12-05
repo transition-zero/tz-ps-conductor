@@ -1,40 +1,39 @@
-import { Token } from "antlr4ng";
-import { ExpressionParser } from "./generated/ExpressionParser";
+import { type ParseTree, TerminalNode, Token } from "antlr4ng";
+import { ExpressionParser, FactorContext } from "./generated/ExpressionParser";
 import type { NameAt } from "./names";
 import { tokenStream } from "./syntax";
 
-// Keywords the grammar also takes as a call's name.
-const KEYWORD_HEADS = new Set([
-	ExpressionParser.IN,
-	ExpressionParser.LIKE,
-	ExpressionParser.AND,
-	ExpressionParser.OR,
-]);
+// The token index of each keyword the parser reads as a call's name, as in `like(…)`;
+// in `x in (…)` or `[like in (…)]` it reads a filter's operator or key.
+function keywordHeads(node: ParseTree, found: Set<number>) {
+	if (node instanceof FactorContext && node.arguments() !== null) {
+		const head = node.head()?.start;
+		if (head != null && head.type !== ExpressionParser.WORD)
+			found.add(head.tokenIndex);
+	}
+	if (node instanceof TerminalNode) return;
+	for (let index = 0; index < node.getChildCount(); index += 1) {
+		const child = node.getChild(index);
+		if (child !== null) keywordHeads(child, found);
+	}
+}
 
-// What ends an operand, after which a keyword is an operator: `x in (…)`, `1 and (…)`.
-// `not in (…)` is the filter's operator too.
-const OPERAND_ENDS = new Set([
-	ExpressionParser.WORD,
-	ExpressionParser.NUMBER,
-	ExpressionParser.STRING,
-	ExpressionParser.RPAR,
-	ExpressionParser.RSQB,
-	ExpressionParser.NOT,
-]);
-
-const isHead = (token: Token, before: Token | undefined) =>
-	token.type === ExpressionParser.WORD ||
-	(KEYWORD_HEADS.has(token.type) &&
-		(before === undefined || !OPERAND_ENDS.has(before.type)));
-
-/** Each function `text` calls, at each place it calls it; any text, read token by token. */
+/**
+ * Each function `text` calls, at each place it calls it: a word before `(` in any text,
+ * and a keyword where the parser reads it as a call's name.
+ */
 export function namedCalls(text: string): NameAt[] {
-	const tokens = tokenStream(text)
+	const stream = tokenStream(text);
+	const parser = new ExpressionParser(stream);
+	parser.removeErrorListeners();
+	const heads = new Set<number>();
+	keywordHeads(parser.constraint(), heads);
+	const tokens = stream
 		.getTokens()
 		.filter(({ channel }) => channel === Token.DEFAULT_CHANNEL);
 	return tokens.flatMap((token, index) =>
 		tokens[index + 1]?.type === ExpressionParser.LPAR &&
-		isHead(token, tokens[index - 1]) &&
+		(token.type === ExpressionParser.WORD || heads.has(token.tokenIndex)) &&
 		token.text != null
 			? [{ name: token.text, position: token.start, end: token.stop + 1 }]
 			: [],
