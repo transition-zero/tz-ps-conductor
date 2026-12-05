@@ -1,8 +1,8 @@
 import { onlineManager } from "@tanstack/react-query";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
-import { act } from "react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
