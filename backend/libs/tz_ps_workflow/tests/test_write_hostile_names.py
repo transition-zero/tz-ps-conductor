@@ -6,7 +6,7 @@ from typing import Final
 
 import pytest
 from tz_ps_testing.workflow_steps import load, set_component_values, set_description
-from tz_ps_workflow import MalformedNameError, Var, Workflow
+from tz_ps_workflow import MalformedNameError, NotGeneratedCodeError, Var, Workflow
 
 # Each one tries to end the string literal or the line it is written in, so the text after
 # it would run as code.
@@ -178,3 +178,58 @@ def test_write_refuses_a_file_name_that_would_break_the_header_line(
         _start_workflow().write(folder / file_name)
 
     assert list(folder.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    [
+        "coding: utf-7 x.py",
+        "coding=latin-1.py",
+        "-*- coding: utf-8 -*-.py",
+        "coding: no_such_codec.py",
+    ],
+)
+def test_write_refuses_a_file_name_that_python_reads_as_an_encoding_declaration(
+    tmp_path: Path, file_name: str
+) -> None:
+    # Arrange
+    folder = tmp_path / "written"
+    folder.mkdir()
+
+    # Act
+    with pytest.raises(MalformedNameError, match="encoding declaration"):
+        _start_workflow().write(folder / file_name)
+
+    # Assert
+    assert list(folder.iterdir()) == []
+
+
+def test_load_module_refuses_a_header_that_is_an_encoding_declaration(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "hostile.py"
+    _start_workflow().write(path)
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("# hostile.py,", "# coding=latin-1.py,", 1), encoding="utf-8")
+
+    # Act
+    with pytest.raises(NotGeneratedCodeError, match="encoding declaration"):
+        Workflow.load_module(path)
+
+
+# In UTF-7 this text decodes to a quote, a line break and a call, so it needs the header to
+# stay an ordinary comment.
+_UTF7_TEXT: Final = "+ACIACg-print(+ACI-INJECTED+ACI-)+AAoAIw-"
+
+
+def test_a_utf7_text_stays_one_string_literal_under_an_ordinary_file_name(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    workflow = _start_workflow().add_step("describe", set_description, description=_UTF7_TEXT)
+
+    # Act
+    tree = _write_and_read(workflow, tmp_path / "hostile.py")
+
+    # Assert
+    assert _UTF7_TEXT in _list_string_constants(tree)
+    assert Workflow.load_module(tmp_path / "hostile.py")._graph == workflow._graph
