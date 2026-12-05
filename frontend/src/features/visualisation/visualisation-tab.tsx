@@ -1,12 +1,3 @@
-import { Accessibility, type Draggable } from "@dnd-kit/dom";
-import {
-	DragDropProvider,
-	type DragEndEvent,
-	type DragOverEvent,
-	DragOverlay,
-	type DragStartEvent,
-} from "@dnd-kit/react";
-import { isSortable } from "@dnd-kit/react/sortable";
 import { useLingui } from "@lingui/react/macro";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { notFound, useLocation, useNavigate } from "@tanstack/react-router";
@@ -21,11 +12,10 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
+	type KeyboardEvent,
 	lazy,
 	type ReactNode,
-	type Ref,
 	Suspense,
-	useCallback,
 	useEffect,
 	useId,
 	useLayoutEffect,
@@ -34,6 +24,12 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { GridLayout, type LayoutItem } from "react-grid-layout";
+import {
+	gridBounds,
+	type LayoutConstraint,
+	minMaxSize,
+} from "react-grid-layout/core";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
@@ -51,7 +47,9 @@ import {
 import { AddCardMenu } from "@/features/visualisation/add-card-menu";
 import { CardEditor } from "@/features/visualisation/card-editor";
 import {
+	CARD_EDGES,
 	CardFrame,
+	CardFrameHandle,
 	type CardFrameProps,
 } from "@/features/visualisation/card-frame";
 import {
@@ -63,7 +61,6 @@ import {
 	chartPresets,
 	duplicateCard,
 	metricLabel,
-	moveCard,
 	newCard,
 	resetChart,
 	settingsOf,
@@ -80,7 +77,11 @@ import {
 	ChartCardMenuItems,
 	type ChartCardMenuProps,
 } from "@/features/visualisation/chart-card-menu";
-import { SMALLEST_CHART } from "@/features/visualisation/constants";
+import {
+	CARD_GAP,
+	CARD_ROW,
+	SMALLEST_CHART,
+} from "@/features/visualisation/constants";
 import { DashboardTabs } from "@/features/visualisation/dashboard-tabs";
 import {
 	type CardEditing,
@@ -93,8 +94,16 @@ import {
 	cardHeight,
 	cardWidth,
 	drawnCols,
+	stepCols,
 	unfitted,
 } from "@/features/visualisation/grid";
+import {
+	arrange,
+	type Drag,
+	readingOrder,
+	stepCard,
+	swappingCompactor,
+} from "@/features/visualisation/layout";
 import { MetricCard } from "@/features/visualisation/metric-card";
 import { MetricSettings } from "@/features/visualisation/metric-settings";
 import type {
@@ -361,12 +370,6 @@ function VisualisationTabLeave({ onLeave }: { onLeave: () => void }) {
 	return null;
 }
 
-interface Announcements {
-	dragstart: (event: DragStartEvent) => string | undefined;
-	dragover: (event: DragOverEvent) => string | undefined;
-	dragend: (event: DragEndEvent) => string | undefined;
-}
-
 function VisualisationTabCharts({
 	network,
 	version,
@@ -490,34 +493,54 @@ function VisualisationTabCharts({
 	// showing, Add chart takes it.
 	const [focus, setFocus] = useState<readonly string[]>();
 	const addRef = useRef<HTMLButtonElement>(null);
-	const lift = useRef<Element>(undefined);
-	// dnd-kit builds its accessibility plugin once, so its callbacks read the list as it
-	// is now through this ref.
-	const announcements = useRef<Announcements>(undefined);
-	const [accessibility] = useState(() =>
-		Accessibility.configure({
-			screenReaderInstructions: {
-				draggable: t`To pick up a chart, press Space or Enter. Move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel.`,
-			},
-			announcements: {
-				dragstart: (event: DragStartEvent) =>
-					announcements.current?.dragstart(event),
-				dragover: (event: DragOverEvent) =>
-					announcements.current?.dragover(event),
-				dragend: (event: DragEndEvent) => announcements.current?.dragend(event),
-			},
-		}),
-	);
+	// The rows each card as tall as its content needs, as measured.
+	const [heights, setHeights] = useState<Record<string, number>>({});
+	// A card picked up with the keyboard, and the layout while it moves.
+	const [held, setHeld] = useState<{ id: string; layout: LayoutItem[] }>();
+	const [resizing, setResizing] = useState<{
+		id: string;
+		cols: number;
+		rows: number;
+	}>();
+	const [moving, setMoving] = useState(false);
+	// The card the pointer drags, read by the compactor as the grid lays the others out.
+	const dragging = useRef<Drag>(undefined);
+	// Escape during a pointer drag or resize puts the card back: the pointer is sent back
+	// to where it was pressed and released there, and nothing is saved.
+	const pressed = useRef<{ x: number; y: number }>(undefined);
+	const cancelled = useRef(false);
+	const busy = moving || resizing !== undefined;
+	useEffect(() => {
+		if (!busy) return;
+		const cancel = (event: globalThis.KeyboardEvent) => {
+			const home = pressed.current;
+			if (event.key !== "Escape" || !home) return;
+			cancelled.current = true;
+			for (const type of ["mousemove", "mouseup"])
+				document.dispatchEvent(
+					new MouseEvent(type, { clientX: home.x, clientY: home.y }),
+				);
+		};
+		window.addEventListener("keydown", cancel);
+		return () => window.removeEventListener("keydown", cancel);
+	}, [busy]);
+	const [compactor] = useState(() => swappingCompactor(() => dragging.current));
+	const [announcement, setAnnouncement] = useState("");
+	const instructions = useId();
+	const [fits] = useState(() => new Map<string, () => void>());
 	useEffect(() => {
 		if (focus === undefined) return;
-		const target =
-			focus
-				.map((id) =>
-					document.querySelector<HTMLElement>(
-						`[data-chart-id="${id}"] [data-chart-menu]`,
-					),
-				)
-				.find((menu) => menu !== null) ?? addRef.current;
+		const menus = focus.map((id) =>
+			document.querySelector<HTMLElement>(
+				`[data-chart-id="${id}"] [data-chart-menu]`,
+			),
+		);
+		// The grid draws a card put back a render after the list holds it.
+		const coming = focus.some(
+			(id, at) => menus[at] === null && cards.some((card) => card.id === id),
+		);
+		if (coming && !menus.some((menu) => menu !== null)) return;
+		const target = menus.find((menu) => menu !== null) ?? addRef.current;
 		if (!target) return;
 		target.focus();
 		setFocus(undefined);
@@ -725,10 +748,57 @@ function VisualisationTabCharts({
 		/>
 	);
 	// A card of a kind this build does not draw keeps its place, as a placeholder.
-	const shown = cards.flatMap((card): (ChartSettings | Card)[] => {
+	const listed = cards.flatMap((card): (ChartSettings | Card)[] => {
 		if (card.kind !== "chart") return [card];
 		const settings = settingsOf(card);
 		return drawn.includes(settings) ? [settings] : [];
+	});
+	const cellOf = new Map(cards.map(({ id, cell }) => [id, cell]));
+	const laid = arrange(
+		listed.map((card) => ({
+			i: card.id,
+			w: card.cols,
+			h: (fitsContent(card) && heights[card.id]) || card.rows,
+			...cellOf.get(card.id),
+		})),
+	);
+	const wide = held?.layout ?? laid;
+	const savedOf = new Map(laid.map((item) => [item.i, item]));
+	// Top to bottom as saved, so the list and the keyboard follow the grid. A card held
+	// with the keyboard keeps its place in the page as it moves, or it would lose the focus.
+	const shown = [...listed].sort((a, b) => {
+		const one = savedOf.get(a.id);
+		const two = savedOf.get(b.id);
+		return one && two ? one.y - two.y || one.x - two.x : 0;
+	});
+	const drawnOf = (card: Card | ChartSettings) =>
+		drawnCols(card.cols, gridWidth || Number.POSITIVE_INFINITY);
+	// A narrow window draws cards wider than their cells, so they flow in reading order,
+	// and only the keyboard moves them.
+	const narrow = shown.some((card) => drawnOf(card) !== card.cols);
+	const byId = new Map(shown.map((card) => [card.id, card]));
+	const layout = (
+		narrow
+			? arrange(
+					readingOrder(wide).flatMap((item) => {
+						const card = byId.get(item.i);
+						return card ? [{ i: card.id, w: drawnOf(card), h: item.h }] : [];
+					}),
+				)
+			: wide
+	).map((item): LayoutItem => {
+		const card = byId.get(item.i);
+		if (!card) return item;
+		// A card as tall as its content is resized across only.
+		const sized = fitsContent(card);
+		return {
+			...item,
+			minW: leastColsOf(card),
+			...(sized ? { minH: item.h, maxH: item.h } : { minH: leastRowsOf(card) }),
+			resizeHandles: sized
+				? CARD_EDGES.filter((edge) => edge !== "n" && edge !== "s")
+				: CARD_EDGES,
+		};
 	});
 	const words = {
 		descriptions: [...catalogue.descriptions, ...catalogue.referenced],
@@ -1019,57 +1089,106 @@ function VisualisationTabCharts({
 				{leave}
 			</>,
 		);
-	const order = shown.map(({ id }) => id);
 	const total = i18n.number(shown.length);
-	const said = (
-		source: Draggable | null,
-		at: number | undefined,
-		say: (title: string, at: string) => string,
-	) => {
-		const card = shown.find(({ id }) => id === source?.id);
-		return card && at !== undefined
-			? say(titled(card), i18n.number(at + 1))
-			: undefined;
+	const placeOf = (laidOut: readonly LayoutItem[], id: string) =>
+		i18n.number(readingOrder(laidOut).findIndex((item) => item.i === id) + 1);
+	// The cards in reading order, each in its cell; a card the version hides keeps its slot.
+	const place = (laidOut: readonly LayoutItem[]) => {
+		const kept = laidOut.every(
+			(item) =>
+				cellOf.get(item.i)?.x === item.x && cellOf.get(item.i)?.y === item.y,
+		);
+		if (kept) return;
+		const cells = new Map(laidOut.map((item) => [item.i, item]));
+		const order = readingOrder(laidOut).map((item) => item.i);
+		onChange((current) => {
+			const own = new Map(current.map((card) => [card.id, card]));
+			const slots = order.values();
+			return current.map((card) => {
+				if (!cells.has(card.id)) return card;
+				const next = own.get(slots.next().value ?? "") ?? card;
+				const item = cells.get(next.id);
+				return item
+					? ({ ...next, cell: { x: item.x, y: item.y } } as Card)
+					: next;
+			});
+		});
 	};
-	announcements.current = {
-		dragstart: ({ operation: { source } }) =>
-			said(
-				source,
-				isSortable(source) ? source.index : undefined,
-				(title, at) => t`Picked up ${title}, at position ${at} of ${total}.`,
-			),
-		// Over itself, at the start or after the list re-sorts, says nothing new.
-		dragover: ({ operation: { source, target } }) =>
-			target?.id === source?.id
-				? undefined
-				: said(
-						source,
-						isSortable(target) ? target.index : undefined,
-						(title, at) => t`${title} is at position ${at} of ${total}.`,
-					),
-		dragend: ({ operation: { source }, canceled }) =>
-			canceled
-				? said(
-						source,
-						isSortable(source) ? source.initialIndex : undefined,
-						(title, at) =>
-							t`${title} was put back at position ${at} of ${total}.`,
-					)
-				: said(
-						source,
-						isSortable(source) ? source.index : undefined,
-						(title, at) => t`${title} dropped at position ${at} of ${total}.`,
-					),
+	// Space or Enter picks a card up and drops it, an arrow key moves it one place, and
+	// Escape puts it back.
+	const onGripKey = (id: string, event: KeyboardEvent<HTMLElement>) => {
+		const card = byId.get(id);
+		if (!card) return;
+		const title = titled(card);
+		const pick = event.key === " " || event.key === "Enter";
+		if (held?.id !== id) {
+			if (!pick) return;
+			event.preventDefault();
+			setHeld({ id, layout: [...wide] });
+			const at = placeOf(wide, id);
+			setAnnouncement(t`Picked up ${title}, at position ${at} of ${total}.`);
+			return;
+		}
+		const by =
+			event.key === "ArrowDown" || event.key === "ArrowRight"
+				? 1
+				: event.key === "ArrowUp" || event.key === "ArrowLeft"
+					? -1
+					: undefined;
+		if (by !== undefined) {
+			event.preventDefault();
+			const next = stepCard(held.layout, id, by);
+			setHeld({ id, layout: next });
+			const at = placeOf(next, id);
+			setAnnouncement(t`${title} is at position ${at} of ${total}.`);
+		} else if (pick) {
+			event.preventDefault();
+			setHeld(undefined);
+			place(held.layout);
+			const at = placeOf(held.layout, id);
+			setAnnouncement(t`${title} dropped at position ${at} of ${total}.`);
+		} else if (event.key === "Escape") {
+			event.preventDefault();
+			setHeld(undefined);
+			const at = placeOf(laid, id);
+			setAnnouncement(t`${title} was put back at position ${at} of ${total}.`);
+		}
 	};
-	const frame = (card: Card | ChartSettings, index: number) => ({
+	const gripOf = (card: Card | ChartSettings, title: string) => (
+		<VisualisationTabGrip
+			title={title}
+			instructions={instructions}
+			onKeyDown={(event) => onGripKey(card.id, event)}
+			onBlur={() => {
+				if (held?.id !== card.id) return;
+				setHeld(undefined);
+				const title = titled(card);
+				const at = placeOf(laid, card.id);
+				setAnnouncement(
+					t`${title} was put back at position ${at} of ${total}.`,
+				);
+			}}
+		/>
+	);
+	const itemOfShown = new Map(layout.map((item) => [item.i, item]));
+	const cellProps = (card: Card | ChartSettings) => ({
+		"data-chart-id": card.id,
+		"data-cols": card.cols,
+		"data-rows": card.rows,
+		"data-span-cols": itemOfShown.get(card.id)?.w,
+		"data-span-rows": itemOfShown.get(card.id)?.h,
+		className: "group/frame",
+	});
+	const frame = (card: Card | ChartSettings) => ({
 		id: card.id,
-		index,
 		cols: card.cols,
 		rows: card.rows,
-		drawn: drawnCols(card.cols, gridWidth || Number.POSITIVE_INFINITY),
-		grid: () => grid,
-		onResize: (cols: ChartCardCols, rows: number) =>
-			size(card.id, () => ({ cols, rows })),
+		fits,
+		sizing: resizing?.id === card.id ? resizing : undefined,
+		onRows: (rows: number) =>
+			setHeights((now) =>
+				now[card.id] === rows ? now : { ...now, [card.id]: rows },
+			),
 	});
 	const sizing = (card: Card | ChartSettings, least: number) => ({
 		cols: card.cols,
@@ -1092,25 +1211,100 @@ function VisualisationTabCharts({
 			{leave}
 			{/* Hidden while a card is dragged or resized: neither may land on it. */}
 			<div className="group/cards flex flex-col gap-4">
-				<DragDropProvider
-					plugins={(defaults) => [...defaults, accessibility]}
-					// Copied before the card draws itself as a drop slot.
-					onBeforeDragStart={({ operation: { source } }) => {
-						const drawn = source?.element?.firstElementChild;
-						lift.current = drawn ? frozenCopy(drawn) : undefined;
-					}}
-					onDragEnd={({ operation: { source }, canceled }) => {
-						if (canceled || !isSortable(source)) return;
-						const from = shown[source.initialIndex];
-						const to = shown[source.index];
-						if (from && to && from !== to)
-							onChange((held) => moveCard(held, from.id, to.id, order));
-					}}
+				<p id={instructions} hidden>
+					{t`To pick up a chart, press Space or Enter. Move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel.`}
+				</p>
+				<div
+					aria-live="assertive"
+					aria-atomic
+					data-grid-announcement
+					className="sr-only"
 				>
-					<div
-						ref={setGrid}
-						data-dashboard-grid
-						className="relative grid auto-rows-11 grid-cols-12 gap-4"
+					{announcement}
+				</div>
+				<div
+					ref={setGrid}
+					data-dashboard-grid
+					className={cn(
+						"relative",
+						GRID_MOTION,
+						(moving || resizing) && "select-none",
+					)}
+				>
+					{(moving || resizing) && (
+						<VisualisationTabColumns width={gridWidth} />
+					)}
+					<GridLayout
+						width={gridWidth || titleRow?.clientWidth || 1280}
+						layout={layout}
+						gridConfig={{
+							cols: 12,
+							rowHeight: CARD_ROW,
+							margin: [CARD_GAP, CARD_GAP],
+							containerPadding: [0, 0],
+						}}
+						dragConfig={{
+							enabled: !narrow,
+							handle: "[data-drag-handle]",
+							enableUserSelectHack: false,
+						}}
+						resizeConfig={{
+							enabled: !narrow,
+							handles: CARD_EDGES,
+							enableUserSelectHack: false,
+							handleComponent: (axis, ref) => (
+								<CardFrameHandle
+									axis={axis}
+									ref={ref}
+									onDoubleClick={
+										axis === "s"
+											? (event) =>
+													fits.get(
+														event.currentTarget.closest<HTMLElement>(
+															"[data-chart-id]",
+														)?.dataset.chartId ?? "",
+													)?.()
+											: undefined
+									}
+								/>
+							),
+						}}
+						constraints={[gridBounds, widthSteps, minMaxSize]}
+						compactor={compactor}
+						onDragStart={(start, item, _, __, event) => {
+							if (item) dragging.current = { id: item.i, start };
+							pressed.current = pointOf(event);
+							setMoving(true);
+						}}
+						onDragStop={(next) => {
+							dragging.current = undefined;
+							pressed.current = undefined;
+							setMoving(false);
+							if (cancelled.current) cancelled.current = false;
+							else place(next);
+						}}
+						onResizeStart={(_, __, item, ___, event) => {
+							pressed.current = pointOf(event);
+							if (item) setResizing({ id: item.i, cols: item.w, rows: item.h });
+						}}
+						onResize={(_, __, item) =>
+							item && setResizing({ id: item.i, cols: item.w, rows: item.h })
+						}
+						onResizeStop={(next, _, item) => {
+							setResizing(undefined);
+							pressed.current = undefined;
+							if (cancelled.current) {
+								cancelled.current = false;
+								return;
+							}
+							const card = item && byId.get(item.i);
+							if (!item || !card) return;
+							const cols = item.w as ChartCardCols;
+							const rows = fitsContent(card) ? card.rows : item.h;
+							if (cols !== card.cols || rows !== card.rows)
+								size(item.i, () => ({ cols, rows }));
+							place(next);
+						}}
 					>
 						{shown.map((card, index) => {
 							const previous = shown[index - 1];
@@ -1150,160 +1344,142 @@ function VisualisationTabCharts({
 									card.kind === "table" ? TABLE_COLS : undefined;
 								const title = titled(card);
 								return (
-									<CardFrame
-										key={id}
-										{...frame(card, index)}
-										leastRows={least}
-										leastCols={leastCols}
-										fitHeight={fitsContent(card)}
-									>
-										{(handleRef) => {
-											if (editing !== undefined) return null;
-											const grip = (
-												<VisualisationTabGrip
-													handleRef={handleRef}
-													title={title}
-												/>
-											);
-											const menuProps: ChartCardMenuProps = {
-												title,
-												...sizing(card, least),
-												leastCols,
-												onDuplicate: () =>
-													onChange((held) => duplicateCard(held, id)),
-												onRemove: remove,
-												moved: card.kind !== "table" &&
-													card.kind !== "unreadable" && (
-														<>
-															<CardMenuItem onClick={() => edit(id)}>
-																{card.kind === "markdown"
-																	? t`Edit`
-																	: t`Customise`}
-															</CardMenuItem>
-															<CardMenuSeparator />
-														</>
-													),
-											};
-											const menu = <ChartCardMenu {...menuProps} />;
-											// A right-click on the card opens the same menu.
-											const withMenu = (body: ReactNode) => (
-												<CardContextMenu
-													items={<ChartCardMenuItems {...menuProps} />}
-													render={<div className="size-full">{body}</div>}
-												/>
-											);
-											if (card.kind === "metric")
-												return withMenu(
-													<MetricCard
-														network={network}
-														card={card}
-														label={title}
-														actions={
+									<div key={id} {...cellProps(card)}>
+										<CardFrame {...frame(card)} fitHeight={fitsContent(card)}>
+											{() => {
+												if (editing !== undefined) return null;
+												const grip = gripOf(card, title);
+												const menuProps: ChartCardMenuProps = {
+													title,
+													...sizing(card, least),
+													leastCols,
+													onDuplicate: () =>
+														onChange((held) => duplicateCard(held, id)),
+													onRemove: remove,
+													moved: card.kind !== "table" &&
+														card.kind !== "unreadable" && (
 															<>
-																{grip}
-																{menu}
+																<CardMenuItem onClick={() => edit(id)}>
+																	{card.kind === "markdown"
+																		? t`Edit`
+																		: t`Customise`}
+																</CardMenuItem>
+																<CardMenuSeparator />
 															</>
-														}
-													/>,
+														),
+												};
+												const menu = <ChartCardMenu {...menuProps} />;
+												// A right-click on the card opens the same menu.
+												const withMenu = (body: ReactNode) => (
+													<CardContextMenu
+														items={<ChartCardMenuItems {...menuProps} />}
+														render={<div className="size-full">{body}</div>}
+													/>
 												);
-											if (card.kind === "markdown")
-												return withMenu(
-													<Suspense>
-														<MarkdownCard
+												if (card.kind === "metric")
+													return withMenu(
+														<MetricCard
+															network={network}
 															card={card}
-															name={title}
+															label={title}
 															actions={
 																<>
 																	{grip}
 																	{menu}
 																</>
 															}
-														/>
-													</Suspense>,
-												);
-											if (card.kind === "unreadable")
+														/>,
+													);
+												if (card.kind === "markdown")
+													return withMenu(
+														<Suspense>
+															<MarkdownCard
+																card={card}
+																name={title}
+																actions={
+																	<>
+																		{grip}
+																		{menu}
+																	</>
+																}
+															/>
+														</Suspense>,
+													);
+												if (card.kind === "unreadable")
+													return withMenu(
+														<PlaceholderCard
+															label={title}
+															handle={grip}
+															menu={menu}
+														/>,
+													);
+												if (card.kind !== "table") return null;
 												return withMenu(
-													<PlaceholderCard
-														label={title}
+													<TableCard
+														key={`${network.version_id}/${network.results_run_id}`}
+														network={network}
+														card={card}
+														catalogue={catalogue}
+														carriers={looks}
 														handle={grip}
 														menu={menu}
+														onEdit={(search) => edit(id, search)}
+														onChange={(next) =>
+															onChange((held) =>
+																held.map((each) =>
+																	each.id === next.id ? next : each,
+																),
+															)
+														}
 													/>,
 												);
-											if (card.kind !== "table") return null;
-											return withMenu(
-												<TableCard
-													key={`${network.version_id}/${network.results_run_id}`}
-													network={network}
-													card={card}
-													catalogue={catalogue}
-													carriers={looks}
-													handle={grip}
-													menu={menu}
-													onEdit={(search) => edit(id, search)}
-													onChange={(next) =>
-														onChange((held) =>
-															held.map((each) =>
-																each.id === next.id ? next : each,
-															),
-														)
-													}
-												/>,
-											);
-										}}
-									</CardFrame>
+											}}
+										</CardFrame>
+									</div>
 								);
 							}
 							return (
-								<VisualisationTabChart
-									key={`${network.version_id}/${network.results_run_id}/${id}`}
-									frame={frame(card, index)}
-									onEdit={(search) => edit(id, search)}
-									covered={editing !== undefined}
-									project={project}
-									name={name}
-									network={network}
-									settings={card}
-									unsolved={!drawable.includes(card)}
-									carriers={looks}
-									catalogue={catalogue}
-									current={current}
-									onChange={(change) =>
-										onChange((held) => updateChart(held, id, change, !current))
-									}
-									onReset={() =>
-										onChange((held) => resetChart(held, id, presets, !current))
-									}
-									onFitted={(rows, cols) => size(id, () => ({ rows, cols }))}
-									actions={{
-										...sizing(card, SMALLEST_CHART.rows),
-										onDuplicate: () =>
-											onChange((held) => duplicateCard(held, id)),
-										onRemove: remove,
-									}}
-								/>
+								<div key={id} {...cellProps(card)}>
+									<VisualisationTabChart
+										key={`${network.version_id}/${network.results_run_id}/${id}`}
+										frame={frame(card)}
+										grip={gripOf(card, titled(card))}
+										onEdit={(search) => edit(id, search)}
+										covered={editing !== undefined}
+										project={project}
+										name={name}
+										network={network}
+										settings={card}
+										unsolved={!drawable.includes(card)}
+										carriers={looks}
+										catalogue={catalogue}
+										current={current}
+										onChange={(change) =>
+											onChange((held) =>
+												updateChart(held, id, change, !current),
+											)
+										}
+										onReset={() =>
+											onChange((held) =>
+												resetChart(held, id, presets, !current),
+											)
+										}
+										onFitted={(rows, cols) => size(id, () => ({ rows, cols }))}
+										actions={{
+											...sizing(card, SMALLEST_CHART.rows),
+											onDuplicate: () =>
+												onChange((held) => duplicateCard(held, id)),
+											onRemove: remove,
+										}}
+									/>
+								</div>
 							);
 						})}
-						<AddCardBox
-							heading={t`Add a card`}
-							className="col-span-12 row-span-3 group-has-[[data-drag-slot],[data-grid-guides]]/cards:hidden"
-							onPick={add}
-						/>
-					</div>
-					<DragOverlay>
-						{(source) => {
-							const box = source.element?.getBoundingClientRect();
-							return (
-								lift.current && (
-									<VisualisationTabLift
-										copy={lift.current}
-										width={box?.width}
-										height={box?.height}
-									/>
-								)
-							);
-						}}
-					</DragOverlay>
-				</DragDropProvider>
+					</GridLayout>
+				</div>
+				{!moving && !resizing && (
+					<AddCardBox heading={t`Add a card`} className="h-41" onPick={add} />
+				)}
 			</div>
 		</>,
 	);
@@ -1373,6 +1549,57 @@ const LEAST_ROWS: Record<Exclude<Card["kind"], "chart">, number> = {
 // A table is never narrower than half the grid.
 const TABLE_COLS = 6;
 
+const leastRowsOf = (card: Card | ChartSettings) =>
+	!("kind" in card) || card.kind === "chart"
+		? SMALLEST_CHART.rows
+		: LEAST_ROWS[card.kind];
+
+const leastColsOf = (card: Card | ChartSettings) =>
+	"kind" in card && card.kind === "table" ? TABLE_COLS : SMALLEST_CHART.cols;
+
+/** A card resized takes the nearest of the six widths that fits beside its fixed edge. */
+const widthSteps: LayoutConstraint = {
+	name: "widthSteps",
+	constrainSize: (item, w, h, handle, { cols }) => ({
+		w: stepCols(
+			w,
+			item.minW ?? SMALLEST_CHART.cols,
+			handle.includes("w") ? item.x + item.w : cols - item.x,
+		),
+		h,
+	}),
+};
+
+// The grid's cards slide to each new place as react-grid-layout's own stylesheet does,
+// which is not imported: these are its rules in this tree's tokens.
+const GRID_MOTION = cn(
+	"[&_.react-grid-layout]:relative [&_.react-grid-layout]:transition-all [&_.react-grid-layout]:duration-200",
+	"[&_.react-grid-item]:transition-all [&_.react-grid-item]:duration-200 [&_.react-grid-item]:ease-out",
+	"[&_.react-grid-item.resizing]:z-10 [&_.react-grid-item.resizing]:transition-none",
+	"[&_.react-draggable-dragging]:z-30 [&_.react-draggable-dragging]:rounded-lg [&_.react-draggable-dragging]:shadow-float [&_.react-draggable-dragging]:transition-none",
+	"[&_.react-grid-placeholder]:z-0 [&_.react-grid-placeholder]:rounded-lg [&_.react-grid-placeholder]:border-2 [&_.react-grid-placeholder]:border-brand [&_.react-grid-placeholder]:border-dashed [&_.react-grid-placeholder]:bg-brand/6 [&_.react-grid-placeholder]:duration-100",
+	"motion-reduce:[&_.react-grid-item]:transition-none motion-reduce:[&_.react-grid-layout]:transition-none",
+);
+
+const pointOf = (event: Event) =>
+	event instanceof MouseEvent
+		? { x: event.clientX, y: event.clientY }
+		: undefined;
+
+function VisualisationTabColumns({ width }: { width: number }) {
+	const column = (width - 11 * CARD_GAP) / 12;
+	return (
+		<div
+			aria-hidden
+			data-grid-guides
+			className="pointer-events-none absolute inset-0"
+			style={{
+				backgroundImage: `repeating-linear-gradient(to right, var(--color-brand-soft) 0 ${column}px, transparent ${column}px ${column + CARD_GAP}px)`,
+			}}
+		/>
+	);
+}
+
 function VisualisationTabTitle({
 	name,
 	onRename,
@@ -1430,58 +1657,30 @@ function VisualisationTabTitle({
 	);
 }
 
-/** A copy of a card as drawn: no React, so a drag starts without drawing or querying it again. */
-function frozenCopy(drawn: Element) {
-	const copy = drawn.cloneNode(true) as Element;
-	for (const handle of copy.querySelectorAll("[data-resize]")) handle.remove();
-	const canvases = copy.querySelectorAll("canvas");
-	drawn.querySelectorAll("canvas").forEach((canvas, index) => {
-		canvases[index]?.getContext("2d")?.drawImage(canvas, 0, 0);
-	});
-	return copy;
-}
-
-function VisualisationTabLift({
-	copy,
-	width,
-	height,
-}: {
-	copy: Element;
-	width?: number;
-	height?: number;
-}) {
-	const hold = useCallback(
-		(node: HTMLDivElement | null) => node?.replaceChildren(copy),
-		[copy],
-	);
-	return (
-		<div
-			ref={hold}
-			data-card-lift
-			inert
-			aria-hidden
-			className="pointer-events-none rounded-lg shadow-float"
-			style={{ width, height }}
-		/>
-	);
-}
-
 function VisualisationTabGrip({
-	handleRef,
 	title,
+	instructions,
+	onKeyDown,
+	onBlur,
 }: {
-	handleRef: Ref<HTMLElement>;
 	title: string;
+	/** The id of the text that says how to move a card with the keyboard. */
+	instructions: string;
+	onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+	onBlur: () => void;
 }) {
 	const { t } = useLingui();
 	return (
 		<Button
-			ref={handleRef as Ref<HTMLButtonElement>}
 			variant="ghost"
 			size="icon-xs"
+			data-drag-handle
 			aria-label={t`Drag ${title}`}
-			aria-roledescription={t`sortable`}
-			className="-ms-1.5 cursor-grab text-muted-foreground"
+			aria-roledescription={t`movable`}
+			aria-describedby={instructions}
+			onKeyDown={onKeyDown}
+			onBlur={onBlur}
+			className="-ms-1.5 cursor-grab text-muted-foreground active:cursor-grabbing"
 		>
 			<GripVerticalIcon />
 		</Button>
@@ -1490,6 +1689,7 @@ function VisualisationTabGrip({
 
 function VisualisationTabChart({
 	frame,
+	grip,
 	onFitted,
 	actions,
 	covered,
@@ -1497,7 +1697,8 @@ function VisualisationTabChart({
 }: Omit<ChartCardProps, "handle" | "menu" | "editor"> & {
 	/** Under the editor, the card keeps its place and draws nothing. */
 	covered: boolean;
-	frame: Omit<CardFrameProps, "children" | "leastRows">;
+	frame: Omit<CardFrameProps, "children" | "onFit">;
+	grip: ReactNode;
 	onFitted: (rows: number, cols: ChartCardCols) => void;
 	actions: Omit<ChartCardMenuProps, "title" | "onReset" | "moved" | "onFit">;
 }) {
@@ -1519,8 +1720,8 @@ function VisualisationTabChart({
 		if (rows !== undefined) onFitted(rows, props.settings.cols);
 	};
 	return (
-		<CardFrame {...frame} leastRows={SMALLEST_CHART.rows} onFit={fit}>
-			{(handleRef) =>
+		<CardFrame {...frame} onFit={fit}>
+			{() =>
 				!covered && (
 					<ChartCard
 						{...props}
@@ -1538,9 +1739,7 @@ function VisualisationTabChart({
 									}
 								: undefined
 						}
-						handle={
-							<VisualisationTabGrip handleRef={handleRef} title={title} />
-						}
+						handle={grip}
 						menu={(onReset) => ({
 							title,
 							...actions,

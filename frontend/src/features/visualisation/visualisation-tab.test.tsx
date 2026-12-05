@@ -50,7 +50,7 @@ import {
 	SAVE_PAUSE,
 	ZOOM_STRIP_ROWS,
 } from "@/features/visualisation/constants";
-import { rowsFor, cardWidth as widthOf } from "@/features/visualisation/grid";
+import { rowsFor } from "@/features/visualisation/grid";
 import type {
 	Card,
 	ChartCard,
@@ -387,21 +387,22 @@ async function pickUp(title: string) {
 	const handle = within(await card(title)).getByRole("button", {
 		name: `Drag ${title}`,
 	});
-	// dnd-kit sets up its live region a frame after the cards mount.
-	await waitFor(() => expect(handle).toHaveAttribute("aria-describedby"));
 	act(() => handle.focus());
 	await userEvent.keyboard(" ");
 }
 
-// dnd-kit writes an announcement on the animation frame after the drag event. The
-// dashboard tabs have a live region of their own.
+// The grid says where a card moved; a table's columns, sorted with dnd-kit, say it on
+// the animation frame after the drag event. The dashboard tabs have a live region of
+// their own.
 async function announced(text: string) {
 	await waitFor(async () => {
 		await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
 		expect(
-			[...document.querySelectorAll('[id^="dnd-kit-announcement"]')].map(
-				({ textContent }) => textContent,
-			),
+			[
+				...document.querySelectorAll(
+					'[data-grid-announcement], [id^="dnd-kit-announcement"]',
+				),
+			].map(({ textContent }) => textContent),
 		).toContainEqual(expect.stringContaining(text));
 	});
 }
@@ -2032,8 +2033,8 @@ async function widthMenu(title: string) {
 const frameOf = (chart: HTMLElement) =>
 	chart.closest<HTMLElement>("[data-chart-id]");
 
-// A card's place in the grid, in columns or rows, as its style holds it.
-const spans = (count: number) => `span ${count}`;
+// The columns or rows a card is drawn across.
+const spans = (count: number) => String(count);
 
 // The editor takes typing at its own selection once it has the focus; a click would
 // measure the page.
@@ -2377,7 +2378,7 @@ test("a Markdown card is as tall as its text: no top or bottom handle, and no he
 	const menu = await cardMenu("Context");
 
 	// Assert
-	expect(frameOf(await card(/Installed capacity/))?.style.gridRow).toBe(
+	expect(frameOf(await card(/Installed capacity/))?.dataset.spanRows).toEqual(
 		spans(7),
 	);
 	expect(
@@ -2427,7 +2428,7 @@ test("a Markdown card spans the whole rows its text takes, measured again as the
 
 	// Assert
 	// 130px and a gap fill three 44px rows and their gaps: (130 + 16) / 60, rounded up.
-	expect(slot.style.gridRow).toBe(spans(3));
+	expect(slot.dataset.spanRows).toEqual(spans(3));
 
 	// Act
 	tall = 200;
@@ -2438,7 +2439,7 @@ test("a Markdown card spans the whole rows its text takes, measured again as the
 	});
 
 	// Assert
-	expect(slot.style.gridRow).toBe(spans(4));
+	expect(slot.dataset.spanRows).toEqual(spans(4));
 });
 
 test("a Markdown card keeps its rows while it is resized, and takes the rows its text wraps to on release", async () => {
@@ -2481,20 +2482,19 @@ test("a Markdown card keeps its rows while it is resized, and takes the rows its
 		});
 
 	// Act
-	fireEvent.pointerDown(handle, { clientX: 1240, clientY: 60 });
-	fireEvent.pointerMove(handle, { clientX: 1000, clientY: 60 });
+	pull(handle, [1240, 60], [1000, 60], false);
 	tall = 200;
 	measure();
 
 	// Assert
-	expect(slot.style.gridRow).toBe(spans(3));
+	expect(slot.dataset.spanRows).toEqual(spans(3));
 
 	// Act
-	fireEvent.pointerUp(handle, { clientX: 1000, clientY: 60 });
+	fireEvent.mouseUp(document, { clientX: 1000, clientY: 60 });
 	measure();
 
 	// Assert
-	expect(slot.style.gridRow).toBe(spans(4));
+	expect(slot.dataset.spanRows).toEqual(spans(4));
 });
 
 test("a right-click on a text card opens its menu, with no height items", async () => {
@@ -2558,12 +2558,11 @@ test("a Markdown card's corner changes its width only, and saves only the width"
 	const corner = slot.querySelector('[data-resize="se"]') as HTMLElement;
 
 	// Act
-	fireEvent.pointerDown(corner, { clientX: 612, clientY: 404 });
-	fireEvent.pointerMove(corner, { clientX: 812, clientY: 704 });
+	pull(corner, [612, 404], [812, 704], false);
 
 	// Assert
 	expect(screen.getByText("2/3 wide")).toBeVisible();
-	fireEvent.pointerUp(corner, { clientX: 812, clientY: 704 });
+	fireEvent.mouseUp(document, { clientX: 812, clientY: 704 });
 	await waitFor(() => expect(savedCard("context")).toMatchObject({ cols: 8 }));
 	expect(savedCard("context")).toMatchObject({ rows: 4 });
 });
@@ -2588,8 +2587,7 @@ test("an Add a card box follows the last card, and a card added from it goes at 
 	expect(
 		last.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING,
 	).toBeTruthy();
-	expect(box.parentElement).toHaveAttribute("data-dashboard-grid");
-	expect(box).toHaveClass("col-span-12");
+	expect(box.previousElementSibling).toHaveAttribute("data-dashboard-grid");
 	await card("Notes");
 	await pastSavePause();
 	expect(savedIds()).toEqual([
@@ -3066,9 +3064,6 @@ const puts = () =>
 const savedCard = (id: string) =>
 	dashboards.state.dashboards[0]?.cards.find((each) => each.id === id);
 
-const heightOf = (rows: number) =>
-	`${rows * CARD_ROW + (rows - 1) * CARD_GAP}px`;
-
 async function pastSavePause() {
 	await act(() => new Promise((resolve) => setTimeout(resolve, SAVE_PAUSE)));
 	await settle();
@@ -3132,13 +3127,13 @@ test("a card's height is its rows, and stays when its width changes and when its
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Installed capacity by carrier");
 	const slot = frameOf(chart);
-	expect(slot?.style.gridRow).toBe(spans(7));
+	expect(slot?.dataset.spanRows).toEqual(spans(7));
 
 	// Act
 	await within(chart).findByRole("img", {
 		name: "Installed capacity by carrier",
 	});
-	const drawn = slot?.style.gridRow;
+	const drawn = slot?.dataset.spanRows;
 	await userEvent.click(
 		within(await widthMenu("Installed capacity by carrier")).getByRole(
 			"menuitemradio",
@@ -3147,9 +3142,9 @@ test("a card's height is its rows, and stays when its width changes and when its
 	);
 
 	// Assert
-	expect(drawn).toBe(spans(7));
+	expect(drawn).toEqual(spans(7));
 	expect(slot).toHaveAttribute("data-cols", "12");
-	expect(slot?.style.gridRow).toBe(spans(7));
+	expect(slot?.dataset.spanRows).toEqual(spans(7));
 });
 
 test("a chart by a category asks for as many groups as its width keeps, never for Other, and says so in its caption", async () => {
@@ -3267,137 +3262,63 @@ async function resizable(title: string, left = 628) {
 	return { slot, handle };
 }
 
+// react-grid-layout follows the mouse on the document once a handle is pressed, and
+// starts a drag only once it has moved a few pixels.
+function pull(
+	handle: HTMLElement,
+	from: [number, number],
+	to: [number, number],
+	release = true,
+) {
+	fireEvent.mouseDown(handle, {
+		button: 0,
+		clientX: from[0],
+		clientY: from[1],
+	});
+	fireEvent.mouseMove(document, { clientX: from[0] + 5, clientY: from[1] });
+	fireEvent.mouseMove(document, { clientX: to[0], clientY: to[1] });
+	if (release) fireEvent.mouseUp(document, { clientX: to[0], clientY: to[1] });
+}
+
 test("dragging a card's corner shows the size it snaps to, and saves that size once on release", async () => {
 	// Arrange
 	const { slot, handle } = await resizable("Installed capacity by carrier");
 
 	// Act
-	fireEvent.pointerDown(handle("se"), { clientX: 612, clientY: 404 });
-	fireEvent.pointerMove(handle("se"), { clientX: 812, clientY: 464 });
+	pull(handle("se"), [612, 404], [812, 464], false);
 
 	// Assert
 	expect(screen.getByText("2/3 wide · 8 rows")).toHaveAttribute(
 		"role",
 		"status",
 	);
-	expect(slot.querySelector(".border-dashed")).toHaveStyle({
-		height: heightOf(8),
-	});
 	expect(puts()).toEqual([]);
-	fireEvent.pointerUp(handle("se"), { clientX: 812, clientY: 464 });
+	fireEvent.mouseUp(document, { clientX: 812, clientY: 464 });
 	expect(screen.queryByText("2/3 wide · 8 rows")).toBeNull();
 	expect(slot).toHaveAttribute("data-cols", "8");
-	expect(slot.style.gridRow).toBe(spans(8));
+	expect(slot.dataset.spanRows).toEqual(spans(8));
 	await waitFor(() => expect(puts()).toHaveLength(1));
 	await pastSavePause();
 	expect(puts()).toHaveLength(1);
 	expect(savedCard("installed-capacity")).toMatchObject({ cols: 8, rows: 8 });
 });
 
-test("a quick drag released past its last pointer move saves the size the pointer is released at", async () => {
+test("a card's width snaps to the nearest of the six widths", async () => {
 	// Arrange
-	stubResizable(0, 1240, 1240);
-	serve([presetCard("installed-capacity", { cols: 12, rows: 7 })]);
-	await renderWithRouter({ initialLocation: PAGE });
-	const slot = frameOf(await card("Installed capacity by carrier"));
-	const edge = slot?.querySelector('[data-resize="e"]') as HTMLElement;
+	const { handle } = await resizable("Installed capacity by carrier");
 
 	// Act
-	fireEvent.pointerDown(edge, { clientX: 1240, clientY: 200 });
-	fireEvent.pointerMove(edge, { clientX: 1200, clientY: 200 });
-	fireEvent.pointerUp(edge, { clientX: 612, clientY: 200 });
+	pull(handle("e"), [612, 200], [742, 200], false);
 
 	// Assert
-	expect(slot).toHaveAttribute("data-cols", "6");
-	await waitFor(() =>
-		expect(savedCard("installed-capacity")).toMatchObject({
-			cols: 6,
-			rows: 7,
-		}),
-	);
-});
-
-test("dragging a card's corner straight down where it is drawn full width keeps its saved width", async () => {
-	// Arrange
-	stubResizable(0, 600, 600);
-	serve([presetCard("installed-capacity", { cols: 6, rows: 7 })]);
-	await renderWithRouter({ initialLocation: PAGE });
-	const slot = frameOf(await card("Installed capacity by carrier"));
-	const corner = slot?.querySelector('[data-resize="se"]') as HTMLElement;
+	expect(screen.getByText("1/2 wide · 7 rows")).toBeVisible();
 
 	// Act
-	fireEvent.pointerDown(corner, { clientX: 600, clientY: 404 });
-	fireEvent.pointerMove(corner, { clientX: 600, clientY: 464 });
-	fireEvent.pointerUp(corner, { clientX: 600, clientY: 464 });
-
-	// Assert
-	await waitFor(() =>
-		expect(savedCard("installed-capacity")).toMatchObject({
-			cols: 6,
-			rows: 8,
-		}),
-	);
-});
-
-test("a second pointer on another handle leaves the resize to the first", async () => {
-	// Arrange
-	const { slot, handle } = await resizable("Installed capacity by carrier");
-
-	// Act
-	fireEvent.pointerDown(handle("se"), {
-		pointerId: 1,
-		clientX: 612,
-		clientY: 404,
-	});
-	fireEvent.pointerDown(handle("s"), {
-		pointerId: 2,
-		clientX: 300,
-		clientY: 900,
-	});
-	fireEvent.pointerMove(handle("s"), {
-		pointerId: 2,
-		clientX: 300,
-		clientY: 1200,
-	});
-	fireEvent.pointerMove(handle("se"), {
-		pointerId: 1,
-		clientX: 812,
-		clientY: 464,
-	});
-	fireEvent.pointerUp(handle("s"), {
-		pointerId: 2,
-		clientX: 300,
-		clientY: 1200,
-	});
-	expect(screen.getByText("2/3 wide · 8 rows")).toBeVisible();
-	fireEvent.pointerUp(handle("se"), {
-		pointerId: 1,
-		clientX: 812,
-		clientY: 464,
-	});
-
-	// Assert
-	expect(slot).toHaveAttribute("data-cols", "8");
-	await waitFor(() =>
-		expect(savedCard("installed-capacity")).toMatchObject({
-			cols: 8,
-			rows: 8,
-		}),
-	);
-});
-
-test("dragging a card's left edge to the left widens it", async () => {
-	// Arrange
-	const { slot, handle } = await resizable("Installed capacity by carrier");
-
-	// Act
-	fireEvent.pointerDown(handle("w"), { clientX: 628, clientY: 200 });
-	fireEvent.pointerMove(handle("w"), { clientX: 428, clientY: 260 });
+	fireEvent.mouseMove(document, { clientX: 790, clientY: 200 });
 
 	// Assert
 	expect(screen.getByText("2/3 wide · 7 rows")).toBeVisible();
-	fireEvent.pointerUp(handle("w"), { clientX: 428, clientY: 260 });
-	expect(slot).toHaveAttribute("data-cols", "8");
+	fireEvent.mouseUp(document, { clientX: 790, clientY: 200 });
 	await waitFor(() =>
 		expect(savedCard("installed-capacity")).toMatchObject({
 			cols: 8,
@@ -3406,29 +3327,7 @@ test("dragging a card's left edge to the left widens it", async () => {
 	);
 });
 
-test("dragging a card's left edge draws it growing leftwards from its right edge", async () => {
-	// Arrange
-	const { slot, handle } = await resizable("Installed capacity by carrier");
-	const floating = slot.firstElementChild as HTMLElement;
-
-	// Act
-	fireEvent.pointerDown(handle("w"), { clientX: 628, clientY: 200 });
-	fireEvent.pointerMove(handle("w"), { clientX: 428, clientY: 260 });
-
-	// Assert
-	const outline = slot.querySelector(".border-dashed") as HTMLElement;
-	expect(outline.style.right).toBe("0px");
-	expect(outline.style.left).toBe("");
-	expect(Number.parseFloat(outline.style.width)).toBeCloseTo(
-		widthOf(8, 1240),
-		2,
-	);
-	expect(floating.style.right).toBe("0px");
-	expect(floating.style.left).toBe("");
-	expect(floating.style.width).toBe("812px");
-});
-
-test("a resized card follows the pointer, and its content lays out again every step and when the pointer rests", async () => {
+test("dragging a card's left edge widens it leftwards, and stops at the grid's left edge", async () => {
 	// Arrange
 	stubResizable(628);
 	serve([
@@ -3436,121 +3335,121 @@ test("a resized card follows the pointer, and its content lays out again every s
 		presetCard("marginal-cost", { cols: 6, rows: 7 }),
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
-	const slot = frameOf(
-		await card("Installed capacity by carrier"),
-	) as HTMLElement;
-	await card("Marginal cost by carrier");
-	await settle();
-	const handle = slot.querySelector('[data-resize="se"]') as HTMLElement;
-	const floating = slot.firstElementChild as HTMLElement;
-	const content = () =>
-		floating.firstElementChild?.firstElementChild as HTMLElement;
-	chartRenders.clear();
-	const boxes = new Set<string>();
-	const layouts = new Set<string>();
+	const slot = frameOf(await card("Marginal cost by carrier")) as HTMLElement;
+	const edge = slot.querySelector('[data-resize="w"]') as HTMLElement;
 
 	// Act
-	fireEvent.pointerDown(handle, { clientX: 1240, clientY: 404 });
-	for (let move = 1; move <= 10; move++) {
-		fireEvent.pointerMove(handle, {
-			clientX: 1240 - move * 4,
-			clientY: 404 + move * 4,
-		});
-		boxes.add(`${floating.style.width} × ${floating.style.height}`);
-		layouts.add(`${content().style.width} × ${content().style.height}`);
-	}
+	pull(edge, [628, 200], [-2000, 200], false);
 
 	// Assert
-	expect(boxes.size).toBe(10);
-	expect(floating.style.width).toBe("572px");
-	expect(layouts.size).toBe(2);
-	expect(content().style.width).toBe("588px");
-	expect(Object.fromEntries(chartRenders)).toEqual({});
-	expect(screen.getByText("1/2 wide · 8 rows")).toBeVisible();
-	const outline = slot.querySelector(".border-dashed") as HTMLElement;
-	expect(outline.style.height).toBe(heightOf(8));
-	await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
-	expect(content().style.width).toBe("572px");
-	expect(content().style.height).toBe("444px");
-	fireEvent.pointerUp(handle, { clientX: 1200, clientY: 444 });
-	await settle();
-	expect(chartRenders.get("installed-capacity")).toBeGreaterThan(0);
+	expect(screen.getByText("Full width · 7 rows")).toBeVisible();
+	fireEvent.mouseUp(document, { clientX: -2000, clientY: 200 });
+	await waitFor(() =>
+		expect(savedCard("marginal-cost")).toMatchObject({ cols: 12, rows: 7 }),
+	);
+	expect(savedCard("marginal-cost")?.cell).toEqual({ x: 0, y: 0 });
 });
 
-test("dragging a card's left edge stops at the grid's left edge", async () => {
+test("a card made taller pushes the card below it down while it is resized", async () => {
 	// Arrange
-	const { slot, handle } = await resizable(
-		"Installed capacity by carrier",
-		316,
-	);
-	const floating = slot.firstElementChild as HTMLElement;
+	stubResizable(0, 1240, 1240);
+	serve([
+		presetCard("installed-capacity", { cols: 12, rows: 7 }),
+		presetCard("marginal-cost", { cols: 12, rows: 7 }),
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const top = frameOf(await card("Installed capacity by carrier"));
+	const below = frameOf(await card("Marginal cost by carrier"));
+	const edge = top?.querySelector('[data-resize="s"]') as HTMLElement;
+	expect(below?.style.transform).toContain(`${7 * (CARD_ROW + CARD_GAP)}px`);
 
 	// Act
-	fireEvent.pointerDown(handle("nw"), { clientX: 316, clientY: 0 });
-	fireEvent.pointerMove(handle("nw"), { clientX: -500, clientY: 0 });
+	pull(edge, [600, 404], [600, 524], false);
 
 	// Assert
-	expect(screen.getByText("3/4 wide · 7 rows")).toBeVisible();
-	const outline = slot.querySelector(".border-dashed") as HTMLElement;
-	expect(Number.parseFloat(outline.style.width)).toBeCloseTo(
-		widthOf(9, 1240),
-		2,
-	);
-	expect(floating.style.width).toBe("928px");
+	expect(below?.style.transform).toContain(`${9 * (CARD_ROW + CARD_GAP)}px`);
+	fireEvent.mouseUp(document, { clientX: 600, clientY: 524 });
 });
 
-test("dragging a card's top edge draws it growing upwards from its bottom edge", async () => {
+async function sideBySide() {
+	stubResizable(0);
+	// react-grid-layout measures a dragged card against its offset parent, which jsdom
+	// never sets.
+	const stubbed = Object.getOwnPropertyDescriptor(
+		HTMLElement.prototype,
+		"offsetParent",
+	) as PropertyDescriptor;
+	Object.defineProperty(HTMLElement.prototype, "offsetParent", {
+		configurable: true,
+		get(this: HTMLElement) {
+			return this.classList.contains("react-grid-item")
+				? this.parentElement
+				: stubbed.get?.call(this);
+		},
+	});
+	onTestFinished(() => {
+		Object.defineProperty(HTMLElement.prototype, "offsetParent", stubbed);
+	});
+	serve([
+		presetCard("installed-capacity", { cols: 6, rows: 7 }),
+		presetCard("marginal-cost", { cols: 6, rows: 7 }),
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const left = frameOf(await card("Installed capacity by carrier"));
+	const grip = within(left as HTMLElement).getByRole("button", {
+		name: "Drag Installed capacity by carrier",
+	});
+	return { left, grip };
+}
+
+test("a card dragged onto its neighbour trades places with it, and both cells are saved", async () => {
+	// Arrange
+	const { grip } = await sideBySide();
+
+	// Act
+	pull(grip, [20, 20], [660, 20]);
+
+	// Assert
+	await waitFor(() =>
+		expect(savedCard("installed-capacity")?.cell).toEqual({ x: 6, y: 0 }),
+	);
+	expect(savedCard("marginal-cost")?.cell).toEqual({ x: 0, y: 0 });
+	expect(savedIds()).toEqual(["marginal-cost", "installed-capacity"]);
+});
+
+test("Escape during a drag puts the card back and saves nothing", async () => {
+	// Arrange
+	const { left, grip } = await sideBySide();
+	pull(grip, [20, 20], [660, 20], false);
+	expect(left?.style.transform).not.toBe("translate(0px)");
+
+	// Act
+	fireEvent.keyDown(window, { key: "Escape" });
+
+	// Assert
+	await waitFor(() => expect(left?.style.transform).toBe("translate(0px)"));
+	await pastSavePause();
+	expect(puts()).toEqual([]);
+});
+
+test("Escape during a resize puts the card back and saves nothing", async () => {
 	// Arrange
 	const { slot, handle } = await resizable("Installed capacity by carrier");
-	const floating = slot.firstElementChild as HTMLElement;
+	pull(handle("se"), [612, 404], [812, 464], false);
+	expect(screen.getByText("2/3 wide · 8 rows")).toBeVisible();
 
 	// Act
-	fireEvent.pointerDown(handle("n"), { clientX: 900, clientY: 0 });
-	fireEvent.pointerMove(handle("n"), { clientX: 900, clientY: -60 });
+	fireEvent.keyDown(window, { key: "Escape" });
 
 	// Assert
-	const outline = slot.querySelector(".border-dashed") as HTMLElement;
-	expect(outline.style.bottom).toBe("0px");
-	expect(outline.style.top).toBe("");
-	expect(outline.style.height).toBe(heightOf(8));
-	expect(outline.style.left).toBe("0px");
-	expect(floating.style.bottom).toBe("0px");
-	expect(floating.style.height).toBe("464px");
+	await waitFor(() =>
+		expect(screen.queryByText("2/3 wide · 8 rows")).toBeNull(),
+	);
+	expect(slot).toHaveAttribute("data-cols", "6");
+	expect(slot.dataset.spanRows).toEqual(spans(7));
+	await pastSavePause();
+	expect(puts()).toEqual([]);
 });
-
-test.each([
-	["Escape", () => fireEvent.keyDown(document.body, { key: "Escape" })],
-	[
-		"a cancelled pointer",
-		(handle: HTMLElement) => fireEvent.pointerCancel(handle),
-	],
-	[
-		"a pointer the handle lost",
-		(handle: HTMLElement) => fireEvent.lostPointerCapture(handle),
-	],
-])(
-	"%s during a resize puts the card back and saves nothing",
-	async (_, stop) => {
-		// Arrange
-		const { slot, handle } = await resizable("Installed capacity by carrier");
-		const width = slot.style.gridColumn;
-		fireEvent.pointerDown(handle("se"), { clientX: 612, clientY: 404 });
-		fireEvent.pointerMove(handle("se"), { clientX: 812, clientY: 464 });
-		expect(screen.getByText("2/3 wide · 8 rows")).toBeVisible();
-
-		// Act
-		act(() => stop(handle("se")));
-		fireEvent.pointerUp(handle("se"), { clientX: 812, clientY: 464 });
-
-		// Assert
-		expect(screen.queryByText("2/3 wide · 8 rows")).toBeNull();
-		expect(slot.style.gridColumn).toBe(width);
-		expect(slot.style.gridRow).toBe(spans(7));
-		expect(slot).toHaveAttribute("data-cols", "6");
-		await pastSavePause();
-		expect(puts()).toEqual([]);
-	},
-);
 
 test("double-clicking a card's bottom edge and Fit height both give the plot its preferred height", async () => {
 	// Arrange
@@ -3612,7 +3511,7 @@ test("a metric card keeps its place at its size and draws its figure", async () 
 			"Objective8.078 × 109",
 		),
 	);
-	expect(metric.style.gridRow).toBe(spans(OBJECTIVE_CARD.rows));
+	expect(metric.dataset.spanRows).toEqual(spans(OBJECTIVE_CARD.rows));
 	expect(
 		within(metric).getByRole("button", { name: "Drag Objective" }),
 	).toBeInTheDocument();
@@ -3828,7 +3727,7 @@ test("a card is drawn at its own width only where the grid is wide enough, and k
 	await renderWithRouter({ initialLocation: PAGE });
 	const quarter = frameOf(await card("Installed capacity by carrier"));
 	const twoThirds = frameOf(await card("Marginal cost by carrier"));
-	const widths = () => [quarter?.style.gridColumn, twoThirds?.style.gridColumn];
+	const widths = () => [quarter?.dataset.spanCols, twoThirds?.dataset.spanCols];
 	expect(widths()).toEqual([spans(3), spans(8)]);
 
 	// Act
@@ -3872,40 +3771,6 @@ test("a card is moved by keyboard from its drag handle, and each step is announc
 	);
 });
 
-test("a dragged card lifts as a frozen copy of the whole card, without asking for its values again", async () => {
-	// Arrange
-	serve(INPUT_CARDS);
-	stubDrag();
-	const intersect = stubIntersection();
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Installed capacity by carrier");
-	await intersect();
-	await waitFor(() =>
-		expect(chart.querySelector('[data-slot="chart-panel"]')).not.toBeNull(),
-	);
-	// One request for each of its five charts.
-	await waitFor(() => expect(bodies).toHaveLength(5));
-
-	// Act
-	await pickUp("Installed capacity by carrier");
-	await announced(
-		"Picked up Installed capacity by carrier, at position 1 of 5.",
-	);
-
-	// Assert
-	const lifted = document.querySelector<HTMLElement>("[data-card-lift]");
-	expect(lifted).not.toBeNull();
-	expect(lifted).toHaveAttribute("inert");
-	expect(lifted).toHaveClass("pointer-events-none");
-	expect(lifted).toHaveStyle({ width: "600px", height: "380px" });
-	expect(lifted?.textContent).toContain("Installed capacity by carrier");
-	expect(lifted?.querySelector('[data-slot="chart-panel"]')).not.toBeNull();
-	expect(lifted?.querySelector("[data-resize]")).toBeNull();
-	expect(lifted?.querySelector(".invisible")).toBeNull();
-	expect(bodies).toHaveLength(5);
-	await userEvent.keyboard("{Escape}");
-});
-
 test("Escape puts a dragged card back, and says where", async () => {
 	// Arrange
 	serve(INPUT_CARDS);
@@ -3923,6 +3788,26 @@ test("Escape puts a dragged card back, and says where", async () => {
 		"Installed capacity by carrier was put back at position 1 of 5.",
 	);
 	expect(titles()[0]).toBe("Installed capacity by carrier");
+});
+
+test("a card held with the keyboard is put back when its grip loses the focus", async () => {
+	// Arrange
+	serve(INPUT_CARDS);
+	stubDrag();
+	await renderWithRouter({ initialLocation: PAGE });
+	await pickUp("Installed capacity by carrier");
+	await userEvent.keyboard("{ArrowDown}");
+	await announced("Installed capacity by carrier is at position 2 of 5.");
+
+	// Act
+	await userEvent.tab();
+
+	// Assert
+	await announced(
+		"Installed capacity by carrier was put back at position 1 of 5.",
+	);
+	await pastSavePause();
+	expect(puts()).toEqual([]);
 });
 
 test("a drag after Add card and after Remove announces the list as it is then", async () => {

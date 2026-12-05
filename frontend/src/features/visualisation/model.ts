@@ -17,6 +17,8 @@ interface Placed {
 	id: string;
 	cols: ChartCardCols;
 	rows: number;
+	/** The card's cell on the grid; a card saved before cards had one has none. */
+	cell?: { x: number; y: number };
 }
 
 export interface ChartCard extends Placed {

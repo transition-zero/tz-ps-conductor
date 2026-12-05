@@ -40,31 +40,18 @@ export function drawnCols(cols: ChartCardCols, grid: number): ChartCardCols {
 	return cols;
 }
 
-/**
- * The nearest of the six widths to `width` pixels, on a grid `grid` pixels wide, that is
- * no wider than `room`.
- */
-export function snapCols(
-	width: number,
-	grid: number,
-	room = grid,
+/** The nearest of the six widths to `cols` that is at least `least` and at most `room`. */
+export function stepCols(
+	cols: number,
+	least: number,
+	room = 12,
 ): ChartCardCols {
-	const fits = CARD_WIDTHS.filter(
-		(cols) => cardWidth(cols, grid) <= room + 0.5,
-	);
-	let best: ChartCardCols = fits.at(-1) ?? 3;
-	for (const cols of fits)
-		if (
-			Math.abs(cardWidth(cols, grid) - width) <
-			Math.abs(cardWidth(best, grid) - width)
-		)
-			best = cols;
+	const fits = CARD_WIDTHS.filter((each) => each >= least && each <= room);
+	let best: ChartCardCols = fits[0] ?? CARD_WIDTHS[0] ?? 3;
+	for (const each of fits)
+		if (Math.abs(each - cols) < Math.abs(best - cols)) best = each;
 	return best;
 }
-
-/** The whole number of rows nearest to `height` pixels, never under `least`. */
-export const snapRows = (height: number, least: number) =>
-	Math.max(least, Math.round((height + CARD_GAP) / (CARD_ROW + CARD_GAP)));
 
 /** The fewest rows that hold `height` pixels, never under `least`. */
 export const rowsFor = (height: number, least: number) =>

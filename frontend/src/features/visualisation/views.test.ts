@@ -109,6 +109,20 @@ test("each kind of card reads back from its panel as it was written", () => {
 	expect(read).toEqual(CARDS);
 });
 
+test("each kind of card keeps its cell on the grid through a save", () => {
+	// Arrange
+	const placed = CARDS.map((card, at) => ({
+		...card,
+		cell: { x: at, y: at * 2 },
+	}));
+
+	// Act
+	const read = placed.map((card) => readPanel(writePanel(card)));
+
+	// Assert
+	expect(read).toEqual(placed);
+});
+
 test("each kind of card reads back from its panel as the server answers it, with its unset fields null", () => {
 	// Act
 	const read = CARDS.map((card) => {

@@ -231,6 +231,11 @@ export function readPanel(panel: Panel): Card {
 		Number.isInteger(fields.rows);
 	const cols = (placed ? fields.cols : 6) as ChartCardCols;
 	const rows = placed ? Math.max(1, Number(fields.rows)) : 2;
+	const stored = isFields(fields.cell) ? fields.cell : {};
+	const cell =
+		Number.isInteger(stored.x) && Number.isInteger(stored.y)
+			? { cell: { x: Number(stored.x), y: Number(stored.y) } }
+			: {};
 	const read =
 		placed && fields.v === DISPLAY && rows === fields.rows
 			? fields.kind === "chart"
@@ -244,8 +249,16 @@ export function readPanel(panel: Panel): Card {
 							: undefined
 			: undefined;
 	return read
-		? ({ ...read, id, cols, rows } as Card)
-		: { kind: "unreadable", id, cols, rows, label: labelOf(fields), panel };
+		? ({ ...read, id, cols, rows, ...cell } as Card)
+		: {
+				kind: "unreadable",
+				id,
+				cols,
+				rows,
+				...cell,
+				label: labelOf(fields),
+				panel,
+			};
 }
 
 const groupBy = (...keys: (string | null)[]) =>
@@ -253,11 +266,19 @@ const groupBy = (...keys: (string | null)[]) =>
 
 /** The panel a card is stored as, which reads back as that card. */
 export function writePanel(card: Card): Panel {
-	const { id, cols, rows } = card;
-	const placed = { v: DISPLAY, kind: card.kind, cols, rows };
+	const { id, cols, rows, cell } = card;
+	const placed = {
+		v: DISPLAY,
+		kind: card.kind,
+		cols,
+		rows,
+		...(cell && { cell }),
+	};
 	switch (card.kind) {
 		case "unreadable":
-			return { ...card.panel, id };
+			return cell && isFields(card.panel.display)
+				? { ...card.panel, id, display: { ...card.panel.display, cell } }
+				: { ...card.panel, id };
 		case "chart":
 			return {
 				id,

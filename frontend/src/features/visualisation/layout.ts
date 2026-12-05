@@ -1,0 +1,155 @@
+import {
+	type Compactor,
+	type LayoutItem,
+	moveElement,
+	verticalCompactor,
+} from "react-grid-layout";
+
+const COLS = 12;
+
+/** A card to lay out: one saved before cards had a cell has none. */
+export type Sized = Omit<LayoutItem, "x" | "y"> & { x?: number; y?: number };
+
+const overlaps = (a: LayoutItem, b: LayoutItem) =>
+	a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/**
+ * The cards with a cell keep it; the rest flow after them in order, as a CSS grid places
+ * them, then all are packed upwards.
+ */
+export function arrange(cards: readonly Sized[]): LayoutItem[] {
+	// A card made wider since its cell was saved is brought back inside the grid.
+	const placed: LayoutItem[] = cards.flatMap((card) =>
+		card.x === undefined || card.y === undefined
+			? []
+			: [{ ...card, x: Math.min(card.x, COLS - card.w), y: card.y }],
+	);
+	let cursor = {
+		x: 0,
+		y: Math.max(0, ...placed.map((item) => item.y + item.h)),
+	};
+	for (const card of cards) {
+		if (card.x !== undefined && card.y !== undefined) continue;
+		const w = Math.min(card.w, COLS);
+		for (let y = cursor.y; ; y++) {
+			const from = y === cursor.y ? cursor.x : 0;
+			const x = Array.from({ length: COLS - w + 1 }, (_, at) => at).find(
+				(at) =>
+					at >= from &&
+					!placed.some((other) => overlaps({ ...card, w, x: at, y }, other)),
+			);
+			if (x === undefined) continue;
+			placed.push({ ...card, w, x, y });
+			cursor = { x: x + w, y };
+			break;
+		}
+	}
+	return [...verticalCompactor.compact(placed, COLS)];
+}
+
+const area = (item: LayoutItem) => item.w * item.h;
+
+const overlapArea = (a: LayoutItem, b: LayoutItem) =>
+	Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) *
+	Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+
+const fits = (item: LayoutItem, others: readonly LayoutItem[]) =>
+	item.x >= 0 &&
+	item.x + item.w <= COLS &&
+	!others.some((other) => other.i !== item.i && overlaps(item, other));
+
+export interface Drag {
+	id: string;
+	start: readonly LayoutItem[];
+}
+
+/**
+ * Vertical packing that swaps: while `drag()` names a card, the layout is rebuilt from the
+ * drag's start with that card where the grid has put it. A card it covers by more than
+ * half of the smaller of the two takes the dragged card's old cell, or failing that its
+ * old row, when it fits there; any other it overlaps is pushed below it. react-grid-layout's
+ * own vertical compactor never swaps: a card dropped on its neighbour pushes it down.
+ */
+export function swappingCompactor(drag: () => Drag | undefined): Compactor {
+	return {
+		type: "vertical",
+		allowOverlap: false,
+		compact(layout, cols) {
+			const held = drag();
+			const now = held && layout.find((item) => item.i === held.id);
+			const from = held?.start.find((item) => item.i === held.id);
+			if (!held || !now || !from)
+				return verticalCompactor.compact(layout, cols);
+			const moved = { ...from, x: now.x, y: now.y };
+			const others = held.start
+				.filter((item) => item.i !== held.id)
+				.map((item) => ({ ...item }));
+			const hit = others
+				.filter((other) => overlaps(moved, other))
+				.sort((a, b) => a.y - b.y);
+			for (const other of hit) {
+				const covered =
+					overlapArea(moved, other) > Math.min(area(moved), area(other)) / 2;
+				// The dragged card is left out: packing puts it below a card swapped above it.
+				const rest = others.filter((each) => each !== other);
+				const swap = [
+					{ x: from.x, y: from.y },
+					{ x: other.x, y: from.y },
+				].find((cell) => fits({ ...other, ...cell }, rest));
+				if (covered && swap) Object.assign(other, swap);
+				else other.y = moved.y + moved.h;
+			}
+			return verticalCompactor.compact([moved, ...others], cols);
+		},
+	};
+}
+
+export const readingOrder = (layout: readonly LayoutItem[]) =>
+	[...layout].sort((a, b) => a.y - b.y || a.x - b.x);
+
+/**
+ * The layout with `id` one place later in reading order, or earlier: how the keyboard
+ * moves a card. It swaps cells with its neighbour, or failing that takes the neighbour's
+ * cell and pushes it on; only when neither lands it exactly one place along do all the
+ * cards flow again in the new order.
+ */
+export function stepCard(
+	layout: readonly LayoutItem[],
+	id: string,
+	by: 1 | -1,
+): LayoutItem[] {
+	const order = readingOrder(layout);
+	const at = order.findIndex((item) => item.i === id);
+	const held = order[at];
+	const other = order[at + by];
+	if (!held || !other) return [...layout];
+	const swapped = layout.map((item) =>
+		item.i === held.i
+			? { ...item, x: Math.min(other.x, COLS - item.w), y: other.y }
+			: item.i === other.i
+				? { ...item, x: Math.min(held.x, COLS - item.w), y: held.y }
+				: item,
+	);
+	const copy = layout.map((item) => ({ ...item }));
+	const moving = copy.find((item) => item.i === id) as LayoutItem;
+	const pushed = moveElement(
+		copy,
+		moving,
+		Math.min(other.x, COLS - held.w),
+		other.y,
+		true,
+		false,
+		"vertical",
+		COLS,
+	);
+	const landed = [swapped, pushed]
+		.map((each) => [...verticalCompactor.compact(each, COLS)])
+		.find(
+			(each) =>
+				readingOrder(each).findIndex((item) => item.i === id) === at + by,
+		);
+	if (landed) return landed;
+	const next = order.filter((item) => item.i !== id);
+	next.splice(at + by, 0, held);
+	return arrange(next.map(({ x: _x, y: _y, ...item }) => item));
+}
