@@ -33,6 +33,7 @@ import { namesCarrier } from "@/features/component-panel/panel-fields";
 import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
 import { AddMenu } from "@/features/components/add-menu";
 import { AddRow } from "@/features/components/add-row";
+import { ChangedFilter } from "@/features/components/changed-filter";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DeleteDialog } from "@/features/components/delete-dialog";
@@ -51,6 +52,7 @@ import {
 } from "@/features/components/type-card";
 import { TypeList } from "@/features/components/type-list";
 import { useAddWay } from "@/features/components/use-add-way";
+import { useChangedOnly } from "@/features/components/use-changed-only";
 import { useColumnViews } from "@/features/components/use-column-views";
 import { useDeleteComponents } from "@/features/components/use-delete-components";
 import type { EditScope } from "@/features/components/use-edit-scope";
@@ -137,7 +139,6 @@ import {
 	XIcon,
 } from "@/ui/icons";
 import { toast } from "@/ui/toast";
-import { Toggle } from "@/ui/toggle";
 
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
@@ -468,8 +469,7 @@ export function ComponentsPageCard({
 		network: network.data,
 		versionId: current?.version,
 	});
-	const changedOnly =
-		version === undefined && new URLSearchParams(typed).has("changed");
+	const changedOnly = useChangedOnly(version);
 	const changedKeys = useMemo(() => {
 		const keys = seriesChangedNames(savedSeries, draftSeries, series);
 		for (const row of draftRows)
@@ -1215,7 +1215,6 @@ export function ComponentsPageCard({
 		new Set(columnFields.map((each) => each.name)),
 	);
 	const onlyCount = i18n.number(only.size);
-	const changedCount = i18n.number(changedKeys.size);
 	const exportCsv = (allColumns: boolean) =>
 		exportShown(grid.current, {
 			type,
@@ -1255,33 +1254,10 @@ export function ComponentsPageCard({
 									<>
 										{version === undefined &&
 											(changedKeys.size > 0 || changedOnly) && (
-												<Toggle
-													size="sm"
+												<ChangedFilter
+													count={changedKeys.size}
 													pressed={changedOnly}
-													onPressedChange={(pressed) =>
-														void navigate({
-															to: ".",
-															search: ({
-																changed: _,
-																...rest
-															}: Record<string, unknown>) =>
-																pressed ? { ...rest, changed: true } : rest,
-														})
-													}
-													title={t`Changed only`}
-													className="shrink-0 gap-1.5 rounded-full border border-border-strong text-foreground-secondary data-pressed:border-brand/40 data-pressed:bg-brand/10 data-pressed:text-brand data-pressed:shadow-none"
-												>
-													<PencilIcon className="size-3.5" />
-													<span className="@max-5xl/toolbar:sr-only">
-														{t`Changed · ${changedCount}`}
-													</span>
-													<span
-														aria-hidden
-														className="hidden tabular-nums @max-5xl/toolbar:inline"
-													>
-														{changedCount}
-													</span>
-												</Toggle>
+												/>
 											)}
 										{only.size > 0 && (
 											<span className="flex h-7 min-w-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm @max-5xl/toolbar:ps-2">

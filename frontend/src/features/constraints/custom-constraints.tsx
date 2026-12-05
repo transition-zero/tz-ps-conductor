@@ -30,6 +30,7 @@ import {
 import { PopupContainer } from "@/components/popup-container";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import { AddRow } from "@/features/components/add-row";
+import { ChangedFilter } from "@/features/components/changed-filter";
 import { ADD_OUTLINE } from "@/features/components/constants";
 import { DraftMark } from "@/features/components/draft-mark";
 import { FullViewButton } from "@/features/components/full-view-button";
@@ -42,6 +43,7 @@ import {
 	TypeCardHeader,
 	TypeCardSkeleton,
 } from "@/features/components/type-card";
+import { useChangedOnly } from "@/features/components/use-changed-only";
 import { useFullView } from "@/features/components/use-full-view";
 import { SetCellsContext } from "@/features/components/use-range-writes";
 import {
@@ -139,6 +141,9 @@ const RESULT_FIELDS: readonly ResultField[] = [
 	"dual",
 	"binding",
 ];
+
+const isChanged = (row: DraftRow) =>
+	row.status !== undefined || row.changed.length > 0;
 
 function firstOfEachName(rows: readonly DraftRow[]): DraftRow[] {
 	const seen = new Set<string>();
@@ -675,6 +680,8 @@ export function CustomConstraints({
 	const record = useDraftRecord(project, name, version === undefined);
 	const part = constraintPart(record);
 	const rows = useMemo(() => constraintRows(part, saved), [part, saved]);
+	const changedOnly = useChangedOnly(version);
+	const changedCount = rows.filter(isChanged).length;
 	// The banner reads the same status, so the two never disagree.
 	const solved = network.data?.status === "succeeded";
 	const {
@@ -713,7 +720,8 @@ export function CustomConstraints({
 		[name],
 	);
 	const gridRows = useMemo((): GridRow[] => {
-		return rows.flatMap((row): GridRow[] => {
+		const listed = changedOnly ? rows.filter(isChanged) : rows;
+		return listed.flatMap((row): GridRow[] => {
 			// A row the draft changes has no results of its own.
 			const result = row.status === undefined ? resultOf(row.key) : undefined;
 			const all = openCells.get(row.key);
@@ -742,7 +750,7 @@ export function CustomConstraints({
 				},
 			];
 		});
-	}, [rows, resultOf, openCells]);
+	}, [rows, changedOnly, resultOf, openCells]);
 	const focusCell = useMemo(
 		() =>
 			target === undefined ? focus : { rowId: target.key, colId: target.field },
@@ -1582,6 +1590,12 @@ export function CustomConstraints({
 								quickFilter={quickFilter}
 								onQuickFilterChange={changeFilter}
 								listCovered={full}
+								filterEnd={
+									version === undefined &&
+									(changedCount > 0 || changedOnly) && (
+										<ChangedFilter count={changedCount} pressed={changedOnly} />
+									)
+								}
 							>
 								<FullViewButton full={full} onToggle={() => setFull(!full)} />
 								<span

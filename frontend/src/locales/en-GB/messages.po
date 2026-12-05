@@ -2946,9 +2946,9 @@ msgstr "Change any of this later in Settings."
 msgid "Change…"
 msgstr "Change…"
 
-#: src/features/components/components-page.tsx
-msgid "Changed · {changedCount}"
-msgstr "Changed · {changedCount}"
+#: src/features/components/changed-filter.tsx
+msgid "Changed · {shown}"
+msgstr "Changed · {shown}"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "changed in {on}"
@@ -2958,7 +2958,7 @@ msgstr "changed in {on}"
 msgid "Changed length"
 msgstr "Changed length"
 
-#: src/features/components/components-page.tsx
+#: src/features/components/changed-filter.tsx
 msgid "Changed only"
 msgstr "Changed only"
 
