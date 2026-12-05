@@ -12,6 +12,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { resetPath } from "@/lib/query-client";
 import { mapHandlers, networkMap } from "@/test/network-map";
 import {
 	act,
@@ -292,4 +293,53 @@ test("the not-found's Go to Home leads home", async () => {
 	expect(
 		await screen.findByRole("link", { name: "Go to Home" }),
 	).toHaveAttribute("href", "/");
+});
+
+function deferred() {
+	let settle: () => void = () => {};
+	const promise = new Promise<void>((resolve) => {
+		settle = resolve;
+	});
+	return { promise, settle };
+}
+
+test("a reset of a network's path while the route waits still shows the network", async () => {
+	// Arrange
+	const asked = deferred();
+	const held = deferred();
+	let waited = false;
+	server.use(
+		getGetNetworkMockHandler(async ({ params }) => {
+			const name = String(params.name);
+			if (name === "fresh" && !waited) {
+				waited = true;
+				asked.settle();
+				await held.promise;
+			}
+			return getGetNetworkResponseMock({ name, version_id: "v2" });
+		}),
+	);
+	const { router, queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+
+	// Act
+	const landed = act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/map",
+			params: { project: "gb", name: "fresh" },
+		}),
+	);
+	await asked.promise;
+	await resetPath(queryClient, "/projects/gb/networks/fresh");
+	held.settle();
+	await landed;
+
+	// Assert
+	expect(
+		await screen.findByRole("region", { name: "Network map" }),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe(
+		"/projects/gb/networks/fresh/map",
+	);
 });
