@@ -40,7 +40,11 @@ import {
 	updateConstraints,
 	type WriteOutcome,
 } from "@/features/drafts/store";
-import { useDraftUndo, watchStep } from "@/features/drafts/use-draft-undo";
+import {
+	stepIsCurrent,
+	useDraftUndo,
+	watchStep,
+} from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { toast } from "@/ui/toast";
 
@@ -181,13 +185,14 @@ export function useConstraintEditScope({
 		) => {
 			let count = 0;
 			let refusedCells = new Map<string, SkippedCells>();
+			let step: number | undefined;
 			let settle = (_: CellsSettled & { reasons: string[] }) => {};
 			const settled = new Promise<CellsSettled & { reasons: string[] }>(
 				(resolve) => {
 					settle = resolve;
 				},
 			);
-			const step = write(
+			step = write(
 				(current, refuse) => {
 					count = 0;
 					refusedCells = new Map();
@@ -220,10 +225,15 @@ export function useConstraintEditScope({
 				creates.length > 0,
 				(outcome, reasons) => {
 					if (outcome === "changed") {
-						settle({ count: 0, refused: [], reasons: [] });
+						settle({ count: 0, refused: [], reasons: [], undoable: false });
 						return;
 					}
-					settle({ count, refused: [...refusedCells.values()], reasons });
+					settle({
+						count,
+						refused: [...refusedCells.values()],
+						reasons,
+						undoable: step !== undefined && stepIsCurrent(project, name, step),
+					});
 					if (outcome === "stored")
 						clearMarks(
 							writes.filter(({ row }) => !refusedCells.has(tickId(row))),
@@ -263,7 +273,7 @@ export function useConstraintEditScope({
 				const { undo, settled } = writeCells(writes);
 				return {
 					undo,
-					settled: settled.then(({ count, refused }) => ({ count, refused })),
+					settled: settled.then(({ reasons: _, ...each }) => each),
 				};
 			},
 			importRows: (writes, creates) => {

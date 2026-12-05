@@ -11,6 +11,7 @@ import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor
 import { delay, HttpResponse } from "msw";
 import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { useAddWay } from "@/features/components/use-add-way";
 import { type DraftEntry, editField } from "@/features/drafts/draft";
 import {
 	DRAFT_STORE,
@@ -2141,10 +2142,14 @@ test("an Add in a panel that lands has the main Add open the panel next", async 
 	await typeExpression('sum(Generator[carrier="coal"].p) == 0');
 	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
 	await waitFor(() => expect(apply).toBeEnabled());
+	const release = holdIndexedDbWrites();
 	await userEvent.click(apply);
 	await findAdded("coal_out");
+	expect(useAddWay.getState().way).toBe("row");
 
 	// Act
+	release();
+	await act(async () => draftsSettled());
 	await userEvent.click(
 		screen.getByRole("button", { name: "Add custom constraint" }),
 	);
@@ -2243,4 +2248,83 @@ test("a rename Apply this browser would not store leaves the filter as it was", 
 	expect(screen.getByRole("searchbox", { name: "Filter rows" })).toHaveValue(
 		"gas",
 	);
+});
+
+test("a paste every cell of which a replay refuses leaves no cells selected", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("wind_share", "description"));
+	storeDraft(
+		[],
+		["wind_share", "gas_cap"].map((name) => ({
+			op: "delete",
+			type: "custom_constraints",
+			name,
+			cascade: false,
+			referrers: [],
+		})),
+	);
+
+	// Act
+	await user.paste("first\nsecond");
+
+	// Assert
+	expect(await screen.findByText("2 cells not written")).toBeVisible();
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+	expect(
+		["wind_share", "gas_cap"].map((row) =>
+			cell(row, "description").classList.contains("data-grid-range"),
+		),
+	).toEqual([false, false]);
+});
+
+test("of two pastes made while the first waits to be stored, only the last offers Undo", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	const release = holdIndexedDbWrites();
+	await user.click(cell("wind_share", "description"));
+	await user.paste("first\nsecond");
+	await user.click(cell("wind_share", "description"));
+	await user.paste("third");
+
+	// Act
+	release();
+	await act(async () => draftsSettled());
+
+	// Assert
+	const offersUndo = async (title: string) =>
+		within(
+			(await screen.findByText(title)).closest(
+				"[data-slot=toast]",
+			) as HTMLElement,
+		).queryByRole("button", { name: "Undo" }) !== null;
+	expect(await offersUndo("Pasted into 2 cells")).toBe(false);
+	expect(await offersUndo("Pasted into 1 cell")).toBe(true);
+});
+
+test("Ctrl+Enter over Expression and Description writes the description and lists the expression as not written", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("gas_cap", "expression"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}{Enter}");
+	const description = await screen.findByRole("textbox", {
+		name: "Description of gas_cap",
+	});
+
+	// Act
+	await user.type(description, "Cap{Control>}{Enter}{/Control}");
+
+	// Assert
+	expect(await screen.findByText("1 cell not written")).toBeVisible();
+	expect(
+		within(screen.getByRole("list", { name: "Not written" })).getByText(
+			"expression is written in its panel",
+		),
+	).toBeVisible();
+	expect((await stored())?.constraints).toEqual([
+		update("gas_cap", { description: "Cap" }, { description: "" }),
+	]);
 });

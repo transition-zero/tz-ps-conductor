@@ -20,6 +20,8 @@ export interface WriteUndo {
 export interface CellsSettled {
 	count: number;
 	refused: SkippedCells[];
+	// Whether its Undo still takes it back, which a later write can have replaced.
+	undoable: boolean;
 }
 
 export interface CellsWritten {

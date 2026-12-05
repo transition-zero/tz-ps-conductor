@@ -56,6 +56,8 @@ interface Written {
 	count: number;
 	undo: WriteUndo | undefined;
 	skipped: SkippedCells[];
+	// Of `skipped`, the cells the type's own rules refused, as a replay can.
+	ruled: SkippedCells[];
 	settled?: Promise<CellsSettled>;
 }
 
@@ -98,7 +100,10 @@ export interface RangeWrites {
 		cells: PastedCell[],
 		dropped: number,
 	) =>
-		| { cells: { rowId: string; colId: string }[]; wrote: boolean }
+		| {
+				cells: { rowId: string; colId: string }[];
+				wrote: boolean | Promise<boolean>;
+		  }
 		| undefined;
 	space: (range: CellRange) => boolean;
 	menuItems: (range: CellRange) => DataGridMenuItem[][];
@@ -237,7 +242,7 @@ export function useRangeWrites({
 		listUnwritable = false,
 	): Written => {
 		const now = shown.current;
-		const { writes, skipped, accepted } = planCells(
+		const { writes, skipped, ruled, accepted } = planCells(
 			cells,
 			now.rows,
 			now.fields,
@@ -253,6 +258,7 @@ export function useRangeWrites({
 			count: writes.length,
 			undo: result?.undo,
 			skipped: [...fromSource, ...skipped],
+			ruled,
 			settled: result?.settled,
 		};
 	};
@@ -330,12 +336,13 @@ export function useRangeWrites({
 			then(written);
 			return;
 		}
-		void written.settled.then(({ count, refused }) =>
+		void written.settled.then(({ count, refused, undoable }) =>
 			then({
 				...written,
 				count,
-				undo: count === 0 ? undefined : written.undo,
+				undo: count === 0 || !undoable ? undefined : written.undo,
 				skipped: [...written.skipped, ...refused],
+				ruled: [...written.ruled, ...refused],
 			}),
 		);
 	};
@@ -442,10 +449,12 @@ export function useRangeWrites({
 		});
 	};
 
+	// Text set into a range says nothing of a cell that does not take it, once any
+	// does, but lists a cell the type's own rules refused.
 	const set: SetCells = (range, text) => {
-		once(write(allCells(range, text)), ({ skipped, count }) => {
-			if (count === 0) warn(skipped);
-		});
+		once(write(allCells(range, text)), ({ skipped, ruled, count }) =>
+			warn(count === 0 ? skipped : ruled, undefined, count > 0),
+		);
 	};
 
 	return {
@@ -516,7 +525,11 @@ export function useRangeWrites({
 						: undefined,
 				);
 			});
-			return { cells: written.written, wrote: written.count > 0 };
+			return {
+				cells: written.written,
+				wrote:
+					written.settled?.then(({ count }) => count > 0) ?? written.count > 0,
+			};
 		},
 		space: (range) => {
 			if (!holdsTrueFalse(range)) return false;
