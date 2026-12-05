@@ -139,6 +139,20 @@ def test_a_retired_key_moves_under_the_kind_that_owns_it(
     assert storage.warehouse_settings == settings
 
 
+def test_a_hash_process_count_is_read_from_the_warehouse_settings() -> None:
+    # Act
+    storage = StorageConfig.model_validate({"warehouse_settings": {"hash_process_count": 6}})
+
+    # Assert
+    assert storage.get_warehouse_settings(GitSettings).hash_process_count == 6
+
+
+def test_a_hash_process_count_below_one_is_refused() -> None:
+    # Act, Assert
+    with pytest.raises(ValidationError):
+        StorageConfig.model_validate({"warehouse_settings": {"hash_process_count": 0}})
+
+
 def test_a_retired_git_path_moves_when_the_file_names_no_kind() -> None:
     # Act
     storage = StorageConfig.model_validate({"git_path": "/opt/git/bin/git"})

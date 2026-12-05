@@ -19,7 +19,7 @@ from tz_ps_models.expressions import (
 )
 from tz_ps_models.framework import Framework, get_framework_or_fallback
 from tz_ps_models.measures import Measure
-from tz_ps_models.network import parse_network_without_series
+from tz_ps_models.network import NetworkModel, parse_network_without_series
 from tz_ps_models.run_result import OBJECTIVE, OBJECTIVE_CONSTANT
 from tz_ps_models.run_values import (
     COMPONENT_KEY,
@@ -244,6 +244,16 @@ class VersionValues:
         return Cells(values, is_held, tuple(names), tuple(types), measure.is_over_time)
 
 
+def _build_lookup_model(document: Mapping[str, Any], network: NetworkModel | None) -> NetworkModel:
+    """A model that answers what a parse of ``document`` answers. A model in memory can
+    hold a component the framework would build as its own typed model, which reads a value
+    such as the text ``"false"`` as text where the typed model reads it as False, so that
+    model is parsed rather than taken as it stands."""
+    if network is None or network.has_a_generic_component_its_framework_declares():
+        return parse_network_without_series(document)
+    return network.build_without_series()
+
+
 def _build_type_filters(
     query: RunValuesQuery, component_type: str, kept: frozenset[str] | None
 ) -> dict[str, frozenset[str]]:
@@ -257,11 +267,18 @@ def build_version_values(
     read_run_values: RunValuesReader,
     *,
     is_solved: bool = True,
+    network: NetworkModel | None = None,
 ) -> VersionValues | None:
     """``document`` is in the form that ``NetworkModel.serialize_with_series_lengths``
     writes. The lookup reads it without its series, so a network in memory and the same
-    network saved give the same cells."""
-    model = parse_network_without_series(document)
+    network saved give the same cells.
+
+    ``network`` is the model ``document`` was serialized from, where the caller holds it.
+    ``NetworkModel.build_without_series`` then gives the lookup its model, and the
+    document is not parsed again, unless that model answers True to
+    ``has_a_generic_component_its_framework_declares``.
+    """
+    model = _build_lookup_model(document, network)
     framework = get_framework_or_fallback(model.framework_name)
     lookup = framework.find_value_lookup(model)
     if lookup is None:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pydantic import Field
+
 from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
 
 PARSED_DOCUMENT_CACHE_BYTES = 32 * 1024 * 1024
@@ -16,6 +18,12 @@ class GitSettings(WarehouseSettings):
     """How much of the stored documents a warehouse keeps parsed, counted in the JSON each
     was parsed from. A parsed document costs about three times that in memory, and one the
     whole budget cannot hold is parsed on every read."""
+
+    hash_process_count: int | None = Field(default=None, ge=1)
+    """How many ``git hash-object`` processes a save of a version's series files starts.
+    None takes one for each CPU this process may use, up to a cap. Raise it only where the
+    disk answers more than one stream at a time, and set it by hand in a container, whose
+    ``--cpus`` quota no CPU count reports."""
 
     long_lived_reader: bool = True
     """Whether the warehouse answers its reads of refs and objects through one git process

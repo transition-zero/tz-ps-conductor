@@ -22,7 +22,7 @@ from tz_ps_files_calliope.custom_constraints import (
     build_constraint_math,
 )
 from tz_ps_files_calliope.loader import load_calliope_model
-from tz_ps_models import CustomConstraint, NetworkFileWarning, NetworkModel
+from tz_ps_models import CustomConstraint, DerivedValue, NetworkFileWarning, NetworkModel
 from tz_ps_ports import UnwritableNetworkError
 from tz_ps_testing.paths import BACKEND
 
@@ -146,6 +146,81 @@ def test_a_new_import_of_the_file_gives_the_same_constraints(
 
     # Assert
     assert imported.constraints == constraints
+
+
+def test_a_new_import_of_the_file_gives_the_same_description(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "national.nc"
+    model = _load_national_scale(_CAP)
+    model.description = "A national grid, written to a file and read back."
+
+    # Act
+    CalliopeNetCDF().write(model, path)
+
+    # Assert
+    assert _import_again(path).description == model.description
+
+
+def test_a_new_import_of_the_file_gives_the_same_derived_values(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "national.nc"
+    model = _load_national_scale(_CAP)
+    model.derived_values = (
+        DerivedValue(
+            name="total_capacity",
+            expression="sum(TechNode.flow_cap)",
+            unit="kW",
+            description="How much the country can run.",
+        ),
+    )
+
+    # Act
+    CalliopeNetCDF().write(model, path)
+
+    # Assert
+    assert _import_again(path).derived_values == model.derived_values
+
+
+def test_a_network_with_no_constraint_still_gives_its_description_and_derived_values(
+    tmp_path: Path,
+) -> None:
+    """The writer adds the constraints maths only for a network that holds a constraint, so
+    the attribute of a network without one must keep everything else it carries."""
+    # Arrange
+    path = tmp_path / "national.nc"
+    model = _load_national_scale()
+    model.description = "A national grid with no custom constraint."
+    model.derived_values = (
+        DerivedValue(name="total_capacity", expression="sum(TechNode.flow_cap)", unit="kW"),
+    )
+
+    # Act
+    CalliopeNetCDF().write(model, path)
+
+    # Assert
+    imported = _import_again(path)
+    assert imported.description == model.description
+    assert imported.derived_values == model.derived_values
+
+
+def test_a_network_with_no_constraint_reports_no_constraint_left_out(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Nothing is left out, so a reader that said so would make a warning of the ordinary
+    case."""
+    # Arrange
+    path = tmp_path / "national.nc"
+    model = _load_national_scale()
+    model.description = "A national grid with no custom constraint."
+
+    # Act
+    CalliopeNetCDF().write(model, path)
+    with caplog.at_level(logging.WARNING):
+        _import_again(path)
+
+    # Assert
+    found = (NetworkFileWarning.find_in_log_record(record) for record in caplog.records)
+    assert [warning for warning in found if warning is not None] == []
 
 
 def test_a_new_import_of_the_file_gives_the_network_without_the_constraints_maths(

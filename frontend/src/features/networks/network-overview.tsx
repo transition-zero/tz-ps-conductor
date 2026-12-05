@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { useState } from "react";
+import { SEEDED_AT } from "@/features/networks/constants";
 import { ConstraintsCard } from "@/features/networks/constraints-card";
 import { ImportedTile } from "@/features/networks/imported-tile";
 import { InstalledCapacity } from "@/features/networks/installed-capacity";
@@ -34,14 +35,16 @@ export function NetworkOverview({
 		headerKey = identity.renamedTo === name ? identity.key : name;
 		setIdentity({ name, key: headerKey });
 	}
-	const { data: network, error } = useQuery(
-		networkOverviewQueryOptions(project, name, version),
-	);
+	const {
+		data: network,
+		error,
+		dataUpdatedAt,
+	} = useQuery(networkOverviewQueryOptions(project, name, version));
 	if (isApiNotFound(error)) throw notFound();
-	if (network === undefined) {
-		if (error) throw error;
-		return null;
-	}
+	// A seed is no proof of what the network now holds, so a failed read of one is an error.
+	if (error && (network === undefined || dataUpdatedAt === SEEDED_AT))
+		throw error;
+	if (network === undefined) return null;
 	return (
 		<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28">
 			<OverviewHeader

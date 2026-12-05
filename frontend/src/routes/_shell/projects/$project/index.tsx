@@ -6,13 +6,14 @@ import {
 } from "@/features/projects/project-page";
 import { validateProjectSearch } from "@/features/projects/utils";
 import { isApiNotFound } from "@/lib/errors";
+import { queryAgainIfCancelled } from "@/lib/query-client";
 
 export const Route = createFileRoute("/_shell/projects/$project/")({
 	codeSplitGroupings: [["component", "pendingComponent"]],
 	validateSearch: validateProjectSearch,
 	beforeLoad: async ({ context, params }) => {
 		try {
-			await context.queryClient.query({
+			await queryAgainIfCancelled(context.queryClient, {
 				...getGetProjectQueryOptions(params.project),
 				staleTime: "static",
 			});

@@ -1,5 +1,5 @@
 """The current version's document and parquet where the live mirror already holds them,
-so a read of that version runs no git command for its numbers.
+so a read of that version opens the files in place and reads no git blob for its numbers.
 
 ``_json_mirror`` keeps the current version on the filesystem in the layout the
 NON_VERSIONED adapters read, and ``_git.record_mirror_publish`` records the commit it
@@ -8,7 +8,7 @@ in place instead of extracting the wanted partitions out of git: the commit says
 mirror holds the version the read asks for, and the mtime says nothing has edited the
 record since.
 
-Three rules make that safe, and each one has a test in
+Four rules make that safe, and each one has a test in
 ``tests/test_git_mirrored_series_read.py``.
 
 **A read takes the mirror's own document with its parquet, never the commit's.** The two
@@ -22,6 +22,19 @@ series of no values.
 save that keeps its parent's partitions writes the commit's document over them, so a
 record migrated under another limit can name a partition that never reached the mirror.
 Such a record reads as a series of no values, on this adapter and on NON_VERSIONED alike.
+The rule below does not cover this one: that limit also decides which series the commit
+holds in parquet, so a partition the mirror names and the commit holds inline leaves both
+of them with no file.
+
+**The mirror's files must be the commit's files, those and no others.** A partition is one
+file for each group, and a group is one file for each part, so neither the document nor a
+count of the mirror's files says how many files a partition has. The commit's tree says,
+and one listing reads it without reading a blob. A file the commit does not hold matters
+as much as a file it does: the handover copies every row of every file it finds. Every
+read that takes the mirror pays for the listing, a series read and an aggregate read as
+well as a handover, because each of those also reads every file of the partitions it
+opens. The listing is one ``git ls-tree`` process, so the process is the cost and not the
+tree: about 8 ms for a tree of one file, and the same for one of 2,048 files.
 
 **The record is read without ``record_lock``.** Taking it would create the record's parent
 directory, which the start-up scan reads as proof that the record was deleted rather than
@@ -50,8 +63,9 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from tz_ps_models import HeldSeries, TimestepWindow
-from tz_ps_ports import StoredObject
+from tz_ps_ports import NetworkHandover, StoredObject
 
+from tz_ps_datawarehouse.adapters.outbound._handover_codec import write_both_objects
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     StoredSeries,
     list_inline_series,
@@ -62,6 +76,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._git import (
     MirrorPublish,
     build_network_mirror_ref,
     find_mirror_publish,
+    list_paths_under,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     SERIES_DIRECTORY,
@@ -79,6 +94,8 @@ _Answer = TypeVar("_Answer")
 
 _NETWORK_KEY = "network"
 
+_PARQUET_SUFFIX = ".parquet"
+
 READS_THE_MIRROR = os.name != "nt"
 """Windows refuses to unlink a file another handle holds open, and a publish unlinks a
 partition its document no longer names (``StoredSeries.discard_partitions_except``). A read
@@ -88,9 +105,9 @@ Windows every read takes the commit."""
 
 @dataclass(frozen=True)
 class MirroredSeries:
-    """The mirror's document, parquet and stored aggregates file, and the publish marker
-    that proved they held one commit. The two segments are encoded, as ``_paths`` spells
-    them, never a project name and a network name."""
+    """The mirror's document, parquet and stored aggregates file, the publish marker that
+    proved they held one commit, and the series files that commit holds. The two segments
+    are encoded, as ``_paths`` spells them, never a project name and a network name."""
 
     document: dict[str, Any]
     stored: StoredSeries
@@ -99,15 +116,39 @@ class MirroredSeries:
     project_segment: str
     name_segment: str
     published: MirrorPublish
+    committed_files: frozenset[str]
+    """Read once, because a commit's tree never changes. A read checks the mirror before it
+    opens the files and again after, and a second tree listing would start another git."""
 
     def is_still_published(self) -> bool:
         """Whether the marker this was found by is still the mirror's, and the partitions
         still the ones it named. A publish writes a fresh directory and removes the one
         before it, so a read that started on the older one read numbers no version holds."""
         held = _find_publish_of_the_record(self.root, self.project_segment, self.name_segment)
-        return held == self.published and _holds_every_partition_of(
-            self.stored, self.document, self.published
+        return held == self.published and self.can_be_read_in_place()
+
+    def can_be_read_in_place(self) -> bool:
+        """Whether the mirror's files are the version's files, so a read opens them where
+        they sit instead of extracting them out of git."""
+        held = self.stored.list_files()
+        return (
+            self._holds_a_file_for_every_partition(held)
+            and self._holds_exactly_the_commits_files(held)
+            and _is_written_before_the_record(held, self.published)
         )
+
+    def _holds_a_file_for_every_partition(self, held: Sequence[Path]) -> bool:
+        named = {
+            (identity.component_type, identity.attribute)
+            for identity in list_parquet_series(self.document)
+        }
+        return named <= {parse_partition_pair(name) for name in self._list_names(held)}
+
+    def _holds_exactly_the_commits_files(self, held: Sequence[Path]) -> bool:
+        return self._list_names(held) == self.committed_files
+
+    def _list_names(self, held: Sequence[Path]) -> frozenset[str]:
+        return frozenset(self.stored.build_relative_name(file) for file in held)
 
 
 def find_mirrored_series(
@@ -141,6 +182,26 @@ def find_the_mirrors_answer(
     return answer if mirrored.is_still_published() else None
 
 
+def run_the_mirrors_write(
+    mirrored: MirroredSeries, write: Callable[[StoredSeries], None], discard: Callable[[], None]
+) -> bool:
+    """Whether ``write`` wrote the mirror's rows. ``discard`` removes what an attempt the
+    mirror could not answer left behind, so the caller writes again from the commit."""
+
+    def _write(stored: StoredSeries) -> bool:
+        write(stored)
+        return True
+
+    try:
+        if find_the_mirrors_answer(mirrored, _write) is not None:
+            return True
+    except Exception:
+        discard()
+        raise
+    discard()
+    return False
+
+
 def write_mirrored_series(
     mirrored: MirroredSeries,
     target: StoredObject,
@@ -151,7 +212,8 @@ def write_mirrored_series(
     """The series ``target`` holds from the mirror, and None where the mirror could not
     answer. ``select`` keeps the wanted series of the mirror's own document, and ``window``
     the timesteps. The target is discarded where the mirror could not answer, so the caller
-    writes it again from the commit."""
+    writes it again from the commit. This answers the series rather than whether it wrote
+    them, so it cannot go through ``run_the_mirrors_write``."""
 
     def _write(stored: StoredSeries) -> tuple[HeldSeries, ...]:
         return write_selected_series(target, select(mirrored.document), stored, limits, window)
@@ -167,6 +229,21 @@ def write_mirrored_series(
     return None
 
 
+def write_mirrored_handover(
+    mirrored: MirroredSeries,
+    document: dict[str, Any],
+    handover: NetworkHandover,
+    limits: DuckdbLimits,
+) -> bool:
+    """Whether ``handover`` holds ``document`` and the mirror's rows. ``document`` is built
+    from the mirror's own, never from the commit's."""
+    return run_the_mirrors_write(
+        mirrored,
+        lambda stored: write_both_objects(handover, document, stored, limits),
+        handover.discard,
+    )
+
+
 def _build_mirrored_series(
     root: Path,
     project_segment: str,
@@ -179,19 +256,20 @@ def _build_mirrored_series(
     if payload is None or _find_mtime(path) != published.mtime_ns:
         return None
     document = payload.get(_NETWORK_KEY)
-    series_name = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
-    stored = StoredSeries(build_series_directory(path, series_name), limits)
-    if not isinstance(document, dict) or not _holds_every_partition_of(stored, document, published):
+    if not isinstance(document, dict):
         return None
-    return MirroredSeries(
+    series_name = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
+    mirrored = MirroredSeries(
         document,
-        stored,
+        StoredSeries(build_series_directory(path, series_name), limits),
         build_aggregates_path(path, series_name),
         root,
         project_segment,
         name_segment,
         published,
+        _read_the_commits_files(root, published),
     )
+    return mirrored if mirrored.can_be_read_in_place() else None
 
 
 def holds_every_series_named(
@@ -219,17 +297,6 @@ def holds_every_series_named(
     return _list_partitions_named(document) <= _list_partitions_held(stored, stored.list_files())
 
 
-def _holds_every_partition_of(
-    stored: StoredSeries, document: dict[str, Any], published: MirrorPublish
-) -> bool:
-    """``holds_every_partition_named``, and each file written before the record that names
-    it."""
-    files = stored.list_files()
-    return _list_partitions_named(document) <= _list_partitions_held(
-        stored, files
-    ) and _is_written_before_the_record(files, published)
-
-
 def _list_partitions_named(document: dict[str, Any]) -> set[tuple[str, str]]:
     return {
         (identity.component_type, identity.attribute) for identity in list_parquet_series(document)
@@ -238,6 +305,15 @@ def _list_partitions_named(document: dict[str, Any]) -> set[tuple[str, str]]:
 
 def _list_partitions_held(stored: StoredSeries, files: Sequence[Path]) -> set[tuple[str, str]]:
     return {parse_partition_pair(stored.build_relative_name(file)) for file in files}
+
+
+def _read_the_commits_files(root: Path, published: MirrorPublish) -> frozenset[str]:
+    """The commit's series file names, each relative to the series directory."""
+    return frozenset(
+        name.removeprefix(f"{SERIES_DIRECTORY}/")
+        for name in list_paths_under(root, published.commit_sha, SERIES_DIRECTORY)
+        if name.endswith(_PARQUET_SUFFIX)
+    )
 
 
 def _is_written_before_the_record(files: Sequence[Path], published: MirrorPublish) -> bool:

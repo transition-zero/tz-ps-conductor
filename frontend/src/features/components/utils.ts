@@ -56,6 +56,7 @@ import type { UsageEvents } from "@/features/product-tips/events";
 import { track } from "@/features/product-tips/track";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { unboundedAsNumber } from "@/lib/format-number";
+import { queryAgainIfCancelled } from "@/lib/query-client";
 import { toast } from "@/ui/toast";
 
 export function componentRowsQueryOptions(
@@ -270,11 +271,11 @@ export async function loadComponentTypes(
 	version?: string,
 ): Promise<{ network: Network; types: ComponentTypeSummary[] }> {
 	try {
-		const network = await queryClient.query({
+		const network = await queryAgainIfCancelled(queryClient, {
 			...networkOverviewQueryOptions(project, name, version),
 			staleTime: "static",
 		});
-		const { items } = await queryClient.query({
+		const { items } = await queryAgainIfCancelled(queryClient, {
 			...getListFrameworkComponentTypesQueryOptions(network.framework),
 			staleTime: "static",
 		});
@@ -339,7 +340,7 @@ export async function hasTypePage(
 ): Promise<boolean> {
 	if (type !== CUSTOM_CONSTRAINTS)
 		return types.some(({ url_token }) => url_token === type);
-	const { supports_constraints } = await queryClient.query({
+	const { supports_constraints } = await queryAgainIfCancelled(queryClient, {
 		...getGetFrameworkQueryOptions(framework),
 		staleTime: "static",
 	});

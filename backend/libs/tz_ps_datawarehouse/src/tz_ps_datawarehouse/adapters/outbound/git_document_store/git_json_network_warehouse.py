@@ -156,6 +156,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rena
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
     find_mirrored_series,
     find_the_mirrors_answer,
+    write_mirrored_handover,
     write_mirrored_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_document import (
@@ -289,6 +290,11 @@ class _Save:
     current: _TipGuard
     """The tip update this save asks for, and what the current ref must still hold to
     be given it. Every save asks; whether losing is a fault is ``_TipGuard.required``."""
+
+    model: NetworkModel | None = None
+    """The model ``document`` was serialized from, where this save had one, and None where
+    it did not. It must serialize to ``document``: the figures this write stores read it
+    rather than parsing the document again."""
 
     authoring_run_id: str | None = None
     """The run that produced this version, or None when a person saved it."""
@@ -436,6 +442,14 @@ class _WriteRequest:
             return self.content
         return None
 
+    def find_network_as_written(self) -> NetworkModel | None:
+        """The model this write stores, for a write that holds a whole network, and None
+        for every other form. The document of such a write is this model serialized."""
+        network = self.whole_network
+        if network is None:
+            return None
+        return build_whole_network_to_write(self.key, network, self.status)
+
     @property
     def series_sources(self) -> dict[SeriesIdentity, SeriesIdentity]:
         components = self.components
@@ -557,6 +571,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         limits: DuckdbLimits | None = None,
         index_path: Path | None = None,
         parsed_document_bytes: int = PARSED_DOCUMENT_CACHE_BYTES,
+        hash_process_count: int | None = None,
         long_lived_reader: bool = True,
         in_process_writes: bool = True,
     ) -> None:
@@ -577,6 +592,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if in_process_writes and _git.can_write_in_process(root):
             self._reads.writer = _git.build_git_writer(root)
         self._records = RecordCache()
+        self._hash_process_count = hash_process_count or _git.calculate_default_hash_process_count()
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.build_default(root)
         self._mirror = NetworkMirror(root, max_inline_length, self._limits)
@@ -821,6 +837,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             else lambda query: read_run_value_table(run_values, save.document, query, self._limits),
             fills_results=_holds_results(save),
             computed_measures=read_computed_measures(run_values, self._limits),
+            network=save.model,
         )
         return replace(save, document=document)
 
@@ -1114,6 +1131,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             save.run_values,
             aggregates,
             save.carried_files,
+            self._hash_process_count,
             writer=self._reads.writer,
         )
         return tree_sha, version_to_write.document
@@ -1254,8 +1272,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             key,
             _Save(
                 network.serialize_with_series_lengths(),
-                title,
-                description,
+                model=network,
+                title=title,
+                description=description,
                 parent_sha=None,
                 current=_TipGuard(current_ref, _git.UNBORN),
                 series_values=dict(network.iterate_series_values()),
@@ -1457,9 +1476,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         with TemporaryDirectory() as scratch:
             save = _Save(
                 document,
-                write_request.title,
-                write_request.description,
-                parent_sha,
+                model=write_request.find_network_as_written(),
+                title=write_request.title,
+                description=write_request.description,
+                parent_sha=parent_sha,
                 current=current,
                 authoring_run_id=write_request.run_id,
                 attempt_id=write_request.attempt_id,
@@ -1509,9 +1529,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self, write_request: _WriteRequest, name_segment: str, parent_sha: str
     ) -> dict[str, Any]:
         content = write_request.content
-        network = write_request.whole_network
-        if network is not None:
-            written = build_whole_network_to_write(write_request.key, network, write_request.status)
+        written = write_request.find_network_as_written()
+        if written is not None:
             return written.serialize_with_series_lengths()
         parent = self._read_document_at_commit(name_segment, parent_sha)
         if isinstance(content, SolveResult) and content.handover is not None:
@@ -1627,13 +1646,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def write_handover(
         self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
     ) -> None:
-        _, name = _build_segments(key)
+        """The current version's parquet sits in the mirror, where the copy reads it as it
+        stands. An older version's is a blob, so it is extracted out of git first."""
         commit_sha = self._get_commit_sha(key, _find_named_version(version_id))
-        with TemporaryDirectory() as scratch:
-            stored = _git.extract_series(self._root, commit_sha, Path(scratch), self._limits)
-            self._write_the_handover(
-                handover, self._read_document_at_commit(name, commit_sha), stored
-            )
+        if not self._write_the_mirrored_handover(key, commit_sha, handover):
+            self._write_the_committed_handover(key, commit_sha, handover)
         logger.debug("wrote the input handover for network %r (project %r)", key.name, key.project)
 
     def write_input_series(
@@ -1906,11 +1923,30 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             components,
         )
 
-    def _write_the_handover(
-        self, handover: NetworkHandover, document: dict[str, Any], stored: StoredSeries
+    def _write_the_mirrored_handover(
+        self, key: NetworkKey, commit_sha: str, handover: NetworkHandover
+    ) -> bool:
+        """The handover takes the mirror's own document with its parquet, never the
+        commit's. A figure is written onto a version after its commit, so the mirror's
+        record holds one only from the publish that follows that write: the figures the
+        refs hold are added here, as they are to every other read of a version's
+        document."""
+        project, name = _build_segments(key)
+        mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
+        if mirrored is None:
+            return False
+        document = _git.read_document_with_added_figures(self._root, commit_sha, mirrored.document)
+        return write_mirrored_handover(mirrored, document, handover, self._limits)
+
+    def _write_the_committed_handover(
+        self, key: NetworkKey, commit_sha: str, handover: NetworkHandover
     ) -> None:
+        _, name = _build_segments(key)
         try:
-            write_both_objects(handover, document, stored, self._limits)
+            with TemporaryDirectory() as scratch:
+                stored = _git.extract_series(self._root, commit_sha, Path(scratch), self._limits)
+                document = self._read_document_at_commit(name, commit_sha)
+                write_both_objects(handover, document, stored, self._limits)
         except Exception:
             # The write commits when its stream closes, so what it left behind
             # reads as a whole object.

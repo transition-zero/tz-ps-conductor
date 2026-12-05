@@ -739,3 +739,38 @@ class TestTheFilesAReadOpens:
             )
 
         assert dataset.list_files_holding({self._NORTH: 2}) == [flat]
+
+
+def _list_codecs(dataset: StoredSeries) -> list[str]:
+    with duckdb.connect() as connection:
+        return sorted(
+            {
+                str(row[0])
+                for file in dataset.list_files()
+                for row in connection.execute(
+                    f"SELECT DISTINCT compression FROM parquet_metadata('{file.as_posix()}')"
+                ).fetchall()
+            }
+        )
+
+
+class TestStoredSeriesCompression:
+    def test_a_written_file_is_compressed_with_zstd(self, dataset: StoredSeries) -> None:
+        # Act
+        dataset.write({_GAS_P: np.array([1.0, 2.0, 3.0])})
+
+        # Assert
+        assert _list_codecs(dataset) == ["ZSTD"]
+
+    def test_a_file_an_earlier_release_wrote_with_snappy_still_reads(
+        self, dataset: StoredSeries
+    ) -> None:
+        # Arrange
+        _write_rows(dataset, [(0, 1.0), (1, 2.0)])
+
+        # Act
+        values = dataset.read()
+
+        # Assert
+        assert _list_codecs(dataset) == ["SNAPPY"]
+        assert _list_values(values) == {_GAS_P: [1.0, 2.0]}

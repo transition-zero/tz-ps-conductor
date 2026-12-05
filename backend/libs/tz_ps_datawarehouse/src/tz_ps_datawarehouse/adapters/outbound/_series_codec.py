@@ -46,6 +46,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_files import (
 )
 from tz_ps_datawarehouse.adapters.outbound._series_view import (
     SERIES_VIEW,
+    STORED_PARQUET_OPTIONS,
     create_series_view,
     write_partitions,
 )
@@ -438,7 +439,7 @@ class StoredSeries:
             connection.execute(
                 f"COPY ({rows_to_write}) "
                 f"TO {encode_sql_literal(self.location.as_posix())} "
-                f"(FORMAT PARQUET, PARTITION_BY ({', '.join(partition_by)}), "
+                f"({STORED_PARQUET_OPTIONS}, PARTITION_BY ({', '.join(partition_by)}), "
                 "OVERWRITE_OR_IGNORE)"
             )
             if group_plan:
