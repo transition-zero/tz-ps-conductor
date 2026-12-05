@@ -291,15 +291,15 @@ describe("the panel", () => {
 		const opened = await screen.findByRole("region", {
 			name: /^battery_ratio/,
 		});
-		expect(within(opened).getByLabelText("Name")).toHaveValue("battery_ratio");
-		expect(within(opened).getByLabelText("Name")).toHaveAttribute("readonly");
-		const expression = within(opened).getByLabelText("Expression");
+		const expression = within(opened).getByRole("textbox", {
+			name: "expression",
+		});
 		expect(expression).toHaveValue(LONG);
 		expect(expression).toHaveAttribute("readonly");
-		expect(within(opened).getByLabelText("Description")).toHaveValue(
+		expect(within(opened).getByLabelText("description")).toHaveValue(
 			"Charger sized to the discharger, less losses",
 		);
-		expect(within(opened).getByLabelText("Description")).toHaveAttribute(
+		expect(within(opened).getByLabelText("description")).toHaveAttribute(
 			"readonly",
 		);
 		await userEvent.click(expression);
@@ -329,7 +329,9 @@ describe("the panel", () => {
 			name: /^battery_ratio/,
 		});
 		await waitFor(() =>
-			expect(within(opened).getByLabelText("Expression")).toHaveFocus(),
+			expect(
+				within(opened).getByRole("textbox", { name: "expression" }),
+			).toHaveFocus(),
 		);
 		await userEvent.keyboard("{Escape}");
 		expect(
@@ -421,7 +423,9 @@ describe("the panel", () => {
 		const opened = await screen.findByRole("region", {
 			name: /^battery_ratio/,
 		});
-		const expression = within(opened).getByLabelText("Expression");
+		const expression = within(opened).getByRole("textbox", {
+			name: "expression",
+		});
 		expect(expression).toHaveAttribute("readonly");
 		await userEvent.click(expression);
 		await userEvent.keyboard("{Home}{ArrowRight>6/}");

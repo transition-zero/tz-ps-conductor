@@ -78,6 +78,8 @@ export interface EditScope {
 	nameOf: (text: string) => string;
 	// Why `text` cannot name `own`, or a new row without it, by the type's own rule.
 	nameProblem: (text: string, own?: DraftRow) => string | undefined;
+	// What two names are compared by: two whose keys match clash.
+	nameKey: (text: string) => string;
 	// Why the type's own rule refuses `text` for a field, which the shared parse does
 	// not hold; none where it takes it.
 	fieldProblem?: (field: string, text: string) => string | undefined;

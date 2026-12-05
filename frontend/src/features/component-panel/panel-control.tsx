@@ -24,6 +24,7 @@ import {
 } from "@/ui/combobox";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
 import { Switch } from "@/ui/switch";
+import { Textarea } from "@/ui/textarea";
 
 export interface PanelControlProps {
 	id: string;
@@ -43,6 +44,7 @@ export interface PanelControlProps {
 	curve?: unknown;
 	// The plain size, for a control among several in one outline.
 	compact?: boolean;
+	multiline?: boolean;
 }
 
 const numericOf = (field: FieldDescription) =>
@@ -74,6 +76,7 @@ export function PanelControl({
 	series = false,
 	curve,
 	compact = false,
+	multiline = false,
 }: PanelControlProps) {
 	// A control the row's label names takes the field's display name, which the label
 	// holds only in its tooltip, as its description.
@@ -173,6 +176,24 @@ export function PanelControl({
 			: readOnly
 				? t`none`
 				: undefined;
+	if (multiline)
+		return (
+			<Textarea
+				id={id}
+				readOnly={readOnly}
+				value={text}
+				placeholder={fallback}
+				aria-label={label}
+				aria-invalid={invalid}
+				aria-required={field.required === true || undefined}
+				aria-describedby={describedBy}
+				onChange={(event) => onText?.(event.target.value)}
+				className={cn(
+					"placeholder:text-foreground-faint/70 placeholder:italic",
+					compact ? "min-h-8" : "min-h-11.5 rounded-lg px-3 py-3",
+				)}
+			/>
+		);
 	return (
 		<InputGroup className={compact ? undefined : BOXED}>
 			{dot !== undefined && <ColourDot colour={dot} />}

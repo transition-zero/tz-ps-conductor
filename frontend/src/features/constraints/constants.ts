@@ -36,6 +36,14 @@ export const resultFigureHints = (): Record<keyof Figures, string> => ({
 export const isExpressionField = (type: string, field: string) =>
 	EXPRESSION_FIELDS[type]?.includes(field) ?? false;
 
+const MULTILINE_FIELDS: Readonly<Record<string, readonly string[]>> = {
+	[CUSTOM_CONSTRAINTS]: ["description"],
+};
+
+/** A field whose line breaks a one-line input would drop. */
+export const isMultilineField = (type: string, field: string) =>
+	MULTILINE_FIELDS[type]?.includes(field) ?? false;
+
 const text = (
 	name: string,
 	display_name: string,

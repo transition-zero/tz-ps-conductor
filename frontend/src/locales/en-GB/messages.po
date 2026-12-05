@@ -1204,7 +1204,6 @@ msgid "{held} and {next}"
 msgstr "{held} and {next}"
 
 #: src/features/constraints/constraint-draft.ts
-#: src/features/constraints/constraint-panel.tsx
 #: src/features/constraints/use-constraint-edit-scope.ts
 msgid "{held} is already in use."
 msgstr "{held} is already in use."
@@ -1606,10 +1605,6 @@ msgstr "{name}: {error}"
 #: src/features/expressions/reading.ts
 msgid "{name}'s {step}"
 msgstr "{name}'s {step}"
-
-#: src/features/constraints/constraint-panel-slot.tsx
-msgid "{named} was not added: {held} is already in use."
-msgstr "{named} was not added: {held} is already in use."
 
 #: src/features/constraints/use-constraint-edit-scope.ts
 msgid "{named} was not added: {why}"
@@ -2566,7 +2561,6 @@ msgid "Apply"
 msgstr "Apply"
 
 #: src/features/component-panel/form-panel.tsx
-#: src/features/constraints/constraint-panel.tsx
 msgid "Apply to draft"
 msgstr "Apply to draft"
 
@@ -2819,7 +2813,6 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/components/delete-dialog.tsx
 #: src/features/components/import-dialog.tsx
 #: src/features/components/save-view-dialog.tsx
-#: src/features/constraints/constraint-panel.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/networks/blank-network-panel.tsx
 #: src/features/networks/copy-network-panel.tsx
@@ -4104,7 +4097,6 @@ msgid "Derived values removed"
 msgstr "Derived values removed"
 
 #: src/features/constraints/constants.ts
-#: src/features/constraints/constraint-panel.tsx
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/history/compare-table.tsx
 #: src/features/networks/new-network-fields.tsx
@@ -4427,10 +4419,8 @@ msgstr "Earlier lines are hidden. Download the log to read all of it."
 msgid "Edit"
 msgstr "Edit"
 
-#. placeholder {0}: constraint.name
 #. placeholder {0}: row.body.name
 #: src/features/component-panel/form-panel.tsx
-#: src/features/constraints/constraint-panel.tsx
 msgid "Edit {0}"
 msgstr "Edit {0}"
 
@@ -4737,7 +4727,6 @@ msgid "Exporting {title}"
 msgstr "Exporting {title}"
 
 #: src/features/constraints/constants.ts
-#: src/features/constraints/constraint-panel.tsx
 #: src/features/history/compare-table.tsx
 #: src/features/visualisation/customise.tsx
 msgid "Expression"
@@ -6075,7 +6064,6 @@ msgstr "MW installed"
 #: src/features/components/component-grid.tsx
 #: src/features/components/name-editor.tsx
 #: src/features/components/save-view-dialog.tsx
-#: src/features/constraints/constraint-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/new-network-fields.tsx
@@ -6193,10 +6181,6 @@ msgstr "New {one}"
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "New chart"
 msgstr "New chart"
-
-#: src/features/constraints/constraint-panel.tsx
-msgid "New custom constraint"
-msgstr "New custom constraint"
 
 #: src/features/visualisation/dashboard-tabs.tsx
 msgid "New dashboard"
