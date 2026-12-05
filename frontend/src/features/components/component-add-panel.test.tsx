@@ -2809,26 +2809,31 @@ describe("several names", () => {
 		expect(nameValues(panel)).toEqual(["G1", "G2", "G3,G4"]);
 	});
 
-	test("Enter in a name adds the next name after it instead of submitting", async () => {
-		// Arrange
-		await open();
-		const panel = await openPanel();
-		await pickBus(panel, "Z1");
-		await addName(panel);
-		await userEvent.click(panel.getByRole("textbox", { name: "Name 1" }));
+	test.each([
+		"{Enter}",
+		"{Control>}{Enter}{/Control}",
+		"{Meta>}{Enter}{/Meta}",
+	])(
+		"%s in a name adds every name to the draft rather than another name",
+		async (keys) => {
+			// Arrange
+			await open();
+			const panel = await openPanel();
+			await pickBus(panel, "Z1");
+			await addName(panel);
+			await userEvent.click(panel.getByRole("textbox", { name: "Name 1" }));
 
-		// Act
-		await userEvent.keyboard("{Enter}");
+			// Act
+			await userEvent.keyboard(keys);
 
-		// Assert
-		expect(nameValues(panel)).toEqual([
-			"New generator 1",
-			"New generator 3",
-			"New generator 2",
-		]);
-		expect(panel.getByRole("textbox", { name: "Name 2" })).toHaveFocus();
-		expect(await stored()).toBeUndefined();
-	});
+			// Assert
+			await waitFor(async () =>
+				expect(
+					((await stored()) as { entries: unknown[] } | undefined)?.entries,
+				).toHaveLength(2),
+			);
+		},
+	);
 
 	test("pasting lines into the second name puts focus on the last pasted name", async () => {
 		// Arrange
@@ -2845,19 +2850,6 @@ describe("several names", () => {
 		await waitFor(() =>
 			expect(panel.getByRole("textbox", { name: "Name 3" })).toHaveFocus(),
 		);
-	});
-
-	test("Enter that confirms an IME composition adds no name", async () => {
-		// Arrange
-		await open();
-		const panel = await openPanel();
-		const name = panel.getByRole("textbox", { name: "Name" });
-
-		// Act
-		fireEvent.keyDown(name, { key: "Enter", isComposing: true });
-
-		// Assert
-		expect(panel.getAllByRole("textbox", { name: /^Name/ })).toHaveLength(1);
 	});
 
 	test("the number in a name's label follows the locale", async () => {
