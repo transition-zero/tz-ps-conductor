@@ -13,6 +13,9 @@ export type AddOutcome = WriteOutcome | { taken: readonly string[] };
 export interface WriteUndo {
 	undo: () => void;
 	onStale: (listener: () => void) => () => void;
+	// How many cells the write changed once stored, where a replay over another tab's
+	// draft can change fewer than were planned; absent where every planned cell is.
+	changed?: Promise<number>;
 }
 
 // What an editor in the grid writes through. Each write goes to the draft by the

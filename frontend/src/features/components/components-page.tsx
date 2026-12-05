@@ -724,6 +724,7 @@ export function ComponentsPageCard({
 		project,
 		name,
 		version,
+		framework,
 		base: constraints ? (networkVersion ?? undefined) : undefined,
 		saved: constraints ? savedConstraints : undefined,
 		fields: shownFields,

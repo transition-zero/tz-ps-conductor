@@ -320,6 +320,25 @@ export function useRangeWrites({
 			);
 		}
 	};
+	// As `announce`, once the write tells how many cells its stored replay changed.
+	const announceStored = (
+		title: (count: number) => string,
+		written: Written,
+		note?: string,
+	) => {
+		const changed = written.undo?.changed;
+		if (changed === undefined) {
+			announce(title(written.count), written, note);
+			return;
+		}
+		void changed.then((count) =>
+			announce(
+				title(count),
+				{ ...written, count, undo: count === 0 ? undefined : written.undo },
+				note,
+			),
+		);
+	};
 	const allCells = ({ rowIds, colIds }: CellRange, text: string) =>
 		rowIds.flatMap((rowId) => colIds.map((colId) => ({ rowId, colId, text })));
 	const holdsTrueFalse = (range: CellRange) =>
@@ -454,12 +473,12 @@ export function useRangeWrites({
 		fillDown: (range) => {
 			const filled = filledCells(range, rows, fields, series);
 			const written = write(filled.cells, filled.skipped);
-			const { count } = written;
-			announce(
-				plural(count, {
-					one: "Filled # cell",
-					other: "Filled # cells",
-				}),
+			announceStored(
+				(count) =>
+					plural(count, {
+						one: "Filled # cell",
+						other: "Filled # cells",
+					}),
 				written,
 			);
 		},
@@ -476,12 +495,12 @@ export function useRangeWrites({
 				false,
 				true,
 			);
-			const { count } = written;
-			announce(
-				plural(count, {
-					one: "Pasted into # cell",
-					other: "Pasted into # cells",
-				}),
+			announceStored(
+				(count) =>
+					plural(count, {
+						one: "Pasted into # cell",
+						other: "Pasted into # cells",
+					}),
 				written,
 				dropped > 0
 					? plural(dropped, {
@@ -490,7 +509,7 @@ export function useRangeWrites({
 						})
 					: undefined,
 			);
-			return { cells: written.written, wrote: count > 0 };
+			return { cells: written.written, wrote: written.count > 0 };
 		},
 		space: (range) => {
 			if (!holdsTrueFalse(range)) return false;

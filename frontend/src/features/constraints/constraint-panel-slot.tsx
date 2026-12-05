@@ -5,6 +5,7 @@ import type {
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo } from "react";
+import { useAddWay } from "@/features/components/use-add-way";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import { tickId } from "@/features/components/utils";
 import {
@@ -87,7 +88,14 @@ export function ConstraintPanelSlot({
 				: toBatch(components, "", "").batch.operations;
 		return { version_id: draftBase, operations };
 	}, [components, draftBase]);
-	const live = rows.filter((row) => row.status !== "deleted");
+	// A blank expression, as Add a row leaves one, is no constraint the check takes; the
+	// one the panel edits is checked as the panel holds it.
+	const live = rows.filter(
+		(row) =>
+			row.status !== "deleted" &&
+			(asText(row.body.expression).trim() !== "" ||
+				(mode.kind !== "add" && tickId(row) === tickId(mode.row))),
+	);
 	const checked = firstOfEachName(live);
 	const list = checked.map(rowConstraint);
 	const shown = (():
@@ -121,6 +129,10 @@ export function ConstraintPanelSlot({
 					draft,
 					onApply: async (added) => {
 						const landed = onApplyStart();
+						const remembered =
+							source === undefined
+								? useAddWay.getState().begin("panel")
+								: undefined;
 						const { name: named, expression, description } = added;
 						const outcome = await editing.addComponents([
 							{
@@ -129,6 +141,7 @@ export function ConstraintPanelSlot({
 								...(description !== undefined && { description }),
 							},
 						]);
+						if (outcome === "stored" || outcome === "refused") remembered?.();
 						if (typeof outcome === "object") {
 							for (const held of outcome.taken)
 								toast.add({

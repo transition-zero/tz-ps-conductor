@@ -30,7 +30,7 @@ import {
 	takenBesides,
 	trimName,
 } from "@/features/constraints/constraint-draft";
-import type { Draft, DraftRow } from "@/features/drafts/draft";
+import { type Draft, type DraftRow, sameValue } from "@/features/drafts/draft";
 import { constraintPart } from "@/features/drafts/record";
 import {
 	draftKey,
@@ -56,6 +56,7 @@ export function useConstraintEditScope({
 	project,
 	name,
 	version,
+	framework,
 	base,
 	saved,
 	fields,
@@ -63,6 +64,7 @@ export function useConstraintEditScope({
 	project: string;
 	name: string;
 	version: string | undefined;
+	framework: string;
 	base: string | undefined;
 	saved: readonly Constraint[] | undefined;
 	fields: readonly FieldDescription[];
@@ -88,6 +90,8 @@ export function useConstraintEditScope({
 			edit: (part: Draft, refuse: (why: string) => void) => Draft,
 			keepEmptied = false,
 			stored?: (refused: string[]) => void,
+			// Undo or a discard took the write out before it was stored.
+			dropped?: () => void,
 		) => {
 			let refused: string[] = [];
 			const replay = (current: Draft) => {
@@ -100,6 +104,7 @@ export function useConstraintEditScope({
 				() =>
 					updateConstraints(project, name, base, replay, (outcome) => {
 						if (outcome === "stored") stored?.(refused);
+						else if (outcome === "changed") dropped?.();
 					}),
 				keepEmptied,
 			);
@@ -126,6 +131,13 @@ export function useConstraintEditScope({
 					true,
 				);
 			});
+		const stepUndo = (step: number | undefined): WriteUndo | undefined =>
+			step === undefined
+				? undefined
+				: {
+						undo: () => useDraftUndo.getState().undoStep(project, name, step),
+						onStale: (listener) => watchStep(project, name, step, listener),
+					};
 		const tell = (refused: readonly string[]) => {
 			for (const title of refused) toast.add({ title, type: "error" });
 		};
@@ -172,23 +184,30 @@ export function useConstraintEditScope({
 						undefined,
 						refuse,
 					);
-		// Every write as one draft change; a refused row's cells keep their marks.
+		// Every write as one draft change, answering its Undo and how many cells the
+		// stored replay changed; a refused row's cells keep their marks.
 		const writeCells = (
 			writes: readonly { row: DraftRow; field: string; value: unknown }[],
 			creates: readonly (Constraint & { id: string })[] = [],
-		) => {
+		): WriteUndo | undefined => {
 			let refusedRows = new Set<string>();
-			return write(
+			let count = 0;
+			let counted = (_: number) => {};
+			const changed = new Promise<number>((resolve) => {
+				counted = resolve;
+			});
+			const step = write(
 				(current, refuse) => {
 					refusedRows = new Set();
-					const edited = writes.reduce(
-						(next, { row, field, value }) =>
-							change(next, row, field, value, (why) => {
-								refusedRows.add(tickId(row));
-								notChanged(row, refuse)(why);
-							}),
-						current,
-					);
+					count = 0;
+					const edited = writes.reduce((next, { row, field, value }) => {
+						const after = change(next, row, field, value, (why) => {
+							refusedRows.add(tickId(row));
+							notChanged(row, refuse)(why);
+						});
+						if (!sameValue(after, next)) count += 1;
+						return after;
+					}, current);
 					return creates.reduce(
 						(next, each) =>
 							addConstraint(next, each, each.id, takenIn()(next), (why) => {
@@ -202,16 +221,13 @@ export function useConstraintEditScope({
 				(refused) => {
 					tell(refused);
 					settled(writes.filter(({ row }) => !refusedRows.has(tickId(row))));
+					counted(count);
 				},
+				() => counted(0),
 			);
+			const undo = stepUndo(step);
+			return undo && { ...undo, changed };
 		};
-		const stepUndo = (step: number | undefined): WriteUndo | undefined =>
-			step === undefined
-				? undefined
-				: {
-						undo: () => useDraftUndo.getState().undoStep(project, name, step),
-						onStale: (listener) => watchStep(project, name, step, listener),
-					};
 		const taken = (current: Draft | undefined) =>
 			current === undefined
 				? saved.map((each) => each.name)
@@ -220,7 +236,7 @@ export function useConstraintEditScope({
 			key: JSON.stringify([project, name, CUSTOM_CONSTRAINTS, base]),
 			project,
 			name,
-			framework: "",
+			framework,
 			base,
 			type: CUSTOM_CONSTRAINTS,
 			tokens: NO_TOKENS,
@@ -235,20 +251,18 @@ export function useConstraintEditScope({
 					},
 				),
 			revertible: () => true,
-			editCells: (writes) => stepUndo(writeCells(writes)),
+			editCells: (writes) => writeCells(writes),
 			importRows: (writes, creates) =>
-				stepUndo(
-					writeCells(
-						writes,
-						creates.map((each) => ({
-							name: each.name,
-							expression: asText(each.expression),
-							...(typeof each.description === "string" && {
-								description: each.description,
-							}),
-							id: crypto.randomUUID(),
-						})),
-					),
+				writeCells(
+					writes,
+					creates.map((each) => ({
+						name: each.name,
+						expression: asText(each.expression),
+						...(typeof each.description === "string" && {
+							description: each.description,
+						}),
+						id: crypto.randomUUID(),
+					})),
 				),
 			revertCells: (cells) =>
 				void write(
@@ -268,6 +282,7 @@ export function useConstraintEditScope({
 					),
 				);
 			},
+			nameOf: trimName,
 			nameProblem: (text, own) => {
 				const rows = rowsNow();
 				const held = constraintNameTaken(
@@ -391,5 +406,5 @@ export function useConstraintEditScope({
 			},
 			retry: () => void write((current) => current),
 		};
-	}, [version, base, saved, project, name, fields, t]);
+	}, [version, framework, base, saved, project, name, fields, t]);
 }
