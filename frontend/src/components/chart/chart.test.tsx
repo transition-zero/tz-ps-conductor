@@ -6,6 +6,7 @@ import {
 	type ChartProps,
 	type ChartType,
 } from "@/components/chart";
+import { MIN_BAR_WIDTH } from "@/components/chart/chart";
 import { CANVAS_BARS } from "@/components/chart/renderer-tanstack-definitions";
 import { stubPlotRect } from "@/components/chart/testing";
 import {
@@ -13,6 +14,7 @@ import {
 	renderWithQuery as render,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "@/test/render";
 
@@ -119,6 +121,20 @@ test("the legend lists each entry largest first, each shown", () => {
 	]);
 });
 
+test.each([
+	[false, true],
+	[true, false],
+])("a legend drawn whole (%s) cuts its labels: %s", (whole, cut) => {
+	// Act
+	renderChart({ type: "pie", whole });
+
+	// Assert
+	for (const name of ["Wind", "Solar", "Gas"])
+		expect(
+			within(legendEntry(name)).getByText(name).classList.contains("truncate"),
+		).toBe(cut);
+});
+
 test("a chart with one entry has no legend", () => {
 	// Act
 	renderChart({ type: "column", entries: [WIND] });
@@ -149,6 +165,28 @@ test("a click hides an entry's marks and Show all brings them back", async () =>
 	expect(legendEntry("Gas")).toHaveAttribute("aria-pressed", "true");
 	expect(rectsOf(GAS.colour)).toHaveLength(3);
 	expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+});
+
+test("Show all keeps its place at the end of the legend row while nothing is hidden, so hiding an entry moves nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column" });
+	const row = legendEntry("Gas").parentElement as HTMLElement;
+	const reserved = within(row).getByText("Show all").closest("button");
+
+	// Assert
+	expect(row.lastElementChild).toBe(reserved);
+	expect(reserved).toHaveClass("invisible");
+	expect(reserved).toHaveAttribute("inert");
+	expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+
+	// Act
+	await user.click(legendEntry("Gas"));
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Show all" })).toBe(reserved);
+	expect(reserved).not.toHaveClass("invisible");
+	expect(row.lastElementChild).toBe(reserved);
 });
 
 test("a second click shows a hidden entry again", async () => {
@@ -951,3 +989,89 @@ test("hovering an entry dims another entry's colours for each position too", asy
 	expect(rectsOf(dimmed("#222222"))).toHaveLength(1);
 	expect(rectsOf("#222222")).toHaveLength(0);
 });
+
+function groupsOf(
+	count: number,
+	entries = 1,
+): Pick<ChartProps, "positions" | "entries"> {
+	const names = Array.from({ length: count }, (_, index) => `Bus ${index}`);
+	return {
+		positions: { kind: "groups", names },
+		entries: [WIND, GAS, SOLAR].slice(0, entries).map((entry) => ({
+			...entry,
+			values: names.map((_, index) => index + 1),
+			negative: names.map(() => 0),
+		})),
+	};
+}
+
+// A plot of n groups at k bars a group gives each bar 0.8 * plot / ((n + 0.2) * k)
+// pixels, and 60px of the panel are axis room.
+const widthFor = (groups: number, bars: number) =>
+	60 + Math.ceil((MIN_BAR_WIDTH * bars * (groups + 0.2)) / 0.8);
+
+const pinnedYAxis = () =>
+	document.querySelector('[data-slot="chart-pinned-y-axis"]');
+
+const scroller = () =>
+	document.querySelector('[data-slot="chart-scroll-x"]') as HTMLElement | null;
+
+test.each([
+	["column", 60, 1],
+	["column", 20, 3],
+	["stacked-column", 60, 3],
+] as const)(
+	"a %s chart whose %i groups would draw bars thinner than the smallest scrolls sideways with its value axis pinned",
+	async (type, groups, entries) => {
+		// Act
+		render(
+			<Chart
+				type={type}
+				title="Dispatch"
+				unit="MW"
+				width={WIDTH}
+				height={HEIGHT}
+				{...groupsOf(groups, entries)}
+			/>,
+		);
+
+		// Assert
+		const bars = type === "column" ? entries : 1;
+		expect(widthFor(groups, bars)).toBeGreaterThan(WIDTH);
+		expect(scroller()).not.toBeNull();
+		expect(scroller()?.querySelector('[data-slot="chart-panel"]')).toHaveStyle({
+			width: `${widthFor(groups, bars)}px`,
+		});
+		await waitFor(() => expect(pinnedYAxis()).not.toBeNull());
+		const axis = pinnedYAxis() as HTMLElement;
+		expect(scroller()?.contains(axis)).toBe(true);
+		expect(axis).toHaveClass("sticky");
+		expect(within(axis).getByText("MW")).toBeInTheDocument();
+		expect(within(axis).getAllByText(/\d/).length).toBeGreaterThan(1);
+	},
+);
+
+test.each([
+	["column", 40, 1],
+	["column", 10, 3],
+	["bar", 200, 1],
+] as const)(
+	"a %s chart of %i groups that draws its bars at least the smallest width does not scroll",
+	(type, groups, entries) => {
+		// Act
+		render(
+			<Chart
+				type={type}
+				title="Dispatch"
+				unit="MW"
+				width={WIDTH}
+				height={HEIGHT}
+				{...groupsOf(groups, entries)}
+			/>,
+		);
+
+		// Assert
+		expect(scroller()).toBeNull();
+		expect(pinnedYAxis()).toBeNull();
+	},
+);

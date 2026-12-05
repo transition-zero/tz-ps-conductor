@@ -504,7 +504,7 @@ def test_the_instructions_name_the_types_the_ui_keeps_under_advanced_fields(
     instructions = anyio.run(read)
 
     # Assert
-    pypsa = instructions.split("Under Advanced fields: PyPSA: ")[1].split(";")[0]
+    pypsa = instructions.split("Under Show advanced types: PyPSA: ")[1].split(";")[0]
     listed = pypsa.split(", ")
     assert "LineType (under Line)" in listed
     assert "TransformerType (under Transformer)" in listed

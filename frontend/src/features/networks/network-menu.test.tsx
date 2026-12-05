@@ -20,7 +20,6 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
-import { useChartLists } from "@/features/visualisation/use-chart-lists";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -151,7 +150,7 @@ test("renaming a network from its menu takes its draft to the new name", async (
 
 	// Assert
 	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base 2030")),
 	).toMatchObject(drafted);
@@ -268,14 +267,13 @@ test("deleting a network asks once, removes its row and says so", async () => {
 	expect(screen.getByText("Deleted base")).toBeVisible();
 });
 
-test("deleting a network forgets its cached reads, draft and charts, so a new one of that name starts clean", async () => {
+test("deleting a network forgets its cached reads, draft, so a new one of that name starts clean", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base"), {
 		baseVersion: "v1",
 		entries: [],
 		series: {},
 	});
-	useChartLists.setState({ lists: { gb: { base: [] } } });
 	server.use(
 		getDeleteNetworkMockHandler(() => {
 			networks = [];
@@ -312,7 +310,6 @@ test("deleting a network forgets its cached reads, draft and charts, so a new on
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base")),
 	).toBeUndefined();
-	expect(useChartLists.getState().lists).toEqual({ gb: {} });
 });
 
 test("a refused delete shows the server's detail and keeps the dialog", async () => {
@@ -375,7 +372,7 @@ test("a delete that finds the network already gone counts as deleted, forgets it
 	await waitFor(() =>
 		expect(screen.queryByRole("region", { name: "Networks" })).toBeNull(),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base")),
 	).toBeUndefined();

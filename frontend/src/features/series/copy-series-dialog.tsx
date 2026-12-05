@@ -515,7 +515,8 @@ function CopySeriesContent({
 						<Skeleton className="h-14 w-full" />
 					) : (
 						<SeriesPanelStatistics
-							className="sm:grid-cols-6"
+							withLength
+							className="max-sm:grid-cols-3 max-sm:*:last:col-span-2"
 							statistics={seriesStatistics(sourceData.values)}
 						/>
 					)}

@@ -42,6 +42,7 @@ from tz_ps_datawarehouse.errors import (
     VersionConflictError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
+    ViewChangedError,
     WorkflowAlreadyExistsError,
     WorkflowChangedError,
     WorkflowNotFoundError,
@@ -82,6 +83,12 @@ from tz_ps_datawarehouse.run_store import (
     RunStore,
     RunSubmission,
 )
+from tz_ps_datawarehouse.view_warehouse import (
+    AsyncViewWarehouse,
+    ViewGuard,
+    ViewsChange,
+    ViewWarehouse,
+)
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
@@ -120,6 +127,11 @@ from tz_ps_datawarehouse.workflow_warehouse import AsyncWorkflowWarehouse, Workf
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "AsyncViewWarehouse",
+    "ViewChangedError",
+    "ViewGuard",
+    "ViewWarehouse",
+    "ViewsChange",
     # config
     "StorageConfig",
     "WarehouseKind",

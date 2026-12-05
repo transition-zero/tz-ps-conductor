@@ -664,7 +664,7 @@ test("an import sent to the background from a missing page still toasts after le
 	);
 
 	// Act
-	await act(() => router.navigate({ to: "/" }));
+	await act(async () => router.navigate({ to: "/" }));
 	current = succeeded();
 	await trayPoll();
 
@@ -1009,7 +1009,7 @@ test("Back off a missing page mid-import leaves the import to the background", a
 	await screen.findByRole("dialog", { name: "Importing scigrid-de 2" });
 
 	// Act
-	await act(() => router.navigate({ to: "/" }));
+	await act(async () => router.navigate({ to: "/" }));
 	current = succeeded();
 	await trayPoll();
 
@@ -1042,7 +1042,7 @@ test("leaving a missing page before the upload is accepted leaves the import to 
 	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
 
 	// Act
-	await act(() => router.navigate({ to: "/" }));
+	await act(async () => router.navigate({ to: "/" }));
 	accept();
 	await waitFor(() =>
 		expect(useImportTray.getState().entries.map((entry) => entry.id)).toContain(
@@ -1272,7 +1272,7 @@ test("an Imported tile meant for another network does not show", async () => {
 	await importedTile();
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name",
 			params: { project: "vn", name: "scigrid-de" },
@@ -1480,7 +1480,7 @@ test("a failed import's toast closes on its own, since the tray keeps its reason
 	await screen.findByText("Couldn't import scigrid-de 2");
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(30_000));
+	await act(async () => vi.advanceTimersByTimeAsync(30_000));
 
 	// Assert
 	await waitFor(() =>

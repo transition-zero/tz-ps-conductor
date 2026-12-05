@@ -480,7 +480,7 @@ test("a check that answers again after failures clears Can't check", async () =>
 
 	// Act
 	failing = false;
-	await act(() => vi.advanceTimersByTimeAsync(30_000));
+	await act(async () => vi.advanceTimersByTimeAsync(30_000));
 
 	// Assert
 	expect(await tray.findByText(/Saving components/)).toBeVisible();

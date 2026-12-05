@@ -25,11 +25,13 @@ import {
 	getGetFrameworkMeasuresMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
+	getListFrameworkViewPresetsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getGetRunLogMockHandler,
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { getListNetworkViewsMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
 import { setupServer } from "msw/node";
 import { buildColumnsBody, networkMap } from "@/test/network-map";
 
@@ -146,6 +148,26 @@ export const server = setupServer(
 	getListAllNetworksMockHandler(empty),
 	getListNetworkVersionsMockHandler({ items: [] }),
 	getListFrameworkComponentTypesMockHandler({ items: [] }),
+	getListFrameworkViewPresetsMockHandler({ items: [] }),
+	getListNetworkViewsMockHandler({
+		items: [
+			{
+				id: "default",
+				name: "Overview",
+				revision: "r1",
+				display: { v: 1, needs_results: false, layout: "default" },
+				panels: [],
+			},
+			{
+				id: "results",
+				name: "Results",
+				revision: "r1",
+				display: { v: 1, needs_results: true, layout: "results" },
+				panels: [],
+			},
+		],
+		total: 2,
+	}),
 	getGetNetworkSnapshotWeightingsMockHandler(({ request }) => ({
 		version_id: askedVersion(request),
 		weightings: {},

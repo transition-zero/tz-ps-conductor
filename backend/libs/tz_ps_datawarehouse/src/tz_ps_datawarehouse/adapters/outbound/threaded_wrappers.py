@@ -53,6 +53,7 @@ from tz_ps_models import (
     UnresolvedReference,
     VersionId,
     VersionInfo,
+    View,
     WorkflowCopiedFrom,
     WorkflowKey,
     WorkflowRecord,
@@ -65,6 +66,11 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse.export_store import ExportStore
 from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
+from tz_ps_datawarehouse.view_warehouse import (
+    ViewGuard,
+    ViewsChange,
+    ViewWarehouse,
+)
 from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ExpressionAggregate,
@@ -577,6 +583,24 @@ class ThreadedExportStore:
 
     async def record_outcome(self, export_id: str, outcome: ExportOutcome) -> RecordResult:
         return await to_thread(self._store.record_outcome, export_id, outcome)
+
+
+class ThreadedViewWarehouse:
+    def __init__(self, views: ViewWarehouse) -> None:
+        self._views = views
+
+    async def find(self, key: NetworkKey) -> Sequence[View] | None:
+        return await to_thread(self._views.find, key)
+
+    async def save(
+        self,
+        key: NetworkKey,
+        change: ViewsChange,
+        *,
+        seed: Sequence[View],
+        guard: ViewGuard | None = None,
+    ) -> Sequence[View]:
+        return await to_thread(self._views.save, key, change, seed=seed, guard=guard)
 
 
 class ThreadedWorkflowWarehouse:

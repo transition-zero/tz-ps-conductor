@@ -1,6 +1,6 @@
-import { useIsFetching, useQueryClient } from "@tanstack/react-query";
+import { notifyManager, useQueryClient } from "@tanstack/react-query";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { isRetired } from "@/features/networks/utils";
 
 /**
@@ -16,11 +16,23 @@ export function useRefreshRetired(
 ): boolean {
 	const queryClient = useQueryClient();
 	const retired = current && errors.some(isRetired);
-	const fetching =
-		useIsFetching({
-			queryKey: getGetNetworkQueryKey(project, name),
-			exact: true,
-		}) > 0;
+	const cache = queryClient.getQueryCache();
+	// As useIsFetching, but watching the cache only while a read is retired: every card
+	// calls this, and a listener each would hear every query change of every card.
+	const watch = useCallback(
+		(changed: () => void) =>
+			retired ? cache.subscribe(notifyManager.batchCalls(changed)) : () => {},
+		[cache, retired],
+	);
+	const fetching = useSyncExternalStore(
+		watch,
+		() =>
+			retired &&
+			queryClient.isFetching({
+				queryKey: getGetNetworkQueryKey(project, name),
+				exact: true,
+			}) > 0,
+	);
 	// A read already running may have started before the retirement, so this waits for
 	// it to end and then asks once, for each network, for a read of its own.
 	const asked = useRef<string>(undefined);

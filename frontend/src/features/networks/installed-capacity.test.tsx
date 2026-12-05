@@ -22,9 +22,9 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse } from "msw";
-import { act } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -359,7 +359,7 @@ test("a network of more than 200 generators shows one total, and reads no genera
 	).toEqual([]);
 });
 
-test("a sixth carrier folds into 1 more, holding its capacity and share", async () => {
+test("a sixth carrier is shown by name rather than folded into 1 more", async () => {
 	// Arrange
 	components.generators = [
 		generator("a", "coal", 400),
@@ -382,15 +382,59 @@ test("a sixth carrier folds into 1 more, holding its capacity and share", async 
 		"—100 MW10%",
 		"solar100 MW10%",
 		"hydro50 MW5%",
-		"1 more50 MW5%",
+		"oil50 MW5%",
 	]);
 	expect(
 		errors.mock.calls.some((call) => String(call[0]).includes("same key")),
 	).toBe(false);
 	errors.mockRestore();
 	const body = await capacity();
-	expect(body.getByText("1 more")).toHaveClass("text-muted-foreground");
+	expect(body.queryByRole("button", { name: /more/ })).toBeNull();
 	expect(body.getByText("—")).not.toHaveClass("text-muted-foreground");
+});
+
+test("two carriers past the fifth fold into 2 more, which expands and folds again", async () => {
+	// Arrange
+	components.generators = [
+		generator("a", "coal", 400),
+		generator("b", "gas", 300),
+		generator("c", "wind", 100),
+		generator("d", "solar", 100),
+		generator("e", "hydro", 50),
+		generator("f", "oil", 30),
+		generator("g", "biomass", 20),
+	];
+	await renderWithRouter({ initialLocation: NETWORK });
+	expect(await rows()).toEqual([
+		"coal400 MW40%",
+		"gas300 MW30%",
+		"wind100 MW10%",
+		"solar100 MW10%",
+		"hydro50 MW5%",
+		"2 more50 MW5%",
+	]);
+	const body = await capacity();
+	expect(body.getByText("2 more")).toHaveClass("text-muted-foreground");
+
+	// Act
+	await userEvent.click(body.getByRole("button", { name: /2 more/ }));
+
+	// Assert
+	expect(await rows()).toEqual([
+		"coal400 MW40%",
+		"gas300 MW30%",
+		"wind100 MW10%",
+		"solar100 MW10%",
+		"hydro50 MW5%",
+		"oil30 MW3%",
+		"biomass20 MW2%",
+	]);
+
+	// Act
+	await userEvent.click(body.getByRole("button", { name: "Show fewer" }));
+
+	// Assert
+	expect((await rows()).at(-1)).toBe("2 more50 MW5%");
 });
 
 test("a row with no carrier is drawn apart from one whose carrier is named empty", async () => {
@@ -680,7 +724,7 @@ test("leaving the page cancels a read still in flight", async () => {
 	);
 
 	// Act
-	await act(() => router.navigate({ to: "/" }));
+	await act(async () => router.navigate({ to: "/" }));
 
 	// Assert
 	await waitFor(() => expect(aborted).toEqual(["carriers"]));

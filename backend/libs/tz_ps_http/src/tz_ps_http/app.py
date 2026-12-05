@@ -4,7 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Final, Protocol, cast, override
 
 from fastapi import FastAPI, Request
@@ -32,6 +32,7 @@ from tz_ps_datawarehouse import (
     StorageUnwritableError,
     UnknownResultError,
     VersionConflictError,
+    ViewChangedError,
     WorkflowAlreadyExistsError,
     WorkflowChangedError,
     WorkflowNotFoundError,
@@ -113,8 +114,14 @@ from tz_ps_conductor.errors import (
     ExportNotSucceededError,
     InvalidFormulaError,
     InvalidValueQueryError,
+    LastViewError,
     NetworkNotSolvedError,
     QueryTooLargeError,
+    TooManyViewsError,
+    ViewAlreadyExistsError,
+    ViewNotFoundError,
+    ViewOrderMismatchError,
+    ViewTooLargeError,
 )
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.telemetry import (
@@ -404,6 +411,10 @@ def _build_refused_value_query(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump()]}
 
 
+def _build_refused_view_order(exc: Exception) -> dict[str, Any]:
+    return {"errors": [LocatedError(location="body.ids", message=str(exc)).model_dump()]}
+
+
 def _build_invalid_derived_values_detail(exc: Exception) -> str:
     return cast(InvalidDerivedValuesError, exc).summary
 
@@ -418,8 +429,10 @@ def _build_derived_value_problems(exc: Exception) -> dict[str, Any]:
 
 
 def _build_formula_problems(exc: Exception) -> dict[str, Any]:
-    problem = cast(InvalidFormulaError, exc).problems[0]
-    error = _build_constraint_error(problem).model_copy(update={"location": "body.expression"})
+    refused = cast(InvalidFormulaError, exc)
+    error = _build_constraint_error(refused.problems[0]).model_copy(
+        update={"location": f"body.{refused.field}"}
+    )
     return {"errors": [error.model_dump()]}
 
 
@@ -576,6 +589,21 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         "Validation failed",
         lambda _exc: "the request is not valid",
         _build_refused_timesteps,
+    ),
+    ViewNotFoundError: Problem(404, "view-not-found", "View not found"),
+    ViewAlreadyExistsError: Problem(409, "view-exists", "View already exists"),
+    ViewChangedError: Problem(
+        412, "precondition-failed", "View changed since the revision the If-Match names"
+    ),
+    ViewTooLargeError: Problem(413, "view-too-large", "View too large"),
+    TooManyViewsError: Problem(422, "too-many-views", "Too many views"),
+    LastViewError: Problem(422, "last-view", "View is the network's only one"),
+    ViewOrderMismatchError: Problem(
+        422,
+        "validation-failed",
+        "Validation failed",
+        lambda _exc: "the request is not valid",
+        _build_refused_view_order,
     ),
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),
@@ -957,7 +985,9 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         # vocabulary exists.
         await asyncio.to_thread(get_runner)
         if _app.state.mcp_own_address is not None:
-            listener = await start_mcp_listener(*_app.state.mcp_own_address)
+            listener = await start_mcp_listener(
+                *_app.state.mcp_own_address, chart_view=_app.state.mcp_chart_view
+            )
         yield
     except BaseException:
         if listener is not None:
@@ -1018,6 +1048,7 @@ def build_app(
     serves_mcp: bool = False,
     mcp: McpSettings | None = None,
     mcp_own_address: tuple[str, int] | None = None,
+    chart_view: str | None = None,
     cross_site: CrossSitePolicy | None = None,
 ) -> FastAPI:
     """Takes ``allowed_origins`` and ``cross_site`` rather than reading config: the
@@ -1025,7 +1056,9 @@ def build_app(
     flags in place. ``mcp`` when given is the endpoint's settings; ``serves_mcp`` builds
     them from the config when ``mcp`` is absent. ``mcp_own_address`` serves MCP on a
     listener of its own, opened by the lifespan, and leaves its routes off this app, so
-    publishing the API's port does not publish MCP."""
+    publishing the API's port does not publish MCP. ``chart_view`` is the HTML of the view
+    show_chart binds, on either of the two; given beside ``mcp``, it takes the place of
+    those settings' own."""
     app = FastAPI(
         title="TransitionZero Open Core API",
         version=get_release().version,
@@ -1060,10 +1093,15 @@ def build_app(
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected)
     _set_openapi_description(app)
-    settings = mcp if mcp is not None else (build_mcp_settings() if serves_mcp else None)
+    settings: McpSettings | None
+    if mcp is not None:
+        settings = mcp if chart_view is None else replace(mcp, chart_view=chart_view)
+    else:
+        settings = build_mcp_settings(chart_view) if serves_mcp else None
     app.state.serves_mcp = settings is not None or mcp_own_address is not None
     app.state.mcp_own_address = mcp_own_address
     app.state.mcp_own_port = None
+    app.state.mcp_chart_view = chart_view
     if settings is not None:
         _add_mcp(app, settings)
     return app

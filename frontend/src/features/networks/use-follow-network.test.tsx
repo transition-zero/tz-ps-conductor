@@ -48,7 +48,7 @@ test("with MCP on, components an MCP client adds show in the open tab within one
 		[generator("Z1 gas", 1600), generator("Z9 solar", 400)],
 		true,
 	);
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
 
 	// Assert
 	expect(
@@ -68,7 +68,7 @@ test("with MCP off, the open tab is not polled", async () => {
 		[generator("Z1 gas", 1600), generator("Z9 solar", 400)],
 		false,
 	);
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 2));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 2));
 
 	// Assert
 	expect(screen.queryByTestId(gridTestId.cell("Z9 solar", "name"))).toBeNull();
@@ -99,7 +99,7 @@ test("with a draft open, a new version shows its rows and the stale-draft band",
 		[generator("Z1 gas", 1600), generator("Z9 solar", 400)],
 		true,
 	);
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
 
 	// Assert
 	expect(
