@@ -63,6 +63,7 @@ if arguments[:2] == ["release", "download"]:
                 "tz_ps_conductor-9.9.9.dist-info/METADATA",
                 "Name: tz-ps-conductor\\nRequires-Python: " + requires + "\\n",
             )
+    sys.exit(int(os.environ.get("FAKE_GH_DOWNLOAD_EXIT", "0")))
 """
 
 # Stands in for uv: `venv` writes the two programs the script then calls, each of which
@@ -340,6 +341,19 @@ def test_a_listing_that_fails_after_a_page_pins_nothing(tmp_path: Path) -> None:
     assert "could not be read to its end" in run.stderr
     assert not (tmp_path / "work" / _CHECKOUT / "release").exists()
     assert not any(isinstance(call, list) and call[:2] == ["gh", "release"] for call in run.calls)
+
+
+def test_a_download_that_failed_caches_no_wheel(tmp_path: Path) -> None:
+    """gh can write part of a file and then fail, and this function runs where bash turns
+    errexit off, so an unread status would install that file on every later run."""
+    # Act
+    run = _run_script(tmp_path, {"FAKE_GH_DOWNLOAD_EXIT": "1"}, *_work_arguments(tmp_path))
+
+    # Assert
+    assert run.returncode != 0
+    assert "could not be downloaded" in run.stderr
+    assert not list((tmp_path / "work" / "wheel").rglob("*.whl"))
+    assert not any(isinstance(call, dict) and call["program"] == "python" for call in run.calls)
 
 
 def test_a_seeding_that_failed_fails_the_run(tmp_path: Path) -> None:

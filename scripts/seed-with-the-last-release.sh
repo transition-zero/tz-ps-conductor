@@ -35,6 +35,8 @@ main() {
   # An absolute root, so the config document and the manifest name the same directory
   # whatever folder the reader runs in.
   work=$(cd "$work" && pwd)
+  # Checked again, because the folders above the one the caller named are in it now.
+  validate_the_config_value "--work" "$work" "$work"
   local release
   release=$(find_the_last_release)
   if [[ -z "$release" ]]; then
@@ -45,6 +47,9 @@ main() {
   local published="${release%%$'\t'*}" tag="${release##*$'\t'}"
   local wheel
   wheel=$(download_the_wheel "$tag")
+  # The token reads the listing and downloads the wheel, and nothing after this line
+  # needs it. The release's own code runs below, and it must not receive a credential.
+  unset GH_TOKEN
   install_the_wheel "$tag" "$wheel" "$published"
   seed_the_root "$tag"
 }
@@ -155,7 +160,14 @@ download_the_wheel() {
     staging="$directory.downloading"
     rm -rf "$staging"
     mkdir -p "$staging"
-    gh release download "$tag" ${repo:+--repo "$repo"} --pattern '*.whl' --dir "$staging"
+    # The status is read here, because this function runs inside a command substitution,
+    # where bash turns errexit off: a download that failed after it wrote part of a file
+    # would otherwise be moved in and installed by every later run.
+    if ! gh release download "$tag" ${repo:+--repo "$repo"} --pattern '*.whl' --dir "$staging"; then
+      rm -rf "$staging"
+      echo "The wheel of $tag could not be downloaded, so there is nothing to read back." >&2
+      return 1
+    fi
     mv "$staging"/*.whl "$directory"/
     rm -rf "$staging"
     wheels=("$directory"/*.whl)
