@@ -10,6 +10,7 @@ import {
 	resetLabel,
 	shownDefault,
 } from "@/features/components/utils";
+import { cssColour } from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
@@ -82,6 +83,8 @@ export function PanelControl({
 			.join(" ") || undefined;
 	const { t, i18n } = useLingui();
 	const shown = useShownValue();
+	// A `color` field shows its own colour, as a reference shows its target's.
+	const dot = field.name === "color" ? cssColour(text) : colour;
 	const measure = { numeric: numericOf(field), unit: field.unit };
 	const toggle = useRef<HTMLDivElement>(null);
 	if (series)
@@ -173,7 +176,7 @@ export function PanelControl({
 				: undefined;
 	return (
 		<InputGroup className={compact ? undefined : BOXED}>
-			{colour !== undefined && <ColourDot colour={colour} />}
+			{dot !== undefined && <ColourDot colour={dot} />}
 			<InputGroupInput
 				id={id}
 				readOnly={readOnly}
