@@ -36,10 +36,11 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from tempfile import TemporaryFile
 from typing import IO, Any, NamedTuple, NoReturn
@@ -728,9 +729,32 @@ def write_object(root: Path, data: bytes, *, writer: GitWriter | None = None) ->
     return _run_git(["hash-object", "-w", "--stdin"], cwd=root, input_bytes=data).decode().strip()
 
 
-def write_objects_from_files(root: Path, paths: Sequence[Path]) -> list[str]:
+HASH_PROCESS_CAP = 4
+"""The most ``hash-object`` processes a call starts when nothing says how many.
+
+A cap is necessary because a container's ``--cpus`` is a time quota that no CPU count
+reports, so a two-core share of a 64-core host would otherwise start 64 processes."""
+
+_SMALLEST_HASH_CHUNK = 8
+"""Fewer paths than this go to one process, which starts no process the copies do not pay
+for."""
+
+
+def calculate_default_hash_process_count() -> int:
+    """``process_cpu_count`` is the one to read: it answers how many CPUs this process may
+    use, where ``cpu_count`` ignores an affinity mask and answers the machine's."""
+    return max(1, min(HASH_PROCESS_CAP, os.process_cpu_count() or 1))
+
+
+def write_objects_from_files(
+    root: Path, paths: Sequence[Path], process_count: int | None = None
+) -> list[str]:
     """One ``hash-object`` for every path, answering in the order given. ``--no-filters``
     stores each file's own bytes whatever ``core.autocrlf`` says.
+
+    The paths are shared over ``process_count`` processes by the bytes each one copies,
+    and every answer goes back to the place its path holds. A None count takes
+    ``calculate_default_hash_process_count``.
 
     Each object is stored uncompressed, loose or, above ``core.bigFileThreshold``,
     streamed into a pack: a series read extracts a whole partition, which
@@ -743,6 +767,41 @@ def write_objects_from_files(root: Path, paths: Sequence[Path]) -> list[str]:
     for path in paths:
         if not path.is_absolute() or any(character in str(path) for character in "\n\r"):
             raise ValueError(f"{path!r} cannot be passed to git on a line of its own")
+    sizes = [path.stat().st_size for path in paths]
+    chunks = _build_hash_chunks(sizes, process_count or calculate_default_hash_process_count())
+    if len(chunks) == 1:
+        return _write_objects_in_one_process(root, paths)
+    with ThreadPoolExecutor(max_workers=len(chunks)) as pool:
+        hashed = pool.map(
+            partial(_write_objects_in_one_process, root),
+            [[paths[position] for position in chunk] for chunk in chunks],
+        )
+    answers: list[str] = [""] * len(paths)
+    for chunk, shas in zip(chunks, list(hashed), strict=True):
+        for position, sha in zip(chunk, shas, strict=True):
+            answers[position] = sha
+    return answers
+
+
+def _build_hash_chunks(sizes: Sequence[int], process_count: int) -> list[list[int]]:
+    """The positions of the paths each process takes, from the byte count of each path.
+
+    Balanced by those bytes, because the files of one attribute sit together in the list
+    and are the large ones: a share by count gives one process most of the bytes. The
+    largest file goes first, and each file after it to the process holding the fewest
+    bytes so far.
+    """
+    count = min(process_count, max(1, len(sizes) // _SMALLEST_HASH_CHUNK))
+    chunks: list[list[int]] = [[] for _ in range(count)]
+    carried = [0] * count
+    for position in sorted(range(len(sizes)), key=lambda found: (-sizes[found], found)):
+        lightest = min(range(count), key=lambda chunk: carried[chunk])
+        chunks[lightest].append(position)
+        carried[lightest] += sizes[position]
+    return [sorted(chunk) for chunk in chunks]
+
+
+def _write_objects_in_one_process(root: Path, paths: Sequence[Path]) -> list[str]:
     listing = "".join(f"{path}\n" for path in paths)
     output = _run_git(
         [
@@ -788,6 +847,7 @@ def write_network_tree(
     run_values: Path | None = None,
     aggregates: Path | None = None,
     carried_files: Mapping[str, str] | None = None,
+    hash_process_count: int | None = None,
     *,
     writer: GitWriter | None = None,
 ) -> str:
@@ -837,7 +897,9 @@ def write_network_tree(
     if aggregates is not None and write_stored_aggregates(dataset, aggregates, dataset.limits):
         names.append(AGGREGATES_FILE)
         files.append(aggregates)
-    entries.update(zip(names, write_objects_from_files(root, files), strict=True))
+    entries.update(
+        zip(names, write_objects_from_files(root, files, hash_process_count), strict=True)
+    )
     return write_tree(root, entries, writer=writer)
 
 

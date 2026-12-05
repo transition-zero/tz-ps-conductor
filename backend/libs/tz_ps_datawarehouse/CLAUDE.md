@@ -25,7 +25,10 @@ storage rules other packages can break.
 ## Contracts and config
 
 - **A `Threaded…` wrapper runs each call whole in one worker thread,** so the per-record
-  locks, which are held per thread, still hold. Never split a call across threads.
+  locks, which are held per thread, still hold. Never split a call across threads where
+  the work takes a lock. `_git.write_objects_from_files` is the one split: it hashes a
+  version's files over a pool, and each worker only starts `git hash-object`, which takes
+  no lock of ours.
 - `EventLoopThread.run_until_complete` keeps asyncio's own name.
 - A `TimestepsChange` keeps each series in the form it had, so a sliced parquet series
   can be shorter than the inline limit.

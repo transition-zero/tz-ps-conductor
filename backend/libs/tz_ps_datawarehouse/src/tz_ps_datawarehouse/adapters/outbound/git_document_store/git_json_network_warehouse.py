@@ -287,6 +287,11 @@ class _Save:
     """The tip update this save asks for, and what the current ref must still hold to
     be given it. Every save asks; whether losing is a fault is ``_TipGuard.required``."""
 
+    model: NetworkModel | None = None
+    """The model ``document`` was serialized from, where this save had one, and None where
+    it did not. It must serialize to ``document``: the figures this write stores read it
+    rather than parsing the document again."""
+
     authoring_run_id: str | None = None
     """The run that produced this version, or None when a person saved it."""
 
@@ -433,6 +438,14 @@ class _WriteRequest:
             return self.content
         return None
 
+    def find_network_as_written(self) -> NetworkModel | None:
+        """The model this write stores, for a write that holds a whole network, and None
+        for every other form. The document of such a write is this model serialized."""
+        network = self.whole_network
+        if network is None:
+            return None
+        return build_whole_network_to_write(self.key, network, self.status)
+
     @property
     def series_sources(self) -> dict[SeriesIdentity, SeriesIdentity]:
         components = self.components
@@ -554,6 +567,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         limits: DuckdbLimits | None = None,
         index_path: Path | None = None,
         parsed_document_bytes: int = PARSED_DOCUMENT_CACHE_BYTES,
+        hash_process_count: int | None = None,
         long_lived_reader: bool = True,
         in_process_writes: bool = True,
     ) -> None:
@@ -574,6 +588,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if in_process_writes and _git.can_write_in_process(root):
             self._reads.writer = _git.build_git_writer(root)
         self._records = RecordCache()
+        self._hash_process_count = hash_process_count or _git.calculate_default_hash_process_count()
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.build_default(root)
         self._mirror = NetworkMirror(root, max_inline_length, self._limits)
@@ -818,6 +833,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             else lambda query: read_run_value_table(run_values, save.document, query, self._limits),
             fills_results=_holds_results(save),
             computed_measures=read_computed_measures(run_values, self._limits),
+            network=save.model,
         )
         return replace(save, document=document)
 
@@ -1107,6 +1123,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             save.run_values,
             aggregates,
             save.carried_files,
+            self._hash_process_count,
             writer=self._reads.writer,
         )
         return tree_sha, version_to_write.document
@@ -1247,8 +1264,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             key,
             _Save(
                 network.serialize_with_series_lengths(),
-                title,
-                description,
+                model=network,
+                title=title,
+                description=description,
                 parent_sha=None,
                 current=_TipGuard(current_ref, _git.UNBORN),
                 series_values=dict(network.iterate_series_values()),
@@ -1450,9 +1468,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         with TemporaryDirectory() as scratch:
             save = _Save(
                 document,
-                write_request.title,
-                write_request.description,
-                parent_sha,
+                model=write_request.find_network_as_written(),
+                title=write_request.title,
+                description=write_request.description,
+                parent_sha=parent_sha,
                 current=current,
                 authoring_run_id=write_request.run_id,
                 attempt_id=write_request.attempt_id,
@@ -1502,9 +1521,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self, write_request: _WriteRequest, name_segment: str, parent_sha: str
     ) -> dict[str, Any]:
         content = write_request.content
-        network = write_request.whole_network
-        if network is not None:
-            written = build_whole_network_to_write(write_request.key, network, write_request.status)
+        written = write_request.find_network_as_written()
+        if written is not None:
             return written.serialize_with_series_lengths()
         parent = self._read_document_at_commit(name_segment, parent_sha)
         if isinstance(content, SolveResult) and content.handover is not None:
