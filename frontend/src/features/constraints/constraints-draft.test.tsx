@@ -8,7 +8,7 @@ import {
 	getPreviewNetworkExpressionMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { delay } from "msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { type DraftEntry, editField } from "@/features/drafts/draft";
@@ -1916,9 +1916,11 @@ test("an Add in a panel that lands has the main Add open the panel next", async 
 	// Arrange
 	await open();
 	await addInPanel();
-	await userEvent.type(within(panel()).getByLabelText("Name"), "coal_out");
+	const name = within(panel()).getByLabelText("Name");
+	await userEvent.clear(name);
+	await userEvent.type(name, "coal_out");
 	await typeExpression('sum(Generator[carrier="coal"].p) == 0');
-	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
+	const apply = within(panel()).getByRole("button", { name: "Add to draft" });
 	await waitFor(() => expect(apply).toBeEnabled());
 	await userEvent.click(apply);
 	await findAdded("coal_out");
@@ -1931,7 +1933,7 @@ test("an Add in a panel that lands has the main Add open the panel next", async 
 
 	// Assert
 	expect(
-		await screen.findByRole("region", { name: "New custom constraint" }),
+		await screen.findByRole("form", { name: "Add custom constraints" }),
 	).toBeVisible();
 });
 
@@ -1939,14 +1941,17 @@ test("an Add in a panel not yet stored leaves the main Add adding a row", async 
 	// Arrange
 	await open();
 	await addInPanel();
-	await userEvent.type(within(panel()).getByLabelText("Name"), "coal_out");
+	const name = within(panel()).getByLabelText("Name");
+	await userEvent.clear(name);
+	await userEvent.type(name, "coal_out");
 	await typeExpression('sum(Generator[carrier="coal"].p) == 0');
-	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
+	const apply = within(panel()).getByRole("button", { name: "Add to draft" });
 	await waitFor(() => expect(apply).toBeEnabled());
 	const release = holdIndexedDbWrites();
 	onTestFinished(release);
 	await userEvent.click(apply);
 	await findAdded("coal_out");
+	const held = panel();
 
 	// Act
 	await userEvent.click(
@@ -1955,9 +1960,8 @@ test("an Add in a panel not yet stored leaves the main Add adding a row", async 
 
 	// Assert
 	expect(await findAdded("New custom constraint 1")).toBeVisible();
-	expect(
-		screen.queryByRole("region", { name: "New custom constraint" }),
-	).not.toBeInTheDocument();
+	expect(screen.getAllByRole("form")).toEqual([held]);
+	expect(held).toHaveAttribute("aria-busy", "true");
 });
 
 test("a paste onto rows another tab deleted says so in one toast, not one a cell", async () => {
