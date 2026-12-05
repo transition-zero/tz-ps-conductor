@@ -11,7 +11,6 @@ import {
 import type {
 	ComponentTypeDescription,
 	ConstraintCheckProblem,
-	FieldDescription,
 	FrameworkMeasures,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
@@ -24,6 +23,7 @@ import {
 import { useMemo, useState } from "react";
 import { componentTypeQueryOptions } from "@/features/components/utils";
 import {
+	type Described,
 	factsOf,
 	frameworkLabel,
 	measureFinder,
@@ -169,6 +169,6 @@ const NO_MEASURES: FrameworkMeasures = { measures: [], built_ins: [] };
 
 function descriptionsOf(
 	results: UseQueryResult<ComponentTypeDescription>[],
-): (readonly FieldDescription[] | undefined)[] {
-	return results.map(({ data }) => data?.fields);
+): (Described | undefined)[] {
+	return results.map(({ data }) => data);
 }

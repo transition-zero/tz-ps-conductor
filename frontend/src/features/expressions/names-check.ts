@@ -13,12 +13,17 @@ import type {
 	NamedReference,
 } from "@tz-ps-conductor/sdk/expressions/names";
 import type {
+	ComponentTypeDescription,
 	ConstraintCheckProblem,
 	ConstraintQuantity,
 	FieldDescription,
 	FrameworkMeasures,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { fieldOfFilterKey, wordsOf } from "@/features/expressions/utils";
+import {
+	fieldOfFilterKey,
+	targetOf,
+	wordsOf,
+} from "@/features/expressions/utils";
 
 // The framework's name as the server writes it in a refusal.
 const FRAMEWORKS: Record<string, string> = {
@@ -46,8 +51,35 @@ export function measureFinder({
 	};
 }
 
+export type Described = Pick<
+	ComponentTypeDescription,
+	"fields" | "port_families"
+>;
+
+const NOTHING: Described = { fields: [], port_families: [] };
+
+// As the server's lookup reads a name: a declared field, or the one a filter key reads,
+// else a member of the first port family whose pattern it matches in full, described
+// as the family's base field.
+function fieldIn(
+	{ fields, port_families }: Described,
+	name: string,
+): FieldDescription | undefined {
+	const declared = fieldOfFilterKey(fields, name);
+	if (declared !== undefined) return declared;
+	const family = port_families.find(({ pattern }) =>
+		new RegExp(pattern).test(name),
+	);
+	const base = fields.find((field) => field.name === family?.base);
+	return family === undefined || base === undefined
+		? undefined
+		: { ...base, name, references: family.references };
+}
+
 export interface Facts {
 	find: FindAttribute;
+	/** The field `attribute` reads on `type`; undefined while its fields load. */
+	fieldOf: (type: string, attribute: string) => FieldDescription | undefined;
 	isType: (type: string) => boolean | undefined;
 	/** Whether a fact asked for was still loading. */
 	isUnsure: () => boolean;
@@ -66,7 +98,7 @@ export function factsOf({
 }: {
 	vocabulary: readonly ConstraintQuantity[];
 	typeNames: readonly string[] | undefined;
-	fieldsOf: (type: string) => readonly FieldDescription[] | undefined;
+	fieldsOf: (type: string) => Described | undefined;
 }): Facts {
 	let unsure = false;
 	const wanted = new Set<string>();
@@ -86,21 +118,24 @@ export function factsOf({
 			return undefined;
 		}
 		if (!typeNames.includes(type)) {
-			return [];
+			return NOTHING;
 		}
-		const fields = fieldsOf(type);
-		if (fields === undefined) {
+		const described = fieldsOf(type);
+		if (described === undefined) {
 			unsure = true;
 			wanted.add(type);
 		}
-		return fields;
+		return described;
+	};
+	const fieldOf = (type: string, attribute: string) => {
+		const described = fieldsFor(type);
+		return described === undefined ? undefined : fieldIn(described, attribute);
 	};
 	const find: FindAttribute = (type, attribute) => {
-		const fields = fieldsFor(type);
-		if (fields === undefined) {
+		if (fieldsFor(type) === undefined) {
 			return undefined;
 		}
-		const words = wordsOf(fieldOfFilterKey(fields, attribute));
+		const words = wordsOf(fieldOf(type, attribute));
 		const quantity = vocabulary.find(
 			({ name }) => name === `${type}.${attribute}`,
 		);
@@ -114,6 +149,7 @@ export function factsOf({
 	};
 	return {
 		find,
+		fieldOf,
 		isType,
 		isUnsure: () => unsure,
 		wanted,
@@ -187,14 +223,12 @@ export function unknownNames({
 			? []
 			: filters.flatMap(({ key, step }) => {
 					if (key.name === "name" && step === undefined) return [];
-					const found = facts.find(type, key.name);
-					if (found === undefined) {
+					const found = facts.fieldOf(type, key.name);
+					if (found === undefined ? !facts.wanted.has(type) : found.is_output) {
 						const written = `\`${key.name}\``;
-						return facts.wanted.has(type)
-							? []
-							: fault(t`${type} cannot be filtered by ${written}.`, key);
+						return fault(t`${type} cannot be filtered by ${written}.`, key);
 					}
-					const target = found.references;
+					const target = targetOf(found);
 					if (step === undefined || target === undefined) return [];
 					return facts.find(target, step.name) === undefined &&
 						!facts.wanted.has(target)
@@ -204,9 +238,10 @@ export function unknownNames({
 	// A constraint can use no measure, nor `objective`; only the language's functions.
 	const unknownCalls = calls.flatMap((call) => {
 		const name = resolveAlias(call.name);
-		if (signatureOf(name) !== undefined) return [];
-		const written = `\`${name}\``;
-		if (name === OBJECTIVE || findMeasure?.(name) !== undefined)
+		const written = `\`${call.name}\``;
+		const result = name === OBJECTIVE;
+		if (!result && signatureOf(name) !== undefined) return [];
+		if (result || findMeasure?.(name) !== undefined)
 			return fault(
 				t`${written} is a result, which a constraint can't use.`,
 				call,

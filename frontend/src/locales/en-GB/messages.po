@@ -1599,6 +1599,8 @@ msgid "{name} now has a newer version, so nothing was solved."
 msgstr "{name} now has a newer version, so nothing was solved."
 
 #: src/features/components/utils.ts
+#: src/features/components/value-editor.tsx
+#: src/features/constraints/use-constraint-edit-scope.ts
 msgid "{name} spans several lines"
 msgstr "{name} spans several lines"
 

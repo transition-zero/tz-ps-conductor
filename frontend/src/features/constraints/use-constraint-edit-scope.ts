@@ -13,6 +13,7 @@ import { type SkippedCells, tickId } from "@/features/components/utils";
 import {
 	CUSTOM_CONSTRAINTS,
 	isExpressionField,
+	spansLines,
 } from "@/features/constraints/constants";
 import {
 	addConstraint,
@@ -186,14 +187,27 @@ export function useConstraintEditScope({
 			const named = asText(row.body.name);
 			return (why: string) => refuse(t`${named} was not changed: ${why}`);
 		};
+		// An expression another tab has since written over several lines takes only the
+		// form's edit.
+		const spreadIn = (next: Draft, row: DraftRow, field: string) =>
+			spansLines(
+				CUSTOM_CONSTRAINTS,
+				field,
+				ownRow(constraintRows(next, saved), row)?.body[field],
+			);
 		const change = (
 			next: Draft,
 			row: DraftRow,
 			field: string,
 			value: unknown,
 			refuse: (why: string) => void,
-		) =>
-			field === "name"
+		) => {
+			if (spreadIn(next, row, field)) {
+				const name = field;
+				refuse(t`${name} spans several lines`);
+				return next;
+			}
+			return field === "name"
 				? editConstraint(
 						next,
 						row,
@@ -210,6 +224,7 @@ export function useConstraintEditScope({
 						undefined,
 						refuse,
 					);
+		};
 		// Every write as one draft change. `settled` answers, on every outcome, how many
 		// cells the run it settled changed, the cells it refused, and the refusals as
 		// sentences; a refused row's cells keep their marks.

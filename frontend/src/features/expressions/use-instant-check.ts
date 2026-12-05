@@ -67,7 +67,7 @@ export function useInstantCheck(
 						? undefined
 						: queryClient.getQueryData(
 								componentTypeQueryOptions(framework, token).queryKey,
-							)?.fields;
+							);
 				},
 			});
 			const measures = queryClient.getQueryData(

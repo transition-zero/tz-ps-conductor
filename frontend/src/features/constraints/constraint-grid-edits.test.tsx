@@ -3,6 +3,7 @@ import type {
 	Constraint,
 	ConstraintCheckProblem,
 	ConstraintCheckRequest,
+	PortFamily,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
@@ -60,6 +61,33 @@ const WARNING: ConstraintCheckProblem = {
 	end: 1,
 };
 
+// Link's members past its declared fields, as PyPSA describes them.
+const family = (name: string, base: string, input: boolean): PortFamily => ({
+	name,
+	members: `${name}2, ${name}3, …`,
+	pattern: `^${name}(?:[2-9]|[1-9]\\d+)(?![\\s\\S])`,
+	base,
+	input,
+	references: null,
+});
+const LINKS = {
+	fields: [
+		field("bus0", { value_type: "string" }),
+		field("bus1", { value_type: "string" }),
+		field("p_nom"),
+		{ ...field("p1", { pairedInput: null }), kind: "variable" as const },
+	],
+	families: [family("bus", "bus1", true), family("p", "p1", false)],
+};
+const FIELDS = {
+	generators: [
+		field("carrier", { value_type: "string" }),
+		field("p_nom"),
+		field("p", { pairedInput: null }),
+	],
+	links: LINKS.fields,
+};
+
 let checks: ConstraintCheckRequest[];
 // A check asked while it is set waits for it; one asked while `failing` is set fails.
 let gate: Promise<void> | undefined;
@@ -72,9 +100,8 @@ function arrangeWith(
 	arrange({
 		supportsConstraints: true,
 		constraints,
-		fields: {
-			generators: [field("carrier", { value_type: "string" }), field("p_nom")],
-		},
+		fields: FIELDS,
+		families: { links: LINKS.families },
 		...options,
 	});
 	server.use(
@@ -140,11 +167,9 @@ async function open() {
 }
 
 // What the form or another page would have read before the edit.
-async function readGeneratorFields(queryClient: QueryClient) {
+async function readFields(queryClient: QueryClient, token = "generators") {
 	await act(async () => {
-		await queryClient.fetchQuery(
-			componentTypeQueryOptions("pypsa", "generators"),
-		);
+		await queryClient.fetchQuery(componentTypeQueryOptions("pypsa", token));
 	});
 }
 
@@ -251,7 +276,7 @@ describe("a cell edit, with the facts it names read", () => {
 	test("an unknown filter key of a type whose fields are read is refused", async () => {
 		// Arrange
 		const queryClient = await open();
-		await readGeneratorFields(queryClient);
+		await readFields(queryClient);
 
 		// Act
 		await editInCell("gas_cap", 'sum(Generator[carier="wind"].p_nom) <= 5');
@@ -266,13 +291,59 @@ describe("a cell edit, with the facts it names read", () => {
 	test("a known filter key of a type whose fields are read is written", async () => {
 		// Arrange
 		const queryClient = await open();
-		await readGeneratorFields(queryClient);
+		await readFields(queryClient);
 
 		// Act
 		await editInCell("gas_cap", 'sum(Generator[carrier="wind"].p_nom) <= 5');
 
 		// Assert
 		expect((await stored())?.constraints).toHaveLength(1);
+	});
+
+	test("an output as a filter key of a type whose fields are read is refused", async () => {
+		// Arrange
+		const queryClient = await open();
+		await readFields(queryClient);
+
+		// Act
+		await editInCell("gas_cap", "sum(Generator[p=5].p_nom) <= 5");
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Generator cannot be filtered by `p`.",
+		);
+		expect(await stored()).toBeUndefined();
+	});
+
+	test.each([['sum(Link[bus2="zone_1"].p_nom) <= 5'], ["sum(Link.p2) <= 5"]])(
+		"a port-family member, as in %s, is written",
+		async (typed) => {
+			// Arrange
+			const queryClient = await open();
+			await readFields(queryClient, "links");
+
+			// Act
+			await editInCell("gas_cap", typed);
+
+			// Assert
+			expect(await stored()).toMatchObject({
+				constraints: [{ patch: { expression: typed } }],
+			});
+		},
+	);
+
+	test("objective, a result, is refused", async () => {
+		// Arrange
+		await open();
+
+		// Act
+		await editInCell("gas_cap", "objective() <= 5");
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"`objective` is a result, which a constraint can't use.",
+		);
+		expect(await stored()).toBeUndefined();
 	});
 
 	test("a function the language does not have, nor the framework as a measure, is refused", async () => {
@@ -455,6 +526,50 @@ describe("a range write", () => {
 	});
 });
 
+describe("the form", () => {
+	test.each([['sum(Link[bus2="zone_1"].p_nom) <= 5'], ["sum(Link.p2) <= 5"]])(
+		"finds nothing unknown in a port-family member, as in %s",
+		async (typed) => {
+			// Arrange
+			const user = userEvent.setup();
+			const queryClient = await open();
+			holdChecks();
+			await user.click(
+				screen.getByRole("button", {
+					name: "More ways to add custom constraints",
+				}),
+			);
+			await user.click(
+				await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+			);
+			const form = await screen.findByRole("form", {
+				name: "Add custom constraints",
+			});
+
+			// Act
+			fireEvent.change(
+				within(form).getByRole("textbox", { name: "expression" }),
+				{
+					target: { value: typed },
+				},
+			);
+
+			// Assert
+			await waitFor(() =>
+				expect(
+					queryClient.getQueryData(
+						componentTypeQueryOptions("pypsa", "links").queryKey,
+					),
+				).toBeDefined(),
+			);
+			await act(async () => new Promise((done) => setTimeout(done, 50)));
+			expect(
+				within(form).getByRole("textbox", { name: "expression" }),
+			).not.toHaveAttribute("aria-invalid", "true");
+		},
+	);
+});
+
 describe("a multi-line expression", () => {
 	beforeEach(() => arrangeWith([WIND, SPREAD]));
 
@@ -494,6 +609,59 @@ describe("a multi-line expression", () => {
 				{ expression: WIND.expression },
 			),
 		]);
+	});
+
+	test("is refused when pasted into an open cell editor, which keeps its text", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		arrangeWith([WIND, GAS]);
+		await open();
+		act(() => cell("gas_cap", "expression").focus());
+		await user.keyboard("{Enter}");
+		const box = await screen.findByRole("textbox", {
+			name: "Expression of gas_cap",
+		});
+
+		// Act
+		await user.paste('sum(Generator[carrier="wind\nfarm"].p_nom) <= 5');
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"expression spans several lines",
+		);
+		expect(box).toHaveValue(GAS.expression);
+		await user.keyboard("{Enter}");
+		expect(await stored()).toBeUndefined();
+	});
+
+	test("saved from the form in another tab takes no write planned against its one line", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		arrangeWith([WIND, GAS]);
+		await open();
+		await user.click(cell("gas_cap", "expression"));
+		const fromForm = update(
+			"gas_cap",
+			{ expression: SPREAD.expression },
+			{ expression: GAS.expression },
+		);
+		storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+			baseVersion: "v7",
+			entries: [],
+			constraints: [fromForm],
+			series: {},
+		});
+
+		// Act
+		await user.paste("sum(Generator.p_nom) <= 1");
+
+		// Assert
+		expect(
+			await screen.findByText(
+				"gas_cap was not changed: expression spans several lines",
+			),
+		).toBeVisible();
+		expect((await stored())?.constraints).toEqual([fromForm]);
 	});
 
 	test("takes no fill down", async () => {
