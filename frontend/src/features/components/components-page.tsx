@@ -96,6 +96,7 @@ import {
 	useConstraintCheckSource,
 } from "@/features/constraints/use-constraint-check-context";
 import { useConstraintEditScope } from "@/features/constraints/use-constraint-edit-scope";
+import { useConstraintMarks } from "@/features/constraints/use-constraint-marks";
 import { useConstraintResults } from "@/features/constraints/use-constraint-results";
 import { useGlobalConstraintResults } from "@/features/constraints/use-global-constraint-results";
 import {
@@ -766,6 +767,9 @@ export function ComponentsPageCard({
 		network: constraints ? network.data : undefined,
 		rows: draftRows,
 	});
+	const expressionMarks = useConstraintMarks(
+		editing === undefined ? undefined : checkSource,
+	);
 	const deleteRows =
 		editing?.deleteRows === undefined
 			? deleting.available
@@ -1662,6 +1666,7 @@ export function ComponentsPageCard({
 											}),
 									})}
 									deletedReference={deletedReferenceOf}
+									expressionMarks={expressionMarks}
 									onOpenSeries={(row, field) =>
 										requestPanel({ series: { row, field } })
 									}

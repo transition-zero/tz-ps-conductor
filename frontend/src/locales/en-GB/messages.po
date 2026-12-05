@@ -1203,6 +1203,10 @@ msgstr "{held, plural, one {A series of # value} other {A series of # values}}"
 msgid "{held} and {next}"
 msgstr "{held} and {next}"
 
+#: src/features/expressions/names-check.ts
+msgid "{held} cannot be filtered by {written}. Use {list}."
+msgstr "{held} cannot be filtered by {written}. Use {list}."
+
 #: src/features/constraints/constraint-draft.ts
 #: src/features/constraints/use-constraint-edit-scope.ts
 msgid "{held} is already in use."
@@ -1305,7 +1309,7 @@ msgstr "{label} could not be read"
 msgid "{label} has a value"
 msgstr "{label} has a value"
 
-#: src/features/expressions/use-local-check.ts
+#: src/features/expressions/names-check.ts
 msgid "{label} has no component type {quoted}."
 msgstr "{label} has no component type {quoted}."
 
@@ -1598,6 +1602,13 @@ msgstr "{name} no longer exists, so it was not renamed."
 msgid "{name} now has a newer version, so nothing was solved."
 msgstr "{name} now has a newer version, so nothing was solved."
 
+#: src/features/components/use-range-writes.tsx
+#: src/features/components/utils.ts
+#: src/features/components/value-editor.tsx
+#: src/features/constraints/use-constraint-edit-scope.ts
+msgid "{name} spans several lines"
+msgstr "{name} spans several lines"
+
 #: src/features/components/utils.ts
 msgid "{name}: {error}"
 msgstr "{name}: {error}"
@@ -1694,7 +1705,7 @@ msgstr "{refused} is a name the View menu already uses."
 msgid "{repeatedCount, plural, =1 {{repeated} appears twice, so the first value is kept.} other {{repeated} appear twice, so the first value is kept.}}"
 msgstr "{repeatedCount, plural, =1 {{repeated} appears twice, so the first value is kept.} other {{repeated} appear twice, so the first value is kept.}}"
 
-#: src/features/expressions/use-local-check.ts
+#: src/features/expressions/names-check.ts
 #: src/features/visualisation/filters.ts
 msgid "{rest} and {last}"
 msgstr "{rest} and {last}"
@@ -1704,6 +1715,7 @@ msgctxt "list ending"
 msgid "{rest} and {last}"
 msgstr "{rest} and {last}"
 
+#: src/features/expressions/names-check.ts
 #: src/features/expressions/reading.ts
 #: src/features/visualisation/filters.ts
 msgid "{rest} or {last}"
@@ -1938,6 +1950,10 @@ msgstr "{total} series removed"
 msgid "{type} {name}"
 msgstr "{type} {name}"
 
+#: src/features/expressions/names-check.ts
+msgid "{type} cannot be filtered by {written}."
+msgstr "{type} cannot be filtered by {written}."
+
 #. placeholder {0}: target.component
 #: src/features/inspector/component-inspector.tsx
 msgid "{typeName} \"{0}\" no longer exists."
@@ -1999,15 +2015,27 @@ msgstr "{word}, {side}, current version, {date}"
 msgid "{word}, current version, {date}"
 msgstr "{word}, current version, {date}"
 
-#: src/features/expressions/use-local-check.ts
+#: src/features/expressions/names-check.ts
+msgid "{written} is a result, which a constraint can't use."
+msgstr "{written} is a result, which a constraint can't use."
+
+#: src/features/expressions/names-check.ts
+msgid "{written} is not a function or a measure of a {shownFramework} network."
+msgstr "{written} is not a function or a measure of a {shownFramework} network."
+
+#: src/features/expressions/names-check.ts
+msgid "{written} is not a quantity a constraint can use."
+msgstr "{written} is not a quantity a constraint can use."
+
+#: src/features/expressions/names-check.ts
 msgid "{written} is not a quantity a constraint can use. {owner} has no quantity."
 msgstr "{written} is not a quantity a constraint can use. {owner} has no quantity."
 
-#: src/features/expressions/use-local-check.ts
+#: src/features/expressions/names-check.ts
 msgid "{written} is not a quantity a constraint can use. {owner}'s quantities are {list}."
 msgstr "{written} is not a quantity a constraint can use. {owner}'s quantities are {list}."
 
-#: src/features/expressions/use-local-check.ts
+#: src/features/expressions/names-check.ts
 msgid "{written} is not an attribute."
 msgstr "{written} is not an attribute."
 
@@ -2074,6 +2102,10 @@ msgstr "3/4"
 #: src/features/shell/activity-tray.tsx
 msgid "99+"
 msgstr "99+"
+
+#: src/features/expressions/names-check.ts
+msgid "A Calliope constraint can't follow a reference."
+msgstr "A Calliope constraint can't follow a reference."
 
 #: src/features/components/utils.ts
 msgid "A component cannot be named {name}."
@@ -2475,6 +2507,10 @@ msgstr "An earlier version is read-only."
 msgid "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
 msgstr "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
 
+#: src/features/constraints/constraint-draft.ts
+msgid "An expression cannot hold the NUL character"
+msgstr "An expression cannot hold the NUL character"
+
 #: src/features/expressions/reading.ts
 msgid "An input."
 msgstr "An input."
@@ -2793,6 +2829,14 @@ msgstr "Calculated"
 #: src/features/visualisation/metric-settings.tsx
 msgid "Calculated when the card loads. It can take a while on a large model."
 msgstr "Calculated when the card loads. It can take a while on a large model."
+
+#: src/features/expressions/names-check.ts
+msgid "Calliope has no quantity {held}."
+msgstr "Calliope has no quantity {held}."
+
+#: src/features/expressions/names-check.ts
+msgid "Calliope has no quantity on {named}. Use {list}."
+msgstr "Calliope has no quantity on {named}. Use {list}."
 
 #: src/features/shell/activity-tray.tsx
 msgid "Can't check on solves. Trying again."
@@ -4615,6 +4659,10 @@ msgstr "Error at {token}:"
 msgid "Error:"
 msgstr "Error:"
 
+#: src/features/components/component-grid.tsx
+msgid "Error: {message}"
+msgstr "Error: {message}"
+
 #: src/features/palette/command-palette.tsx
 msgid "Esc"
 msgstr "Esc"
@@ -4731,10 +4779,6 @@ msgstr "Exporting {title}"
 #: src/features/visualisation/customise.tsx
 msgid "Expression"
 msgstr "Expression"
-
-#: src/features/constraints/use-constraint-edit-scope.ts
-msgid "expression is written in its panel"
-msgstr "expression is written in its panel"
 
 #: src/features/visualisation/customise.tsx
 msgid "Facet by"
@@ -9258,7 +9302,7 @@ msgstr "Theme"
 msgid "Then ask Claude Code to list your Conductor networks."
 msgstr "Then ask Claude Code to list your Conductor networks."
 
-#: src/features/expressions/use-local-check.ts
+#: src/features/expressions/names-check.ts
 msgid "There is no component type {name}."
 msgstr "There is no component type {name}."
 
@@ -10023,6 +10067,10 @@ msgstr "Warning at {token}:"
 #: src/features/expressions/expression-problems.tsx
 msgid "Warning:"
 msgstr "Warning:"
+
+#: src/features/components/component-grid.tsx
+msgid "Warning: {message}"
+msgstr "Warning: {message}"
 
 #: src/features/networks/time-axis/timesteps.ts
 #: src/features/series/fit.ts

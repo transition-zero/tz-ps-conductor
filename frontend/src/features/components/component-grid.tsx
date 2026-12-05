@@ -59,7 +59,11 @@ import {
 	type TypeSeries,
 	tickId,
 } from "@/features/components/utils";
-import { isExpressionField } from "@/features/constraints/constants";
+import {
+	isExpressionField,
+	spansLines,
+} from "@/features/constraints/constants";
+import type { ExpressionMarks } from "@/features/constraints/use-constraint-marks";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
 	type BatchRefusal,
@@ -78,7 +82,13 @@ import type { seriesPageLink } from "@/features/shell/tab-links";
 import { unboundedAsNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
-import { ChartLineIcon, PlusIcon, Undo2Icon } from "@/ui/icons";
+import {
+	ChartLineIcon,
+	CircleAlertIcon,
+	PlusIcon,
+	TriangleAlertIcon,
+	Undo2Icon,
+} from "@/ui/icons";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 export interface ComponentGridProps
@@ -142,8 +152,10 @@ export interface ComponentGridProps
 	besideFields?: readonly FieldDescription[];
 	nameNote?: (row: DraftRow) => ReactNode;
 	onOpenSeries?: (row: DraftRow, field: FieldDescription) => void;
-	// Enter or a double-click on an expression, which the grid does not edit.
+	// Enter or a double-click on an expression the cell does not edit.
 	onOpenExpression?: (row: DraftRow) => void;
+	// The server check's problems with a row's expression, drawn on its cell.
+	expressionMarks?: ExpressionMarks;
 	// Previews a series' chip on hover and focus.
 	seriesCard?: SeriesCardContext;
 	// Offers "Add series" on an empty cell of a field that takes one.
@@ -268,6 +280,63 @@ function Missing({ message, titled }: { message: string; titled: boolean }) {
 			<span className="text-foreground-faint">—</span>
 			<span className="sr-only">{message}</span>
 		</span>
+	);
+}
+
+const ExpressionMarksContext = createContext<ExpressionMarks | undefined>(
+	undefined,
+);
+
+function ExpressionCell({ row, text }: { row: DraftRow; text: string }) {
+	const { t } = useLingui();
+	const problems = use(ExpressionMarksContext)?.(row);
+	const error = problems?.some(({ severity }) => severity === "error");
+	return (
+		<Tooltip>
+			<TooltipTrigger
+				render={<span className="block min-w-0 truncate font-mono" />}
+			>
+				{problems !== undefined && (
+					<span
+						aria-hidden
+						className={cn(
+							"pointer-events-none absolute inset-y-0 start-0 w-0.5",
+							error ? "bg-destructive" : "bg-warning",
+						)}
+					/>
+				)}
+				<ExpressionText text={text} />
+				{problems?.map(({ severity, message, position }) => (
+					<span key={`${severity}:${position}:${message}`} className="sr-only">
+						{severity === "error"
+							? t`Error: ${message}`
+							: t`Warning: ${message}`}
+					</span>
+				))}
+			</TooltipTrigger>
+			<TooltipContent className="flex max-w-xl flex-col gap-1.5 font-mono break-all whitespace-pre-wrap">
+				{text}
+				{problems?.map(({ severity, message, position }) => {
+					const Icon =
+						severity === "error" ? CircleAlertIcon : TriangleAlertIcon;
+					return (
+						<span
+							key={`${severity}:${position}:${message}`}
+							className="flex items-start gap-1.5 font-sans"
+						>
+							<Icon
+								aria-hidden
+								className={cn(
+									"mt-px size-3.5 shrink-0",
+									severity === "error" ? "text-destructive" : "text-warning",
+								)}
+							/>
+							{message}
+						</span>
+					);
+				})}
+			</TooltipContent>
+		</Tooltip>
 	);
 }
 
@@ -573,14 +642,14 @@ function NameCell({
 	);
 }
 
-// A cell holds a series, a curve, an output or an expression, none of which it edits,
-// and a row the draft deletes edits nothing.
+// A cell holds a series, a curve, an output or an expression over several lines, none of
+// which it edits, and a row the draft deletes edits nothing.
 function editableIn(field: FieldDescription, series: TypeSeries, type: string) {
 	return (row: DraftRow) => {
 		const value = row.body[field.name];
 		return (
 			!field.is_output &&
-			!isExpressionField(type, field.name) &&
+			!spansLines(type, field.name, value) &&
 			row.status !== "deleted" &&
 			stepsOf(series, field.name, row.key) === undefined &&
 			(typeof value !== "object" || value === null)
@@ -616,6 +685,7 @@ export function ComponentGrid({
 	onRestoreRow,
 	rowMenuItems,
 	deletedReference,
+	expressionMarks,
 	focusCell,
 	onFocusCellUsed,
 	identity,
@@ -869,6 +939,10 @@ export function ComponentGrid({
 			stepsOf(draftSeries, field.name, row.key) !== undefined;
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
 			const canEdit = editableIn(field, series, type);
+			const editsInCell = (row: DraftRow) =>
+				scope.current !== undefined &&
+				canEdit(row) &&
+				scope.current.editable(row);
 			const expression = isExpressionField(type, field.name);
 			const counted = seriesCounts.get(field.name) ?? 0;
 			const isBool = isTrueFalse(field);
@@ -954,16 +1028,7 @@ export function ComponentGrid({
 						cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
 						) : expression ? (
-							<Tooltip>
-								<TooltipTrigger
-									render={<span className="block min-w-0 truncate font-mono" />}
-								>
-									<ExpressionText text={cell.text} />
-								</TooltipTrigger>
-								<TooltipContent className="max-w-xl font-mono break-all whitespace-pre-wrap">
-									{cell.text}
-								</TooltipContent>
-							</Tooltip>
+							<ExpressionCell row={data} text={cell.text} />
 						) : cell.kind === "series" ? (
 							<span
 								data-slot="series-cell"
@@ -1070,13 +1135,12 @@ export function ComponentGrid({
 				minWidth: headerWidth(headerOf(field), besideName(field, counted)),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
 				...(expression && {
-					onOpen: (row: DraftRow) => openExpression.current?.(row),
+					onOpen: (row: DraftRow) => {
+						if (!editsInCell(row)) openExpression.current?.(row);
+					},
 				}),
 				...(editable && {
-					editable: (row: DraftRow) =>
-						scope.current !== undefined &&
-						canEdit(row) &&
-						scope.current.editable(row),
+					editable: editsInCell,
 					editor: isBool ? BoolEditor : FieldEditor,
 				}),
 				...(editable &&
@@ -1200,45 +1264,47 @@ export function ComponentGrid({
 
 	return (
 		<DeletedReferenceContext value={deletedReference}>
-			<SeriesCardSource value={seriesCard}>
-				<SeriesOpensContext value={chipOpens}>
-					<SeriesOpenedContext value={openedSeries}>
-						<EditScopeContext value={editorScope}>
-							<SetCellsContext value={writes?.set}>
-								<DataGrid<DraftRow>
-									{...grid}
-									ref={ref}
-									aria-label={label}
-									look="sheet"
-									fitContent
-									framed={false}
-									columns={columns}
-									rows={shownRows}
-									rowId={rowId}
-									rowClasses={shownClasses}
-									uncounted={isDeleted}
-									quickFilter={quickFilter}
-									rowFilter={rowFilter}
-									onShownChange={onShownChange}
-									noRows={noRows}
-									focusCell={focusCell}
-									onSelectionChange={onSelectionChange}
-									onShownSelectionChange={onShownSelectionChange}
-									selected={onSelectionChange && tickedKeys}
-									cellRange
-									onCellRangeClear={writes?.clear}
-									onCellRangeFillDown={writes?.fillDown}
-									onCellRangeSpace={writes?.space}
-									onPaste={writes?.paste}
-									menuItems={menuItems}
-									onFocusCellUsed={onFocusCellUsed}
-								/>
-							</SetCellsContext>
-							{writes?.dialog}
-						</EditScopeContext>
-					</SeriesOpenedContext>
-				</SeriesOpensContext>
-			</SeriesCardSource>
+			<ExpressionMarksContext value={expressionMarks}>
+				<SeriesCardSource value={seriesCard}>
+					<SeriesOpensContext value={chipOpens}>
+						<SeriesOpenedContext value={openedSeries}>
+							<EditScopeContext value={editorScope}>
+								<SetCellsContext value={writes?.set}>
+									<DataGrid<DraftRow>
+										{...grid}
+										ref={ref}
+										aria-label={label}
+										look="sheet"
+										fitContent
+										framed={false}
+										columns={columns}
+										rows={shownRows}
+										rowId={rowId}
+										rowClasses={shownClasses}
+										uncounted={isDeleted}
+										quickFilter={quickFilter}
+										rowFilter={rowFilter}
+										onShownChange={onShownChange}
+										noRows={noRows}
+										focusCell={focusCell}
+										onSelectionChange={onSelectionChange}
+										onShownSelectionChange={onShownSelectionChange}
+										selected={onSelectionChange && tickedKeys}
+										cellRange
+										onCellRangeClear={writes?.clear}
+										onCellRangeFillDown={writes?.fillDown}
+										onCellRangeSpace={writes?.space}
+										onPaste={writes?.paste}
+										menuItems={menuItems}
+										onFocusCellUsed={onFocusCellUsed}
+									/>
+								</SetCellsContext>
+								{writes?.dialog}
+							</EditScopeContext>
+						</SeriesOpenedContext>
+					</SeriesOpensContext>
+				</SeriesCardSource>
+			</ExpressionMarksContext>
 		</DeletedReferenceContext>
 	);
 }

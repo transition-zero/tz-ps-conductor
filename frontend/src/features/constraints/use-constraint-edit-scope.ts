@@ -13,6 +13,7 @@ import { type SkippedCells, tickId } from "@/features/components/utils";
 import {
 	CUSTOM_CONSTRAINTS,
 	isExpressionField,
+	spansLines,
 } from "@/features/constraints/constants";
 import {
 	addConstraint,
@@ -25,6 +26,7 @@ import {
 	deleteConstraints,
 	descriptionProblem,
 	editConstraint,
+	expressionProblem,
 	namesTaken,
 	restoreConstraint,
 	revertConstraintCells,
@@ -46,15 +48,18 @@ import {
 	watchStep,
 } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
+import { useInstantCheck } from "@/features/expressions/use-instant-check";
 import { toast } from "@/ui/toast";
 
 const NO_TOKENS: ReadonlyMap<string, string> = new Map();
 const NO_COLOURS: ReadonlySet<string> = new Set();
+const NO_ROWS: ReadonlySet<string> = new Set();
 
 /**
  * The draft scope for a network's custom constraints, written to the draft's
  * constraint part by the constraint rules. Undefined for an earlier version and before
- * the network is read. `saved` is the version's list, `base` its version.
+ * the network is read. `saved` is the version's list, `base` its version. An expression
+ * is refused only by the instant check against `framework`'s facts.
  */
 export function useConstraintEditScope({
 	project,
@@ -74,6 +79,9 @@ export function useConstraintEditScope({
 	fields: readonly FieldDescription[];
 }): EditScope | undefined {
 	const { t } = useLingui();
+	const instant = useInstantCheck(
+		version === undefined && base !== undefined ? framework : undefined,
+	);
 	return useMemo((): EditScope | undefined => {
 		if (version !== undefined || base === undefined || saved === undefined)
 			return undefined;
@@ -190,14 +198,44 @@ export function useConstraintEditScope({
 			const named = asText(row.body.name);
 			return (why: string) => refuse(t`${named} was not changed: ${why}`);
 		};
+		// An expression another tab has since written over several lines takes only the
+		// form's edit.
+		// The rows whose expression `part` holds over several lines, read only for a write
+		// of an expression.
+		const spreadIn = (
+			part: Draft,
+			writes: readonly { field: string }[],
+		): ReadonlySet<string> =>
+			writes.some(({ field }) => isExpressionField(CUSTOM_CONSTRAINTS, field))
+				? new Set(
+						constraintRows(part, saved)
+							.filter((each) =>
+								spansLines(
+									CUSTOM_CONSTRAINTS,
+									"expression",
+									each.body.expression,
+								),
+							)
+							.map(tickId),
+					)
+				: NO_ROWS;
 		const change = (
 			next: Draft,
 			row: DraftRow,
 			field: string,
 			value: unknown,
 			refuse: (why: string) => void,
-		) =>
-			field === "name"
+			spread: ReadonlySet<string>,
+		) => {
+			if (
+				isExpressionField(CUSTOM_CONSTRAINTS, field) &&
+				spread.has(tickId(row))
+			) {
+				const name = field;
+				refuse(t`${name} spans several lines`);
+				return next;
+			}
+			return field === "name"
 				? editConstraint(
 						next,
 						row,
@@ -214,6 +252,7 @@ export function useConstraintEditScope({
 						undefined,
 						refuse,
 					);
+		};
 		// Every write as one draft change. `settled` answers, on every outcome, how many
 		// cells the run it settled changed, the cells it refused, and the refusals as
 		// sentences; a refused row's cells keep their marks.
@@ -236,20 +275,28 @@ export function useConstraintEditScope({
 				(current, refuse) => {
 					count = 0;
 					refusedCells = new Map();
+					const spread = spreadIn(current, writes);
 					const edited = writes.reduce((next, { row, field, value }) => {
-						const after = change(next, row, field, value, (why) => {
-							const key = tickId(row);
-							const held = refusedCells.get(key);
-							if (held === undefined)
-								refusedCells.set(key, {
-									key,
-									name: asText(row.body.name),
-									reason: why,
-									cells: 1,
-								});
-							else held.cells += 1;
-							notChanged(row, refuse)(why);
-						});
+						const after = change(
+							next,
+							row,
+							field,
+							value,
+							(why) => {
+								const key = tickId(row);
+								const held = refusedCells.get(key);
+								if (held === undefined)
+									refusedCells.set(key, {
+										key,
+										name: asText(row.body.name),
+										reason: why,
+										cells: 1,
+									});
+								else held.cells += 1;
+								notChanged(row, refuse)(why);
+							},
+							spread,
+						);
 						if (!sameValue(after, next)) count += 1;
 						return after;
 					}, current);
@@ -372,7 +419,7 @@ export function useConstraintEditScope({
 			nameKey: constraintNameKey,
 			fieldProblem: (field, text) => {
 				if (isExpressionField(CUSTOM_CONSTRAINTS, field))
-					return t`expression is written in its panel`;
+					return expressionProblem(text) ?? instant(text)?.message;
 				return field === "description" ? descriptionProblem(text) : undefined;
 			},
 			editable: (row) =>
@@ -485,5 +532,5 @@ export function useConstraintEditScope({
 			},
 			retry: () => void write((current) => current),
 		};
-	}, [version, framework, base, saved, project, name, fields, t]);
+	}, [version, framework, base, saved, project, name, fields, instant, t]);
 }
