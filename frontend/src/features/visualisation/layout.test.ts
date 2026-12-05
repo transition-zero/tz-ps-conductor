@@ -36,6 +36,30 @@ test("a card added to a laid-out dashboard goes below it", () => {
 	).toEqual({ a: [0, 0], new: [0, 4] });
 });
 
+test("a card without a cell between cards with one goes after the card before it", () => {
+	expect(
+		at(
+			arrange([
+				{ i: "a", w: 6, h: 7, x: 0, y: 0 },
+				{ i: "hidden", w: 6, h: 7 },
+				{ i: "b", w: 6, h: 7, x: 6, y: 0 },
+				{ i: "c", w: 6, h: 7, x: 0, y: 7 },
+			]),
+		),
+	).toEqual({ a: [0, 0], hidden: [6, 0], b: [6, 7], c: [0, 7] });
+});
+
+test("a card without a cell before every card with one goes first", () => {
+	expect(
+		at(
+			arrange([
+				{ i: "hidden", w: 12, h: 2 },
+				{ i: "a", w: 6, h: 4, x: 0, y: 0 },
+			]),
+		),
+	).toEqual({ hidden: [0, 0], a: [0, 2] });
+});
+
 test("a card made wider than its saved cell allows is brought back inside the grid", () => {
 	expect(
 		at(

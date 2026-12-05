@@ -124,7 +124,7 @@ const changed = (
 		if (card.id !== id || card.kind !== "chart") return card;
 		const settings = settingsOf(card);
 		const next = change(settings);
-		return next === settings ? card : cardOf(next);
+		return next === settings ? card : { ...cardOf(next), cell: card.cell };
 	});
 
 /**

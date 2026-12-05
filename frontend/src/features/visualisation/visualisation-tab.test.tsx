@@ -2490,6 +2490,9 @@ test("a Markdown card keeps its rows while it is resized, and takes the rows its
 
 	// Assert
 	expect(slot.dataset.spanRows).toEqual(spans(3));
+	expect(slot.querySelector("[data-fitted-rows]")).toHaveClass(
+		"overflow-hidden",
+	);
 
 	// Act
 	fireEvent.mouseUp(document, { clientX: 1000, clientY: 60 });
@@ -3376,7 +3379,7 @@ test("a card made taller pushes the card below it down while it is resized", asy
 	fireEvent.mouseUp(document, { clientX: 600, clientY: 524 });
 });
 
-async function sideBySide() {
+async function sideBySide(below: Card[] = []) {
 	stubResizable(0);
 	// react-grid-layout measures a dragged card against its offset parent, which jsdom
 	// never sets.
@@ -3398,6 +3401,7 @@ async function sideBySide() {
 	serve([
 		presetCard("installed-capacity", { cols: 6, rows: 7 }),
 		presetCard("marginal-cost", { cols: 6, rows: 7 }),
+		...below,
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
 	const left = frameOf(await card("Installed capacity by carrier"));
@@ -3427,6 +3431,38 @@ test("Escape during a drag puts the card back and saves nothing", async () => {
 	const { left, grip } = await sideBySide();
 	pull(grip, [20, 20], [660, 20], false);
 	expect(left?.style.transform).not.toBe("translate(0px)");
+
+	// Act
+	fireEvent.keyDown(window, { key: "Escape" });
+
+	// Assert
+	await waitFor(() => expect(left?.style.transform).toBe("translate(0px)"));
+	await pastSavePause();
+	expect(puts()).toEqual([]);
+});
+
+test("Escape puts a dragged card back after the page scrolled during the drag", async () => {
+	// Arrange
+	const { left, grip } = await sideBySide([
+		presetCard("capital-cost", { cols: 6, rows: 7 }),
+	]);
+	let scrolled = 0;
+	const stubbed = Element.prototype.getBoundingClientRect;
+	Element.prototype.getBoundingClientRect = function (this: Element) {
+		return this.classList.contains("react-grid-layout")
+			? new DOMRect(0, -scrolled, 1240, 2000)
+			: stubbed.call(this);
+	};
+	onTestFinished(() => {
+		Element.prototype.getBoundingClientRect = stubbed;
+		Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
+	});
+	pull(grip, [20, 20], [660, 20], false);
+	scrolled = 300;
+	Object.defineProperty(window, "scrollY", {
+		configurable: true,
+		value: scrolled,
+	});
 
 	// Act
 	fireEvent.keyDown(window, { key: "Escape" });

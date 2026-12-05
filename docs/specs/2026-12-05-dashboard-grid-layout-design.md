@@ -41,9 +41,11 @@ are unchanged.
 
 - A card saved before cells existed has none. `arrange` places such cards in their saved
   order, as the CSS grid did, then packs them upwards. Nothing is saved until a card is
-  moved.
-- The cards are saved in reading order, so a client that reads only the order sees
-  them as they are drawn.
+  moved. A card with no cell saved before one with a cell, such as a chart hidden when
+  the others were moved, goes after the card before it and pushes the rest down.
+- A pointer or keyboard move saves the cards in reading order, so a client that reads
+  only the order sees them as they are drawn. A width, height or Duplicate from the
+  card's menu leaves the saved order as it was; the grid draws it the same on reload.
 - A frontend from before this change reads such a dashboard by order, and drops the
   cells on its next save.
 

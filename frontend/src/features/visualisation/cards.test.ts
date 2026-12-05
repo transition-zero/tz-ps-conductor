@@ -1,13 +1,17 @@
 import { expect, test } from "vitest";
 import {
+	type ChartPreset,
+	cardOf,
 	keepsRow,
 	metricQuery,
 	ROWS_COLUMN,
+	resetChart,
 	tableGridFilters,
 	tableQuery,
 	withGridFilters,
 } from "@/features/visualisation/cards";
 import type {
+	ChartCard,
 	Formula,
 	MetricCard,
 	TableCard,
@@ -235,4 +239,36 @@ test("a table and a metric send only their applied filter rows, numbers made pla
 	// Assert
 	expect(table?.filter).toEqual(sent);
 	expect(number?.filter).toEqual(sent);
+});
+
+test("resetting a chart keeps its cell", () => {
+	// Arrange
+	const preset: ChartPreset = {
+		id: "capacity",
+		title: "Capacity",
+		preset: "capacity",
+		result: false,
+		componentType: "Generator",
+		value: P_NOM,
+		x: "carrier",
+		colour: null,
+		facet: null,
+		aggregate: "sum",
+		resolution: "as-modelled",
+		type: "column",
+		cols: 6,
+		rows: 7,
+		xLimit: "largest",
+		filter: { match: "all", conditions: [] },
+	};
+	const chart: ChartCard = {
+		...cardOf({ ...preset, id: "chart", type: "line" }),
+		cell: { x: 6, y: 7 },
+	};
+
+	// Act
+	const [reset] = resetChart([chart], "chart", [preset]);
+
+	// Assert
+	expect(reset).toMatchObject({ type: "column", cell: { x: 6, y: 7 } });
 });

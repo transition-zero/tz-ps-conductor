@@ -47,7 +47,6 @@ import {
 import { AddCardMenu } from "@/features/visualisation/add-card-menu";
 import { CardEditor } from "@/features/visualisation/card-editor";
 import {
-	CARD_EDGES,
 	CardFrame,
 	CardFrameHandle,
 	type CardFrameProps,
@@ -78,6 +77,7 @@ import {
 	type ChartCardMenuProps,
 } from "@/features/visualisation/chart-card-menu";
 import {
+	CARD_EDGES,
 	CARD_GAP,
 	CARD_ROW,
 	GRID_HALVES,
@@ -509,8 +509,9 @@ function VisualisationTabCharts({
 	// The layout as a pointer drag or resize began.
 	const begun = useRef<readonly LayoutItem[]>([]);
 	// Escape during a pointer drag or resize puts the card back: the pointer is sent back
-	// to where it was pressed, and released there once the grid has drawn the card back,
-	// as the grid keeps the layout it last drew. Nothing is saved.
+	// to where it was pressed on the page, as the window may have scrolled since, and
+	// released there once the grid has drawn the card back, as the grid keeps the layout
+	// it last drew. Nothing is saved.
 	const pressed = useRef<{ x: number; y: number }>(undefined);
 	const cancelled = useRef(false);
 	const busy = moving || resizing !== undefined;
@@ -522,7 +523,10 @@ function VisualisationTabCharts({
 			cancelled.current = true;
 			const send = (type: string) =>
 				document.dispatchEvent(
-					new MouseEvent(type, { clientX: home.x, clientY: home.y }),
+					new MouseEvent(type, {
+						clientX: home.x - window.scrollX,
+						clientY: home.y - window.scrollY,
+					}),
 				);
 			send("mousemove");
 			requestAnimationFrame(() => send("mouseup"));
@@ -1162,8 +1166,6 @@ function VisualisationTabCharts({
 			});
 		});
 	};
-	// Space or Enter picks a card up and drops it, an arrow key moves it one place, and
-	// Escape puts it back.
 	const onGripKey = (id: string, event: KeyboardEvent<HTMLElement>) => {
 		const card = byId.get(id);
 		if (!card) return;
@@ -1257,8 +1259,7 @@ function VisualisationTabCharts({
 			{describeFailed}
 			{editor}
 			{leave}
-			{/* Hidden while a card is dragged or resized: neither may land on it. */}
-			<div className="group/cards flex flex-col gap-4">
+			<div className="flex flex-col gap-4">
 				<p id={instructions} hidden>
 					{t`To pick up a chart, press Space or Enter. Move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel.`}
 				</p>
@@ -1275,7 +1276,10 @@ function VisualisationTabCharts({
 					data-dashboard-grid
 					// The grid reports a drag only once the pointer has moved a few pixels.
 					onMouseDownCapture={(event) => {
-						pressed.current = { x: event.clientX, y: event.clientY };
+						pressed.current = {
+							x: event.clientX + window.scrollX,
+							y: event.clientY + window.scrollY,
+						};
 					}}
 					className={cn(
 						"relative",
@@ -1627,7 +1631,7 @@ const widthSteps: LayoutConstraint = {
 const GRID_MOTION = cn(
 	"[&_.react-grid-layout]:relative [&_.react-grid-layout]:transition-all [&_.react-grid-layout]:duration-200",
 	"[&_.react-grid-item]:transition-all [&_.react-grid-item]:duration-200 [&_.react-grid-item]:ease-out",
-	"[&_.react-grid-item.resizing]:z-10 [&_.react-grid-item.resizing]:transition-none",
+	"[&_.react-grid-item.resizing]:z-10 [&_.react-grid-item.resizing]:transition-none [&_.react-grid-placeholder.placeholder-resizing]:transition-none",
 	"[&_.react-draggable-dragging]:z-30 [&_.react-draggable-dragging]:rounded-lg [&_.react-draggable-dragging]:shadow-float [&_.react-draggable-dragging]:transition-none",
 	"[&_.react-grid-placeholder]:z-0 [&_.react-grid-placeholder]:rounded-lg [&_.react-grid-placeholder]:border-2 [&_.react-grid-placeholder]:border-brand [&_.react-grid-placeholder]:border-dashed [&_.react-grid-placeholder]:bg-brand/6 [&_.react-grid-placeholder]:duration-100",
 	"motion-reduce:[&_.react-grid-item]:transition-none motion-reduce:[&_.react-grid-layout]:transition-none",

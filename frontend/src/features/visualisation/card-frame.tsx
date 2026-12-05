@@ -27,8 +27,6 @@ const EDGES: Record<ResizeHandleAxis, string> = {
 	se: "-right-1.5 -bottom-1.5 size-3 cursor-nwse-resize rounded-xs",
 };
 
-export const CARD_EDGES = Object.keys(EDGES) as ResizeHandleAxis[];
-
 // The grid's drag code hands a handle the pointer handlers it listens with, so every
 // other prop must reach the element.
 export function CardFrameHandle({
@@ -145,10 +143,11 @@ export function CardFrame({
 		<div
 			ref={setFrame}
 			className={cn(
-				// A card as tall as its content keeps that height, under the whole rows it spans.
-				fitHeight ? "relative" : "relative size-full",
-				resizing &&
-					"pointer-events-none select-none overflow-hidden rounded-lg",
+				// A card as tall as its content keeps that height, under the whole rows it spans;
+				// while resized it is clipped to them, as it takes new rows only on release.
+				fitHeight && !holding ? "relative" : "relative size-full",
+				holding && "overflow-hidden rounded-lg",
+				resizing && "pointer-events-none select-none",
 			)}
 			data-fitted-rows={fitted}
 			data-stored-cols={cols}

@@ -24,12 +24,44 @@ export function arrange(cards: readonly Sized[]): LayoutItem[] {
 			? []
 			: [{ ...card, x: Math.min(card.x, COLS - card.w), y: card.y }],
 	);
+	const hasCell = (card: Sized) => card.x !== undefined && card.y !== undefined;
+	const last = cards.map(hasCell).lastIndexOf(true);
+	// A card without a cell before one with a cell, such as a chart hidden when the others
+	// were placed, goes after the card before it and pushes the rest down.
+	let before: LayoutItem | undefined;
+	cards.forEach((card, index) => {
+		if (hasCell(card)) {
+			before = placed.find((item) => item.i === card.i);
+			return;
+		}
+		if (index > last) return;
+		const w = Math.min(card.w, COLS);
+		const right = before !== undefined && before.x + before.w + w <= COLS;
+		const item = {
+			...card,
+			w,
+			x: 0,
+			y: Math.max(0, ...placed.map((each) => each.y + each.h)),
+		};
+		placed.push(item);
+		moveElement(
+			placed,
+			item,
+			right && before ? before.x + before.w : 0,
+			before ? (right ? before.y : before.y + before.h) : 0,
+			false,
+			false,
+			"vertical",
+			COLS,
+		);
+		before = item;
+	});
 	let cursor = {
 		x: 0,
 		y: Math.max(0, ...placed.map((item) => item.y + item.h)),
 	};
-	for (const card of cards) {
-		if (card.x !== undefined && card.y !== undefined) continue;
+	for (const [index, card] of cards.entries()) {
+		if (hasCell(card) || index < last) continue;
 		const w = Math.min(card.w, COLS);
 		for (let y = cursor.y; ; y++) {
 			const from = y === cursor.y ? cursor.x : 0;
