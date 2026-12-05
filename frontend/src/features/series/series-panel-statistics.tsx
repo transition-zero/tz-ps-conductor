@@ -7,9 +7,14 @@ const NOISE = 1e-9;
 
 export function SeriesPanelStatistics({
 	statistics,
+	withLength = false,
+	narrow = false,
 	className,
 }: {
 	statistics: SeriesStatistics;
+	withLength?: boolean;
+	// Two tiles, Mean and Range, in place of Min, Max and NaN / ±∞.
+	narrow?: boolean;
 	className?: string;
 }) {
 	const { t, i18n } = useLingui();
@@ -32,18 +37,38 @@ export function SeriesPanelStatistics({
 			i18n.number(value, { maximumFractionDigits: 100 }),
 		];
 	};
+	const min = figure(statistics.min);
+	const max = figure(statistics.max);
 	const tiles: [string, [string, string?]][] = [
-		[t`Length`, [i18n.number(statistics.length)]],
-		[t`Min`, figure(statistics.min)],
-		[t`Max`, figure(statistics.max)],
+		...(withLength
+			? [[t`Length`, [i18n.number(statistics.length)]] as [string, [string]]]
+			: []),
 		[t`Mean`, figure(statistics.mean)],
-		[t`NaN count`, [i18n.number(statistics.nan)]],
-		[t`±Infinity count`, [i18n.number(statistics.infinite)]],
+		...(narrow
+			? [
+					[
+						t`Range`,
+						min[1] === undefined
+							? ["—"]
+							: [`${min[0]} – ${max[0]}`, `${min[1]} – ${max[1]}`],
+					] as [string, [string, string?]],
+				]
+			: [
+					[t`Min`, min] as [string, [string, string?]],
+					[t`Max`, max] as [string, [string, string?]],
+					[
+						t`NaN / ±∞`,
+						[
+							`${i18n.number(statistics.nan)} / ${i18n.number(statistics.infinite)}`,
+						],
+					] as [string, [string, string?]],
+				]),
 	];
 	return (
 		<dl
 			className={cn(
-				"m-0 grid shrink-0 grid-cols-3 gap-px overflow-hidden rounded-lg border bg-border",
+				"m-0 grid shrink-0 gap-px overflow-hidden rounded-lg border bg-border",
+				COLUMNS[tiles.length],
 				className,
 			)}
 		>
@@ -66,3 +91,11 @@ export function SeriesPanelStatistics({
 		</dl>
 	);
 }
+
+// Tailwind finds only whole class names, so each count names its own.
+const COLUMNS: Record<number, string> = {
+	2: "grid-cols-2",
+	3: "grid-cols-3",
+	4: "grid-cols-4",
+	5: "grid-cols-5",
+};

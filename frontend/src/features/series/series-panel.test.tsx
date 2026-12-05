@@ -148,12 +148,10 @@ test("a chip opens its series in a side panel with the statistics and every valu
 	const values = await within(shown).findByRole("grid", {
 		name: "Values of p_max_pu",
 	});
-	expect(statistic(shown, "Length")).toBe("3");
 	expect(statistic(shown, "Min")).toBe("0.2");
 	expect(statistic(shown, "Max")).toBe("0.8");
 	expect(statistic(shown, "Mean")).toBe("0.5");
-	expect(statistic(shown, "NaN count")).toBe("1");
-	expect(statistic(shown, "±Infinity count")).toBe("0");
+	expect(statistic(shown, "NaN / ±∞")).toBe("1 / 0");
 	expect(
 		within(values).getByTestId(gridTestId.cell("2", "value")),
 	).toHaveTextContent("0.8");
@@ -437,8 +435,7 @@ test("Download saves this series as a CSV", async () => {
 	await within(shown).findByRole("grid");
 
 	// Act
-	await user.click(within(shown).getByRole("button", { name: "Download" }));
-	await user.click(await screen.findByRole("menuitem", { name: "CSV" }));
+	await user.click(within(shown).getByRole("button", { name: "Download CSV" }));
 
 	// Assert
 	expect(downloads.map((each) => each.fileName)).toEqual([
@@ -546,7 +543,7 @@ test("Enter on the chip of the panel already open, from the grid, takes focus ba
 	);
 });
 
-test("Escape closes the panel, and in the Download menu closes only the menu", async () => {
+test("Escape closes the panel, and in Load's menu closes only the menu", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	countReads();
@@ -554,8 +551,10 @@ test("Escape closes the panel, and in the Download menu closes only the menu", a
 	await user.click(chip("Z2 wind"));
 	const shown = await panel();
 	await within(shown).findByRole("grid");
-	await user.click(within(shown).getByRole("button", { name: "Download" }));
-	await screen.findByRole("menuitem", { name: "CSV" });
+	await user.click(
+		within(shown).getByRole("button", { name: "More ways to load or save" }),
+	);
+	await screen.findByRole("menuitem", { name: "Download CSV" });
 
 	// Act
 	await user.keyboard("{Escape}");
@@ -564,7 +563,7 @@ test("Escape closes the panel, and in the Download menu closes only the menu", a
 
 	// Assert
 	expect(kept).not.toBeNull();
-	expect(screen.queryByRole("menuitem", { name: "CSV" })).toBeNull();
+	expect(screen.queryByRole("menuitem", { name: "Download CSV" })).toBeNull();
 	expect(screen.queryByRole("region", { name: "Z2 wind" })).toBeNull();
 });
 
@@ -685,8 +684,7 @@ test("Download sends results_exported for the series, tabled by its type and att
 	await within(shown).findByRole("grid");
 
 	// Act
-	await user.click(within(shown).getByRole("button", { name: "Download" }));
-	await user.click(await screen.findByRole("menuitem", { name: "CSV" }));
+	await user.click(within(shown).getByRole("button", { name: "Download CSV" }));
 
 	// Assert
 	expect(track.mock.calls).toEqual([
@@ -704,8 +702,7 @@ test("Download writes signed and unbounded values as numbers", async () => {
 	await within(shown).findByRole("grid");
 
 	// Act
-	await user.click(within(shown).getByRole("button", { name: "Download" }));
-	await user.click(await screen.findByRole("menuitem", { name: "CSV" }));
+	await user.click(within(shown).getByRole("button", { name: "Download CSV" }));
 
 	// Assert
 	expect(await downloads[0]?.text).toBe(
@@ -783,8 +780,7 @@ test("a year of hourly values reaches its last step and downloads every one", as
 		await within(values).findByTestId(gridTestId.cell("0", "value")),
 	);
 	await user.keyboard("{Control>}{ArrowDown}{/Control}");
-	await user.click(within(shown).getByRole("button", { name: "Download" }));
-	await user.click(await screen.findByRole("menuitem", { name: "CSV" }));
+	await user.click(within(shown).getByRole("button", { name: "Download CSV" }));
 
 	// Assert
 	expect(
@@ -1313,7 +1309,7 @@ test("a series only the draft holds stays open while Save writes it into a new v
 	);
 	const shown = screen.getByRole("region", { name: "Z1 gas" });
 	expect(
-		await within(shown).findByRole("button", { name: "Download" }),
+		await within(shown).findByRole("button", { name: "Download CSV" }),
 	).toBeVisible();
 	expect(statistic(shown, "Mean")).toBe("0.5");
 }, 15_000);
@@ -1329,7 +1325,7 @@ test("a panel open through a save shows the network's newest version when it has
 
 	// Assert
 	expect(
-		await within(shown).findByRole("button", { name: "Download" }),
+		await within(shown).findByRole("button", { name: "Download CSV" }),
 	).toBeVisible();
 	expect(statistic(shown, "Mean")).toBe("0.5");
 }, 15_000);
@@ -1470,7 +1466,7 @@ test("while Save lands, the panel reads afresh and offers no Download until the 
 		).toBeNull(),
 	);
 	const reading = within(shown).queryByText("Reading the series…");
-	const offered = within(shown).queryByRole("button", { name: "Download" });
+	const offered = within(shown).queryByRole("button", { name: "Download CSV" });
 	release();
 
 	// Assert
@@ -1478,7 +1474,7 @@ test("while Save lands, the panel reads afresh and offers no Download until the 
 	expect(offered).toBeNull();
 	await waitFor(() =>
 		expect(
-			within(shown).getByRole("button", { name: "Download" }),
+			within(shown).getByRole("button", { name: "Download CSV" }),
 		).toBeVisible(),
 	);
 	expect(statistic(shown, "Mean")).toBe("0.6");
@@ -1657,13 +1653,13 @@ test("a save's wait holds while the network has moved past the version the panel
 	await saveVersion(user);
 	await waitFor(() => expect(rowReadsAfterSave).toBeGreaterThanOrEqual(1));
 	await new Promise((resolve) => setTimeout(resolve, 300));
-	const offered = within(shown).queryByRole("button", { name: "Download" });
+	const offered = within(shown).queryByRole("button", { name: "Download CSV" });
 	release();
 
 	// Assert
 	expect(offered).toBeNull();
 	expect(
-		await within(shown).findByRole("button", { name: "Download" }),
+		await within(shown).findByRole("button", { name: "Download CSV" }),
 	).toBeVisible();
 	expect(statistic(shown, "Mean")).toBe("0.5");
 }, 15_000);
@@ -1687,7 +1683,7 @@ test("an earlier version's panel shows its values while a save of the draft land
 
 	// Assert
 	expect(
-		await within(shown).findByRole("button", { name: "Download" }),
+		await within(shown).findByRole("button", { name: "Download CSV" }),
 	).toBeVisible();
 	expect(within(shown).queryByText("Reading the series…")).toBeNull();
 });
@@ -1786,7 +1782,7 @@ test("a series whose component the save renames stays open under its new name", 
 	expect(
 		await within(
 			screen.getByRole("region", { name: "Z2 big wind" }),
-		).findByRole("button", { name: "Download" }),
+		).findByRole("button", { name: "Download CSV" }),
 	).toBeVisible();
 }, 15_000);
 test("a series whose component is renamed after its panel opened stays open under the new name once saved", async () => {
@@ -1881,7 +1877,7 @@ test("a series whose component is renamed after its panel opened stays open unde
 	expect(
 		await within(
 			screen.getByRole("region", { name: "Z2 big wind" }),
-		).findByRole("button", { name: "Download" }),
+		).findByRole("button", { name: "Download CSV" }),
 	).toBeVisible();
 }, 15_000);
 
@@ -1980,7 +1976,7 @@ test("saving the component whose series panel is open keeps the panel on the sav
 	expect(
 		await within(
 			await screen.findByRole("region", { name: "Z9 new" }),
-		).findByRole("button", { name: "Download" }),
+		).findByRole("button", { name: "Download CSV" }),
 	).toBeVisible();
 }, 15_000);
 
@@ -2093,7 +2089,7 @@ test("saving a component renamed since its series panel opened keeps the panel o
 	expect(
 		await within(
 			await screen.findByRole("region", { name: "Z9 renamed" }),
-		).findByRole("button", { name: "Download" }),
+		).findByRole("button", { name: "Download CSV" }),
 	).toBeVisible();
 }, 15_000);
 
@@ -2133,7 +2129,7 @@ test("a series whose component is renamed in the grid after its panel opened sta
 	expect(
 		await within(
 			screen.getByRole("region", { name: "Z2 big wind" }),
-		).findByRole("button", { name: "Download" }),
+		).findByRole("button", { name: "Download CSV" }),
 	).toBeVisible();
 }, 15_000);
 
@@ -2163,7 +2159,9 @@ test("a series only the draft holds on another time axis says the draft needs re
 			"Your draft holds this series on another time axis. Move your changes to the latest version to see it.",
 		),
 	).toBeVisible();
-	expect(within(shown).queryByRole("button", { name: "Download" })).toBeNull();
+	expect(
+		within(shown).queryByRole("button", { name: "Download CSV" }),
+	).toBeNull();
 	expect(within(shown).queryByRole("grid")).toBeNull();
 });
 
@@ -2332,7 +2330,9 @@ test("a save whose new version cannot be read leaves the panel showing that fail
 	expect(
 		await within(shown).findByRole("button", { name: "Retry" }),
 	).toBeVisible();
-	expect(within(shown).queryByRole("button", { name: "Download" })).toBeNull();
+	expect(
+		within(shown).queryByRole("button", { name: "Download CSV" }),
+	).toBeNull();
 }, 15_000);
 
 test("a save the page sees settle at the version its rows already show ends the panel's wait", async () => {
@@ -2353,7 +2353,7 @@ test("a save the page sees settle at the version its rows already show ends the 
 
 	// Assert
 	expect(
-		await within(shown).findByRole("button", { name: "Download" }),
+		await within(shown).findByRole("button", { name: "Download CSV" }),
 	).toBeVisible();
 });
 

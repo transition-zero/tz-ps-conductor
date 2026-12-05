@@ -2023,10 +2023,6 @@ msgstr "+ {0} more"
 msgid "+{0} more"
 msgstr "+{0} more"
 
-#: src/features/series/series-panel-statistics.tsx
-msgid "±Infinity count"
-msgstr "±Infinity count"
-
 #: src/features/visualisation/chart-filters.tsx
 msgid "<0>{keeps}</0> of {of} {typeNoun}"
 msgstr "<0>{keeps}</0> of {of} {typeNoun}"
@@ -3796,10 +3792,6 @@ msgstr "Create project"
 msgid "Created"
 msgstr "Created"
 
-#: src/features/series/series-panel.tsx
-msgid "CSV"
-msgstr "CSV"
-
 #: src/features/components/export-menu.tsx
 msgid "CSV (all columns)"
 msgstr "CSV (all columns)"
@@ -4196,10 +4188,10 @@ msgstr "Done"
 
 #: src/features/networks/export-tray-row.tsx
 #: src/features/series/series-page-download.tsx
-#: src/features/series/series-panel.tsx
 msgid "Download"
 msgstr "Download"
 
+#: src/features/series/series-panel.tsx
 #: src/features/visualisation/chart-card-export.tsx
 msgid "Download CSV"
 msgstr "Download CSV"
@@ -6003,6 +5995,10 @@ msgstr "More ways to add {other}"
 msgid "More ways to create a network"
 msgstr "More ways to create a network"
 
+#: src/features/series/series-panel.tsx
+msgid "More ways to load or save"
+msgstr "More ways to load or save"
+
 #: src/features/visualisation/filter-values.tsx
 msgid "Most {typeNoun} first"
 msgstr "Most {typeNoun} first"
@@ -6122,8 +6118,8 @@ msgid "Names"
 msgstr "Names"
 
 #: src/features/series/series-panel-statistics.tsx
-msgid "NaN count"
-msgstr "NaN count"
+msgid "NaN / ±∞"
+msgstr "NaN / ±∞"
 
 #: src/features/visualisation/chart-card.tsx
 msgid "Narrow it with a filter."
@@ -6796,6 +6792,7 @@ msgstr "Only apps on this computer can connect. Install your AI client before yo
 #: src/features/networks/quick-look.tsx
 #: src/features/palette/command-palette.tsx
 #: src/features/runs/use-open-solve-action.ts
+#: src/features/series/series-panel.tsx
 msgid "Open"
 msgstr "Open"
 
@@ -6830,10 +6827,6 @@ msgstr "Open History"
 #: src/features/map/map-table.tsx
 msgid "Open in Components"
 msgstr "Open in Components"
-
-#: src/features/series/series-panel.tsx
-msgid "Open in editor"
-msgstr "Open in editor"
 
 #: src/features/map/map-menu.tsx
 #: src/features/map/map-table.tsx
@@ -7199,6 +7192,7 @@ msgid "Quote"
 msgstr "Quote"
 
 #: src/features/series/series-hover-card.tsx
+#: src/features/series/series-panel-statistics.tsx
 msgid "Range"
 msgstr "Range"
 
@@ -7302,7 +7296,6 @@ msgstr "Refused: {message}"
 msgid "Reload"
 msgstr "Reload"
 
-#: src/features/series/series-panel.tsx
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Remove"
 msgstr "Remove"
@@ -7320,6 +7313,7 @@ msgid "Remove option {number}"
 msgstr "Remove option {number}"
 
 #: src/features/series/remove-series-dialog.tsx
+#: src/features/series/series-panel.tsx
 msgid "Remove series"
 msgstr "Remove series"
 

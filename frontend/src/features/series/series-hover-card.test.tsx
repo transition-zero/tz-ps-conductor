@@ -387,9 +387,7 @@ test("Add series on an empty cell opens the panel on a series of the static valu
 	// Assert
 	const panel = await screen.findByRole("region", { name: "Z1 gas" });
 	await within(panel).findByRole("grid", { name: "Values of p_max_pu" });
-	expect(
-		within(panel).getByText("Length").nextElementSibling,
-	).toHaveTextContent("3");
+	expect(within(panel).getByText(/ · 3 (hourly )?steps$/)).toBeVisible();
 	expect(within(panel).getByText("Min").nextElementSibling).toHaveTextContent(
 		"1",
 	);
@@ -601,9 +599,7 @@ test("the cell's menu offers Add series on an empty cell, and starts the series 
 	// Assert
 	const panel = await screen.findByRole("region", { name: "Z1 gas" });
 	await within(panel).findByRole("grid", { name: "Values of p_max_pu" });
-	expect(
-		within(panel).getByText("Length").nextElementSibling,
-	).toHaveTextContent("3");
+	expect(within(panel).getByText(/ · 3 (hourly )?steps$/)).toBeVisible();
 });
 
 test("the cell's menu offers no Add series on a cell that holds a series", async () => {

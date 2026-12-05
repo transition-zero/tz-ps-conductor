@@ -10,6 +10,7 @@ export function PanelHeader({
 	savedAs,
 	subtitle,
 	tag,
+	actions,
 	headingId,
 	onClose,
 	closeContainer,
@@ -21,6 +22,8 @@ export function PanelHeader({
 	savedAs?: string;
 	subtitle?: string;
 	tag?: ReactNode;
+	// Icon buttons drawn before Close.
+	actions?: ReactNode;
 	headingId: string;
 	onClose: (() => void) | undefined;
 	closeContainer?: HTMLElement;
@@ -64,20 +67,23 @@ export function PanelHeader({
 					)}
 				</div>
 			</div>
-			{onClose !== undefined && (
-				<TooltipButton
-					type="button"
-					variant="ghost"
-					size="icon-sm"
-					label={t`Close`}
-					side="left"
-					container={closeContainer}
-					disabled={closeDisabled}
-					onClick={onClose}
-				>
-					<XIcon />
-				</TooltipButton>
-			)}
+			<div className="flex shrink-0 items-center gap-1">
+				{actions}
+				{onClose !== undefined && (
+					<TooltipButton
+						type="button"
+						variant="ghost"
+						size="icon-sm"
+						label={t`Close`}
+						side="left"
+						container={closeContainer}
+						disabled={closeDisabled}
+						onClick={onClose}
+					>
+						<XIcon />
+					</TooltipButton>
+				)}
+			</div>
 		</div>
 	);
 }

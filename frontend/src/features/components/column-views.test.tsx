@@ -297,7 +297,7 @@ test("Modified leaves out an attribute whose last series is removed in the draft
 	);
 	const panel = within(await screen.findByRole("region", { name: "G3" }));
 	await panel.findByRole("grid");
-	await userEvent.click(panel.getByRole("button", { name: "Remove" }));
+	await userEvent.click(panel.getByRole("button", { name: "Remove series" }));
 	await userEvent.click(
 		within(
 			await screen.findByRole("dialog", {
