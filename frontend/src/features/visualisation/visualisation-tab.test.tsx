@@ -57,7 +57,6 @@ import type {
 	ChartCard,
 	Formula,
 	TableCard,
-	TableColumn,
 	TableRowCondition,
 } from "@/features/visualisation/model";
 import type { ChartSettings } from "@/features/visualisation/utils";
@@ -6024,158 +6023,6 @@ test("a formula written again under another name is not added twice", async () =
 	expect(puts()).toEqual([]);
 });
 
-const SHARE: TableColumn = {
-	id: "calculated-column:share",
-	name: "Share",
-	expression: "#2 / #1",
-	inputs: [P_NOM_COLUMN, "attribute:Generator.marginal_cost"],
-	unit: null,
-	percent: true,
-};
-
-const CALCULATED_TABLE: TableCard = {
-	...TABLE,
-	columns: [
-		attribute("Generator.p_nom"),
-		attribute("Generator.marginal_cost"),
-		SHARE,
-	],
-};
-
-test("a calculated column is worked out per row from the formula columns, its total from the totals, and is never sent", async () => {
-	// Arrange
-	respond = tableAnswer;
-	serve([CALCULATED_TABLE]);
-
-	// Act
-	await renderWithRouter({ initialLocation: PAGE });
-
-	// Assert
-	const grid = await findGrid(await card("p_nom and 2 more by carrier"));
-	expect(gridRows(grid)).toEqual([
-		["solar", "30", "1", "3.3%"],
-		["gas", "20", "2", "10%"],
-		["wind", "10", "3", "30%"],
-		["Total", "60", "6", "10%"],
-	]);
-	expect(tableBodies().map(({ body }) => body.expressions)).toEqual([
-		["Generator.p_nom", "Generator.marginal_cost"],
-	]);
-});
-
-test("Sort by offers a calculated column, and the rows follow it", async () => {
-	// Arrange
-	respond = tableAnswer;
-	serve([{ ...CALCULATED_TABLE, total: false }]);
-	await renderWithRouter({ initialLocation: PAGE });
-	const panel = await tableEditor();
-
-	// Act
-	await pickIn(panel, "Sort by", "Share");
-
-	// Assert
-	await pastSavePause();
-	expect(savedCard("table")).toMatchObject({
-		sort: { column: 2, descending: true },
-	});
-	const grid = await findGrid(await card("p_nom and 2 more by carrier"));
-	await waitFor(() =>
-		expect(rowLabels(grid)).toEqual(["wind", "gas", "solar"]),
-	);
-});
-
-test("Calculated from columns… builds a column from the table's columns, and refuses a name the table lacks", async () => {
-	// Arrange
-	respond = tableAnswer;
-	serve([TABLE]);
-	await renderWithRouter({ initialLocation: PAGE });
-	const panel = await tableEditor();
-	await userEvent.click(
-		within(panel).getByRole("button", { name: /Calculated from columns/ }),
-	);
-	const editor = await screen.findByRole("form", {
-		name: "Calculated from columns",
-	});
-	const formula = within(editor).getByRole("textbox", { name: /^Formula/ });
-	await userEvent.type(formula, "[[Cost] * 2");
-	expect(
-		await within(editor).findByText("This table has no column named Cost."),
-	).toBeVisible();
-	expect(within(editor).getByRole("button", { name: "Apply" })).toBeDisabled();
-	await userEvent.clear(formula);
-
-	// Act
-	await userEvent.click(
-		within(editor).getByRole("button", { name: "Insert marginal_cost" }),
-	);
-	await userEvent.type(formula, " / ");
-	await userEvent.click(
-		within(editor).getByRole("button", { name: "Insert p_nom" }),
-	);
-	await userEvent.type(
-		within(editor).getByRole("textbox", { name: "Name" }),
-		"Share",
-	);
-	await userEvent.click(
-		within(editor).getByRole("switch", { name: "Show as a percentage" }),
-	);
-	expect(formula).toHaveValue("[marginal_cost] / [p_nom]");
-	await userEvent.click(within(editor).getByRole("button", { name: "Apply" }));
-
-	// Assert
-	await pastSavePause();
-	expect(savedCard("table")).toMatchObject({
-		columns: [
-			attribute("Generator.p_nom"),
-			attribute("Generator.marginal_cost"),
-			RATIO,
-			{
-				name: "Share",
-				expression: "#1 / #2",
-				inputs: ["attribute:Generator.marginal_cost", P_NOM_COLUMN],
-				percent: true,
-			},
-		],
-	});
-});
-
-test("removing a column a calculated column reads asks first: Keep leaves both, Remove both takes both", async () => {
-	// Arrange
-	respond = tableAnswer;
-	serve([CALCULATED_TABLE]);
-	await renderWithRouter({ initialLocation: PAGE });
-	const panel = await tableEditor();
-
-	// Act
-	await userEvent.click(box(panel, "marginal_cost"));
-	const ask = await within(panel).findByRole("alert");
-	await userEvent.click(
-		within(ask).getByRole("button", { name: "Keep marginal_cost" }),
-	);
-
-	// Assert
-	expect(ask).toHaveTextContent(
-		"Share is calculated from marginal_cost. Removing marginal_cost removes it too.",
-	);
-	expect(within(panel).queryByRole("alert")).toBeNull();
-	await pastSavePause();
-	expect(puts()).toEqual([]);
-
-	// Act
-	await userEvent.click(box(panel, "marginal_cost"));
-	await userEvent.click(
-		within(await within(panel).findByRole("alert")).getByRole("button", {
-			name: "Remove both",
-		}),
-	);
-
-	// Assert
-	await pastSavePause();
-	expect(savedCard("table")).toMatchObject({
-		columns: [attribute("Generator.p_nom")],
-	});
-});
-
 test("Write a formula… on a table refuses a formula over every component or over another component, before it joins the table", async () => {
 	// Arrange
 	respond = tableAnswer;
@@ -6208,6 +6055,45 @@ test("Write a formula… on a table refuses a formula over every component or ov
 		),
 	).toBeVisible();
 	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("a written formula's column opens again in Edit formula, and the edit replaces it in place under its name", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([{ ...TABLE, sort: { column: 2, descending: true } }]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+
+	// Act
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit Cost per efficiency" }),
+	);
+	const expression = await screen.findByRole("textbox", { name: "Expression" });
+	expect(expression).toHaveValue(RATIO.expression);
+	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
+		"Cost per efficiency",
+	);
+	await userEvent.clear(expression);
+	await userEvent.type(expression, "Generator.marginal_cost / Generator.p_nom");
+	const apply = screen.getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Assert
+	await pastSavePause();
+	expect(savedCard("table")).toMatchObject({
+		columns: [
+			attribute("Generator.p_nom"),
+			attribute("Generator.marginal_cost"),
+			{
+				id: "formula:Generator.marginal_cost / Generator.p_nom",
+				name: "Cost per efficiency",
+				expression: "Generator.marginal_cost / Generator.p_nom",
+			},
+		],
+		sort: { column: 2, descending: true },
+	});
 });
 
 test("a table the server refuses shows the server's reason, not that the request is not valid", async () => {

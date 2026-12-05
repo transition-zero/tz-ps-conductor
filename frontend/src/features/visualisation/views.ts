@@ -6,7 +6,6 @@ import type {
 	ViewPreset,
 	ViewWrite,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { isCalculated } from "@/features/visualisation/calculated-columns";
 import { CARD_WIDTHS } from "@/features/visualisation/grid";
 import type {
 	Card,
@@ -17,7 +16,6 @@ import type {
 	Formula,
 	MetricCard,
 	TableCard,
-	TableColumn,
 	TableRowCondition,
 } from "@/features/visualisation/model";
 import LAYOUTS from "@/features/visualisation/starting-layouts.json";
@@ -97,30 +95,6 @@ const isNamed = (value: unknown): value is Named =>
 
 const named = ({ id, name, unit }: Formula): Named => ({ id, name, unit });
 
-// A calculated column is stored whole in the display, where the query never sees it.
-type StoredColumn = Named &
-	Partial<Pick<TableColumn, "expression" | "inputs" | "percent">>;
-
-const holdsCalculation = ({ expression, inputs, percent }: Fields) =>
-	inputs === undefined ||
-	(isText(expression) &&
-		Array.isArray(inputs) &&
-		inputs.every(isText) &&
-		(percent === undefined || typeof percent === "boolean"));
-
-const isStoredColumn = (value: unknown): value is StoredColumn =>
-	isFields(value) && holdsCalculation(value) && isNamed(value);
-
-const storedColumn = (column: TableColumn) =>
-	isCalculated(column)
-		? {
-				...named(column),
-				expression: column.expression,
-				inputs: column.inputs,
-				...(column.percent && { percent: true }),
-			}
-		: named(column);
-
 function readChart(display: Fields, query: PanelQuery | null) {
 	const { preset, result, type, resolution, x_limit, x, colour, facet } =
 		display;
@@ -174,9 +148,8 @@ function readTable(display: Fields, query: PanelQuery | null) {
 		more.length > 0 ||
 		!isTextOrNull(title) ||
 		!Array.isArray(columns) ||
-		!columns.every(isStoredColumn) ||
-		columns.filter(({ inputs }) => inputs === undefined).length !==
-			expressions.length ||
+		!columns.every(isNamed) ||
+		columns.length !== expressions.length ||
 		!(
 			sort === null ||
 			(isFields(sort) &&
@@ -195,18 +168,15 @@ function readTable(display: Fields, query: PanelQuery | null) {
 		)
 	)
 		return undefined;
-	let read = 0;
 	return {
 		kind: "table",
 		title,
 		component_type: query.component_type ?? "",
 		group_by,
-		columns: columns.map(
-			({ id, name, unit, expression = "", inputs, percent }): TableColumn =>
-				inputs === undefined
-					? { id, name, unit, expression: expressions[read++] ?? "" }
-					: { id, name, unit, expression, inputs, ...(percent && { percent }) },
-		),
+		columns: columns.map((column, index) => ({
+			...column,
+			expression: expressions[index] ?? "",
+		})),
 		sort: sort as TableCard["sort"],
 		total,
 		filter: query.filter ?? null,
@@ -312,9 +282,7 @@ export function writePanel(card: Card): Panel {
 				},
 			};
 		case "table": {
-			const expressions = card.columns.flatMap((column) =>
-				isCalculated(column) ? [] : [column.expression],
-			);
+			const expressions = card.columns.map(({ expression }) => expression);
 			return {
 				id,
 				query: {
@@ -329,7 +297,7 @@ export function writePanel(card: Card): Panel {
 				display: {
 					...placed,
 					title: card.title,
-					columns: card.columns.map(storedColumn),
+					columns: card.columns.map(named),
 					sort: card.sort,
 					total: card.total,
 					...(card.row_filter !== undefined && {

@@ -1,6 +1,5 @@
 import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useId, useRef, useState } from "react";
@@ -13,11 +12,6 @@ import {
 } from "@/components/column-checklist";
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import { typeLabel, typeNounOne, typePlural } from "@/features/networks/utils";
-import { CalculatedColumnEditor } from "@/features/visualisation/calculated-column-editor";
-import {
-	isCalculated,
-	usersOf,
-} from "@/features/visualisation/calculated-columns";
 import {
 	formulaSettings,
 	ROWS_COLUMN,
@@ -34,11 +28,7 @@ import {
 	CustomiseTitle,
 } from "@/features/visualisation/customise";
 import { unfilterable } from "@/features/visualisation/filters";
-import type {
-	Formula,
-	TableCard,
-	TableColumn,
-} from "@/features/visualisation/model";
+import type { Formula, TableCard } from "@/features/visualisation/model";
 import {
 	authored,
 	groupingsOf,
@@ -56,6 +46,7 @@ import {
 	Blocks,
 	Columns3,
 	GripVerticalIcon,
+	PencilIcon,
 	Rows3,
 } from "@/ui/icons";
 import { Label } from "@/ui/label";
@@ -66,7 +57,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 // A table reads at most this many formulas in its one request.
 const MOST_COLUMNS = 24;
 const FORMULA = "ƒ";
-const CALCULATED = "=";
 // The Sort by choice for the rows' names, beside the formula columns' indices.
 const ROWS = "rows";
 
@@ -96,16 +86,15 @@ export function TableSettings({
 	const { t, i18n } = useLingui();
 	const id = useId();
 	const groupLabels = useGroupLabels();
-	const [writing, setWriting] = useState(false);
-	const [calculating, setCalculating] = useState(false);
-	const [removing, setRemoving] = useState<string | null>(null);
+	// The written formula being edited, or "new" for Write a formula….
+	const [writing, setWriting] = useState<Formula | "new" | null>(null);
 	const [query, setQuery] = useState("");
 	const [flash, setFlash] = useState<readonly string[]>([]);
 	const solved = network.results_run_id != null;
 	const settings = formulaSettings(card);
 	const full = card.columns.length >= MOST_COLUMNS;
 	const count = t`${i18n.number(card.columns.length)} of ${i18n.number(MOST_COLUMNS)}`;
-	const add = (formula: TableColumn) => {
+	const add = (formula: Formula) => {
 		if (card.columns.some(({ id }) => id === formula.id)) return;
 		onChange(withColumns(card, [...card.columns, formula]));
 	};
@@ -133,31 +122,39 @@ export function TableSettings({
 			return t`This adds up every ${one} into one number, so there is nothing to split into rows. Write the value for one ${one}; the table adds each column up.`;
 		return undefined;
 	};
-	if (calculating)
-		return (
-			<CalculatedColumnEditor
-				columns={card.columns}
-				onApply={(column) => {
-					setCalculating(false);
-					add(column);
-				}}
-				onClose={() => setCalculating(false)}
-				onHide={onHide}
-			/>
-		);
+	// In place, so the column keeps its position, its sort and its conditions.
+	const replace = (old: Formula, formula: Formula) => {
+		if (card.columns.some(({ id }) => id === formula.id && id !== old.id))
+			return;
+		onChange({
+			...card,
+			columns: card.columns.map((column) =>
+				column.id === old.id ? formula : column,
+			),
+			...(card.row_filter && {
+				row_filter: card.row_filter.map((condition) =>
+					condition.column === old.id
+						? { ...condition, column: formula.id }
+						: condition,
+				),
+			}),
+		});
+	};
 	if (writing)
 		return (
 			<CustomiseFormula
 				visible
 				network={network}
-				initial=""
-				initialName=""
+				initial={writing === "new" ? "" : writing.expression}
+				initialName={writing === "new" ? "" : givenName(writing)}
 				refusal={refusal}
 				onApply={(expression, name) => {
-					setWriting(false);
-					add(writtenFormula(expression, name));
+					setWriting(null);
+					const formula = writtenFormula(expression, name);
+					if (writing === "new") add(formula);
+					else replace(writing, formula);
 				}}
-				onClose={() => setWriting(false)}
+				onClose={() => setWriting(null)}
 				onHide={onHide}
 			/>
 		);
@@ -184,10 +181,6 @@ export function TableSettings({
 		columnChecklistMatch(query, [listed(formula), formula.expression]),
 	);
 	const check = (formula: Formula, checked: boolean) => {
-		if (!checked && usersOf(card.columns, formula.id).length > 0) {
-			setRemoving(formula.id);
-			return;
-		}
 		if (checked) setFlash((ids) => [...ids, formula.id]);
 		onChange(
 			withColumns(
@@ -195,20 +188,6 @@ export function TableSettings({
 				checked
 					? [...card.columns, formula]
 					: card.columns.filter(({ id }) => id !== formula.id),
-			),
-		);
-	};
-	// A calculated column never outlives a column it reads.
-	const removeWithUsers = (id: string) => {
-		const gone = new Set([
-			id,
-			...usersOf(card.columns, id).map((user) => user.id),
-		]);
-		setRemoving(null);
-		onChange(
-			withColumns(
-				card,
-				card.columns.filter((column) => !gone.has(column.id)),
 			),
 		);
 	};
@@ -397,18 +376,7 @@ export function TableSettings({
 														)
 													}
 													onRemove={() => check(formula, false)}
-													removing={
-														removing === formula.id
-															? {
-																	column: nameOf(i18n, formula),
-																	users: usersOf(card.columns, formula.id).map(
-																		(user) => nameOf(i18n, user),
-																	),
-																	onConfirm: () => removeWithUsers(formula.id),
-																	onCancel: () => setRemoving(null),
-																}
-															: undefined
-													}
+													onEdit={() => setWriting(formula)}
 												/>
 											)),
 										}
@@ -456,22 +424,10 @@ export function TableSettings({
 								size="sm"
 								disabled={full || card.component_type === ""}
 								className="w-full justify-start"
-								onClick={() => setWriting(true)}
+								onClick={() => setWriting("new")}
 							>
 								<span className="text-primary italic">{FORMULA}</span>
 								{t`Write a formula…`}
-							</Button>
-							<Button
-								variant="ghost"
-								size="sm"
-								disabled={
-									full || !card.columns.some((column) => !isCalculated(column))
-								}
-								className="w-full justify-start"
-								onClick={() => setCalculating(true)}
-							>
-								<span className="font-semibold text-primary">{CALCULATED}</span>
-								{t`Calculated from columns…`}
 							</Button>
 						</div>
 					)}
@@ -550,27 +506,19 @@ function TableSettingsColumn({
 	flash,
 	onFlashed,
 	onRemove,
-	removing,
+	onEdit,
 }: {
-	formula: TableColumn;
+	formula: Formula;
 	name: string;
 	index: number;
 	readOnly: boolean;
 	flash: boolean;
 	onFlashed: () => void;
 	onRemove: () => void;
-	/** Asks before a column goes that calculated columns read. */
-	removing?: {
-		column: string;
-		users: string[];
-		onConfirm: () => void;
-		onCancel: () => void;
-	};
+	onEdit: () => void;
 }) {
 	const { t } = useLingui();
 	const id = useId();
-	const users = removing?.users.join(", ") ?? "";
-	const column = removing?.column ?? name;
 	const { ref, handleRef, isDragging } = useSortable({
 		id: formula.id,
 		index,
@@ -584,14 +532,7 @@ function TableSettingsColumn({
 	}, [id]);
 	const item: ColumnChecklistItem = {
 		id: formula.id,
-		name: isCalculated(formula) ? (
-			<>
-				<span aria-hidden className="me-1.5 font-semibold text-primary">
-					{CALCULATED}
-				</span>
-				{name}
-			</>
-		) : authored(formula) ? (
+		name: authored(formula) ? (
 			<>
 				<span aria-hidden className="me-1.5 text-primary italic">
 					{FORMULA}
@@ -608,11 +549,15 @@ function TableSettingsColumn({
 		search: [],
 	};
 	return (
-		<div ref={ref} data-table-column className={cn(isDragging && "opacity-50")}>
+		<div
+			ref={ref}
+			data-table-column
+			className={cn("flex items-center", isDragging && "opacity-50")}
+		>
 			<ColumnChecklistRow
 				id={id}
 				item={item}
-				className={cn(flash && "animate-type-reveal-glow")}
+				className={cn("min-w-0 flex-1", flash && "animate-type-reveal-glow")}
 				onAnimationEnd={onFlashed}
 				onChange={onRemove}
 				handle={
@@ -629,33 +574,23 @@ function TableSettingsColumn({
 					</Button>
 				}
 			/>
-			{removing && (
-				<div
-					role="alert"
-					className="mx-1 mb-1 flex flex-col gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-2.5 text-sm"
+			{authored(formula) && !readOnly && (
+				<Button
+					variant="ghost"
+					size="icon-xs"
+					aria-label={t`Edit ${name}`}
+					className="text-muted-foreground"
+					onClick={onEdit}
 				>
-					<p>
-						{plural(removing.users.length, {
-							one: `${users} is calculated from ${column}. Removing ${column} removes it too.`,
-							other: `${users} are calculated from ${column}. Removing ${column} removes them too.`,
-						})}
-					</p>
-					<div className="flex justify-end gap-2">
-						<Button variant="outline" size="xs" onClick={removing.onCancel}>
-							{t`Keep ${column}`}
-						</Button>
-						<Button
-							variant="destructive"
-							size="xs"
-							onClick={removing.onConfirm}
-						>
-							{removing.users.length === 1
-								? t`Remove both`
-								: t`Remove them all`}
-						</Button>
-					</div>
-				</div>
+					<PencilIcon />
+				</Button>
 			)}
 		</div>
 	);
 }
+
+/** The name a person gave a written formula; empty where it is named by its text. */
+const givenName = (formula: Formula) =>
+	formula.name === writtenFormula(formula.expression, "").name
+		? ""
+		: formula.name;

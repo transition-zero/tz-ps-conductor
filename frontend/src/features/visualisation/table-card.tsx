@@ -32,10 +32,6 @@ import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel, typePlural } from "@/features/networks/utils";
 import type { CardSearch } from "@/features/shell/tab-links";
 import {
-	calculate,
-	isCalculated,
-} from "@/features/visualisation/calculated-columns";
-import {
 	formulaSettings,
 	keepsRow,
 	ROWS_FILTER_OPTIONS,
@@ -56,7 +52,6 @@ import {
 import type {
 	Formula,
 	TableCard as TableCardContent,
-	TableColumn,
 } from "@/features/visualisation/model";
 import { useChartExport } from "@/features/visualisation/use-chart-export";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
@@ -107,24 +102,6 @@ function named(
 	return (rowA?.label ?? "").localeCompare(rowB?.label ?? "", undefined, {
 		numeric: true,
 	});
-}
-
-/** A row's values with each calculated column worked out from the formula columns beside it. */
-function withCalculations(
-	columns: readonly TableColumn[],
-	values: readonly (number | null)[],
-): (number | null)[] {
-	return columns.map((column, index) =>
-		isCalculated(column)
-			? calculate(
-					column.expression,
-					column.inputs.map((id) => {
-						const at = columns.findIndex((other) => other.id === id);
-						return at < 0 ? null : (values[at] ?? null);
-					}),
-				)
-			: (values[index] ?? null),
-	);
 }
 
 export interface TableCardProps {
@@ -204,10 +181,7 @@ export function TableCard({
 		() =>
 			card.columns.map((formula) => {
 				const unit =
-					formula.unit ??
-					(isCalculated(formula)
-						? undefined
-						: answerFor(answer, formula.expression)?.unit);
+					formula.unit ?? answerFor(answer, formula.expression)?.unit;
 				const name = nameOf(i18n, formula);
 				return unit ? i18n._(msg`${name} (${unit})`) : name;
 			}),
@@ -217,10 +191,7 @@ export function TableCard({
 	const summed = useMemo(
 		() =>
 			card.columns.map(
-				(column) =>
-					!isCalculated(column) &&
-					answer?.aggregate === "sum" &&
-					!divides(column.expression),
+				({ expression }) => answer?.aggregate === "sum" && !divides(expression),
 			),
 		[card.columns, answer],
 	);
@@ -228,8 +199,8 @@ export function TableCard({
 		const key = answer?.keys[0];
 		if (!answer || !key) return [];
 		const labels = groupLabels(i18n, key, carriers);
-		const values = card.columns.map((column) =>
-			isCalculated(column) ? [] : columnValues(answer, column.expression),
+		const values = card.columns.map(({ expression }) =>
+			columnValues(answer, expression),
 		);
 		const made = key.values.map((value, at) => ({
 			id: value === null ? EMPTY : value,
@@ -239,10 +210,7 @@ export function TableCard({
 				key.by === "carrier" && value !== null
 					? carriers.get(value)?.colour
 					: undefined,
-			values: withCalculations(
-				card.columns,
-				values.map((column) => column[at] ?? null),
-			),
+			values: values.map((column) => column[at] ?? null),
 		}));
 		const kept = made.filter((row) =>
 			keepsRow(card.row_filter ?? [], card.columns, {
@@ -276,22 +244,18 @@ export function TableCard({
 						{
 							id: TOTAL,
 							label: totalLabel,
-							// A calculated column's total is its formula over the totals.
-							values: withCalculations(
-								card.columns,
-								summed.map((sums, index) => {
-									const numbers = rows.flatMap(
-										({ values }) => values[index] ?? [],
-									);
-									return sums && numbers.length > 0
-										? numbers.reduce((sum, value) => sum + value, 0)
-										: null;
-								}),
-							),
+							values: summed.map((sums, index) => {
+								const numbers = rows.flatMap(
+									({ values }) => values[index] ?? [],
+								);
+								return sums && numbers.length > 0
+									? numbers.reduce((sum, value) => sum + value, 0)
+									: null;
+							}),
 						},
 					]
 				: [],
-		[rows, card.total, card.columns, summed, totalLabel],
+		[rows, card.total, summed, totalLabel],
 	);
 	const columns = useMemo(
 		(): DataGridColumn<TableRow>[] => [
@@ -323,7 +287,6 @@ export function TableCard({
 				),
 			},
 			...headers.map((headerName, index): DataGridColumn<TableRow> => {
-				const percent = card.columns[index]?.percent === true;
 				const field = fieldOf(card.columns[index]);
 				const help = field !== undefined && hasFieldHelp(field);
 				const beside = help ? HELP_ROOM : 0;
@@ -359,11 +322,9 @@ export function TableCard({
 								: "—"
 							: i18n.number(
 									value,
-									percent
-										? { style: "percent", maximumFractionDigits: 1 }
-										: Math.abs(value) < 1
-											? { maximumSignificantDigits: 6 }
-											: { maximumFractionDigits: 3 },
+									Math.abs(value) < 1
+										? { maximumSignificantDigits: 6 }
+										: { maximumFractionDigits: 3 },
 								),
 				};
 			}),
@@ -395,9 +356,8 @@ export function TableCard({
 	});
 	const problem = problemOf(query.error);
 	const failed = problem?.detail
-		? card.columns.find(
-				(column) =>
-					!isCalculated(column) && problem.detail?.includes(column.expression),
+		? card.columns.find(({ expression }) =>
+				problem.detail?.includes(expression),
 			)
 		: undefined;
 	const refused = problem?.errors?.[0]?.message;

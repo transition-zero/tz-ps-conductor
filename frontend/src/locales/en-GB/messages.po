@@ -60,10 +60,6 @@ msgstr "(optional)"
 msgid "(unchanged)"
 msgstr "(unchanged)"
 
-#: src/features/visualisation/calculated-column-editor.tsx
-msgid "[Energy] / [Capacity]"
-msgstr "[Energy] / [Capacity]"
-
 #. placeholder {0}: columns.length
 #. placeholder {1}: i18n.number(matched)
 #. placeholder {2}: i18n.number(matched)
@@ -80,11 +76,6 @@ msgstr "{0, plural, one {{inUse} is already in use, so nothing was added.} other
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {{listed} is a statistic and is ignored.} other {# columns are statistics and are ignored: {listed}.}}"
 msgstr "{0, plural, one {{listed} is a statistic and is ignored.} other {# columns are statistics and are ignored: {listed}.}}"
-
-#. placeholder {0}: removing.users.length
-#: src/features/visualisation/table-settings.tsx
-msgid "{0, plural, one {{users} is calculated from {column}. Removing {column} removes it too.} other {{users} are calculated from {column}. Removing {column} removes them too.}}"
-msgstr "{0, plural, one {{users} is calculated from {column}. Removing {column} removes it too.} other {{users} are calculated from {column}. Removing {column} removes them too.}}"
 
 #. placeholder {0}: changed.length
 #: src/features/components/import-dialog.tsx
@@ -414,11 +405,6 @@ msgstr "{0} holds no {attribute} series."
 #: src/features/series/copy-series-dialog.tsx
 msgid "{0} holds no series to copy."
 msgstr "{0} holds no series to copy."
-
-#. placeholder {0}: found.name
-#: src/features/visualisation/calculated-column-editor.tsx
-msgid "{0} is calculated from columns itself; use the columns it reads."
-msgstr "{0} is calculated from columns itself; use the columns it reads."
 
 #. placeholder {0}: file.name
 #: src/features/networks/import-network-panel.tsx
@@ -2582,7 +2568,6 @@ msgstr "Applies only when {name} is one of {allowed}."
 msgid "Applies to every card whose components have the attribute."
 msgstr "Applies to every card whose components have the attribute."
 
-#: src/features/visualisation/calculated-column-editor.tsx
 #: src/features/visualisation/customise.tsx
 #: src/features/visualisation/markdown-card.tsx
 msgid "Apply"
@@ -2665,7 +2650,6 @@ msgstr "Avg load"
 msgid "Back"
 msgstr "Back"
 
-#: src/features/visualisation/calculated-column-editor.tsx
 #: src/features/visualisation/customise.tsx
 msgid "Back to Customise"
 msgstr "Back to Customise"
@@ -2820,14 +2804,6 @@ msgstr "Buses"
 msgid "Calculated"
 msgstr "Calculated"
 
-#: src/features/visualisation/calculated-column-editor.tsx
-msgid "Calculated from columns"
-msgstr "Calculated from columns"
-
-#: src/features/visualisation/table-settings.tsx
-msgid "Calculated from columns…"
-msgstr "Calculated from columns…"
-
 #: src/features/visualisation/metric-settings.tsx
 msgid "Calculated when the card loads. It can take a while on a large model."
 msgstr "Calculated when the card loads. It can take a while on a large model."
@@ -2872,7 +2848,6 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/series/load-series-dialog.tsx
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/restore-version.tsx
-#: src/features/visualisation/calculated-column-editor.tsx
 #: src/features/visualisation/card-editor.tsx
 #: src/features/visualisation/customise.tsx
 #: src/features/welcome/welcome-dialog.tsx
@@ -3202,7 +3177,6 @@ msgstr "Column of ticks"
 
 #: src/features/components/column-chooser.tsx
 #: src/features/series/import-sheet-columns.tsx
-#: src/features/visualisation/calculated-column-editor.tsx
 #: src/features/visualisation/table-settings.tsx
 msgid "Columns"
 msgstr "Columns"
@@ -4474,6 +4448,10 @@ msgstr "edit {count} series"
 msgid "Edit {label}"
 msgstr "Edit {label}"
 
+#: src/features/visualisation/table-settings.tsx
+msgid "Edit {name}"
+msgstr "Edit {name}"
+
 #: src/features/drafts/utils.ts
 msgid "edit {parts}"
 msgstr "edit {parts}"
@@ -4955,7 +4933,6 @@ msgstr "For example {shown}."
 msgid "Format"
 msgstr "Format"
 
-#: src/features/visualisation/calculated-column-editor.tsx
 #: src/features/visualisation/customise.tsx
 #: src/features/visualisation/metric-settings.tsx
 msgid "Formula"
@@ -5386,11 +5363,6 @@ msgstr "input"
 msgid "Input series are present, so time axis can only be sliced."
 msgstr "Input series are present, so time axis can only be sliced."
 
-#. placeholder {0}: column.name
-#: src/features/visualisation/calculated-column-editor.tsx
-msgid "Insert {0}"
-msgstr "Insert {0}"
-
 #: src/features/visualisation/markdown-card.tsx
 msgid "Insert a divider"
 msgstr "Insert a divider"
@@ -5511,10 +5483,6 @@ msgstr "Keep"
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Keep {attribute} of {component}"
 msgstr "Keep {attribute} of {component}"
-
-#: src/features/visualisation/table-settings.tsx
-msgid "Keep {column}"
-msgstr "Keep {column}"
 
 #: src/features/component-panel/discard-dialog.tsx
 #: src/features/drafts/discard-draft-dialog.tsx
@@ -6027,11 +5995,6 @@ msgstr "More"
 msgid "More pages"
 msgstr "More pages"
 
-#. placeholder {0}: found.name
-#: src/features/visualisation/calculated-column-editor.tsx
-msgid "More than one column is named {0}."
-msgstr "More than one column is named {0}."
-
 #: src/features/components/add-menu.tsx
 msgid "More ways to add {other}"
 msgstr "More ways to add {other}"
@@ -6124,7 +6087,6 @@ msgstr "MW installed"
 #: src/features/projects/projects-table.tsx
 #: src/features/runs/option-rows.tsx
 #: src/features/series/series-page-filters.tsx
-#: src/features/visualisation/calculated-column-editor.tsx
 #: src/features/visualisation/customise.tsx
 msgid "Name"
 msgstr "Name"
@@ -6151,7 +6113,6 @@ msgstr "Name each option."
 msgid "Name of {0}"
 msgstr "Name of {0}"
 
-#: src/features/visualisation/calculated-column-editor.tsx
 #: src/features/visualisation/customise.tsx
 msgid "Named by its formula"
 msgstr "Named by its formula"
@@ -7350,10 +7311,6 @@ msgstr "Remove"
 msgid "Remove {fileName}"
 msgstr "Remove {fileName}"
 
-#: src/features/visualisation/table-settings.tsx
-msgid "Remove both"
-msgstr "Remove both"
-
 #: src/features/component-panel/names-field.tsx
 msgid "Remove name {number}"
 msgstr "Remove name {number}"
@@ -7378,10 +7335,6 @@ msgstr "Remove the {label} filter"
 #: src/features/component-panel/series-field.tsx
 msgid "Remove the {label} series"
 msgstr "Remove the {label} series"
-
-#: src/features/visualisation/table-settings.tsx
-msgid "Remove them all"
-msgstr "Remove them all"
 
 #: src/features/drafts/draft-change-list.tsx
 #: src/features/history/compare-table.tsx
@@ -8133,10 +8086,6 @@ msgstr "Show all {total}"
 #: src/features/networks/network-facts.tsx
 msgid "Show all types"
 msgstr "Show all types"
-
-#: src/features/visualisation/calculated-column-editor.tsx
-msgid "Show as a percentage"
-msgstr "Show as a percentage"
 
 #: src/features/components/type-card.tsx
 msgid "Show components list"
@@ -9464,11 +9413,6 @@ msgstr "This solves v{0}, the current version of {name}."
 msgid "This table could not be worked out"
 msgstr "This table could not be worked out"
 
-#. placeholder {0}: found.name
-#: src/features/visualisation/calculated-column-editor.tsx
-msgid "This table has no column named {0}."
-msgstr "This table has no column named {0}."
-
 #: src/features/visualisation/table-settings.tsx
 msgid "This table lists {many}, and {other} is another component. Use an attribute of the {one}, or change the table's Component."
 msgstr "This table lists {many}, and {other} is another component. Use an attribute of the {one}, or change the table's Component."
@@ -9850,17 +9794,9 @@ msgstr "Use {suggestion}"
 msgid "Use {suggestion} for {entryName}"
 msgstr "Use {suggestion} for {entryName}"
 
-#: src/features/visualisation/calculated-column-editor.tsx
-msgid "Use at least one of the table's columns."
-msgstr "Use at least one of the table's columns."
-
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Use the default"
 msgstr "Use the default"
-
-#: src/features/visualisation/calculated-column-editor.tsx
-msgid "Uses this table's columns after they are added up, row by row. The total row uses the totals."
-msgstr "Uses this table's columns after they are added up, row by row. The total row uses the totals."
 
 #. placeholder {0}: i18n.number(number + 1)
 #. placeholder {0}: i18n.number(number)
@@ -10236,10 +10172,6 @@ msgstr "Write a formula"
 #: src/features/visualisation/table-settings.tsx
 msgid "Write a formula…"
 msgstr "Write a formula…"
-
-#: src/features/visualisation/calculated-column-editor.tsx
-msgid "Write columns, numbers and + − × ÷, such as [Energy] / [Capacity]."
-msgstr "Write columns, numbers and + − × ÷, such as [Energy] / [Capacity]."
 
 #: src/features/components/import-dialog.tsx
 msgid "Write the file's values over {other} already in the table"
