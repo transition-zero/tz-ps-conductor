@@ -114,7 +114,7 @@ async function removeSeries() {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| {
 				seriesRemoved?: object;

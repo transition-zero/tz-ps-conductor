@@ -783,7 +783,7 @@ test("Slice keeps from the axis it opened on when the network is read again", as
 		...current,
 		timesteps: hourly(24).map((label) => label.replace("2019", "2020")),
 	};
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Act
 	const to = dialog.getByLabelText("Until");
@@ -840,7 +840,7 @@ test("a range being typed stays when the series are read again and none are held
 
 	// Act
 	series = {};
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 	await waitFor(() => expect(indexReads).toBe(2));
 
 	// Assert
@@ -858,7 +858,7 @@ test("Save compares with the axis the dialog opened on when the network is read 
 
 	// Act
 	current = { ...current, timesteps: hourly(48) };
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 	await waitFor(() => expect(weightingsReads).toBe(2));
 
 	// Assert
@@ -1451,7 +1451,7 @@ test("moving to another network closes the editor", async () => {
 	const { router } = await openDialog();
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name",
 			params: { project: "gb", name: "nodal" },

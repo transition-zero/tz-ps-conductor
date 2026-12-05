@@ -2606,7 +2606,7 @@ describe("a sheet", () => {
 		// Act
 		render(<ReportingHost onReport={() => reports++} />);
 		await screen.findByText("Tarifa");
-		await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
 
 		// Assert
 		expect(reports).toBeLessThan(5);

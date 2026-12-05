@@ -397,7 +397,7 @@ test("Add series on an empty cell opens the panel on a series of the static valu
 		"1",
 	);
 	expect(chip("Z1 gas")).toBeVisible();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
 		values: { generators: { p_max_pu: { "Z1 gas": Float64Array } } };
 	};
@@ -435,7 +435,7 @@ test("Add series the browser refuses to store says the series was not added, not
 			name: "Add series for p_max_pu of Z1 gas",
 		}),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	allow();
 
 	// Assert
@@ -641,7 +641,7 @@ test("one Undo takes an added series back", async () => {
 	await waitFor(() =>
 		expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull(),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
 
 	// Act
@@ -653,7 +653,7 @@ test("one Undo takes an added series back", async () => {
 
 	// Assert
 	await screen.findByRole("region", { name: "Z1 gas" });
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeDefined();
 });
 
@@ -685,7 +685,7 @@ test("Add series keeps a series the draft already holds at that address", async 
 		);
 		add.click();
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
@@ -722,14 +722,14 @@ test("Add series waits for the discard of unsaved panel input, and writes nothin
 	const dialog = await screen.findByRole("dialog", {
 		name: "Discard your input?",
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
 
 	// Act
 	await user.click(within(dialog).getByRole("button", { name: /Keep|Cancel/ }));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
@@ -860,7 +860,7 @@ test("an Add series write that settles after another panel was opened does not r
 
 	// Act
 	releaseIndexedDbWrites();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await pass(500);
 
 	// Assert
@@ -902,11 +902,11 @@ test("confirming the discard starts the series from the draft as it stands then,
 			}),
 		);
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Act
 	await user.click(within(dialog).getByRole("button", { name: /Discard/ }));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	const panel = await screen.findByRole("region", { name: "Z1 gas" });
@@ -1018,11 +1018,11 @@ test("confirming the discard seeds the series from the static value as it stands
 			),
 		);
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Act
 	await user.click(within(dialog).getByRole("button", { name: /Discard/ }));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	await screen.findByRole("region", { name: "Z1 gas" });
@@ -1061,7 +1061,7 @@ test("confirming the discard closes the old form at once, while the write is pen
 	// Assert
 	expect(screen.queryByRole("form", { name: /^Add generators/ })).toBeNull();
 	releaseIndexedDbWrites();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await screen.findByRole("region", { name: "Z1 gas" });
 });
 
@@ -1086,11 +1086,11 @@ test("confirming the discard writes nothing onto a row the draft deleted meanwhi
 			],
 		}));
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Act
 	await user.click(within(dialog).getByRole("button", { name: /Discard/ }));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await pass(500);
 
 	// Assert
@@ -1129,11 +1129,11 @@ test("renaming a created row while the discard is open keeps its new series pane
 			),
 		}));
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Act
 	await user.click(within(dialog).getByRole("button", { name: /Discard/ }));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await pass(500);
 
 	// Assert
@@ -1150,7 +1150,7 @@ test("renaming a created row while the discard is open keeps its new series pane
 			),
 		}));
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await pass(500);
 
 	// Assert
@@ -1271,7 +1271,7 @@ test("an Add series the draft's version refuses says so and writes nothing", asy
 	// Assert
 	expect(await screen.findByText("The series was not added")).toBeVisible();
 	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
 		values?: unknown;
 	};
@@ -1289,7 +1289,7 @@ test("an Add series whose write was refused does not land with a later write", a
 			name: "Add series for p_max_pu of Z1 gas",
 		}),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	allow();
 
 	// Act
@@ -1307,7 +1307,7 @@ test("an Add series whose write was refused does not land with a later write", a
 			}),
 		);
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
@@ -1408,7 +1408,7 @@ test("a refused Add series keeps the Undo steps before it", async () => {
 	const input = await screen.findByRole("textbox", { name: /^P nom of / });
 	await user.clear(input);
 	await user.type(input, "5{Enter}");
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	const allow = refuseIndexedDbWrites();
 
 	// Act
@@ -1417,7 +1417,7 @@ test("a refused Add series keeps the Undo steps before it", async () => {
 			name: "Add series for p_max_pu of Z1 gas",
 		}),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	allow();
 	await pass(500);
 
@@ -1426,7 +1426,7 @@ test("a refused Add series keeps the Undo steps before it", async () => {
 	const undo = screen.getByRole("button", { name: "Undo last edit" });
 	expect(undo).toBeEnabled();
 	await user.click(undo);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
 });
 
@@ -1445,7 +1445,7 @@ test("taking an Add series back before its write lands does not say the draft re
 	// Act
 	await user.click(screen.getByRole("button", { name: "Undo last edit" }));
 	releaseIndexedDbWrites();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await pass(500);
 
 	// Assert
@@ -1508,7 +1508,7 @@ test("an edit made while an Add series write was pending keeps its Undo step whe
 	countReads([0.2, "NaN", 0.8]);
 	await open();
 	await typeInto(user, "Z1 gas", "5");
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	const heal = abortIndexedDbCommits();
 	const release = holdIndexedDbWrites();
 	await user.click(
@@ -1520,7 +1520,7 @@ test("an edit made while an Add series write was pending keeps its Undo step whe
 
 	// Act
 	release();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	heal();
 	act(() => {
 		updateSeries(
@@ -1531,13 +1531,13 @@ test("an edit made while an Add series write was pending keeps its Undo step whe
 			(part) => part,
 		);
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await pass(500);
 
 	// Assert
 	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
 	await user.click(screen.getByRole("button", { name: "Undo last edit" }));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(cell("Z2 wind", "p_nom")).toHaveTextContent("900");
 	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("5");
 	expect(
@@ -1547,7 +1547,7 @@ test("an edit made while an Add series write was pending keeps its Undo step whe
 
 	// Act
 	await user.click(screen.getByRole("button", { name: "Undo last edit" }));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
@@ -1581,7 +1581,7 @@ test("an Add series on a draft made on another time axis takes nothing and says 
 	// Assert
 	expect(await screen.findByText("The series was not added")).toBeVisible();
 	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
 		values?: unknown;
 	};
@@ -1614,7 +1614,7 @@ test("an Add series on a draft recorded on an axis of another length, without a 
 
 	// Assert
 	expect(await screen.findByText("The series was not added")).toBeVisible();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
 		values?: unknown;
 	};
@@ -1698,7 +1698,7 @@ test("a refused Add series whose Undo step has aged out of the history clears th
 
 	// Act
 	release();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	heal();
 	await pass(500);
 

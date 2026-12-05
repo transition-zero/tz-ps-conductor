@@ -649,7 +649,7 @@ test("a restore sends version_restored once", async () => {
 
 	// Assert
 	expect(await screen.findByText("Saved v6")).toBeVisible();
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(track.mock.calls).toEqual([["version_restored"]]);
 });
 
@@ -664,6 +664,6 @@ test("a restore refused as stale sends no version_restored", async () => {
 
 	// Assert
 	await dialog.findByRole("alert");
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(track).not.toHaveBeenCalled();
 });
