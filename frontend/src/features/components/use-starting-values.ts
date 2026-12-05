@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { colourFor } from "@/features/components/colour-sequence";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import {
@@ -21,7 +22,11 @@ export function useStartingValues(
 	return async () => {
 		if (editing === undefined) return () => ({});
 		const { project, name, base, tokens, fields } = editing;
-		const lone: [string, string][] = [];
+		const listings: {
+			field: string;
+			target: { componentType: string; token: string };
+			items: readonly ComponentBody[];
+		}[] = [];
 		for (const field of fields) {
 			const target = loneReferenceTarget(field, tokens);
 			if (target === undefined) continue;
@@ -29,25 +34,34 @@ export function useStartingValues(
 				const listed = await queryClient.ensureQueryData(
 					referenceRowsQueryOptions(project, name, target.token, base),
 				);
-				const names = overlayRows(
-					readDraft(project, name),
-					target.token,
-					target.componentType,
-					listed.items,
-				)
-					.filter((each) => each.status !== "deleted")
-					.map((each) => each.body.name);
-				const [only] = names;
-				if (only !== undefined && names.length === 1)
-					lone.push([field.name, only]);
+				listings.push({ field: field.name, target, items: listed.items });
 			} catch {}
 		}
 		const colours = fields.some(
 			(field) => field.name === "color" && !field.is_output,
 		);
-		return (added) => ({
-			...Object.fromEntries(lone),
-			...(colours && { color: colourFor(added, editing.coloursInUse()) }),
-		});
+		// Named against the draft as the row is made, which may have moved on while
+		// the listings were read.
+		return (added) => {
+			const draft = readDraft(project, name);
+			const lone = listings.flatMap(({ field, target, items }) => {
+				const names = overlayRows(
+					draft,
+					target.token,
+					target.componentType,
+					items,
+				)
+					.filter((each) => each.status !== "deleted")
+					.map((each) => each.body.name);
+				const [only] = names;
+				return only !== undefined && names.length === 1
+					? [[field, only] as const]
+					: [];
+			});
+			return {
+				...Object.fromEntries(lone),
+				...(colours && { color: colourFor(added, editing.coloursInUse()) }),
+			};
+		};
 	};
 }

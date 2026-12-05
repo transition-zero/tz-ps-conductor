@@ -14,6 +14,7 @@ import type { DraftRow } from "@/features/drafts/draft";
 import { arrange, field, GENERIC } from "@/test/components";
 import {
 	cleanup,
+	fireEvent,
 	renderWithQuery,
 	userEvent,
 	waitFor,
@@ -737,6 +738,28 @@ test.each(["Control", "Meta"])(
 		]);
 	},
 );
+
+test.each([
+	["composing", { isComposing: true }],
+	["WebKit's composing Enter", { keyCode: 229 }],
+	["a key repeat", { repeat: true }],
+])("Ctrl+Enter during %s applies nothing", async (_, init) => {
+	// Arrange
+	const scope = stubScope();
+	const panel = show(
+		{ kind: "edit", row: UNBOUNDED_ROW },
+		{ fields: UNBOUNDED, scope },
+	);
+	const input = panel.getByRole("textbox", { name: "p_nom" });
+	await userEvent.type(input, "5");
+
+	// Act
+	fireEvent.keyDown(input, { key: "Enter", ctrlKey: true, ...init });
+
+	// Assert
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(scope.applyEdit).not.toHaveBeenCalled();
+});
 
 test("Ctrl+Enter applies nothing while Apply to draft is off", async () => {
 	// Arrange

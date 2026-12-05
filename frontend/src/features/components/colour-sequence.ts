@@ -68,7 +68,6 @@ export const COLOUR_SEQUENCE: readonly string[] = [
 	"#8b4509",
 ];
 
-// A carrier's conventional colour, by its name lower-cased with "-" and "_" as spaces.
 const RECOGNISED: ReadonlyMap<string, string> = new Map([
 	["solar", "#f5c518"],
 	["solar pv", "#f5c518"],

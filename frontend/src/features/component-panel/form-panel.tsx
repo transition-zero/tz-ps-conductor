@@ -537,7 +537,6 @@ export function FormPanel({
 					name,
 				};
 				if (!ownColours) return body;
-				// The first name keeps the colour the form shows.
 				const color =
 					index === 0 ? (filled[colourKey] ?? "") : colourFor(name, inUse);
 				inUse.add(color);
@@ -669,6 +668,10 @@ export function FormPanel({
 		const { separate, names } = form.state.values;
 		const cells = separate[key];
 		if (field.name === COLOUR) {
+			// A merged colour of the form's own goes on following the first name.
+			const first = cells?.[names[0]?.id ?? -1];
+			if (first !== undefined && first === autoColours[names[0]?.id ?? -1])
+				setFilled((held) => ({ ...held, [key]: first }));
 			setAutoColours({});
 			setSplitAuto(
 				cells === undefined &&
@@ -1265,13 +1268,13 @@ export function FormPanel({
 						!(event.metaKey || event.ctrlKey) ||
 						event.nativeEvent.isComposing ||
 						// WebKit's Enter that confirms a composition.
-						event.nativeEvent.keyCode === 229 ||
-						event.repeat
+						event.nativeEvent.keyCode === 229
 					)
 						return;
 					event.preventDefault();
 					event.stopPropagation();
-					if (!submitDisabled) formElement.current?.requestSubmit();
+					if (!submitDisabled && !event.repeat)
+						formElement.current?.requestSubmit();
 				}}
 				// An open list's own Escape closes the list, not the panel.
 				onKeyDown={(event) => {

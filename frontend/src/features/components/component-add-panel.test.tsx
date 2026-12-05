@@ -3730,6 +3730,53 @@ describe("starting values", () => {
 		);
 	});
 
+	test("merging split colours back keeps a colour of the form's own following the first name", async () => {
+		// Arrange
+		arrangeCarriers();
+		await openCarriers();
+		await userEvent.click(
+			screen.getByRole("button", { name: "More ways to add carriers" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Add carriers" }),
+		);
+		await addName(panel);
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Separate values for color/i }),
+		);
+		const cells = () =>
+			panel.getAllByRole("textbox", {
+				name: /^color for /i,
+			}) as HTMLInputElement[];
+		await waitFor(() =>
+			expect(cells().map((each) => each.value)).toEqual([
+				COLOUR_SEQUENCE[1],
+				COLOUR_SEQUENCE[2],
+			]),
+		);
+		const second = cells()[1];
+		if (second === undefined) throw new Error("No second cell");
+		await userEvent.clear(second);
+		await userEvent.type(second, COLOUR_SEQUENCE[1] ?? "");
+		await waitFor(() => expect(cells()[0]).toHaveValue(COLOUR_SEQUENCE[2]));
+
+		// Act
+		await userEvent.click(
+			panel.getByRole("button", { name: /^Single value for color/i }),
+		);
+		await setText(panel, "Name 1", "solar");
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				panel.getByLabelText("color", { exact: false, selector: "input" }),
+			).toHaveValue("#f5c518"),
+		);
+	});
+
 	test("a split colour cell the user clears stays clear, though it already showed its own colour", async () => {
 		// Arrange
 		arrangeCarriers();

@@ -585,7 +585,7 @@ export function useTypeEditScope({
 						.filter((each) => each.status !== "deleted")
 						.flatMap((each) =>
 							typeof each.body.color === "string"
-								? [each.body.color.toLowerCase()]
+								? [each.body.color.trim().toLowerCase()]
 								: [],
 						),
 				),
