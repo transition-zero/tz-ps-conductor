@@ -31,6 +31,7 @@ export default defineConfig({
 				"gurobi.spec.ts",
 				"welcome.spec.ts",
 				"signed-build.spec.ts",
+				"status-page.spec.ts",
 			],
 			fullyParallel: true,
 			timeout: 30_000,
