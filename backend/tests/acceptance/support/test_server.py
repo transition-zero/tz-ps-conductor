@@ -23,7 +23,11 @@ from tests.support import waits
 _PROBE = "tests/acceptance/support/probes/server_probe.py"
 _ROUTES = "libs/tz_ps_http/src/tz_ps_http/routes.py"
 _MARKER_LINE = "the marker line"
-_PROBE_THAT_NEVER_STOPS = f"import time; print({_MARKER_LINE!r}, flush=True); time.sleep(600)"
+_LINE_WITHOUT_A_NEWLINE = "the line the probe never ends"
+_PROBE_THAT_NEVER_STOPS = (
+    f"import time; print({_MARKER_LINE!r}, flush=True); "
+    f"print({_LINE_WITHOUT_A_NEWLINE!r}, end='', flush=True); time.sleep(600)"
+)
 
 
 def _run_probe(output: Path, *arguments: str) -> list[dict[str, Any]]:
@@ -138,6 +142,7 @@ def probe_that_never_stops() -> Iterator[subprocess.Popen[str]]:
             process.wait()
 
 
+@pytest.mark.slow
 def test_a_stop_timeout_carries_the_servers_output(
     probe_that_never_stops: subprocess.Popen[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -152,9 +157,11 @@ def test_a_stop_timeout_carries_the_servers_output(
     monkeypatch.setattr(waits, "TIMEOUT_SECONDS", 1.0)
 
     # Act
-    with pytest.raises(AssertionError) as raised:
+    with pytest.raises(AssertionError, match="serve to stop did not hold") as raised:
         _stop(probe_that_never_stops, output)
 
     # Assert
-    assert _MARKER_LINE in "".join(getattr(raised.value, "__notes__", []))
+    notes = "".join(getattr(raised.value, "__notes__", []))
+    assert _MARKER_LINE in notes
+    assert _LINE_WITHOUT_A_NEWLINE in notes
     assert probe_that_never_stops.poll() is not None
