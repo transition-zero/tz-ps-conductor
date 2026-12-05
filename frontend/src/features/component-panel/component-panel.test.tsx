@@ -714,6 +714,28 @@ test("Edit shows a saved unbounded value as ∞ and leaves it alone untouched", 
 	]);
 });
 
+test.each(["Control", "Meta"])(
+	"%s+Enter in a field applies the edit to the draft, as Apply to draft does",
+	async (modifier) => {
+		// Arrange
+		const scope = stubScope();
+		const panel = show(
+			{ kind: "edit", row: UNBOUNDED_ROW },
+			{ fields: UNBOUNDED, scope },
+		);
+		await userEvent.type(panel.getByRole("textbox", { name: "p_nom" }), "5");
+
+		// Act
+		await userEvent.keyboard(`{${modifier}>}{Enter}{/${modifier}}`);
+
+		// Assert
+		await waitFor(() => expect(scope.applyEdit).toHaveBeenCalled());
+		expect(vi.mocked(scope.applyEdit).mock.calls[0]?.[1]).toEqual([
+			{ field: "p_nom", value: 1005 },
+		]);
+	},
+);
+
 test("a field that takes an unbounded value names ∞ and -∞ when it refuses one", async () => {
 	// Arrange
 	const panel = show({ kind: "add" }, { fields: UNBOUNDED });

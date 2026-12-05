@@ -1128,6 +1128,7 @@ export function FormPanel({
 		attribute: field.name,
 		component: values.names[0]?.text.trim() || base,
 	});
+	const submitDisabled = submitting || !writable || seeding || waitingOnAxis;
 	return (
 		<>
 			<form
@@ -1142,6 +1143,15 @@ export function FormPanel({
 				}}
 				// An open list's own Escape closes the list, not the panel.
 				onKeyDown={(event) => {
+					if (
+						event.key === "Enter" &&
+						(event.metaKey || event.ctrlKey) &&
+						!event.defaultPrevented
+					) {
+						event.preventDefault();
+						if (!submitDisabled) formElement.current?.requestSubmit();
+						return;
+					}
 					const target = event.target as HTMLElement;
 					if (
 						event.key !== "Escape" ||
@@ -1246,11 +1256,7 @@ export function FormPanel({
 							{t`Cancel`}
 						</Button>
 					)}
-					<Button
-						type="submit"
-						size="lg"
-						disabled={submitting || !writable || seeding || waitingOnAxis}
-					>
+					<Button type="submit" size="lg" disabled={submitDisabled}>
 						{submitting
 							? editRow !== undefined
 								? t`Applying to draft…`
