@@ -257,8 +257,8 @@ describe("Export", () => {
 		expect(await screen.findByText("Exported 1 row as CSV")).toBeVisible();
 		expect(downloads[0]?.fileName).toBe("custom_constraints-filtered.csv");
 		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
-			'"name","expression","description"',
-			'"wind_share","sum(Generator[carrier=""wind""].p) >= 0.4 * sum(Load.p_set)","At least 40% of demand from wind"',
+			'"name","expression","value","slack","dual","binding","description"',
+			'"wind_share","sum(Generator[carrier=""wind""].p) >= 0.4 * sum(Load.p_set)","","","","","At least 40% of demand from wind"',
 		]);
 	});
 

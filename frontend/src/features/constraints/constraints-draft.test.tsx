@@ -2049,8 +2049,8 @@ describe("Export selected", () => {
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		expect(downloads[0]?.fileName).toBe("custom_constraints-selected.csv");
 		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
-			'"name","expression","description"',
-			'"gas_cap","sum(Generator.p_nom) <= 2000",""',
+			'"name","expression","value","slack","dual","binding","description"',
+			'"gas_cap","sum(Generator.p_nom) <= 2000","","","","",""',
 		]);
 	});
 });

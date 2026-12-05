@@ -83,9 +83,11 @@ import {
 	CUSTOM_CONSTRAINTS,
 	GLOBAL_CONSTRAINTS,
 } from "@/features/constraints/constants";
+import { ConstraintCellsPanel } from "@/features/constraints/constraint-cells-panel";
 import { constraintRows } from "@/features/constraints/constraint-draft";
 import { ConstraintPanelSlot } from "@/features/constraints/constraint-panel-slot";
 import { useConstraintEditScope } from "@/features/constraints/use-constraint-edit-scope";
+import { useConstraintResults } from "@/features/constraints/use-constraint-results";
 import { useGlobalConstraintResults } from "@/features/constraints/use-global-constraint-results";
 import {
 	currentName,
@@ -204,6 +206,8 @@ interface SeriesSource {
 interface PanelRequest {
 	source?: PanelSource;
 	series?: SeriesSource;
+	// The custom constraint whose cells the panel shows.
+	cells?: DraftRow;
 	// The panel a series panel opened from, which Back shows again.
 	back?: PanelSource;
 	// Starts the series in the draft, from the data as it stands once the switch is
@@ -521,7 +525,9 @@ export function ComponentsPageCard({
 				: gridFields(description.data, bodies, series),
 		[description.data, bodies, series],
 	);
-	const solved = current?.outputs?.status === "succeeded";
+	const solved =
+		(constraints ? network.data?.status : current?.outputs?.status) ===
+		"succeeded";
 	const globalResults = useGlobalConstraintResults({
 		project,
 		name,
@@ -530,6 +536,15 @@ export function ComponentsPageCard({
 		shown: type === GLOBAL_CONSTRAINTS,
 	});
 	const globals = type === GLOBAL_CONSTRAINTS ? globalResults : undefined;
+	const constraintResults = useConstraintResults({
+		project,
+		name,
+		versionId: current?.version,
+		solved,
+		shown: constraints,
+		onOpenCells: (row) => requestPanel({ cells: row }),
+	});
+	const results = globals ?? (constraints ? constraintResults : undefined);
 	const {
 		atRows,
 		statisticSource,
@@ -563,7 +578,7 @@ export function ComponentsPageCard({
 		versionId: current?.version,
 		outputs: current?.outputs,
 		ready: showsGrid,
-		beside: globals?.beside,
+		beside: results?.beside,
 		enabled: !constraints,
 	});
 	const shownVersion = current?.version;
@@ -589,12 +604,12 @@ export function ComponentsPageCard({
 					},
 		[shownVersion, project, name, version, type, axis, axisError, outputRun],
 	);
-	// The Global constraints' results sit beside mu, so only an export holding mu waits.
-	const allColumnsWait = statisticsWait || globals?.loading === true;
+	// Results sit beside a field, so only an export holding it waits.
+	const allColumnsWait = statisticsWait || results?.loading === true;
 	const shownColumnsWait =
 		statisticsWait ||
-		(globals?.loading === true &&
-			Object.keys(globals.beside).some((field) => visible.has(field)));
+		(results?.loading === true &&
+			Object.keys(results.beside).some((field) => visible.has(field)));
 	// A field the grid has no column for is found, and marked, on the row's name.
 	const columnOf = useCallback(
 		(field: string | undefined) =>
@@ -854,6 +869,17 @@ export function ComponentsPageCard({
 		!draftRows.some((row) => tickId(row) === tickId(panelRow))
 	)
 		setPanel(undefined);
+	// The cells shown close once their row has no cells to show, such as when the draft
+	// changes it.
+	const cellsRow = panel?.cells;
+	const cellsLive =
+		cellsRow === undefined
+			? undefined
+			: draftRows.find((row) => tickId(row) === tickId(cellsRow));
+	const cellsResult =
+		cellsLive === undefined ? undefined : constraintResults.resultOf(cellsLive);
+	const cellsShown = cellsResult?.kind === "cells" ? cellsResult : undefined;
+	if (cellsRow !== undefined && cellsShown === undefined) setPanel(undefined);
 	const seriesCard = useRef<HTMLElement>(null);
 	const seriesOpened = panel?.series === undefined ? undefined : panel.opened;
 	useEffect(() => {
@@ -1096,7 +1122,11 @@ export function ComponentsPageCard({
 		next.source?.mode === panel.source?.mode &&
 		(next.source === undefined ||
 			(panel.source !== undefined &&
-				tickId(next.source.row) === tickId(panel.source.row)));
+				tickId(next.source.row) === tickId(panel.source.row))) &&
+		(next.cells === undefined
+			? panel.cells === undefined
+			: panel.cells !== undefined &&
+				tickId(next.cells) === tickId(panel.cells));
 	const requestPanel = (next: PanelRequest | undefined) => {
 		if (samePanel(next)) {
 			if (next?.series !== undefined) seriesCard.current?.focus();
@@ -1120,6 +1150,12 @@ export function ComponentsPageCard({
 				rowId: (liveSeriesRow ?? from.row).key,
 				colId: from.field.name,
 			});
+	};
+	const closeCells = () => {
+		const back = panel?.cells;
+		requestPanel(undefined);
+		if (back !== undefined && grid.current?.isShown(back.key))
+			setAddedFocus({ rowId: back.key, colId: "result:value" });
 	};
 	// Back to the expression of the row the panel opened on, while it shows.
 	const closeConstraint = () => {
@@ -1318,8 +1354,18 @@ export function ComponentsPageCard({
 		<div {...region}>
 			<PopupContainer value={full ? fullView : undefined}>
 				<GridBesidePanel
-					panelKey={panel?.series === undefined ? "component" : "series"}
-					initial={panel?.series === undefined ? 360 : 400}
+					panelKey={
+						panel?.series !== undefined
+							? "series"
+							: panel?.cells !== undefined
+								? "cells"
+								: "component"
+					}
+					initial={
+						panel?.series === undefined && panel?.cells === undefined
+							? 360
+							: 400
+					}
 					grid={
 						<TypeCard
 							aria-labelledby={title}
@@ -1466,14 +1512,14 @@ export function ComponentsPageCard({
 										}
 									/>
 								)}
-							{solved && globals?.failure !== undefined && (
+							{solved && results?.failure !== undefined && (
 								<p
 									role="alert"
 									className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
 								>
-									{globals.failure.detail === undefined
+									{results.failure.detail === undefined
 										? t`Results could not be read.`
-										: t`Results could not be read. ${globals.failure.detail}`}
+										: t`Results could not be read. ${results.failure.detail}`}
 								</p>
 							)}
 							{error ? (
@@ -1539,11 +1585,11 @@ export function ComponentsPageCard({
 									focusCell={focusCell}
 									onFocusCellUsed={onFocusCellUsed}
 									outputs={shownOutputs}
-									{...(globals && {
-										beside: globals.beside,
-										besideFields: globals.besideFields,
-										nameNote: globals.nameNote,
+									{...(results && {
+										beside: results.beside,
+										besideFields: results.besideFields,
 									})}
+									{...(globals && { nameNote: globals.nameNote })}
 									quickFilter={quickFilter}
 									rowFilter={filtersRows ? rowFilter : undefined}
 									onShownChange={onShownChange}
@@ -1685,8 +1731,39 @@ export function ComponentsPageCard({
 									/>
 								</Card>
 							)) ||
+						(cellsShown !== undefined &&
+							cellsLive !== undefined &&
+							panel !== undefined && (
+								<Card
+									aria-labelledby={panelHeading}
+									className={cn(
+										"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none",
+										barUp && "pb-28",
+									)}
+									onKeyDown={(event) => {
+										if (
+											event.key !== "Escape" ||
+											event.defaultPrevented ||
+											inGridPopup(event.target)
+										)
+											return;
+										event.preventDefault();
+										closeCells();
+									}}
+								>
+									<ConstraintCellsPanel
+										key={panel.opened}
+										network={name}
+										row={cellsLive}
+										result={cellsShown}
+										headingId={panelHeading}
+										onClose={closeCells}
+									/>
+								</Card>
+							)) ||
 						(constraints &&
 							panel !== undefined &&
+							panel.cells === undefined &&
 							network.data !== undefined &&
 							loaded && (
 								<Card

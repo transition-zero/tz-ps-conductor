@@ -6,7 +6,7 @@ const create = (
 	body: Record<string, unknown> = {},
 ) => ({ op: "create", type, name, body });
 
-test("a custom constraint added in a panel, saved and solved, shows in the grid", async ({
+test("a custom constraint added in a panel, saved and solved, reads its binding and dual beside its expression", async ({
 	page,
 	request,
 }) => {
@@ -87,4 +87,6 @@ test("a custom constraint added in a panel, saved and solved, shows in the grid"
 	await expect(row.locator('[col-id="expression"]')).toHaveText(
 		'sum(Generator[carrier="wind"].p) <= 150',
 	);
+	await expect(row.locator('[col-id="result:binding"]')).toHaveText("Yes");
+	await expect(row.locator('[col-id="result:dual"]')).toHaveText("-50");
 });
