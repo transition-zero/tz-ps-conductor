@@ -344,13 +344,14 @@ export function MapTable({
 	const editing =
 		stale === undefined && heldDraft === undefined ? scope : undefined;
 	const start = useStartingValues(editing);
-	// Counts each change of scope and the page closing, so an add whose listings were
-	// read across one writes nothing.
+	// Counts each change of scope, the table closing and the page closing, so an add
+	// whose listings were read across one writes nothing.
 	const scopeGeneration = useRef(0);
-	const scopeKey = useRef(editing?.key);
+	const scopeKey = useRef(`${open}|${editing?.key}`);
 	useLayoutEffect(() => {
-		if (scopeKey.current === editing?.key) return;
-		scopeKey.current = editing?.key;
+		const key = `${open}|${editing?.key}`;
+		if (scopeKey.current === key) return;
+		scopeKey.current = key;
 		scopeGeneration.current += 1;
 	});
 	useLayoutEffect(

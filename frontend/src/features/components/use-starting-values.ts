@@ -46,20 +46,24 @@ export function useStartingValues(
 		// Named against the draft the write runs on, which may have moved on while the
 		// listings were read, and lacks the row being added.
 		return (added, draft) => {
-			const lone = listings.flatMap(({ field, target, items }) => {
-				const names = overlayRows(
-					draft,
-					target.token,
-					target.componentType,
-					items,
-				)
-					.filter((each) => each.status !== "deleted")
-					.map((each) => each.body.name);
-				const [only] = names;
-				return only !== undefined && names.length === 1
-					? [[field, only] as const]
-					: [];
-			});
+			// The listings are at the page's version; a draft resting on another takes none.
+			const read = draft === undefined || draft.baseVersion === base;
+			const lone = (read ? listings : []).flatMap(
+				({ field, target, items }) => {
+					const names = overlayRows(
+						draft,
+						target.token,
+						target.componentType,
+						items,
+					)
+						.filter((each) => each.status !== "deleted")
+						.map((each) => each.body.name);
+					const [only] = names;
+					return only !== undefined && names.length === 1
+						? [[field, only] as const]
+						: [];
+				},
+			);
 			return {
 				...Object.fromEntries(lone),
 				...(colours && {
