@@ -1800,12 +1800,16 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self, key: NetworkKey, commit_sha: str, handover: NetworkHandover
     ) -> bool:
         """The handover takes the mirror's own document with its parquet, never the
-        commit's."""
+        commit's. A figure is written onto a version after its commit, so the mirror's
+        record holds one only from the publish that follows that write: the figures the
+        refs hold are added here, as they are to every other read of a version's
+        document."""
         project, name = _build_segments(key)
         mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
         if mirrored is None:
             return False
-        return write_mirrored_handover(mirrored, handover, self._limits)
+        document = _git.read_document_with_added_figures(self._root, commit_sha, mirrored.document)
+        return write_mirrored_handover(mirrored, document, handover, self._limits)
 
     def _write_the_committed_handover(
         self, key: NetworkKey, commit_sha: str, handover: NetworkHandover

@@ -53,6 +53,7 @@ from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.solved_network import read_network_handover
 from tz_ps_datawarehouse.warehouse import ConstraintsChange
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
+from tz_ps_expressions import StoredFigure, build_figure_key
 from tz_ps_models import (
     ComponentModel,
     CustomConstraint,
@@ -589,6 +590,43 @@ def test_a_handover_taken_from_the_mirror_reads_back_as_the_stored_network(
 
     # Assert
     assert read_network_handover(handover, DuckdbLimits.build_default(tmp_path)) == expected
+
+
+class _PublishRefused(Exception):
+    pass
+
+
+def _refuse_the_publish(warehouse: GitJsonNetworkWarehouse, patch: pytest.MonkeyPatch) -> None:
+    def _refuse(*arguments: Any) -> NoReturn:
+        raise _PublishRefused
+
+    patch.setattr(warehouse, "_publish_version", _refuse)
+
+
+@_NEEDS_THE_MIRROR
+def test_a_handover_from_the_mirror_holds_a_figure_whose_publish_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A figure is written onto a version after its commit, and the publish that follows is
+    what puts it in the mirror's record. A publish that fails leaves the record as it was,
+    and the marker still names it, so the mirror keeps answering without that figure."""
+    # Arrange
+    warehouse, version = _build_warehouse_holding_a_series(tmp_path)
+    key = build_figure_key("capacity")
+    filled = StoredFigure(42.0, 7, "a-definition").serialize()
+    with monkeypatch.context() as refused:
+        _refuse_the_publish(warehouse, refused)
+        with pytest.raises(_PublishRefused):
+            warehouse.write_figures(KEY, {key: filled}, version_id=version.version_id)
+    handover = _build_handover()
+    _refuse_every_extract(monkeypatch)
+
+    # Act
+    warehouse.write_handover(KEY, handover, VersionId.LATEST)
+
+    # Assert
+    read = read_network_handover(handover, DuckdbLimits.build_default(tmp_path))
+    assert read.metadata[key] == filled
 
 
 def test_a_handover_of_an_earlier_version_extracts_it_from_git(

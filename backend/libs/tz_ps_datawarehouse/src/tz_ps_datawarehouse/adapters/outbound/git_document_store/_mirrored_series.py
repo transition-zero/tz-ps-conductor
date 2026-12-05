@@ -1,5 +1,5 @@
 """The current version's document and parquet where the live mirror already holds them,
-so a read of that version runs no git command for its numbers.
+so a read of that version opens the files in place and reads no git blob for its numbers.
 
 ``_json_mirror`` keeps the current version on the filesystem in the layout the
 NON_VERSIONED adapters read, and ``_git.record_mirror_publish`` records the commit it
@@ -30,7 +30,11 @@ of them with no file.
 file for each group, and a group is one file for each part, so neither the document nor a
 count of the mirror's files says how many files a partition has. The commit's tree says,
 and one listing reads it without reading a blob. A file the commit does not hold matters
-as much as a file it does: the handover copies every row of every file it finds.
+as much as a file it does: the handover copies every row of every file it finds. Every
+read that takes the mirror pays for the listing, a series read and an aggregate read as
+well as a handover, because each of those also reads every file of the partitions it
+opens. The listing is one ``git ls-tree`` process, so the process is the cost and not the
+tree: about 8 ms for a tree of one file, and the same for one of 2,048 files.
 
 **The record is read without ``record_lock``.** Taking it would create the record's parent
 directory, which the start-up scan reads as proof that the record was deleted rather than
@@ -212,12 +216,16 @@ def write_mirrored_series(
 
 
 def write_mirrored_handover(
-    mirrored: MirroredSeries, handover: NetworkHandover, limits: DuckdbLimits
+    mirrored: MirroredSeries,
+    document: dict[str, Any],
+    handover: NetworkHandover,
+    limits: DuckdbLimits,
 ) -> bool:
-    """Whether ``handover`` holds the mirror's own document and its rows."""
+    """Whether ``handover`` holds ``document`` and the mirror's rows. ``document`` is built
+    from the mirror's own, never from the commit's."""
     return run_the_mirrors_write(
         mirrored,
-        lambda stored: write_both_objects(handover, mirrored.document, stored, limits),
+        lambda stored: write_both_objects(handover, document, stored, limits),
         handover.discard,
     )
 
