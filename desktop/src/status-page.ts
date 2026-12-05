@@ -4,8 +4,8 @@ export type StatusMode = "start" | "quit" | "crash";
 const MARK = `<svg class="tile" role="img" aria-label="Conductor" viewBox="0 0 156 156" width="112" height="112"><rect width="156" height="156" rx="15" fill="#244BE1"/><g transform="translate(30 36)" fill="#FFFFFF"><path class="s1" d="M2.4 0L31.434 0C40.249 0 54.386 9.028 60 24L2.4 24A2.4 2.4 0 0 1 0 21.6L0 2.4A2.4 2.4 0 0 1 2.4 0Z" fill-opacity="0.5"/><path class="s2" d="M36 34A4 4 0 0 1 40 30L60 30L60 50A4 4 0 0 1 56 54L36 54Z"/><path class="s3" d="M93.6 84L64.566 84C55.751 84 41.614 74.972 36 60L93.6 60A2.4 2.4 0 0 1 96 62.4L96 81.6A2.4 2.4 0 0 1 93.6 84Z" fill-opacity="0.75"/></g></svg>`;
 
 const STYLE = `
-:root{color-scheme:light dark;--bg:#f5f5f4;--fg:#1c1917;--dot:#d6d3d1;--track:#e7e5e4;--start:#244be1;--quit:#78716c;--crash:#b45309}
-@media (prefers-color-scheme:dark){:root{--bg:#121212;--fg:#f7f7f7;--dot:#2e2e2e;--track:#2e2e2e;--start:#5b7bff;--quit:#8a8a8a;--crash:#f59e0b}}
+:root{color-scheme:light dark;--bg:#f5f5f4;--fg:#1c1917;--dot:#d6d3d1;--track:#e7e5e4;--start:#244be1;--crash:#b45309}
+@media (prefers-color-scheme:dark){:root{--bg:#121212;--fg:#f7f7f7;--dot:#2e2e2e;--track:#2e2e2e;--start:#5b7bff;--crash:#f59e0b}}
 body{margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;background:var(--bg) radial-gradient(var(--dot) 1px,transparent 1px) 0 0/24px 24px;color:var(--fg);font:600 17px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.01em;overflow:hidden}
 p{margin:0}
 .mark{position:relative;width:112px;height:112px}
@@ -23,7 +23,7 @@ p{margin:0}
 .start .s3,.crash .s3{animation:s3-in .5s cubic-bezier(.2,.8,.2,1) .59s both,flow 2.4s ease-in-out 1.5s infinite}
 .start p,.start .bar,.crash p,.crash .bar{animation:rise .5s ease-out .7s both}
 .start .fill,.crash .fill{width:40%;animation:sweep 1.5s cubic-bezier(.65,0,.35,1) 1s infinite}
-.quit{--bar:var(--quit)}
+.quit{--bar:var(--start)}
 .quit .tile,.quit p,.quit .bar{animation:fade .4s ease-out both}
 .quit .s1{animation:flow 2.4s ease-in-out .6s infinite}
 .quit .s2{animation:flow 2.4s ease-in-out .45s infinite}
