@@ -19,7 +19,16 @@ from fastapi import FastAPI
 from tz_ps_demo_data import DEMO_PROJECT
 from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS, HttpServerConfig
 from tz_ps_http.cross_site import build_cross_site_policy
-from tz_ps_http.mcp import MCP_OWN_PORT, find_mcp_own_address, is_mcp_on_its_own_port, is_mcp_served
+from tz_ps_http.mcp import (
+    MCP_OWN_PORT,
+    build_state_path,
+    discard_served_url,
+    find_mcp_own_address,
+    find_served_url,
+    is_mcp_on_its_own_port,
+    is_mcp_served,
+    write_served_url,
+)
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
@@ -116,7 +125,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     mcp_parser.add_argument(
         "--url",
-        help="where Conductor serves, by default the config's host and port",
+        help="where Conductor serves, by default the URL the running Conductor recorded, "
+        "or else the config's host and port",
+    )
+    mcp_parser.add_argument(
+        "--root", type=Path, help="the storage root of the Conductor to connect to"
     )
     mcp_parser.set_defaults(run=run_mcp_proxy)
     return parser
@@ -177,6 +190,7 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
                 timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS if serves_mcp else None,
             ),
             open_browser=not args.no_open,
+            state_path=build_state_path(),
         )
     if args.stop_on_stdin_close:
         watched = _detach_stdin()
@@ -233,9 +247,10 @@ def _set_lifespan_startup_reporting(app: FastAPI) -> None:
 
 
 class _ReportingServer(uvicorn.Server):
-    def __init__(self, config: uvicorn.Config, *, open_browser: bool) -> None:
+    def __init__(self, config: uvicorn.Config, *, open_browser: bool, state_path: Path) -> None:
         super().__init__(config)
         self._open_browser = open_browser
+        self._state_path = state_path
 
     @override
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
@@ -261,10 +276,18 @@ class _ReportingServer(uvicorn.Server):
         # resolves to two addresses gets a different port on each.
         address, port = self.servers[0].sockets[0].getsockname()[:2]
         url = build_url(address, port)
+        # Before the report, so a reader of the report finds the record.
+        write_served_url(self._state_path, url)
         print(f"Serving Conductor at {url}", flush=True)
         print(json.dumps({"event": "listening", "url": url}), flush=True)
         if self._open_browser:
             threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+
+    @override
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        # First, so no client finds a server that is stopping.
+        discard_served_url(self._state_path)
+        await super().shutdown(sockets)
 
 
 def _detach_stdin() -> int:
@@ -360,8 +383,11 @@ def run_mcp_proxy(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     base_url = args.url
     if base_url is None:
         http_server = get_config(HttpServerConfig)
+        served_url = find_served_url(build_state_path(args.root))
         if is_mcp_on_its_own_port():
             base_url = build_url("127.0.0.1", MCP_OWN_PORT)
+        elif served_url is not None:
+            base_url = served_url
         elif http_server.port == 0:
             parser.error("the config asks the OS for a port, so pass --url")
         else:

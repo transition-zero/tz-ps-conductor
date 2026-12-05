@@ -67,7 +67,14 @@ would drop those notifications.
 ### Whether it is on
 
 Off by default. `mcp.enabled` defaults to false. There is no `serve --mcp` flag: the
-setting is the switch.
+setting is the switch. It takes only a JSON boolean (`StrictBool`), so a string such as
+`"on"` cannot turn on a server that has no sign-in.
+
+`make dev` and `make serve` read it from the default config file. `serve.sh` passes the
+checkout's storage folder as `tz-ps-http --root`, which lays it over
+`~/tz-ps-conductor/config.json` as `tz-ps-conductor serve --root` does, so every other
+setting there applies. An explicit `TZ_PS_CONDUCTOR_CONFIG` is used alone, and `--root`
+is then refused.
 
 On a loopback host, `serve` mounts `/api/mcp` on the API's own port.
 `is_loopback_host` decides. On any other host it mounts nothing and logs a WARNING
@@ -106,10 +113,18 @@ endpoint.
 
 ### How a client that speaks only stdio finds the server
 
-`tz-ps-conductor mcp` derives the MCP URL from `--url`, or from the configured host
-and port. When `mcp.own_port` is true, that URL is port 8081. `--url`
-may be the base URL or the MCP URL itself. It then sends a `GET` to
-that URL, accepting only JSON. Each failure exits with code 1:
+`tz-ps-conductor mcp` takes the first of these as the MCP URL:
+
+1. `--url`, which may be the base URL or the MCP URL itself.
+2. Port 8081, when `mcp.own_port` is true.
+3. The URL the running server recorded in `state/served-url.json` under the storage root,
+   or under `--root`. `tz-ps-conductor serve` writes it once it listens and removes it as it stops. The
+   record holds the server's pid, and a record whose process has ended is ignored. This
+   finds the desktop app's backend, whose port the app picks and the config does not
+   hold.
+4. The configured host and port.
+
+It then sends a `GET` to that URL, accepting only JSON. Each failure exits with code 1:
 
 - Nothing answers: the message names the URL and says to start Conductor or pass
   `--url`.

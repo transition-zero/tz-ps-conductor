@@ -15,7 +15,7 @@ of turning MCP on.
 
 | | Desktop app | `make dev` (a checkout) | `tz-ps-conductor serve` | Docker image |
 |---|---|---|---|---|
-| **Turn MCP on** | Settings → AI clients | `TZ_PS_CONDUCTOR_CONFIG` with `mcp.enabled` | `mcp.enabled` in `~/tz-ps-conductor/config.json` | `mcp.enabled` in `/data/config.json` |
+| **Turn MCP on** | Settings → AI clients | `mcp.enabled` in `~/tz-ps-conductor/config.json` | `mcp.enabled` in `~/tz-ps-conductor/config.json` | `mcp.enabled` in `/data/config.json` |
 | **MCP address** | `http://127.0.0.1:<port>/api/mcp`, the app's own port | `http://127.0.0.1:8080/api/mcp` | `http://127.0.0.1:8080/api/mcp` | `http://127.0.0.1:8081/api/mcp` |
 | **Data folder** | `~/tz-ps-conductor` | `<checkout>/.context/tz_ps_composer` | `~/tz-ps-conductor` | the folder you mount at `/data` |
 | **Import folder** | `~/tz-ps-conductor/mcp-imports` | `<checkout>/.context/tz_ps_composer/mcp-imports` | `~/tz-ps-conductor/mcp-imports` | `<mounted folder>/mcp-imports` |
@@ -50,17 +50,12 @@ The file holds `{"port": <port>}`, and the address is `http://127.0.0.1:<port>/a
 ### `make dev`
 
 `make dev` starts the API on `127.0.0.1:8080` and the frontend on `:5173`. It keeps its
-data in the checkout, in `.context/tz_ps_composer`, and does not read
-`~/tz-ps-conductor/config.json`.
+data in the checkout, in `.context/tz_ps_composer`. It takes every other setting from
+`~/tz-ps-conductor/config.json`, so set `mcp.enabled` there as for `serve` below, and
+restart `make dev`.
 
-It builds its own `TZ_PS_CONDUCTOR_CONFIG` only when that variable is unset. Set the
-variable to turn MCP on, and name the checkout's data folder in it too. If you leave the
-folder out, the server uses `~/tz-ps-conductor`, the desktop app's folder. Run this from
-the checkout's root:
-
-```bash
-TZ_PS_CONDUCTOR_CONFIG="{\"storage\": {\"root_path\": \"$PWD/.context/tz_ps_composer\"}, \"mcp\": {\"enabled\": true}}" make dev
-```
+When `TZ_PS_CONDUCTOR_CONFIG` is set, `make dev` uses that config alone, data folder
+included.
 
 The address is `http://127.0.0.1:8080/api/mcp`, on the API's port. Do not use the
 frontend's port, `5173`.
@@ -194,8 +189,9 @@ Open **Settings → Developer → Edit Config**, add the server to
 
 If you installed Conductor with `pip` or `uv`, its own bridge needs no Node.js: use
 `"command": "tz-ps-conductor", "args": ["mcp", "--url", "<address>"]`. Without `--url` it
-takes the host and port from `~/tz-ps-conductor/config.json`, which does not hold the
-desktop app's port.
+finds the address that the running Conductor recorded in its data folder, so it finds the
+desktop app's port too. Add `"--root", "<folder>"` when Conductor keeps its data in a
+folder other than the default.
 
 ## 3. Check it works
 

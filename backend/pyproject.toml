@@ -76,9 +76,8 @@ dev = [
     "types-pyyaml>=6.0.12.20260724",
     "pandas-stubs>=3.1.0",
     "import-linter>=2",
-    "httpx>=0.27",
-    # starlette's TestClient answers httpx2 responses whenever httpx2 is installed, as mcp
-    # installs it, so the steps that hold a TestClient response type it from httpx2.
+    # The tests' one HTTP client. starlette's TestClient answers httpx2 responses whenever
+    # httpx2 is installed, as mcp installs it, so the tests use httpx2 and not httpx.
     "httpx2>=2.16",
     # Validates response bodies against contracts/openapi/core-api.yaml in the scenarios.
     "jsonschema>=4.26",

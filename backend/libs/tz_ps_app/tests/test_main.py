@@ -684,6 +684,28 @@ def test_closing_stdin_stops_serve_and_dbos_cleanly(
     assert "INFO uvicorn.error Application shutdown complete." in written
 
 
+def test_serve_records_its_url_while_it_runs_and_removes_it_when_it_stops(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    served = start_serve(root, "--port", "0", "--stop-on-stdin-close")
+    url = _read_listening_url(served)
+    record = root / "state" / "served-url.json"
+    assert json.loads(record.read_text(encoding="utf-8")) == {
+        "url": url,
+        "pid": served.process.pid,
+    }
+    assert served.process.stdin is not None
+
+    # Act
+    served.process.stdin.close()
+    served.process.wait(timeout=_SHUTDOWN_TIMEOUT_SECONDS)
+
+    # Assert
+    assert not record.exists()
+
+
 @contextlib.contextmanager
 def _freeze(server: PostgresServer) -> Iterator[None]:
     # The postmaster first, so it forks no backend after its children are listed.
