@@ -9469,6 +9469,10 @@ msgstr "Time series"
 msgid "Time window"
 msgstr "Time window"
 
+#: src/components/chart/time-window.tsx
+msgid "Time window for all cards"
+msgstr "Time window for all cards"
+
 #: src/features/runs/use-failure-words.ts
 msgid "timed out"
 msgstr "timed out"

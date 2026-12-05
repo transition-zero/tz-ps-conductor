@@ -4869,12 +4869,19 @@ test("Set up this chart opens the editor, and Full view opens it with the panel 
 
 const CARRIER_WIND = { key: "carrier", operator: "in", values: ["wind"] };
 
+const windowOf = ({ offset, length }: { offset: number; length: number }) => {
+	const labels = current.timesteps ?? LABELS;
+	return { from: labels[offset], to: labels[offset + length - 1] };
+};
+
 const filtered = (
 	filter: readonly object[] = [CARRIER_WIND],
 	window?: { offset: number; length: number },
 ) =>
 	`${PAGE}/default?filter=${encodeURIComponent(JSON.stringify(filter))}${
-		window ? `&window=${encodeURIComponent(JSON.stringify(window))}` : ""
+		window
+			? `&window=${encodeURIComponent(JSON.stringify(windowOf(window)))}`
+			: ""
 	}`;
 
 // A line holds no carrier, so the page's carrier condition leaves it out.
@@ -5018,7 +5025,7 @@ test("the page filter and window are in the address, kept across dashboards and 
 	);
 	expect(router.state.location.search).toEqual({
 		filter: [CARRIER_WIND],
-		window,
+		window: windowOf(window),
 	});
 	await choose("Marginal cost by carrier", "Duplicate");
 	await pastSavePause();
@@ -5081,24 +5088,40 @@ test("Reset zoom returns a chart over time to the page's window", async () => {
 	).toBeNull();
 });
 
-test("a page window that runs past the network's snapshots is ignored", async () => {
+test.each([
+	[
+		"runs past the network's snapshots",
+		{ from: LABELS[LABELS.length - 2], to: "2099-01-01T00:00" },
+	],
+	["is shorter than a zoom", { from: LABELS[6], to: LABELS[10] }],
+	["ends before it starts", { from: LABELS[12], to: LABELS[6] }],
+	["is not a pair of labels", { offset: 6, length: 12 }],
+	["is a string", "6"],
+])("a page window that %s is ignored", async (_, window) => {
 	// Arrange
 	current = { ...current, component_counts: { loads: 5 } };
-	serve([presetCard("demand")]);
+	respond = (body) =>
+		body.group_by?.includes("time") ? answer(body) : tableAnswer(body);
+	serve([
+		presetCard("demand"),
+		{ ...TABLE, columns: [attribute("Generator.p_max_pu")], sort: null },
+	]);
 
 	// Act
 	await renderWithRouter({
-		initialLocation: filtered([], { offset: LABELS.length - 2, length: 12 }),
+		initialLocation: `${PAGE}/default?window=${encodeURIComponent(JSON.stringify(window))}`,
 	});
 
 	// Assert
 	await card("Demand over time");
+	await findGrid(await card("p_max_pu by carrier"));
 	await waitFor(() => expect(sent("Load.p_set").length).toBeGreaterThan(0));
 	expect(
-		sent("Load.p_set").some(
-			({ body }) => (body.time?.offset ?? 0) >= LABELS.length - 2,
-		),
-	).toBe(false);
+		sent("Load.p_set").every(({ body }) => (body.time?.offset ?? 0) === 0),
+	).toBe(true);
+	expect(sent("Generator.p_max_pu").map(({ body }) => body.time)).toEqual([
+		undefined,
+	]);
 });
 
 test("a chart over time zoomed away then back to an empty page window by hand says the period holds nothing", async () => {
@@ -5175,6 +5198,9 @@ test("a chart by a category of a value over time downloads the page window it sh
 		router.navigate({ href: filtered([], { offset: 30, length: 6 }) }),
 	);
 	await within(chart).findByText("Nothing to chart");
+	expect(
+		within(chart).getByText("Nothing to show for this period."),
+	).toBeVisible();
 
 	// Act
 	await exportAs(chart, "Download CSV");
@@ -5185,6 +5211,44 @@ test("a chart by a category of a value over time downloads the page window it sh
 		offset: 30,
 		limit: 6,
 	});
+});
+
+test("a daily chart over time whose new page window holds no values downloads no values", async () => {
+	// Arrange
+	current = { ...current, component_counts: { loads: 5 } };
+	serve([presetCard("demand", { resolution: "daily" })]);
+	respond = (body) => {
+		const answered = answer(body);
+		return body.time?.offset === 6
+			? {
+					...answered,
+					series: answered.series.map((series) => ({
+						...series,
+						values: series.values.map(() => null),
+					})),
+				}
+			: answered;
+	};
+	const { router } = await renderWithRouter({
+		initialLocation: filtered([], { offset: 0, length: 24 }),
+	});
+	await waitFor(() => expect(titles()).toHaveLength(1));
+	const chart = await card(titles()[0] as string);
+	await within(chart).findByRole("img");
+	await act(async () =>
+		router.navigate({ href: filtered([], { offset: 6, length: 6 }) }),
+	);
+	await within(chart).findByText("Nothing to show for this period.");
+
+	// Act
+	await exportAs(chart, "Download CSV");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const lines = (await downloads[0]?.text)?.split("\r\n") ?? [];
+	expect(
+		lines.slice(1).filter((line) => /\d/.test(line.split(",").at(-1) ?? "")),
+	).toEqual([]);
 });
 
 test("a window picked in the toolbar goes into the address", async () => {
@@ -5200,12 +5264,12 @@ test("a window picked in the toolbar goes into the address", async () => {
 	// Assert
 	await waitFor(() =>
 		expect(router.state.location.search).toMatchObject({
-			window: { offset: 6, length: 12 },
+			window: windowOf({ offset: 6, length: 12 }),
 		}),
 	);
 });
 
-test("a metric over time reads the page's window, and a count of it and a static metric do not", async () => {
+test("a metric reads the page's window, over time or static, and a count does not", async () => {
 	// Arrange
 	const metric = (id: string, expression: string, aggregate: "sum" | "count") =>
 		({
@@ -5249,10 +5313,12 @@ test("a metric over time reads the page's window, and a count of it and a static
 	);
 	await waitFor(() =>
 		expect(sent("Generator.p_nom").map(({ body }) => body.time)).toContainEqual(
-			undefined,
+			{
+				offset: 6,
+				limit: 12,
+			},
 		),
 	);
-	expect(sent("Generator.p_nom").every(({ body }) => !body.time)).toBe(true);
 });
 
 test("a new page window replaces a chart's own zoom", async () => {
@@ -5536,7 +5602,7 @@ test("a table of three formulas loads with one request, sorted by its first, lar
 	]);
 });
 
-test("a table of one formula over time reads the page's window, and one of a static formula does not", async () => {
+test("a table reads the page's window, whether its formula varies over time or not", async () => {
 	// Arrange
 	respond = tableAnswer;
 	serve([
@@ -5561,7 +5627,7 @@ test("a table of one formula over time reads the page's window, and one of a sta
 		{ offset: 6, limit: 12 },
 	]);
 	expect(sent("Generator.p_nom").map(({ body }) => body.time)).toEqual([
-		undefined,
+		{ offset: 6, limit: 12 },
 	]);
 });
 

@@ -284,7 +284,9 @@ export function ChartTimeWindow({
 						className={page ? "bg-card max-sm:px-2" : "font-normal"}
 					>
 						<CalendarRangeIcon />
-						<span className="sr-only">{t`Time window`}</span>
+						<span className="sr-only">
+							{page ? t`Time window for all cards` : t`Time window`}
+						</span>
 						<span className={cn("tabular-nums", page && "max-sm:sr-only")}>
 							{range}
 						</span>

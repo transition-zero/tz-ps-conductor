@@ -17,6 +17,8 @@ import { NO_FILTER } from "@/features/visualisation/constants";
 import {
 	PAGE_KEYS,
 	type PageSearch,
+	windowAt,
+	windowLabels,
 } from "@/features/visualisation/dashboards";
 import {
 	type ChartFilterCondition,
@@ -87,6 +89,7 @@ export function PageFilter({
 }: PageFilterProps) {
 	const { t } = useLingui();
 	const conditions = page.filter ?? [];
+	const labels = network.timesteps ?? [];
 	const read = filterable ? pageDescriptions(descriptions) : undefined;
 	// Rows being written, some with no value yet, while the popover is open.
 	const [rows, setRows] = useState<readonly ChartFilterCondition[] | null>(
@@ -207,11 +210,13 @@ export function PageFilter({
 				</Popover>
 			)}
 			<PageFilterWindow
-				labels={network.timesteps ?? []}
-				window={page.window ?? null}
+				labels={labels}
+				window={windowAt(labels, page.window)}
 				onChange={(window) => {
 					const { window: _, ...rest } = page;
-					onChange(window ? { ...rest, window } : rest);
+					onChange(
+						window ? { ...rest, window: windowLabels(labels, window) } : rest,
+					);
 				}}
 			/>
 		</>

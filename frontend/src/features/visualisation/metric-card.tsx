@@ -28,17 +28,9 @@ export interface MetricCardProps {
 	label?: string;
 	/** The grip and the ⋯ menu, shown at the top right on hover and focus. */
 	actions?: ReactNode;
-	/** Whether the formula varies over time, so the page's window narrows it. */
-	varies?: boolean;
 }
 
-export function MetricCard({
-	network,
-	card,
-	label,
-	actions,
-	varies = false,
-}: MetricCardProps) {
+export function MetricCard({ network, card, label, actions }: MetricCardProps) {
 	const { t } = useLingui();
 	const { conditions, window: pageWindow } = usePageFilter();
 	const [ref, near] = useNearViewport<HTMLElement>();
@@ -50,7 +42,7 @@ export function MetricCard({
 	});
 	const paged = pageConditions(conditions);
 	const reduced =
-		varies && pageWindow
+		pageWindow && source.kind === "formula" && source.aggregate !== "count"
 			? { offset: pageWindow.offset, limit: pageWindow.length }
 			: undefined;
 	const number = metricQuery(card, { time: reduced });

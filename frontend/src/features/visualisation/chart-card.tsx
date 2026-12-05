@@ -316,9 +316,9 @@ export function ChartCard({
 			catalogue.builtIns,
 		],
 	);
-	// A chart by a category of a value over time reads the page's window, reduced.
+	// A chart by a category reads the page's window, reduced.
 	const reducedWindow =
-		!overTime && pageWindow && formulaShape?.time
+		!overTime && pageWindow
 			? { offset: pageWindow.offset, limit: pageWindow.length }
 			: undefined;
 	// A resolution steps down only once the server refuses it: the series an answer
@@ -350,7 +350,6 @@ export function ChartCard({
 	const [zoomPageKey, setZoomPageKey] = useState(pageKey);
 	if (zoomPageKey !== pageKey) {
 		setZoomPageKey(pageKey);
-		clearTimeout(pause.current);
 		setAsked(undefined);
 		setShown(undefined);
 	}
@@ -451,6 +450,11 @@ export function ChartCard({
 		held.current = committed;
 	}, [committed]);
 	useEffect(() => () => clearTimeout(pause.current), []);
+	// A zoom paused under an earlier page window is dropped when its timer fires.
+	const committedPageKey = useRef(pageKey);
+	useEffect(() => {
+		committedPageKey.current = pageKey;
+	}, [pageKey]);
 	// A change of options starts the chart over, on its opening window with no hidden entries.
 	const startOver = () => {
 		clearTimeout(pause.current);
@@ -470,7 +474,9 @@ export function ChartCard({
 	const onWindowChange = useCallback((window: ChartWindow | null) => {
 		setShown(window);
 		clearTimeout(pause.current);
+		const key = committedPageKey.current;
 		pause.current = setTimeout(() => {
+			if (key !== committedPageKey.current) return;
 			if (window === null || !covers(held.current, window)) setAsked(window);
 		}, ZOOM_PAUSE);
 	}, []);
@@ -608,7 +614,7 @@ export function ChartCard({
 	else if (view?.empty && error === null && !query.isPlaceholderData)
 		state = (
 			<ChartCardState title={t`Nothing to chart`}>
-				{asked !== null && sameWindow(asked, pageWindow)
+				{reducedWindow || (asked !== null && sameWindow(asked, pageWindow))
 					? t`Nothing to show for this period.`
 					: t`No component gives this formula a value.`}
 			</ChartCardState>
@@ -787,7 +793,9 @@ export function ChartCard({
 	const dataDisabled = settings.value === null || noSnapshots || unsolved;
 	const tableRequest = beyond
 		? wholeDrawn
-		: overTime && last.current?.chart === identity
+		: overTime &&
+				!sameWindow(asked, pageWindow) &&
+				last.current?.chart === identity
 			? last.current.request
 			: asking;
 	const queryClient = useQueryClient();

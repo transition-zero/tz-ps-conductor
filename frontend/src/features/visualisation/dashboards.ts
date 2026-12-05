@@ -7,6 +7,7 @@ import {
 	listNetworkViews,
 } from "@tz-ps-conductor/sdk/generated/views/views";
 import type { ChartWindow } from "@/components/chart";
+import { MIN_ZOOM } from "@/components/chart/time";
 import type { CardSearch } from "@/features/shell/tab-links";
 import type { CardContent, Dashboard } from "@/features/visualisation/model";
 import { readView, STARTING_IDS } from "@/features/visualisation/views";
@@ -115,19 +116,41 @@ export interface CardEditing extends CardSearch {
 /** The keys the page filter offers: those most component types hold, and one step through a bus. */
 export const PAGE_KEYS: readonly string[] = ["carrier", "bus", "bus.carrier"];
 
+/** The labels of a page window's first and last snapshot, so a link keeps its dates. */
+export interface PageWindow {
+	from: string;
+	to: string;
+}
+
 /** The page filter as the dashboard's address holds it. */
 export interface PageSearch {
 	filter?: FilterCondition[];
-	window?: ChartWindow;
+	window?: PageWindow;
 }
 
-const isWindow = (window: unknown): window is ChartWindow =>
-	typeof window === "object" &&
-	window !== null &&
-	Number.isInteger((window as ChartWindow).offset) &&
-	Number.isInteger((window as ChartWindow).length) &&
-	(window as ChartWindow).offset >= 0 &&
-	(window as ChartWindow).length > 0;
+const isWindow = (window: unknown): window is PageWindow => {
+	const { from, to } = (window ?? {}) as PageWindow;
+	return typeof from === "string" && typeof to === "string";
+};
+
+/** Null where `labels` hold neither end, or the window is shorter than a zoom. */
+export function windowAt(
+	labels: readonly string[],
+	window: PageWindow | undefined,
+): ChartWindow | null {
+	if (window === undefined) return null;
+	const offset = labels.indexOf(window.from);
+	const length = labels.indexOf(window.to) - offset + 1;
+	return offset >= 0 && length >= MIN_ZOOM ? { offset, length } : null;
+}
+
+export const windowLabels = (
+	labels: readonly string[],
+	{ offset, length }: ChartWindow,
+): PageWindow => ({
+	from: labels[offset] ?? "",
+	to: labels[offset + length - 1] ?? "",
+});
 
 const isCondition = (condition: unknown): condition is FilterCondition => {
 	const { key, operator, values } = (condition ?? {}) as FilterCondition;

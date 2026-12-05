@@ -87,6 +87,7 @@ import {
 	type PageSearch,
 	savedLink,
 	sayGone,
+	windowAt,
 } from "@/features/visualisation/dashboards";
 import { followedType } from "@/features/visualisation/filters";
 import {
@@ -117,7 +118,6 @@ import {
 	carrierLooks,
 	markdownName,
 	readableMeasures,
-	shapeOf,
 	titleOf,
 } from "@/features/visualisation/utils";
 import { isApiNotFound } from "@/lib/errors";
@@ -373,7 +373,7 @@ function VisualisationTabCharts({
 	version,
 	dashboard,
 	editing,
-	page: held,
+	page: pageFilter,
 	onCover,
 	saveState,
 	onChange,
@@ -615,17 +615,12 @@ function VisualisationTabCharts({
 	].filter((read) => read.isError);
 	const add = (kind: CardContent["kind"]) => edit(NEW_CARD, { kind });
 	const filterable = framework.toLowerCase() === "pypsa";
-	const snapshots = network.timesteps?.length ?? 0;
-	const pageFilter = useMemo((): PageSearch => {
-		const { window, ...rest } = held;
-		return window && window.offset + window.length <= snapshots ? held : rest;
-	}, [held, snapshots]);
 	const pageContext = useMemo(
 		() => ({
 			conditions: filterable ? (pageFilter.filter ?? []) : [],
-			window: pageFilter.window ?? null,
+			window: windowAt(network.timesteps ?? [], pageFilter.window),
 		}),
-		[filterable, pageFilter],
+		[filterable, pageFilter, network.timesteps],
 	);
 	const page = (body?: ReactNode) => (
 		<PageFilterContext value={pageContext}>
@@ -756,16 +751,6 @@ function VisualisationTabCharts({
 						: card.kind === "unreadable"
 							? card.label
 							: "";
-	const varies = (card: Card) =>
-		card.kind === "metric" &&
-		card.source.kind === "formula" &&
-		card.source.aggregate !== "count" &&
-		shapeOf(
-			card.source.value.expression,
-			catalogue.descriptions,
-			catalogue.measures,
-			catalogue.builtIns,
-		)?.time === true;
 	const size = (id: string, change: (card: Card) => Partial<Card>) =>
 		onChange((held) =>
 			held.map((card) =>
@@ -874,12 +859,7 @@ function VisualisationTabCharts({
 		const label = metricLabel(i18n, target, facts);
 		editorCard = sized(
 			target,
-			<MetricCard
-				network={network}
-				card={target}
-				label={label}
-				varies={varies(target)}
-			/>,
+			<MetricCard network={network} card={target} label={label} />,
 		);
 		editorPanel = (
 			<MetricSettings
@@ -1221,7 +1201,6 @@ function VisualisationTabCharts({
 														network={network}
 														card={card}
 														label={title}
-														varies={varies(card)}
 														actions={
 															<>
 																{grip}
