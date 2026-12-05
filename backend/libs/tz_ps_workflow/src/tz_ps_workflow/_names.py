@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import keyword
 import re
+import unicodedata
 from typing import Final
 
 from tz_ps_workflow.errors import MalformedNameError, ReservedNameError
@@ -68,6 +69,12 @@ def validate_keyword_name(step_id: str, name: str) -> None:
         raise ReservedNameError(f"step {step_id!r} takes the keyword 'id', which its call passes")
     if not name.isidentifier() or keyword.iskeyword(name):
         raise MalformedNameError(f"step {step_id!r} takes the keyword {name!r}, not a Python name")
+    # Python reads an identifier in its NFKC form, so the generated call would pass 'ｉｄ' as id.
+    read = unicodedata.normalize("NFKC", name)
+    if read != name:
+        raise MalformedNameError(
+            f"step {step_id!r} takes the keyword {name!r}, which Python reads as {read!r}"
+        )
 
 
 def build_python_name(name: str) -> str:
