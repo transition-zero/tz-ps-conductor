@@ -116,6 +116,7 @@ from tz_ps_conductor.expression_checks import (
     build_constraint_check,
     has_result_reference,
     remove_refused_constraints,
+    remove_refused_derived_values,
     validate_constraints,
     validate_derived_values,
     validate_expression_names,
@@ -311,6 +312,7 @@ class Network:
         framework = _get_registered(framework) if isinstance(framework, str) else framework
         inner_model = framework.import_network(network, name=name)
         remove_refused_constraints(inner_model)
+        remove_refused_derived_values(inner_model)
         return cls._build_around(inner_model)
 
     @classmethod

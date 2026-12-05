@@ -152,6 +152,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rena
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
     find_mirrored_series,
     find_the_mirrors_answer,
+    write_mirrored_handover,
     write_mirrored_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_document import (
@@ -1619,13 +1620,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def write_handover(
         self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
     ) -> None:
-        _, name = _build_segments(key)
+        """The current version's parquet sits in the mirror, where the copy reads it as it
+        stands. An older version's is a blob, so it is extracted out of git first."""
         commit_sha = self._get_commit_sha(key, _find_named_version(version_id))
-        with TemporaryDirectory() as scratch:
-            stored = _git.extract_series(self._root, commit_sha, Path(scratch), self._limits)
-            self._write_the_handover(
-                handover, self._read_document_at_commit(name, commit_sha), stored
-            )
+        if not self._write_the_mirrored_handover(key, commit_sha, handover):
+            self._write_the_committed_handover(key, commit_sha, handover)
         logger.debug("wrote the input handover for network %r (project %r)", key.name, key.project)
 
     def write_input_series(
@@ -1884,11 +1883,30 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             components,
         )
 
-    def _write_the_handover(
-        self, handover: NetworkHandover, document: dict[str, Any], stored: StoredSeries
+    def _write_the_mirrored_handover(
+        self, key: NetworkKey, commit_sha: str, handover: NetworkHandover
+    ) -> bool:
+        """The handover takes the mirror's own document with its parquet, never the
+        commit's. A figure is written onto a version after its commit, so the mirror's
+        record holds one only from the publish that follows that write: the figures the
+        refs hold are added here, as they are to every other read of a version's
+        document."""
+        project, name = _build_segments(key)
+        mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
+        if mirrored is None:
+            return False
+        document = _git.read_document_with_added_figures(self._root, commit_sha, mirrored.document)
+        return write_mirrored_handover(mirrored, document, handover, self._limits)
+
+    def _write_the_committed_handover(
+        self, key: NetworkKey, commit_sha: str, handover: NetworkHandover
     ) -> None:
+        _, name = _build_segments(key)
         try:
-            write_both_objects(handover, document, stored, self._limits)
+            with TemporaryDirectory() as scratch:
+                stored = _git.extract_series(self._root, commit_sha, Path(scratch), self._limits)
+                document = self._read_document_at_commit(name, commit_sha)
+                write_both_objects(handover, document, stored, self._limits)
         except Exception:
             # The write commits when its stream closes, so what it left behind
             # reads as a whole object.

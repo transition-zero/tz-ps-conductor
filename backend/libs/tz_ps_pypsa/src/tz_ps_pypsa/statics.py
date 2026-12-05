@@ -30,6 +30,7 @@ from tz_ps_pypsa.component_names import (
     find_name_changes,
     log_name_changes,
 )
+from tz_ps_pypsa.conductor_import import import_derived_values, import_description
 from tz_ps_pypsa.constraint_import import import_constraints
 from tz_ps_pypsa.invalid_values import (
     find_invalid_fields,
@@ -600,7 +601,10 @@ def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> Netw
             raise
         raise _build_untyped_refusal(problems, failure) from failure
 
-    import_constraints(base_model, getattr(pypsa_network, "meta", None))
+    meta = getattr(pypsa_network, "meta", None)
+    import_description(base_model, meta)
+    import_derived_values(base_model, meta)
+    import_constraints(base_model, meta)
     _log_negative_capacities(base_model)
     problems = kept.list_problems()
     if problems:
