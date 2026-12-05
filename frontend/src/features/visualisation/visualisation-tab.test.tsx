@@ -5130,7 +5130,7 @@ test("a chart over time zoomed away then back to an empty page window by hand sa
 			windowsSent("Load.p_set").map(({ body }) => body.time),
 		).toContainEqual({ offset: 26, limit: 6 }),
 	);
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			href: filtered([CARRIER_WIND], { offset: 6, length: 12 }),
 		}),
@@ -5171,7 +5171,7 @@ test("a chart by a category of a value over time downloads the page window it sh
 	await waitFor(() => expect(titles()).toHaveLength(1));
 	const chart = await card(titles()[0] as string);
 	await within(chart).findByRole("img");
-	await act(() =>
+	await act(async () =>
 		router.navigate({ href: filtered([], { offset: 30, length: 6 }) }),
 	);
 	await within(chart).findByText("Nothing to chart");
@@ -5274,7 +5274,7 @@ test("a new page window replaces a chart's own zoom", async () => {
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({ href: filtered([], { offset: 30, length: 6 }) }),
 	);
 
@@ -5319,7 +5319,7 @@ test("a page window set to, then cleared from, the chart's first week replaces i
 	await zoom();
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({ href: filtered([], { offset: 0, length: 168 }) }),
 	);
 
@@ -5333,7 +5333,7 @@ test("a page window set to, then cleared from, the chart's first week replaces i
 	await zoom();
 
 	// Act
-	await act(() => router.navigate({ href: filtered([]) }));
+	await act(async () => router.navigate({ href: filtered([]) }));
 
 	// Assert
 	await firstWeekShown();
