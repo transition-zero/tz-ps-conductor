@@ -1322,3 +1322,32 @@ test("a constraint added with no expression while Save waits for the draft to be
 	).toBeVisible();
 	expect(batches).toEqual([]);
 });
+
+test("a constraint added with an expression of spaces alone keeps Save off, listed with the required fields left empty", async () => {
+	// Arrange
+	storeDraft(
+		[],
+		[
+			{
+				op: "create",
+				type: "custom_constraints",
+				name: "New custom constraint 1",
+				id: "n1",
+				body: { expression: "   " },
+			},
+		],
+	);
+	await open();
+
+	// Act
+	const dialog = await openSave();
+
+	// Assert
+	expect(
+		within(
+			dialog.getByRole("list", { name: "Required fields left empty" }),
+		).getByText("New custom constraint 1"),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: /^Save v/ })).toBeDisabled();
+	expect(batches).toEqual([]);
+});
