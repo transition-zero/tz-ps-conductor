@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 const create = (
 	type: string,
@@ -6,7 +6,21 @@ const create = (
 	body: Record<string, unknown> = {},
 ) => ({ op: "create", type, name, body });
 
-test("a custom constraint added in a panel, saved and solved, reads its binding and dual beside its expression", async ({
+async function saveVersion(page: Page) {
+	await page.getByRole("button", { name: "Save version" }).click();
+	const save = page.getByRole("dialog", { name: "Save a new version" });
+	await save.getByRole("button", { name: /^Save v/ }).click();
+	await expect(save).toBeHidden();
+}
+
+async function openRowMenu(page: Page, row: string, item: string) {
+	await page
+		.locator(`[row-id="${row}"] [col-id="name"]`)
+		.click({ button: "right" });
+	await page.getByRole("menuitem", { name: item }).click();
+}
+
+test("custom constraints added, duplicated and edited in the shared form, saved and solved, read their binding and dual beside their expressions", async ({
 	page,
 	request,
 }) => {
@@ -60,17 +74,32 @@ test("a custom constraint added in a panel, saved and solved, reads its binding 
 		.getByRole("button", { name: "More ways to add custom constraints" })
 		.click();
 	await page.getByRole("menuitem", { name: "Add in a panel…" }).click();
-	const panel = page.getByRole("region", { name: "New custom constraint" });
-	await panel.getByLabel("Name").fill("wind_cap");
-	await panel
-		.getByRole("textbox", { name: "Expression" })
+	const added = page.getByRole("form", { name: "Add custom constraints" });
+	await added.getByLabel("Name", { exact: true }).fill("wind_cap");
+	await added
+		.getByRole("textbox", { name: "expression" })
 		.fill('sum(Generator[carrier="wind"].p) <= 150');
-	await expect(panel.getByText("Checks out")).toBeVisible();
-	await panel.getByRole("button", { name: "Apply to draft" }).click();
-	await page.getByRole("button", { name: "Save version" }).click();
-	const save = page.getByRole("dialog", { name: "Save a new version" });
-	await save.getByRole("button", { name: /^Save v/ }).click();
-	await expect(save).toBeHidden();
+	await expect(added.getByText("Checks out")).toBeVisible();
+	await added.getByRole("button", { name: "Add to draft" }).click();
+	await saveVersion(page);
+	await openRowMenu(page, "wind_cap", "Duplicate…");
+	const copy = page.getByRole("form", { name: "Duplicate wind_cap" });
+	await expect(copy.getByLabel("Name", { exact: true })).toHaveValue(
+		"wind_cap 2",
+	);
+	await copy
+		.getByRole("textbox", { name: "expression" })
+		.fill('sum(Generator[carrier="wind"].p) <= 180');
+	await expect(copy.getByText("Checks out")).toBeVisible();
+	await copy.getByRole("button", { name: "Add to draft" }).click();
+	await openRowMenu(page, "wind_cap", "Edit…");
+	const edit = page.getByRole("form", { name: "Edit wind_cap" });
+	await edit
+		.getByLabel("description", { exact: true })
+		.fill("Wind's output cap");
+	await expect(edit.getByText("Checks out")).toBeVisible();
+	await edit.getByRole("button", { name: "Apply to draft" }).click();
+	await saveVersion(page);
 	await page.getByRole("button", { name: "Solve", exact: true }).click();
 	const solve = page.getByRole("dialog", { name: "Solve zonal?" });
 	await solve.getByRole("button", { name: "Solve", exact: true }).click();
@@ -87,6 +116,14 @@ test("a custom constraint added in a panel, saved and solved, reads its binding 
 	await expect(row.locator('[col-id="expression"]')).toHaveText(
 		'sum(Generator[carrier="wind"].p) <= 150',
 	);
+	await expect(row.locator('[col-id="description"]')).toHaveText(
+		"Wind's output cap",
+	);
 	await expect(row.locator('[col-id="result:binding"]')).toHaveText("Yes");
 	await expect(row.locator('[col-id="result:dual"]')).toHaveText("-50");
+	const copied = page.locator('[row-id="wind_cap 2"]');
+	await expect(copied.locator('[col-id="expression"]')).toHaveText(
+		'sum(Generator[carrier="wind"].p) <= 180',
+	);
+	await expect(copied.locator('[col-id="result:binding"]')).toHaveText("No");
 });

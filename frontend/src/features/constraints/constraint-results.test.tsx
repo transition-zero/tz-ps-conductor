@@ -2,11 +2,17 @@ import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/ca
 import type {
 	CellValues,
 	Constraint,
+	ConstraintCheckRequest,
 	ConstraintResult,
 	NetworkResults,
 	NetworkVersion,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkResultsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getCheckNetworkConstraintsMockHandler,
+	getGetNetworkResultsMockHandler,
+	getPreviewNetworkExpressionMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
@@ -1235,4 +1241,63 @@ test("a draft edit to a constraint whose cells are open closes them, and its Und
 	// Assert
 	await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
 	expect(screen.queryByRole("region", { name: "gas_per_zone" })).toBeNull();
+});
+
+test("opening a constraint's cells while the form holds input asks to discard it first", async () => {
+	// Arrange
+	solved([WIND, PER_ZONE], [SINGLE[0] as ConstraintResult, CELLS]);
+	server.use(
+		getGetFrameworkConstraintVocabularyMockHandler({
+			quantities: [],
+			filter_keys: [],
+			measure_keys: [],
+		}),
+		getCheckNetworkConstraintsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as ConstraintCheckRequest;
+			return {
+				constraints: body.constraints.map(({ name }) => ({
+					name,
+					problems: [],
+					quantities: [],
+				})),
+			};
+		}),
+		getPreviewNetworkExpressionMockHandler({
+			version_id: "v7",
+			timesteps: [],
+			matched: 0,
+			components: [],
+			value: null,
+			problem: null,
+		}),
+	);
+	await open();
+	await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: cell("wind_share", "name"),
+	});
+	await userEvent.click(await screen.findByRole("menuitem", { name: "Edit…" }));
+	const form = await screen.findByRole("form", { name: "Edit wind_share" });
+	await userEvent.type(within(form).getByLabelText("description"), "Wind");
+
+	// Act
+	await userEvent.click(
+		within(cell("gas_per_zone", "result:value")).getByRole("button", {
+			name: /cells$/,
+		}),
+	);
+
+	// Assert
+	const asking = await screen.findByRole("dialog", {
+		name: "Discard your input?",
+	});
+	expect(
+		screen.queryByRole("region", { name: "gas_per_zone" }),
+	).not.toBeInTheDocument();
+	await userEvent.click(
+		within(asking).getByRole("button", { name: "Discard" }),
+	);
+	const panel = await screen.findByRole("region", { name: "gas_per_zone" });
+	await waitFor(() => expect(panelRows(panel)).toHaveLength(6));
 });

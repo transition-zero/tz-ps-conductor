@@ -302,21 +302,6 @@ const EDGES = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, "gu");
 /** A name as the API takes it: without the whitespace Python strips at either end. */
 export const trimName = (text: string) => text.replace(EDGES, "");
 
-/**
- * The name for a copy of `source`: its trailing number counted on, or ` 2` and up,
- * past every name in `taken`, ignoring case.
- *
- * @example copyName("gas_cap", ["gas_cap", "GAS_CAP 2"]) // "gas_cap 3"
- */
-export function copyName(source: string, taken: readonly string[]): string {
-	const numbered = /^(.*?)(\d+)$/.exec(source);
-	const [, prefix = `${source} `, digits = "1"] = numbered ?? [];
-	for (let next = BigInt(digits) + 1n; ; next++) {
-		const name = `${prefix}${String(next).padStart(digits.length, "0")}`;
-		if (constraintNameInUse(name, taken) === undefined) return name;
-	}
-}
-
 export const revertConstraintCells = (
 	part: Draft,
 	cells: readonly { row: DraftRow; field: string }[],

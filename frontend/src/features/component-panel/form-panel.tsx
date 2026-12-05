@@ -12,6 +12,7 @@ import type {
 	PanelMode,
 } from "@/features/component-panel/component-panel";
 import { BOXED, MOST_NAMES } from "@/features/component-panel/constants";
+import { ExpressionField } from "@/features/component-panel/expression-field";
 import {
 	GroupedFields,
 	type Reveal,
@@ -43,13 +44,14 @@ import {
 	hasNoValue,
 	loneReferenceTarget,
 	nameAfter,
-	nameProblem,
 	nextFreeName,
 	parseTyped,
 	senseWarning,
 	stepsOf,
 	unboundedAsGlyph,
 } from "@/features/components/utils";
+import { isExpressionField } from "@/features/constraints/constants";
+import { useConstraintCheckContext } from "@/features/constraints/use-constraint-check-context";
 import type { DraftRow } from "@/features/drafts/draft";
 import { componentPart, seriesPart } from "@/features/drafts/record";
 import {
@@ -220,6 +222,36 @@ export function FormPanel({
 	});
 	const references = useReferenceNames(editing, inputs);
 	const inUse = editing.namesInUse(editRow?.key ?? "");
+	// The first name `next` gives that the type's own rule takes, which may refuse more
+	// than `inUse` holds, such as the same name in another case.
+	const freeName = (
+		next: (taken: ReadonlySet<string>) => string,
+		taken: ReadonlySet<string>,
+	) => {
+		const held = new Set(taken);
+		for (;;) {
+			const name = next(held);
+			if (editing.nameProblem(name) === undefined) return name;
+			held.add(name);
+		}
+	};
+	const checkSource = useConstraintCheckContext();
+	const expressive = (field: FieldDescription) =>
+		checkSource !== undefined && isExpressionField(editing.type, field.name);
+	// Opened on a row, the form starts in its expression rather than its name.
+	const expressionFirst = row !== undefined && inputs.some(expressive);
+	const [blocked, setBlockedKeys] = useState<ReadonlySet<string>>(new Set());
+	const setBlocked = useCallback(
+		(key: string, is: boolean) =>
+			setBlockedKeys((current) => {
+				if (current.has(key) === is) return current;
+				const next = new Set(current);
+				if (is) next.add(key);
+				else next.delete(key);
+				return next;
+			}),
+		[],
+	);
 	const { one, other } = noun;
 	const base = t`New ${one}`;
 	const [defaults] = useState<FormValues>(() => ({
@@ -229,7 +261,10 @@ export function FormPanel({
 				text:
 					editRow !== undefined
 						? editRow.body.name
-						: nextFreeName(row?.body.name ?? base, inUse),
+						: freeName(
+								(taken) => nextFreeName(row?.body.name ?? base, taken),
+								inUse,
+							),
 			},
 		],
 		values: textsOf(inputs, row),
@@ -324,7 +359,7 @@ export function FormPanel({
 		const trimmed = names.map((entry) => entry.text.trim());
 		return trimmed.map(
 			(name, index) =>
-				nameProblem(name, editRow?.body.name ?? "", inUse) ??
+				editing.nameProblem(names[index]?.text ?? "", editRow) ??
 				(trimmed.indexOf(name) < index
 					? t`${name} is listed twice.`
 					: undefined),
@@ -370,6 +405,10 @@ export function FormPanel({
 	const valueError = (field: FieldDescription, text: string) => {
 		const parsed = parseTyped(field, text);
 		if ("error" in parsed) return parsed.error;
+		const refused = expressive(field)
+			? undefined
+			: editing.fieldProblem?.(field.name, text);
+		if (refused !== undefined) return refused;
 		const listed = references.get(field.name);
 		// An untouched reference in an Edit may name a saved component the draft
 		// renames, which the save's cascade moves.
@@ -976,6 +1015,69 @@ export function FormPanel({
 								{separate}
 							</span>
 						);
+					if (expressive(field) && checkSource !== undefined) {
+						const key = keyOf(field.name);
+						const required = field.required === true;
+						if (cells !== undefined) {
+							const labels = cellNames(values.names);
+							return (
+								<PanelRow
+									id={id}
+									label={display}
+									attribute={field.name}
+									description={field.description}
+									required={required}
+									action={action}
+									group
+								>
+									{values.names.map((entry, index) => {
+										const text = cells[entry.id] ?? "";
+										const name = labels[index] ?? "";
+										return (
+											<ExpressionField
+												key={entry.id}
+												id={`${id}-${entry.id}`}
+												source={checkSource}
+												label={t`${display} for ${name}`}
+												required={required}
+												value={text}
+												row={undefined}
+												error={attempted ? valueError(field, text) : undefined}
+												onChange={(next) =>
+													form.setFieldValue("separate", (current) => ({
+														...current,
+														[key]: { ...current[key], [entry.id]: next },
+													}))
+												}
+												blockKey={`${key}:${entry.id}`}
+												onBlocked={setBlocked}
+											/>
+										);
+									})}
+								</PanelRow>
+							);
+						}
+						const error = attempted ? input.state.meta.errors[0] : undefined;
+						return (
+							<div className="flex flex-col gap-1">
+								<ExpressionField
+									id={id}
+									source={checkSource}
+									label={field.name}
+									required={required}
+									value={input.state.value ?? ""}
+									row={editRow}
+									error={typeof error === "string" ? error : undefined}
+									autoFocus={expressionFirst && !standing}
+									onChange={input.handleChange}
+									onBlur={input.handleBlur}
+									blockKey={key}
+									onBlocked={setBlocked}
+								/>
+								{action}
+							</div>
+						);
+					}
 					if (cells !== undefined) {
 						const labels = cellNames(values.names);
 						return (
@@ -1146,7 +1248,7 @@ export function FormPanel({
 								<InputGroupInput
 									id={id}
 									className="px-3"
-									autoFocus={!standing}
+									autoFocus={!standing && !expressionFirst}
 									value={entries[0]?.text ?? ""}
 									aria-required
 									aria-invalid={error !== undefined}
@@ -1204,7 +1306,10 @@ export function FormPanel({
 							const trimmed = entries.map((entry) => entry.text.trim());
 							const taken = new Set([...inUse, ...trimmed]);
 							const added = fresh([
-								nameAfter(trimmed[after] ?? "", taken, base),
+								freeName(
+									(held) => nameAfter(trimmed[after] ?? "", held, base),
+									taken,
+								),
 							]);
 							const above = entries[after]?.id ?? -1;
 							reshapeSeparate((cells) => ({
@@ -1259,7 +1364,8 @@ export function FormPanel({
 		attribute: field.name,
 		component: values.names[0]?.text.trim() || base,
 	});
-	const submitDisabled = submitting || !writable || seeding || waitingOnAxis;
+	const submitDisabled =
+		submitting || !writable || seeding || waitingOnAxis || blocked.size > 0;
 	return (
 		<>
 			<form

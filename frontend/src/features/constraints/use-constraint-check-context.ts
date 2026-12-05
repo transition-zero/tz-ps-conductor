@@ -1,0 +1,99 @@
+import type {
+	ComponentDraft,
+	Constraint,
+	Network,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { createContext, use, useMemo } from "react";
+import { tickId } from "@/features/components/utils";
+import {
+	constraintNameKey,
+	rowConstraint,
+} from "@/features/constraints/constraint-draft";
+import { type DraftRow, toBatch } from "@/features/drafts/draft";
+import { componentPart } from "@/features/drafts/record";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import type { ExpressionNetwork } from "@/features/expressions/expression-editor";
+import type { ExpressionPreviewSource } from "@/features/expressions/expression-reference";
+import { networkPreview } from "@/features/expressions/preview";
+
+/** What a form's expression field is checked and previewed against. */
+export interface ConstraintCheckSource {
+	network: ExpressionNetwork;
+	// The draft's base with its component operations, so a draft behind the network is
+	// checked where it applies; none without a draft.
+	draft: ComponentDraft | undefined;
+	// The list the draft leaves that a check sends, an expression's own place among them
+	// given by `at`.
+	constraints: readonly Constraint[];
+	// The place of `row`'s expression in `constraints`; one not in it goes last.
+	at: (row: DraftRow | undefined) => number;
+	preview: ExpressionPreviewSource;
+}
+
+export const ConstraintCheckContext = createContext<
+	ConstraintCheckSource | undefined
+>(undefined);
+
+export const useConstraintCheckContext = () => use(ConstraintCheckContext);
+
+const asText = (value: unknown) => (typeof value === "string" ? value : "");
+
+/**
+ * The check source for a network's custom constraints as `rows` show them, or none
+ * before the network is read. A blank expression is left out of the list, which the
+ * check would refuse; a stale draft can add a name the current version has since taken,
+ * so each name goes once, the first, and Re-apply settles the clash.
+ */
+export function useConstraintCheckSource({
+	project,
+	name,
+	version,
+	network,
+	rows,
+}: {
+	project: string;
+	name: string;
+	version: string | undefined;
+	network: Network | undefined;
+	rows: readonly DraftRow[];
+}): ConstraintCheckSource | undefined {
+	const record = useDraftRecord(project, name, version === undefined);
+	const components = componentPart(record);
+	const draftBase = record?.baseVersion;
+	const draft = useMemo((): ComponentDraft | undefined => {
+		if (draftBase === undefined) return undefined;
+		const operations =
+			components === undefined
+				? []
+				: toBatch(components, "", "").batch.operations;
+		return { version_id: draftBase, operations };
+	}, [components, draftBase]);
+	const checked = useMemo(() => {
+		const seen = new Set<string>();
+		return rows.filter((row) => {
+			if (row.status === "deleted") return false;
+			if (asText(row.body.expression).trim() === "") return false;
+			const key = constraintNameKey(asText(row.body.name));
+			if (seen.has(key)) return false;
+			seen.add(key);
+			return true;
+		});
+	}, [rows]);
+	const constraints = useMemo(() => checked.map(rowConstraint), [checked]);
+	return useMemo(() => {
+		if (network === undefined) return undefined;
+		return {
+			network,
+			draft,
+			constraints,
+			at: (row) => {
+				const at =
+					row === undefined
+						? -1
+						: checked.findIndex((each) => tickId(each) === tickId(row));
+				return at === -1 ? constraints.length : at;
+			},
+			preview: networkPreview(network, "constraint", draft),
+		};
+	}, [network, draft, constraints, checked]);
+}
