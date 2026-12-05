@@ -1,3 +1,5 @@
+import type { DesktopWelcome } from "@/features/welcome/desktop-bridge";
+
 /** The desktop app's `DesktopProductTips` (`desktop/src/product-tips.ts`). */
 export interface DesktopProductTips {
 	/** `undefined` until Userpilot may load. */
@@ -12,6 +14,7 @@ declare global {
 		desktop?: {
 			/** Absent from a desktop build older than its product tips. */
 			readonly productTips?: DesktopProductTips;
+			readonly welcome?: DesktopWelcome;
 		};
 	}
 }

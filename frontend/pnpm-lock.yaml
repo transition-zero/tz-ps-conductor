@@ -209,7 +209,7 @@ importers:
         version: 31.0.1(@noble/hashes@2.4.0)
       lighthouse:
         specifier: ^13.6.0
-        version: 13.6.0(rollup@4.69.2)(supports-color@7.2.0)
+        version: 13.6.0(ajv@8.20.0)(rollup@4.69.2)(supports-color@7.2.0)
       msw:
         specifier: ^3.0.8
         version: 3.0.8(@types/node@26.6.11)(supports-color@7.2.0)(typescript@7.0.2)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0))
@@ -6545,12 +6545,12 @@ snapshots:
 
   ag-stack@36.3.0: {}
 
-  ajv-formats@2.1.1:
-    dependencies:
+  ajv-formats@2.1.1(ajv@8.20.0):
+    optionalDependencies:
       ajv: 8.20.0
 
-  ajv-formats@3.0.1:
-    dependencies:
+  ajv-formats@3.0.1(ajv@8.20.0):
+    optionalDependencies:
       ajv: 8.20.0
 
   ajv@8.20.0:
@@ -6766,7 +6766,7 @@ snapshots:
   conf@10.2.0:
     dependencies:
       ajv: 8.20.0
-      ajv-formats: 2.1.1
+      ajv-formats: 2.1.1(ajv@8.20.0)
       atomically: 1.7.0
       debounce-fn: 4.0.0
       dot-prop: 6.0.1
@@ -7351,11 +7351,11 @@ snapshots:
 
   lighthouse-stack-packs@1.12.3: {}
 
-  lighthouse@13.6.0(rollup@4.69.2)(supports-color@7.2.0):
+  lighthouse@13.6.0(ajv@8.20.0)(rollup@4.69.2)(supports-color@7.2.0):
     dependencies:
       '@paulirish/trace_engine': 0.0.67
       '@sentry/node': 11.18.0(rollup@4.69.2)
-      ajv-formats: 3.0.1
+      ajv-formats: 3.0.1(ajv@8.20.0)
       axe-core: 4.14.0
       chrome-launcher: 1.2.3(supports-color@7.2.0)
       configstore: 8.0.0
@@ -7376,6 +7376,7 @@ snapshots:
       yargs: 18.2.0
       yargs-parser: 22.0.0
     transitivePeerDependencies:
+      - ajv
       - bufferutil
       - proxy-agent
       - rollup
