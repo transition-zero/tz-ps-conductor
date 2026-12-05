@@ -957,14 +957,8 @@ class ComponentModel(NamedModel):
         self.set_parameter(parameter, check_capability=False)
 
     def list_series_attributes(self) -> list[str]:
-        """Every attribute whose value in force is a per-timestep series, from both
-        stores."""
-        explicit = [
-            attribute
-            for attribute, parameter in self._explicit_parameters.items()
-            if parameter.value_kind is ValueKind.SERIES
-        ]
-        return [*self._series_field_names(), *explicit]
+        """Every attribute whose value in force is a per-timestep series."""
+        return list(self._series_field_names())
 
     def _series_field_names(self) -> frozenset[str]:
         """The attributes whose current value is a series."""

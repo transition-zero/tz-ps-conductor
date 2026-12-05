@@ -138,6 +138,7 @@ class _RowFault(NamedTuple):
 
 class _UnmappedValues(NamedTuple):
     held: list[dict[str, Any]]
+    unstorable: list[list[tuple[str, Any]]]
     fault: _RowFault | None
 
 
@@ -151,6 +152,11 @@ class _RowValues(NamedTuple):
     unmapped: list[dict[str, Any]]
     """The columns the framework declares nothing about."""
 
+    unstorable: list[list[tuple[str, Any]]]
+    """Each column and value a component cannot hold, for the row that holds it. Said out
+    loud by the row loop as it reaches each row, so a row the loop never reaches draws no
+    warning."""
+
     fault: _RowFault | None = None
     """The first row no column read could type, where one of them could not.
 
@@ -163,15 +169,19 @@ def _build_row_values(
     statics: pd.DataFrame,
     defaults: Mapping[str, Any],
     undeclared: Sequence[str],
-    component_type: str,
     names_to_keep: set[str] | None,
 ) -> _RowValues:
     built = _build_built_rows_mask(statics, names_to_keep)
     attributes, fault = _build_attributes_by_row(
         statics, _list_mapped_fields(statics, defaults), defaults, built
     )
-    unmapped = _build_unmapped_by_row(statics, undeclared, component_type, built, fault)
-    return _RowValues(attributes, unmapped.held, _find_the_earlier_fault(fault, unmapped.fault))
+    unmapped = _build_unmapped_by_row(statics, undeclared, built)
+    return _RowValues(
+        attributes,
+        unmapped.held,
+        unmapped.unstorable,
+        _find_the_earlier_fault(fault, unmapped.fault),
+    )
 
 
 def _build_built_rows_mask(
@@ -196,6 +206,16 @@ def _list_mapped_fields(statics: pd.DataFrame, defaults: Mapping[str, Any]) -> l
     return [field for field in defaults if field in columns and field in row_fields]
 
 
+def _get_first_column(statics: pd.DataFrame, name: str) -> pd.Series:
+    """The column of that name, and the first of them where the frame holds two.
+
+    ``statics[name]`` answers a frame for a name held twice, which no read here can take.
+    The first is the one a row held under that name before this reader worked by column.
+    """
+    held = statics[name]
+    return held.iloc[:, 0] if isinstance(held, pd.DataFrame) else held
+
+
 def _build_attributes_by_row(
     statics: pd.DataFrame,
     fields: Sequence[str],
@@ -205,9 +225,10 @@ def _build_attributes_by_row(
     held: list[dict[str, Any]] = [{} for _ in range(len(statics))]
     fault: _RowFault | None = None
     for field in fields:
-        read = _build_non_default_mask(statics[field], defaults[field], built)
+        values = _get_first_column(statics, field)
+        read = _build_non_default_mask(values, defaults[field], built)
         fault = _find_the_earlier_fault(fault, read.fault)
-        for position, value in _iterate_values_at(statics[field], read.mask):
+        for position, value in _iterate_values_at(values, read.mask):
             held[position][field] = value
     return held, fault
 
@@ -243,19 +264,44 @@ def _build_non_default_mask(
         return _build_mask_cell_by_cell(values, default, built)
     if _is_missing(default):
         return _ColumnRead(~values.isna().to_numpy() & built, None)
+    if _is_beyond_the_exact_integers(values, default):
+        return _build_mask_cell_by_cell(values, default, built)
     compared = (_as_float64_when_narrower(values) == default).fillna(False)
     return _ColumnRead(~np.asarray(compared, dtype=bool) & built, None)
+
+
+_LARGEST_EXACT_FLOAT_INTEGER = 2**53
+"""Above this an integer has no 64-bit float of its own, so two integers one apart share
+one float."""
+
+
+def _is_beyond_the_exact_integers(values: pd.Series, default: Any) -> bool:
+    """Whether an integer column must be compared cell by cell.
+
+    A comparison of an integer column against a float default takes both to float, which
+    reads a value one apart from a default this large as equal to it. Python's own
+    comparison, which the cell walk makes, is exact.
+    """
+    if getattr(_read_backing_dtype(values), "kind", "") not in "iu":
+        return False
+    return isinstance(default, float) and abs(default) >= _LARGEST_EXACT_FLOAT_INTEGER
+
+
+def _read_backing_dtype(values: pd.Series) -> Any:
+    """The numpy dtype behind the column's own, which a nullable or sparse dtype wraps."""
+    dtype: Any = values.dtype
+    return getattr(dtype, "numpy_dtype", getattr(dtype, "subtype", dtype))
 
 
 def _as_float64_when_narrower(values: pd.Series) -> pd.Series:
     """A float narrower than 64 bits compared against a 64-bit default takes the narrower
     width, which reads a value that differs from the default as equal to it.
 
-    A dtype that reports no width, such as a sparse one, is left as it stands: the
-    comparison is then the one pandas makes for that dtype.
+    A sparse dtype is read by the dtype behind it, so a narrow sparse float is widened to
+    a dense ``Float64`` too.
     """
     dtype: Any = values.dtype
-    backing: Any = getattr(dtype, "numpy_dtype", getattr(dtype, "subtype", dtype))
+    backing: Any = _read_backing_dtype(values)
     if getattr(backing, "kind", "") != "f" or getattr(backing, "itemsize", 8) >= 8:
         return values
     return values.astype(
@@ -288,9 +334,7 @@ def _iterate_values_at(
 def _build_unmapped_by_row(
     statics: pd.DataFrame,
     undeclared: Sequence[str],
-    component_type: str,
     built: npt.NDArray[np.bool_],
-    held_fault: _RowFault | None,
 ) -> _UnmappedValues:
     """The values of the columns the framework declares nothing about.
 
@@ -305,20 +349,17 @@ def _build_unmapped_by_row(
     undeclared column is precisely where a name like ``x-coord`` turns up.
     """
     held: list[dict[str, Any]] = [{} for _ in range(len(statics))]
-    unstorable: list[tuple[int, str, Any]] = []
+    unstorable: list[list[tuple[str, Any]]] = [[] for _ in range(len(statics))]
     fault: _RowFault | None = None
     for column in undeclared:
-        read = _build_held_values(statics[column], built)
+        read = _build_held_values(_get_first_column(statics, column), built)
         fault = _find_the_earlier_fault(fault, read.fault)
         for position, value in read.values:
             if ComponentModel.is_metadata_value(value):
                 held[position][column] = value
             else:
-                unstorable.append((position, column, value))
-    _log_every_unstorable_value(
-        unstorable, statics.index, component_type, _find_the_earlier_fault(fault, held_fault)
-    )
-    return _UnmappedValues(held, fault)
+                unstorable[position].append((column, value))
+    return _UnmappedValues(held, unstorable, fault)
 
 
 class _HeldValues(NamedTuple):
@@ -343,17 +384,12 @@ def _build_held_values(values: pd.Series, built: npt.NDArray[np.bool_]) -> _Held
 
 
 def _log_every_unstorable_value(
-    unstorable: Sequence[tuple[int, str, Any]],
-    names: pd.Index,
-    component_type: str,
-    fault: _RowFault | None,
+    unstorable: Sequence[tuple[str, Any]], component_type: str, component_name: str
 ) -> None:
-    """In row order, and only for a row the import reaches: the fault stops the group, and
-    the cap on how many words the user is given takes the first of them."""
-    for position, column, value in sorted(unstorable, key=lambda found: (found[0], found[1])):
-        if fault is not None and position >= fault.position:
-            continue
-        _log_unstorable_value(value, component_type, str(names[position]), column)
+    """In column order, because the cap on how many words the user is given takes the
+    first of them."""
+    for column, value in sorted(unstorable, key=lambda found: found[0]):
+        _log_unstorable_value(value, component_type, component_name, column)
 
 
 def _log_unstorable_value(
@@ -532,7 +568,7 @@ def _import_statics(
     refused: set[ComponentKey] = set()
     undeclared = _build_undeclared_columns(statics, declared)
     _log_case_clashes(undeclared, declared, component_type)
-    rows = _build_row_values(statics, defaults, undeclared, component_type, names_to_keep)
+    rows = _build_row_values(statics, defaults, undeclared, names_to_keep)
     try:
         for position, component in enumerate(statics.itertuples(index=True)):
             if rows.fault is not None and position == rows.fault.position:
@@ -552,6 +588,9 @@ def _import_statics(
                 continue
 
             ## Build and validate a component
+            _log_every_unstorable_value(
+                rows.unstorable[position], component_type, str(component_name)
+            )
             metadata = rows.attributes[position]
             metadata["name"] = component_name
             metadata["component_type"] = component_type

@@ -21,16 +21,26 @@ _OBJECT_KINDS = frozenset({"blob", "tree", "commit", "tag"})
 _NANOSECONDS = 1_000_000_000
 
 
-class _FileStamp(NamedTuple):
+class FileStamp(NamedTuple):
     size: int
     modified_ns: int
+    identity: int
+    """``pack-refs`` replaces the file by a rename, which a coarse modified time can hide."""
 
-    def is_alike_to_git(self, other: _FileStamp) -> bool:
+    def is_alike_to_git(self, other: FileStamp) -> bool:
         """Git for Windows keeps a file's modified time to the second."""
         return (
             self.size == other.size
             and self.modified_ns // _NANOSECONDS == other.modified_ns // _NANOSECONDS
         )
+
+
+def read_file_stamp(path: Path) -> FileStamp | None:
+    try:
+        found = path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return FileStamp(found.st_size, found.st_mtime_ns, found.st_ino)
 
 
 class GitObject(NamedTuple):
@@ -56,7 +66,7 @@ class GitReader:
     ) -> None:
         self._git_dir = str((root / ".git").absolute())
         self._packed_refs = Path(self._git_dir) / "packed-refs"
-        self._packed_refs_read: _FileStamp | None = None
+        self._packed_refs_read: FileStamp | None = None
         self._build_command = build_command
         self._unset = tuple(unset)
         self._lock = threading.Lock()
@@ -83,7 +93,7 @@ class GitReader:
             return None
         logger.debug("asking git cat-file %s %s", request, revision)
         with self._lock:
-            before = self._read_packed_refs_stamp()
+            before = read_file_stamp(self._packed_refs)
             if (
                 before is not None
                 and self._packed_refs_read is not None
@@ -103,20 +113,13 @@ class GitReader:
                         failure,
                     )
                 raise
-            after = self._read_packed_refs_stamp()
+            after = read_file_stamp(self._packed_refs)
             if before != after:
                 # Which of the two git read is unknown.
                 self._discard_process()
             self._packed_refs_read = after
         logger.debug("git cat-file %s %s answered", request, revision)
         return answer
-
-    def _read_packed_refs_stamp(self) -> _FileStamp | None:
-        try:
-            found = self._packed_refs.stat()
-        except FileNotFoundError:
-            return None
-        return _FileStamp(found.st_size, found.st_mtime_ns)
 
     def _start(self) -> subprocess.Popen[bytes]:
         environment = {name: value for name, value in os.environ.items() if name not in self._unset}

@@ -685,7 +685,7 @@ test("a new current version keeps the map preview drawn while its map loads, the
 
 	// Act
 	current = { ...current, version_id: "v3" };
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	await waitFor(() => expect(asked).toContain("v3"));
@@ -711,11 +711,11 @@ test("returning to a cached earlier version fits the preview to that version's b
 	});
 	await (await networkCard()).findByTestId("map");
 	const v1Bounds = mapDouble.built?.initialViewState?.bounds;
-	await act(() => router.history.push(`${NETWORK}/versions/v0`));
+	await act(async () => router.history.push(`${NETWORK}/versions/v0`));
 	await waitFor(() => expect(drawnBusNames()).toEqual(["East", "West"]));
 
 	// Act
-	await act(() => router.history.push(`${NETWORK}/versions/v1`));
+	await act(async () => router.history.push(`${NETWORK}/versions/v1`));
 
 	// Assert
 	await waitFor(() => expect(drawnBusNames()).toEqual(["North", "South"]));
@@ -1164,7 +1164,7 @@ test("a failed refresh of Weightings or Last solve shows the problem, not the fa
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		Promise.all([
 			queryClient.refetchQueries({
 				queryKey: getGetNetworkSnapshotWeightingsQueryKey("gb", "zonal"),
@@ -1203,7 +1203,7 @@ test("a failed refresh of the framework's types shows the problem and Try again 
 	failing = true;
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
 		}),
@@ -1294,7 +1294,7 @@ test("a framework known to declare no buses keeps no Network card after a failed
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getListFrameworkComponentTypesQueryKey("Calliope"),
 		}),
@@ -1306,7 +1306,7 @@ test("a framework known to declare no buses keeps no Network card after a failed
 			getListFrameworkComponentTypesQueryKey("Calliope"),
 		)?.status,
 	).toBe("error");
-	await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 	expect(screen.queryByRole("heading", { name: "Network" })).toBeNull();
 	expect(screen.queryByRole("link", { name: "Open map" })).toBeNull();
 });

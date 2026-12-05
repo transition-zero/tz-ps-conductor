@@ -14,10 +14,12 @@ import type {
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	type CSSProperties,
+	type KeyboardEvent as ReactKeyboardEvent,
 	useCallback,
 	useEffect,
 	useEffectEvent,
 	useId,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -52,6 +54,7 @@ import { useAddWay } from "@/features/components/use-add-way";
 import { useColumnViews } from "@/features/components/use-column-views";
 import { useDeleteComponents } from "@/features/components/use-delete-components";
 import type { EditScope } from "@/features/components/use-edit-scope";
+import { useStartingValues } from "@/features/components/use-starting-values";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeList } from "@/features/components/use-type-list";
 import { useTypeReferences } from "@/features/components/use-type-references";
@@ -67,6 +70,7 @@ import {
 	readOnlyNames,
 	referenceFields,
 	referenceRowsQueryOptions,
+	seriesChangedNames,
 	stepsOf,
 	tableOf,
 	tickId,
@@ -127,6 +131,7 @@ import { Card } from "@/ui/card";
 import {
 	CopyIcon,
 	DownloadIcon,
+	ListFilterIcon,
 	Loader2Icon,
 	Maximize2Icon,
 	Minimize2Icon,
@@ -135,6 +140,7 @@ import {
 	XIcon,
 } from "@/ui/icons";
 import { toast, useToastContainer } from "@/ui/toast";
+import { Toggle } from "@/ui/toggle";
 
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
@@ -364,8 +370,6 @@ export function ComponentsPageCard({
 	});
 	const only = useMemo(() => new Set(readOnlyNames(typed)), [typed]);
 	const askedToAdd = new URLSearchParams(typed).has("add");
-	// `only` names saved names, so a row the draft renames stays shown.
-	const rowFilter = useCallback((row: DraftRow) => only.has(row.key), [only]);
 	const counts = network.data?.component_counts ?? {};
 	const summary = typeItems?.find((each) => each.url_token === type);
 	const label = typeLabel(type);
@@ -494,6 +498,22 @@ export function ComponentsPageCard({
 		network: network.data,
 		versionId: current?.version,
 	});
+	const changedOnly =
+		version === undefined && new URLSearchParams(typed).has("changed");
+	const changedKeys = useMemo(() => {
+		const keys = seriesChangedNames(savedSeries, draftSeries, series);
+		for (const row of draftRows)
+			if (row.status !== undefined || row.changed.length > 0) keys.add(row.key);
+		return keys;
+	}, [savedSeries, draftSeries, series, draftRows]);
+	const filtersRows = only.size > 0 || changedOnly;
+	// `only` names saved names, so a row the draft renames stays shown.
+	const rowFilter = useCallback(
+		(row: DraftRow) =>
+			(only.size === 0 || only.has(row.key)) &&
+			(!changedOnly || changedKeys.has(row.key)),
+		[only, changedOnly, changedKeys],
+	);
 	const fields = useMemo(
 		() =>
 			description.data === undefined
@@ -546,6 +566,12 @@ export function ComponentsPageCard({
 		beside: globals?.beside,
 	});
 	const shownVersion = current?.version;
+	// A failed refresh keeps the previous read's run, which may be an earlier solve's.
+	const outputRun = atRows.isError
+		? null
+		: statisticSource === undefined
+			? undefined
+			: (statisticSource.results_run_id ?? null);
 	const hoverCard = useMemo(
 		(): SeriesCardContext | undefined =>
 			shownVersion === undefined
@@ -558,8 +584,9 @@ export function ComponentsPageCard({
 						type,
 						timesteps: axis,
 						axisError,
+						run: outputRun,
 					},
-		[shownVersion, project, name, version, type, axis, axisError],
+		[shownVersion, project, name, version, type, axis, axisError, outputRun],
 	);
 	// The Global constraints' results sit beside mu, so only an export holding mu waits.
 	const allColumnsWait = statisticsWait || globals?.loading === true;
@@ -693,6 +720,22 @@ export function ComponentsPageCard({
 		fields: shownFields,
 		rows: current,
 	});
+	const start = useStartingValues(editing);
+	// Counts each change of scope and the page closing, so an add whose listings were
+	// read across one writes nothing.
+	const scopeGeneration = useRef(0);
+	const scopeKey = useRef(editing?.key);
+	useLayoutEffect(() => {
+		if (scopeKey.current === editing?.key) return;
+		scopeKey.current = editing?.key;
+		scopeGeneration.current += 1;
+	});
+	useLayoutEffect(
+		() => () => {
+			scopeGeneration.current += 1;
+		},
+		[],
+	);
 	// A row carries its component type while the type list is read again.
 	const noun = useMemo(() => {
 		const kind = componentType || (items[0]?.component_type ?? "");
@@ -763,11 +806,14 @@ export function ComponentsPageCard({
 			});
 	};
 	// Only the Add menu changes what its main click remembers.
-	const addRow = (remember: boolean) => {
+	const addRow = async (remember: boolean) => {
 		if (editing === undefined) return;
 		unhide();
 		const base = noun.one;
-		const added = editing.addRow(t`New ${base}`);
+		const generation = scopeGeneration.current;
+		const starting = await start();
+		if (scopeGeneration.current !== generation) return;
+		const added = editing.addRow(t`New ${base}`, starting);
 		if (added === undefined) return;
 		if (remember) useAddWay.getState().setWay("row");
 		setAddedFocus({ rowId: added, colId: "name" });
@@ -1170,6 +1216,25 @@ export function ComponentsPageCard({
 	const onlyTicked = liveTicked.length === 1 ? liveTicked[0] : undefined;
 	const addsRows = version === undefined && editing !== undefined;
 	const barUp = showsGrid && editing !== undefined && liveTicked.length > 0;
+	const [bar, setBar] = useState<HTMLDivElement | null>(null);
+	// Captured ahead of the grid, whose own Delete and Backspace clear the selected cells.
+	const deleteTicked = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+		const target = event.target as HTMLElement;
+		if (
+			(event.key !== "Delete" && event.key !== "Backspace") ||
+			event.metaKey ||
+			event.ctrlKey ||
+			event.altKey ||
+			!barUp ||
+			target.tagName === "INPUT" ||
+			target.tagName === "TEXTAREA" ||
+			target.isContentEditable
+		)
+			return;
+		event.preventDefault();
+		event.stopPropagation();
+		if (deleting.available) deleting.start(liveTicked);
+	};
 	useEffect(() => {
 		if (editing === undefined) grid.current?.cancelEdit();
 	}, [editing]);
@@ -1180,6 +1245,7 @@ export function ComponentsPageCard({
 		new Set(columnFields.map((each) => each.name)),
 	);
 	const onlyCount = i18n.number(only.size);
+	const changedCount = i18n.number(changedKeys.size);
 	const exportCsv = (allColumns: boolean) =>
 		exportShown(grid.current, {
 			type,
@@ -1214,7 +1280,7 @@ export function ComponentsPageCard({
 						<TypeCard
 							aria-labelledby={title}
 							aria-busy={!error && !loaded}
-							className={cn(barUp && "pb-20")}
+							onKeyDownCapture={deleteTicked}
 						>
 							<TypeCardHeader
 								titleId={title}
@@ -1228,27 +1294,71 @@ export function ComponentsPageCard({
 								onQuickFilterChange={setQuickFilter}
 								listCovered={full}
 								filterEnd={
-									only.size > 0 && (
-										<span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm">
-											{t`Only ${onlyCount} ${lower}`}
-											<button
-												type="button"
-												aria-label={t`Show every row`}
-												onClick={() =>
-													void navigate({
-														to: ".",
-														search: ({
-															only: _,
-															...rest
-														}: Record<string, unknown>) => rest,
-													})
-												}
-												className="flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-											>
-												<XIcon className="size-3" />
-											</button>
-										</span>
-									)
+									<>
+										{version === undefined &&
+											(changedKeys.size > 0 || changedOnly) && (
+												<Toggle
+													size="sm"
+													pressed={changedOnly}
+													onPressedChange={(pressed) =>
+														void navigate({
+															to: ".",
+															search: ({
+																changed: _,
+																...rest
+															}: Record<string, unknown>) =>
+																pressed ? { ...rest, changed: true } : rest,
+														})
+													}
+													title={t`Changed only`}
+													className="shrink-0 gap-1.5 rounded-full border border-border-strong text-foreground-secondary data-pressed:border-brand/40 data-pressed:bg-brand/10 data-pressed:text-brand data-pressed:shadow-none"
+												>
+													<PencilIcon className="size-3.5" />
+													<span className="@max-5xl/toolbar:sr-only">
+														{t`Changed · ${changedCount}`}
+													</span>
+													<span
+														aria-hidden
+														className="hidden tabular-nums @max-5xl/toolbar:inline"
+													>
+														{changedCount}
+													</span>
+												</Toggle>
+											)}
+										{only.size > 0 && (
+											<span className="flex h-7 min-w-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm @max-5xl/toolbar:ps-2">
+												<ListFilterIcon
+													aria-hidden
+													className="hidden size-3.5 shrink-0 @max-5xl/toolbar:inline"
+												/>
+												<span className="truncate @max-5xl/toolbar:sr-only">
+													{t`Only ${onlyCount} ${lower}`}
+												</span>
+												<span
+													aria-hidden
+													className="hidden tabular-nums @max-5xl/toolbar:inline"
+												>
+													{onlyCount}
+												</span>
+												<button
+													type="button"
+													aria-label={t`Show every row`}
+													onClick={() =>
+														void navigate({
+															to: ".",
+															search: ({
+																only: _,
+																...rest
+															}: Record<string, unknown>) => rest,
+														})
+													}
+													className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+												>
+													<XIcon className="size-3" />
+												</button>
+											</span>
+										)}
+									</>
 								}
 							>
 								{behind && !error && (
@@ -1340,6 +1450,8 @@ export function ComponentsPageCard({
 							) : (
 								<ComponentGrid
 									ref={grid}
+									timesteps={axis}
+									timestepsFailed={axisError !== undefined}
 									label={label}
 									seriesLink={seriesLink}
 									fields={columnFields}
@@ -1382,7 +1494,7 @@ export function ComponentsPageCard({
 										nameNote: globals.nameNote,
 									})}
 									quickFilter={quickFilter}
-									rowFilter={only.size > 0 ? rowFilter : undefined}
+									rowFilter={filtersRows ? rowFilter : undefined}
 									onShownChange={onShownChange}
 									noRows={
 										addsRows ? undefined : !summary?.description ? null : (
@@ -1396,10 +1508,14 @@ export function ComponentsPageCard({
 											<AddRow onAdd={() => addRow(false)} />
 										) : undefined
 									}
+									clearOf={barUp ? bar : undefined}
 								/>
 							)}
 							{showsGrid && editing !== undefined && (
 								<SelectionBar
+									ref={setBar}
+									// Above the grid's foot and scrollbar, which stay put while it is up.
+									className="bottom-18"
 									count={liveTicked.length}
 									onClear={() => {
 										setTicked(NO_TICKS);
@@ -1471,7 +1587,7 @@ export function ComponentsPageCard({
 									}}
 									className={cn(
 										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
-										barUp && "pb-20",
+										barUp && "pb-28",
 									)}
 								>
 									<SeriesPanel
@@ -1502,13 +1618,7 @@ export function ComponentsPageCard({
 										landing={landing !== undefined}
 										pageError={error ?? undefined}
 										onPageRetry={retryRead}
-										runId={
-											statisticSource !== undefined
-												? statisticSource.results_run_id
-												: atRows.isError
-													? null
-													: undefined
-										}
+										runId={outputRun}
 										headingId={panelHeading}
 										onClose={closeSeries}
 										onBack={
@@ -1529,7 +1639,7 @@ export function ComponentsPageCard({
 								<Card
 									className={cn(
 										"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none",
-										barUp && "pb-20",
+										barUp && "pb-28",
 									)}
 								>
 									<ComponentPanel

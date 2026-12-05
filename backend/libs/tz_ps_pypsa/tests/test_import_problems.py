@@ -565,6 +565,26 @@ class TestAnErrorOneRowOfAGroupDoesNotType:
         # Assert
         assert warnings == []
 
+    def test_a_row_after_an_unnamed_row_the_reader_cannot_read_is_not_warned_about(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Arrange
+        # The unnamed row holds a list, which the words about what skipping it cost cannot
+        # compare, so the group stops at that row. No column read names a fault, because a
+        # row with no name builds no component. The third row's undeclared value is never
+        # carried, so the user is told nothing about it.
+        generators = _build_generators(
+            {"solar": {"bus": 5}, "": {"p_max_pu": [1.0, 2.0]}, "gale": {}}
+        )
+        generators.static["odd_column"] = [None, None, pd.Timestamp("2024-01-01")]
+        network = _build_network([generators])
+
+        # Act
+        warnings = _catch_warnings(network, caplog)
+
+        # Assert
+        assert warnings == []
+
     def test_a_fault_in_an_undeclared_column_keeps_the_earlier_problems_too(self) -> None:
         # Arrange
         # An array of more than one value is a fault no pass of this rung types: ``item``

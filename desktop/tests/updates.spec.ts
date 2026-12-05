@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import electronUpdater from "electron-updater";
+import { LogFile, updaterLogger } from "../src/desktop-log.ts";
 import { QuitSequence } from "../src/quitting.ts";
 import { PublicChannelProvider } from "../src/update-providers.ts";
 import {
@@ -92,6 +93,7 @@ test.afterEach(async () => {
 function controller(options: Partial<UpdateOptions> = {}) {
 	const states: UpdateState[] = [];
 	const logged: string[] = [];
+	const errors: string[] = [];
 	const opened: string[] = [];
 	const updates = new UpdateController({
 		platform: "win32",
@@ -105,9 +107,13 @@ function controller(options: Partial<UpdateOptions> = {}) {
 		},
 		onState: (state) => states.push(state),
 		log: (message) => logged.push(message),
+		logError: (message) => {
+			logged.push(message);
+			errors.push(message);
+		},
 		...options,
 	});
-	return { updates, states, logged, opened };
+	return { updates, states, logged, errors, opened };
 }
 
 function asset(name: string): Record<string, string> {
@@ -683,7 +689,9 @@ test("on a Mac, an install macOS refuses rejects, records the version, and point
 		refused: ["1.3.0"],
 		state: { status: "error", version: "1.3.0" },
 		opened: [`https://github.com/${OWNER}/${REPO}/releases/tag/v1.3.0`],
-		logged: ["macOS refused the update to 1.3.0: Code signature did not pass"],
+		logged: [
+			"macOS refused the update to 1.3.0 (SQRLCodeSignatureErrorDomain -1): Code signature did not pass",
+		],
 	});
 });
 
@@ -691,7 +699,7 @@ test("on a Mac, an install that neither quits nor fails in time rejects as timed
 	// Arrange
 	const updater = macUpdater();
 	const refused: string[] = [];
-	const { updates, logged } = controller({
+	const { updates, logged, errors } = controller({
 		platform: "darwin",
 		updater,
 		installTimeoutMs: 20,
@@ -708,7 +716,10 @@ test("on a Mac, an install that neither quits nor fails in time rejects as timed
 				? error.message
 				: "not a timeout",
 	);
-	updater.emit("error", new Error("Code signature did not pass"));
+	updater.emit(
+		"error",
+		Object.assign(new Error("Code signature did not pass"), SIGNATURE_REJECTED),
+	);
 
 	// Assert
 	const { status, version, downloadUrl } = updates.state;
@@ -717,18 +728,23 @@ test("on a Mac, an install that neither quits nor fails in time rejects as timed
 		refused,
 		state: { status, version, downloadUrl },
 		logged,
+		errors,
 	}).toEqual({
 		refusal: "macOS did not install 1.3.0 within 0.02 s",
 		refused: [],
 		state: { status: "error", version: "1.3.0", downloadUrl: undefined },
 		logged: [
 			"macOS did not install 1.3.0 within 0.02 s",
-			"After the install had ended, the updater failed: Code signature did not pass",
+			"After the install had ended, the updater failed (SQRLCodeSignatureErrorDomain -1): Code signature did not pass",
+		],
+		errors: [
+			"macOS did not install 1.3.0 within 0.02 s",
+			"After the install had ended, the updater failed (SQRLCodeSignatureErrorDomain -1): Code signature did not pass",
 		],
 	});
 });
 
-test("on a Mac, a cancelled administrator prompt shows the failure but records nothing, so a fresh start installs the version again", async () => {
+test("on a Mac, a cancelled administrator prompt shows the failure and logs it, but records nothing, so a fresh start installs the version again", async () => {
 	// Arrange
 	const updater = macUpdater();
 	updater.onInstall = () =>
@@ -744,7 +760,7 @@ test("on a Mac, a cancelled administrator prompt shows the failure but records n
 			),
 		);
 	const refused: string[] = [];
-	const { updates } = controller({
+	const { updates, logged } = controller({
 		platform: "darwin",
 		updater,
 		onRefused: (version) => refused.push(version),
@@ -773,12 +789,293 @@ test("on a Mac, a cancelled administrator prompt shows the failure but records n
 		refused,
 		downloadUrl: updates.state.downloadUrl,
 		installs: again.installs.length,
+		logged,
 	}).toEqual({
 		failure: "failed",
 		refused: [],
 		downloadUrl: undefined,
 		installs: 1,
+		logged: [
+			"macOS did not install 1.3.0 (NSOSStatusErrorDomain -60006): The operation couldn't be completed. (OSStatus error -60006.)",
+		],
 	});
+});
+
+test("on a Mac, a refusal, a timeout and a failure each leave one line in the desktop log, with Squirrel.Mac's domain and code", async () => {
+	// Arrange
+	const file = path.join(scratch, "logs", "desktop.log");
+	const log = new LogFile(() => file);
+	const logger = updaterLogger(log, {
+		info: () => {},
+		debug: () => {},
+		warn: () => {},
+		error: () => {},
+	});
+	const nativeErrors = {
+		refused: Object.assign(
+			new Error("Code signature did not pass"),
+			SIGNATURE_REJECTED,
+		),
+		failed: Object.assign(
+			new Error(
+				"The operation couldn't be completed. (OSStatus error -60006.)",
+			),
+			{ domain: "NSOSStatusErrorDomain", code: -60006 },
+		),
+		"timed-out": undefined,
+	};
+
+	// Act
+	for (const nativeError of Object.values(nativeErrors)) {
+		const updater = macUpdater();
+		updater.onInstall = () =>
+			setImmediate(() => {
+				if (nativeError !== undefined) {
+					// As MacUpdater does with Squirrel.Mac's error.
+					logger.warn(nativeError);
+					updater.emit("error", nativeError);
+				}
+			});
+		const { updates } = controller({
+			platform: "darwin",
+			updater,
+			installTimeoutMs: 20,
+			log: (message) => log.append("INFO", message),
+			logError: (message) => log.append("ERROR", message),
+		});
+		await updates.check();
+		updates.hold();
+		await updates.install(false).catch(() => {});
+	}
+
+	// Assert
+	const written = readFileSync(file, "utf8")
+		.split("\n")
+		.filter((line) => line !== "")
+		.map((line) => line.replace(/^\S+ /, ""));
+	expect(written).toEqual([
+		"ERROR macOS refused the update to 1.3.0 (SQRLCodeSignatureErrorDomain -1): Code signature did not pass",
+		"ERROR macOS did not install 1.3.0 (NSOSStatusErrorDomain -60006): The operation couldn't be completed. (OSStatus error -60006.)",
+		"ERROR macOS did not install 1.3.0 within 0.02 s",
+	]);
+});
+
+test("a failed check, a refusal, a timeout, another failed install and an installer that does not start are logged as errors, and a channel with nothing on it is not", async () => {
+	// Arrange
+	const nativeError = (error: Error) => (updater: FakeUpdater) => {
+		updater.onInstall = () => setImmediate(() => updater.emit("error", error));
+		return updater;
+	};
+	const scenarios = {
+		check: controller({
+			updater: new FakeUpdater((it) => {
+				it.emit("error", new Error("socket hang up"));
+			}),
+		}),
+		refused: controller({
+			platform: "darwin",
+			updater: nativeError(
+				Object.assign(
+					new Error("Code signature did not pass"),
+					SIGNATURE_REJECTED,
+				),
+			)(macUpdater()),
+		}),
+		"timed-out": controller({
+			platform: "darwin",
+			updater: macUpdater(),
+			installTimeoutMs: 20,
+		}),
+		failed: controller({
+			platform: "darwin",
+			updater: nativeError(new Error("Cancelled"))(macUpdater()),
+		}),
+		installer: controller({
+			platform: "win32",
+			updater: (() => {
+				const updater = new FakeUpdater((it) => {
+					it.emit("update-downloaded", { version: "1.3.0" });
+				});
+				updater.onInstall = () =>
+					updater.emit("error", new Error("No update filepath provided"));
+				return updater;
+			})(),
+		}),
+		"nothing on the channel": controller({
+			updater: new FakeUpdater(notFound),
+		}),
+	};
+
+	// Act
+	for (const [name, { updates }] of Object.entries(scenarios)) {
+		await updates.check();
+		if (name !== "check" && name !== "nothing on the channel") {
+			updates.hold();
+			await updates.install(false).catch(() => {});
+		}
+	}
+
+	// Assert
+	expect(
+		Object.fromEntries(
+			Object.entries(scenarios).map(([name, { errors }]) => [name, errors]),
+		),
+	).toEqual({
+		check: ["The update failed: socket hang up"],
+		refused: [
+			"macOS refused the update to 1.3.0 (SQRLCodeSignatureErrorDomain -1): Code signature did not pass",
+		],
+		"timed-out": ["macOS did not install 1.3.0 within 0.02 s"],
+		failed: ["macOS did not install 1.3.0: Cancelled"],
+		installer: [
+			"The installer for 1.3.0 did not start: No update filepath provided",
+		],
+		"nothing on the channel": [],
+	});
+});
+
+test("each line written from an error carries its first line only", async () => {
+	// Arrange
+	const stack =
+		"\n    at GitHubProvider.getLatestVersion (GitHubProvider.js:173:19)";
+	const failing = (message: string, code: string) => (it: FakeUpdater) => {
+		it.emit("error", Object.assign(new Error(message), { code }));
+		return undefined;
+	};
+	const installing = (platform: NodeJS.Platform, error: Error) => {
+		const updater = macUpdater();
+		updater.onInstall = () =>
+			platform === "darwin"
+				? setImmediate(() => updater.emit("error", error))
+				: updater.emit("error", error);
+		return controller({ platform, updater });
+	};
+	const scenarios = {
+		offline: controller({
+			updater: new FakeUpdater(
+				failing(
+					`Unable to find latest version on GitHub, please ensure a production release exists: HttpError: 403${stack}`,
+					"ERR_UPDATER_LATEST_VERSION_NOT_FOUND",
+				),
+			),
+		}),
+		feed: controller({
+			updater: new FakeUpdater(
+				failing(
+					`Invalid feed, Error: unexpected end\nXML:\n${"<feed/>".repeat(50)}`,
+					"ERR_UPDATER_INVALID_RELEASE_FEED",
+				),
+			),
+		}),
+		"channel file": controller({
+			updater: new FakeUpdater(
+				failing(
+					`Cannot find latest.yml in the latest release artifacts: HttpError: 404${stack}`,
+					"ERR_UPDATER_CHANNEL_FILE_NOT_FOUND",
+				),
+			),
+		}),
+		refused: installing(
+			"darwin",
+			Object.assign(
+				new Error(`Code signature did not pass${stack}`),
+				SIGNATURE_REJECTED,
+			),
+		),
+		installer: installing(
+			"win32",
+			new Error(`No update filepath provided${stack}`),
+		),
+	};
+	const late = macUpdater();
+	const lateUpdates = controller({
+		platform: "darwin",
+		updater: late,
+		installTimeoutMs: 20,
+	});
+
+	// Act
+	for (const [name, { updates }] of Object.entries(scenarios)) {
+		await updates.check();
+		if (name === "refused" || name === "installer") {
+			updates.hold();
+			await updates.install(false).catch(() => {});
+		}
+	}
+	await lateUpdates.updates.check();
+	lateUpdates.updates.hold();
+	await lateUpdates.updates.install(false).catch(() => {});
+	late.emit("error", new Error(`Squirrel gave up${stack}`));
+
+	// Assert
+	expect({
+		...Object.fromEntries(
+			Object.entries(scenarios).map(([name, { logged }]) => [name, logged]),
+		),
+		late: lateUpdates.logged,
+	}).toEqual({
+		offline: [
+			"The update failed: Unable to find latest version on GitHub, please ensure a production release exists: HttpError: 403",
+		],
+		feed: ["The update failed: Invalid feed, Error: unexpected end"],
+		"channel file": [
+			"No stable release to update to: Cannot find latest.yml in the latest release artifacts: HttpError: 404",
+		],
+		refused: [
+			"macOS refused the update to 1.3.0 (SQRLCodeSignatureErrorDomain -1): Code signature did not pass",
+		],
+		installer: [
+			"The installer for 1.3.0 did not start: No update filepath provided",
+		],
+		late: [
+			"macOS did not install 1.3.0 within 0.02 s",
+			"After the install had ended, the updater failed: Squirrel gave up",
+		],
+	});
+});
+
+test("a full download that fails its checksum is written once, as the app's own line", async () => {
+	// Arrange
+	const file = path.join(scratch, "logs", "desktop.log");
+	const log = new LogFile(() => file);
+	const logger = updaterLogger(log, {
+		info: () => {},
+		debug: () => {},
+		warn: () => {},
+		error: () => {},
+	});
+	// As AppUpdater.executeDownload does in electron-updater 6.8.11.
+	const updater = new FakeUpdater((it) => {
+		logger.warn(
+			"sha512 checksum mismatch after full download of tz-ps-conductor-1.3.0-win-x64.exe: the downloaded file is corrupted or the published update metadata does not match the uploaded file",
+		);
+		it.emit(
+			"error",
+			Object.assign(
+				new Error("sha512 checksum mismatch, expected abc, got def"),
+				{ code: "ERR_CHECKSUM_MISMATCH" },
+			),
+		);
+		return undefined;
+	});
+	const { updates } = controller({
+		updater,
+		log: (message) => log.append("INFO", message),
+		logError: (message) => log.append("ERROR", message),
+	});
+
+	// Act
+	await updates.check();
+
+	// Assert
+	expect(
+		readFileSync(file, "utf8")
+			.split("\n")
+			.filter((line) => line !== "")
+			.map((line) => line.replace(/^\S+ /, "")),
+	).toEqual([
+		"ERROR The update failed: sha512 checksum mismatch, expected abc, got def",
+	]);
 });
 
 test("on a Mac, a refusal that cannot be saved still rejects", async () => {
@@ -794,7 +1091,7 @@ test("on a Mac, a refusal that cannot be saved still rejects", async () => {
 				),
 			),
 		);
-	const { updates, logged } = controller({
+	const { updates, errors } = controller({
 		platform: "darwin",
 		updater,
 		onRefused: () => {
@@ -811,11 +1108,11 @@ test("on a Mac, a refusal that cannot be saved still rejects", async () => {
 	);
 
 	// Assert
-	expect({ refusal, status: updates.state.status, logged }).toEqual({
+	expect({ refusal, status: updates.state.status, errors }).toEqual({
 		refusal: "Code signature did not pass",
 		status: "error",
-		logged: [
-			"macOS refused the update to 1.3.0: Code signature did not pass",
+		errors: [
+			"macOS refused the update to 1.3.0 (SQRLCodeSignatureErrorDomain -1): Code signature did not pass",
 			"The refusal of 1.3.0 was not saved: ENOSPC: no space left on device",
 		],
 	});
@@ -1085,7 +1382,9 @@ test("on a Mac, a version macOS refused before ends in an error with its release
 			downloadUrl: `https://github.com/${OWNER}/${REPO}/releases/tag/v1.3.0`,
 		},
 		now: { status: "ready", version: "1.3.1" },
-		logged: ["macOS refused 1.3.0 before, so it is not installed"],
+		logged: [
+			"macOS refused 1.3.0 before, so it is not installed: its signature check failed (SQRLCodeSignatureErrorDomain -1)",
+		],
 	});
 });
 

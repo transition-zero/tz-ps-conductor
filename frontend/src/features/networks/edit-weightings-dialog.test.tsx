@@ -1120,7 +1120,7 @@ test("the form keeps what it opened on when the weightings are read again", asyn
 	held = { ...held, objective: [7, 7, 7, 7] };
 
 	// Act
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Assert
 	expect(dialog.getByLabelText("Objective")).toHaveValue("3");

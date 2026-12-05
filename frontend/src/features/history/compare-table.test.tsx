@@ -1816,7 +1816,7 @@ test("a failed refresh of the framework's types keeps the table it already drew"
 		problem(503, "/problems/unavailable", "The registry did not answer.");
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
 		}),

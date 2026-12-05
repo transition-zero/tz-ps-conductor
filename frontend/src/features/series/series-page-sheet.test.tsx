@@ -127,7 +127,7 @@ function dropOnWindow(files: File[]) {
 }
 
 async function storedSeries() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return (
 		storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 			| { series?: unknown }
@@ -375,7 +375,7 @@ test("a paste the draft refuses says so and claims nothing pasted", async () => 
 
 	// Act
 	await user.paste(TIMED);
-	await act(() => draftsSettled().catch(() => {}));
+	await act(async () => draftsSettled().catch(() => {}));
 
 	// Assert
 	await waitFor(() =>
@@ -408,9 +408,9 @@ test("a menu Paste whose column lost its series while the clipboard was read ope
 			storedInIndexedDb("conductor", DRAFT_STORE, KEY) as object | undefined,
 		).toBeDefined(),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await act(async () => answer(TIMED));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(await storedSeries()).toEqual({});
@@ -949,7 +949,7 @@ const ONE_COLUMN = csv(
 );
 
 async function storedValues() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return (
 		storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 			| {
@@ -1160,7 +1160,7 @@ test("a column dropped on one component is put aside when the network moves to a
 			offset: 0,
 		})),
 	);
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	expect(await screen.findByText(CLEARED)).toBeVisible();
@@ -1252,7 +1252,7 @@ test("a dropped column is put aside once the network reports another version, th
 		timesteps: LABELS,
 		currentVersion: "v8",
 	});
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	expect(await screen.findByText(CLEARED)).toBeVisible();
@@ -1267,7 +1267,7 @@ test("a column whose read ends after the network moves is put aside, not opened"
 	const { slow, finish } = slowColumn();
 	dropOnWindow([slow]);
 	moveTo("v8");
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await waitFor(() =>
 		expect(
 			queryClient.getQueryData<{ version_id: string }>(
@@ -1294,9 +1294,9 @@ test("a dropped column is put aside without a word when the page moves to anothe
 	await screen.findByRole("dialog", { name: "Load p_max_pu for G2" });
 
 	// Act
-	await act(() => router.history.push(BUSES));
+	await act(async () => router.history.push(BUSES));
 	await screen.findByRole("grid", { name: "Values" });
-	await act(() => router.history.push(`${PAGE}&component=G2`));
+	await act(async () => router.history.push(`${PAGE}&component=G2`));
 	await screen.findByRole("grid", { name: "Values" });
 
 	// Assert
@@ -1319,9 +1319,9 @@ test("a drop still being read when the page moves to another type and back does 
 	);
 	const { slow, finish } = slowColumn();
 	dropOnWindow([slow]);
-	await act(() => router.history.push(BUSES));
+	await act(async () => router.history.push(BUSES));
 	await screen.findByRole("grid", { name: "Values" });
-	await act(() => router.history.push(`${PAGE}&component=G2`));
+	await act(async () => router.history.push(`${PAGE}&component=G2`));
 	await screen.findByRole("grid", { name: "Values" });
 
 	// Act

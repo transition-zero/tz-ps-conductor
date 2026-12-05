@@ -1370,7 +1370,10 @@ STORAGE_TAGS = ("form", _LENGTH)
 
 
 def _build_component_without_series(component: ComponentModel) -> ComponentModel:
-    copied: ComponentModel = component.model_copy()
+    # ``ComponentModel``'s own copy, never the subclass's: a PyPSA ``Link`` checks its
+    # extra attributes on a copy and refuses a series the framework declares nowhere,
+    # which the loop below is about to remove. A parse drops the series first too.
+    copied: ComponentModel = ComponentModel.model_copy(component)
     for attribute in component.list_series_attributes():
         copied.remove_parameter(attribute)
     return copied

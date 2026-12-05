@@ -30,6 +30,7 @@ from tz_ps_models import (
     COMPONENT_TYPE_KEY,
     MAX_FIGURE_ROWS,
     Aggregate,
+    ComponentKey,
     ComponentModel,
     DerivedValue,
     Figure,
@@ -550,6 +551,39 @@ def _a_parse_that_refuses() -> Iterator[None]:
 
     with patch.object(version_values, "parse_network_without_series", refuse):
         yield
+
+
+def test_a_write_whose_model_holds_a_link_with_an_undeclared_series_stores_the_figures() -> None:
+    """A PyPSA import keeps a series of an attribute the framework declares nowhere, and
+    that series lands on the component as an extra attribute. A ``Link`` checks its extra
+    attributes whenever it is copied, and refuses one that is not a port name, so a save
+    that holds such a model must still store the figures the document gives."""
+    # Arrange
+    network = _build_pypsa_network()
+    network.add_component("Link", "l0", bus0="b0", bus1="b1", p_nom=10.0)
+    link = network.model.find_component(ComponentKey(name="l0", component_type="Link"))
+    assert link is not None
+    link.set_parameter(
+        Parameter(attribute="future_input", values=np.array([1.0, 2.0])),
+        check_capability=False,
+    )
+    document = network.model.serialize_with_series_lengths()
+
+    # Act
+    from_the_document = build_figure_metadata(
+        document, read_series=None, read_run_values=None, fills_results=False
+    )
+    from_the_model = build_figure_metadata(
+        document,
+        read_series=None,
+        read_run_values=None,
+        fills_results=False,
+        network=network.model,
+    )
+
+    # Assert
+    assert from_the_document != {}
+    assert from_the_model == from_the_document
 
 
 def test_a_write_whose_model_holds_a_generic_component_stores_the_parsed_figures() -> None:

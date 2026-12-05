@@ -144,6 +144,19 @@ class TestResolveCommitIdentity:
         assert name == "TZ PS Conductor"
         assert email == "warehouse@transitionzero.org"
 
+    def test_falls_back_to_bot_identity_when_name_is_only_spaces(
+        self, tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        empty_config = tmp_path / "empty-gitconfig"
+        empty_config.write_text("")
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty_config))
+
+        subprocess.run(["git", "config", "user.name", "   "], cwd=repo)
+        subprocess.run(["git", "config", "user.email", "ada@example.com"], cwd=repo)
+        name, email = _git._read_commit_identity(repo)
+        assert name == "TZ PS Conductor"
+        assert email == "warehouse@transitionzero.org"
+
     def test_falls_back_to_bot_identity_when_both_are_unset(
         self, tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -596,26 +609,60 @@ class TestWriteObjectsFromFiles:
         # Assert
         assert hashes == [_git.write_object(repo, path.read_bytes()) for path in files]
 
-    def test_many_paths_are_shared_over_the_processes_asked_for_in_order(self) -> None:
+    def test_many_paths_are_shared_over_the_processes_asked_for(self) -> None:
         # Arrange
-        paths = [Path(f"/files/part-{index}.bin") for index in range(100)]
+        sizes = [100] * 100
 
         # Act
-        chunks = _git._build_hash_chunks(paths, 5)
+        chunks = _git._build_hash_chunks(sizes, 5)
 
         # Assert
         assert len(chunks) == 5
-        assert [path for chunk in chunks for path in chunk] == paths
+        assert sorted(position for chunk in chunks for position in chunk) == list(range(100))
 
     def test_a_few_paths_go_to_one_process(self) -> None:
         # Arrange
-        paths = [Path(f"/files/part-{index}.bin") for index in range(4)]
+        sizes = [100] * 4
 
         # Act
-        chunks = _git._build_hash_chunks(paths, 4)
+        chunks = _git._build_hash_chunks(sizes, 4)
 
         # Assert
-        assert chunks == [paths]
+        assert chunks == [[0, 1, 2, 3]]
+
+    def test_the_bytes_are_shared_rather_than_the_count_of_paths(self) -> None:
+        # Arrange
+        # One attribute's files sit together and carry the bytes, as a version's
+        # partitions do.
+        sizes = [1_000_000] * 8 + [10] * 8
+
+        # Act
+        chunks = _git._build_hash_chunks(sizes, 2)
+
+        # Assert
+        assert [sum(sizes[position] for position in chunk) for chunk in chunks] == [
+            4_000_040,
+            4_000_040,
+        ]
+
+    def test_each_hash_goes_back_to_the_place_its_path_holds(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        # Arrange
+        # The first file carries the bytes, so it goes to a process of its own and its
+        # hash is answered out of the order the work ran in.
+        files = []
+        for index in range(16):
+            path = tmp_path / "files" / f"part-{index}.bin"
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(f"part {index} ".encode() * (10_000 if index == 0 else 1))
+            files.append(path)
+
+        # Act
+        hashes = _git.write_objects_from_files(repo, files, 2)
+
+        # Assert
+        assert hashes == [_git.write_object(repo, path.read_bytes()) for path in files]
 
     def test_the_count_asked_for_is_the_one_the_paths_are_shared_over(
         self, repo: Path, tmp_path: Path

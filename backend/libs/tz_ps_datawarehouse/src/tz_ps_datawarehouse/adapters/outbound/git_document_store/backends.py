@@ -162,6 +162,7 @@ class GitBackend(_FileWarehouseBackend):
             parsed_document_bytes=settings.parsed_document_bytes,
             hash_process_count=settings.hash_process_count,
             long_lived_reader=settings.long_lived_reader,
+            in_process_writes=settings.in_process_writes,
         )
         workflows = git_json_workflow_warehouse.GitJsonWorkflowWarehouse(
             root,

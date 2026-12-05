@@ -17,6 +17,7 @@ import {
 } from "electron";
 import electronUpdater from "electron-updater";
 import { saveMovedConfigFile } from "./config-document.ts";
+import { LogFile, updaterLogger } from "./desktop-log.ts";
 import {
 	findGurobiPin,
 	GUROBI_STAND_IN_VARIABLE,
@@ -27,6 +28,7 @@ import {
 	sweepSolversAtStartUp,
 } from "./gurobi.ts";
 import { isMcpServed } from "./mcp.ts";
+import { type Notice, parseNotice, solvePath } from "./notifications.ts";
 import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
@@ -40,8 +42,10 @@ import {
 } from "./settings-window/controller.ts";
 import { isSettingsPage, SettingsWindow } from "./settings-window/window.ts";
 import { isSignedBuild } from "./signed-build.ts";
+import { statusPage } from "./status-page.ts";
 import {
 	BackendSupervisor,
+	describeFailure,
 	type ReadyBackend,
 	RootInUseError,
 } from "./supervisor.ts";
@@ -58,6 +62,7 @@ import {
 	type UpdateState,
 } from "./updates.ts";
 import { USER_DATA_FOLDER } from "./user-data.ts";
+import { Welcome } from "./welcome.ts";
 
 const PRODUCT_NAME = "Conductor";
 const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
@@ -107,10 +112,19 @@ function run(): void {
 			app.getVersion(),
 		),
 	});
+	const desktopLog = new LogFile(() => settings.desktopLog);
+	const log = (message: string) => {
+		console.log(message);
+		desktopLog.append("INFO", message);
+	};
+	const logError = (message: string) => {
+		console.error(message);
+		desktopLog.append("ERROR", message);
+	};
 	try {
 		saveMovedConfigFile(process.env, homedir());
 	} catch (error) {
-		console.error(`The config file was not saved: ${(error as Error).message}`);
+		logError(`The config file was not saved: ${(error as Error).message}`);
 	}
 	const solversFolder = path.join(app.getPath("userData"), SOLVERS_FOLDER);
 	sweepSolversAtStartUp(process.env, homedir(), solversFolder);
@@ -138,13 +152,16 @@ function run(): void {
 		},
 	);
 	let showingNotice = false;
-	const updater = createUpdater();
+	const updater = createUpdater(desktopLog);
 	const downloadsByHand =
 		process.platform === "darwin" && updater === undefined;
 	let askedToMove = false;
 	let readOnly: boolean | undefined;
 	const readOnlyCopy = () => (readOnly ??= runsFromReadOnlyCopy());
 	let movedPages: { page: BrowserWindow; url: URL }[] = [];
+	// Status pages a quit replaced, and the status page each showed before.
+	let statusPages: { page: BrowserWindow; url: string }[] = [];
+	let quitPage = "";
 	// Pages a called-off quit puts back once the backend is ready again.
 	// Backend loads not yet committed: getURL() still answers the page before.
 	const loadingBackend = new WeakMap<BrowserWindow, string>();
@@ -163,7 +180,8 @@ function run(): void {
 		onRefused: (version) => {
 			preferences.refuseUpdate(version);
 		},
-		log: (message) => console.log(message),
+		log,
+		logError,
 	});
 	const quitting = new QuitSequence({
 		hold: () => updates.hold(),
@@ -188,7 +206,7 @@ function run(): void {
 		askInstallAnyway,
 		relaunch: () => app.relaunch(),
 		exit: () => app.quit(),
-		log: (message) => console.log(message),
+		log,
 	});
 
 	const supervisor = new BackendSupervisor(settings.backend, {
@@ -201,7 +219,7 @@ function run(): void {
 		listener: {
 			ready: (backend) => showBackend(backend),
 			crashed: (exit, restartInMs) => {
-				console.error(
+				logError(
 					`Backend stopped (code ${exit.code}, signal ${exit.signal}); restarting in ${restartInMs} ms`,
 				);
 				backendOrigin = undefined;
@@ -256,8 +274,32 @@ function run(): void {
 		app.isPackaged ? undefined : DEV_ICON,
 	);
 
+	new Welcome({
+		ipc: ipcMain,
+		isMainWindow: (event) =>
+			window !== undefined &&
+			event.sender === window.webContents &&
+			isBackend(event.senderFrame?.url ?? ""),
+		controller: settingsController,
+		preferences,
+		home: homedir(),
+		ask: showMessage,
+		chooseFolder: (current) =>
+			chooseOne({
+				properties: ["openDirectory", "createDirectory"],
+				defaultPath: current,
+			}),
+		chooseLicence: () => chooseOne({ properties: ["openFile"] }),
+		sendProgress: (progress, licenceFile) =>
+			window?.webContents.send(
+				"welcome:gurobi-progress",
+				progress,
+				licenceFile,
+			),
+	});
+
 	function showBackend({ url, pid }: ReadyBackend): void {
-		console.log(`Backend ${pid} listening at ${url}`);
+		log(`Backend ${pid} listening at ${url}`);
 		backendOrigin = new URL(url).origin;
 		backendUrl = url;
 		applyingSettings = false;
@@ -314,6 +356,7 @@ function run(): void {
 
 	async function failed(error: Error): Promise<void> {
 		console.error(error.message);
+		desktopLog.append("ERROR", describeFailure(error));
 		const rootInUse = error instanceof RootInUseError;
 		const options = {
 			type: "error" as const,
@@ -430,7 +473,7 @@ function run(): void {
 			});
 		} catch (error) {
 			const message = (error as Error).message;
-			console.error(`Conductor was not moved to Applications: ${message}`);
+			logError(`Conductor was not moved to Applications: ${message}`);
 			// Electron's own words for a cancelled administrator prompt.
 			if (message !== "User rejected the authorization request") {
 				await showMessage({
@@ -509,6 +552,16 @@ function run(): void {
 				? await dialog.showMessageBox(options)
 				: await dialog.showMessageBox(window, options);
 		return response;
+	}
+
+	async function chooseOne(
+		options: Electron.OpenDialogOptions,
+	): Promise<string | undefined> {
+		const { canceled, filePaths } =
+			window === undefined
+				? await dialog.showOpenDialog(options)
+				: await dialog.showOpenDialog(window, options);
+		return canceled ? undefined : filePaths[0];
 	}
 
 	async function checkFromMenu(): Promise<void> {
@@ -709,7 +762,64 @@ function run(): void {
 		};
 	}
 
+	// Held until it is clicked or closed: one the garbage collector takes no longer hears
+	// its click.
+	const notices = new Set<Notification>();
+
+	function showNotice(value: unknown): void {
+		const notice = parseNotice(value);
+		if (notice === undefined || !Notification.isSupported()) {
+			return;
+		}
+		const { title, body, run } = notice;
+		const shown = new Notification({
+			title,
+			subtitle: run.project,
+			// Electron shows a subtitle on macOS alone; #3103 leaves the project out on Windows only.
+			body: process.platform === "linux" ? `${run.project} · ${body}` : body,
+		});
+		shown.on("click", () => {
+			notices.delete(shown);
+			openRun(run);
+		});
+		shown.on("close", ({ reason }) => {
+			// A Windows toast that times out moves to Action Center, where it can still be clicked.
+			// shortcut: held until clicked or quit, one per solve; cap it if that ever grows.
+			if (!(process.platform === "win32" && reason === "timedOut")) {
+				notices.delete(shown);
+			}
+		});
+		shown.on("failed", () => notices.delete(shown));
+		notices.add(shown);
+		shown.show();
+	}
+
+	function openRun(run: Notice["run"]): void {
+		showWindow();
+		app.focus({ steal: true });
+		if (window === undefined) {
+			return;
+		}
+		const path = solvePath(run);
+		if (backendOrigin === undefined) {
+			// Loaded on the next backend's origin once it is ready.
+			pendingPages = [
+				...pendingPages.filter(({ page }) => page !== window),
+				{ page: window, url: new URL(path, "http://pending") },
+			];
+		} else if (
+			!loadingBackend.has(window) &&
+			isBackend(window.webContents.getURL())
+		) {
+			// The page's router opens it: a reload would drop in-memory state such as chosen imports.
+			window.webContents.send("notifications:open", run);
+		} else {
+			loadBackend(window, `${backendOrigin}${path}`);
+		}
+	}
+
 	function handleBridge(): void {
+		ipcMain.handle("notifications:show", fromBackend(showNotice));
 		ipcMain.handle(
 			"product-tips:token",
 			fromBackend(() => productTips.token),
@@ -746,6 +856,8 @@ function run(): void {
 
 	async function leavePages(message: string): Promise<boolean> {
 		movedPages = [];
+		statusPages = [];
+		quitPage = statusPage(message, "quit");
 		// First, as they cannot keep themselves and may commit while another page decides.
 		for (const page of BrowserWindow.getAllWindows()) {
 			const target = page.isDestroyed() ? undefined : loadingBackend.get(page);
@@ -757,8 +869,18 @@ function run(): void {
 				(committed === "" || committed.startsWith("data:"))
 			) {
 				page.webContents.stop();
-				void page.loadURL(statusPage(message)).catch(() => {});
+				void page.loadURL(statusPage(message, "quit")).catch(() => {});
 				movedPages.push({ page, url: new URL(target) });
+			}
+		}
+		for (const page of BrowserWindow.getAllWindows()) {
+			const url = page.isDestroyed() ? "" : page.webContents.getURL();
+			if (
+				url.startsWith("data:") &&
+				!movedPages.some((moved) => moved.page === page)
+			) {
+				statusPages.push({ page, url });
+				void page.loadURL(quitPage).catch(() => {});
 			}
 		}
 		// Not by origin: a backend restart can move to a new port, and a page on the old
@@ -789,7 +911,7 @@ function run(): void {
 			};
 			contents.once("will-prevent-unload", keep);
 			// A page that keeps itself rejects this with ERR_ABORTED.
-			await page.loadURL(statusPage(message)).catch(() => {});
+			await page.loadURL(statusPage(message, "quit")).catch(() => {});
 			if (!contents.isDestroyed()) {
 				contents.off("will-prevent-unload", keep);
 			}
@@ -802,14 +924,22 @@ function run(): void {
 	}
 
 	function showStatus(message: string): void {
-		for (const { page } of movedPages) {
+		quitPage = statusPage(message, "quit");
+		for (const { page } of [...movedPages, ...statusPages]) {
 			if (!page.isDestroyed()) {
-				void page.loadURL(statusPage(message)).catch(() => {});
+				void page.loadURL(quitPage).catch(() => {});
 			}
 		}
 	}
 
 	function restorePages(): void {
+		for (const { page, url } of statusPages) {
+			// One a crash or settings apply has moved on since is left where it is.
+			if (!page.isDestroyed() && page.webContents.getURL() === quitPage) {
+				void page.loadURL(url).catch(() => {});
+			}
+		}
+		statusPages = [];
 		// Not goBack(): a backend crash or restart during the quit navigates the pages too.
 		pendingPages = [
 			...pendingPages.filter(
@@ -954,6 +1084,10 @@ function run(): void {
 	});
 
 	void app.whenReady().then(() => {
+		// Windows shows a toast only under the AppUserModelId of the installer's shortcut.
+		if (process.platform === "win32" && app.isPackaged) {
+			app.setAppUserModelId("org.transitionzero.conductor");
+		}
 		if (!app.isPackaged) {
 			app.dock?.setIcon(DEV_ICON);
 		}
@@ -1001,17 +1135,19 @@ function gurobiOptions(
 /** Squirrel.Mac installs only an update signed as the running app is, so a Mac build
  * the release workflows did not sign downloads by hand. A Linux build that is not an
  * AppImage has nothing to replace. */
-function createUpdater(): Updater | undefined {
-	if (process.platform === "darwin" && isSignedBuild(app.getAppPath())) {
-		return new electronUpdater.MacUpdater();
+function createUpdater(log: LogFile): Updater | undefined {
+	const updater =
+		process.platform === "darwin" && isSignedBuild(app.getAppPath())
+			? new electronUpdater.MacUpdater()
+			: process.platform === "win32" && app.isPackaged
+				? new electronUpdater.NsisUpdater()
+				: process.platform === "linux" && process.env.APPIMAGE
+					? new electronUpdater.AppImageUpdater()
+					: undefined;
+	if (updater !== undefined) {
+		updater.logger = updaterLogger(log);
 	}
-	if (process.platform === "win32" && app.isPackaged) {
-		return new electronUpdater.NsisUpdater();
-	}
-	if (process.platform === "linux" && process.env.APPIMAGE) {
-		return new electronUpdater.AppImageUpdater();
-	}
-	return undefined;
+	return updater;
 }
 
 function runsFromReadOnlyCopy(): boolean {
@@ -1020,9 +1156,4 @@ function runsFromReadOnlyCopy(): boolean {
 	}
 	// app.asar is in Conductor.app/Contents/Resources.
 	return cannotInstallInPlace(path.resolve(app.getAppPath(), "..", "..", ".."));
-}
-
-function statusPage(message: string): string {
-	const html = `<!doctype html><html><head><meta charset="utf-8"><title>${PRODUCT_NAME}</title><style>:root{color-scheme:light dark;font-family:system-ui,sans-serif}body{display:grid;place-items:center;height:100vh;margin:0}</style></head><body><p role="status">${message}</p></body></html>`;
-	return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }

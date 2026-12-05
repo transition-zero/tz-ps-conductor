@@ -1,4 +1,5 @@
 import { accessSync, constants } from "node:fs";
+import { firstLine } from "./desktop-log.ts";
 import {
 	channelOf,
 	compare,
@@ -121,6 +122,8 @@ export interface UpdateOptions {
 	onState(state: UpdateState): void;
 	onRefused?(version: string): void;
 	log(message: string): void;
+	/** An update that failed. */
+	logError(message: string): void;
 }
 
 /** `unchecked`: the backend could not say whether a run is in progress. */
@@ -200,7 +203,7 @@ export class UpdateController {
 			}
 			if (this.#options.refusedVersions?.includes(info.version)) {
 				this.#options.log(
-					`macOS refused ${info.version} before, so it is not installed`,
+					`macOS refused ${info.version} before, so it is not installed: its signature check failed (SQRLCodeSignatureErrorDomain -1)`,
 				);
 				this.#setState({
 					status: "error",
@@ -215,8 +218,8 @@ export class UpdateController {
 			if (this.#refused !== undefined) {
 				this.#refused(error);
 			} else if (this.#held !== undefined) {
-				this.#options.log(
-					`After the install had ended, the updater failed: ${error.message}`,
+				this.#options.logError(
+					`After the install had ended, the updater failed${nativeCode(error)}: ${firstLine(error.message)}`,
 				);
 			} else {
 				this.#fail(error);
@@ -343,8 +346,8 @@ export class UpdateController {
 			if (failed === undefined) {
 				return Promise.resolve();
 			}
-			this.#options.log(
-				`The installer for ${held.version} did not start: ${failed.message}`,
+			this.#options.logError(
+				`The installer for ${held.version} did not start: ${firstLine(failed.message)}`,
 			);
 			this.#setState({ status: "error", version: held.version });
 			return Promise.reject(new InstallFailed(failed.message, "failed"));
@@ -358,7 +361,7 @@ export class UpdateController {
 			) => {
 				clearTimeout(timer);
 				this.#refused = undefined;
-				this.#options.log(message);
+				this.#options.logError(message);
 				this.#setState({ status: "error", ...state });
 				reject(error);
 			};
@@ -374,21 +377,21 @@ export class UpdateController {
 				if (!rejectsUpdate(error)) {
 					refuse(
 						new InstallFailed(error.message, "failed"),
-						`macOS did not install ${held.version}: ${error.message}`,
+						`macOS did not install ${held.version}${nativeCode(error)}: ${firstLine(error.message)}`,
 						{ version: held.version },
 					);
 					return;
 				}
 				refuse(
 					new InstallFailed(error.message, "refused"),
-					`macOS refused the update to ${held.version}: ${error.message}`,
+					`macOS refused the update to ${held.version}${nativeCode(error)}: ${firstLine(error.message)}`,
 					held,
 				);
 				try {
 					this.#options.onRefused?.(held.version);
 				} catch (failure) {
-					this.#options.log(
-						`The refusal of ${held.version} was not saved: ${(failure as Error).message}`,
+					this.#options.logError(
+						`The refusal of ${held.version} was not saved: ${firstLine((failure as Error).message)}`,
 					);
 				}
 			};
@@ -546,10 +549,10 @@ export class UpdateController {
 		}
 		const code = (error as { code?: unknown } | null)?.code;
 		if (checking && typeof code === "string" && NOTHING_ON_CHANNEL.has(code)) {
-			this.#nothingOnChannel(message);
+			this.#nothingOnChannel(firstLine(message));
 			return;
 		}
-		this.#options.log(`The update failed: ${message}`);
+		this.#options.logError(`The update failed: ${firstLine(message)}`);
 		this.#setState({ status: "error" });
 	}
 
@@ -597,6 +600,14 @@ export class UpdateController {
 		this.#state = next;
 		this.#options.onState(next);
 	}
+}
+
+/** Squirrel.Mac's NSError domain and code, which Electron puts on the error. */
+function nativeCode(error: Error): string {
+	const { domain, code } = error as { domain?: unknown; code?: unknown };
+	return typeof domain === "string" && code !== undefined
+		? ` (${domain} ${String(code)})`
+		: "";
 }
 
 // Squirrel.Mac's SQRLCodeSignatureErrorDidNotPass: the update's signature does not meet

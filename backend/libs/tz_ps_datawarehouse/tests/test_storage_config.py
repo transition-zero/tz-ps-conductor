@@ -260,10 +260,22 @@ def test_a_config_with_postgresql_settings_survives_a_json_round_trip() -> None:
     assert isinstance(restored.warehouse_settings, PostgresqlSettings)
 
 
-def test_a_database_url_that_carries_a_password_is_refused() -> None:
-    # Act / Assert
-    with pytest.raises(ValidationError, match="PGPASSWORD"):
+def test_a_database_url_that_carries_a_password_is_refused_without_repeating_it() -> None:
+    # Act
+    with pytest.raises(ValidationError, match="PGPASSWORD") as raised:
         _build_postgresql_storage(_URL_WITH_A_PASSWORD)
+
+    # Assert
+    assert "input_value" not in str(raised.value)
+
+
+def test_postgresql_settings_refuse_a_password_without_repeating_it() -> None:
+    # Act
+    with pytest.raises(ValidationError, match="PGPASSWORD") as raised:
+        PostgresqlSettings.model_validate({"url": _URL_WITH_A_PASSWORD})
+
+    # Assert
+    assert "input_value" not in str(raised.value)
 
 
 @pytest.mark.parametrize(
