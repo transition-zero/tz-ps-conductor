@@ -60,6 +60,7 @@ import {
 	type UpdateState,
 } from "./updates.ts";
 import { USER_DATA_FOLDER } from "./user-data.ts";
+import { Welcome } from "./welcome.ts";
 
 const PRODUCT_NAME = "Conductor";
 const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
@@ -267,6 +268,30 @@ function run(): void {
 		() => settings.logDirectory,
 		app.isPackaged ? undefined : DEV_ICON,
 	);
+
+	new Welcome({
+		ipc: ipcMain,
+		isMainWindow: (event) =>
+			window !== undefined &&
+			event.sender === window.webContents &&
+			isBackend(event.senderFrame?.url ?? ""),
+		controller: settingsController,
+		preferences,
+		home: homedir(),
+		ask: showMessage,
+		chooseFolder: (current) =>
+			chooseOne({
+				properties: ["openDirectory", "createDirectory"],
+				defaultPath: current,
+			}),
+		chooseLicence: () => chooseOne({ properties: ["openFile"] }),
+		sendProgress: (progress, licenceFile) =>
+			window?.webContents.send(
+				"welcome:gurobi-progress",
+				progress,
+				licenceFile,
+			),
+	});
 
 	function showBackend({ url, pid }: ReadyBackend): void {
 		log(`Backend ${pid} listening at ${url}`);
@@ -522,6 +547,16 @@ function run(): void {
 				? await dialog.showMessageBox(options)
 				: await dialog.showMessageBox(window, options);
 		return response;
+	}
+
+	async function chooseOne(
+		options: Electron.OpenDialogOptions,
+	): Promise<string | undefined> {
+		const { canceled, filePaths } =
+			window === undefined
+				? await dialog.showOpenDialog(options)
+				: await dialog.showOpenDialog(window, options);
+		return canceled ? undefined : filePaths[0];
 	}
 
 	async function checkFromMenu(): Promise<void> {

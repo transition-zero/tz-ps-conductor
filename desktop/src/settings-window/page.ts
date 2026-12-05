@@ -557,6 +557,7 @@ function renderAiClients(): void {
 		null,
 		2,
 	);
+	element("codex-snippet").textContent = `codex mcp add conductor --url ${url}`;
 }
 
 async function load(): Promise<void> {

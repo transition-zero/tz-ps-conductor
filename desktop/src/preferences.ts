@@ -12,6 +12,7 @@ interface Stored {
 	updateChannel?: UpdateChannel;
 	productTips?: boolean;
 	productTipsNoticeShown?: boolean;
+	welcomeShown?: boolean;
 	refusedUpdates?: string[];
 }
 
@@ -63,6 +64,14 @@ export class Preferences {
 		this.#write({ productTipsNoticeShown });
 	}
 
+	get welcomeShown(): boolean {
+		return this.#stored.welcomeShown ?? false;
+	}
+
+	set welcomeShown(welcomeShown: boolean) {
+		this.#write({ welcomeShown });
+	}
+
 	get refusedUpdates(): readonly string[] {
 		return this.#stored.refusedUpdates ?? [];
 	}
@@ -98,6 +107,9 @@ function read(file: string): Stored {
 	}
 	if (typeof value.productTipsNoticeShown === "boolean") {
 		stored.productTipsNoticeShown = value.productTipsNoticeShown;
+	}
+	if (typeof value.welcomeShown === "boolean") {
+		stored.welcomeShown = value.welcomeShown;
 	}
 	if (
 		Array.isArray(value.refusedUpdates) &&
