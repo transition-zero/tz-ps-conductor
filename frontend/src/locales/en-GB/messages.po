@@ -2965,6 +2965,7 @@ msgstr "Changes"
 msgid "Changes are off: the draft deletes this component."
 msgstr "Changes are off: the draft deletes this component."
 
+#: src/features/components/use-range-writes.tsx
 #: src/features/series/series-panel.tsx
 msgid "Changes are off: the draft rests on another version or time axis. Save or discard the draft first."
 msgstr "Changes are off: the draft rests on another version or time axis. Save or discard the draft first."
@@ -9154,12 +9155,12 @@ msgid "The series was not removed: the draft changed while it waited."
 msgstr "The series was not removed: the draft changed while it waited."
 
 #: src/features/components/use-range-writes.tsx
-msgid "The series were not removed: it was not saved to your draft."
-msgstr "The series were not removed: it was not saved to your draft."
+msgid "The series were not removed: the draft changed while they waited."
+msgstr "The series were not removed: the draft changed while they waited."
 
 #: src/features/components/use-range-writes.tsx
-msgid "The series were not removed: the draft changed while it waited."
-msgstr "The series were not removed: the draft changed while it waited."
+msgid "The series were not removed: they were not saved to your draft."
+msgstr "The series were not removed: they were not saved to your draft."
 
 #: src/features/networks/utils.ts
 msgid "The server can no longer write this format."

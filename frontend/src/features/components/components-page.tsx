@@ -1304,8 +1304,10 @@ export function ComponentsPageCard({
 												</Toggle>
 											)}
 										{only.size > 0 && (
-											<span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm">
-												{t`Only ${onlyCount} ${lower}`}
+											<span className="flex h-7 min-w-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm">
+												<span className="truncate">
+													{t`Only ${onlyCount} ${lower}`}
+												</span>
 												<button
 													type="button"
 													aria-label={t`Show every row`}

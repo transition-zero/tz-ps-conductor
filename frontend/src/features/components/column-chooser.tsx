@@ -73,6 +73,7 @@ export function ColumnChooser({
 	const words = crowded
 		? "@max-3xl/toolbar:sr-only"
 		: "@max-4xl/toolbar:sr-only";
+	const named = crowded ? words : NAMED_WORDS;
 	const shownCount = i18n.number(
 		fields.filter((field) => visible.has(field.name)).length,
 	);
@@ -193,12 +194,10 @@ export function ColumnChooser({
 				}
 			>
 				<Columns3 />
-				<span className={name === undefined ? words : NAMED_WORDS}>
-					{t`Columns`}
-				</span>
+				<span className={name === undefined ? words : named}>{t`Columns`}</span>
 				{name !== undefined && (
 					<>
-						<span className={cn("text-muted-foreground", NAMED_WORDS)}>·</span>
+						<span className={cn("text-muted-foreground", named)}>·</span>
 						<span
 							className={cn(
 								"max-w-32 truncate text-muted-foreground",

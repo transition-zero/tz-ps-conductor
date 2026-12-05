@@ -42,7 +42,7 @@ import {
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 import { removeSeries } from "@/features/drafts/series-draft";
-import { updateSeriesAt } from "@/features/drafts/store";
+import { type SeriesRefusal, updateSeriesAt } from "@/features/drafts/store";
 import { writeSettled } from "@/features/series/write-settled";
 import { unguardFormula } from "@/lib/formula-guard";
 import { toast } from "@/ui/toast";
@@ -335,15 +335,16 @@ export function useRangeWrites({
 		const addresses = cells.map(({ row, field }) => ({
 			type: editing.type,
 			attribute: field,
-			component: row.body.name,
+			component: row.key,
 		}));
 		const heldAtBase = cells.map(
 			({ row, field }) => stepsOf(draftSeries, field, row.key) === undefined,
 		);
+		let refusal: SeriesRefusal | undefined;
 		void writeSettled(
 			editing.project,
 			editing.name,
-			undefined,
+			addresses,
 			(settle) =>
 				updateSeriesAt(
 					editing.project,
@@ -356,7 +357,10 @@ export function useRangeWrites({
 								removeSeries(draft, at, heldAtBase[index] ?? true),
 							part,
 						),
-					settle,
+					(outcome, reason) => {
+						refusal = reason;
+						settle(outcome);
+					},
 					{ reports: true },
 				),
 			true,
@@ -371,9 +375,11 @@ export function useRangeWrites({
 						}
 					: {
 							title:
-								outcome === "changed"
-									? t`The series were not removed: the draft changed while it waited.`
-									: t`The series were not removed: it was not saved to your draft.`,
+								refusal === "version" || refusal === "axis"
+									? t`Changes are off: the draft rests on another version or time axis. Save or discard the draft first.`
+									: outcome === "changed"
+										? t`The series were not removed: the draft changed while they waited.`
+										: t`The series were not removed: they were not saved to your draft.`,
 							type: "error",
 						},
 			);
@@ -388,6 +394,9 @@ export function useRangeWrites({
 	return {
 		clear: (range) => {
 			const removed = seriesCells(range);
+			// The removal goes first: a clear that empties the draft would drop its Undo,
+			// where a removal marker keeps the draft from emptying.
+			if (removed.length > 0) removeSeriesCells(removed);
 			const held = new Set(
 				removed.map(({ row, field }) => `${row.key}\n${field}`),
 			);
@@ -397,7 +406,6 @@ export function useRangeWrites({
 				),
 			);
 			warn(written.skipped, undefined, written.count > 0);
-			if (removed.length > 0) removeSeriesCells(removed);
 		},
 		set,
 		fillDown: (range) => {

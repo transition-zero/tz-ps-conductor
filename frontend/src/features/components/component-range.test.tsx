@@ -428,7 +428,7 @@ test("a range write skips a series cell, and says so", async () => {
 	expect(cell("Z2 wind", "p_max_pu")).toHaveTextContent("24 steps");
 });
 
-test("Delete removes a series in the range as it clears the rest, and Undo brings the series back", async () => {
+test("Delete removes a series in the range as it clears the rest, and two Undos take back the clear, then the removal", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -456,8 +456,41 @@ test("Delete removes a series in the range as it clears the rest, and Undo bring
 
 	// Assert
 	await waitFor(() =>
+		expect(cell("Z2 wind", "p_nom")).toHaveTextContent("900"),
+	);
+	expect(cell("Z2 wind", "p_max_pu")).not.toHaveTextContent("24 steps");
+
+	// Act
+	await user.keyboard("{Control>}z{/Control}");
+
+	// Assert
+	await waitFor(() =>
 		expect(cell("Z2 wind", "p_max_pu")).toHaveTextContent("24 steps"),
 	);
+});
+
+test("Delete removes the series of a component the draft renames, under its saved name", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [update("Z2 wind", { name: "Z2 onshore" }, { name: "Z2 wind" })],
+		series: {},
+	});
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "p_max_pu"));
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	expect(await screen.findByText("Removed 1 series")).toBeVisible();
+	await waitFor(() =>
+		expect(cell("Z2 wind", "p_max_pu")).not.toHaveTextContent("24 steps"),
+	);
+	expect(
+		((await stored()) as { seriesRemoved?: object } | undefined)?.seriesRemoved,
+	).toEqual({ generators: { p_max_pu: { "Z2 wind": true } } });
 });
 
 test("Delete leaves a required cell as it was", async () => {

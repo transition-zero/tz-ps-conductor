@@ -55,7 +55,12 @@ export function ChartReadout({
 		}))
 		.filter((row) => Number.isFinite(row.value));
 	if (compact) {
-		const [first] = values;
+		// A dashed entry is a reference, such as the saved line under an edit: it stands in
+		// only where nothing else is drawn, so a gap the edit makes reads as a gap.
+		const drawn = entries.some((entry) => !entry.dashed)
+			? values.filter(({ entry }) => !entry.dashed)
+			: values;
+		const [first] = drawn;
 		return (
 			<div
 				role={announce ? "status" : undefined}

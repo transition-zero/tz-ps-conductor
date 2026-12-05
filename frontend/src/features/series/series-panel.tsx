@@ -845,7 +845,6 @@ export function SeriesPanelValues({
 	writes?: SeriesWrites;
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
-	// The timestep under the chart's pointer.
 	hovered?: number | null;
 	ref?: Ref<DataGridHandle>;
 }) {

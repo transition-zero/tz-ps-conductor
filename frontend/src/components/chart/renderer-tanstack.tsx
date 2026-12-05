@@ -32,7 +32,7 @@ const PINNED_STRIP = 40;
 // The gap and one row: a pinned chart's readout sits this far from its bar.
 const BAR_ROOM = 32;
 const READOUT_GAP = 12;
-// The readout card's width where the plot has room for it, and the compact one's.
+// The readout card's width where the plot has room for it.
 const READOUT_WIDTH = 240;
 const COMPACT_READOUT_WIDTH = 176;
 // Plot left beside a readout that opens to the side, so it can flip at either edge.

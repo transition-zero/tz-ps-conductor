@@ -37,6 +37,7 @@ Added for the series chart:
 - **`bucketStartsOf` and `automaticResolutionOf`** take labels already read by `parseLabels`, for a caller that buckets one axis on every window or width change.
 - **`zeroRows`** on `Chart`: an entry at zero takes a readout row of its own rather than a place in "N more at 0", for a chart of a few named lines.
 - **`onHover`** on `Chart`: the hovered position as an index into its positions, so a zoomed chart reports a position in the whole period.
+- **`compactReadout`** on `Chart`: the readout is one line, 176px wide, of the position and the first entry's value there, with no label, swatch or unit, for a chart of one series in a narrow place. A dashed entry gives the value only where every other entry is dashed, so a gap an edit makes reads as "—".
 
 The card, its settings and its request are part 2.
 
