@@ -884,7 +884,7 @@ const EDITING: EditScope = {
 	fields: FIELDS,
 	edit: () => {},
 	revert: () => {},
-	editCells: () => undefined,
+	editCells: () => ({ undo: undefined }),
 	importRows: () => undefined,
 	revertCells: () => {},
 	revertible: () => false,

@@ -23,6 +23,7 @@ import {
 } from "@/features/components/range-column";
 import { SkippedList } from "@/features/components/skipped-list";
 import type {
+	CellsSettled,
 	EditScope,
 	WriteUndo,
 } from "@/features/components/use-edit-scope";
@@ -55,6 +56,7 @@ interface Written {
 	count: number;
 	undo: WriteUndo | undefined;
 	skipped: SkippedCells[];
+	settled?: Promise<CellsSettled>;
 }
 
 type SetCells = (range: CellRange, text: string) => void;
@@ -242,14 +244,16 @@ export function useRangeWrites({
 			now.series,
 			{ checkboxesOnly, listUnwritable, rules: now.editing ?? editing },
 		);
+		const result =
+			writes.length > 0
+				? (now.editing ?? editing).editCells(writes)
+				: undefined;
 		return {
 			written: accepted,
 			count: writes.length,
-			undo:
-				writes.length > 0
-					? (now.editing ?? editing).editCells(writes)
-					: undefined,
+			undo: result?.undo,
 			skipped: [...fromSource, ...skipped],
+			settled: result?.settled,
 		};
 	};
 	const warn = (
@@ -320,23 +324,19 @@ export function useRangeWrites({
 			);
 		}
 	};
-	// As `announce`, once the write tells how many cells its stored replay changed.
-	const announceStored = (
-		title: (count: number) => string,
-		written: Written,
-		note?: string,
-	) => {
-		const changed = written.undo?.changed;
-		if (changed === undefined) {
-			announce(title(written.count), written, note);
+	// The write as it settled, the cells it refused listed with those it skipped.
+	const once = (written: Written, then: (settled: Written) => void) => {
+		if (written.settled === undefined) {
+			then(written);
 			return;
 		}
-		void changed.then((count) =>
-			announce(
-				title(count),
-				{ ...written, count, undo: count === 0 ? undefined : written.undo },
-				note,
-			),
+		void written.settled.then(({ count, refused }) =>
+			then({
+				...written,
+				count,
+				undo: count === 0 ? undefined : written.undo,
+				skipped: [...written.skipped, ...refused],
+			}),
 		);
 	};
 	const allCells = ({ rowIds, colIds }: CellRange, text: string) =>
@@ -350,8 +350,9 @@ export function useRangeWrites({
 		);
 	const tick = (range: CellRange, mode: boolean | "toggle") => {
 		const cells = tickedCells(range, rows, fields, series, mode);
-		const written = write(cells, [], true, true);
-		warn(written.skipped, undefined, written.count > 0);
+		once(write(cells, [], true, true), ({ skipped, count }) =>
+			warn(skipped, undefined, count > 0),
+		);
 	};
 
 	const seriesCells = ({ rowIds, colIds }: CellRange) => {
@@ -442,8 +443,9 @@ export function useRangeWrites({
 	};
 
 	const set: SetCells = (range, text) => {
-		const written = write(allCells(range, text));
-		if (written.count === 0) warn(written.skipped);
+		once(write(allCells(range, text)), ({ skipped, count }) => {
+			if (count === 0) warn(skipped);
+		});
 	};
 
 	return {
@@ -467,20 +469,23 @@ export function useRangeWrites({
 				),
 			);
 			if (!marks && removed.length > 0) removeSeriesCells(removed);
-			warn(written.skipped, undefined, written.count > 0);
+			once(written, ({ skipped, count }) =>
+				warn(skipped, undefined, count > 0),
+			);
 		},
 		set,
 		fillDown: (range) => {
 			const filled = filledCells(range, rows, fields, series);
-			const written = write(filled.cells, filled.skipped);
-			announceStored(
-				(count) =>
+			once(write(filled.cells, filled.skipped), (written) => {
+				const { count } = written;
+				announce(
 					plural(count, {
 						one: "Filled # cell",
 						other: "Filled # cells",
 					}),
-				written,
-			);
+					written,
+				);
+			});
 		},
 		paste: (cells, dropped) => {
 			if (
@@ -495,20 +500,22 @@ export function useRangeWrites({
 				false,
 				true,
 			);
-			announceStored(
-				(count) =>
+			once(written, (settled) => {
+				const { count } = settled;
+				announce(
 					plural(count, {
 						one: "Pasted into # cell",
 						other: "Pasted into # cells",
 					}),
-				written,
-				dropped > 0
-					? plural(dropped, {
-							one: "# pasted cell past the grid's edge left out.",
-							other: "# pasted cells past the grid's edge left out.",
-						})
-					: undefined,
-			);
+					settled,
+					dropped > 0
+						? plural(dropped, {
+								one: "# pasted cell past the grid's edge left out.",
+								other: "# pasted cells past the grid's edge left out.",
+							})
+						: undefined,
+				);
+			});
 			return { cells: written.written, wrote: written.count > 0 };
 		},
 		space: (range) => {

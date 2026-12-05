@@ -9,6 +9,7 @@ import { useAddWay } from "@/features/components/use-add-way";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import { tickId } from "@/features/components/utils";
 import {
+	asText,
 	clashOf,
 	constraintNameKey,
 	constraintRows,
@@ -29,8 +30,6 @@ import { toast } from "@/ui/toast";
 export type ConstraintPanelMode =
 	| { kind: "add"; source?: DraftRow }
 	| { kind: "edit" | "view"; row: DraftRow };
-
-const asText = (value: unknown) => (typeof value === "string" ? value : "");
 
 // A stale draft can add a name the current version has since taken; the check takes
 // each name once, the first, and Re-apply settles the clash.
@@ -60,8 +59,6 @@ export interface ConstraintPanelSlotProps {
 	onApplyStart: () => (rowId: string, colId: string) => void;
 }
 
-// The custom constraint panel in the components page's side slot, writing through the
-// constraints' edit scope.
 export function ConstraintPanelSlot({
 	project,
 	name,

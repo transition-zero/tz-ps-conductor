@@ -5,16 +5,18 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo } from "react";
 import type {
+	CellsSettled,
 	EditScope,
 	WriteUndo,
 } from "@/features/components/use-edit-scope";
-import { tickId } from "@/features/components/utils";
+import { type SkippedCells, tickId } from "@/features/components/utils";
 import {
 	CUSTOM_CONSTRAINTS,
 	isExpressionField,
 } from "@/features/constraints/constants";
 import {
 	addConstraint,
+	asText,
 	clashOf,
 	constraintNameInUse,
 	constraintNameProblem,
@@ -44,8 +46,6 @@ import { toast } from "@/ui/toast";
 
 const NO_TOKENS: ReadonlyMap<string, string> = new Map();
 const NO_COLOURS: ReadonlySet<string> = new Set();
-
-const asText = (value: unknown) => (typeof value === "string" ? value : "");
 
 /**
  * The draft scope for a network's custom constraints, written to the draft's
@@ -84,52 +84,38 @@ export function useConstraintEditScope({
 		const takenIn = (row?: DraftRow) => (next: Draft) =>
 			takenBesides(next, saved, row);
 		// `edit` runs again on another tab's draft until stored, and gives `refuse` each
-		// reason it left a change out of that draft. Once stored, `stored` hears the reasons
-		// of the run that landed.
+		// reason it left a change out of that draft. `settle` hears each outcome, with the
+		// reasons of the run it settled.
 		const write = (
 			edit: (part: Draft, refuse: (why: string) => void) => Draft,
 			keepEmptied = false,
-			stored?: (refused: string[]) => void,
-			// Undo or a discard took the write out before it was stored.
-			dropped?: () => void,
+			settle?: (outcome: WriteOutcome, refused: string[]) => void,
 		) => {
 			let refused: string[] = [];
 			const replay = (current: Draft) => {
 				refused = [];
 				return edit(current, (why) => refused.push(why));
 			};
-			return useDraftUndo.getState().undoable(
-				project,
-				name,
-				() =>
-					updateConstraints(project, name, base, replay, (outcome) => {
-						if (outcome === "stored") stored?.(refused);
-						else if (outcome === "changed") dropped?.();
-					}),
-				keepEmptied,
-			);
-		};
-		// As `write`, answering how it settled.
-		const settledWrite = (
-			edit: (part: Draft, refuse: (why: string) => void) => Draft,
-			stored?: (refused: string[]) => void,
-		) =>
-			new Promise<WriteOutcome>((done) => {
-				let refused: string[] = [];
-				const replay = (current: Draft) => {
-					refused = [];
-					return edit(current, (why) => refused.push(why));
-				};
-				useDraftUndo.getState().undoable(
+			return useDraftUndo
+				.getState()
+				.undoable(
 					project,
 					name,
 					() =>
-						updateConstraints(project, name, base, replay, (outcome) => {
-							if (outcome === "stored") stored?.(refused);
-							done(outcome);
-						}),
-					true,
+						updateConstraints(project, name, base, replay, (outcome) =>
+							settle?.(outcome, refused),
+						),
+					keepEmptied,
 				);
+		};
+		const settledWrite = (
+			edit: (part: Draft, refuse: (why: string) => void) => Draft,
+			until: readonly WriteOutcome[],
+		) =>
+			new Promise<{ outcome: WriteOutcome; refused: string[] }>((done) => {
+				write(edit, true, (outcome, refused) => {
+					if (until.includes(outcome)) done({ outcome, refused });
+				});
 			});
 		const stepUndo = (step: number | undefined): WriteUndo | undefined =>
 			step === undefined
@@ -143,7 +129,9 @@ export function useConstraintEditScope({
 		};
 		// The last save's marks on the cells a stored write changed; no field clears every
 		// mark of the row.
-		const settled = (cells: readonly { row: DraftRow; field?: string }[]) => {
+		const clearMarks = (
+			cells: readonly { row: DraftRow; field?: string }[],
+		) => {
 			const state = useSaveVersion.getState();
 			state.clearRefusals(
 				recordKey,
@@ -184,25 +172,37 @@ export function useConstraintEditScope({
 						undefined,
 						refuse,
 					);
-		// Every write as one draft change, answering its Undo and how many cells the
-		// stored replay changed; a refused row's cells keep their marks.
+		// Every write as one draft change. `settled` answers, on every outcome, how many
+		// cells the run it settled changed, the cells it refused, and the refusals as
+		// sentences; a refused row's cells keep their marks.
 		const writeCells = (
 			writes: readonly { row: DraftRow; field: string; value: unknown }[],
 			creates: readonly (Constraint & { id: string })[] = [],
-		): WriteUndo | undefined => {
-			let refusedRows = new Set<string>();
+		) => {
 			let count = 0;
-			let counted = (_: number) => {};
-			const changed = new Promise<number>((resolve) => {
-				counted = resolve;
-			});
+			let refusedCells = new Map<string, SkippedCells>();
+			let settle = (_: CellsSettled & { reasons: string[] }) => {};
+			const settled = new Promise<CellsSettled & { reasons: string[] }>(
+				(resolve) => {
+					settle = resolve;
+				},
+			);
 			const step = write(
 				(current, refuse) => {
-					refusedRows = new Set();
 					count = 0;
+					refusedCells = new Map();
 					const edited = writes.reduce((next, { row, field, value }) => {
 						const after = change(next, row, field, value, (why) => {
-							refusedRows.add(tickId(row));
+							const key = tickId(row);
+							const held = refusedCells.get(key);
+							if (held === undefined)
+								refusedCells.set(key, {
+									key,
+									name: asText(row.body.name),
+									reason: why,
+									cells: 1,
+								});
+							else held.cells += 1;
 							notChanged(row, refuse)(why);
 						});
 						if (!sameValue(after, next)) count += 1;
@@ -218,15 +218,19 @@ export function useConstraintEditScope({
 					);
 				},
 				creates.length > 0,
-				(refused) => {
-					tell(refused);
-					settled(writes.filter(({ row }) => !refusedRows.has(tickId(row))));
-					counted(count);
+				(outcome, reasons) => {
+					if (outcome === "changed") {
+						settle({ count: 0, refused: [], reasons: [] });
+						return;
+					}
+					settle({ count, refused: [...refusedCells.values()], reasons });
+					if (outcome === "stored")
+						clearMarks(
+							writes.filter(({ row }) => !refusedCells.has(tickId(row))),
+						);
 				},
-				() => counted(0),
 			);
-			const undo = stepUndo(step);
-			return undo && { ...undo, changed };
+			return { undo: stepUndo(step), settled };
 		};
 		const taken = (current: Draft | undefined) =>
 			current === undefined
@@ -241,19 +245,29 @@ export function useConstraintEditScope({
 			type: CUSTOM_CONSTRAINTS,
 			tokens: NO_TOKENS,
 			fields,
-			edit: (row, field, value) => void writeCells([{ row, field, value }]),
+			edit: (row, field, value) =>
+				void writeCells([{ row, field, value }]).settled.then(({ reasons }) =>
+					tell(reasons),
+				),
 			revert: (row, field) =>
 				void write(
 					(current) => revertConstraintField(current, row, field),
 					false,
-					(refused) => {
-						if (refused.length === 0) settled([{ row, field }]);
+					(outcome, refused) => {
+						if (outcome === "stored" && refused.length === 0)
+							clearMarks([{ row, field }]);
 					},
 				),
 			revertible: () => true,
-			editCells: (writes) => writeCells(writes),
-			importRows: (writes, creates) =>
-				writeCells(
+			editCells: (writes) => {
+				const { undo, settled } = writeCells(writes);
+				return {
+					undo,
+					settled: settled.then(({ count, refused }) => ({ count, refused })),
+				};
+			},
+			importRows: (writes, creates) => {
+				const { undo, settled } = writeCells(
 					writes,
 					creates.map((each) => ({
 						name: each.name,
@@ -263,16 +277,22 @@ export function useConstraintEditScope({
 						}),
 						id: crypto.randomUUID(),
 					})),
-				),
+				);
+				void settled.then(({ reasons }) => tell(reasons));
+				return undo;
+			},
 			revertCells: (cells) =>
 				void write(
 					(current) => revertConstraintCells(current, cells),
 					false,
-					(refused) => {
-						if (refused.length === 0) settled(cells);
+					(outcome, refused) => {
+						if (outcome === "stored" && refused.length === 0) clearMarks(cells);
 					},
 				),
-			rename: (row, to) => void writeCells([{ row, field: "name", value: to }]),
+			rename: (row, to) =>
+				void writeCells([{ row, field: "name", value: to }]).settled.then(
+					({ reasons }) => tell(reasons),
+				),
 			namesInUse: (key) => {
 				const rows = rowsNow();
 				return new Set(
@@ -314,9 +334,10 @@ export function useConstraintEditScope({
 						});
 					},
 					true,
-					(refused) => {
+					(outcome, refused) => {
+						if (outcome !== "stored") return;
 						tell(refused);
-						settled(
+						clearMarks(
 							rows
 								.filter((row) => !refusedRows.has(tickId(row)))
 								.map((row) => ({ row })),
@@ -348,36 +369,40 @@ export function useConstraintEditScope({
 			},
 			addComponents: async (bodies) => {
 				const clashes: string[] = [];
-				const outcome = await settledWrite((current, refuse) => {
-					clashes.length = 0;
-					return bodies.reduce((next, body) => {
-						const held = constraintNameInUse(body.name, takenIn()(next));
-						if (held !== undefined) {
-							clashes.push(held);
-							return next;
-						}
-						return addConstraint(
-							next,
-							{
-								name: body.name,
-								expression: asText(body.expression),
-								...(typeof body.description === "string" && {
-									description: body.description,
-								}),
-							},
-							crypto.randomUUID(),
-							takenIn()(next),
-							refuse,
-						);
-					}, current);
-				});
+				const { outcome } = await settledWrite(
+					(current, refuse) => {
+						clashes.length = 0;
+						return bodies.reduce((next, body) => {
+							const held = constraintNameInUse(body.name, takenIn()(next));
+							if (held !== undefined) {
+								clashes.push(held);
+								return next;
+							}
+							return addConstraint(
+								next,
+								{
+									name: body.name,
+									expression: asText(body.expression),
+									...(typeof body.description === "string" && {
+										description: body.description,
+									}),
+								},
+								crypto.randomUUID(),
+								takenIn()(next),
+								refuse,
+							);
+						}, current);
+					},
+					["stored", "changed", "refused"],
+				);
 				return outcome !== "changed" && clashes.length > 0
 					? { taken: [...new Set(clashes)] }
 					: outcome;
 			},
+			// Answers once the write is stored, or taken out, never on a refused write, which
+			// waits in the draft for the next.
 			applyEdit: async (row, writes, to) => {
-				let refused: string[] = [];
-				const outcome = await settledWrite(
+				const { outcome, refused } = await settledWrite(
 					(current, refuse) =>
 						editConstraint(
 							current,
@@ -389,15 +414,13 @@ export function useConstraintEditScope({
 							takenIn(row),
 							notChanged(row, refuse),
 						),
-					(said) => {
-						refused = said;
-						if (said.length === 0)
-							settled([
-								...writes.map(({ field }) => ({ row, field })),
-								...(to === undefined ? [] : [{ row, field: "name" }]),
-							]);
-					},
+					["stored", "changed"],
 				);
+				if (outcome === "stored" && refused.length === 0)
+					clearMarks([
+						...writes.map(({ field }) => ({ row, field })),
+						...(to === undefined ? [] : [{ row, field: "name" }]),
+					]);
 				if (refused.length > 0) {
 					tell(refused);
 					return "told";

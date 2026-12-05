@@ -23,6 +23,7 @@ import { arrange, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import {
 	holdIndexedDbWrites,
+	refuseIndexedDbWrites,
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
@@ -1546,7 +1547,7 @@ test("a saved row whose name a stale draft also adds is not deleted in its place
 	expect((await stored())?.constraints).toEqual([STALE_ADD]);
 });
 
-test("a paste onto a row another tab deleted is refused and says so", async () => {
+test("a paste onto a row another tab deleted is listed as not written", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -1570,10 +1571,14 @@ test("a paste onto a row another tab deleted is refused and says so", async () =
 	await user.paste("first");
 
 	// Assert
-	expect(
-		await screen.findByText("wind_share was not changed: Deleted"),
-	).toBeVisible();
+	expect(await screen.findByText("1 cell not written")).toBeVisible();
 	expect(screen.queryByText("Pasted into 1 cell")).not.toBeInTheDocument();
+	expect(screen.queryByText(/was not changed/)).not.toBeInTheDocument();
+	expect(
+		within(screen.getByRole("list", { name: "Not written" })).getByText(
+			"Deleted",
+		),
+	).toBeVisible();
 	expect((await stored())?.constraints).toEqual([
 		{
 			op: "delete",
@@ -1714,9 +1719,10 @@ test("a paste on an added row that another tab replaced with an add of its name 
 	await user.paste("No coal");
 
 	// Assert
+	expect(await screen.findByText("1 cell not written")).toBeInTheDocument();
 	expect(
-		await screen.findByText(
-			"coal_out was not changed: It was removed in another tab.",
+		within(screen.getByRole("list", { name: "Not written" })).getByText(
+			"It was removed in another tab.",
 		),
 	).toBeInTheDocument();
 	expect((await stored())?.constraints).toEqual([theirs]);
@@ -2147,4 +2153,94 @@ test("an Add in a panel that lands has the main Add open the panel next", async 
 	expect(
 		await screen.findByRole("region", { name: "New custom constraint" }),
 	).toBeVisible();
+});
+
+test("a paste onto rows another tab deleted says so in one toast, not one a cell", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("wind_share", "description"));
+	storeDraft(
+		[],
+		["wind_share", "gas_cap"].map((name) => ({
+			op: "delete",
+			type: "custom_constraints",
+			name,
+			cascade: false,
+			referrers: [],
+		})),
+	);
+
+	// Act
+	await user.paste("first\nsecond");
+
+	// Assert
+	expect(await screen.findByText("2 cells not written")).toBeVisible();
+	expect(screen.queryByText(/was not changed/)).not.toBeInTheDocument();
+	expect(
+		within(screen.getByRole("list", { name: "Not written" })).getAllByText(
+			"Deleted",
+		),
+	).toHaveLength(2);
+});
+
+test("a paste this browser would not store still says what it wrote, with its Undo", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("wind_share", "description"));
+	const allow = refuseIndexedDbWrites();
+	onTestFinished(allow);
+
+	// Act
+	await user.paste("first");
+
+	// Assert
+	const toast = (await screen.findByText("Pasted into 1 cell")).closest(
+		"[data-slot=toast]",
+	) as HTMLElement;
+	expect(within(toast).getByRole("button", { name: "Undo" })).toBeVisible();
+});
+
+test("a paste that changes nothing, a blank over an empty description, says nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("gas_cap", "description"));
+
+	// Act
+	await user.paste(" ");
+	await act(async () => draftsSettled());
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(screen.queryByText(/Pasted into/)).not.toBeInTheDocument();
+	expect(await stored()).toBeUndefined();
+});
+
+test("a rename Apply this browser would not store leaves the filter as it was", async () => {
+	// Arrange
+	await open();
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"gas",
+	);
+	await openPanelOn("gas_cap");
+	const name = within(panel()).getByLabelText("Name");
+	await userEvent.clear(name);
+	await userEvent.type(name, "thermal_cap");
+	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	const allow = refuseIndexedDbWrites();
+	onTestFinished(allow);
+
+	// Act
+	await userEvent.click(apply);
+	await act(async () => draftsSettled().catch(() => {}));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(screen.getByRole("searchbox", { name: "Filter rows" })).toHaveValue(
+		"gas",
+	);
 });

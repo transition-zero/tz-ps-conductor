@@ -4649,6 +4649,7 @@ msgstr "Exit full view"
 msgid "Exit full view (Esc)"
 msgstr "Exit full view (Esc)"
 
+#: src/features/components/components-page.tsx
 #: src/features/components/export-menu.tsx
 #: src/features/networks/export-menu-items.tsx
 #: src/features/visualisation/chart-card-export.tsx

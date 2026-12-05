@@ -530,7 +530,7 @@ export function useTypeEditScope({
 							.clearRefusals(draftKey(project, name), type, reverts);
 				});
 			},
-			editCells: (writes) => stepUndo(writeCells(writes, []).step),
+			editCells: (writes) => ({ undo: stepUndo(writeCells(writes, []).step) }),
 			importRows: (writes, creates) => {
 				const before = readDraftRecord(project, name);
 				const { step, edit } = writeCells(writes, creates);

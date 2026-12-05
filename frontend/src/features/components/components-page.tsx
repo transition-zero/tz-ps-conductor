@@ -132,6 +132,7 @@ import {
 	WindowDropTitle,
 } from "@/features/shell/window-drop";
 import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import {
 	CopyIcon,
@@ -1402,16 +1403,30 @@ export function ComponentsPageCard({
 									aria-hidden
 									className="h-5 w-px bg-border @max-sm/toolbar:hidden"
 								/>
-								<ExportMenu
-									shown={shownRows}
-									total={liveRows}
-									filtered={narrowed}
-									shownColumns={shownColumnCount}
-									allColumns={allColumnCount}
-									disabled={!showsGrid || shownColumnsWait}
-									allColumnsDisabled={allColumnsWait}
-									onExport={exportCsv}
-								/>
+								{constraints ? (
+									// No column is hidden, so the shown columns are all of them.
+									<Button
+										variant="ghost"
+										disabled={!showsGrid}
+										onClick={() => exportCsv(true)}
+										title={t`Export`}
+										className="@max-sm/toolbar:px-1.5"
+									>
+										<DownloadIcon />
+										<span className="@max-3xl/toolbar:sr-only">{t`Export`}</span>
+									</Button>
+								) : (
+									<ExportMenu
+										shown={shownRows}
+										total={liveRows}
+										filtered={narrowed}
+										shownColumns={shownColumnCount}
+										allColumns={allColumnCount}
+										disabled={!showsGrid || shownColumnsWait}
+										allColumnsDisabled={allColumnsWait}
+										onExport={exportCsv}
+									/>
+								)}
 								{version === undefined && (
 									<AddMenu
 										ref={addTrigger}

@@ -1,6 +1,7 @@
 import type { Constraint } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { HttpResponse, http } from "msw";
+import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { arrange, NETWORK } from "@/test/components";
@@ -222,10 +223,22 @@ describe("Export", () => {
 
 	async function exportAll() {
 		await userEvent.click(screen.getByRole("button", { name: "Export" }));
-		await userEvent.click(
-			await screen.findByRole("menuitem", { name: /^CSV \(all columns\)/ }),
-		);
 	}
+
+	test("is a button that writes every column, with no menu to choose from", async () => {
+		// Arrange
+		await open();
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Export" }));
+
+		// Assert
+		expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect((await downloads[0]?.text)?.split(/\r?\n/)[0]).toBe(
+			'"name","expression","description"',
+		);
+	});
 
 	test("writes the rows shown as CSV, each column by its key", async () => {
 		// Arrange
@@ -444,18 +457,15 @@ test("a network with no custom constraints shows its grid with only Add a row", 
 
 test("the table is the shared grid's, with Filter rows, Full view, Export and Add, no Columns, and no type read from the server", async () => {
 	// Arrange
-	let described = 0;
+	const described: string[] = [];
 	server.use(
-		http.get(
-			"*/frameworks/:framework/component-types/custom_constraints",
-			() => {
-				described += 1;
-				return HttpResponse.json(
-					{ type: "/problems/not-found", title: "Not found", status: 404 },
-					{ status: 404 },
-				);
-			},
-		),
+		getGetFrameworkComponentTypeMockHandler(({ params }) => {
+			described.push(String(params.type));
+			throw HttpResponse.json(
+				{ type: "/problems/not-found", title: "Not found", status: 404 },
+				{ status: 404 },
+			);
+		}),
 	);
 
 	// Act
@@ -469,7 +479,7 @@ test("the table is the shared grid's, with Filter rows, Full view, Export and Ad
 		screen.getByRole("button", { name: "Add custom constraint" }),
 	).toBeVisible();
 	expect(screen.queryByRole("button", { name: /^Columns/ })).toBeNull();
-	expect(described).toBe(0);
+	expect(described).not.toContain("custom_constraints");
 });
 
 test("Add offers no Import CSV… for custom constraints", async () => {
