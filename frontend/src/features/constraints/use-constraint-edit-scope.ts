@@ -25,6 +25,7 @@ import {
 	deleteConstraints,
 	descriptionProblem,
 	editConstraint,
+	expressionProblem,
 	namesTaken,
 	restoreConstraint,
 	revertConstraintCells,
@@ -360,7 +361,7 @@ export function useConstraintEditScope({
 			nameKey: constraintNameKey,
 			fieldProblem: (field, text) => {
 				if (isExpressionField(CUSTOM_CONSTRAINTS, field))
-					return instant(text)?.message;
+					return expressionProblem(text) ?? instant(text)?.message;
 				return field === "description" ? descriptionProblem(text) : undefined;
 			},
 			editable: (row) =>

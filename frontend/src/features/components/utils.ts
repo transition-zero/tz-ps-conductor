@@ -1203,9 +1203,10 @@ const readOnly = (name: string) => t`${name} is read-only`;
 /**
  * Plans the writes for pasted or typed cell text. A Results cell is listed as
  * read-only. A name is never written, and is listed only with `listUnwritable`. A
- * deleted row is listed once, and an expression over several lines is listed. A cell
- * the text leaves as it is is neither written nor listed, but is accepted, as every
- * cell written is. `ruled` holds the skipped cells the type's own `rules` refused.
+ * deleted row is listed once. An expression over several lines, held or written, is
+ * listed. A cell the text leaves as it is is neither written nor listed, but is
+ * accepted, as every cell written is. `ruled` holds the skipped cells the type's own
+ * `rules` refused.
  */
 export function planCells(
 	cells: readonly GridCell[],
@@ -1289,7 +1290,8 @@ export function planCells(
 			rule(readOnly(name));
 		} else if (
 			rules !== undefined &&
-			spansLines(rules.type, name, row.body[name])
+			(spansLines(rules.type, name, row.body[name]) ||
+				spansLines(rules.type, name, typed))
 		) {
 			rule(t`${name} spans several lines`);
 		} else if (problem !== undefined) {

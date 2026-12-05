@@ -5,6 +5,7 @@ import type {
 	ConstraintCheckProblem,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useCallback, useState } from "react";
+import { tickId } from "@/features/components/utils";
 import { constraintNameKey } from "@/features/constraints/constraint-draft";
 import type { ConstraintCheckSource } from "@/features/constraints/use-constraint-check-context";
 import type { DraftRow } from "@/features/drafts/draft";
@@ -15,17 +16,25 @@ export type ExpressionMarks = (
 ) => readonly ConstraintCheckProblem[] | undefined;
 
 interface Answered {
+	// The version the answer was checked on.
+	at: string;
+	keys: readonly string[];
 	sent: readonly Constraint[];
 	answer: ConstraintCheck;
 }
 
 const asText = (value: unknown) => (typeof value === "string" ? value : "");
 
+// A draft is checked on its own base, which a newer saved version leaves as it was.
+const checkedOn = (source: ConstraintCheckSource) =>
+	source.draft?.version_id ?? source.network.version_id ?? "";
+
 /**
  * The server's problems with each expression of the list `source` holds, checked as one
- * list, or none while `source` is absent. A row keeps the marks of the last answer while
- * its name and expression are those that answer was for, so a check under way after a
- * write leaves the other rows marked.
+ * list, or none while `source` is absent. A row sent keeps the marks of the last answer
+ * while its name and expression are those that answer was for, so a check under way
+ * after a write leaves the other rows marked. A check that fails, or one on another
+ * version, drops every mark until the next answer.
  */
 export function useConstraintMarks(
 	source: ConstraintCheckSource | undefined,
@@ -45,27 +54,40 @@ export function useConstraintMarks(
 		check.isSuccess && !check.isPlaceholderData ? check.data : undefined;
 	const [held, setHeld] = useState<Answered>();
 	if (
+		source !== undefined &&
 		answer !== undefined &&
 		(held?.answer !== answer || held.sent !== constraints)
 	) {
-		setHeld({ sent: constraints, answer });
+		setHeld({
+			at: checkedOn(source),
+			keys: source.keys,
+			sent: constraints,
+			answer,
+		});
 	}
+	if (check.isError && held !== undefined) {
+		setHeld(undefined);
+	}
+	const at = source === undefined ? undefined : checkedOn(source);
 	const marks = useCallback<ExpressionMarks>(
 		(row) => {
-			if (held === undefined || row.status === "deleted") return undefined;
-			const key = constraintNameKey(asText(row.body.name));
-			const expression = asText(row.body.expression);
-			const at = held.sent.findIndex(
-				(each) =>
-					constraintNameKey(each.name) === key &&
-					each.expression === expression,
-			);
-			const problems = held.answer.constraints[at]?.problems;
+			if (held === undefined || held.at !== at) return undefined;
+			const index = held.keys.indexOf(tickId(row));
+			const sent = held.sent[index];
+			if (
+				sent === undefined ||
+				row.status === "deleted" ||
+				constraintNameKey(sent.name) !==
+					constraintNameKey(asText(row.body.name)) ||
+				sent.expression !== asText(row.body.expression)
+			)
+				return undefined;
+			const problems = held.answer.constraints[index]?.problems;
 			return problems === undefined || problems.length === 0
 				? undefined
 				: problems;
 		},
-		[held],
+		[held, at],
 	);
 	return source === undefined ? undefined : marks;
 }

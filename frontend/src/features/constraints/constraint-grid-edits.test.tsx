@@ -1,16 +1,21 @@
+import type { QueryClient } from "@tanstack/react-query";
 import type {
 	Constraint,
 	ConstraintCheckProblem,
 	ConstraintCheckRequest,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getCheckNetworkConstraintsMockHandler,
 	getPreviewNetworkExpressionMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetFrameworkMeasuresQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { HttpResponse } from "msw";
 import { beforeEach, describe, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { componentTypeQueryOptions } from "@/features/components/utils";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
-import { arrange, NETWORK } from "@/test/components";
+import { arrange, field, NETWORK } from "@/test/components";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -56,13 +61,32 @@ const WARNING: ConstraintCheckProblem = {
 };
 
 let checks: ConstraintCheckRequest[];
+// A check asked while it is set waits for it; one asked while `failing` is set fails.
+let gate: Promise<void> | undefined;
+let failing: boolean;
 
-function arrangeWith(constraints: Constraint[]) {
-	arrange({ supportsConstraints: true, constraints });
+function arrangeWith(
+	constraints: Constraint[],
+	options: Parameters<typeof arrange>[0] = {},
+) {
+	arrange({
+		supportsConstraints: true,
+		constraints,
+		fields: {
+			generators: [field("carrier", { value_type: "string" }), field("p_nom")],
+		},
+		...options,
+	});
 	server.use(
 		getCheckNetworkConstraintsMockHandler(async ({ request }) => {
 			const body = (await request.json()) as ConstraintCheckRequest;
 			checks.push(body);
+			if (gate !== undefined) await gate;
+			if (failing)
+				throw HttpResponse.json(
+					{ type: "about:blank", title: "Down", status: 503 },
+					{ status: 503 },
+				);
 			return {
 				constraints: body.constraints.map(({ name, expression }) => ({
 					name,
@@ -88,16 +112,54 @@ function arrangeWith(constraints: Constraint[]) {
 
 beforeEach(() => {
 	checks = [];
+	gate = undefined;
+	failing = false;
 	arrangeWith([WIND, GAS]);
 });
+
+// Holds every check asked from now on until the answer it returns is called.
+function holdChecks() {
+	let release = () => {};
+	gate = new Promise((done) => {
+		release = done;
+	});
+	return () => {
+		gate = undefined;
+		release();
+	};
+}
 
 function cell(row: string, column: string) {
 	return screen.getByTestId(gridTestId.cell(row, column));
 }
 
 async function open() {
-	await renderWithRouter({ initialLocation: PAGE });
+	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByTestId(gridTestId.cell("wind_share", "name"));
+	return queryClient;
+}
+
+// What the form or another page would have read before the edit.
+async function readGeneratorFields(queryClient: QueryClient) {
+	await act(async () => {
+		await queryClient.fetchQuery(
+			componentTypeQueryOptions("pypsa", "generators"),
+		);
+	});
+}
+
+async function measuresRead(queryClient: QueryClient) {
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData(getGetFrameworkMeasuresQueryKey("pypsa")),
+		).toBeDefined(),
+	);
+}
+
+function marksOf(row: string) {
+	return within(cell(row, "expression"))
+		.queryAllByText(/^(Error|Warning): /)
+		.map((each) => each.textContent);
 }
 
 async function stored() {
@@ -161,6 +223,11 @@ describe("a cell edit", () => {
 			"sum(Generatr.p_nom) <= 2500",
 			"PyPSA has no component type `Generatr`.",
 		],
+		[
+			"a NUL in a quoted filter value",
+			'sum(Generator[carrier="w\u0000ind"].p_nom) <= 2500',
+			"An expression cannot hold the NUL character",
+		],
 	])(
 		"with %s is refused in the cell and writes nothing",
 		async (_, typed, why) => {
@@ -180,7 +247,141 @@ describe("a cell edit", () => {
 	);
 });
 
+describe("a cell edit, with the facts it names read", () => {
+	test("an unknown filter key of a type whose fields are read is refused", async () => {
+		// Arrange
+		const queryClient = await open();
+		await readGeneratorFields(queryClient);
+
+		// Act
+		await editInCell("gas_cap", 'sum(Generator[carier="wind"].p_nom) <= 5');
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Generator cannot be filtered by `carier`.",
+		);
+		expect(await stored()).toBeUndefined();
+	});
+
+	test("a known filter key of a type whose fields are read is written", async () => {
+		// Arrange
+		const queryClient = await open();
+		await readGeneratorFields(queryClient);
+
+		// Act
+		await editInCell("gas_cap", 'sum(Generator[carrier="wind"].p_nom) <= 5');
+
+		// Assert
+		expect((await stored())?.constraints).toHaveLength(1);
+	});
+
+	test("a function the language does not have, nor the framework as a measure, is refused", async () => {
+		// Arrange
+		const queryClient = await open();
+		await measuresRead(queryClient);
+
+		// Act
+		await editInCell("gas_cap", "sumn(1) <= 5");
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"`sumn` is not a function or a measure of a pypsa network.",
+		);
+		expect(await stored()).toBeUndefined();
+	});
+
+	test("a double-click on a one-line expression opens its cell editor", async () => {
+		// Arrange
+		await open();
+
+		// Act
+		await userEvent.dblClick(cell("gas_cap", "expression"));
+
+		// Assert
+		expect(
+			await screen.findByRole("textbox", { name: "Expression of gas_cap" }),
+		).toHaveValue(GAS.expression);
+		expect(screen.queryByRole("form")).not.toBeInTheDocument();
+	});
+});
+
 describe("a range write", () => {
+	test("Ctrl+Enter in an expression editor over a range refuses an unknown name in every cell and lists them", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		await open();
+		await user.click(cell("wind_share", "expression"));
+		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+		await user.keyboard("{Enter}");
+		const box = await screen.findByRole("textbox", {
+			name: "Expression of gas_cap",
+		});
+
+		// Act
+		fireEvent.change(box, { target: { value: "sum(Generatr.p_nom) <= 1" } });
+		await user.keyboard("{Control>}{Enter}{/Control}");
+
+		// Assert
+		const listed = await screen.findByRole("list", { name: "Not written" });
+		expect(listed).toHaveTextContent(
+			"wind_sharePyPSA has no component type `Generatr`.",
+		);
+		expect(listed).toHaveTextContent(
+			"gas_capPyPSA has no component type `Generatr`.",
+		);
+		expect(await stored()).toBeUndefined();
+	});
+
+	test("a paste holding NUL is refused and listed", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		await open();
+		await user.click(cell("gas_cap", "expression"));
+
+		// Act
+		await user.paste('sum(Generator[carrier="w\u0000ind"].p_nom) <= 1');
+
+		// Assert
+		const listed = await screen.findByRole("list", { name: "Not written" });
+		expect(listed).toHaveTextContent(
+			"gas_capAn expression cannot hold the NUL character",
+		);
+		expect(await stored()).toBeUndefined();
+	});
+
+	test("a paste of an expression over several lines into a one-line cell is refused and listed", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		await open();
+		await user.click(cell("gas_cap", "expression"));
+
+		// Act
+		await user.paste('"sum(Generator.p_nom)\n<= 1"');
+
+		// Assert
+		const listed = await screen.findByRole("list", { name: "Not written" });
+		expect(listed).toHaveTextContent("gas_capexpression spans several lines");
+		expect(await stored()).toBeUndefined();
+	});
+
+	test("a fill down from an expression over several lines into a one-line cell is refused and listed", async () => {
+		// Arrange
+		arrangeWith([{ ...SPREAD, name: "a_spread" }, GAS]);
+		const user = userEvent.setup();
+		await renderWithRouter({ initialLocation: PAGE });
+		await screen.findByTestId(gridTestId.cell("a_spread", "name"));
+		await user.click(cell("a_spread", "expression"));
+		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+		// Act
+		await user.keyboard("{Control>}d{/Control}");
+
+		// Assert
+		const listed = await screen.findByRole("list", { name: "Not written" });
+		expect(listed).toHaveTextContent("gas_capexpression spans several lines");
+		expect(await stored()).toBeUndefined();
+	});
+
 	test("a paste with an unknown name is refused and listed, and the rest is written", async () => {
 		// Arrange
 		const user = userEvent.setup();
@@ -353,6 +554,18 @@ describe("the server check", () => {
 					id: "n1",
 					body: { expression: "" },
 				},
+				{
+					op: "create",
+					type: "custom_constraints",
+					name: "coal_out",
+					id: "c1",
+					body: { expression: "sum(Generator.p) == 0" },
+				},
+				update(
+					"gas_cap",
+					{ expression: "sum(Generator.p_nom) <= 2500" },
+					{ expression: GAS.expression },
+				),
 			],
 			series: {},
 		});
@@ -362,7 +575,169 @@ describe("the server check", () => {
 
 		// Assert
 		await waitFor(() => expect(checks).not.toHaveLength(0));
-		expect(checks.at(-1)?.constraints).toEqual([WIND, GAS]);
+		const sent = checks.at(-1)?.constraints ?? [];
+		expect(sent).toHaveLength(3);
+		expect(sent).toEqual(
+			expect.arrayContaining([
+				WIND,
+				{ ...GAS, expression: "sum(Generator.p_nom) <= 2500" },
+				{ name: "coal_out", expression: "sum(Generator.p) == 0" },
+			]),
+		);
+	});
+
+	test("leaves out a row whose text the API would refuse, and still marks the rest", async () => {
+		// Arrange
+		arrangeWith([{ ...WIND, expression: "sum(Generator.p_nmo) >= 1" }, GAS]);
+		storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+			baseVersion: "v7",
+			entries: [],
+			constraints: [
+				update(
+					"gas_cap",
+					{ description: "held\u0000over" },
+					{ description: "" },
+				),
+			],
+			series: {},
+		});
+
+		// Act
+		await open();
+
+		// Assert
+		expect(
+			await within(cell("wind_share", "expression")).findByText(
+				"Error: No attribute p_nmo.",
+			),
+		).toBeInTheDocument();
+		expect(checks.at(-1)?.constraints.map(({ name }) => name)).toEqual([
+			"wind_share",
+		]);
+	});
+
+	test("marks only the row it was sent, not a stale draft's add of the same name and expression", async () => {
+		// Arrange
+		const wrong = { ...WIND, expression: "sum(Generator.p_nmo) >= 1" };
+		arrangeWith([wrong, GAS]);
+		storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+			baseVersion: "v6",
+			entries: [],
+			constraints: [
+				{
+					op: "create",
+					type: "custom_constraints",
+					name: wrong.name,
+					id: "c9",
+					body: { expression: wrong.expression },
+				},
+			],
+			series: {},
+		});
+
+		// Act
+		await open();
+
+		// Assert
+		await within(cell("wind_share", "expression")).findByText(
+			"Error: No attribute p_nmo.",
+		);
+		expect(marksOf("c9")).toEqual([]);
+	});
+
+	describe("as the list changes", () => {
+		beforeEach(() =>
+			arrangeWith([
+				{ ...WIND, expression: "sum(Generator.p_nmo) >= 1" },
+				{ ...GAS, expression: "sum(Generator[bus=Z9].p_nom) <= 2000" },
+			]),
+		);
+
+		async function openMarked() {
+			const queryClient = await open();
+			await within(cell("wind_share", "expression")).findByText(
+				"Error: No attribute p_nmo.",
+			);
+			return queryClient;
+		}
+
+		test("an expression fixed in its cell loses its mark before the next answer, and the other rows keep theirs", async () => {
+			// Arrange
+			await openMarked();
+			const release = holdChecks();
+			const asked = checks.length;
+
+			// Act
+			await editInCell("wind_share", "sum(Generator.p_nom) >= 1");
+
+			// Assert
+			await waitFor(() => expect(checks.length).toBeGreaterThan(asked));
+			expect(marksOf("wind_share")).toEqual([]);
+			expect(marksOf("gas_cap")).toEqual(["Warning: Matches nothing."]);
+			release();
+		});
+
+		test("a renamed row loses its mark until the check answers for its new name", async () => {
+			// Arrange
+			const user = userEvent.setup();
+			await openMarked();
+			const release = holdChecks();
+			const asked = checks.length;
+
+			// Act
+			await user.dblClick(cell("wind_share", "name"));
+			const name = await screen.findByRole("textbox", { name: "Name" });
+			await user.clear(name);
+			await user.type(name, "wind_min{Enter}");
+
+			// Assert
+			await waitFor(() => expect(checks.length).toBeGreaterThan(asked));
+			expect(marksOf("wind_share")).toEqual([]);
+			expect(marksOf("gas_cap")).toEqual(["Warning: Matches nothing."]);
+			release();
+			await waitFor(() =>
+				expect(marksOf("wind_share")).toEqual(["Error: No attribute p_nmo."]),
+			);
+		});
+
+		test("a new current version saved elsewhere drops the marks until its check answers", async () => {
+			// Arrange
+			const queryClient = await openMarked();
+			arrangeWith(
+				[
+					{ ...WIND, expression: "sum(Generator.p_nmo) >= 1" },
+					{ ...GAS, expression: "sum(Generator[bus=Z9].p_nom) <= 2000" },
+				],
+				{ currentVersion: "v8" },
+			);
+			const release = holdChecks();
+
+			// Act
+			await act(async () => {
+				await queryClient.invalidateQueries({
+					queryKey: getGetNetworkQueryKey("gb", "zonal"),
+				});
+			});
+
+			// Assert
+			await waitFor(() => expect(marksOf("wind_share")).toEqual([]));
+			expect(marksOf("gas_cap")).toEqual([]);
+			release();
+		});
+
+		test("a check that fails drops the marks", async () => {
+			// Arrange
+			await openMarked();
+			failing = true;
+			const asked = checks.length;
+
+			// Act
+			await editInCell("gas_cap", "sum(Generator.p_nom) <= 1");
+
+			// Assert
+			await waitFor(() => expect(checks.length).toBeGreaterThan(asked));
+			await waitFor(() => expect(marksOf("wind_share")).toEqual([]));
+		});
 	});
 
 	test("on an earlier version is not asked", async () => {

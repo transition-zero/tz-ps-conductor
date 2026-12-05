@@ -3,11 +3,11 @@ import {
 	useQueries,
 	useQuery,
 } from "@tanstack/react-query";
+import { checkConstraint } from "@tz-ps-conductor/sdk/expressions/check";
 import {
-	checkConstraint,
-	type FindMeasure,
-} from "@tz-ps-conductor/sdk/expressions/check";
-import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
+	namedCalls,
+	namedReferences,
+} from "@tz-ps-conductor/sdk/expressions/names";
 import type {
 	ComponentTypeDescription,
 	ConstraintCheckProblem,
@@ -26,6 +26,7 @@ import { componentTypeQueryOptions } from "@/features/components/utils";
 import {
 	factsOf,
 	frameworkLabel,
+	measureFinder,
 	unknownNames,
 } from "@/features/expressions/names-check";
 
@@ -65,6 +66,7 @@ export function useLocalCheck({
 	const declaredName = frameworkRead.data?.name;
 	const nameFailed = frameworkRead.isError;
 	const named = useMemo(() => namedReferences(expression), [expression]);
+	const calls = useMemo(() => namedCalls(expression), [expression]);
 	const [asked, setAsked] = useState<readonly string[]>([]);
 	const tokenOf = (type: string) =>
 		types?.find(({ component_type }) => component_type === type)?.url_token;
@@ -91,22 +93,25 @@ export function useLocalCheck({
 			},
 		});
 		const label = frameworkLabel(framework);
+		const shownName =
+			declaredName ?? (nameFailed ? (label ?? framework) : undefined);
+		const find = measures === undefined ? undefined : measureFinder(measures);
 		const unknown = unknownNames({
 			named,
+			calls,
 			facts,
 			quantities,
 			typesRead: types !== undefined,
 			framework,
+			findMeasure: shownName === undefined ? undefined : find,
+			shownFramework: shownName ?? framework,
 		});
 		if (unknown.length > 0) {
 			return { problems: unknown, wanted: facts.wanted };
 		}
-		const shownName =
-			declaredName ?? (nameFailed ? (label ?? framework) : undefined);
 		// The checker asks only of a call the language does not name, and refuses one
 		// the framework does not declare by the framework's name.
 		let callsUnsure = false;
-		const find = measures === undefined ? undefined : measureFinder(measures);
 		const result = checkConstraint(
 			expression,
 			facts.find,
@@ -141,6 +146,7 @@ export function useLocalCheck({
 		described,
 		expression,
 		named,
+		calls,
 		framework,
 	]);
 
@@ -160,23 +166,6 @@ export function useLocalCheck({
 }
 
 const NO_MEASURES: FrameworkMeasures = { measures: [], built_ins: [] };
-
-function measureFinder({
-	measures,
-	built_ins,
-}: FrameworkMeasures): FindMeasure {
-	return (name) => {
-		const found = [...measures, ...built_ins].find(
-			(measure) => measure.name === name,
-		);
-		return (
-			found && {
-				overTime: found.dimensions.includes("time"),
-				componentTypes: found.component_types ?? undefined,
-			}
-		);
-	};
-}
 
 function descriptionsOf(
 	results: UseQueryResult<ComponentTypeDescription>[],

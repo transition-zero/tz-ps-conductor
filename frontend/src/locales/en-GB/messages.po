@@ -1942,6 +1942,10 @@ msgstr "{total} series removed"
 msgid "{type} {name}"
 msgstr "{type} {name}"
 
+#: src/features/expressions/names-check.ts
+msgid "{type} cannot be filtered by {written}."
+msgstr "{type} cannot be filtered by {written}."
+
 #. placeholder {0}: target.component
 #: src/features/inspector/component-inspector.tsx
 msgid "{typeName} \"{0}\" no longer exists."
@@ -2002,6 +2006,14 @@ msgstr "{word}, {side}, current version, {date}"
 #: src/features/networks/version-history.tsx
 msgid "{word}, current version, {date}"
 msgstr "{word}, current version, {date}"
+
+#: src/features/expressions/names-check.ts
+msgid "{written} is a result, which a constraint can't use."
+msgstr "{written} is a result, which a constraint can't use."
+
+#: src/features/expressions/names-check.ts
+msgid "{written} is not a function or a measure of a {shownFramework} network."
+msgstr "{written} is not a function or a measure of a {shownFramework} network."
 
 #: src/features/expressions/names-check.ts
 msgid "{written} is not a quantity a constraint can use. {owner} has no quantity."
@@ -2478,6 +2490,10 @@ msgstr "An earlier version is read-only."
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
 msgstr "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
+
+#: src/features/constraints/constraint-draft.ts
+msgid "An expression cannot hold the NUL character"
+msgstr "An expression cannot hold the NUL character"
 
 #: src/features/expressions/reading.ts
 msgid "An input."
