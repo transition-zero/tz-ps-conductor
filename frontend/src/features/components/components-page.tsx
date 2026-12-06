@@ -1184,7 +1184,15 @@ export function ComponentsPageCard({
 	const requestPanel = (next: PanelRequest | undefined) => {
 		if (samePanel(next)) {
 			if (next?.series !== undefined) seriesCard.current?.focus();
-			if (next?.cells !== undefined) cellsCard.current?.focus();
+			if (next?.cells !== undefined) {
+				cellsCard.current?.focus();
+				if (next.cellsFrom !== panel?.cellsFrom)
+					setPanel((now) =>
+						now === undefined || next.cellsFrom === undefined
+							? now
+							: { ...now, cellsFrom: next.cellsFrom },
+					);
+			}
 			return;
 		}
 		if (panel !== undefined && panelUnsaved.current) setAsking({ next });

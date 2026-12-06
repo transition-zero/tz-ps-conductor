@@ -569,9 +569,9 @@ test("a check that fails refuses the import whichever choice the file takes", as
 	);
 	await open();
 	const dialog = await upload(
-		`name,expression,description\ngas_cap,${GAS.expression},New words\n`,
+		`name,expression,description\ngas_cap,${GAS.expression},New words\nsolar_floor,sum(Generator.p_nom) >= 10,\n`,
 	);
-	await dialog.findByText("1 custom constraint changed");
+	await dialog.findByRole("button", { name: "Import 2 custom constraints" });
 	const update = dialog.getByRole("button", { name: "Update" });
 	const rename = dialog.getByRole("button", { name: "Rename" });
 
@@ -583,7 +583,7 @@ test("a check that fails refuses the import whichever choice the file takes", as
 		"Couldn't check: The network is being saved.",
 	);
 	expect(
-		dialog.getByRole("button", { name: "Import 1 custom constraint" }),
+		dialog.getByRole("button", { name: "Import 2 custom constraints" }),
 	).toBeDisabled();
 	expect(rename).toBeInTheDocument();
 	expect(rename).toHaveFocus();
@@ -597,6 +597,18 @@ test("a check that fails refuses the import whichever choice the file takes", as
 	expect(dialog.getByRole("alert")).toHaveTextContent(
 		"Couldn't check: The network is being saved.",
 	);
+	expect(
+		dialog.getByRole("button", { name: "Import 2 custom constraints" }),
+	).toBeDisabled();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Skip" }));
+
+	// Assert
+	expect(dialog.getByRole("alert")).toHaveTextContent(
+		"Couldn't check: The network is being saved.",
+	);
+	expect(dialog.getByRole("status")).toHaveTextContent("1 added");
 	expect(
 		dialog.getByRole("button", { name: "Import 1 custom constraint" }),
 	).toBeDisabled();

@@ -33,13 +33,16 @@ export function ConstraintResultFigure({
 		return field === "binding" ? faint(t`Duals not stored`) : faint("—");
 	if (result?.kind === "cells") {
 		const count = result.cells.length;
-		const opens = (label: string) => (
+		const opens = (label: string, dim = false) => (
 			<>
 				<button
 					type="button"
 					tabIndex={-1}
 					onClick={onOpenCells}
-					className="outline-none hover:text-foreground hover:underline"
+					className={cn(
+						"outline-none hover:text-foreground hover:underline",
+						dim && "text-foreground-faint",
+					)}
 				>
 					{label}
 				</button>
@@ -58,9 +61,10 @@ export function ConstraintResultFigure({
 			);
 		}
 		const least = field === "slack" ? result.slack : result.dual;
-		return least === null
-			? faint("—")
-			: opens(t`min ${shownNumber(i18n, least)}`);
+		return opens(
+			least === null ? "—" : t`min ${shownNumber(i18n, least)}`,
+			least === null,
+		);
 	}
 	const figure = result?.kind === "one" ? result.figures[field] : null;
 	if (figure === null) return faint("—");

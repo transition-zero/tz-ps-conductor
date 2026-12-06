@@ -156,7 +156,7 @@ page tests stay green unchanged as the components regression guard.
 | A save refusal and Go to cell land on an added constraint | Page test with an `invalid-constraints` problem |
 | Add a row adds "New custom constraint N" marked missing; the save will not send it | Page test |
 | Results show today's summaries and sort by them; a row the draft changes shows none | Page test (from `constraint-results.test.tsx`) |
-| A per-cell constraint's value, slack, dual or binding cell opens its cells read-only in the side panel with Export cells, on an earlier version too, past the discard prompt, and Escape or Close returns focus to that cell | Page tests |
+| Enter on, or a click on, any of a per-cell constraint's four results cells (a "—" included) opens its cells read-only in the side panel with Export cells, on an earlier version too, past the discard prompt; a single-result figure, a note and "Duals not stored" open nothing; Escape or Close returns focus to the cell it was opened from | Page tests |
 | Add, Edit and Duplicate open `FormPanel` with the expression editor; an error keeps Apply off, a warning does not; Cmd/Ctrl+Enter applies | Page test with `checkNetworkConstraints` overridden |
 | Several names with separate expressions each get their own check | Page test |
 | A grid edit, paste or fill with a syntax error or an unknown name is refused and listed; a multi-line expression cannot be edited in the cell | Page test |

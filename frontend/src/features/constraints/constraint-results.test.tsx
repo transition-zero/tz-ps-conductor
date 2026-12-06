@@ -1180,6 +1180,136 @@ test.each([
 	},
 );
 
+test.each([
+	["Escape", "{Escape}"],
+	["Close", null],
+])(
+	"cells reopened from another column of the same row return focus there on %s",
+	async (_how, key) => {
+		// Arrange
+		const user = userEvent.setup();
+		solved([PER_ZONE], [CELLS]);
+		await open(PAGE, "gas_per_zone");
+		await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+		const panel = await openCells("gas_per_zone");
+		await user.click(cell("gas_per_zone", "result:binding"));
+
+		// Act
+		await user.keyboard("{Enter}");
+		await waitFor(() =>
+			expect(panel).toContainElement(document.activeElement as HTMLElement),
+		);
+		if (key === null)
+			await user.click(within(panel).getByRole("button", { name: "Close" }));
+		else await user.keyboard(key);
+
+		// Assert
+		await waitFor(() =>
+			expect(screen.queryByRole("region", { name: "gas_per_zone" })).toBeNull(),
+		);
+		await waitFor(() =>
+			expect(cell("gas_per_zone", "result:binding")).toHaveFocus(),
+		);
+	},
+);
+
+test("clicking a summary and then Close puts focus back on that column's cell", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	solved([PER_ZONE], [CELLS]);
+	await open(PAGE, "gas_per_zone");
+	await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+	await user.click(
+		within(cell("gas_per_zone", "result:slack")).getByRole("button", {
+			name: "min 0",
+		}),
+	);
+	const panel = await screen.findByRole("region", { name: "gas_per_zone" });
+
+	// Act
+	await user.click(within(panel).getByRole("button", { name: "Close" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "gas_per_zone" })).toBeNull(),
+	);
+	await waitFor(() =>
+		expect(cell("gas_per_zone", "result:slack")).toHaveFocus(),
+	);
+});
+
+test("cells opened from the dual column that close as their results fail to read put focus back on the dual cell", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	solved([PER_ZONE], [CELLS]);
+	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
+	await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+	await user.click(cell("gas_per_zone", "result:dual"));
+	await user.keyboard("{Enter}");
+	const panel = await screen.findByRole("region", { name: "gas_per_zone" });
+	await waitFor(() =>
+		expect(panel).toContainElement(document.activeElement as HTMLElement),
+	);
+	server.use(
+		getGetNetworkResultsMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/internal-error",
+					title: "Failed",
+					status: 500,
+					detail: "The store is down.",
+				},
+				{
+					status: 500,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+
+	// Act
+	await act(async () => queryClient.refetchQueries());
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "gas_per_zone" })).toBeNull(),
+	);
+	await waitFor(() =>
+		expect(cell("gas_per_zone", "result:dual")).toHaveFocus(),
+	);
+});
+
+test("Enter on, and a click on, a per-cell row's dash open its cells", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	solved([PER_ZONE], [PER_HOUR]);
+	await open(PAGE, "gas_per_zone");
+	await shown("gas_per_zone", ["2 cells", "min 0", "—", "1 of 2"]);
+	await user.click(cell("gas_per_zone", "result:dual"));
+
+	// Act
+	await user.keyboard("{Enter}");
+
+	// Assert
+	const panel = await screen.findByRole("region", { name: "gas_per_zone" });
+	await user.click(within(panel).getByRole("button", { name: "Close" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "gas_per_zone" })).toBeNull(),
+	);
+
+	// Act
+	await user.click(
+		within(cell("gas_per_zone", "result:dual")).getByRole("button", {
+			name: "—",
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("region", { name: "gas_per_zone" }),
+	).toBeInTheDocument();
+});
+
 test("Enter on the Value cell of cells already open moves focus into them again", async () => {
 	// Arrange
 	const user = userEvent.setup();
