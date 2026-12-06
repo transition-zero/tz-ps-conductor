@@ -10,8 +10,6 @@ import {
 	loadDraft,
 	readDraftRecord,
 } from "@/features/drafts/store";
-import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
-import { useChartLists } from "@/features/visualisation/use-chart-lists";
 import "@/i18n";
 import {
 	refuseIndexedDbWrites,
@@ -19,8 +17,6 @@ import {
 	storeInIndexedDb,
 } from "@/test/indexed-db";
 
-const [chart] = DEFAULT_CHARTS;
-if (!chart) throw new Error("no default chart");
 const { entries } = editField(
 	emptyDraft("v7"),
 	{ type: "generators", name: "g1" },
@@ -30,9 +26,8 @@ const { entries } = editField(
 );
 const draft = { baseVersion: "v7", entries, series: {} };
 
-test("a deleted network's draft and charts go, and its neighbours' stay", async () => {
+test("a deleted network's draft goes, and its neighbours' stay", async () => {
 	// Arrange
-	useChartLists.setState({ lists: { gb: { zonal: [chart], nodal: [chart] } } });
 	for (const key of ["gb/zonal", "gb/nodal"])
 		storeInIndexedDb("conductor", DRAFT_STORE, key, draft);
 	await loadDraft("gb", "zonal");
@@ -48,14 +43,10 @@ test("a deleted network's draft and charts go, and its neighbours' stay", async 
 	).toBeUndefined();
 	expect(readDraftRecord("gb", "zonal")).toBeUndefined();
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "gb/nodal")).toBeDefined();
-	expect(useChartLists.getState().lists).toEqual({ gb: { nodal: [chart] } });
 });
 
-test("a deleted project's drafts and charts go, and a project whose name starts the same keeps its own", async () => {
+test("a deleted project's drafts go, and a project whose name starts the same keeps its own", async () => {
 	// Arrange
-	useChartLists.setState({
-		lists: { gb: { zonal: [chart] }, gb2: { zonal: [chart] } },
-	});
 	for (const key of ["gb/zonal", "gb/nodal", "gb2/zonal"])
 		storeInIndexedDb("conductor", DRAFT_STORE, key, draft);
 
@@ -73,7 +64,6 @@ test("a deleted project's drafts and charts go, and a project whose name starts 
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, "gb2/zonal"),
 	).toBeDefined();
-	expect(useChartLists.getState().lists).toEqual({ gb2: { zonal: [chart] } });
 });
 
 test("a deleted network's draft leaves the tab even when the browser refuses the delete", async () => {

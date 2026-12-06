@@ -20,9 +20,10 @@ from tz_ps_datawarehouse.duckdb_limits import (
 )
 from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
 
-DEFAULT_MAX_INLINE_SERIES_LENGTH = 512
-"""Above a multi-year annual series, which is tens of values, and below a year of
-hourly values, which is 8760."""
+DEFAULT_MAX_INLINE_SERIES_LENGTH = 0
+"""Every series leaves the document, whatever its length, so a stored document holds the
+topology alone. ``is_a_series`` answers False for a constant and for a curve, so both stay
+where they are, and a series of no values has none to take out."""
 
 DEFAULT_ROOT_PATH = "~/tz-ps-conductor"
 STATE_DIRECTORY = "state"

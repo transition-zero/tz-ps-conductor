@@ -18,12 +18,16 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_view_warehouse import (
+    JsonViewWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
     JsonWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
+    NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectNotFoundError,
     WorkflowAlreadyExistsError,
@@ -34,8 +38,10 @@ from tz_ps_models import (
     ComponentModel,
     NetworkKey,
     NetworkModel,
+    Panel,
     Parameter,
     ProjectModel,
+    View,
     WorkflowKey,
     WorkflowSave,
 )
@@ -151,6 +157,74 @@ def test_an_edit_made_while_a_stopped_project_rename_is_pending_is_kept_by_the_r
     assert found.project_name == NEW.project
     assert _json_rename.list_intents(tmp_path) == []
     assert [alias.new_name for alias in projects.list_aliases()] == [NEW.project]
+
+
+@pytest.mark.parametrize("stop", _STOPS)
+def test_the_views_of_a_stopped_project_rename_answer_under_the_new_name_once_it_is_finished(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stop: Callable[[pytest.MonkeyPatch, Path], None],
+) -> None:
+    # Arrange
+    projects, networks = _open(tmp_path)
+    projects.create(ProjectModel(name=OLD.project))
+    networks.add(_network(OLD), "create network")
+    seed = (
+        View(
+            id="default",
+            name="Overview",
+            display={},
+            revision="first",
+            panels=(Panel(id="note", query=None, display={"kind": "text", "note": ""}),),
+        ),
+    )
+    JsonViewWarehouse(tmp_path, networks).save(OLD, lambda held: held, seed=seed)
+    with monkeypatch.context() as patch:
+        stop(patch, _paths.build_network_record_path(tmp_path, OLD.project, OLD.name))
+        with pytest.raises(OSError):
+            projects.rename(OLD.project, NEW.project)
+
+    # Act
+    projects, networks = _open(tmp_path)
+
+    # Assert
+    views = JsonViewWarehouse(tmp_path, networks)
+    assert (views.find(NEW), views.find(OLD)) == (seed, None)
+
+
+def test_a_view_save_under_the_old_project_finishes_the_stopped_rename_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    projects, networks = _open(tmp_path)
+    projects.create(ProjectModel(name=OLD.project))
+    networks.add(_network(OLD), "create network")
+    seed = (
+        View(
+            id="default",
+            name="Overview",
+            display={},
+            revision="first",
+            panels=(),
+        ),
+    )
+    views = JsonViewWarehouse(tmp_path, networks)
+    views.save(OLD, lambda held: held, seed=seed)
+    with monkeypatch.context() as patch:
+        _stop_rewriting_the_document(
+            patch, _paths.build_network_record_path(tmp_path, OLD.project, OLD.name)
+        )
+        with pytest.raises(OSError):
+            projects.rename(OLD.project, NEW.project)
+    other = (seed[0].model_copy(update={"name": "Other", "revision": "other"}),)
+
+    # Act
+    with pytest.raises(NetworkNotFoundError):
+        views.save(OLD, lambda held: held, seed=other)
+
+    # Assert
+    assert (views.find(NEW), views.find(OLD)) == (seed, None)
+    assert _json_rename.list_intents(tmp_path) == []
 
 
 def test_an_intent_finished_between_listing_and_reading_is_skipped(

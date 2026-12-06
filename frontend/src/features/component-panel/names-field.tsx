@@ -1,11 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import {
-	type ClipboardEvent,
-	type KeyboardEvent,
-	useEffect,
-	useId,
-	useRef,
-} from "react";
+import { type ClipboardEvent, useEffect, useId, useRef } from "react";
 import { BOXED, MOST_NAMES } from "@/features/component-panel/constants";
 import { PanelRow } from "@/features/component-panel/panel-row";
 import { Button } from "@/ui/button";
@@ -79,11 +73,6 @@ export function NamesField({
 			error === undefined ? undefined : `${inputId(entry)}-error`,
 		onChange: (event: { target: { value: string } }) =>
 			onChange(index, event.target.value),
-		onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
-			if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-			event.preventDefault();
-			if (!full) onAdd(index);
-		},
 		onPaste: (event: ClipboardEvent<HTMLInputElement>) => {
 			const lines = pastedLines(event);
 			if (lines !== undefined) onPaste(index, lines);

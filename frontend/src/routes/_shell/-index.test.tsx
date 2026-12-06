@@ -199,7 +199,7 @@ test("recent runs show the latest first, and a running one settles without more 
 	answer = [run("r1", "succeeded", 1), run("r2", "succeeded", 10)];
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	expect(
@@ -208,7 +208,7 @@ test("recent runs show the latest first, and a running one settles without more 
 		}),
 	).toBeVisible();
 	const settled = requests;
-	await act(() => vi.advanceTimersByTimeAsync(20_000));
+	await act(async () => vi.advanceTimersByTimeAsync(20_000));
 	expect(requests).toBe(settled);
 });
 
@@ -245,7 +245,7 @@ test("while MCP is served, the project list picks up a project saved while Home 
 	projects = [project("gb"), project("fr")];
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
 
 	// Assert
 	expect(
@@ -253,9 +253,9 @@ test("while MCP is served, the project list picks up a project saved while Home 
 	).toBeVisible();
 	expect(reads).toBeGreaterThan(first);
 	refused = true;
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
 	const stopped = reads;
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
 	expect(reads).toBe(stopped);
 });
 
@@ -274,7 +274,7 @@ test("while MCP is not served, Home does not poll the project list", async () =>
 	const first = reads;
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
 
 	// Assert
 	expect(reads).toBe(first);
@@ -312,11 +312,11 @@ test("while MCP is served, a failed read of the capabilities stops the project l
 	unavailable = true;
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({ queryKey: getGetCapabilitiesQueryKey() }),
 	);
 	const stopped = reads;
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
 
 	// Assert
 	expect(reads).toBe(stopped);
@@ -402,7 +402,7 @@ test("a run that lands reads the projects again", async () => {
 	answer = [run("r1", "succeeded", 1)];
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	await (await section("Recent runs")).findByRole("link", {
@@ -428,7 +428,7 @@ test("a run that lands and leaves the latest four reads the projects again", asy
 	answer = ["r2", "r3", "r4", "r5"].map((id) => run(id, "succeeded", 0));
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	await (await section("Recent runs")).findByRole("link", {
@@ -462,8 +462,8 @@ test("a poll answered 4xx keeps the cards and stops polling", async () => {
 	const before = requests;
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
-	await act(() => vi.advanceTimersByTimeAsync(20_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(20_000));
 
 	// Assert
 	expect(requests).toBe(before + 1);
@@ -746,7 +746,7 @@ test("a network the list reports queued reads Running from its own run, and its 
 	const projectReads = listProjectsUrls.length;
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	await waitFor(async () =>
@@ -755,7 +755,7 @@ test("a network the list reports queued reads Running from its own run, and its 
 	expect(served.networkReads).toBe(2);
 	expect(listProjectsUrls).toHaveLength(projectReads + 1);
 	const settled = served.runReads.length;
-	await act(() => vi.advanceTimersByTimeAsync(20_000));
+	await act(async () => vi.advanceTimersByTimeAsync(20_000));
 	expect(served.runReads).toHaveLength(settled);
 	expect(new Set(served.runReads)).toEqual(new Set(["gb/solving"]));
 	expect(served.networkReads).toBe(2);
@@ -769,7 +769,7 @@ test("a network solved again reads Running, and its earlier run's end does not r
 	await networkRows();
 	served.networks = [network("solving", { status: "succeeded" })];
 	served.latest = run("first", "succeeded", 1);
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	await waitFor(async () => expect(await lastSolves()).toEqual(["Succeeded"]));
 	served.networks = [
 		network("solving", {
@@ -780,12 +780,12 @@ test("a network solved again reads Running, and its earlier run's end does not r
 	served.latest = run("second", "running", 0);
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(60_000));
-	await act(() => window.dispatchEvent(new Event("visibilitychange")));
+	await act(async () => vi.advanceTimersByTimeAsync(60_000));
+	await act(async () => window.dispatchEvent(new Event("visibilitychange")));
 
 	// Assert
 	await waitFor(async () => expect(await lastSolves()).toEqual(["Running"]));
-	await act(() => vi.advanceTimersByTimeAsync(4_000));
+	await act(async () => vi.advanceTimersByTimeAsync(4_000));
 	expect(served.networkReads).toBe(3);
 });
 
@@ -796,14 +796,14 @@ test("a run that starts as the last one ends keeps its row polled until it too e
 	await renderWithRouter({ initialLocation: "/" });
 	await networkRows();
 	served.latest = run("first", "succeeded", 1);
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	served.latest = run("second", "running", 0);
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	served.networks = [network("solving", { status: "failed" })];
 	served.latest = run("second", "failed", 0);
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	await waitFor(async () => expect(await lastSolves()).toEqual(["Failed"]));
@@ -819,7 +819,7 @@ test("a list that still reports a run that ended is read again once, not on ever
 	const projectReads = listProjectsUrls.length;
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(30_000));
+	await act(async () => vi.advanceTimersByTimeAsync(30_000));
 
 	// Assert
 	expect(served.networkReads).toBe(2);
@@ -842,10 +842,10 @@ test("a list re-read slower than the poll still lands its outcome", async () => 
 	served.latest = run("first", "failed", 1);
 	served.networks = [network("solving", { status: "failed" })];
 	slow = true;
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(7_000));
+	await act(async () => vi.advanceTimersByTimeAsync(7_000));
 
 	// Assert
 	expect(await lastSolves()).toEqual(["Failed"]);
@@ -1343,10 +1343,6 @@ test("A Ctrl-click on a link in Quick look leaves it open", async () => {
 	await renderWithRouter({ initialLocation: "/" });
 	const drawer = await quickLookFromInfo();
 	const buses = await drawer.findByRole("link", { name: /^Buses/ });
-	// jsdom cannot open a new tab, so it would try to load the link as a document.
-	const openInNewTab = (event: MouseEvent) => event.preventDefault();
-	window.addEventListener("click", openInNewTab);
-	onTestFinished(() => window.removeEventListener("click", openInNewTab));
 
 	// Act
 	const user = userEvent.setup();

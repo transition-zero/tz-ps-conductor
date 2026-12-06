@@ -12,7 +12,7 @@ dependencies = [
     "tz-ps-pypsa",
     "fastapi>=0.142.2",
     "httpx2>=2.16",
-    "uvicorn>=0.30",
+    "uvicorn>=0.41",
 ]
 
 [project.optional-dependencies]

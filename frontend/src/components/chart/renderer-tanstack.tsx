@@ -34,6 +34,7 @@ const BAR_ROOM = 32;
 const READOUT_GAP = 12;
 // The readout card's width where the plot has room for it.
 const READOUT_WIDTH = 240;
+const COMPACT_READOUT_WIDTH = 176;
 // Plot left beside a readout that opens to the side, so it can flip at either edge.
 const FLIP_ROOM = 40;
 const DOT_RADIUS = 3.5;
@@ -107,6 +108,24 @@ function chartFor(
 	}
 }
 
+// Made outside ChartPanel on purpose: a closure made inside it shares the scope that holds
+// the last scene, and a definition keeps its closures, so each scene would keep the one
+// before it alive.
+const formatters = (
+	i18n: ReturnType<typeof useLingui>["i18n"],
+): Pick<PanelInput, "formatTick" | "formatValue"> => ({
+	formatTick: (value, step) => formatTick(i18n, value, step),
+	formatValue: (value) => formatValue(i18n, value),
+});
+
+const surfaceCallbacks = (
+	setScene: (scene: ChartScene) => void,
+	setSlice: (slice: PieSlice | null) => void,
+): Pick<Surface, "onRender" | "onSlice"> => ({
+	onRender: (context) => setScene(context.scene),
+	onSlice: setSlice,
+});
+
 export function ChartPanel({
 	type,
 	title,
@@ -117,12 +136,14 @@ export function ChartPanel({
 	yTicks,
 	labelRoom,
 	pinAxis = false,
+	pinYAxis = false,
 	width,
 	height = HEIGHT,
 	hovered = null,
 	onHover,
 	readout,
 	onPlot,
+	compactReadout = false,
 }: ChartPanelProps) {
 	const { i18n } = useLingui();
 	const [cursor] = useState(() => createChartCursor<number, number>());
@@ -131,8 +152,12 @@ export function ChartPanel({
 	const sliceEntry = slice && entries[slice.entry];
 	const readoutRef = useRef<HTMLDivElement>(null);
 	const [readoutHeight, setReadoutHeight] = useState(0);
+	const horizontal = type === "bar" && positions.kind === "groups";
+	// Only a horizontal bar chart places its readout by its height; a read elsewhere
+	// would lay out the page on every pointer move.
 	useLayoutEffect(() => {
-		setReadoutHeight(readoutRef.current?.getBoundingClientRect().height ?? 0);
+		if (horizontal)
+			setReadoutHeight(readoutRef.current?.getBoundingClientRect().height ?? 0);
 	});
 	// Called on a change, or once when onPlot arrives, so an inline onPlot that sets
 	// state cannot loop.
@@ -158,7 +183,6 @@ export function ChartPanel({
 			onPlot(plot.current);
 		}
 	}, [scene, onPlot]);
-	const horizontal = type === "bar" && positions.kind === "groups";
 	const axis = horizontal ? "y" : "x";
 
 	useEffect(
@@ -200,8 +224,7 @@ export function ChartPanel({
 			yTicks,
 			labelRoom,
 			pinAxis,
-			formatTick: (value, step) => formatTick(i18n, value, step),
-			formatValue: (value) => formatValue(i18n, value),
+			...formatters(i18n),
 			cursor,
 			columns,
 			width: chartWidth,
@@ -228,8 +251,7 @@ export function ChartPanel({
 				width,
 				// The pinned axis strip takes its height from the plot, so the panel keeps its own.
 				height: pinAxis ? height - PINNED_STRIP : height,
-				onRender: (context) => setScene(context.scene),
-				onSlice: setSlice,
+				...surfaceCallbacks(setScene, setSlice),
 			}),
 			total:
 				type === "pie"
@@ -238,7 +260,14 @@ export function ChartPanel({
 		}),
 		[type, overTime, input, title, width, height, pinAxis],
 	);
-	const anchor = readoutAnchor(scene, hovered, horizontal, readoutHeight);
+	const readoutWidth = compactReadout ? COMPACT_READOUT_WIDTH : READOUT_WIDTH;
+	const anchor = readoutAnchor(
+		scene,
+		hovered,
+		horizontal,
+		readoutHeight,
+		readoutWidth,
+	);
 	// A key that moves past what a scrolling card shows brings the position into view.
 	const keyed = useRef(false);
 	useEffect(() => {
@@ -267,6 +296,33 @@ export function ChartPanel({
 				keyed.current = false;
 			}}
 		>
+			{pinYAxis && scene && (
+				// Sticks to the scroller's left edge; its own height is none, so it moves nothing.
+				<div
+					aria-hidden
+					data-slot="chart-pinned-y-axis"
+					className="sticky start-0 z-20 h-0"
+					style={{ width: scene.chart.x }}
+				>
+					<div
+						className="absolute inset-x-0 top-0 bg-card"
+						// The plot's own tick labels are 11px; ending at the plot's foot leaves the
+						// group labels below uncovered.
+						style={{ height: scene.chart.y + scene.chart.height, fontSize: 11 }}
+					>
+						{scene.scales.y?.ticks.map((tick) => (
+							<span
+								key={tick.position}
+								className="absolute end-1 -translate-y-1/2 tabular-nums"
+								style={{ top: tick.position }}
+							>
+								{tick.label}
+							</span>
+						))}
+						{unit && <span className="absolute top-0 start-0">{unit}</span>}
+					</div>
+				</div>
+			)}
 			{chart}
 			{pinAxis && scene && (
 				<div
@@ -354,7 +410,7 @@ export function ChartPanel({
 					data-slot="chart-readout"
 					className="pointer-events-none absolute z-10"
 					style={{
-						width: READOUT_WIDTH,
+						width: readoutWidth,
 						...anchor,
 						// A key scrolls the readout and the bar beside it clear of the pinned axis.
 						...(pinAxis && {
@@ -375,6 +431,7 @@ function readoutAnchor(
 	hovered: number | null,
 	horizontal: boolean,
 	height: number,
+	readoutWidth: number,
 ) {
 	if (!scene || hovered === null) return undefined;
 	const { chart, scales } = scene;
@@ -382,7 +439,7 @@ function readoutAnchor(
 	if (!scale) return undefined;
 	const at = scale.map(hovered);
 	if (horizontal) {
-		const width = Math.min(READOUT_WIDTH, chart.width);
+		const width = Math.min(readoutWidth, chart.width);
 		const end = chart.y + chart.height;
 		const below = at + READOUT_GAP;
 		const top = below + height <= end ? below : at - READOUT_GAP - height;
@@ -392,7 +449,7 @@ function readoutAnchor(
 			width,
 		};
 	}
-	const width = Math.max(0, Math.min(READOUT_WIDTH, chart.width - FLIP_ROOM));
+	const width = Math.max(0, Math.min(readoutWidth, chart.width - FLIP_ROOM));
 	const side =
 		at + READOUT_GAP + width > chart.x + chart.width
 			? at - READOUT_GAP - width

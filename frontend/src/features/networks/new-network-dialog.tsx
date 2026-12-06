@@ -165,7 +165,7 @@ function NewNetworkDialogBody({
 			className="gap-5"
 		>
 			{!importing && (
-				<div className="grid gap-4">
+				<div className="grid grid-cols-1 gap-4">
 					<DialogHeader>
 						<DialogTitle>{t`New network`}</DialogTitle>
 					</DialogHeader>

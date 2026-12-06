@@ -45,6 +45,7 @@ class TwiceSolvedNetwork(NamedTuple):
 
 VERSIONED_WAREHOUSE_OPTION = "--versioned-warehouse"
 PYPSA_COVERAGE_OPTION = "--pypsa-coverage"
+LAST_RELEASE_DATA_OPTION = "--last-release-data"
 POSTGRESQL = "postgresql"
 POSTGRESQL_EXPECTED_FAILURES = Path(__file__).parent / "postgresql_expected_failures.txt"
 SCENARIOS_MODULE = "test_features.py"
@@ -62,6 +63,14 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store_true",
         help="run the PyPSA coverage notebooks under docs/examples/pypsa/, skipped by default",
     )
+    parser.addoption(
+        LAST_RELEASE_DATA_OPTION,
+        action="store_true",
+        help=(
+            "read a storage root the last published release filled, which downloads that "
+            "release's wheel; skipped by default"
+        ),
+    )
 
 
 def pytest_collection_modifyitems(
@@ -72,6 +81,8 @@ def pytest_collection_modifyitems(
         _mark_postgresql_expected_failures(session, items)
     if not config.getoption(PYPSA_COVERAGE_OPTION):
         _skip_the_pypsa_coverage_ports(items)
+    if not config.getoption(LAST_RELEASE_DATA_OPTION):
+        _skip_the_last_release_data_tests(items)
 
 
 def _skip_the_pypsa_coverage_ports(items: list[pytest.Item]) -> None:
@@ -80,6 +91,15 @@ def _skip_the_pypsa_coverage_ports(items: list[pytest.Item]) -> None:
     skip = pytest.mark.skip(reason=f"a PyPSA coverage notebook: pass {PYPSA_COVERAGE_OPTION}")
     for item in items:
         if item.get_closest_marker("pypsa_coverage"):
+            item.add_marker(skip)
+
+
+def _skip_the_last_release_data_tests(items: list[pytest.Item]) -> None:
+    skip = pytest.mark.skip(
+        reason=f"it reads a root the last release filled: pass {LAST_RELEASE_DATA_OPTION}"
+    )
+    for item in items:
+        if item.get_closest_marker("last_release_data"):
             item.add_marker(skip)
 
 
@@ -208,8 +228,7 @@ def no_demo_data_is_seeded(monkeypatch: pytest.MonkeyPatch) -> None:
 def no_release_lookup_reaches_github(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Generator[None]:
-    """A scenario that serves a release list points these at its own fakes."""
-    monkeypatch.setattr(update_check, "GH_EXECUTABLE", "tz-ps-conductor-test-no-such-gh")
+    """A scenario that serves a release list points it at its own fake."""
     monkeypatch.setattr(update_check, "RELEASES_URL", "http://127.0.0.1:9/releases")
     update_check.forget_cached_releases()
     yield

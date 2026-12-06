@@ -104,7 +104,7 @@ async function open(type = "buses", first = "Z1", search = "") {
 	});
 	await screen.findByTestId(gridTestId.cell(first, "name"));
 	await waitFor(() => expect(rendered.queryClient.isFetching()).toBe(0));
-	await act(() => queryObserversNotified());
+	await act(async () => queryObserversNotified());
 	return rendered;
 }
 
@@ -123,7 +123,7 @@ async function rename(row: string, to: string) {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY);
 }
 
@@ -180,7 +180,7 @@ function holdShapeRows() {
 				)?.status,
 			).toBe("success"),
 		);
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 	};
 }
 
@@ -523,7 +523,9 @@ async function goTo(
 	type: string,
 	first: string,
 ) {
-	await act(() => router.navigate({ href: `${NETWORK}/components/${type}` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/components/${type}` }),
+	);
 	await screen.findByTestId(gridTestId.cell(first, "name"));
 }
 
@@ -1633,7 +1635,7 @@ test("an earlier version reads no referring type's description", async () => {
 		initialLocation: `${NETWORK}/versions/v3/components/buses`,
 	});
 	await screen.findByTestId(gridTestId.cell("Z1", "name"));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect([...read]).toContain("buses");
@@ -1805,7 +1807,7 @@ test("a rename whose read answers while a Discard is stored applies once the Dis
 	openHeldRead();
 	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
 	release();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(
@@ -1841,7 +1843,7 @@ test("a rename whose read answers while a Discard is stored is refused once the 
 		).toBe("success"),
 	);
 	release();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(await screen.findByText(DISCARDED)).toBeVisible();
@@ -2067,14 +2069,18 @@ test("a rename that waits on a read still applies after a Revert empties the dra
 	await userEvent.clear(input);
 	await userEvent.type(input, "Z3{Enter}");
 	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
-	await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/components/buses` }),
+	);
 	await screen.findByTestId(gridTestId.cell("Z3", "name"));
 	queryClient.removeQueries({
 		queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
 	});
 	const answer = holdShapeRows();
 	await rename("Z3", "Z9");
-	await act(() => router.navigate({ href: `${NETWORK}/components/shapes` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/components/shapes` }),
+	);
 	await screen.findByTestId(gridTestId.cell("S-bus", "idx"));
 	await userEvent.click(
 		within(cell("S-bus", "idx")).getByRole("button", {
@@ -2158,7 +2164,7 @@ test("a rename over another tab's draft it has not heard of, after a write the b
 
 	// Act
 	await rename("Z3", "Z9");
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(
@@ -2215,7 +2221,9 @@ test("a rename that waits on a read still applies after Undo empties the draft",
 	await userEvent.clear(input);
 	await userEvent.type(input, "Z3{Enter}");
 	await storedBecomes({ entries: [SHAPE_NAMING_Z3] });
-	await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/components/buses` }),
+	);
 	await screen.findByTestId(gridTestId.cell("Z3", "name"));
 	queryClient.removeQueries({
 		queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
@@ -2279,7 +2287,9 @@ test("a rename that waits on a read still applies after Undo empties a draft who
 	const input = await screen.findByRole("textbox", { name: "Idx of S-bus" });
 	await userEvent.clear(input);
 	await userEvent.type(input, "Z3{Enter}");
-	await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/components/buses` }),
+	);
 	await screen.findByTestId(gridTestId.cell("Z3", "name"));
 	queryClient.removeQueries({
 		queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
@@ -2348,7 +2358,9 @@ test.each([
 		const input = await screen.findByRole("textbox", { name: "Idx of S-bus" });
 		await userEvent.clear(input);
 		await userEvent.type(input, "Z3{Enter}");
-		await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+		await act(async () =>
+			router.navigate({ href: `${NETWORK}/components/buses` }),
+		);
 		await screen.findByTestId(gridTestId.cell("Z3", "name"));
 		queryClient.removeQueries({
 			queryKey: componentRowsQueryOptions("gb", "zonal", "shapes", "v7")

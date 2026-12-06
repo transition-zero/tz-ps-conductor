@@ -19,11 +19,6 @@ class LogSource(StrEnum):
     # lines the cap dropped.
     CONDUCTOR = "conductor"
 
-    @classmethod
-    def _missing_(cls, value: object) -> LogSource | None:
-        # Lines stored before the rename say `composer`.
-        return cls.CONDUCTOR if value == "composer" else None
-
 
 class JobAttempt(NamedTuple):
     """``attempt`` counts from 1 within one job: a transient retry is the next attempt at

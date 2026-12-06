@@ -538,7 +538,11 @@ export function NetworkFacts({
 						onClick={edits ? () => setEditingAxis(true) : undefined}
 						value={
 							count === 0 ? (
-								<span className="text-muted-foreground">{t`Not set`}</span>
+								version === undefined ? (
+									t`Not set`
+								) : (
+									<span className="text-muted-foreground">{t`Not set`}</span>
+								)
 							) : (
 								t`${plural(count, { one: "# snapshot", other: "# snapshots" })}`
 							)

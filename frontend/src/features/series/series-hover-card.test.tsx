@@ -39,6 +39,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { wholeText } from "@/test/text";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -113,9 +114,13 @@ const chip = (row: string) =>
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 const card = () =>
-	screen
-		.getByText("Click to open")
-		.closest<HTMLElement>("[data-slot=series-card]");
+	document.querySelector<HTMLElement>("[data-slot=series-card]");
+const findCard = () =>
+	waitFor(() => {
+		const found = card();
+		expect(found).not.toBeNull();
+		return found as HTMLElement;
+	});
 
 test("a chip hovered for 350 ms opens a card with its name, figures and chart, and reads the series once", async () => {
 	// Arrange
@@ -126,23 +131,23 @@ test("a chip hovered for 350 ms opens a card with its name, figures and chart, a
 	// Act
 	await user.hover(chip("Z2 wind"));
 	await pass(200);
-	const early = screen.queryByText("Click to open");
+	const early = card();
 	await pass(200);
 
 	// Assert
 	expect(early).toBeNull();
-	await screen.findByText("Click to open");
+	await findCard();
 	const shown = card();
 	expect(shown).not.toBeNull();
 	if (shown === null) return;
 	expect(within(shown).getByText("Z2 wind")).toBeVisible();
-	expect(within(shown).getByText("p_max_pu · 3 steps · p.u.")).toBeVisible();
+	expect(within(shown).queryByText(/steps/)).toBeNull();
 	await within(shown).findByText("Mean");
 	expect(within(shown).getByText("Mean").nextElementSibling).toHaveTextContent(
 		"0.5",
 	);
-	expect(within(shown).getByText("Peak").nextElementSibling).toHaveTextContent(
-		"0.8",
+	expect(within(shown).getByText("Range").nextElementSibling).toHaveTextContent(
+		/^0\.2 – 0\.8$/,
 	);
 	expect(
 		within(shown).getByRole("img", { name: /p_max_pu of Z2 wind/ }),
@@ -164,7 +169,7 @@ test("in Full view, the card opens inside it", async () => {
 	await pass(350);
 
 	// Assert
-	expect(full).toContainElement(await screen.findByText("Click to open"));
+	expect(full).toContainElement(await findCard());
 });
 
 test("no read is sent before the card opens", async () => {
@@ -181,7 +186,7 @@ test("no read is sent before the card opens", async () => {
 
 	// Assert
 	expect(reads).toHaveLength(0);
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
 });
 
 test("keyboard focus opens the card, and Escape closes it", async () => {
@@ -194,11 +199,11 @@ test("keyboard focus opens the card, and Escape closes it", async () => {
 	await user.tab();
 	act(() => chip("Z2 wind").focus());
 	await pass(350);
-	await screen.findByText("Click to open");
+	await findCard();
 	await user.keyboard("{Escape}");
 
 	// Assert
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
 });
 
 test("leaving the chip closes the card", async () => {
@@ -208,14 +213,14 @@ test("leaving the chip closes the card", async () => {
 	await open();
 	await user.hover(chip("Z2 wind"));
 	await pass(350);
-	await screen.findByText("Click to open");
+	await findCard();
 
 	// Act
 	await user.unhover(chip("Z2 wind"));
 	await pass(2000);
 
 	// Assert
-	await waitFor(() => expect(screen.queryByText("Click to open")).toBeNull());
+	await waitFor(() => expect(card()).toBeNull());
 });
 
 test("while the series reads, the card shows what it knows and skeletons for the rest", async () => {
@@ -236,7 +241,7 @@ test("while the series reads, the card shows what it knows and skeletons for the
 	// Act
 	await user.hover(chip("Z2 wind"));
 	await pass(350);
-	await screen.findByText("Click to open");
+	await findCard();
 
 	// Assert
 	const shown = card();
@@ -245,7 +250,7 @@ test("while the series reads, the card shows what it knows and skeletons for the
 	const busy = shown.closest("[aria-busy]");
 	expect(busy).toHaveAttribute("aria-busy", "true");
 	expect(within(shown).getByText("Z2 wind")).toBeVisible();
-	expect(within(shown).getByText("p_max_pu · 3 steps · p.u.")).toBeVisible();
+	expect(within(shown).queryByText(/steps/)).toBeNull();
 	expect(within(shown).queryByRole("img")).toBeNull();
 	const blocks = shown.querySelectorAll('[data-slot="skeleton"]');
 	expect(blocks).toHaveLength(3);
@@ -277,7 +282,7 @@ test("opening the panel of a chip that was hovered sends no second read", async 
 	await within(panel).findByRole("grid", { name: "Values of p_max_pu" });
 	expect(reads).toHaveLength(1);
 	await pass(1000);
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
 });
 
 test("a series only the draft holds shows the draft's figures on its card and reads nothing", async () => {
@@ -301,15 +306,15 @@ test("a series only the draft holds shows the draft's figures on its card and re
 	await pass(350);
 
 	// Assert
-	await screen.findByText("Click to open");
+	await findCard();
 	const shown = card();
 	expect(shown).not.toBeNull();
 	if (shown === null) return;
 	expect(within(shown).getByText("Mean").nextElementSibling).toHaveTextContent(
 		"0.5",
 	);
-	expect(within(shown).getByText("Peak").nextElementSibling).toHaveTextContent(
-		"0.75",
+	expect(within(shown).getByText("Range").nextElementSibling).toHaveTextContent(
+		/– 0\.75$/,
 	);
 	expect(reads).toHaveLength(0);
 });
@@ -335,11 +340,11 @@ test("a series only the draft holds, on another version, says so on its card wit
 	await pass(350);
 
 	// Assert
-	await screen.findByText("Click to open");
+	await findCard();
 	const shown = card();
 	expect(shown).not.toBeNull();
 	if (shown === null) return;
-	expect(within(shown).getByText("p_max_pu · 3 steps · p.u.")).toBeVisible();
+	expect(within(shown).queryByText(/steps/)).toBeNull();
 	expect(
 		within(shown).getByText(
 			"Your draft holds this series on another version. Move your changes to the latest version to see it.",
@@ -348,7 +353,7 @@ test("a series only the draft holds, on another version, says so on its card wit
 	expect(within(shown).queryByText("Mean")).toBeNull();
 });
 
-test("the card names the unit once, in its line under the name, not again on the chart", async () => {
+test("the card names no unit, not even on its chart", async () => {
 	// Arrange
 	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 	countReads([0.2, "NaN", 0.8]);
@@ -359,12 +364,12 @@ test("the card names the unit once, in its line under the name, not again on the
 	await pass(350);
 
 	// Assert
-	await screen.findByText("Click to open");
+	await findCard();
 	const shown = card();
 	expect(shown).not.toBeNull();
 	if (shown === null) return;
 	await within(shown).findByRole("img");
-	expect(within(shown).queryAllByText("p.u.")).toEqual([]);
+	expect(within(shown).queryByText(/p\.u\./)).toBeNull();
 });
 
 test("Add series on an empty cell opens the panel on a series of the static value, in the draft", async () => {
@@ -384,8 +389,8 @@ test("Add series on an empty cell opens the panel on a series of the static valu
 	const panel = await screen.findByRole("region", { name: "Z1 gas" });
 	await within(panel).findByRole("grid", { name: "Values of p_max_pu" });
 	expect(
-		within(panel).getByText("Length").nextElementSibling,
-	).toHaveTextContent("3");
+		within(panel).getByText(wholeText("p_max_pu · p.u. · 3 hourly steps")),
+	).toBeVisible();
 	expect(within(panel).getByText("Min").nextElementSibling).toHaveTextContent(
 		"1",
 	);
@@ -393,7 +398,7 @@ test("Add series on an empty cell opens the panel on a series of the static valu
 		"1",
 	);
 	expect(chip("Z1 gas")).toBeVisible();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
 		values: { generators: { p_max_pu: { "Z1 gas": Float64Array } } };
 	};
@@ -403,7 +408,7 @@ test("Add series on an empty cell opens the panel on a series of the static valu
 	expect(reads).toHaveLength(0);
 });
 
-test("a number in a cell that can start a series stays at the end of its cell, with Add series before it", async () => {
+test("a number in a cell that can start a series stays at the end of its cell, with Add series at its start where a series pill sits", async () => {
 	// Act
 	await open();
 
@@ -412,9 +417,10 @@ test("a number in a cell that can start a series stays at the end of its cell, w
 		name: "Add series for p_max_pu of Z1 gas",
 	});
 	const row = add.parentElement;
-	expect(row).toHaveClass("justify-end");
+	expect(row?.firstElementChild).toBe(add);
 	expect(row?.lastElementChild).toHaveTextContent("1");
-	expect(add).not.toHaveClass("ms-auto");
+	expect(row?.lastElementChild).toHaveClass("ms-auto");
+	expect(row).not.toHaveClass("justify-end");
 });
 
 test("Add series the browser refuses to store says the series was not added, not that the draft is kept", async () => {
@@ -430,7 +436,7 @@ test("Add series the browser refuses to store says the series was not added, not
 			name: "Add series for p_max_pu of Z1 gas",
 		}),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	allow();
 
 	// Assert
@@ -488,7 +494,7 @@ test("the column header counts the series the attribute holds, and a field that 
 	expect(within(none).queryByText(/series$/)).toBeNull();
 });
 
-test("a header's series count and its help sit centred on one line", async () => {
+test("a header's series count and its help sit in separate slots", async () => {
 	// Act
 	await open();
 
@@ -496,13 +502,11 @@ test("a header's series count and its help sit centred on one line", async () =>
 	const header = await screen.findByRole("columnheader", {
 		name: /^p_max_pu/,
 	});
-	const badge = within(header)
-		.getByText("1 series")
-		.closest('[data-slot="badge"]');
-	const help = within(header).getAllByRole("button")[0] ?? null;
-	expect(badge?.parentElement).toHaveClass("items-center");
-	expect(badge?.parentElement).toContainElement(help);
-	expect(badge).not.toHaveClass("ms-auto");
+	const badge = within(header).getByRole("link", { name: "1 series" });
+	const help = within(header).getByRole("button", { name: /^About / });
+	expect(badge.closest(".column-header-badge")).not.toBeNull();
+	expect(help.closest(".column-header-help")).not.toBeNull();
+	expect(badge.closest(".column-header-help")).toBeNull();
 });
 
 test("a series only the draft holds counts in the header", async () => {
@@ -548,24 +552,24 @@ test("arrowing onto a series cell previews it, and moving on or Escape closes th
 	await pass(350);
 
 	// Assert
-	await screen.findByText("Click to open");
+	await findCard();
 	await waitFor(() => expect(reads).toHaveLength(1));
 
 	// Act
 	await user.keyboard("{Escape}");
 
 	// Assert
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
 
 	// Act
 	await user.keyboard("{ArrowLeft}{ArrowRight}");
 	await pass(350);
-	await screen.findByText("Click to open");
+	await findCard();
 	await user.keyboard("{ArrowLeft}");
 	await pass(1000);
 
 	// Assert
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
 });
 
 test("Enter on an empty series-capable cell still edits it", async () => {
@@ -599,8 +603,8 @@ test("the cell's menu offers Add series on an empty cell, and starts the series 
 	const panel = await screen.findByRole("region", { name: "Z1 gas" });
 	await within(panel).findByRole("grid", { name: "Values of p_max_pu" });
 	expect(
-		within(panel).getByText("Length").nextElementSibling,
-	).toHaveTextContent("3");
+		within(panel).getByText(wholeText("p_max_pu · p.u. · 3 hourly steps")),
+	).toBeVisible();
 });
 
 test("the cell's menu offers no Add series on a cell that holds a series", async () => {
@@ -638,7 +642,7 @@ test("one Undo takes an added series back", async () => {
 	await waitFor(() =>
 		expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull(),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
 
 	// Act
@@ -650,7 +654,7 @@ test("one Undo takes an added series back", async () => {
 
 	// Assert
 	await screen.findByRole("region", { name: "Z1 gas" });
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeDefined();
 });
 
@@ -682,7 +686,7 @@ test("Add series keeps a series the draft already holds at that address", async 
 		);
 		add.click();
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
@@ -719,14 +723,14 @@ test("Add series waits for the discard of unsaved panel input, and writes nothin
 	const dialog = await screen.findByRole("dialog", {
 		name: "Discard your input?",
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
 
 	// Act
 	await user.click(within(dialog).getByRole("button", { name: /Keep|Cancel/ }));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
@@ -793,11 +797,11 @@ test("a draft's edit made on another time axis is left out of the card's figures
 	await pass(350);
 
 	// Assert
-	await screen.findByText("Click to open");
+	await findCard();
 	const shown = card() as HTMLElement;
-	await within(shown).findByText("Peak");
+	await within(shown).findByText("Range");
 	expect(
-		await within(shown).findByText("0.8", { selector: "dd" }),
+		await within(shown).findByText(/– 0\.8$/, { selector: "dd" }),
 	).toBeVisible();
 });
 
@@ -817,13 +821,13 @@ test("a series only the draft holds as typed cells shows the same figures the pa
 	await pass(350);
 
 	// Assert
-	await screen.findByText("Click to open");
+	await findCard();
 	const shown = card() as HTMLElement;
 	expect(within(shown).getByText("Mean").nextElementSibling).toHaveTextContent(
 		/^0\.833$/,
 	);
-	expect(within(shown).getByText("Peak").nextElementSibling).toHaveTextContent(
-		"1",
+	expect(within(shown).getByText("Range").nextElementSibling).toHaveTextContent(
+		/– 1$/,
 	);
 });
 
@@ -857,7 +861,7 @@ test("an Add series write that settles after another panel was opened does not r
 
 	// Act
 	releaseIndexedDbWrites();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await pass(500);
 
 	// Assert
@@ -899,11 +903,11 @@ test("confirming the discard starts the series from the draft as it stands then,
 			}),
 		);
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Act
 	await user.click(within(dialog).getByRole("button", { name: /Discard/ }));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	const panel = await screen.findByRole("region", { name: "Z1 gas" });
@@ -1015,11 +1019,11 @@ test("confirming the discard seeds the series from the static value as it stands
 			),
 		);
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Act
 	await user.click(within(dialog).getByRole("button", { name: /Discard/ }));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	await screen.findByRole("region", { name: "Z1 gas" });
@@ -1058,7 +1062,7 @@ test("confirming the discard closes the old form at once, while the write is pen
 	// Assert
 	expect(screen.queryByRole("form", { name: /^Add generators/ })).toBeNull();
 	releaseIndexedDbWrites();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await screen.findByRole("region", { name: "Z1 gas" });
 });
 
@@ -1083,11 +1087,11 @@ test("confirming the discard writes nothing onto a row the draft deleted meanwhi
 			],
 		}));
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Act
 	await user.click(within(dialog).getByRole("button", { name: /Discard/ }));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await pass(500);
 
 	// Assert
@@ -1126,11 +1130,11 @@ test("renaming a created row while the discard is open keeps its new series pane
 			),
 		}));
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Act
 	await user.click(within(dialog).getByRole("button", { name: /Discard/ }));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await pass(500);
 
 	// Assert
@@ -1147,7 +1151,7 @@ test("renaming a created row while the discard is open keeps its new series pane
 			),
 		}));
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await pass(500);
 
 	// Assert
@@ -1226,7 +1230,24 @@ test("the card does not open when focus returns to the cell from the closed pane
 
 	// Assert
 	expect(screen.queryByRole("region", { name: "Z2 wind" })).toBeNull();
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
+});
+
+test("the card's title opens the series, as the chip does, and closes the card", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	await user.hover(chip("Z2 wind"));
+	await pass(350);
+	const shown = await findCard();
+
+	// Act
+	await user.click(within(shown).getByRole("button", { name: "Z2 wind" }));
+
+	// Assert
+	expect(await screen.findByRole("region", { name: "Z2 wind" })).toBeVisible();
+	await waitFor(() => expect(card()).toBeNull());
 });
 
 test("an Add series the draft's version refuses says so and writes nothing", async () => {
@@ -1251,7 +1272,7 @@ test("an Add series the draft's version refuses says so and writes nothing", asy
 	// Assert
 	expect(await screen.findByText("The series was not added")).toBeVisible();
 	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
 		values?: unknown;
 	};
@@ -1269,7 +1290,7 @@ test("an Add series whose write was refused does not land with a later write", a
 			name: "Add series for p_max_pu of Z1 gas",
 		}),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	allow();
 
 	// Act
@@ -1287,7 +1308,7 @@ test("an Add series whose write was refused does not land with a later write", a
 			}),
 		);
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
@@ -1315,7 +1336,7 @@ test("a Tab out of the grid does not leave the card ready to open when focus ret
 	await pass(1000);
 
 	// Assert
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
 });
 
 test("Escape before the card opens cancels it", async () => {
@@ -1332,7 +1353,7 @@ test("Escape before the card opens cancels it", async () => {
 	await pass(1000);
 
 	// Assert
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
 	expect(reads).toHaveLength(0);
 });
 
@@ -1388,7 +1409,7 @@ test("a refused Add series keeps the Undo steps before it", async () => {
 	const input = await screen.findByRole("textbox", { name: /^P nom of / });
 	await user.clear(input);
 	await user.type(input, "5{Enter}");
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	const allow = refuseIndexedDbWrites();
 
 	// Act
@@ -1397,7 +1418,7 @@ test("a refused Add series keeps the Undo steps before it", async () => {
 			name: "Add series for p_max_pu of Z1 gas",
 		}),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	allow();
 	await pass(500);
 
@@ -1406,7 +1427,7 @@ test("a refused Add series keeps the Undo steps before it", async () => {
 	const undo = screen.getByRole("button", { name: "Undo last edit" });
 	expect(undo).toBeEnabled();
 	await user.click(undo);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
 });
 
@@ -1425,7 +1446,7 @@ test("taking an Add series back before its write lands does not say the draft re
 	// Act
 	await user.click(screen.getByRole("button", { name: "Undo last edit" }));
 	releaseIndexedDbWrites();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await pass(500);
 
 	// Assert
@@ -1448,7 +1469,7 @@ test("focus returned to the cell right after a navigation key's release does not
 	await pass(1000);
 
 	// Assert
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
 });
 
 test("leaving the chip cancels a keyboard preview that was still pending", async () => {
@@ -1459,7 +1480,7 @@ test("leaving the chip cancels a keyboard preview that was still pending", async
 	await user.click(cell("Z2 wind", "p_nom"));
 	await user.hover(chip("Z2 wind"));
 	await pass(400);
-	await screen.findByText("Click to open");
+	await findCard();
 	await user.keyboard("{ArrowRight}");
 
 	// Act
@@ -1467,7 +1488,7 @@ test("leaving the chip cancels a keyboard preview that was still pending", async
 	await pass(3000);
 
 	// Assert
-	await waitFor(() => expect(screen.queryByText("Click to open")).toBeNull());
+	await waitFor(() => expect(card()).toBeNull());
 });
 
 async function typeInto(
@@ -1488,7 +1509,7 @@ test("an edit made while an Add series write was pending keeps its Undo step whe
 	countReads([0.2, "NaN", 0.8]);
 	await open();
 	await typeInto(user, "Z1 gas", "5");
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	const heal = abortIndexedDbCommits();
 	const release = holdIndexedDbWrites();
 	await user.click(
@@ -1500,7 +1521,7 @@ test("an edit made while an Add series write was pending keeps its Undo step whe
 
 	// Act
 	release();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	heal();
 	act(() => {
 		updateSeries(
@@ -1511,13 +1532,13 @@ test("an edit made while an Add series write was pending keeps its Undo step whe
 			(part) => part,
 		);
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await pass(500);
 
 	// Assert
 	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
 	await user.click(screen.getByRole("button", { name: "Undo last edit" }));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(cell("Z2 wind", "p_nom")).toHaveTextContent("900");
 	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("5");
 	expect(
@@ -1527,7 +1548,7 @@ test("an edit made while an Add series write was pending keeps its Undo step whe
 
 	// Act
 	await user.click(screen.getByRole("button", { name: "Undo last edit" }));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
@@ -1561,7 +1582,7 @@ test("an Add series on a draft made on another time axis takes nothing and says 
 	// Assert
 	expect(await screen.findByText("The series was not added")).toBeVisible();
 	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
 		values?: unknown;
 	};
@@ -1594,7 +1615,7 @@ test("an Add series on a draft recorded on an axis of another length, without a 
 
 	// Assert
 	expect(await screen.findByText("The series was not added")).toBeVisible();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
 		values?: unknown;
 	};
@@ -1614,33 +1635,7 @@ test("Escape on the chip itself cancels the preview its focus began", async () =
 	await pass(1000);
 
 	// Assert
-	expect(screen.queryByText("Click to open")).toBeNull();
-});
-
-test("a one-step series reads '1 step' on its card", async () => {
-	// Arrange
-	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-	arrange({
-		fields: { generators: FIELDS },
-		rows: { generators: GENERATORS },
-		series: { generators: { p_max_pu: { "Z2 wind": 1 } } },
-		timesteps: [LABELS[0] as string],
-	});
-	server.use(
-		getGetNetworkSeriesMockHandler(() => ({
-			version_id: "v7",
-			timesteps: [LABELS[0] as string],
-			series: { generators: { p_max_pu: { "Z2 wind": [0.4] } } },
-		})),
-	);
-	await open();
-
-	// Act
-	await user.hover(chip("Z2 wind"));
-	await pass(350);
-
-	// Assert
-	expect(await screen.findByText("p_max_pu · 1 step · p.u.")).toBeVisible();
+	expect(card()).toBeNull();
 });
 
 test("a legacy draft's edit whose axis has another length is left out of the card, though its fingerprint has no digest", async () => {
@@ -1660,10 +1655,10 @@ test("a legacy draft's edit whose axis has another length is left out of the car
 	await pass(350);
 
 	// Assert
-	await screen.findByText("Click to open");
+	await findCard();
 	const shown = card() as HTMLElement;
 	expect(
-		await within(shown).findByText("0.8", { selector: "dd" }),
+		await within(shown).findByText(/– 0\.8$/, { selector: "dd" }),
 	).toBeVisible();
 });
 
@@ -1704,7 +1699,7 @@ test("a refused Add series whose Undo step has aged out of the history clears th
 
 	// Act
 	release();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	heal();
 	await pass(500);
 

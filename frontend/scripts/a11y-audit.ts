@@ -146,14 +146,15 @@ async function crawl(page: Page): Promise<string[]> {
 	return pages;
 }
 
-// The theme provider reads the `vite-ui-theme` key; Lighthouse would clear it between
-// pages, hence `disableStorageReset` below.
+// The theme provider reads the `vite-ui-theme` key, and the welcome dialog, which would
+// cover every page, `conductor.welcome-seen`; Lighthouse would clear them between pages,
+// hence `disableStorageReset` below.
 async function applyTheme(page: Page, theme: Theme): Promise<void> {
 	await page.goto(base.href, { waitUntil: "load" });
-	await page.evaluate(
-		(value) => localStorage.setItem("vite-ui-theme", value),
-		theme,
-	);
+	await page.evaluate((value) => {
+		localStorage.setItem("vite-ui-theme", value);
+		localStorage.setItem("conductor.welcome-seen", "true");
+	}, theme);
 }
 
 const flags: Flags = {

@@ -11,8 +11,9 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
+import { createServer as createHttpServer, type Server } from "node:http";
 import { createRequire } from "node:module";
-import { createServer } from "node:net";
+import { type AddressInfo, createServer } from "node:net";
 import { tmpdir, totalmem } from "node:os";
 import path from "node:path";
 import {
@@ -42,7 +43,7 @@ import {
 	REPO,
 	type UpdateState,
 } from "../src/updates.ts";
-import { OLD_USER_DATA_FOLDER, USER_DATA_FOLDER } from "../src/user-data.ts";
+import { USER_DATA_FOLDER } from "../src/user-data.ts";
 import { type FakeGitHub, startFakeGitHub } from "./fixtures/fake-github.ts";
 
 const require = createRequire(import.meta.url);
@@ -67,7 +68,6 @@ const backend =
 			)
 		: undefined);
 const LISTENING = /Backend (\d+) listening at (\S+)/g;
-const TOKEN = "gho_fakeTokenForTheAppTests";
 // Nothing listens on the discard port, so a test's update check reaches no GitHub.
 const NO_GITHUB = "http://127.0.0.1:9";
 
@@ -88,6 +88,7 @@ let scratch: string;
 let github: FakeGitHub | undefined;
 const launched = new Map<ElectronApplication, Evidence>();
 const running = new Set<ElectronApplication>();
+const servers = new Set<Server>();
 
 test.beforeAll(() => {
 	if (backend === undefined) {
@@ -113,7 +114,31 @@ test.afterEach(async () => {
 			keepEvidence(evidence, testInfo.outputPath(`app-${index}`));
 		});
 	}
-	await Promise.all([...running].map((app) => app.close()));
+	try {
+		await Promise.all(
+			[...running].map(async (app) => {
+				// A page left keeping itself by a failed test would refuse the close.
+				await release(app, 1_000_000).catch(() => {});
+				await app
+					.evaluate(({ BrowserWindow }) =>
+						Promise.all(
+							BrowserWindow.getAllWindows().map((shown) =>
+								shown.webContents
+									.executeJavaScript("window.saved?.()")
+									.catch(() => {}),
+							),
+						),
+					)
+					.catch(() => {});
+				await app.close();
+			}),
+		);
+	} finally {
+		for (const server of servers) {
+			server.close();
+		}
+		servers.clear();
+	}
 	launched.clear();
 	await github?.close();
 	github = undefined;
@@ -136,12 +161,10 @@ function environment(
 	root: string,
 	extra: NodeJS.ProcessEnv = {},
 ): NodeJS.ProcessEnv {
-	// GH_TOKEN, which gh prefers to its own login, keeps a real token out of the tests.
 	const env: NodeJS.ProcessEnv = {
 		...process.env,
 		[ROOT_VARIABLE]: root,
 		[GITHUB_VARIABLE]: NO_GITHUB,
-		GH_TOKEN: TOKEN,
 		// Off: the backend writes a demo project into an empty storage root, which costs
 		// each launch two network saves these tests do not read.
 		TZ_PS_CONDUCTOR_SEED: "0",
@@ -153,22 +176,25 @@ function environment(
 	return { ...env, ...extra };
 }
 
-/** `userData: null` leaves the app to pin its own folder. Otherwise a packaged app is
- * given a `preferences.json` there that dismisses its first-run notice, unless the folder
- * must start `empty`. */
+/** `userData: null` leaves the app to pin its own folder. Otherwise the app is given a
+ * `preferences.json` there that dismisses the welcome dialog, unless `welcomeShown` is
+ * false, and, when packaged, its first-run notice. */
 async function launch(
 	extra: NodeJS.ProcessEnv = {},
 	{
 		userData = path.join(scratch, "user-data"),
-		empty = false,
-	}: { userData?: string | null; empty?: boolean } = {},
+		welcomeShown = true,
+	}: { userData?: string | null; welcomeShown?: boolean } = {},
 ): Promise<Launched> {
 	const root = path.join(scratch, "root");
-	if (packaged !== undefined && !empty && userData !== null) {
+	if (userData !== null) {
 		mkdirSync(userData, { recursive: true });
 		writeFileSync(
 			path.join(userData, "preferences.json"),
-			JSON.stringify({ productTipsNoticeShown: true }),
+			JSON.stringify({
+				...(welcomeShown ? { welcomeShown } : {}),
+				...(packaged === undefined ? {} : { productTipsNoticeShown: true }),
+			}),
 		);
 	}
 	const { executablePath, args } = commandLine(userData ?? undefined);
@@ -277,6 +303,56 @@ async function launchReadingStdout(
 	};
 }
 
+/** From now on the page keeps itself whenever it is asked to unload, but only once
+ * `release` has been called as many times as it has been asked: the test, not the clock,
+ * orders the answer. `saved()` in the page stops it. */
+async function keepUntilReleased(keeper: Page): Promise<void> {
+	await keeper.evaluate(() => {
+		let asked = 0;
+		// document.cookie is read from the browser on each call, so a cookie the test sets
+		// reaches this loop while it blocks the page.
+		const released = () =>
+			Number(/(?:^|; )release=(\d+)/.exec(document.cookie)?.[1] ?? 0);
+		const keep = (event: BeforeUnloadEvent) => {
+			asked += 1;
+			const until = Date.now() + 30_000;
+			while (released() < asked && Date.now() < until) {}
+			event.preventDefault();
+		};
+		window.addEventListener("beforeunload", keep);
+		Object.assign(window, {
+			saved: () => window.removeEventListener("beforeunload", keep),
+		});
+	});
+}
+
+async function release(app: ElectronApplication, times: number): Promise<void> {
+	await app.evaluate(
+		({ session }, value) =>
+			session.defaultSession.cookies.set({
+				url: "http://127.0.0.1/",
+				name: "release",
+				value,
+			}),
+		String(times),
+	);
+}
+
+/** As `isSignedBuild`, read in the app: a packaged app's package.json is in its asar. */
+async function runsSignedBuild(app: ElectronApplication): Promise<boolean> {
+	return app.evaluate(({ app }) => {
+		const fs = process.getBuiltinModule("node:fs");
+		try {
+			return (
+				JSON.parse(fs.readFileSync(`${app.getAppPath()}/package.json`, "utf8"))
+					.signed === true
+			);
+		} catch {
+			return false;
+		}
+	});
+}
+
 async function expectHomePage(page: Page) {
 	await expect(
 		page.getByRole("main").getByRole("button", { name: "New project" }).first(),
@@ -325,6 +401,485 @@ test("shows the home page from the backend it starts, and stops that backend on 
 	// Assert
 	expect(pid).toBeDefined();
 	expect(isAlive(pid ?? 0)).toBe(false);
+});
+
+test("a quit while the page is saving leaves the page and its backend running, and the next quit stops both", async () => {
+	// Arrange
+	const { app, page, backendPids, output } = await launch();
+	await expectHomePage(page);
+	const [pid] = backendPids();
+	await page.evaluate(() => {
+		const keep = (event: BeforeUnloadEvent) => event.preventDefault();
+		window.addEventListener("beforeunload", keep);
+		Object.assign(window, {
+			saved: () => window.removeEventListener("beforeunload", keep),
+		});
+	});
+	// A page with no user gesture cannot keep itself.
+	await page.mouse.click(1, 1);
+
+	// Act
+	await app.evaluate(({ app }) => app.quit());
+	await expect
+		.poll(output)
+		.toContain("A page is still saving, so Conductor did not quit");
+	const kept = { alive: isAlive(pid ?? 0), url: new URL(page.url()).pathname };
+	await page.evaluate(() => (window as unknown as { saved(): void }).saved());
+	await app.close();
+
+	// Assert
+	expect(kept).toEqual({ alive: true, url: "/" });
+	expect(isAlive(pid ?? 0)).toBe(false);
+});
+
+test("a quit called off after the backend's page moved again puts that page back on the backend, not on the page before", async () => {
+	// Arrange
+	const { app, page, output } = await launchOnFakeBackend({});
+	const origin = new URL(page.url()).origin;
+	const opened = app.waitForEvent("window");
+	await page.evaluate(() => window.open(location.href));
+	const popup = await opened;
+	await popup.waitForLoadState();
+	await page.evaluate(() => {
+		window.name = "main";
+	});
+	// The quit leaves the pages in this order, so the second one keeps itself.
+	const order = await app.evaluate(({ BrowserWindow }) =>
+		Promise.all(
+			BrowserWindow.getAllWindows().map((shown) =>
+				shown.webContents.executeJavaScript("window.name"),
+			),
+		),
+	);
+	const [moved, keeper] = order[0] === "main" ? [page, popup] : [popup, page];
+	await keepUntilReleased(keeper);
+	// A page with no user gesture cannot keep itself.
+	await keeper.mouse.click(1, 1);
+
+	// Act
+	await app.evaluate(({ app }) => app.quit());
+	await expect.poll(() => moved.url()).toMatch(/^data:/);
+	// As the backend's crashed listener does.
+	await app.evaluate(({ BrowserWindow }) =>
+		BrowserWindow.getAllWindows()[0]?.loadURL("data:text/html,Restarting"),
+	);
+	await release(app, 1);
+	await expect
+		.poll(output)
+		.toContain("A page is still saving, so Conductor did not quit");
+	const restored = await expect
+		.poll(() => moved.url())
+		.toBe(`${origin}/`)
+		.then(
+			() => true,
+			() => false,
+		);
+	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
+
+	// Assert
+	expect(restored).toBe(true);
+});
+
+test("quits called off while the backend restarts keep it restartable, leave waiting pages alone while a later quit is prepared, and put each page back on its own address", async () => {
+	// Arrange
+	const { app, page, backendPids, output } = await launchOnFakeBackend({});
+	const route = `${new URL(page.url()).origin}/projects/p1?tab=runs`;
+	await page.goto(route);
+	const opened = app.waitForEvent("window");
+	await page.evaluate(() => window.open(location.href));
+	const popup = await opened;
+	await popup.waitForLoadState();
+	await page.evaluate(() => {
+		window.name = "main";
+	});
+	const order = await app.evaluate(({ BrowserWindow }) =>
+		Promise.all(
+			BrowserWindow.getAllWindows().map((shown) =>
+				shown.webContents.executeJavaScript("window.name"),
+			),
+		),
+	);
+	const [moved, keeper] = order[0] === "main" ? [page, popup] : [popup, page];
+	await keepUntilReleased(keeper);
+	// A page with no user gesture cannot keep itself.
+	await keeper.mouse.click(1, 1);
+	const hold = path.join(scratch, "fake-backend-state", "hold-restart");
+	writeFileSync(hold, "");
+
+	// Act
+	await app.evaluate(({ app }) => app.quit());
+	await expect.poll(() => moved.url()).toMatch(/^data:/);
+	process.kill(backendPids()[0] ?? 0);
+	await expect.poll(output).toContain("Backend stopped");
+	await release(app, 1);
+	const calledOff = () =>
+		output().split("A page is still saving, so Conductor did not quit").length -
+		1;
+	await expect.poll(calledOff).toBe(1);
+	const whileRestarting = moved.url().startsWith("data:");
+	await app.evaluate(({ app }) => app.quit());
+	rmSync(hold);
+	const restarted = await expect
+		.poll(() => backendPids().length, { timeout: 10_000 })
+		.toBe(2)
+		.then(
+			() => true,
+			() => false,
+		);
+	// The backend is ready while the second quit still waits on the page keeping itself.
+	const heldDuringQuit = calledOff() === 1 && moved.url().startsWith("data:");
+	await release(app, 2);
+	const calledOffAgain = await expect
+		.poll(calledOff, { timeout: 10_000 })
+		.toBe(2)
+		.then(
+			() => true,
+			() => false,
+		);
+	const restored = await expect
+		.poll(() => moved.url())
+		.toBe(route)
+		.then(
+			() => true,
+			() => false,
+		);
+	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
+
+	// Assert
+	expect({
+		whileRestarting,
+		restarted,
+		heldDuringQuit,
+		calledOffAgain,
+		restored,
+	}).toEqual({
+		whileRestarting: true,
+		restarted: true,
+		heldDuringQuit: true,
+		calledOffAgain: true,
+		restored: true,
+	});
+});
+
+test("a window on another origin that keeps itself, as one left on the backend's old port can, calls the quit off, and a backend that became ready meanwhile then gets its main window back", async () => {
+	// Arrange
+	const { app, page, backendPids, output } = await launchOnFakeBackend({});
+	const home = page.url();
+	const other = createHttpServer((_request, response) =>
+		response.end("<p>old port</p>"),
+	);
+	servers.add(other);
+	await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+	const port = (other.address() as AddressInfo).port;
+	const opened = app.waitForEvent("window");
+	await app.evaluate(
+		({ BrowserWindow }, address) => void new BrowserWindow().loadURL(address),
+		`http://127.0.0.1:${port}/`,
+	);
+	const keeper = await opened;
+	await keeper.waitForLoadState();
+	await keepUntilReleased(keeper);
+	// A page with no user gesture cannot keep itself.
+	await keeper.mouse.click(1, 1);
+	const hold = path.join(scratch, "fake-backend-state", "hold-restart");
+	writeFileSync(hold, "");
+	process.kill(backendPids()[0] ?? 0);
+	await expect.poll(() => page.url()).toMatch(/^data:/);
+
+	// Act
+	await app.evaluate(({ app }) => app.quit());
+	rmSync(hold);
+	const restarted = await expect
+		.poll(() => backendPids().length, { timeout: 10_000 })
+		.toBe(2)
+		.then(
+			() => true,
+			() => false,
+		);
+	const readyBeforeCalledOff = !output().includes(
+		"A page is still saving, so Conductor did not quit",
+	);
+	await release(app, 1);
+	const calledOff = await expect
+		.poll(output, { timeout: 15_000 })
+		.toContain("A page is still saving, so Conductor did not quit")
+		.then(
+			() => true,
+			() => false,
+		);
+	const mainBack = await expect
+		.poll(() => page.url(), { timeout: 10_000 })
+		.toBe(home)
+		.then(
+			() => true,
+			() => false,
+		);
+	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
+
+	// Assert
+	expect({
+		restarted,
+		readyBeforeCalledOff,
+		calledOff,
+		mainBack,
+		alive: isAlive(backendPids()[1] ?? 0),
+	}).toEqual({
+		restarted: true,
+		readyBeforeCalledOff: true,
+		calledOff: true,
+		mainBack: true,
+		alive: true,
+	});
+});
+
+test("a backend page still loading when a quit starts is stopped on a status page, and loaded again when the quit is called off", async () => {
+	// Arrange
+	const { app, page, backendPids, output } = await launchOnFakeBackend({});
+	const home = page.url();
+	const other = createHttpServer((_request, response) =>
+		response.end("<p>other</p>"),
+	);
+	servers.add(other);
+	await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+	const port = (other.address() as AddressInfo).port;
+	const opened = app.waitForEvent("window");
+	await app.evaluate(
+		({ BrowserWindow }, address) => void new BrowserWindow().loadURL(address),
+		`http://127.0.0.1:${port}/`,
+	);
+	const keeper = await opened;
+	await keeper.waitForLoadState();
+	await keepUntilReleased(keeper);
+	// A page with no user gesture cannot keep itself.
+	await keeper.mouse.click(1, 1);
+	const state = path.join(scratch, "fake-backend-state");
+	writeFileSync(path.join(state, "hold-restart"), "");
+	process.kill(backendPids()[0] ?? 0);
+	await expect.poll(() => page.url()).toMatch(/^data:/);
+	writeFileSync(path.join(state, "hold-page"), "");
+	rmSync(path.join(state, "hold-restart"));
+	// Ready: the main window is now loading the backend's page, which waits to answer.
+	await expect.poll(() => backendPids().length).toBe(2);
+
+	// Act
+	await app.evaluate(({ app }) => app.quit());
+	rmSync(path.join(state, "hold-page"));
+	const liveWhileQuitting = await expect
+		.poll(() => page.url(), { timeout: 1_500 })
+		.toBe(home)
+		.then(
+			() => true,
+			() => false,
+		);
+	await release(app, 1);
+	const calledOff = await expect
+		.poll(output, { timeout: 15_000 })
+		.toContain("A page is still saving, so Conductor did not quit")
+		.then(
+			() => true,
+			() => false,
+		);
+	const restored = await expect
+		.poll(() => page.url(), { timeout: 10_000 })
+		.toBe(home)
+		.then(
+			() => true,
+			() => false,
+		);
+	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
+
+	// Assert
+	expect({ liveWhileQuitting, calledOff, restored }).toEqual({
+		liveWhileQuitting: false,
+		calledOff: true,
+		restored: true,
+	});
+});
+
+test("a quit moves a window on a status page to the quitting page, and puts its status page back when the quit is called off", async () => {
+	// Arrange
+	const { app, output } = await launchOnFakeBackend({});
+	const other = createHttpServer((_request, response) =>
+		response.end("<p>other</p>"),
+	);
+	servers.add(other);
+	await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+	const port = (other.address() as AddressInfo).port;
+	const keeperOpened = app.waitForEvent("window");
+	await app.evaluate(
+		({ BrowserWindow }, address) => void new BrowserWindow().loadURL(address),
+		`http://127.0.0.1:${port}/`,
+	);
+	const keeper = await keeperOpened;
+	await keeper.waitForLoadState();
+	await keepUntilReleased(keeper);
+	// A page with no user gesture cannot keep itself.
+	await keeper.mouse.click(1, 1);
+	const starting = "data:text/html,<p>Starting</p>";
+	const statusOpened = app.waitForEvent("window");
+	await app.evaluate(
+		({ BrowserWindow }, address) => void new BrowserWindow().loadURL(address),
+		starting,
+	);
+	const status = await statusOpened;
+	await expect.poll(() => status.url()).toBe(starting);
+
+	// Act
+	await app.evaluate(({ app }) => app.quit());
+	const quitting = await expect
+		.poll(() => decodeURIComponent(status.url()))
+		.toContain('<body class="quit">')
+		.then(
+			() => true,
+			() => false,
+		);
+	await release(app, 1);
+	await expect
+		.poll(output)
+		.toContain("A page is still saving, so Conductor did not quit");
+	const restored = await expect
+		.poll(() => status.url())
+		.toBe(starting)
+		.then(
+			() => true,
+			() => false,
+		);
+	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
+
+	// Assert
+	expect({ quitting, restored }).toEqual({ quitting: true, restored: true });
+});
+
+test("a page whose load back onto the backend fails when the backend restarts is loaded again at the next ready", async () => {
+	// Arrange
+	const { app, page, backendPids, output } = await launchOnFakeBackend({});
+	const route = `${new URL(page.url()).origin}/projects/p1?tab=runs`;
+	await page.goto(route);
+	const opened = app.waitForEvent("window");
+	await page.evaluate(() => window.open(location.href));
+	const popup = await opened;
+	await popup.waitForLoadState();
+	await page.evaluate(() => {
+		window.name = "main";
+	});
+	const order = await app.evaluate(({ BrowserWindow }) =>
+		Promise.all(
+			BrowserWindow.getAllWindows().map((shown) =>
+				shown.webContents.executeJavaScript("window.name"),
+			),
+		),
+	);
+	const [moved, keeper] = order[0] === "main" ? [page, popup] : [popup, page];
+	await keepUntilReleased(keeper);
+	// A page with no user gesture cannot keep itself.
+	await keeper.mouse.click(1, 1);
+	const state = path.join(scratch, "fake-backend-state");
+	await app.evaluate(({ app }) => app.quit());
+	await expect.poll(() => moved.url()).toMatch(/^data:/);
+	writeFileSync(path.join(state, "hold-page"), "");
+	await release(app, 1);
+	await expect
+		.poll(output)
+		.toContain("A page is still saving, so Conductor did not quit");
+
+	// Act
+	// The moved page's load is waiting for its answer; the backend stops under it.
+	const [first] = backendPids();
+	await expect
+		.poll(() => fakeBackendEvents())
+		.toContain(`${first} held /projects/p1?tab=runs`);
+	process.kill(first ?? 0);
+	await expect.poll(output).toContain("Backend stopped");
+	rmSync(path.join(state, "hold-page"));
+
+	// Assert
+	const restored = await expect
+		.poll(() => moved.url(), { timeout: 15_000 })
+		.toBe(route)
+		.then(
+			() => true,
+			() => false,
+		);
+	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
+	expect(restored).toBe(true);
+});
+
+test("a window opened just before a quit, with nothing committed yet, is stopped before the runs are counted", async () => {
+	// Arrange
+	const { app, page, output } = await launchOnFakeBackend({});
+	const home = page.url();
+	const other = createHttpServer((_request, response) =>
+		response.end("<p>other</p>"),
+	);
+	servers.add(other);
+	await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+	const port = (other.address() as AddressInfo).port;
+	const openedKeeper = app.waitForEvent("window");
+	await app.evaluate(
+		({ BrowserWindow }, address) => void new BrowserWindow().loadURL(address),
+		`http://127.0.0.1:${port}/`,
+	);
+	const keeper = await openedKeeper;
+	await keeper.waitForLoadState();
+	await keepUntilReleased(keeper);
+	// A page with no user gesture cannot keep itself.
+	await keeper.mouse.click(1, 1);
+	const hold = path.join(scratch, "fake-backend-state", "hold-page");
+	writeFileSync(hold, "");
+	await page.close();
+	// As a second launch does when the main window is closed.
+	await app.evaluate(({ app }) => app.emit("second-instance"));
+	const otherOrigin = `http://127.0.0.1:${port}`;
+	// Playwright reports a window only once it commits, so this reads it in the app.
+	const reopenedUrl = () =>
+		app.evaluate(
+			({ BrowserWindow }, keeperOrigin) =>
+				BrowserWindow.getAllWindows()
+					.map((shown) => shown.webContents.getURL())
+					.find((url) => !url.startsWith(keeperOrigin)),
+			otherOrigin,
+		);
+	const committed = await reopenedUrl();
+
+	// Act
+	await app.evaluate(({ app }) => app.quit());
+	rmSync(hold);
+	const liveWhileQuitting = await expect
+		.poll(reopenedUrl, { timeout: 1_500 })
+		.toBe(home)
+		.then(
+			() => true,
+			() => false,
+		);
+	await release(app, 1);
+	const calledOff = await expect
+		.poll(output, { timeout: 15_000 })
+		.toContain("A page is still saving, so Conductor did not quit")
+		.then(
+			() => true,
+			() => false,
+		);
+	const restored = await expect
+		.poll(reopenedUrl, { timeout: 10_000 })
+		.toBe(home)
+		.then(
+			() => true,
+			() => false,
+		);
+	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
+
+	// Assert
+	expect({
+		nothingCommitted: committed === "",
+		liveWhileQuitting,
+		calledOff,
+		restored,
+	}).toEqual({
+		nothingCommitted: true,
+		liveWhileQuitting: false,
+		calledOff: true,
+		restored: true,
+	});
 });
 
 test("serves the next launch from the same origin, so the page keeps its storage", async () => {
@@ -397,6 +952,58 @@ test("a packaged app keeps its projects in the PostgreSQL database its config na
 	await app.close();
 });
 
+test("a first launch shows the welcome over Home, and Skip setup keeps it closed", async () => {
+	// Arrange
+	const { app, page, userData } = await launch({}, { welcomeShown: false });
+	const welcome = page.getByRole("dialog", { name: "Welcome to Conductor" });
+
+	// Act
+	await welcome.getByRole("button", { name: "Skip setup" }).click();
+
+	// Assert
+	await expect(welcome).toBeHidden();
+	await expect
+		.poll(() =>
+			JSON.parse(readFileSync(path.join(userData, "preferences.json"), "utf8")),
+		)
+		.toMatchObject({ welcomeShown: true });
+	await app.close();
+});
+
+test("answers the welcome only in the main window, not in a window the page opens on the same server", async () => {
+	// Arrange
+	const { app, page } = await launch({}, { welcomeShown: false });
+	await expect(
+		page.getByRole("dialog", { name: "Welcome to Conductor" }),
+	).toBeVisible();
+	const opened = app.waitForEvent("window");
+	await page.evaluate(() => {
+		window.open(window.location.origin, "_blank");
+	});
+	const popup = await opened;
+	await popup.waitForLoadState("domcontentloaded");
+	const view = (target: typeof page) =>
+		target.evaluate(() =>
+			(
+				window as { desktop?: { welcome?: { view(): Promise<unknown> } } }
+			).desktop?.welcome
+				?.view()
+				.then(
+					() => "answered",
+					(error: Error) => error.message,
+				),
+		);
+
+	// Act
+	const inPopup = await view(popup);
+	const inMain = await view(page);
+
+	// Assert
+	expect(inPopup).toContain("Only Conductor's main window may use the welcome");
+	expect(inMain).toBe("answered");
+	await app.close();
+});
+
 test("gives the page the desktop bridge and no Node", async () => {
 	// Arrange
 	const { app, page } = await launch();
@@ -449,47 +1056,19 @@ test("is named for the product, not the package", async () => {
 	await app.close();
 });
 
-test("keeps the old app's drafts and remembered columns on the first launch", async () => {
-	// Arrange
-	const appData = path.join(scratch, "app-data");
-	const old = await launch(
-		{},
-		{ userData: path.join(appData, OLD_USER_DATA_FOLDER) },
-	);
-	await expectHomePage(old.page);
-	const origin = new URL(old.page.url()).origin;
-	await old.page.evaluate(seedStorage);
-	await old.app.close();
-
-	// Act
-	const current = await launch(
-		{},
-		{ userData: path.join(appData, USER_DATA_FOLDER), empty: true },
-	);
-	await expectHomePage(current.page);
-
-	// Assert
-	expect(new URL(current.page.url()).origin).toBe(origin);
-	expect(await current.page.evaluate(readStorage)).toEqual({
-		columns: '["p_nom"]',
-		draft: { seeded: true },
-	});
-	await current.app.close();
-});
-
-test("pins its folder to tz-ps-conductor in the app data folder, and copies the old app's into it", async () => {
+test("pins its folder to tz-ps-conductor in the app data folder", async () => {
 	test.skip(
 		process.platform !== "linux",
 		"Only Linux lets a test move the app data folder, with XDG_CONFIG_HOME",
 	);
 	// Arrange
 	const appData = path.join(scratch, "config");
-	const old = path.join(appData, OLD_USER_DATA_FOLDER);
-	mkdirSync(old, { recursive: true });
+	const pinned = path.join(appData, USER_DATA_FOLDER);
+	mkdirSync(pinned, { recursive: true });
 	const port = await freePort();
-	writeFileSync(path.join(old, "backend.json"), JSON.stringify({ port }));
+	writeFileSync(path.join(pinned, "backend.json"), JSON.stringify({ port }));
 	writeFileSync(
-		path.join(old, "preferences.json"),
+		path.join(pinned, "preferences.json"),
 		JSON.stringify({ productTipsNoticeShown: true }),
 	);
 
@@ -520,48 +1099,6 @@ function freePort(): Promise<number> {
 			);
 		});
 	});
-}
-
-/** The frontend's remembered columns and drafts, written as an old build stores them. */
-async function seedStorage(): Promise<void> {
-	localStorage.setItem("composer.columns.PyPSA/generators", '["p_nom"]');
-	const database = await new Promise<IDBDatabase>((resolve, reject) => {
-		const request = indexedDB.open("composer", 1);
-		request.onupgradeneeded = () => request.result.createObjectStore("drafts");
-		request.onsuccess = () => resolve(request.result);
-		request.onerror = () => reject(request.error);
-	});
-	await new Promise<void>((resolve, reject) => {
-		const transaction = database.transaction("drafts", "readwrite");
-		transaction.objectStore("drafts").put({ seeded: true }, "smoke/grid");
-		transaction.oncomplete = () => resolve();
-		transaction.onerror = () => reject(transaction.error);
-	});
-	database.close();
-}
-
-async function readStorage(): Promise<{
-	columns: string | null;
-	draft: unknown;
-}> {
-	const database = await new Promise<IDBDatabase>((resolve, reject) => {
-		const request = indexedDB.open("composer");
-		request.onsuccess = () => resolve(request.result);
-		request.onerror = () => reject(request.error);
-	});
-	const draft = await new Promise<unknown>((resolve, reject) => {
-		const request = database
-			.transaction("drafts")
-			.objectStore("drafts")
-			.get("smoke/grid");
-		request.onsuccess = () => resolve(request.result);
-		request.onerror = () => reject(request.error);
-	});
-	database.close();
-	return {
-		columns: localStorage.getItem("composer.columns.PyPSA/generators"),
-		draft,
-	};
 }
 
 test("a second launch focuses the first window", async () => {
@@ -644,6 +1181,31 @@ test("restarts a crashed backend and offers its log", async () => {
 		offered: ["Conductor stopped unexpectedly"],
 		opened: [path.join(root, "logs")],
 	});
+	await app.close();
+});
+
+test("writes its own lines to desktop.log in the folder Open Logs opens", async () => {
+	// Arrange
+	const { app, backendPids } = await launchOnFakeBackend({});
+	await recordOpenedPaths(app);
+
+	// Act
+	await app.evaluate(({ Menu }) =>
+		Menu.getApplicationMenu()?.getMenuItemById("open-logs")?.click(),
+	);
+
+	// Assert
+	const [folder] = (await openedPaths(app)) ?? [];
+	expect(folder).toBeDefined();
+	const file = path.join(folder as string, "desktop.log");
+	await expect
+		.poll(() => (existsSync(file) ? readFileSync(file, "utf8") : ""))
+		.toMatch(
+			new RegExp(
+				`^\\S+[+-]\\d\\d:\\d\\d INFO Backend ${backendPids()[0]} listening at http://`,
+				"m",
+			),
+		);
 	await app.close();
 });
 
@@ -852,14 +1414,20 @@ function updateState(page: Page): Promise<UpdateState> {
  * URL sent to the system browser. */
 async function recordDialogs(app: ElectronApplication): Promise<void> {
 	await app.evaluate(({ dialog, shell }) => {
-		const seen = globalThis as { offered?: string[]; opened?: string[] };
+		const seen = globalThis as {
+			offered?: string[];
+			details?: (string | undefined)[];
+			opened?: string[];
+		};
 		seen.offered = [];
+		seen.details = [];
 		seen.opened = [];
 		dialog.showMessageBox = (async (
 			...args: Parameters<typeof dialog.showMessageBox>
 		) => {
 			const options = args.at(-1) as Electron.MessageBoxOptions;
 			seen.offered?.push(options.message);
+			seen.details?.push(options.detail);
 			return { response: 0, checkboxChecked: false };
 		}) as typeof dialog.showMessageBox;
 		shell.openExternal = async (url: string) => {
@@ -885,16 +1453,17 @@ function macDownload(version: string): Record<string, string> {
 	return { [name]: file };
 }
 
-test("on macOS reports a newer release, opens its download, and offers the newest nightly once switched to nightly", async () => {
+test("an unsigned Mac reports a newer release, opens its download, and offers the newest nightly once switched to nightly", async () => {
 	test.skip(
 		process.platform !== "darwin",
-		"Only macOS looks for a download rather than installing in place",
+		"Only a Mac build that is not signed looks for a download rather than installing in place",
 	);
 	// Arrange
-	github = await startFakeGitHub({ releases: [], token: TOKEN });
+	github = await startFakeGitHub({ releases: [] });
 	const { app, page, userData } = await launch({
 		[GITHUB_VARIABLE]: github.url,
 	});
+	test.skip(await runsSignedBuild(app), "A signed build installs in place");
 	await expectHomePage(page);
 	await recordDialogs(app);
 	await page.evaluate(() =>
@@ -949,18 +1518,19 @@ test("on macOS reports a newer release, opens its download, and offers the newes
 		});
 	expect(
 		JSON.parse(readFileSync(path.join(userData, "preferences.json"), "utf8")),
-	).toEqual({ updateChannel: "nightly" });
+	).toEqual({ updateChannel: "nightly", welcomeShown: true });
 	await app.close();
 });
 
-test("on macOS shows one dialog when Check for Updates finds a release", async () => {
+test("an unsigned Mac shows one dialog when Check for Updates finds a release, saying to download it once", async () => {
 	test.skip(
 		process.platform !== "darwin",
-		"Only macOS looks for a download rather than installing in place",
+		"Only a Mac build that is not signed looks for a download rather than installing in place",
 	);
 	// Arrange
-	github = await startFakeGitHub({ releases: [], token: TOKEN });
+	github = await startFakeGitHub({ releases: [] });
 	const { app, page } = await launch({ [GITHUB_VARIABLE]: github.url });
+	test.skip(await runsSignedBuild(app), "A signed build installs in place");
 	await expectHomePage(page);
 	await recordDialogs(app);
 	await page.evaluate(() =>
@@ -987,6 +1557,13 @@ test("on macOS shows one dialog when Check for Updates finds a release", async (
 	await page.waitForTimeout(500);
 	expect((await recorded(app)).offered).toEqual([
 		`Conductor ${stable} is available`,
+	]);
+	expect(
+		await app.evaluate(
+			() => (globalThis as { details?: (string | undefined)[] }).details,
+		),
+	).toEqual([
+		`This copy of Conductor is unsigned, so it cannot install updates. Download ${stable} once and replace the app. Later versions install themselves.`,
 	]);
 	await app.close();
 });
@@ -1017,14 +1594,15 @@ test("Help → Open Logs opens the log folder", async () => {
 	await app.close();
 });
 
-test("with no gh, does not fail and links the releases page", async () => {
+test("a build that cannot update itself says so on Check for Updates and links the releases page", async () => {
+	test.skip(
+		process.platform === "darwin" ||
+			(process.platform === "win32" && packaged !== undefined),
+		"A packaged Windows app installs in place, and a Mac build looks for a download or installs in place",
+	);
 	// Arrange
-	github = await startFakeGitHub({ releases: [], token: TOKEN });
-	const { app, page } = await launch({
-		[GITHUB_VARIABLE]: github.url,
-		GH_TOKEN: undefined,
-		...withoutTools(["gh"]),
-	});
+	github = await startFakeGitHub({ releases: [] });
+	const { app, page } = await launch({ [GITHUB_VARIABLE]: github.url });
 	await expectHomePage(page);
 	await recordDialogs(app);
 
@@ -1040,8 +1618,14 @@ test("with no gh, does not fail and links the releases page", async () => {
 			offered: ["Conductor cannot check for updates"],
 			opened: [`${github.url}/${OWNER}/${REPO}/releases`],
 		});
+	expect(
+		await app.evaluate(
+			() => (globalThis as { details?: (string | undefined)[] }).details,
+		),
+	).toEqual([
+		"This build cannot update itself. New versions are on the releases page.",
+	]);
 	expect(await updateState(page)).toMatchObject({ status: "unavailable" });
-	expect(github.requests.some((request) => request.authorized)).toBe(false);
 	await expectHomePage(page);
 	await app.close();
 });
@@ -1061,7 +1645,6 @@ function readSettingsFile(): unknown {
 	return JSON.parse(readFileSync(settingsFile(), "utf8"));
 }
 
-/** The fake backend in place of the real one, keeping its events in `fakeBackendEvents()`. */
 function fakeBackendEnvironment(): NodeJS.ProcessEnv {
 	test.skip(
 		process.platform === "win32",
@@ -1076,29 +1659,6 @@ function fakeBackendEnvironment(): NodeJS.ProcessEnv {
 	const state = path.join(scratch, "fake-backend-state");
 	mkdirSync(state, { recursive: true });
 	return { [BACKEND_VARIABLE]: command, FAKE_BACKEND_STATE: state };
-}
-
-function fakeBackendEvents(): string[] {
-	return readFileSync(
-		path.join(scratch, "fake-backend-state", "events"),
-		"utf8",
-	)
-		.trim()
-		.split("\n")
-		.map((line) => line.replace(/^\d+ /, ""));
-}
-
-/** A home holding the default storage folder from before the rename, with a config file
- * that sets 3 solves at once. */
-function homeWithOldRoot(): string {
-	const home = path.join(scratch, "home");
-	const old = path.join(home, "tz-ps-composer");
-	mkdirSync(old, { recursive: true });
-	writeFileSync(
-		path.join(old, "config.json"),
-		JSON.stringify({ durable: { worker_concurrency: 3 } }),
-	);
-	return home;
 }
 
 /** The app on the fake backend, with its config document at `settingsFile()`. */
@@ -1120,7 +1680,12 @@ async function launchOnFakeBackend(
 /** Opens the window, once it shows the document, on `tab`. */
 async function openSettings(
 	app: ElectronApplication,
-	tab: "Storage" | "Solving" | "Diagnostics" | "Advanced" = "Storage",
+	tab:
+		| "Storage"
+		| "Solving"
+		| "Diagnostics"
+		| "Advanced"
+		| "AI clients" = "Storage",
 ): Promise<Page> {
 	const known = new Set(app.windows());
 	await app.evaluate(({ Menu }) =>
@@ -1221,12 +1786,33 @@ test("Settings… opens one settings window, and opening it again focuses that w
 		"Solving",
 		"Diagnostics",
 		"Advanced",
+		"AI clients",
 	]);
 	await expect(settings.getByRole("tab", { name: "Storage" })).toHaveAttribute(
 		"aria-selected",
 		"true",
 	);
 	await app.close();
+});
+
+test("Settings… opens no window once a quit has started", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+
+	// Act
+	const after = await app.evaluate(({ app, BrowserWindow, Menu }) => {
+		app.quit();
+		const settings = Menu.getApplicationMenu()?.getMenuItemById("settings");
+		settings?.click();
+		return {
+			settings: settings !== null && settings !== undefined,
+			windows: BrowserWindow.getAllWindows().length,
+		};
+	});
+	await app.close();
+
+	// Assert
+	expect(after).toEqual({ settings: true, windows: 1 });
 });
 
 test("the Solving tab shows the memory for solves as a share of the machine's, and what each solve may use", async () => {
@@ -1429,6 +2015,17 @@ test("with solves queued or running, Save warns with the count and restarts only
 	await expect.poll(() => app.windows().length).toBe(1);
 	await app.close();
 });
+
+function fakeBackendEvents(): string {
+	try {
+		return readFileSync(
+			path.join(scratch, "fake-backend-state", "events"),
+			"utf8",
+		);
+	} catch {
+		return "";
+	}
+}
 
 /** The config document each fake backend started on, in order. */
 function documentsStarted(): unknown[] {
@@ -2146,64 +2743,6 @@ test("the Gurobi buttons are inactive while the warning about running solves is 
 	await app.close();
 });
 
-test("refuses to start, making no new folder, when the move fails", async () => {
-	// Arrange
-	const home = homeWithOldRoot();
-	const { executablePath, args } = commandLine(path.join(scratch, "user-data"));
-
-	// Act
-	const refused = spawn(executablePath, args, {
-		env: environment(path.join(scratch, "root"), {
-			...fakeBackendEnvironment(),
-			HOME: home,
-			USERPROFILE: home,
-			[ROOT_VARIABLE]: undefined,
-			FAKE_BACKEND_MIGRATE: "failed",
-		}),
-		stdio: ["ignore", "ignore", "pipe"],
-	});
-	try {
-		await untilSaid(refused, "stderr", "Conductor could not move");
-	} finally {
-		await kill(refused);
-	}
-
-	// Assert
-	expect(fakeBackendEvents()).toEqual(["migrate-root"]);
-	expect(existsSync(path.join(home, "tz-ps-composer", "config.json"))).toBe(
-		true,
-	);
-	expect(existsSync(path.join(home, "tz-ps-conductor"))).toBe(false);
-});
-
-test("the real backend moves the old default folder with its settings, and serves from the moved one", async () => {
-	// Arrange
-	const home = homeWithOldRoot();
-
-	// Act
-	const { app, page } = await launch({
-		HOME: home,
-		USERPROFILE: home,
-		[ROOT_VARIABLE]: undefined,
-	});
-	await expectHomePage(page);
-
-	// Assert
-	expect(existsSync(path.join(home, "tz-ps-composer"))).toBe(false);
-	expect(existsSync(path.join(home, "tz-ps-conductor", "config.json"))).toBe(
-		true,
-	);
-	const settings = await openSettings(app, "Solving");
-	await expect(
-		settings.getByLabel("Solves at once", { exact: true }),
-	).toHaveValue("3");
-	await settings.getByRole("tab", { name: "Storage" }).click();
-	await expect(settings.getByLabel("Data folder", { exact: true })).toHaveValue(
-		path.join(home, "tz-ps-conductor"),
-	);
-	await app.close();
-});
-
 test("Change… switches the storage folder: the backend serves from the new one, the old one is untouched, and Open Logs opens the new one's logs", async () => {
 	// Arrange
 	const old = path.join(scratch, "old");
@@ -2396,6 +2935,107 @@ test("a folder other than the default says where the settings are kept, and Show
 
 	// Assert
 	await expect.poll(() => openedPaths(app)).toEqual([fresh, old]);
+	await app.close();
+});
+
+test("Let AI clients connect writes mcp.enabled, and turning it off removes the key", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "AI clients");
+	const clients = settings.getByRole("checkbox", {
+		name: "Let AI clients connect",
+	});
+
+	// Act
+	await clients.check();
+	await saveSettings(app, settings);
+
+	// Assert
+	expect(readSettingsFile()).toEqual({ mcp: { enabled: true } });
+
+	// Act
+	const again = await openSettings(app, "AI clients");
+	await again
+		.getByRole("checkbox", { name: "Let AI clients connect" })
+		.uncheck();
+	await saveSettings(app, again);
+
+	// Assert
+	expect(readSettingsFile()).toEqual({});
+	await app.close();
+});
+
+test("AI clients shows the running backend's MCP address in each client's snippet", async () => {
+	// Arrange
+	const { app, page } = await launchOnFakeBackend({ mcp: { enabled: true } });
+	const url = `${new URL(page.url()).origin}/api/mcp`;
+
+	// Act
+	const settings = await openSettings(app, "AI clients");
+
+	// Assert
+	await expect(settings.locator("#mcp-url")).toHaveText(url);
+	await expect(settings.locator("#claude-code-snippet")).toHaveText(
+		`claude mcp add --scope user --transport http conductor ${url}`,
+	);
+	expect(
+		JSON.parse((await settings.locator("#cursor-snippet").textContent()) ?? ""),
+	).toEqual({
+		mcpServers: { conductor: { url } },
+	});
+	expect(
+		JSON.parse(
+			(await settings.locator("#claude-desktop-snippet").textContent()) ?? "",
+		),
+	).toEqual({
+		mcpServers: {
+			conductor: { command: "npx", args: ["-y", "mcp-remote", url] },
+		},
+	});
+	await expect(settings.locator("#codex-snippet")).toHaveText(
+		`codex mcp add conductor --url ${url}`,
+	);
+	await expect(
+		settings.getByText("Save and apply to let clients connect."),
+	).toBeHidden();
+	await app.close();
+});
+
+test("AI clients says the address waits for a deferred restart, and drops the hint once MCP is served", async () => {
+	// Arrange
+	const { app, backendPids } = await launchOnFakeBackend(
+		{},
+		{ FAKE_BACKEND_RUNS: "running" },
+	);
+	const settings = await openSettings(app, "AI clients");
+	await settings
+		.getByRole("checkbox", { name: "Let AI clients connect" })
+		.check();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+	await settings
+		.getByRole("alertdialog")
+		.getByRole("button", { name: "Apply when they finish" })
+		.click();
+	await expect(settings.locator("#pending")).toBeVisible({ timeout: 5_000 });
+	await settings.close();
+
+	// Act
+	const waiting = await openSettings(app, "AI clients");
+
+	// Assert
+	await expect(
+		waiting.getByText("Clients can connect once the saved settings apply."),
+	).toBeVisible();
+
+	// Act
+	writeFileSync(path.join(scratch, "fake-backend-state", "runs"), "succeeded");
+	await expect.poll(() => backendPids().length).toBe(2);
+	await waiting.close();
+	const applied = await openSettings(app, "AI clients");
+
+	// Assert
+	await expect(applied.locator("#mcp-url")).toBeVisible();
+	await expect(applied.locator("#mcp-unsaved")).toBeHidden();
 	await app.close();
 });
 
@@ -2683,34 +3323,3 @@ test("A relative log file path writes under the storage folder, and Open Logs op
 		.toEqual([path.join(root, "diagnostics")]);
 	await app.close();
 });
-
-async function untilSaid(
-	child: ChildProcess,
-	stream: "stdout" | "stderr",
-	text: string,
-): Promise<void> {
-	let said = "";
-	child[stream]?.setEncoding("utf8");
-	await new Promise<void>((resolve, reject) => {
-		const timer = setTimeout(
-			() => reject(new Error(`Never said "${text}": ${said}`)),
-			60_000,
-		);
-		child[stream]?.on("data", (chunk: string) => {
-			said += chunk;
-			if (said.includes(text)) {
-				clearTimeout(timer);
-				resolve();
-			}
-		});
-	});
-}
-
-async function kill(child: ChildProcess): Promise<void> {
-	if (child.exitCode !== null || child.signalCode !== null) {
-		return;
-	}
-	const exited = new Promise((resolve) => child.once("exit", resolve));
-	child.kill("SIGKILL");
-	await exited;
-}

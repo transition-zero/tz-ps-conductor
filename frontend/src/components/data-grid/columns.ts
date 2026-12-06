@@ -39,7 +39,10 @@ type EditionNeutralKeys =
 	| "autoHeaderHeight"
 	| "resizable"
 	| "suppressMovable"
-	| "suppressNavigable";
+	| "lockPosition"
+	| "lockPinned"
+	| "suppressNavigable"
+	| "filterValueGetter";
 
 export type DataGridCellProps<TRow, TValue = unknown> = CustomCellRendererProps<
 	TRow,
@@ -50,6 +53,8 @@ type DataGridFilter = "text" | "number" | "date" | "set";
 
 export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	filter?: DataGridFilter | false;
+	// The only options the column's filter offers, one at a time; a range takes its ends.
+	filterOptions?: readonly string[];
 	groupBy?: boolean;
 	numeric?: boolean;
 	// Keeps a numeric column's name at the start, where its type puts it at the end.
@@ -59,7 +64,9 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	headerHint?: string;
 	// Shown before the name in the header, as a key to a chart's line.
 	headerStart?: ReactNode;
-	// Shown beside the name in the header.
+	// Shown after the name, before the column's filter.
+	headerBadge?: ReactNode;
+	// Shown beside the name, after any badge.
 	headerEnd?: ReactNode;
 	// The column's CSV cell, in place of its value. Text is guarded against formulas.
 	exportValue?: (row: TRow) => string | number | boolean | null;
@@ -170,12 +177,14 @@ const FILTERS: Record<DataGridFilter, Record<GridEditionName, string>> = {
 export function toColDef<TRow>(
 	{
 		filter,
+		filterOptions,
 		groupBy,
 		numeric,
 		nameAtStart = false,
 		cellClass,
 		headerHint,
 		headerStart,
+		headerBadge,
 		headerEnd,
 		exportValue: _exportValue,
 		exportHeader: _exportHeader,
@@ -247,9 +256,17 @@ export function toColDef<TRow>(
 		...(filter === undefined
 			? {}
 			: { filter: filter === false ? false : FILTERS[filter][edition] }),
+		...(filterOptions && {
+			filterParams: {
+				filterOptions: [...filterOptions],
+				maxNumConditions: 1,
+				inRangeInclusive: true,
+			},
+		}),
 		...(groupBy && edition === "enterprise" ? { rowGroup: true } : {}),
 		...(headerHint === undefined &&
 		headerStart === undefined &&
+		headerBadge === undefined &&
 		headerEnd === undefined
 			? {}
 			: {
@@ -258,11 +275,12 @@ export function toColDef<TRow>(
 						innerHeaderComponentParams: {
 							hint: headerHint,
 							start: headerStart,
+							badge: headerBadge,
 							end: headerEnd,
 						},
 					},
 				}),
-		...(headerEnd === undefined
+		...(headerBadge === undefined && headerEnd === undefined
 			? {}
 			: {
 					// The grid's own Tab and Enter would skip the control and sort the column.

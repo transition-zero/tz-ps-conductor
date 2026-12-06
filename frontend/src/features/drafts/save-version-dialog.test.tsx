@@ -289,7 +289,7 @@ async function open(path = `${NETWORK}/components/generators`) {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY);
 }
 
@@ -768,7 +768,7 @@ test.each([
 	await openSave();
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		"version" in params
 			? router.navigate({
 					to: "/projects/$project/networks/$name/versions/$version/components",
@@ -803,7 +803,7 @@ test("the Save dialog stays open while its save is sent, though the page moves t
 	await waitFor(() => expect(batches).toHaveLength(1));
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name/components",
 			params: { project: "uk", name: "zonal" },
@@ -811,7 +811,7 @@ test("the Save dialog stays open while its save is sent, though the page moves t
 	);
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(
 		screen.getByRole("dialog", { name: "Save a new version" }),
 	).toBeVisible();
@@ -859,7 +859,7 @@ test("a held-down ⌘S opens nothing", async () => {
 	pressSave({ repeat: true });
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
 	).toBeNull();
@@ -875,7 +875,7 @@ test("⌘S does nothing while another dialog is open", async () => {
 	pressSave();
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
 	).toBeNull();
@@ -891,7 +891,7 @@ test("⌘S another handler took opens nothing", async () => {
 	fireEvent.keyDown(document.body, { key: "s", code: "KeyS", metaKey: true });
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	document.removeEventListener("keydown", take);
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
@@ -1093,7 +1093,7 @@ test("a method the base version cannot run is saved and solved when the saved ve
 	await dialog.findByRole("combobox", { name: "Solver" });
 	await waitFor(() => expect(judged).toBeGreaterThan(0));
 	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-	await act(() => queryObserversNotified());
+	await act(async () => queryObserversNotified());
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
@@ -1184,7 +1184,7 @@ test("a revisit does not focus the refused cell again", async () => {
 
 	// Assert
 	const again = await screen.findByTestId(gridTestId.cell("Z1 gas", "p_nom"));
-	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
 	expect(again).not.toHaveFocus();
 });
 
@@ -1303,7 +1303,7 @@ test("a refusal of a delete marks nothing once Undo has brought the component ba
 	);
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(
 		within(screen.getByTestId(gridTestId.cell("Z1 gas", "name"))).queryByTitle(
 			"Z1 gas is used by Z1 line.",
@@ -1643,7 +1643,7 @@ test("after Go to cell, a person who never chose columns still has the defaults 
 	});
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	expect(
@@ -1790,7 +1790,7 @@ test("⌘S does nothing while a drawer is open", async () => {
 	pressSave();
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	drawer.remove();
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
@@ -1861,7 +1861,7 @@ async function fromAnotherTab(record: object | undefined) {
 	);
 	const channel = new BroadcastChannel("conductor.drafts");
 	channel.postMessage(KEY);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	channel.close();
 }
 
@@ -4245,7 +4245,7 @@ test("Ctrl+S on a Mac opens nothing", async () => {
 	fireEvent.keyDown(window, { key: "s", code: "KeyS", ctrlKey: true });
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
 	).toBeNull();
@@ -4258,7 +4258,7 @@ test("Ctrl+S opens Save a new version off a Mac, and ⌘S does not", async () =>
 
 	// Act
 	fireEvent.keyDown(window, { key: "s", code: "KeyS", metaKey: true });
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
 	expect(
@@ -4306,7 +4306,7 @@ test("an edit of a refused cell that the browser refuses to store leaves the ref
 	});
 	await userEvent.clear(typed);
 	await userEvent.type(typed, "coal{Enter}");
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(within(carrier()).getByTitle("No carrier gas.")).toBeInTheDocument();
@@ -4378,7 +4378,7 @@ test("⌘ and the key that sits where S is on QWERTY but types R opens nothing",
 
 	// Act
 	fireEvent.keyDown(window, { key: "r", code: "KeyS", metaKey: true });
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
 	expect(
@@ -4439,7 +4439,7 @@ test("⌘S in a cell's editor opens nothing once another tab takes over while th
 	release();
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
 	).toBeNull();
@@ -4475,7 +4475,7 @@ test("⌘S in a cell's editor opens nothing once a dialog opened while the edit 
 	release();
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
 	).toBeNull();
@@ -4510,7 +4510,7 @@ test("⌘S in a cell's editor opens nothing once the page was left while the edi
 	release();
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(useSaveVersion.getState().network).toBeNull();
 });
 
@@ -4564,7 +4564,7 @@ async function emptyDuringSettle(base: string, press: () => void) {
 		expect(screen.getByRole("button", { name: "Keep editing" })).toBeDisabled(),
 	);
 	updateDraft("gb", "zonal", base, (draft) => ({ ...draft, entries: [] }));
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	release();
 }
 
@@ -4648,13 +4648,13 @@ test("a create that lands while the save waits on the store, with a required fie
 			createEntry({ type: "generators", name: "G9" }, {}),
 		],
 	}));
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Act
 	release();
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(batches).toEqual([]);
 	expect(
 		within(
