@@ -1022,6 +1022,40 @@ test("a background read that fails keeps the table shown and says so, until a re
 	expect(status).not.toHaveTextContent("Couldn't read");
 });
 
+test("a background read that fails offers Try again beside its note, keeping the table", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	setUpPypsa();
+	const run = { computing: ["supply"], failing: false };
+	recordReads((query) =>
+		run.failing
+			? problem(500, "/problems/internal", "The warehouse did not answer.")
+			: answer(PYPSA_RUN, query, run),
+	);
+	await open(`${NETWORK}/statistics`);
+	await waitFor(() => expect(tableText()[1]).toEqual(["gas", "850", "—"]));
+	const status = screen.getByRole("status", { name: "Table status" });
+	run.failing = true;
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await waitFor(() =>
+		expect(status).toHaveTextContent("Couldn't read the statistics."),
+	);
+
+	// Act
+	run.failing = false;
+	run.computing = [];
+	await userEvent.click(
+		within(status).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(tableText()[1]).toEqual(["battery", "—", "300"]));
+	expect(status).not.toHaveTextContent("Couldn't read");
+	expect(
+		within(status).queryByRole("button", { name: "Try again" }),
+	).toBeNull();
+});
+
 test("a key a component holds blank is offered as a filter named Not set", async () => {
 	// Arrange
 	setUpPypsa();

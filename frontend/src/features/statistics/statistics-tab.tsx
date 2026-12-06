@@ -223,24 +223,34 @@ function StatisticsTabTable({
 	const failedAgain =
 		measures.error !== null && !expired && measures.data !== undefined;
 	const notes = [
-		...(updating ? [t`Updating the table…`] : []),
+		...(updating ? [{ text: t`Updating the table…`, retry: false }] : []),
 		...(failedAgain
 			? [
-					[t`Couldn't read the statistics.`, problemOf(measures.error)?.detail]
-						.filter(Boolean)
-						.join(" "),
+					{
+						text: [
+							t`Couldn't read the statistics.`,
+							problemOf(measures.error)?.detail,
+						]
+							.filter(Boolean)
+							.join(" "),
+						retry: true,
+					},
 				]
 			: []),
 		...(measures.data?.measures_computing.length
 			? [
-					t`Still being worked out from the solve: ${measures.data.measures_computing
-						.map((each) => measureLabel(i18n, each))
-						.join(", ")}`,
+					{
+						text: t`Still being worked out from the solve: ${measures.data.measures_computing
+							.map((each) => measureLabel(i18n, each))
+							.join(", ")}`,
+						retry: false,
+					},
 				]
 			: []),
-		...(measures.data?.measures_unavailable ?? []).map(
-			({ name, detail }) => t`${measureLabel(i18n, name)}: ${detail}`,
-		),
+		...(measures.data?.measures_unavailable ?? []).map(({ name, detail }) => ({
+			text: t`${measureLabel(i18n, name)}: ${detail}`,
+			retry: false,
+		})),
 	];
 	const version =
 		earlier && readOnly !== null ? `-v${readOnly.version_number}` : "";
@@ -335,8 +345,19 @@ function StatisticsTabTable({
 				aria-label={t`Table status`}
 				className="flex flex-col gap-1 text-sm text-foreground-secondary empty:sr-only"
 			>
-				{notes.map((note) => (
-					<p key={note}>{note}</p>
+				{notes.map(({ text, retry }) => (
+					<p key={text} className="flex flex-wrap items-center gap-x-2">
+						{text}
+						{retry && (
+							<Button
+								variant="link"
+								size="xs"
+								onClick={() => void measures.refetch()}
+							>
+								{t`Try again`}
+							</Button>
+						)}
+					</p>
 				))}
 			</div>
 			{body}
