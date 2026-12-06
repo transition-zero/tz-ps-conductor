@@ -156,12 +156,12 @@ page tests stay green unchanged as the components regression guard.
 | A save refusal and Go to cell land on an added constraint | Page test with an `invalid-constraints` problem |
 | Add a row adds "New custom constraint N" marked missing; the save will not send it | Page test |
 | Results show today's summaries and sort by them; a row the draft changes shows none | Page test (from `constraint-results.test.tsx`) |
-| A per-cell Value cell opens its cells read-only in the side panel with Export cells, on an earlier version too, past the discard prompt | Page tests |
+| A per-cell constraint's value, slack, dual or binding cell opens its cells read-only in the side panel with Export cells, on an earlier version too, past the discard prompt, and Escape or Close returns focus to that cell | Page tests |
 | Add, Edit and Duplicate open `FormPanel` with the expression editor; an error keeps Apply off, a warning does not; Cmd/Ctrl+Enter applies | Page test with `checkNetworkConstraints` overridden |
 | Several names with separate expressions each get their own check | Page test |
 | A grid edit, paste or fill with a syntax error or an unknown name is refused and listed; a multi-line expression cannot be edited in the cell | Page test |
 | Server errors and warnings mark the cells they name; a blank expression is not sent | Page test |
-| Import matches `name`, `expression`, `description`; a row with an expression error is listed and not added | Page test with a file |
+| Import matches `name`, `expression`, `description`; a row with an expression error is listed and not added; a failed server check keeps the review drawn, says why, and turns Import off whatever the Existing option, until the file is chosen again | Page test with a file |
 | An earlier version is read-only and shows results and the banner | Page test |
 | The Overview card's link and Go to cell reach the row | Existing `constraints-card` test |
 | Add, edit, duplicate, import, save, solve, read Binding and Dual and the cells panel | Playwright `frontend/e2e/custom-constraints.spec.ts` |

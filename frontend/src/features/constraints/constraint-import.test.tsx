@@ -552,7 +552,7 @@ test("an import that leaves the draft empty can still be undone", async () => {
 	);
 });
 
-test("a check that fails refuses only a choice that writes an expression", async () => {
+test("a check that fails refuses the import whichever choice the file takes", async () => {
 	// Arrange
 	server.use(
 		getCheckNetworkConstraintsMockHandler(() => {
@@ -594,13 +594,12 @@ test("a check that fails refuses only a choice that writes an expression", async
 	// Assert
 	expect(update).toHaveAttribute("aria-pressed", "true");
 	expect(update).toHaveFocus();
-	expect(dialog.queryByRole("alert")).toBeNull();
-	expect(dialog.getByRole("status")).toHaveTextContent(
-		"1 custom constraint changed",
+	expect(dialog.getByRole("alert")).toHaveTextContent(
+		"Couldn't check: The network is being saved.",
 	);
 	expect(
 		dialog.getByRole("button", { name: "Import 1 custom constraint" }),
-	).toBeEnabled();
+	).toBeDisabled();
 });
 
 test("a name the file guards against a spreadsheet is added as the API stores it, and matches it on the next import", async () => {

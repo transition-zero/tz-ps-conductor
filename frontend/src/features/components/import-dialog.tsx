@@ -380,16 +380,11 @@ function ImportDialogContent({
 		);
 	}, [read, instant, checked, editing, renaming]);
 	const failed = checked?.failed;
-	// A failed check refuses only a choice that writes an expression.
 	const blocked =
 		failed !== undefined &&
 		planned !== undefined &&
 		planned !== "failed" &&
-		"rows" in planned &&
-		writtenExpressions(
-			[{ fields: planned.fields, rows: outcomeOf(planned, existing).shown }],
-			editing.type,
-		).length > 0;
+		"rows" in planned;
 	const plan =
 		applied ??
 		(planned !== undefined && planned !== "failed" && "rows" in planned

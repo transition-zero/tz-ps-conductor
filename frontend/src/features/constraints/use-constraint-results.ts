@@ -43,7 +43,7 @@ export interface ConstraintResultsOptions {
 	versionId: string | undefined;
 	solved: boolean;
 	shown: boolean;
-	onOpenCells: (row: DraftRow) => void;
+	onOpenCells: (row: DraftRow, colId: string) => void;
 }
 
 const NOTHING = () => undefined;
@@ -154,7 +154,7 @@ export function useConstraintResults({
 						: createElement(ConstraintResultFigure, {
 								result: resultOf(row),
 								field,
-								onOpenCells: () => openCells.current(row),
+								onOpenCells: () => openCells.current(row, columnOf(field)),
 							}),
 				// A spreadsheet reads 1 and 0, as the cells' CSV writes binding.
 				exportValue: (row) => {
@@ -167,11 +167,10 @@ export function useConstraintResults({
 					comparator: (_a, _b, nodeA, nodeB) =>
 						byBinding(resultOf(nodeA.data), resultOf(nodeB.data)),
 				}),
-				...(field === "value" && {
-					onOpen: (row: DraftRow) => {
-						if (resultOf(row)?.kind === "cells") openCells.current(row);
-					},
-				}),
+				onOpen: (row: DraftRow) => {
+					if (resultOf(row)?.kind === "cells")
+						openCells.current(row, columnOf(field));
+				},
 				equals: () => false,
 				filter: field === "binding" ? "text" : "number",
 				numeric: field !== "binding",

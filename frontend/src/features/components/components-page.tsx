@@ -226,6 +226,8 @@ interface PanelRequest {
 	source?: PanelSource;
 	series?: SeriesSource;
 	cells?: DraftRow;
+	// The results column the cells opened from, where focus returns.
+	cellsFrom?: string;
 	// The panel a series panel opened from, which Back shows again.
 	back?: PanelSource;
 	// Starts the series in the draft, from the data as it stands once the switch is
@@ -556,7 +558,7 @@ export function ComponentsPageCard({
 		versionId: current?.version,
 		solved,
 		shown: constraints,
-		onOpenCells: (row) => requestPanel({ cells: row }),
+		onOpenCells: (row, colId) => requestPanel({ cells: row, cellsFrom: colId }),
 	});
 	const results = globals ?? (constraints ? constraintResults : undefined);
 	const {
@@ -895,17 +897,23 @@ export function ComponentsPageCard({
 	const cellsShown = cellsResult?.kind === "cells" ? cellsResult : undefined;
 	const cellsCard = useRef<HTMLElement>(null);
 	// The row whose closed cells held focus, which their card took with it.
-	const [refocusCells, setRefocusCells] = useState<DraftRow>();
+	const [refocusCells, setRefocusCells] = useState<{
+		row: DraftRow;
+		colId: string;
+	}>();
 	if (cellsRow !== undefined && cellsShown === undefined) {
 		if (cellsCard.current?.contains(document.activeElement))
-			setRefocusCells(cellsRow);
+			setRefocusCells({
+				row: cellsRow,
+				colId: panel?.cellsFrom ?? "result:value",
+			});
 		setPanel(undefined);
 	}
 	useEffect(() => {
 		if (refocusCells === undefined) return;
 		setRefocusCells(undefined);
-		if (grid.current?.isShown(refocusCells.key))
-			setAddedFocus({ rowId: refocusCells.key, colId: "result:value" });
+		if (grid.current?.isShown(refocusCells.row.key))
+			setAddedFocus({ rowId: refocusCells.row.key, colId: refocusCells.colId });
 		else grid.current?.focus();
 	}, [refocusCells]);
 	const cellsOpened = panel?.cells === undefined ? undefined : panel.opened;
@@ -1202,7 +1210,10 @@ export function ComponentsPageCard({
 		const back = panel?.cells;
 		requestPanel(undefined);
 		if (back !== undefined && grid.current?.isShown(back.key))
-			setAddedFocus({ rowId: back.key, colId: "result:value" });
+			setAddedFocus({
+				rowId: back.key,
+				colId: panel?.cellsFrom ?? "result:value",
+			});
 	};
 	// The draft's rows now, which a write since the last render may have changed.
 	const draftRowsNow = () =>

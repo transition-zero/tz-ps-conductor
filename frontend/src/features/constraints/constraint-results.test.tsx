@@ -1126,6 +1126,60 @@ test("Enter on the Value cell moves focus into the cells, and Escape closes them
 	);
 });
 
+test.each(["slack", "dual", "binding"])(
+	"Enter on the %s cell opens the cells, and Escape puts focus back on that cell",
+	async (figure) => {
+		// Arrange
+		const user = userEvent.setup();
+		solved([PER_ZONE], [CELLS]);
+		await open(PAGE, "gas_per_zone");
+		await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+		await user.click(cell("gas_per_zone", `result:${figure}`));
+
+		// Act
+		await user.keyboard("{Enter}");
+		const panel = await screen.findByRole("region", { name: "gas_per_zone" });
+		await waitFor(() =>
+			expect(panel).toContainElement(document.activeElement as HTMLElement),
+		);
+		await user.keyboard("{Escape}");
+
+		// Assert
+		await waitFor(() =>
+			expect(screen.queryByRole("region", { name: "gas_per_zone" })).toBeNull(),
+		);
+		await waitFor(() =>
+			expect(cell("gas_per_zone", `result:${figure}`)).toHaveFocus(),
+		);
+	},
+);
+
+test.each([
+	["slack", "min 0"],
+	["dual", "min -42.1"],
+	["binding", "3 of 6"],
+])(
+	"clicking the summary in the %s cell opens the cells",
+	async (figure, text) => {
+		// Arrange
+		solved([PER_ZONE], [CELLS]);
+		await open(PAGE, "gas_per_zone");
+		await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+
+		// Act
+		await userEvent.click(
+			within(cell("gas_per_zone", `result:${figure}`)).getByRole("button", {
+				name: text,
+			}),
+		);
+
+		// Assert
+		expect(
+			await screen.findByRole("region", { name: "gas_per_zone" }),
+		).toBeInTheDocument();
+	},
+);
+
 test("Enter on the Value cell of cells already open moves focus into them again", async () => {
 	// Arrange
 	const user = userEvent.setup();

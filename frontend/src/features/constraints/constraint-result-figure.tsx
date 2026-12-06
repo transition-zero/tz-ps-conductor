@@ -13,7 +13,7 @@ export interface ConstraintResultFigureProps {
 	onOpenCells: () => void;
 }
 
-// A constraint's figure, or the summary of its cells, whose count opens them.
+// A constraint's figure, or the summary of its cells, which opens them.
 export function ConstraintResultFigure({
 	result,
 	field,
@@ -33,31 +33,34 @@ export function ConstraintResultFigure({
 		return field === "binding" ? faint(t`Duals not stored`) : faint("—");
 	if (result?.kind === "cells") {
 		const count = result.cells.length;
+		const opens = (label: string) => (
+			<>
+				<button
+					type="button"
+					tabIndex={-1}
+					onClick={onOpenCells}
+					className="outline-none hover:text-foreground hover:underline"
+				>
+					{label}
+				</button>
+				<span className="sr-only">{t`Enter shows its cells`}</span>
+			</>
+		);
 		if (field === "value")
-			return (
-				<>
-					<button
-						type="button"
-						tabIndex={-1}
-						onClick={onOpenCells}
-						className="outline-none hover:text-foreground hover:underline"
-					>
-						{plural(count, { one: "# cell", other: "# cells" })}
-					</button>
-					<span className="sr-only">{t`Enter shows its cells`}</span>
-				</>
-			);
+			return opens(plural(count, { one: "# cell", other: "# cells" }));
 		if (field === "binding") {
 			const binds = i18n.number(result.binds);
 			const of = i18n.number(count);
 			return (
 				<span className={cn(result.binds > 0 && "text-brand")}>
-					{t`${binds} of ${of}`}
+					{opens(t`${binds} of ${of}`)}
 				</span>
 			);
 		}
 		const least = field === "slack" ? result.slack : result.dual;
-		return least === null ? faint("—") : t`min ${shownNumber(i18n, least)}`;
+		return least === null
+			? faint("—")
+			: opens(t`min ${shownNumber(i18n, least)}`);
 	}
 	const figure = result?.kind === "one" ? result.figures[field] : null;
 	if (figure === null) return faint("—");
