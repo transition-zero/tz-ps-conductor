@@ -257,6 +257,9 @@ class DivisorCheck:
     """
 
     alias: str
+    dividend: str
+    """The left side, because the engine divides only a cell where both sides hold a
+    value."""
     sql: str
     aliases: frozenset[str]
     components: tuple[ComponentKey, ...] | None
@@ -265,6 +268,9 @@ class DivisorCheck:
     conditions: tuple[str, ...]
     position: int
     end: int
+    is_in_reduction: bool = False
+    """Whether a reduction written in the formula holds the division, which then reads
+    the whole horizon, where the rest of the formula reads the window alone."""
 
 
 @dataclass(frozen=True)
@@ -445,6 +451,14 @@ class _InForce:
     """One enclosing ``where``: what it keeps, the leaves its condition reads, and every
     condition that decides one of its cells, its own included."""
 
+    aliases: frozenset[str]
+    conditions: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class _Division:
+    dividend: str
+    divisor: str
     aliases: frozenset[str]
     conditions: tuple[str, ...]
 
@@ -813,6 +827,10 @@ class _Walk:
     divisors: list[DivisorCheck] = field(default_factory=list)
     conditions: list[str] = field(default_factory=list)
     in_force: list[_InForce] = field(default_factory=list)
+    in_force_floor: int = 0
+    """How many of ``in_force`` enclose the reduction being built. They decide which of
+    its divisions refuse, but leave none of its own cells out."""
+    is_in_reduction: bool = False
     reads: set[str] = field(default_factory=set)
     """Every leaf the statement joins one value per component from, which is every leaf
     that may be read on the left."""
@@ -857,7 +875,7 @@ class _Walk:
         aliases = left.aliases | right.aliases
         conditions = _build_joined_conditions(left.conditions, right.conditions)
         if node.operator is Operator.DIVIDE:
-            self._add_divisor(right.sql, aliases, conditions, node)
+            self._add_divisor(_Division(left.sql, right.sql, aliases, conditions), node)
         hours = calculate_hours(node.operator, left.hours, right.hours)
         return _Built(
             f"({left.sql} {node.operator.value} {right.sql})",
@@ -871,28 +889,22 @@ class _Walk:
             else None,
         )
 
-    def _add_divisor(
-        self,
-        sql: str,
-        aliases: frozenset[str],
-        conditions: tuple[str, ...],
-        node: Operation,
-    ) -> None:
-        covered = (
-            aliases.union(*(held.aliases for held in self.in_force)) if self.in_force else aliases
-        )
+    def _add_divisor(self, division: _Division, node: Operation) -> None:
+        covered = division.aliases.union(*(held.aliases for held in self.in_force))
         self.divisors.append(
             DivisorCheck(
                 f"divisor_{len(self.divisors)}",
-                sql,
+                division.dividend,
+                division.divisor,
                 covered,
                 self._build_covered_components(covered),
                 _build_joined_conditions(
                     tuple(held for force in self.in_force for held in force.conditions),
-                    conditions,
+                    division.conditions,
                 ),
                 node.position,
                 node.operator_end,
+                is_in_reduction=self.is_in_reduction,
             )
         )
 
@@ -1015,20 +1027,29 @@ class _Walk:
         states. The leaves stay in the plan's one list, so two reductions that read the
         same value read one leaf. A branch around the reduction keeps none of its cells
         out, because the reduction reads every cell whichever branch answers."""
-        held = self.components, self.has_components, self.conditions, self.in_force
-        was_in_mean, was_typed = self.is_in_mean, self.component_type
+        held = self.components, self.has_components, self.conditions, self.in_force_floor
+        was_in_mean, was_typed, was_reduced = (
+            self.is_in_mean,
+            self.component_type,
+            self.is_in_reduction,
+        )
         self.component_type = None
         self.components = inner.components
         self.has_components = inner.has_components
-        self.conditions, self.in_force = [], []
+        self.conditions, self.in_force_floor = [], len(self.in_force)
+        self.is_in_reduction = True
         self.is_in_mean = was_in_mean or (
             node is not None and _is_collapsing_mean(node.function, node.over)
         )
         try:
             return self.build(value), tuple(self.conditions)
         finally:
-            self.components, self.has_components, self.conditions, self.in_force = held
-            self.is_in_mean, self.component_type = was_in_mean, was_typed
+            self.components, self.has_components, self.conditions, self.in_force_floor = held
+            self.is_in_mean, self.component_type, self.is_in_reduction = (
+                was_in_mean,
+                was_typed,
+                was_reduced,
+            )
 
     def _validate_reduced_sum(self, node: Call, built: _Built) -> None:
         if node.function == "sum" and node.over != COMPONENTS and built.hours not in _SUM_HOURS:
@@ -1185,7 +1206,11 @@ class _Walk:
         """A condition that leaves a cell out of the whole formula. Inside the value of an
         enclosing ``where`` it leaves out only the cells that branch answers, so the cells
         the other branch answers keep their value."""
-        held = tuple(condition for force in self.in_force for condition in force.conditions)
+        held = tuple(
+            condition
+            for force in self.in_force[self.in_force_floor :]
+            for condition in force.conditions
+        )
         if not held:
             self.conditions.append(sql)
             return

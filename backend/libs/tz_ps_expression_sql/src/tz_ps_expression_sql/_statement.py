@@ -180,19 +180,9 @@ def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
 
 
 def _find_folded_fallback(plan: AggregatePlan) -> StoredLeaf | None:
-    """The leaf whose fallback this statement reads once for each component, rather than
-    writing it out at every timestep. None keeps the rows.
-
-    A component that stores no series holds one number, so where every other value its cell
-    reads is one number for each component, the cell is the same at every timestep. Writing
-    it out at each one costs a row for every component and timestep the version has no
-    series for, which on a large network is more than the memory one query may take.
-
-    Everything below needs the rows. A second value over time, a value every component shares
-    at each timestep, or a reduction written inside the formula can tell one timestep from
-    another. A division refuses from cells of its own, and a once-charged part divides by the
-    number of cells. The part below zero needs the cells apart from their sum.
-    """
+    """The leaf whose fallback this statement reads once for each component, or None to
+    keep the rows. Written out at every timestep, the fallback of a large network takes
+    more memory than one query may take."""
     if not _can_fold_answer(plan) or not _can_fold_cells(plan):
         return None
     leaf = plan.stored[0]
@@ -603,17 +593,20 @@ def _build_divisor_cells(
     )
     return (
         f"{held}, {divisor.alias}_cells AS (SELECT ({divisor.sql}) AS {_VALUE} "
-        f"FROM {sources}{_build_where(divisor.conditions)})"
+        f"FROM {sources}{_build_where(_list_divided_conditions(divisor))})"
     )
 
 
 def _build_divisor_weights(plan: AggregatePlan, divisor: DivisorCheck) -> str:
-    """A division inside a reduction written in the formula reads that reduction's whole
-    horizon, where the answer's own weighting holds the window alone."""
-    for leaf in plan.reduced:
-        if divisor.aliases <= leaf.aliases:
-            return f"{leaf.alias}_weights"
+    """Every reduction's own weights hold the whole horizon, where the answer's own
+    weighting holds the window alone."""
+    if divisor.is_in_reduction:
+        return f"{plan.reduced[0].alias}_weights"
     return _WEIGHTS
+
+
+def _list_divided_conditions(divisor: DivisorCheck) -> list[str]:
+    return [*divisor.conditions, f"({divisor.dividend}) IS NOT NULL"]
 
 
 def _build_scalar_divisor_cells(divisor: DivisorCheck) -> str:
@@ -623,7 +616,7 @@ def _build_scalar_divisor_cells(divisor: DivisorCheck) -> str:
     division on the joined path above, so they go in a WHERE with no table under it."""
     return (
         f"{divisor.alias}_cells AS (SELECT ({divisor.sql}) AS {_VALUE}"
-        f"{_build_where(divisor.conditions)})"
+        f"{_build_where(_list_divided_conditions(divisor))})"
     )
 
 
@@ -1053,7 +1046,6 @@ def _build_whole_static_part(plan: AggregatePlan, leaf: StoredLeaf) -> str:
 
 
 def _build_axis_totals() -> str:
-    """How many timesteps the answer keeps, and what they weigh together."""
     return (
         f"(SELECT count(*) AS {_STEPS}, sum({_WEIGHT}) AS {_WEIGHED} FROM {_WEIGHTS}) AS {_TOTALS}"
     )
@@ -1099,7 +1091,6 @@ def _build_whole_reduction(reduction: str) -> str:
 
 
 def _build_whole_held(reduction: str) -> str:
-    """As ``_build_held``, over the parts."""
     match reduction:
         case "sum":
             return "true"

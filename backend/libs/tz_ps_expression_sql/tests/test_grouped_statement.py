@@ -9,6 +9,7 @@ number, 0.8, at every timestep.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -24,6 +25,7 @@ from tz_ps_expression_sql import (
 from tz_ps_expressions import parse_derived_value
 from tz_ps_models import DivisionByZeroError
 
+from . import conftest
 from .conftest import CARRIER_BY_GENERATOR, BothPaths, ConformanceSource
 
 if TYPE_CHECKING:
@@ -591,3 +593,94 @@ def test_a_division_inside_a_reduction_inside_a_branch_refuses_outside_the_windo
     # Act / Assert
     with pytest.raises(DivisionByZeroError):
         BothPaths(source, connection).read_rows(plan)
+
+
+def test_a_division_outside_a_reduction_reads_the_window_alone(
+    source: ConformanceSource, connection: duckdb.DuckDBPyConnection
+) -> None:
+    """Only a division inside the reduction reads the whole horizon. g0's ``p`` is zero at
+    timestep 2, outside the window, so the division outside the reduction does not refuse.
+    At timestep 1 g0 answers 100/30 + 30, g2 100/20 + 20 and g3 100/4 + 4."""
+    # Arrange
+    plan = _build_grouped_plan(
+        source,
+        "100 / Generator.p + max(Generator.p, over=time)",
+        "sum",
+        codes=(0, 0, 0, 0),
+        count=1,
+        window=(1, 2),
+    )
+
+    # Act
+    rows = BothPaths(source, connection).read_rows(plan)
+
+    # Assert
+    assert [(group, value) for group, _, value, *_ in rows] == [
+        (0, pytest.approx(100 / 30 + 30 + 5 + 20 + 25 + 4))
+    ]
+
+
+def test_a_division_beside_a_reduction_of_the_same_leaves_reads_the_window_alone(
+    source: ConformanceSource, connection: duckdb.DuckDBPyConnection
+) -> None:
+    """The division reads the same leaves as the reduction beside it, but sits outside it.
+    At timestep 1 g0 answers 1/30 + 85/7, g2 0.5/20 + 30.5/7 and g3 0.8/4 + 3.2."""
+    # Arrange
+    plan = _build_grouped_plan(
+        source,
+        "Generator.p_max_pu / Generator.p + mean(Generator.p_max_pu * Generator.p, over=time)",
+        "sum",
+        codes=(0, 0, 0, 0),
+        count=1,
+        window=(1, 2),
+    )
+
+    # Act
+    rows = BothPaths(source, connection).read_rows(plan)
+
+    # Assert
+    assert [(group, value) for group, _, value, *_ in rows] == [
+        (0, pytest.approx(1 / 30 + 85 / 7 + 0.5 / 20 + 30.5 / 7 + 0.8 / 4 + 3.2))
+    ]
+
+
+def test_a_division_inside_a_reduction_inside_a_branch_refuses_only_the_branch_cells(
+    source: ConformanceSource, connection: duckdb.DuckDBPyConnection
+) -> None:
+    """The branch keeps g3 alone, whose ``p`` is 4 at every timestep, so the zeros of g0
+    and g2 do not refuse. g3 answers 100/4 and the other three answer 0."""
+    # Arrange
+    text = "mean(where(Generator.marginal_cost == 10, mean(100 / Generator.p, over=time), 0))"
+
+    # Act
+    value, is_held = BothPaths(source, connection).read_statement(text)
+
+    # Assert
+    assert value == pytest.approx(25 / 4)
+    assert is_held
+
+
+def test_a_division_skips_a_cell_whose_dividend_is_a_gap(
+    source: ConformanceSource,
+    connection: duckdb.DuckDBPyConnection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The engine divides only where both sides hold a value. With a gap in the price at
+    timestep 2, g0's zero ``p`` there is no cell. At objective weights 4, 1, 2 and 1, g0
+    adds 25.5 and g3 56.25 over six, and g2 adds 0 over eight."""
+    # Arrange
+    north = ("Bus", "north", "marginal_price")
+    monkeypatch.setitem(conftest.SERIES, north, [30.0, 45.0, math.nan, 60.0])
+    connection.execute(
+        "UPDATE expression_series SET value = 'NaN' WHERE component_type = ? "
+        "AND component_name = ? AND attribute = ? AND timestep_index = 2",
+        list(north),
+    )
+    text = "mean(where(Generator.marginal_cost > 0, Bus['north'].marginal_price / Generator.p, 0))"
+
+    # Act
+    value, is_held = BothPaths(source, connection).read_statement(text)
+
+    # Assert
+    assert value == pytest.approx(81.75 / 20)
+    assert is_held
