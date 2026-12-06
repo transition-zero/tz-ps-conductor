@@ -241,7 +241,7 @@ def _build_plan(
         return declared
     if _holds_a_reduction_that_counts_the_timesteps(expression, values.framework):
         return declared
-    if not _can_keep_time(declared, read) and not _can_read_stored_series_only(query, declared):
+    if not _can_keep_time(declared, read) and not _is_answered_without_timesteps(query, declared):
         return declared
     short = build_aggregate_plan(expression, read)
     if isinstance(short, UnsupportedPart) or not _can_take_short_plan(query, declared, short):
@@ -272,18 +272,21 @@ def _is_read_as_one_number(leaf: StoredLeaf, read: VersionValues) -> bool:
 
 def _can_take_short_plan(query: ValueQuery, declared: AggregatePlan, short: AggregatePlan) -> bool:
     """A short plan with no time axis left answers one repeated number, which only a request
-    that counts and names no timestep reads the same, over snapshots that weigh something."""
+    that counts and names no timestep reads the same, where every snapshot weighs
+    something."""
     if short.has_time:
         return _is_alike_over_time(declared, short)
-    return _has_positive_weighting(declared) and _can_read_stored_series_only(query, declared)
+    return _has_weight_at_every_snapshot(declared) and _is_answered_without_timesteps(
+        query, declared
+    )
 
 
-def _has_positive_weighting(plan: AggregatePlan) -> bool:
-    """Whether the snapshots weigh more than nothing together, for the plan and for each
-    reduction inside it. A mean over snapshots that weigh nothing holds no value, where one
-    number read with no snapshot under it holds the number."""
+def _has_weight_at_every_snapshot(plan: AggregatePlan) -> bool:
+    """For the plan and for each reduction inside it. A snapshot of weight zero turns an
+    infinity into a NaN, and where every snapshot weighs nothing a mean holds no value, but
+    one number read with no snapshot under it holds the number."""
     weightings = (plan.weighting, *(leaf.weighting for leaf in plan.reduced))
-    return all(sum(weighting) > 0 for weighting in weightings)
+    return all(weight > 0 for weighting in weightings for weight in weighting)
 
 
 def _is_alike_over_time(declared: AggregatePlan, short: AggregatePlan) -> bool:
@@ -295,7 +298,7 @@ def _is_alike_over_time(declared: AggregatePlan, short: AggregatePlan) -> bool:
     return is_weighed_alike and not declared.reduced
 
 
-def _can_read_stored_series_only(query: ValueQuery, plan: AggregatePlan) -> bool:
+def _is_answered_without_timesteps(query: ValueQuery, plan: AggregatePlan) -> bool:
     """Whether this request answers no number that counts or names the timesteps. A time key
     answers one number for each timestep and a window names the ones it keeps, so each needs
     the axis a short read removes. A sum over time counts the timesteps, where a mean, a

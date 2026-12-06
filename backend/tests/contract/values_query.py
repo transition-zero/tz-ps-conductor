@@ -1348,9 +1348,14 @@ def _assert_same_numbers(left: Sequence[Any] | None, right: Sequence[Any] | None
         assert left == right
         return
     assert [value is None for value in left] == [value is None for value in right]
-    assert [value for value in left if value is not None] == pytest.approx(
-        [value for value in right if value is not None], rel=1e-9, abs=1e-12, nan_ok=True
+    assert _list_held_numbers(left) == pytest.approx(
+        _list_held_numbers(right), rel=1e-9, abs=1e-12, nan_ok=True
     )
+
+
+def _list_held_numbers(values: Sequence[Any]) -> list[float]:
+    """The body spells a non-finite number as a string, such as "Infinity"."""
+    return [float(value) for value in values if value is not None]
 
 
 _COST = "Generator.marginal_cost"
@@ -1482,6 +1487,33 @@ def test_a_mean_over_snapshots_that_weigh_nothing_holds_no_value(
     would hold the number."""
     # Arrange
     _write_weightings(inputs, [0.0] * len(_SNAPSHOTS))
+    expected = _answer_on_the_declared_plan(inputs, body, monkeypatch)
+
+    # Act
+    answer = _answer_in_storage(inputs, body, monkeypatch)
+
+    # Assert
+    _assert_same_series(answer, expected)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({"expression": f"mean({_COST})"}, id="a-mean-of-the-formula"),
+        pytest.param({"expression": _COST, "group_by": ["carrier"]}, id="a-mean-over-time"),
+    ],
+)
+def test_an_infinity_at_a_snapshot_that_weighs_nothing_holds_a_nan(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch, body: Mapping[str, Any]
+) -> None:
+    """An infinity times a weight of zero is a NaN, so a mean that reads one snapshot of
+    weight zero answers a NaN. One number read once, with no snapshot under it, would
+    answer the infinity."""
+    # Arrange
+    unbounded = {"component_type": "Generator", "name": "g5", "carrier": "gas", "bus": "b1"}
+    for response in add_components(inputs, ({**unbounded, "marginal_cost": "Infinity"},)):
+        _expect_ok(response)
+    _write_weightings(inputs, [0.0, 1.0, 1.0, 1.0])
     expected = _answer_on_the_declared_plan(inputs, body, monkeypatch)
 
     # Act
