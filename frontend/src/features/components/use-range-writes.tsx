@@ -42,8 +42,9 @@ import {
 	tickId,
 } from "@/features/components/utils";
 import {
+	breaksInCell,
 	isExpressionField,
-	spansLines,
+	isMultilineField,
 } from "@/features/constraints/constants";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
@@ -233,13 +234,16 @@ export function useRangeWrites({
 	const type = editing?.type ?? "";
 	const column = useMemo(() => {
 		const found = rangeColumn(columns, fields, tokens, i18n, names);
-		const [name] = columns.filter((colId) => isExpressionField(type, colId));
+		const [name] = columns.filter(
+			(colId) =>
+				isExpressionField(type, colId) || isMultilineField(type, colId),
+		);
 		return found?.kind !== "text" || name === undefined
 			? found
 			: {
 					...found,
 					pasteCheck: (text: string) =>
-						spansLines(type, name, text)
+						breaksInCell(type, name, text)
 							? t`${name} spans several lines`
 							: undefined,
 				};

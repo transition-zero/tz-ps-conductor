@@ -183,16 +183,14 @@ export function useConstraintEditScope({
 			for (const title of refused) toast.add({ title, type: "error" });
 		};
 		// For one write, which a refused store leaves to be run again: each reason once.
+		// A `quiet` call records what its caller said itself.
 		const teller = () => {
 			const told = new Set<string>();
-			return (refused: readonly string[]) =>
-				tell(
-					refused.filter((why) => {
-						if (told.has(why)) return false;
-						told.add(why);
-						return true;
-					}),
-				);
+			return (refused: readonly string[], quiet = false) => {
+				const fresh = refused.filter((why) => !told.has(why));
+				for (const why of fresh) told.add(why);
+				if (!quiet) tell(fresh);
+			};
 		};
 		// The last save's marks on the cells a stored write changed; no field clears every
 		// mark of the row.
@@ -275,7 +273,8 @@ export function useConstraintEditScope({
 		// sentences; a refused row's cells keep their marks.
 		// An import keeps its Undo though it empties the draft, hears what it left out, and
 		// writes `whole` values, which a multi-line expression takes as the form's do.
-		// `tells` toasts the refusals of every run that settles, not only the first.
+		// `tells` toasts the refusals of every run that settles, or under "later" only those
+		// after the first, whose caller lists them itself.
 		const writeCells = (
 			writes: readonly { row: DraftRow; field: string; value: unknown }[],
 			{
@@ -283,16 +282,17 @@ export function useConstraintEditScope({
 				keepEmptied = creates.length > 0,
 				left,
 				whole = false,
-				tells = false,
+				tells,
 			}: {
 				creates?: readonly (Constraint & { id: string })[];
 				keepEmptied?: boolean;
 				left?: (left: ImportLeft) => void;
 				whole?: boolean;
-				tells?: boolean;
+				tells?: "every" | "later";
 			} = {},
 		) => {
 			const tellOnce = teller();
+			let answered = false;
 			let count = 0;
 			let refusedCells = new Map<string, SkippedCells>();
 			let refusedNames: string[] = [];
@@ -380,7 +380,9 @@ export function useConstraintEditScope({
 						refused: [...run.refusedCells.values()],
 						reasons,
 					});
-					if (tells) tellOnce(reasons);
+					if (tells !== undefined)
+						tellOnce(reasons, tells === "later" && !answered);
+					answered = true;
 					if (outcome !== "stored") return;
 					clearMarks(
 						writes.filter(({ row }) => !run.refusedCells.has(tickId(row))),
@@ -412,7 +414,7 @@ export function useConstraintEditScope({
 			tokens: NO_TOKENS,
 			fields,
 			edit: (row, field, value) =>
-				void writeCells([{ row, field, value }], { tells: true }),
+				void writeCells([{ row, field, value }], { tells: "every" }),
 			revert: (row, field) =>
 				void write(
 					(current) => revertConstraintField(current, row, field),
@@ -424,7 +426,7 @@ export function useConstraintEditScope({
 				),
 			revertible: () => true,
 			editCells: (writes) => {
-				const { undo, settled } = writeCells(writes);
+				const { undo, settled } = writeCells(writes, { tells: "later" });
 				return {
 					undo,
 					settled: settled.then(({ reasons: _, ...each }) => each),
@@ -443,7 +445,7 @@ export function useConstraintEditScope({
 					keepEmptied: true,
 					left: stored,
 					whole: true,
-					tells: true,
+					tells: "every",
 				}).undo;
 			},
 			revertsNames: true,
@@ -456,7 +458,9 @@ export function useConstraintEditScope({
 					},
 				),
 			rename: (row, to) =>
-				void writeCells([{ row, field: "name", value: to }], { tells: true }),
+				void writeCells([{ row, field: "name", value: to }], {
+					tells: "every",
+				}),
 			namesInUse: (key) => {
 				const rows = rowsNow();
 				return new Set(
@@ -532,15 +536,19 @@ export function useConstraintEditScope({
 				});
 				return added;
 			},
+			// The form says why the first run added nothing; a later run of a write refused
+			// here says so in a toast.
 			addComponents: async (bodies) => {
-				const clashes: string[] = [];
+				const clashes: { named: string; held: string }[] = [];
+				const tellOnce = teller();
+				let answered = false;
 				const { outcome } = await settledWrite(
 					(current, refuse) => {
 						clashes.length = 0;
 						const added = bodies.reduce((next, body) => {
 							const held = constraintNameInUse(body.name, takenIn()(next));
 							if (held !== undefined) {
-								clashes.push(held);
+								clashes.push({ named: body.name, held });
 								return next;
 							}
 							return addConstraint(
@@ -560,9 +568,21 @@ export function useConstraintEditScope({
 						return clashes.length > 0 ? current : added;
 					},
 					["stored", "changed", "refused"],
+					(heardOutcome) => {
+						tellOnce(
+							heardOutcome === "changed"
+								? []
+								: clashes.map(({ named, held }) => {
+										const why = t`${held} is already in use.`;
+										return t`${named} was not added: ${why}`;
+									}),
+							!answered,
+						);
+						answered = true;
+					},
 				);
 				return outcome !== "changed" && clashes.length > 0
-					? { taken: [...new Set(clashes)] }
+					? { taken: [...new Set(clashes.map(({ held }) => held))] }
 					: outcome;
 			},
 			// Answers once the write is stored, taken out or refused, a refused one waiting in

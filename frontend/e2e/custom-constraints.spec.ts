@@ -186,10 +186,16 @@ test("custom constraints added, edited in the grid and the form, duplicated and 
 		.locator('[col-id="result:value"]')
 		.getByRole("button", { name: "3 cells" });
 	await expect(openCells).toBeVisible();
-	await expect(hourly.locator('[col-id="result:slack"]')).toHaveText("min 30");
-	await expect(hourly.locator('[col-id="result:binding"]')).toHaveText(
-		"0 of 3",
-	);
+	await expect(
+		hourly
+			.locator('[col-id="result:slack"]')
+			.getByRole("button", { name: "min 30", exact: true }),
+	).toBeVisible();
+	await expect(
+		hourly
+			.locator('[col-id="result:binding"]')
+			.getByRole("button", { name: "0 of 3", exact: true }),
+	).toBeVisible();
 
 	// Act
 	await openCells.click();

@@ -154,7 +154,7 @@ export interface ComponentGridProps
 	nameNote?: (row: DraftRow) => ReactNode;
 	onOpenSeries?: (row: DraftRow, field: FieldDescription) => void;
 	// Enter or a double-click on an expression or multi-line text the cell does not edit.
-	onOpenExpression?: (row: DraftRow, field: string) => void;
+	onOpenInForm?: (row: DraftRow, field: string) => void;
 	// The server check's problems with a row's expression, drawn on its cell.
 	expressionMarks?: ExpressionMarks;
 	// Previews a series' chip on hover and focus.
@@ -694,7 +694,7 @@ export function ComponentGrid({
 	besideFields,
 	nameNote,
 	onOpenSeries,
-	onOpenExpression,
+	onOpenInForm,
 	seriesCard,
 	onAddSeries,
 	opensSeries: chipOpens,
@@ -821,10 +821,10 @@ export function ComponentGrid({
 	useLayoutEffect(() => {
 		addSeries.current = onAddSeries;
 	}, [onAddSeries]);
-	const openExpression = useRef(onOpenExpression);
+	const openInForm = useRef(onOpenInForm);
 	useLayoutEffect(() => {
-		openExpression.current = onOpenExpression;
-	}, [onOpenExpression]);
+		openInForm.current = onOpenInForm;
+	}, [onOpenInForm]);
 	const menuItems = useMemo(() => {
 		const range = writes?.menuItems;
 		if (range === undefined && rowMenuItems === undefined) return undefined;
@@ -1137,7 +1137,7 @@ export function ComponentGrid({
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
 				...((expression || isMultilineField(type, field.name)) && {
 					onOpen: (row: DraftRow) => {
-						if (!editsInCell(row)) openExpression.current?.(row, field.name);
+						if (!editsInCell(row)) openInForm.current?.(row, field.name);
 					},
 				}),
 				...(editable && {

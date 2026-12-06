@@ -1243,6 +1243,70 @@ test("a cell rename this browser would not store, replayed by a later write wher
 	).toBeVisible();
 });
 
+test("a paste this browser would not store, replayed by a later write where another tab made its expression multi-line meanwhile, says so", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("wind_share", "expression"));
+	const allow = refuseIndexedDbWrites();
+	onTestFinished(allow);
+	await user.paste("sum(Generator.p) >= 2");
+	await act(async () => draftsSettled().catch(() => {}));
+	allow();
+	storeDraft(
+		[],
+		[
+			update(
+				"wind_share",
+				{ expression: "sum(Generator.p)\n>= 1" },
+				{ expression: WIND.expression },
+			),
+		],
+	);
+
+	// Act
+	await editDescriptionInCell(user, "gas_cap", "Gas");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"wind_share was not changed: expression spans several lines",
+		),
+	).toBeVisible();
+});
+
+test("an add this browser would not store, replayed by a later write where another tab took its name meanwhile, says so", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await addInPanel();
+	const name = within(panel()).getByLabelText("Name");
+	await user.clear(name);
+	await user.type(name, "cap");
+	await typeExpression("sum(Generator.p) <= 1");
+	const apply = within(panel()).getByRole("button", { name: "Add to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	const allow = refuseIndexedDbWrites();
+	onTestFinished(allow);
+	await user.click(apply);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("form", { name: "Add custom constraints" }),
+		).toBeNull(),
+	);
+	await act(async () => draftsSettled().catch(() => {}));
+	allow();
+	anotherTabAdds("CAP");
+
+	// Act
+	await editDescriptionInCell(user, "gas_cap", "Gas");
+
+	// Assert
+	expect(
+		await screen.findByText("cap was not added: CAP is already in use."),
+	).toBeVisible();
+});
+
 test("an Apply writes only what the panel changed, keeping a description changed since it opened", async () => {
 	// Arrange
 	await open();

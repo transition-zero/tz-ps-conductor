@@ -1676,7 +1676,7 @@ export function ComponentsPageCard({
 									onDeleteRows={deleteRows}
 									onRestoreRow={restoreRow}
 									{...(constraints && {
-										onOpenExpression: (row: DraftRow, field: string) =>
+										onOpenInForm: (row: DraftRow, field: string) =>
 											requestPanel({
 												source: {
 													mode:

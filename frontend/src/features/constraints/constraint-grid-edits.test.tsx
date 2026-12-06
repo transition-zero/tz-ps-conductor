@@ -1099,6 +1099,36 @@ describe("a multi-line description", () => {
 		await user.keyboard("{Enter}");
 		expect(await stored()).toBeUndefined();
 	});
+
+	test("is refused when a paste with a line break goes into Set selected cells over descriptions", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		await open();
+		await user.click(cell("wind_share", "description"));
+		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+		await user.pointer({
+			keys: "[MouseRight]",
+			target: cell("noted", "description"),
+		});
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Set selected cells…" }),
+		);
+		const dialog = within(
+			await screen.findByRole("dialog", { name: "Set selected cells" }),
+		);
+		const box = dialog.getByRole("textbox", { name: "Description" });
+		await user.click(box);
+
+		// Act
+		await user.paste("Line one\nLine two");
+
+		// Assert
+		expect(await dialog.findByRole("alert")).toHaveTextContent(
+			"description spans several lines",
+		);
+		expect(box).toHaveValue("");
+		expect(await stored()).toBeUndefined();
+	});
 });
 
 describe("the server check", () => {
