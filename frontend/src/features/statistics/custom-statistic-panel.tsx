@@ -1,0 +1,553 @@
+import { useLingui } from "@lingui/react/macro";
+import { useForm, useStore } from "@tanstack/react-form";
+import {
+	type QueryClient,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import type {
+	DerivedValue,
+	Network,
+} from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getGetNetworkDerivedValueResultsQueryKey,
+	getGetNetworkQueryKey,
+	getListAllNetworksQueryKey,
+	getListNetworksQueryKey,
+	getListNetworkVersionsQueryKey,
+	useWriteNetworkDerivedValues,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	calculateRunDerivedValues,
+	getGetRunQueryKey,
+	getGetRunQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
+import { type ReactNode, useEffect, useId, useState } from "react";
+import { DiscardDialog } from "@/features/component-panel/discard-dialog";
+import { ExpressionEditor } from "@/features/expressions/expression-editor";
+import { FloatingField } from "@/features/forms/floating-field";
+import { nameInUse } from "@/features/forms/names";
+import { ReadFailed } from "@/features/networks/read-failed";
+import { RefusalNotice } from "@/features/networks/refusal-notice";
+import { useNetworkVersions } from "@/features/networks/use-network-versions";
+import { useStaleReload } from "@/features/networks/use-stale-reload";
+import {
+	ifMatch,
+	networkOverviewQueryOptions,
+	refusalOf,
+} from "@/features/networks/utils";
+import { CustomStatisticValue } from "@/features/statistics/custom-statistic-value";
+import { derivedValuesQueryOptions } from "@/features/statistics/derived-values";
+import { useCustomStatisticPanel } from "@/features/statistics/use-custom-statistic-panel";
+import { useFormulaCheck } from "@/features/visualisation/use-formula-check";
+import { problemOf } from "@/lib/errors";
+import { invalidatePath } from "@/lib/query-client";
+import { Button } from "@/ui/button";
+import {
+	Drawer,
+	DrawerClose,
+	DrawerContent,
+	DrawerFooter,
+	DrawerHeader,
+	DrawerTitle,
+} from "@/ui/drawer";
+import { FieldError } from "@/ui/field";
+import { XIcon } from "@/ui/icons";
+import { Input } from "@/ui/input";
+import { ScrollArea } from "@/ui/scroll-area";
+import { Skeleton } from "@/ui/skeleton";
+import { Textarea } from "@/ui/textarea";
+import { toast } from "@/ui/toast";
+
+// The calculation reads no name, so a fixed one keeps a renamed statistic from asking again.
+const PREVIEW_NAME = "statistic";
+
+const noRefusal = () => undefined;
+
+export function CustomStatisticPanel() {
+	const { t } = useLingui();
+	const target = useCustomStatisticPanel((state) => state.target);
+	const close = useCustomStatisticPanel((state) => state.close);
+	const [unsaved, setUnsaved] = useState(false);
+	const [asking, setAsking] = useState(false);
+	const [submitting, setSubmitting] = useState(false);
+	const nameId = useId();
+	const requestClose = () => {
+		if (submitting) return;
+		if (unsaved) setAsking(true);
+		else close();
+	};
+	return (
+		<>
+			<Drawer
+				open={target !== null}
+				swipeDirection="right"
+				onOpenChange={(next, { reason, event }) => {
+					if (reason === "escape-key" && event.defaultPrevented) return;
+					if (!next) requestClose();
+				}}
+			>
+				<DrawerContent initialFocus={() => document.getElementById(nameId)}>
+					<DrawerHeader>
+						<DrawerTitle>{t`Add custom statistic`}</DrawerTitle>
+						<DrawerClose
+							disabled={submitting}
+							render={
+								<Button variant="ghost" size="icon" aria-label={t`Close`} />
+							}
+						>
+							<XIcon />
+						</DrawerClose>
+					</DrawerHeader>
+					{target !== null && (
+						<CustomStatisticLoader
+							key={`${target.project}/${target.name}`}
+							project={target.project}
+							name={target.name}
+							nameId={nameId}
+							onUnsavedChange={setUnsaved}
+							onSubmittingChange={setSubmitting}
+							onCancel={requestClose}
+							onDone={close}
+						/>
+					)}
+				</DrawerContent>
+			</Drawer>
+			<DiscardDialog
+				open={asking}
+				onKeep={() => setAsking(false)}
+				onDiscard={() => {
+					setAsking(false);
+					close();
+				}}
+			/>
+		</>
+	);
+}
+
+interface FormProps {
+	nameId: string;
+	onUnsavedChange: (unsaved: boolean) => void;
+	onSubmittingChange: (submitting: boolean) => void;
+	onCancel: () => void;
+	onDone: () => void;
+}
+
+function CustomStatisticLoader({
+	project,
+	name,
+	...props
+}: FormProps & { project: string; name: string }) {
+	const { t } = useLingui();
+	const network = useQuery(networkOverviewQueryOptions(project, name));
+	if (network.data !== undefined)
+		return <CustomStatisticForm network={network.data} {...props} />;
+	if (network.error)
+		return (
+			<div className="p-4">
+				<ReadFailed
+					title={t`Couldn't read the network.`}
+					error={network.error}
+					onRetry={() => void network.refetch()}
+				/>
+			</div>
+		);
+	return (
+		<div className="flex flex-col gap-3 p-4">
+			<Skeleton className="h-11 w-full" />
+			<Skeleton className="h-20 w-full" />
+		</div>
+	);
+}
+
+// Resolves once the network is read again, so the card and the tab show the new
+// statistic as the panel closes.
+function refresh(queryClient: QueryClient, project: string, name: string) {
+	for (const queryKey of [
+		getListNetworkVersionsQueryKey(project, name),
+		getListAllNetworksQueryKey(),
+		getListNetworksQueryKey(project),
+	])
+		void queryClient.invalidateQueries({ queryKey });
+	// An unversioned warehouse reads the values under one key, which a save leaves as it was.
+	void invalidatePath(
+		queryClient,
+		getGetNetworkDerivedValueResultsQueryKey(project, name)[0],
+	);
+	return queryClient.invalidateQueries({
+		queryKey: getGetNetworkQueryKey(project, name),
+	});
+}
+
+function CustomStatisticForm({
+	network,
+	nameId,
+	onUnsavedChange,
+	onSubmittingChange,
+	onCancel,
+	onDone,
+}: FormProps & { network: Network }) {
+	const { t, i18n } = useLingui();
+	const queryClient = useQueryClient();
+	const { project, name: networkName } = network;
+	// The If-Match version and the list it holds, taken when the panel opens and replaced
+	// only by Reload: a background refetch must not move the save to a version unseen.
+	const [base, setBase] = useState(() => ({
+		version: network.version_id ?? undefined,
+		derived: network.derived_values ?? [],
+		runId: network.results_run_id ?? undefined,
+	}));
+	const { refusal, refuse, reload, reloading } = useStaleReload(
+		network,
+		async () => undefined,
+	);
+	const write = useWriteNetworkDerivedValues({
+		request: { headers: ifMatch(base.version) },
+	});
+	const versions = useNetworkVersions(project, networkName);
+	const number = versions.data?.items.find(
+		(each) => each.version_id === base.version,
+	)?.version_number;
+
+	const form = useForm({
+		defaultValues: { name: "", expression: "", unit: "", description: "" },
+		onSubmit: async ({ value }) => {
+			const statistic: DerivedValue = {
+				name: value.name.trim(),
+				expression: value.expression,
+				unit: value.unit.trim(),
+				description: value.description.trim(),
+			};
+			refuse(undefined);
+			onSubmittingChange(true);
+			try {
+				await write.mutateAsync({
+					project,
+					name: networkName,
+					data: {
+						derived_values: [...base.derived, statistic],
+						title: t`Add custom statistic ${statistic.name}`,
+					},
+				});
+				await refresh(queryClient, project, networkName);
+				toast.add({ title: t`Custom statistic saved`, type: "success" });
+				onDone();
+			} catch (error) {
+				refuse(
+					refusalOf(error, t`Could not save the custom statistic. Try again.`),
+				);
+			} finally {
+				onSubmittingChange(false);
+			}
+		},
+	});
+	const values = useStore(form.store, (state) => state.values);
+	const submitting = useStore(form.store, (state) => state.isSubmitting);
+	const unsaved = Object.values(values).some((each) => each.trim() !== "");
+	useEffect(() => onUnsavedChange(unsaved), [unsaved, onUnsavedChange]);
+	useEffect(() => () => onUnsavedChange(false), [onUnsavedChange]);
+
+	const held = nameInUse(
+		values.name,
+		base.derived.map((each) => each.name),
+	);
+	const nameError =
+		held === undefined
+			? undefined
+			: t`A custom statistic named ${held} already exists.`;
+	const { check, canApply } = useFormulaCheck(
+		{ project, name: networkName, version_id: base.version },
+		values.expression,
+		noRefusal,
+	);
+	const canSave =
+		values.name.trim() !== "" &&
+		nameError === undefined &&
+		canApply &&
+		!refusal?.stale &&
+		!reloading &&
+		!submitting;
+
+	const reloadBase = async () => {
+		const fresh = await reload();
+		if (fresh === undefined) return;
+		setBase({
+			version: fresh.network.version_id ?? undefined,
+			derived: fresh.network.derived_values ?? [],
+			runId: fresh.network.results_run_id ?? undefined,
+		});
+	};
+
+	let saves: string;
+	if (base.runId === undefined)
+		saves =
+			number === undefined
+				? t`Saves a new version`
+				: t`Saves v${i18n.number(number + 1)}`;
+	else
+		saves =
+			number === undefined
+				? t`Saves a new version; the solve's results are kept`
+				: t`Saves v${i18n.number(number + 1)}; the solve's results are kept`;
+
+	return (
+		<form
+			noValidate
+			className="flex min-h-0 flex-1 flex-col"
+			onSubmit={(event) => {
+				event.preventDefault();
+				if (canSave) void form.handleSubmit();
+			}}
+		>
+			<ScrollArea className="min-h-0 flex-1">
+				<div className="flex flex-col gap-5 p-4">
+					{refusal !== undefined && (
+						<RefusalNotice
+							name={networkName}
+							refusal={refusal}
+							onReload={() => void reloadBase()}
+							busy={reloading || submitting}
+						/>
+					)}
+					<form.Field name="name">
+						{(field) => (
+							<FloatingField
+								htmlFor={nameId}
+								label={t`name`}
+								required
+								invalid={nameError !== undefined}
+								below={
+									nameError !== undefined && (
+										<FieldError id={`${nameId}-error`} className="text-xs">
+											{nameError}
+										</FieldError>
+									)
+								}
+							>
+								<Input
+									id={nameId}
+									className="h-11.5 rounded-lg px-3"
+									autoComplete="off"
+									aria-invalid={nameError !== undefined || undefined}
+									aria-describedby={
+										nameError === undefined ? undefined : `${nameId}-error`
+									}
+									value={field.state.value}
+									onBlur={field.handleBlur}
+									onChange={(event) => field.handleChange(event.target.value)}
+								/>
+							</FloatingField>
+						)}
+					</form.Field>
+					<form.Field name="expression">
+						{(field) => (
+							<ExpressionEditor
+								network={{
+									project,
+									name: networkName,
+									framework: network.framework,
+									version_id: base.version,
+								}}
+								mode="derived"
+								label={t`expression`}
+								required
+								value={field.state.value}
+								onChange={field.handleChange}
+								onBlur={field.handleBlur}
+								check={check}
+							/>
+						)}
+					</form.Field>
+					<div className="grid grid-cols-2 gap-3">
+						<form.Field name="unit">
+							{(field) => (
+								<FloatingField
+									htmlFor={`${nameId}-unit`}
+									label={t`unit`}
+									invalid={false}
+								>
+									<Input
+										id={`${nameId}-unit`}
+										className="h-11.5 rounded-lg px-3"
+										autoComplete="off"
+										value={field.state.value}
+										onBlur={field.handleBlur}
+										onChange={(event) => field.handleChange(event.target.value)}
+									/>
+								</FloatingField>
+							)}
+						</form.Field>
+					</div>
+					<form.Field name="description">
+						{(field) => (
+							<FloatingField
+								htmlFor={`${nameId}-description`}
+								label={t`description`}
+								invalid={false}
+							>
+								<Textarea
+									id={`${nameId}-description`}
+									className="rounded-lg px-3 py-3"
+									value={field.state.value}
+									onBlur={field.handleBlur}
+									onChange={(event) => field.handleChange(event.target.value)}
+								/>
+							</FloatingField>
+						)}
+					</form.Field>
+					<CustomStatisticPreview
+						project={project}
+						networkName={networkName}
+						version={base.version}
+						runId={base.runId}
+						name={values.name.trim()}
+						unit={values.unit.trim()}
+						expression={values.expression}
+						checked={canApply}
+					/>
+				</div>
+			</ScrollArea>
+			<DrawerFooter className="flex-row items-center justify-between gap-2.5 border-t pt-3 pb-3">
+				<span className="text-foreground-secondary text-xs">{saves}</span>
+				<div className="flex gap-2">
+					<Button
+						type="button"
+						variant="outline"
+						disabled={submitting}
+						onClick={onCancel}
+					>
+						{t`Cancel`}
+					</Button>
+					<Button type="submit" disabled={!canSave}>
+						{t`Save`}
+					</Button>
+				</div>
+			</DrawerFooter>
+		</form>
+	);
+}
+
+function CustomStatisticPreview({
+	project,
+	networkName,
+	version,
+	runId,
+	name,
+	unit,
+	expression,
+	checked,
+}: {
+	project: string;
+	networkName: string;
+	version: string | undefined;
+	runId: string | undefined;
+	name: string;
+	unit: string;
+	expression: string;
+	// Whether the check has passed this text.
+	checked: boolean;
+}) {
+	const { t, i18n } = useLingui();
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const runMeasures = capabilities.data?.run_measures;
+	const readable = runId !== undefined && runMeasures?.is_available !== false;
+	const saved = useQuery({
+		...derivedValuesQueryOptions(project, networkName, version, runId, {
+			computing: false,
+			probeFailed: false,
+		}),
+		enabled: readable,
+	});
+	const solve = useQuery({
+		...getGetRunQueryOptions(runId ?? ""),
+		enabled: readable,
+	});
+	const versions = useNetworkVersions(project, networkName);
+	const solveNumber = versions.data?.items.find(
+		(each) => each.version_id === solve.data?.output_version_id,
+	)?.version_number;
+	const [previewed, setPreviewed] = useState<string>();
+	const live = saved.data?.is_live === true;
+	const asked = checked && (live || previewed === expression);
+	const calculation = useQuery({
+		queryKey: [
+			`${getGetRunQueryKey(runId ?? "")[0]}/derived-values:calculate`,
+			version,
+			expression,
+		],
+		queryFn: ({ signal }) =>
+			calculateRunDerivedValues(
+				runId ?? "",
+				{ derived_values: [{ name: PREVIEW_NAME, expression }] },
+				{ signal },
+			),
+		enabled: readable && asked,
+		staleTime: "static",
+		retry: false,
+	});
+	const result = calculation.data?.derived_values[0];
+	const quiet = (text: string) => (
+		<p className="text-foreground-secondary text-sm">{text}</p>
+	);
+	let body: ReactNode;
+	if (runId === undefined) body = quiet(t`The value shows after a solve.`);
+	else if (runMeasures?.is_available === false)
+		body = quiet(runMeasures.detail);
+	else if (!asked) body = quiet("—");
+	else if (calculation.error)
+		body = (
+			<p className="text-destructive text-sm">
+				{problemOf(calculation.error)?.detail ??
+					t`Couldn't work out the value.`}
+			</p>
+		);
+	else if (calculation.data === undefined || result === undefined)
+		body = quiet(t`Working out…`);
+	else if (result.problem)
+		body = <p className="text-destructive text-sm">{result.problem.message}</p>;
+	else if (result.value === null) body = quiet("—");
+	else
+		body = (
+			<CustomStatisticValue
+				name={name === "" ? t`Value` : name}
+				unit={unit}
+				value={result.value}
+				timesteps={calculation.data.timesteps}
+			/>
+		);
+	return (
+		<section
+			aria-label={t`Value`}
+			aria-busy={calculation.isFetching}
+			className="flex flex-col gap-1 rounded-lg border bg-background px-3.5 py-3"
+		>
+			{runId !== undefined && (
+				<p className="text-foreground-secondary text-xs">
+					{solveNumber === undefined
+						? t`Value from the solve`
+						: t`Value from the solve of v${i18n.number(solveNumber)}`}
+				</p>
+			)}
+			{body}
+			{readable &&
+				(live ? (
+					<p className="text-foreground-secondary text-xs">
+						{t`Updates as you type`}
+					</p>
+				) : (
+					<div>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							disabled={!checked || previewed === expression}
+							onClick={() => setPreviewed(expression)}
+						>
+							{t`Preview`}
+						</Button>
+					</div>
+				))}
+		</section>
+	);
+}

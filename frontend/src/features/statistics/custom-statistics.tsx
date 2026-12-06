@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { type ReactNode, useId } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { AddCustomStatistic } from "@/features/statistics/add-custom-statistic";
 import { CustomStatistic } from "@/features/statistics/custom-statistic";
 import { isNotSolved } from "@/features/statistics/derived-values";
 import { useDerivedValueResults } from "@/features/statistics/use-derived-value-results";
@@ -82,9 +83,14 @@ export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
 		);
 	return (
 		<section aria-labelledby={headingId} className="flex flex-col gap-3">
-			<h2 id={headingId} className="font-semibold text-lg">
-				{t`Custom statistics`}
-			</h2>
+			<div className="flex min-h-8 items-center justify-between gap-2">
+				<h2 id={headingId} className="font-semibold text-lg">
+					{t`Custom statistics`}
+				</h2>
+				{!earlier && (
+					<AddCustomStatistic project={network.project} name={network.name} />
+				)}
+			</div>
 			{body}
 		</section>
 	);

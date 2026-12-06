@@ -9,6 +9,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { type ReactNode, useId } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { AddCustomStatistic } from "@/features/statistics/add-custom-statistic";
 import { cellText, isNotSolved } from "@/features/statistics/derived-values";
 import { useDerivedValueResults } from "@/features/statistics/use-derived-value-results";
 import { Skeleton } from "@/ui/skeleton";
@@ -48,9 +49,14 @@ export function CustomStatisticsSummary({
 	else body = <Values network={network} link={link} earlier={earlier} />;
 	return (
 		<section aria-labelledby={headingId} className="flex flex-col gap-2">
-			<h3 id={headingId} className="font-semibold text-sm">
-				{t`Custom statistics`}
-			</h3>
+			<div className="flex min-h-8 items-center justify-between gap-2">
+				<h3 id={headingId} className="font-semibold text-sm">
+					{t`Custom statistics`}
+				</h3>
+				{!earlier && (
+					<AddCustomStatistic project={network.project} name={network.name} />
+				)}
+			</div>
 			{body}
 		</section>
 	);
