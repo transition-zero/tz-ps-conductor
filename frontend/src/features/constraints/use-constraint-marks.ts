@@ -58,6 +58,12 @@ export function useConstraintMarks(
 	const answer =
 		check?.isSuccess && !check.isPlaceholderData ? check.data : undefined;
 	const [held, setHeld] = useState<Answered>();
+	const at = source === undefined ? undefined : checkedOn(source);
+	// An answer on another version is dropped, not kept hidden, so a draft that later
+	// rests on that version again never brings it back.
+	if (held !== undefined && (check?.isError || held.at !== at)) {
+		setHeld(undefined);
+	}
 	if (
 		source !== undefined &&
 		answer !== undefined &&
@@ -70,10 +76,6 @@ export function useConstraintMarks(
 			answer,
 		});
 	}
-	if (check?.isError && held !== undefined) {
-		setHeld(undefined);
-	}
-	const at = source === undefined ? undefined : checkedOn(source);
 	const marks = useCallback<ExpressionMarks>(
 		(row) => {
 			if (held === undefined || held.at !== at) return undefined;

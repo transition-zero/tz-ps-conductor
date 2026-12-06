@@ -255,8 +255,9 @@ export function unknownNames({
 		attribute,
 		filters,
 	}: NamedReference): ConstraintCheckProblem[] => {
-		if (!quantitiesRead || attribute === undefined) return [];
+		if (!quantitiesRead) return [];
 		if (!holders.includes(type.name)) return noHolder(type);
+		if (attribute === undefined) return [];
 		if (step !== undefined)
 			return fault(t`A Calliope constraint can't follow a reference.`, step);
 		const quantity = quantities.find(
