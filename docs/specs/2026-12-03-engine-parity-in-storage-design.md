@@ -316,26 +316,20 @@ The measurement covers the aggregate path alone. Section 7 sends a derived value
 to the same statement, as one group for each component, so the two paths now compile the
 same formulas; the sweep did not measure that path.
 
-## A chart that fails, which this part does not change
+## A chart that failed, which section 15 fixes
 
 The availability chart asks for `Generator.p_max_pu` averaged by time and carrier. On
-`Demo/elec`, of 26,803 generators and 8,760 timesteps, it answers 422 `query-too-large`
-either way, so the chart draws nothing on `main` and nothing here.
+`Demo/elec`, of 26,803 generators and 8,760 timesteps, it answered 422 `query-too-large`
+on `main` and at first on this branch.
 
-What changed is the refusal, not the outcome. `main` counts the cells first: 26,803 ×
-8,760 is 234,794,280, over the limit of 25,000,000, so it refuses at once and the message
-names that number. Here no count runs, the statement goes to DuckDB, and 7.97 seconds
-later the memory cap stops it with "could not allocate block of size 256.0 KiB (1023.6
-MiB/1.0 GiB used)". So the user waits 8 seconds for a worse message.
+`main` counts the cells first: 26,803 × 8,760 is 234,794,280, over the limit of 25,000,000,
+so it refuses at once and the message names that number. This branch at first ran no
+count, and 7.97 seconds later the memory cap stopped the statement with "could not allocate
+block of size 256.0 KiB (1023.6 MiB/1.0 GiB used)".
 
-**No fix is made here, and the owner has not been asked for one.** Two shapes of fix
-exist, and the choice between them is not this part's to take:
-
-- Raise the DuckDB memory cap for this read. The sweep above puts the failure between 203
-  and 219 million values, and the chart needs 235 million, so a small rise would carry it.
-  That moves the failure rather than removing it.
-- Make the statement answer the mean by carrier without holding every cell, which is a
-  change to the grouped statement of about 50 to 150 lines.
+Of those 235 million rows, 159.3 million belong to the 18,180 generators that store no
+series and read one number at every timestep. Section 15 reads each such number once, and
+the chart now answers in 1.7 seconds.
 
 ### What the deletion costs, which the cap only reports
 
@@ -538,6 +532,8 @@ Six limits on the rule, each with a reason.
   up where anything else averages, so `_build_plan` plans the formula against the declared
   capability first, reads that plan's unit, and plans again shorter only where the short
   read answers the same numbers.
+  Section 15 narrows this limit: a short plan that still varies over time is taken by
+  every request.
 
 What it measures, on `Demo/elec`:
 
@@ -713,6 +709,125 @@ that folds them into `other`, a window, a time key and buckets. The captured eng
 do not cover any of this: they answer a formula, and this reduction is one the query asks
 for.
 
+## 15. A component that stores no series is read once, not at every timestep
+
+`Demo/elec` holds 26,803 generators over 8,760 timesteps, and 8,623 of them store a
+`Generator.p_max_pu` series. The other 18,180 read one number, the framework default. The
+statement wrote that number out at each timestep, which is 159.3 million rows that hold
+18,180 distinct numbers. Three requests the frontend sends then ran past the 1 GiB DuckDB
+cap:
+
+- the mean of `Generator.p_max_pu` for each carrier over the year (#3131);
+- `mean(Generator.p_max_pu)`, one number for the whole version (#3132);
+- the availability chart, `Generator.p_max_pu * Generator.p_nom` by time and carrier.
+
+**Decided: where a component's cell cannot change between two timesteps, the statement
+reads that cell once, and the timesteps the answer keeps stand in for the rows.** The
+first form of this rule, in commit `959049540`, folded a plain sum over the components and
+nothing else. This section widens it to every aggregate and reduction the cells allow.
+
+### When a cell cannot change
+
+A cell is the same at every timestep when it reads one stored value over time, the
+component stores no series of that value, and every other value the cell reads is one
+number for each component. `_find_folded_fallback` folds only where all of these hold:
+
+- the formula reads one stored leaf over time, and that leaf has a fallback;
+- every other leaf it reads is one number for each component, such as `p_nom` or a
+  condition on `marginal_cost`;
+- it reads no value every component shares at each timestep, no reduction inside the
+  formula, no division that refuses from cells of its own and no once-charged part;
+- the leaf is not a read by name and not optional, and the formula does not test the
+  component type;
+- the answer does not split its cells by sign, because that needs the cells apart;
+- the formula is a power. A static cell's sum over time is its value times the weighting,
+  which only a power takes. A formula that reads one attribute and no measure is always a
+  power today, so this condition only guards a later kind of leaf.
+
+Every other plan writes the rows out, as before.
+
+### How each answer combines the two parts
+
+The cells of the stored series are one part. The cells of the components that store none
+are the other, one row for each component, under the same conditions. Each answer combines
+the two parts as it combines cells:
+
+- **A sum or a mean for each group and timestep.** Each part answers its sum and its count
+  of cells. The static part's figures stand at every timestep of the weighting, which is
+  the axis a window narrows. A mean divides the total sum by the total count, as before.
+- **A maximum or a minimum.** Each part answers its own extreme. A NaN in either part makes
+  a minimum a NaN, as one NaN cell does.
+- **A count.** A static component holds a cell at every timestep or at none, so it counts
+  once where the answer keeps any timestep, and its cells count once for each timestep.
+- **A reduction over time (section 14).** The figure of each group at each timestep comes
+  from the two parts, and section 14's reduction then takes the time axis away.
+- **A reduction of the whole formula (#3132).** Each part answers its sum over time, its
+  weight and its count of cells. A static cell's sum over time is its value times the
+  weighting of the whole axis, and its weight is its count times that weighting.
+
+### What it keeps
+
+- **A gap is not a missing series.** A component that stores any row, gaps included, never
+  reads its fallback, because the statement tests `<alias>_names`, the list of components
+  the version stores a series for. A series of nothing but gaps holds no cell.
+- **A fallback that is NaN still makes a cell,** as the rows it replaces did.
+- **A weighting of unequal timesteps.** A static cell weighs the sum of the weights, not
+  the number of timesteps.
+- **Selection, windows, units and every backend.** The fold changes only how the rows are
+  read. All backends run the same statement in DuckDB.
+
+### The sixth limit narrows
+
+The availability chart on the contract fixture is `Generator.marginal_cost *
+Generator.p_max_pu` by time and carrier. A time key refused the short read of section 13,
+so `marginal_cost` stayed a stored leaf over time, the plan read two stored leaves, and it
+did not fold. **A short plan that still varies over time is now taken by every request,**
+because it answers each timestep from the same cells the declared plan writes out. Only a
+short plan with no time axis left keeps the sixth limit. `_can_take_short_plan` decides it.
+
+### What it measures
+
+On `Demo/elec` under the default 1 GiB cap. Before is the same request with the compiler of
+the parent commit, which folds only a plain sum over the components.
+
+| Request | Before | After |
+| --- | --- | --- |
+| `p_max_pu`, mean for each carrier over the year | 422 after 5.9 s | 3.2 s |
+| `p_max_pu`, maximum for each carrier over the year | 422 after 3.6 s | 1.7 s |
+| `p_max_pu`, count for each carrier | 4.8 s | 1.7 s |
+| `mean(Generator.p_max_pu)` | 422 after 3.1 s | 1.4 s |
+| `max(Generator.p_max_pu)` | 422 after 3.6 s | 1.5 s |
+| `p_max_pu` by time and carrier, the year | 2.0 s | 1.7 s |
+| availability chart, the year | 422 after 3.7 s | 2.3 s |
+| availability, mean for each carrier over the year | 422 after 3.9 s | 2.2 s |
+| availability chart, one week | 1.9 s | 1.8 s |
+
+Each 422 is `query-too-large`, where DuckDB's memory cap stopped the statement. The
+availability chart is `Generator.p_max_pu * Generator.p_nom`. The first request of each run
+also pays for the process's first read, so its time is the highest of the run. The
+statement's own part of each answer is 0.2 s to 0.7 s.
+
+The answers agree with the rows written out. Over a week of 168 timesteps, the availability
+chart's 2,016 numbers agree with the parent compiler's to 7.2e-15, and over a month of 744
+timesteps its 8,928 numbers agree to 2.7e-15. Over the year the parent compiler refuses
+these requests, so the check reduces its hourly answers over the year in Python: the 12 carrier means agree to
+2.1e-14, and `mean(Generator.p_max_pu)` agrees to 5.4e-14.
+
+### What proves it
+
+- `test_a_folded_fallback_answers_the_rows_written_out_at_every_timestep` answers six
+  formulas in sixteen shapes twice, folded and with the fold switched off, and asserts the
+  same numbers. The formulas include a NaN fallback, a static value times a series and a
+  condition. `test_a_folded_reduction_of_the_whole_formula_answers_the_rows_written_out`
+  does the same for five formulas under a sum, a mean, a maximum and a minimum.
+- `test_a_formula_whose_cells_can_change_over_time_keeps_its_rows` asserts that a second
+  series, a shared value, a division, a reduction and a split by sign keep the rows.
+- `test_a_generator_that_stores_no_series_answers_as_a_series_of_its_one_number` answers
+  fourteen requests through the HTTP route on each backend, then writes the default as a
+  series at every snapshot and asserts the same answer.
+- `test_a_mean_over_the_horizon_reads_a_series_of_gaps_as_no_cell` asserts that a series
+  of nothing but gaps adds no cell to a carrier's mean or to the whole formula's mean.
+
 ## What this part leaves to a later one
 
 - The two wrong answers above, once the owner settles what the first one should answer.
@@ -735,7 +850,6 @@ for.
   whole series, and a calculation on a network held in memory reads a measure for every
   component before the selection narrows it. Both grow with the network and not with the
   request.
-- The availability chart above.
 - **A malformed run-values file answers 500 rather than a problem.** The warehouse refuses
   two shapes of stored measure rows that the deleted engine read another way, with
   `MisindexedMeasureError` and `MisindexedSeriesError`. One is a component that holds a
@@ -745,12 +859,9 @@ for.
   too. No solver writes that shape: each writes a component's total and then its rows over
   time. A fix needs a new problem type, which is a change to the published contract, so it
   waits for the owner.
-- **Three calls still take a boolean flag, which the rules refuse.**
-  `build_version_values` takes `is_solved`, and `network_aggregates` has `_build_columns`
-  with `has_time` and `_read_measure_rows` with `is_over_time`. Splitting `_build_columns`
-  alone would leave its sibling three lines above it mismatched, and splitting
-  `_read_measure_rows` reaches into `VersionValues.read_measure`, whose answer changes shape
-  with the same flag. The three go together, in about 40 lines.
+- **`build_version_values` still takes a boolean flag, `is_solved`, which the rules
+  refuse.** Its answer changes shape with the flag, so two functions replace it, with each
+  of its callers. About 30 lines.
 - Otherwise nothing. The numpy engine is deleted, and every formula is worked out in SQL.
   No value query builds a cell for each component and timestep in this process any more,
   although it still holds one number for each group and timestep.
