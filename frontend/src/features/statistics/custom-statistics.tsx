@@ -17,7 +17,7 @@ export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
 	const { t } = useLingui();
 	const headingId = useId();
 	const saved = network.derived_values ?? [];
-	const results = useDerivedValueResults(network);
+	const { results } = useDerivedValueResults(network);
 	let body: ReactNode;
 	if (saved.length === 0)
 		body = (

@@ -30,7 +30,10 @@ export function CustomStatistic({
 	const { t } = useLingui();
 	const headingId = useId();
 	const value = outcome?.value ?? null;
-	const shown = value !== null && !outcome?.problem;
+	const unitShownBelow =
+		value !== null &&
+		!outcome?.problem &&
+		(value.dimensions.length === 0 || value.rows.length > 0);
 	return (
 		<article
 			aria-labelledby={headingId}
@@ -42,7 +45,7 @@ export function CustomStatistic({
 						<h3 id={headingId} className="font-medium">
 							{name}
 						</h3>
-						{!shown && unit !== "" && (
+						{!unitShownBelow && unit !== "" && (
 							<span className="text-foreground-secondary text-xs">{unit}</span>
 						)}
 					</div>

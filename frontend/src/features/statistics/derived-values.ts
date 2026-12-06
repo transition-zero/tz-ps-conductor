@@ -3,6 +3,7 @@ import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import type {
 	DerivedValueCellRow,
 	DerivedValueCells,
+	DerivedValueResults,
 	ExtendedFloat,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
@@ -16,12 +17,14 @@ import { shownNumber } from "@/lib/format-number";
 
 type Cell = ExtendedFloat | null | undefined;
 
-/** A version's derived values, worked out from its own results, polled while `computing`. */
+export const holdsProblem = (data: DerivedValueResults | undefined) =>
+	data?.derived_values.some(({ problem }) => problem !== null) ?? false;
+
 export function derivedValuesQueryOptions(
 	project: string,
 	name: string,
 	version: string | null | undefined,
-	computing: boolean,
+	{ computing, probeFailed }: { computing: boolean; probeFailed: boolean },
 ) {
 	// An unversioned warehouse keeps one version, which a read with none names.
 	const params = version ? { version } : undefined;
@@ -30,7 +33,10 @@ export function derivedValuesQueryOptions(
 		queryFn: ({ signal }) =>
 			getNetworkDerivedValueResults(project, name, params, { signal }),
 		placeholderData: keepPreviousData,
-		refetchInterval: computing ? RUN_POLL_MS : false,
+		refetchInterval: ({ state }) =>
+			computing || (probeFailed && holdsProblem(state.data))
+				? RUN_POLL_MS
+				: false,
 	});
 }
 

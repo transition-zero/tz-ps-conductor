@@ -1,54 +1,105 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useRef } from "react";
-import { derivedValuesQueryOptions } from "@/features/statistics/derived-values";
+import { RUN_POLL_MS } from "@/features/runs/constants";
+import {
+	derivedValuesQueryOptions,
+	holdsProblem,
+} from "@/features/statistics/derived-values";
 import {
 	BY_COMPONENT_TYPE,
 	measuresComputing,
 	measuresQueryOptions,
 } from "@/features/statistics/utils";
+import { isClientError } from "@/lib/errors";
 
-// The cheapest read of the run's measures that holds `measures_computing`: the one the
-// built-in table's Component type filter makes.
+// Kept identical to a query the built-in table makes, so the two share one cache entry.
 const COMPUTING_PROBE = { group_by: [BY_COMPONENT_TYPE], filters: {} };
 
 /**
- * The network's derived values worked out from its version's own results. The version read
- * does not report the run's measures still being worked out, so a read of the run's
- * measures does: the values wait on its first answer, are polled while it says computing,
- * and are read afresh once it says done.
+ * The network's derived values worked out from its version's own results, and whether
+ * the run's measures are still being worked out. The version read does not report that,
+ * so a read of the run's measures does.
+ *
+ * The values wait on its first answer. They are polled while it says computing, or while
+ * it has failed and a statistic holds a problem, and a refused read means none is
+ * computing. They are read afresh, replacing any read in flight, once it says done after
+ * computing or failing, and on mount when a cached answer holds a problem.
  */
 export function useDerivedValueResults(network: Network) {
+	const queryClient = useQueryClient();
+	const { project, name, version_id: version } = network;
 	const runId = network.results_run_id ?? undefined;
 	const reading =
 		runId !== undefined && (network.derived_values ?? []).length > 0;
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const probed =
 		reading && capabilities.data?.run_measures.is_available === true;
+	const probeOptions = measuresQueryOptions(runId ?? "", COMPUTING_PROBE);
 	const probe = useQuery({
-		...measuresQueryOptions(runId ?? "", COMPUTING_PROBE),
+		...probeOptions,
+		refetchInterval: ({ state }) =>
+			measuresComputing(state.data, state.error) ||
+			(state.error !== null &&
+				!isClientError(state.error) &&
+				holdsProblem(
+					queryClient.getQueryData(
+						derivedValuesQueryOptions(project, name, version, {
+							computing: false,
+							probeFailed: false,
+						}).queryKey,
+					),
+				))
+				? RUN_POLL_MS
+				: false,
 		enabled: probed,
 	});
 	const computing = measuresComputing(probe.data, probe.error);
+	const probeFailed = probe.error !== null && !isClientError(probe.error);
 	const known =
 		(capabilities.data !== undefined || capabilities.error !== null) &&
 		(!probed || probe.data !== undefined || probe.error !== null);
 	const results = useQuery({
-		...derivedValuesQueryOptions(
-			network.project,
-			network.name,
-			network.version_id,
+		...derivedValuesQueryOptions(project, name, version, {
 			computing,
-		),
+			probeFailed,
+		}),
 		enabled: reading && known,
 	});
-	const wasComputing = useRef(false);
 	const { refetch } = results;
+	const holdsOne = holdsProblem(results.data);
+	const inDoubt = useRef(false);
+	const checked = useRef(false);
 	useEffect(() => {
-		if (wasComputing.current && !computing)
-			void refetch({ cancelRefetch: true });
-		wasComputing.current = computing;
-	}, [computing, refetch]);
-	return results;
+		if (computing || probeFailed) {
+			inDoubt.current = true;
+			return;
+		}
+		if (!known) return;
+		const first = !checked.current;
+		checked.current = true;
+		const again = inDoubt.current || (first && holdsOne);
+		inDoubt.current = false;
+		if (!again) return;
+		const { queryKey } = derivedValuesQueryOptions(project, name, version, {
+			computing: false,
+			probeFailed: false,
+		});
+		// A cancel first, as a refetch joins a read in flight that holds no data yet.
+		void queryClient
+			.cancelQueries({ queryKey, exact: true })
+			.then(() => refetch());
+	}, [
+		computing,
+		probeFailed,
+		known,
+		holdsOne,
+		project,
+		name,
+		version,
+		queryClient,
+		refetch,
+	]);
+	return { results, computing };
 }

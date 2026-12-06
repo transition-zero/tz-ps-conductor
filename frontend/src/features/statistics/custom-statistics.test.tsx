@@ -4,6 +4,7 @@ import type {
 	DerivedValueResult,
 	DerivedValueResults,
 	MeasureQuery,
+	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkDerivedValueResultsMockHandler,
@@ -14,11 +15,14 @@ import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/r
 import { HttpResponse } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import { RUN_POLL_MS } from "@/features/runs/constants";
+import { useDerivedValueResults } from "@/features/statistics/use-derived-value-results";
+import { measuresQueryOptions } from "@/features/statistics/utils";
 import { arrange, CALLIOPE, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import { gridText } from "@/test/grid-text";
 import {
 	act,
+	renderWithQuery,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -213,6 +217,8 @@ interface Run {
 	probeHold?: Promise<void>;
 	// The next read of the derived values answers when this is released.
 	derivedHold?: Promise<void>;
+	// A read of the measures by component type answers with this refusal or failure.
+	probeAnswers?: () => Response;
 }
 
 function setUp(
@@ -243,6 +249,7 @@ function setUp(
 		derived: [] as (string | null)[],
 		measures: [] as string[],
 		events: [] as string[],
+		network,
 	};
 	server.use(
 		getQueryRunMeasuresMockHandler(async ({ params, request }) => {
@@ -252,6 +259,10 @@ function setUp(
 			if (isProbe) {
 				reads.events.push("probe:asked");
 				await run.probeHold;
+				if (run.probeAnswers) {
+					reads.events.push("probe:refused");
+					throw run.probeAnswers();
+				}
 				reads.events.push(
 					run.computing.length > 0 ? "probe:computing" : "probe:empty",
 				);
@@ -293,6 +304,11 @@ function deferred() {
 		release = done;
 	});
 	return { held, release };
+}
+
+function Computing({ network }: { network: Network }) {
+	const { computing } = useDerivedValueResults(network);
+	return <p>{computing ? "computing" : "done"}</p>;
 }
 
 const advance = (ms: number) =>
@@ -697,6 +713,7 @@ test("a statistic that matched no component says so, with no picker or grid", as
 		name: "Unmatched dispatch",
 	});
 	expect(within(unmatched).getByText("No component matched")).toBeVisible();
+	expect(within(unmatched).getByText("MW")).toBeVisible();
 	expect(within(unmatched).queryByRole("combobox")).toBeNull();
 	expect(within(unmatched).queryByRole("grid")).toBeNull();
 });
@@ -797,4 +814,184 @@ test("a failed read says so, and Try again reads again", async () => {
 	expect(
 		await within(await found("Wind share")).findByText("42.5"),
 	).toBeVisible();
+});
+
+test("a first read that outlasts the measures poll is replaced by a fresh one when the measures read says done", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const first = deferred();
+	const run: Run = { computing: ["supply"], derivedHold: first.held };
+	let ready = false;
+	const reads = setUp([WIND_SHARE], {
+		run,
+		answer: () => [ready ? WIND_SHARE : MISSING_MEASURE],
+	});
+	await open();
+	await waitFor(() => expect(reads.derived).toHaveLength(1));
+	run.computing = [];
+	ready = true;
+
+	// Act
+	await advance(RUN_POLL_MS + 1000);
+
+	// Assert
+	await waitFor(() => expect(reads.derived.length).toBeGreaterThan(1));
+	first.release();
+	expect(
+		await within(await found("Wind share")).findByText("42.5"),
+	).toBeVisible();
+	expect(screen.queryByText("supply has no rows yet.")).toBeNull();
+});
+
+test("a cached answer that still holds a missing-measure problem is read again when its version is revisited after the measures read says done", async () => {
+	// Arrange
+	const run: Run = { computing: ["supply"] };
+	let ready = false;
+	const reads = setUp([WIND_SHARE], {
+		run,
+		answer: () => [ready ? WIND_SHARE : MISSING_MEASURE],
+	});
+	const { queryClient, router } = await open();
+	await within(section()).findByText("supply has no rows yet.");
+	ready = true;
+	run.computing = [];
+	queryClient.setQueryData(
+		measuresQueryOptions("run-1", {
+			group_by: ["component_type"],
+			filters: {},
+		}).queryKey,
+		{
+			run_id: "run-1",
+			timesteps: [],
+			group_by: ["component_type"],
+			measures: [],
+			measures_computing: [],
+			measures_unavailable: [],
+		},
+	);
+	await act(async () =>
+		router.history.push(`${NETWORK}/versions/v3/statistics`),
+	);
+	await within(await found("Wind share")).findByText("42.5");
+	const before = reads.derived.length;
+
+	// Act
+	await act(async () => router.history.push(`${NETWORK}/statistics`));
+
+	// Assert
+	await waitFor(() => expect(reads.derived.length).toBeGreaterThan(before));
+	expect(screen.queryByText("supply has no rows yet.")).toBeNull();
+});
+
+test("a measures read that failed is read again while a statistic holds a problem, and the values follow it once it answers", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const run: Run = {
+		computing: [],
+		probeAnswers: () =>
+			problem(500, "/problems/internal", "The warehouse did not answer."),
+	};
+	let ready = false;
+	const reads = setUp([WIND_SHARE], {
+		run,
+		answer: () => [ready ? WIND_SHARE : MISSING_MEASURE],
+	});
+	await open();
+	await within(section()).findByText("supply has no rows yet.");
+	const asked = () => reads.events.filter((each) => each === "probe:refused");
+
+	await advance(RUN_POLL_MS + 1000);
+	await waitFor(() => expect(asked().length).toBeGreaterThan(1));
+	const probe = deferred();
+	run.probeAnswers = undefined;
+	run.probeHold = probe.held;
+	const before = reads.derived.length;
+	await advance(RUN_POLL_MS + 1000);
+	await waitFor(() => {
+		expect(reads.events.at(-1)).toBe("probe:asked");
+		expect(reads.derived.length).toBeGreaterThan(before);
+	});
+
+	// Act
+	ready = true;
+	probe.release();
+
+	// Assert
+	expect(
+		await within(await found("Wind share")).findByText("42.5"),
+	).toBeVisible();
+});
+
+test("while a measures read has failed, a statistic that holds a problem is read again on each poll, and one that holds none is not", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const run: Run = {
+		computing: [],
+		probeAnswers: () =>
+			problem(500, "/problems/internal", "The warehouse did not answer."),
+	};
+	let answered: DerivedValueResult[] = [MISSING_MEASURE];
+	const reads = setUp([WIND_SHARE], { run, answer: () => answered });
+	await open();
+	await within(section()).findByText("supply has no rows yet.");
+	const before = reads.derived.length;
+	await advance(RUN_POLL_MS + 1000);
+	await waitFor(() => expect(reads.derived.length).toBeGreaterThan(before));
+	answered = [WIND_SHARE];
+	await advance(RUN_POLL_MS + 1000);
+	await within(await found("Wind share")).findByText("42.5");
+	await advance(RUN_POLL_MS + 1000);
+	const settled = reads.derived.length;
+
+	// Act
+	await advance(RUN_POLL_MS * 2);
+
+	// Assert
+	expect(reads.derived).toHaveLength(settled);
+});
+
+test("a measures read refused for kept results shows the statistics, and nothing is read again even while one holds a problem", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const run: Run = {
+		computing: [],
+		probeAnswers: () =>
+			problem(
+				409,
+				"/problems/results-expired",
+				"Run run-1's results are no longer available.",
+			),
+	};
+	const reads = setUp([WIND_SHARE], { run, answer: () => [MISSING_MEASURE] });
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		await within(section()).findByText("supply has no rows yet."),
+	).toBeVisible();
+	const settled = {
+		derived: reads.derived.length,
+		events: reads.events.length,
+	};
+	await advance(RUN_POLL_MS * 3);
+	expect(reads.derived).toHaveLength(settled.derived);
+	expect(reads.events).toHaveLength(settled.events);
+});
+
+test("the hook says whether the run's measures are still being worked out", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const run: Run = { computing: ["supply"] };
+	const { network } = setUp([WIND_SHARE], { run });
+	renderWithQuery(<Computing network={network} />);
+	expect(await screen.findByText("computing")).toBeVisible();
+
+	// Act
+	run.computing = [];
+	await advance(RUN_POLL_MS + 1000);
+
+	// Assert
+	expect(await screen.findByText("done")).toBeVisible();
 });
