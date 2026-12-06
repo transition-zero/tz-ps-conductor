@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { AddCustomStatisticPlace } from "@/features/statistics/utils";
 
-type Target = { project: string; name: string };
+type Target = { project: string; name: string; editing?: string };
 
 export const useCustomStatisticPanel = create<{
 	target: Target | null;

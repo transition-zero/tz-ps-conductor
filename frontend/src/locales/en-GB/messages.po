@@ -474,8 +474,9 @@ msgstr "{0} MWh"
 msgid "{0} new"
 msgstr "{0} new"
 
-#. placeholder {0}: target.name
+#. placeholder {0}: shown.name
 #: src/features/statistics/custom-statistic-panel.tsx
+#: src/features/statistics/delete-custom-statistic-dialog.tsx
 msgid "{0} no longer exists."
 msgstr "{0} no longer exists."
 
@@ -1087,6 +1088,14 @@ msgstr "{editedList} has unsaved edits"
 #: src/features/series/import-sheet-dialog.tsx
 msgid "{editedList} have unsaved edits"
 msgstr "{editedList} have unsaved edits"
+
+#: src/features/statistics/custom-statistic-panel.tsx
+msgid "{editing} changed in the saved network. Fields you have not edited now show its saved values."
+msgstr "{editing} changed in the saved network. Fields you have not edited now show its saved values."
+
+#: src/features/statistics/custom-statistic-panel.tsx
+msgid "{editing} is no longer in this network under that name."
+msgstr "{editing} is no longer in this network under that name."
 
 #: src/features/series/series-problems.tsx
 msgid "{elsewhere, plural, one {# cell in other series of the draft.} other {# cells in other series of the draft.}}"
@@ -1872,6 +1881,14 @@ msgstr "{sourceUnit} into {unit}"
 msgid "{sourceUnit} into no unit"
 msgstr "{sourceUnit} into no unit"
 
+#: src/features/statistics/delete-custom-statistic-dialog.tsx
+msgid "{statistic} changed in the saved network."
+msgstr "{statistic} changed in the saved network."
+
+#: src/features/statistics/delete-custom-statistic-dialog.tsx
+msgid "{statistic} is no longer in this network under that name."
+msgstr "{statistic} is no longer in this network under that name."
+
 #: src/features/networks/import-queue.tsx
 msgid "{stem} is taken"
 msgstr "{stem} is taken"
@@ -2302,6 +2319,10 @@ msgstr "Actions for {0}"
 #: src/features/networks/network-menu.tsx
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
+
+#: src/features/statistics/custom-statistic-actions.tsx
+msgid "Actions for {statistic}"
+msgstr "Actions for {statistic}"
 
 #: src/features/shell/activity-tray.tsx
 msgid "Activity"
@@ -2956,6 +2977,7 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/restore-version.tsx
 #: src/features/statistics/custom-statistic-panel.tsx
+#: src/features/statistics/delete-custom-statistic-dialog.tsx
 #: src/features/visualisation/card-editor.tsx
 #: src/features/visualisation/customise.tsx
 #: src/features/welcome/welcome-dialog.tsx
@@ -3819,7 +3841,7 @@ msgstr "Could not rename the project. Try again."
 msgid "Could not restore the version. Try again."
 msgstr "Could not restore the version. Try again."
 
-#: src/features/statistics/custom-statistic-panel.tsx
+#: src/features/statistics/use-save-custom-statistics.ts
 msgid "Could not save the custom statistic. Try again."
 msgstr "Could not save the custom statistic. Try again."
 
@@ -3912,6 +3934,7 @@ msgid "Couldn't read the file. Choose it again."
 msgstr "Couldn't read the file. Choose it again."
 
 #: src/features/statistics/custom-statistic-panel.tsx
+#: src/features/statistics/delete-custom-statistic-dialog.tsx
 msgid "Couldn't read the network."
 msgstr "Couldn't read the network."
 
@@ -4050,6 +4073,10 @@ msgstr "custom constraints"
 msgid "Custom constraints"
 msgstr "Custom constraints"
 
+#: src/features/statistics/delete-custom-statistic-dialog.tsx
+msgid "Custom statistic deleted"
+msgstr "Custom statistic deleted"
+
 #: src/features/statistics/custom-statistic-panel.tsx
 msgid "Custom statistic saved"
 msgstr "Custom statistic saved"
@@ -4173,6 +4200,8 @@ msgstr "Define"
 #: src/features/components/components-page.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
+#: src/features/statistics/custom-statistic-actions.tsx
+#: src/features/statistics/delete-custom-statistic-dialog.tsx
 #: src/features/visualisation/dashboard-tabs.tsx
 msgid "Delete"
 msgstr "Delete"
@@ -4200,6 +4229,19 @@ msgstr "delete {parts}"
 #: src/features/components/view-picker.tsx
 msgid "Delete {viewName}"
 msgstr "Delete {viewName}"
+
+#: src/features/statistics/delete-custom-statistic-dialog.tsx
+msgid "Delete anyway"
+msgstr "Delete anyway"
+
+#. placeholder {0}: shown.statistic
+#: src/features/statistics/delete-custom-statistic-dialog.tsx
+msgid "Delete custom statistic {0}?"
+msgstr "Delete custom statistic {0}?"
+
+#: src/features/statistics/delete-custom-statistic-dialog.tsx
+msgid "Delete custom statistic {statistic}"
+msgstr "Delete custom statistic {statistic}"
 
 #: src/features/projects/project-menu.tsx
 msgid "Delete project…"
@@ -4285,6 +4327,11 @@ msgstr "description"
 #: src/features/projects/projects-table.tsx
 msgid "Description"
 msgstr "Description"
+
+#. placeholder {0}: held.description || "—"
+#: src/features/statistics/delete-custom-statistic-dialog.tsx
+msgid "Description is now: {0}."
+msgstr "Description is now: {0}."
 
 #: src/features/solve/run-timeline.tsx
 msgid "Did not start"
@@ -4594,6 +4641,7 @@ msgid "Earlier lines are hidden. Download the log to read all of it."
 msgstr "Earlier lines are hidden. Download the log to read all of it."
 
 #: src/features/components/components-page.tsx
+#: src/features/statistics/custom-statistic-actions.tsx
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Edit"
 msgstr "Edit"
@@ -4623,6 +4671,15 @@ msgstr "Edit {name}"
 #: src/features/drafts/utils.ts
 msgid "edit {parts}"
 msgstr "edit {parts}"
+
+#: src/features/statistics/custom-statistic-panel.tsx
+msgid "Edit custom statistic"
+msgstr "Edit custom statistic"
+
+#. placeholder {0}: statistic.name
+#: src/features/statistics/custom-statistic-panel.tsx
+msgid "Edit custom statistic {0}"
+msgstr "Edit custom statistic {0}"
 
 #: src/features/visualisation/customise.tsx
 msgid "Edit formula"
@@ -4928,6 +4985,11 @@ msgstr "expression"
 #: src/features/visualisation/customise.tsx
 msgid "Expression"
 msgstr "Expression"
+
+#. placeholder {0}: held.expression
+#: src/features/statistics/delete-custom-statistic-dialog.tsx
+msgid "Expression is now: {0}."
+msgstr "Expression is now: {0}."
 
 #: src/features/visualisation/customise.tsx
 msgid "Facet by"
@@ -7546,6 +7608,7 @@ msgstr "Refused: {0}"
 #: src/features/networks/overview-header.tsx
 #: src/features/networks/refusal-notice.tsx
 #: src/features/statistics/custom-statistic-panel.tsx
+#: src/features/statistics/use-save-custom-statistics.ts
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Reload"
 msgstr "Reload"
@@ -8001,8 +8064,20 @@ msgid "Saved as {savedAs}"
 msgstr "Saved as {savedAs}"
 
 #: src/features/statistics/custom-statistic-panel.tsx
+msgid "Saved description is now: {shownValue}"
+msgstr "Saved description is now: {shownValue}"
+
+#: src/features/statistics/custom-statistic-panel.tsx
+msgid "Saved expression is now: {shownValue}"
+msgstr "Saved expression is now: {shownValue}"
+
+#: src/features/statistics/use-save-custom-statistics.ts
 msgid "Saved the custom statistic, but couldn't refresh the page."
 msgstr "Saved the custom statistic, but couldn't refresh the page."
+
+#: src/features/statistics/custom-statistic-panel.tsx
+msgid "Saved unit is now: {shownValue}"
+msgstr "Saved unit is now: {shownValue}"
 
 #. placeholder {0}: i18n.number(number)
 #. placeholder {0}: i18n.number(restored.version_number)
@@ -10078,6 +10153,11 @@ msgstr "Unit commitment"
 #: src/features/components/use-view-labels.ts
 msgid "Unit Commitment"
 msgstr "Unit Commitment"
+
+#. placeholder {0}: held.unit || "—"
+#: src/features/statistics/delete-custom-statistic-dialog.tsx
+msgid "Unit is now: {0}."
+msgstr "Unit is now: {0}."
 
 #: src/features/runs/use-failure-words.ts
 msgid "unknown failure"
