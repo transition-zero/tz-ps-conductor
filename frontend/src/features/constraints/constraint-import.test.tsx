@@ -246,6 +246,57 @@ test("Rename adds a constraint whose name is taken in another case under the nex
 	).toEqual(["WIND_SHARE 3", "solar_floor"]);
 });
 
+test("a row whose name matches both a saved constraint and a stale draft's add of it in another case updates neither", async () => {
+	// Arrange
+	const added = {
+		op: "create",
+		type: "custom_constraints",
+		name: "GAS_CAP",
+		id: "stale",
+		body: { expression: "sum(Generator.p) == 0" },
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v6",
+		entries: [],
+		constraints: [added],
+		series: {},
+	});
+	await open();
+
+	// Act
+	const dialog = await upload(
+		[
+			"name,expression",
+			"gas_cap,sum(Generator.p_nom) <= 1",
+			"fine,sum(Generator.p_nom) <= 2",
+		].join("\n"),
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	expect(
+		await rowsOf(
+			dialog,
+			"1 row matches more than one custom constraint in your draft",
+		),
+	).toEqual(["Row 2 · gas_cap"]);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 1 custom constraint" }),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(
+			((await stored())?.constraints ?? []).map(
+				(entry) => (entry as { name: string }).name,
+			),
+		).toEqual(["GAS_CAP", "fine"]),
+	);
+	expect((await stored())?.constraints?.[0]).toEqual(added);
+});
+
 test("a row whose name another row gives in another case, a blank name or a name holding NUL is left out", async () => {
 	// Arrange
 	await open();

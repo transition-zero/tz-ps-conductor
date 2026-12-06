@@ -1174,6 +1174,75 @@ test("a cell rename replayed where another tab took the name, in another case, i
 	]);
 });
 
+async function editDescriptionInCell(
+	user: ReturnType<typeof userEvent.setup>,
+	row: string,
+	text: string,
+) {
+	await user.dblClick(cell(row, "description"));
+	const box = await screen.findByRole("textbox", {
+		name: `Description of ${row}`,
+	});
+	await user.clear(box);
+	await user.type(box, `${text}{Enter}`);
+}
+
+test("an Apply this browser would not store, replayed by a later write where another tab took the name meanwhile, says so", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await openPanelOn("gas_cap");
+	const name = within(panel()).getByLabelText("Name");
+	await user.clear(name);
+	await user.type(name, "cap");
+	await typeExpression("sum(Generator.p_nom) <= 2500");
+	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	const allow = refuseIndexedDbWrites();
+	onTestFinished(allow);
+	await user.click(apply);
+	await waitFor(() =>
+		expect(screen.queryByRole("form", { name: "Edit gas_cap" })).toBeNull(),
+	);
+	await act(async () => draftsSettled().catch(() => {}));
+	allow();
+	anotherTabAdds("CAP");
+
+	// Act
+	await editDescriptionInCell(user, "wind_share", "Wind");
+
+	// Assert
+	expect(
+		await screen.findByText("gas_cap was not changed: CAP is already in use."),
+	).toBeVisible();
+});
+
+test("a cell rename this browser would not store, replayed by a later write where another tab took the name meanwhile, says so", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.dblClick(cell("wind_share", "name"));
+	const name = await screen.findByRole("textbox", { name: "Name" });
+	await user.clear(name);
+	await user.type(name, "wind_min");
+	const allow = refuseIndexedDbWrites();
+	onTestFinished(allow);
+	await user.keyboard("{Enter}");
+	await act(async () => draftsSettled().catch(() => {}));
+	allow();
+	anotherTabAdds("WIND_MIN");
+
+	// Act
+	await editDescriptionInCell(user, "gas_cap", "Gas");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"wind_share was not changed: WIND_MIN is already in use.",
+		),
+	).toBeVisible();
+});
+
 test("an Apply writes only what the panel changed, keeping a description changed since it opened", async () => {
 	// Arrange
 	await open();

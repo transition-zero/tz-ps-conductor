@@ -45,6 +45,7 @@ export interface PanelControlProps {
 	// The plain size, for a control among several in one outline.
 	compact?: boolean;
 	multiline?: boolean;
+	autoFocus?: boolean;
 }
 
 const numericOf = (field: FieldDescription) =>
@@ -77,6 +78,7 @@ export function PanelControl({
 	curve,
 	compact = false,
 	multiline = false,
+	autoFocus = false,
 }: PanelControlProps) {
 	// A control the row's label names takes the field's display name, which the label
 	// holds only in its tooltip, as its description.
@@ -180,6 +182,7 @@ export function PanelControl({
 		return (
 			<Textarea
 				id={id}
+				autoFocus={autoFocus}
 				readOnly={readOnly}
 				value={text}
 				placeholder={fallback}
@@ -199,6 +202,7 @@ export function PanelControl({
 			{dot !== undefined && <ColourDot colour={dot} />}
 			<InputGroupInput
 				id={id}
+				autoFocus={autoFocus}
 				readOnly={readOnly}
 				value={curve === undefined ? text : shown(curve, measure)}
 				placeholder={fallback}

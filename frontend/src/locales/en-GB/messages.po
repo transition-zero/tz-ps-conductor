@@ -842,6 +842,10 @@ msgid "{count, plural, one {# row is deleted in your draft} other {# rows are de
 msgstr "{count, plural, one {# row is deleted in your draft} other {# rows are deleted in your draft}}"
 
 #: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row matches more than one {one} in your draft} other {# rows match more than one {one} in your draft}}"
+msgstr "{count, plural, one {# row matches more than one {one} in your draft} other {# rows match more than one {one} in your draft}}"
+
+#: src/features/components/import-dialog.tsx
 msgid "{count, plural, one {# row names a {one} your draft already holds} other {# rows name {other} your draft already holds}}"
 msgstr "{count, plural, one {# row names a {one} your draft already holds} other {# rows name {other} your draft already holds}}"
 

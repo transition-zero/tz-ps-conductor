@@ -206,6 +206,8 @@ interface PanelSource {
 	// "view" opens a custom constraint read-only.
 	mode: "duplicate" | "edit" | "view";
 	row: DraftRow;
+	// The cell's field it was opened from.
+	field?: string;
 }
 
 interface SeriesSource {
@@ -1263,7 +1265,12 @@ export function ComponentsPageCard({
 		const opening =
 			readOnlyAt?.opened === panel.opened ? readOnlyAt : readOnlyNow(live);
 		if (opening.opened !== readOnlyAt?.opened) setReadOnlyAt(opening);
-		if (!opening.readOnly) return { kind: "edit", row: source.row };
+		if (!opening.readOnly)
+			return {
+				kind: "edit",
+				row: source.row,
+				...(source.field !== undefined && { from: source.field }),
+			};
 		return {
 			kind: "view",
 			row: live,
@@ -1669,7 +1676,7 @@ export function ComponentsPageCard({
 									onDeleteRows={deleteRows}
 									onRestoreRow={restoreRow}
 									{...(constraints && {
-										onOpenExpression: (row: DraftRow) =>
+										onOpenExpression: (row: DraftRow, field: string) =>
 											requestPanel({
 												source: {
 													mode:
@@ -1677,6 +1684,7 @@ export function ComponentsPageCard({
 															? "view"
 															: "edit",
 													row,
+													field,
 												},
 											}),
 									})}

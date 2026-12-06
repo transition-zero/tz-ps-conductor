@@ -154,7 +154,7 @@ export interface ComponentGridProps
 	nameNote?: (row: DraftRow) => ReactNode;
 	onOpenSeries?: (row: DraftRow, field: FieldDescription) => void;
 	// Enter or a double-click on an expression or multi-line text the cell does not edit.
-	onOpenExpression?: (row: DraftRow) => void;
+	onOpenExpression?: (row: DraftRow, field: string) => void;
 	// The server check's problems with a row's expression, drawn on its cell.
 	expressionMarks?: ExpressionMarks;
 	// Previews a series' chip on hover and focus.
@@ -1137,7 +1137,7 @@ export function ComponentGrid({
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
 				...((expression || isMultilineField(type, field.name)) && {
 					onOpen: (row: DraftRow) => {
-						if (!editsInCell(row)) openExpression.current?.(row);
+						if (!editsInCell(row)) openExpression.current?.(row, field.name);
 					},
 				}),
 				...(editable && {

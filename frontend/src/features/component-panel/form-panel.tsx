@@ -256,10 +256,17 @@ export function FormPanel({
 	const expressive = (field: FieldDescription) =>
 		checkSource !== undefined && isExpressionField(editing.type, field.name);
 	const expressionFirst = row !== undefined && inputs.some(expressive);
+	const focusFrom =
+		mode.kind === "edit" &&
+		mode.from !== undefined &&
+		isMultilineField(editing.type, mode.from) &&
+		!standing
+			? mode.from
+			: undefined;
 	// Once per opening: the field is drawn again when separate values merge, and focus
 	// then stays where the names put it.
 	const [focusExpression, setFocusExpression] = useState(
-		expressionFirst && !standing,
+		expressionFirst && !standing && focusFrom === undefined,
 	);
 	const expressionFocused = useCallback(() => setFocusExpression(false), []);
 	const [blocked, setBlockedKeys] = useState<ReadonlySet<string>>(new Set());
@@ -1240,6 +1247,7 @@ export function FormPanel({
 									invalid={error !== undefined}
 									onText={input.handleChange}
 									multiline={isMultilineField(editing.type, field.name)}
+									autoFocus={focusFrom === field.name}
 									colour={
 										namesCarrier(field) && colours?.has(typed)
 											? (colours.get(typed) ?? null)

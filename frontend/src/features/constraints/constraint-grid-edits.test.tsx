@@ -1049,6 +1049,21 @@ describe("a multi-line description", () => {
 		).not.toBeInTheDocument();
 	});
 
+	test("Enter on it opens the form with the description focused, not the expression", async () => {
+		// Arrange
+		await open();
+		act(() => cell("noted", "description").focus());
+
+		// Act
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
+		const opened = await screen.findByRole("form", { name: "Edit noted" });
+		await waitFor(() =>
+			expect(within(opened).getByLabelText("description")).toHaveFocus(),
+		);
+	});
+
 	test("a one-line description still edits in its cell", async () => {
 		// Arrange
 		await open();

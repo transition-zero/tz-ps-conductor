@@ -1022,6 +1022,11 @@ function reasonText(
 				one: `# row names a ${one} your draft renames`,
 				other: `# rows name ${other} your draft renames`,
 			});
+		case "ambiguous":
+			return plural(count, {
+				one: `# row matches more than one ${one} in your draft`,
+				other: `# rows match more than one ${one} in your draft`,
+			});
 		case "required": {
 			const field = reason.field;
 			return plural(count, {

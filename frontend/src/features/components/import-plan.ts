@@ -285,6 +285,8 @@ export type Reason =
 	| { kind: "other-type" }
 	| { kind: "deleted" }
 	| { kind: "renamed" }
+	// More than one live row holds the name's key, so the row could update either.
+	| { kind: "ambiguous" }
 	| { kind: "cell"; header: string; error: CellError }
 	// The type's own rule refuses the cell; the row's `refusals` says why.
 	| { kind: "invalid"; header: string; field: string }
@@ -596,6 +598,7 @@ export function planImport(
 	const { key } = rule;
 	const heldKeys = new Set([...held].map(key));
 	const live = new Map<string, DraftRow>();
+	const ambiguous = new Set<string>();
 	const deleted = new Set<string>();
 	const givenUp = new Set<string>();
 	for (const row of rows) {
@@ -603,6 +606,7 @@ export function planImport(
 			deleted.add(key(row.body.name));
 			continue;
 		}
+		if (live.has(key(row.body.name))) ambiguous.add(key(row.body.name));
 		live.set(key(row.body.name), row);
 		const given = givenName(row);
 		if (given !== undefined && given !== row.body.name) givenUp.add(key(given));
@@ -654,6 +658,10 @@ export function planImport(
 			(target !== undefined || givenUp.has(key(name)))
 		) {
 			name = taken.free(name);
+			target = undefined;
+		}
+		if (target !== undefined && ambiguous.has(key(name))) {
+			reasons.push({ kind: "ambiguous" });
 			target = undefined;
 		}
 		const free = target === undefined && reasons.length === 0;

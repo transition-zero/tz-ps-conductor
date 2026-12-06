@@ -52,6 +52,8 @@ export type PanelMode =
 			savedAs?: string;
 			// The fields marked as changed in the draft.
 			drafted?: ReadonlySet<string>;
+			// The field it was opened from, focused when it is a multi-line one.
+			from?: string;
 	  }
 	// A host's own loading, failed or missing state for the component `name` of the
 	// type `type`, shown in the body.
