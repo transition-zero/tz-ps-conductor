@@ -7,6 +7,10 @@ import type {
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	getGetNetworkDerivedValueResultsQueryKey,
+	getGetNetworkQueryKey,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
 	getGetNetworkDerivedValueResultsMockHandler,
 	getGetNetworkMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
@@ -71,6 +75,30 @@ const BY_COMPONENT: DerivedValueResult = {
 				component_type: "Generator",
 				component: "South",
 				total: 850,
+				values: null,
+			},
+			{
+				component_type: "Generator",
+				component: "East",
+				total: -12.5,
+				values: null,
+			},
+			{
+				component_type: "Generator",
+				component: "West",
+				total: "-Infinity",
+				values: null,
+			},
+			{
+				component_type: "Generator",
+				component: "Far",
+				total: "Infinity",
+				values: null,
+			},
+			{
+				component_type: "Generator",
+				component: "Unset",
+				total: "NaN",
 				values: null,
 			},
 		],
@@ -142,15 +170,21 @@ const FAILING: DerivedValueResult = {
 	},
 };
 
-const MISSING_MEASURE: DerivedValueResult = {
+const PENDING_MEASURE: DerivedValueResult = {
 	...WIND_SHARE,
-	value: null,
-	problem: {
-		severity: "error",
-		message: "supply has no rows yet.",
-		position: null,
-		end: null,
-	},
+	value: { dimensions: [], rows: [] },
+};
+
+const NO_VALUE_OVER_TIME: DerivedValueResult = {
+	...OVER_TIME,
+	name: "Quiet price",
+	value: { dimensions: ["time"], rows: [] },
+};
+
+const COMPONENT_NAMED: DerivedValueResult = {
+	...BY_COMPONENT,
+	name: "component",
+	unit: "",
 };
 
 const NO_COMPONENTS: DerivedValueResult = {
@@ -311,6 +345,14 @@ function Computing({ network }: { network: Network }) {
 	return <p>{computing ? "computing" : "done"}</p>;
 }
 
+// A read answers in real time, so a poll that follows one is due only once it has.
+async function advanceUntil(done: () => boolean) {
+	for (let at = 0; at < 30 && !done(); at++) {
+		await advance(RUN_POLL_MS);
+		await new Promise((settle) => setTimeout(settle, 50));
+	}
+}
+
 const advance = (ms: number) =>
 	act(async () => vi.advanceTimersByTimeAsync(ms));
 
@@ -350,13 +392,19 @@ test("a figure, a table by component, one over time and both show beside the bui
 		["Generator", "North", "1,842.6"],
 		["Store", "North", "300"],
 		["Generator", "South", "850"],
+		["Generator", "East", "-12.5"],
+		["Generator", "West", "−∞"],
+		["Generator", "Far", "∞"],
+		["Generator", "Unset", "NaN"],
 	]);
 	expect(await gridOf(statistic("System price"), "System price")).toEqual([
 		["Timestep", "Value (£/MWh)"],
 		["2030-01-01 00:00", "40"],
 		["2030-01-01 01:00", "50"],
 	]);
-	expect(await gridOf(statistic("Dispatch"), "Dispatch")).toEqual([
+	expect(
+		await gridOf(statistic("Dispatch"), "Dispatch: North (Generator)"),
+	).toEqual([
 		["Timestep", "Value (MW)"],
 		["2030-01-01 00:00", "10"],
 		["2030-01-01 01:00", "20"],
@@ -386,7 +434,7 @@ test("a statistic over components and time shows the component picked over time,
 	// Assert
 	expect(offered).toEqual(["North (Generator)", "North (Store)", "South"]);
 	await waitFor(async () =>
-		expect(await gridOf(dispatch, "Dispatch")).toEqual([
+		expect(await gridOf(dispatch, "Dispatch: North (Store)")).toEqual([
 			["Timestep", "Value (MW)"],
 			["2030-01-01 00:00", "5"],
 			["2030-01-01 01:00", "7"],
@@ -425,12 +473,10 @@ test("while the solve's measures are still worked out, the values are read again
 	const run: Run = { computing: ["supply"] };
 	const reads = setUp([WIND_SHARE], {
 		run,
-		answer: () => [MISSING_MEASURE],
+		answer: () => [PENDING_MEASURE],
 	});
 	await open();
-	expect(
-		await within(section()).findByText("supply has no rows yet."),
-	).toBeVisible();
+	expect(await within(section()).findByText("—")).toBeVisible();
 	const before = reads.derived.length;
 
 	// Act
@@ -451,10 +497,10 @@ test("once the last measure is worked out, the values are read once more, after 
 	let ready = false;
 	const reads = setUp([WIND_SHARE], {
 		run,
-		answer: () => [ready ? WIND_SHARE : MISSING_MEASURE],
+		answer: () => [ready ? WIND_SHARE : PENDING_MEASURE],
 	});
 	await open();
-	await within(section()).findByText("supply has no rows yet.");
+	await within(section()).findByText("—");
 	run.computing = [];
 	run.probeHold = probe.held;
 	const before = reads.derived.length;
@@ -479,7 +525,7 @@ test("once the last measure is worked out, the values are read once more, after 
 	expect(reads.derived).toHaveLength(settled);
 });
 
-test("the final read replaces a read still in flight that holds the missing-measure answer", async () => {
+test("the final read replaces a read still in flight that holds the pending answer", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const probe = deferred();
@@ -488,10 +534,10 @@ test("the final read replaces a read still in flight that holds the missing-meas
 	let ready = false;
 	const reads = setUp([WIND_SHARE], {
 		run,
-		answer: () => [ready ? WIND_SHARE : MISSING_MEASURE],
+		answer: () => [ready ? WIND_SHARE : PENDING_MEASURE],
 	});
 	await open();
-	await within(section()).findByText("supply has no rows yet.");
+	await within(section()).findByText("—");
 	run.computing = [];
 	run.probeHold = probe.held;
 	run.derivedHold = poll.held;
@@ -512,7 +558,7 @@ test("the final read replaces a read still in flight that holds the missing-meas
 	expect(
 		await within(await found("Wind share")).findByText("42.5"),
 	).toBeVisible();
-	expect(screen.queryByText("supply has no rows yet.")).toBeNull();
+	expect(within(section()).queryByText("—")).toBeNull();
 });
 
 test("the values are first read after the measures read has answered, so a read cannot start before the backfill state is known", async () => {
@@ -570,6 +616,10 @@ test("Export CSV writes one statistic: a figure, by component, over time, and bo
 		"Generator,North,1842.6",
 		"Store,North,300",
 		"Generator,South,850",
+		"Generator,East,-12.5",
+		"Generator,West,-Infinity",
+		"Generator,Far,Infinity",
+		"Generator,Unset,NaN",
 	]);
 	expect(overTime).toEqual([
 		"timestep,System price (£/MWh)",
@@ -767,14 +817,14 @@ test("a server that keeps no run measures still shows the statistics, and reads 
 	expect(reads.measures).toEqual([]);
 });
 
-test("a solve whose results are no longer kept says so in the section", async () => {
+test("a read that finds the version unsolved shows the no-solve state", async () => {
 	// Arrange
 	setUp([WIND_SHARE], {
 		answer: () =>
 			problem(
 				409,
-				"/problems/results-expired",
-				"Run run-1's results are no longer available.",
+				"/problems/network-not-solved",
+				"The version carries no results.",
 			),
 	});
 
@@ -782,12 +832,46 @@ test("a solve whose results are no longer kept says so in the section", async ()
 	await open();
 
 	// Assert
-	const expired = await within(section()).findByRole("alert");
-	expect(expired).toHaveTextContent("This solve's results are no longer kept");
-	expect(expired).toHaveTextContent(
-		"Run run-1's results are no longer available.",
+	expect(
+		await within(section()).findByText("Solve the network to see its value."),
+	).toBeVisible();
+	expect(within(section()).queryByRole("alert")).toBeNull();
+	expect(within(statistic("Wind share")).getByText("%")).toBeVisible();
+});
+
+test("a refresh that failed keeps the values shown, says so, and Try again reads again", async () => {
+	// Arrange
+	let failing = false;
+	setUp([WIND_SHARE], {
+		answer: () =>
+			failing
+				? problem(500, "/problems/internal", "The warehouse did not answer.")
+				: [WIND_SHARE],
+	});
+	const { queryClient } = await open();
+	await within(await found("Wind share")).findByText("42.5");
+	failing = true;
+	await act(async () => {
+		await queryClient.invalidateQueries({
+			queryKey: getGetNetworkDerivedValueResultsQueryKey("gb", "zonal"),
+		});
+	});
+	const alert = await within(section()).findByRole("alert");
+	expect(alert).toHaveTextContent("Couldn't read the custom statistics.");
+	expect(alert).toHaveTextContent("The warehouse did not answer.");
+	expect(within(statistic("Wind share")).getByText("42.5")).toBeVisible();
+
+	// Act
+	failing = false;
+	await userEvent.click(
+		within(alert).getByRole("button", { name: "Try again" }),
 	);
-	expect(within(section()).queryByRole("grid")).toBeNull();
+
+	// Assert
+	await waitFor(() =>
+		expect(within(section()).queryByRole("alert")).toBeNull(),
+	);
+	expect(within(statistic("Wind share")).getByText("42.5")).toBeVisible();
 });
 
 test("a failed read says so, and Try again reads again", async () => {
@@ -824,7 +908,7 @@ test("a first read that outlasts the measures poll is replaced by a fresh one wh
 	let ready = false;
 	const reads = setUp([WIND_SHARE], {
 		run,
-		answer: () => [ready ? WIND_SHARE : MISSING_MEASURE],
+		answer: () => [ready ? WIND_SHARE : PENDING_MEASURE],
 	});
 	await open();
 	await waitFor(() => expect(reads.derived).toHaveLength(1));
@@ -840,19 +924,19 @@ test("a first read that outlasts the measures poll is replaced by a fresh one wh
 	expect(
 		await within(await found("Wind share")).findByText("42.5"),
 	).toBeVisible();
-	expect(screen.queryByText("supply has no rows yet.")).toBeNull();
+	expect(within(section()).queryByText("—")).toBeNull();
 });
 
-test("a cached answer that still holds a missing-measure problem is read again when its version is revisited after the measures read says done", async () => {
+test("a cached answer that still holds a pending value is read again when its version is revisited after the measures read says done", async () => {
 	// Arrange
 	const run: Run = { computing: ["supply"] };
 	let ready = false;
 	const reads = setUp([WIND_SHARE], {
 		run,
-		answer: () => [ready ? WIND_SHARE : MISSING_MEASURE],
+		answer: () => [ready ? WIND_SHARE : PENDING_MEASURE],
 	});
 	const { queryClient, router } = await open();
-	await within(section()).findByText("supply has no rows yet.");
+	await within(section()).findByText("—");
 	ready = true;
 	run.computing = [];
 	queryClient.setQueryData(
@@ -880,10 +964,10 @@ test("a cached answer that still holds a missing-measure problem is read again w
 
 	// Assert
 	await waitFor(() => expect(reads.derived.length).toBeGreaterThan(before));
-	expect(screen.queryByText("supply has no rows yet.")).toBeNull();
+	expect(within(section()).queryByText("—")).toBeNull();
 });
 
-test("a measures read that failed is read again while a statistic holds a problem, and the values follow it once it answers", async () => {
+test("a measures read that failed is read again while it has failed, and the values follow it once it answers", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const run: Run = {
@@ -894,23 +978,26 @@ test("a measures read that failed is read again while a statistic holds a proble
 	let ready = false;
 	const reads = setUp([WIND_SHARE], {
 		run,
-		answer: () => [ready ? WIND_SHARE : MISSING_MEASURE],
+		answer: () => [ready ? WIND_SHARE : PENDING_MEASURE],
 	});
 	await open();
-	await within(section()).findByText("supply has no rows yet.");
-	const asked = () => reads.events.filter((each) => each === "probe:refused");
+	await within(section()).findByText("—");
+	const count = (event: string) =>
+		reads.events.filter((each) => each === event).length;
+	const asked = () => count("probe:refused");
 
-	await advance(RUN_POLL_MS + 1000);
-	await waitFor(() => expect(asked().length).toBeGreaterThan(1));
+	await advanceUntil(() => asked() > 1);
+	expect(asked()).toBeGreaterThan(1);
 	const probe = deferred();
 	run.probeAnswers = undefined;
 	run.probeHold = probe.held;
 	const before = reads.derived.length;
-	await advance(RUN_POLL_MS + 1000);
-	await waitFor(() => {
-		expect(reads.events.at(-1)).toBe("probe:asked");
-		expect(reads.derived.length).toBeGreaterThan(before);
-	});
+	const askedBefore = count("probe:asked");
+	await advanceUntil(
+		() => count("probe:asked") > askedBefore && reads.derived.length > before,
+	);
+	expect(count("probe:asked")).toBeGreaterThan(askedBefore);
+	expect(reads.derived.length).toBeGreaterThan(before);
 
 	// Act
 	ready = true;
@@ -922,7 +1009,7 @@ test("a measures read that failed is read again while a statistic holds a proble
 	).toBeVisible();
 });
 
-test("while a measures read has failed, a statistic that holds a problem is read again on each poll, and one that holds none is not", async () => {
+test("while a measures read has failed, the values are read again on each poll, whatever they hold", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const run: Run = {
@@ -930,27 +1017,19 @@ test("while a measures read has failed, a statistic that holds a problem is read
 		probeAnswers: () =>
 			problem(500, "/problems/internal", "The warehouse did not answer."),
 	};
-	let answered: DerivedValueResult[] = [MISSING_MEASURE];
-	const reads = setUp([WIND_SHARE], { run, answer: () => answered });
+	const reads = setUp([WIND_SHARE], { run });
 	await open();
-	await within(section()).findByText("supply has no rows yet.");
-	const before = reads.derived.length;
-	await advance(RUN_POLL_MS + 1000);
-	await waitFor(() => expect(reads.derived.length).toBeGreaterThan(before));
-	answered = [WIND_SHARE];
-	await advance(RUN_POLL_MS + 1000);
 	await within(await found("Wind share")).findByText("42.5");
-	await advance(RUN_POLL_MS + 1000);
-	const settled = reads.derived.length;
+	const before = reads.derived.length;
 
 	// Act
-	await advance(RUN_POLL_MS * 2);
+	await advanceUntil(() => reads.derived.length > before);
 
 	// Assert
-	expect(reads.derived).toHaveLength(settled);
+	expect(reads.derived.length).toBeGreaterThan(before);
 });
 
-test("a measures read refused for kept results shows the statistics, and nothing is read again even while one holds a problem", async () => {
+test("a measures read refused for kept results shows the statistics, and nothing is read again even while a value is pending", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const run: Run = {
@@ -962,15 +1041,13 @@ test("a measures read refused for kept results shows the statistics, and nothing
 				"Run run-1's results are no longer available.",
 			),
 	};
-	const reads = setUp([WIND_SHARE], { run, answer: () => [MISSING_MEASURE] });
+	const reads = setUp([WIND_SHARE], { run, answer: () => [PENDING_MEASURE] });
 
 	// Act
 	await open();
 
 	// Assert
-	expect(
-		await within(section()).findByText("supply has no rows yet."),
-	).toBeVisible();
+	expect(await within(section()).findByText("—")).toBeVisible();
 	const settled = {
 		derived: reads.derived.length,
 		events: reads.events.length,
@@ -994,4 +1071,74 @@ test("the hook says whether the run's measures are still being worked out", asyn
 
 	// Assert
 	expect(await screen.findByText("done")).toBeVisible();
+});
+
+test("a statistic over time that holds no value says so without naming a component", async () => {
+	// Arrange
+	setUp([NO_VALUE_OVER_TIME]);
+
+	// Act
+	await open();
+
+	// Assert
+	const quiet = await within(section()).findByRole("article", {
+		name: "Quiet price",
+	});
+	expect(within(quiet).getByText("No value")).toBeVisible();
+	expect(within(quiet).queryByText("No component matched")).toBeNull();
+	expect(within(quiet).getByText("£/MWh")).toBeVisible();
+});
+
+test("a by-component CSV keeps its value header apart from the key headers, even for a statistic named component", async () => {
+	// Arrange
+	setUp([COMPONENT_NAMED]);
+	await open();
+	await found("component");
+
+	// Act
+	await userEvent.click(
+		within(statistic("component")).getByRole("button", {
+			name: "Export CSV for component",
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(((await downloads[0]?.text) ?? "").split(/\r?\n/)[0]).toBe(
+		"component_type,component,component (value)",
+	);
+});
+
+test("a new solve on a warehouse that keeps no versions is read only after its own measures read answers", async () => {
+	// Arrange
+	const run: Run = { computing: [] };
+	const reads = setUp([WIND_SHARE], { unversioned: true, run });
+	const { queryClient } = await open();
+	await within(await found("Wind share")).findByText("42.5");
+	const before = reads.derived.length;
+	const probe = deferred();
+	run.probeHold = probe.held;
+
+	// Act
+	await act(async () => {
+		queryClient.setQueryData(getGetNetworkQueryKey("gb", "zonal"), {
+			...reads.network,
+			version_id: null,
+			results_run_id: "run-2",
+		});
+	});
+
+	// Assert
+	await waitFor(() => expect(reads.measures).toContain("run-2"));
+	expect(
+		await within(section()).findByRole("status", {
+			name: "Loading custom statistics",
+		}),
+	).toBeVisible();
+	expect(reads.derived).toHaveLength(before);
+	probe.release();
+	await waitFor(() => expect(reads.derived.length).toBeGreaterThan(before));
+	expect(
+		await within(await found("Wind share")).findByText("42.5"),
+	).toBeVisible();
 });

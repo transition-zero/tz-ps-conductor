@@ -106,7 +106,7 @@ export function CustomStatisticValue({
 	if (value.rows.length === 0)
 		return (
 			<p className="text-foreground-secondary text-sm">
-				{t`No component matched`}
+				{byComponent ? t`No component matched` : t`No value`}
 			</p>
 		);
 	const choiceLabel = ({
@@ -117,9 +117,14 @@ export function CustomStatisticValue({
 		sharedName && componentType !== null
 			? t`${component} (${componentType})`
 			: component;
+	const chosenChoice = choices.find(({ key }) => key === chosen);
+	const gridLabel =
+		byComponent && overTime && chosenChoice !== undefined
+			? t`${name}: ${choiceLabel(chosenChoice)}`
+			: name;
 	const grid = (
 		<DataGrid
-			aria-label={name}
+			aria-label={gridLabel}
 			look="sheet"
 			compact
 			fitContent

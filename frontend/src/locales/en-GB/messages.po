@@ -1627,6 +1627,11 @@ msgstr "{name} now has a newer version, so nothing was solved."
 msgid "{name} spans several lines"
 msgstr "{name} spans several lines"
 
+#. placeholder {0}: choiceLabel(chosenChoice)
+#: src/features/statistics/custom-statistic-value.tsx
+msgid "{name}: {0}"
+msgstr "{name}: {0}"
+
 #: src/features/components/utils.ts
 msgid "{name}: {error}"
 msgstr "{name}: {error}"
@@ -6633,6 +6638,7 @@ msgstr "No timestep needs filling."
 msgid "No unit into {unit}"
 msgstr "No unit into {unit}"
 
+#: src/features/statistics/custom-statistic-value.tsx
 #: src/features/visualisation/filter-values.tsx
 #: src/features/visualisation/page-filter.tsx
 msgid "No value"

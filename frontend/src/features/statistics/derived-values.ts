@@ -1,9 +1,8 @@
 import type { I18n } from "@lingui/core";
-import { keepPreviousData, queryOptions } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
 import type {
 	DerivedValueCellRow,
 	DerivedValueCells,
-	DerivedValueResults,
 	ExtendedFloat,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
@@ -13,30 +12,33 @@ import {
 import Papa from "papaparse";
 import { guardFormula } from "@/components/data-grid/formula-guard";
 import { RUN_POLL_MS } from "@/features/runs/constants";
+import { problemOf } from "@/lib/errors";
 import { shownNumber } from "@/lib/format-number";
 
 type Cell = ExtendedFloat | null | undefined;
 
-export const holdsProblem = (data: DerivedValueResults | undefined) =>
-	data?.derived_values.some(({ problem }) => problem !== null) ?? false;
+export const isNotSolved = (error: unknown) =>
+	problemOf(error)?.type === "/problems/network-not-solved";
 
 export function derivedValuesQueryOptions(
 	project: string,
 	name: string,
 	version: string | null | undefined,
+	runId: string | undefined,
 	{ computing, probeFailed }: { computing: boolean; probeFailed: boolean },
 ) {
-	// An unversioned warehouse keeps one version, which a read with none names.
+	// An unversioned warehouse keeps one version, which a read with none names; there a
+	// new solve changes only the run, so the run is part of the key. It comes after the
+	// SDK's key, which a write invalidates by its path.
 	const params = version ? { version } : undefined;
 	return queryOptions({
-		queryKey: getGetNetworkDerivedValueResultsQueryKey(project, name, params),
+		queryKey: [
+			...getGetNetworkDerivedValueResultsQueryKey(project, name, params),
+			{ run: runId },
+		],
 		queryFn: ({ signal }) =>
 			getNetworkDerivedValueResults(project, name, params, { signal }),
-		placeholderData: keepPreviousData,
-		refetchInterval: ({ state }) =>
-			computing || (probeFailed && holdsProblem(state.data))
-				? RUN_POLL_MS
-				: false,
+		refetchInterval: computing || probeFailed ? RUN_POLL_MS : false,
 	});
 }
 
@@ -132,11 +134,19 @@ export function statisticCsv(
 ): string {
 	const byComponent = dimensions.includes("components");
 	const overTime = dimensions.includes("time");
+	const keys = [
+		...(byComponent ? ["component_type", "component"] : []),
+		...(overTime ? ["timestep"] : []),
+	];
+	const header = unit === "" ? name : `${name} (${unit})`;
 	return Papa.unparse({
 		fields: [
-			...(byComponent ? ["component_type", "component"] : []),
-			...(overTime ? ["timestep"] : []),
-			guardFormula(unit === "" ? name : `${name} (${unit})`),
+			...keys,
+			guardFormula(
+				keys.some((key) => key.toLowerCase() === header.toLowerCase())
+					? `${header} (value)`
+					: header,
+			),
 		],
 		data: rows.flatMap((row) => {
 			const own = byComponent

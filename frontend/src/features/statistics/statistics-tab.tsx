@@ -75,7 +75,7 @@ export function StatisticsTab({
 						onGroupChange={onGroupChange}
 					/>
 					<CustomStatistics
-						key={`${project}/${name}/${network.data.version_id}/custom`}
+						key={`${project}/${name}/${network.data.version_id}/${network.data.results_run_id}/custom`}
 						network={network.data}
 						earlier={version !== undefined}
 					/>
