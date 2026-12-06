@@ -90,6 +90,9 @@ export function CustomStatisticPanel() {
 			unsavedNow.current && current.pathname !== next.pathname,
 		withResolver: true,
 		enableBeforeUnload: false,
+		// The panel is mounted on every page, and a registered blocker makes every
+		// navigation in the app wait on it.
+		disabled: !unsaved,
 	});
 	const [asking, setAsking] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
