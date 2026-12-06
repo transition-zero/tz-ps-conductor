@@ -54,7 +54,11 @@ export function CustomStatisticsSummary({
 					{t`Custom statistics`}
 				</h3>
 				{!earlier && (
-					<AddCustomStatistic project={network.project} name={network.name} />
+					<AddCustomStatistic
+						project={network.project}
+						name={network.name}
+						place="card"
+					/>
 				)}
 			</div>
 			{body}

@@ -8030,6 +8030,14 @@ msgstr "Saves a new version"
 msgid "Saves a new version; the solve's results are kept"
 msgstr "Saves a new version; the solve's results are kept"
 
+#: src/features/statistics/custom-statistic-panel.tsx
+msgid "Saves the network"
+msgstr "Saves the network"
+
+#: src/features/statistics/custom-statistic-panel.tsx
+msgid "Saves the network; the solve's results are kept"
+msgstr "Saves the network; the solve's results are kept"
+
 #. placeholder {0}: i18n.number(number + 1)
 #: src/features/statistics/custom-statistic-panel.tsx
 msgid "Saves v{0}"
@@ -8759,6 +8767,7 @@ msgstr "Status"
 msgid "Step"
 msgstr "Step"
 
+#: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/statistics/custom-statistics-summary.tsx
 msgid "Still being worked out"
 msgstr "Still being worked out"

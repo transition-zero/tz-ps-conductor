@@ -88,7 +88,11 @@ export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
 					{t`Custom statistics`}
 				</h2>
 				{!earlier && (
-					<AddCustomStatistic project={network.project} name={network.name} />
+					<AddCustomStatistic
+						project={network.project}
+						name={network.name}
+						place="tab"
+					/>
 				)}
 			</div>
 			{body}

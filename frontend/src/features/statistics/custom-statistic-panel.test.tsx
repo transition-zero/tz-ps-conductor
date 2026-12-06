@@ -21,10 +21,12 @@ import {
 	getQueryRunMeasuresMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { RUN_POLL_MS } from "@/features/runs/constants";
 import { arrange, NETWORK } from "@/test/components";
 import { gridText } from "@/test/grid-text";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -45,6 +47,13 @@ const SOLAR = {
 	expression: "sum(supply(Generator))",
 	unit: "MWh",
 	description: "Supply from every generator.",
+};
+
+const OTHER_TAB: DerivedValue = {
+	name: "Gas share",
+	expression: 'sum(supply(Generator[carrier="gas"])) / sum(supply(Generator))',
+	unit: "%",
+	description: "",
 };
 
 const VALUES: Record<string, number> = {
@@ -80,7 +89,18 @@ interface SetUp {
 	preview?: Pick<DerivedValueResult, "value" | "problem">;
 	refuseWrite?: () => Response | undefined;
 	unversioned?: boolean;
+	// Answers the calculation's `call`th request (from 0) in place of `preview`.
+	calculate?: (
+		expression: string,
+		call: number,
+	) => Response | (Outcome & { measures_computing?: string[] });
+	// The version's derived-values read answers once this settles.
+	savedHold?: Promise<void>;
+	// A write answers once this settles.
+	writeHold?: Promise<void>;
 }
+
+type Outcome = Pick<DerivedValueResult, "value" | "problem">;
 
 function setUp({
 	solved = true,
@@ -89,6 +109,9 @@ function setUp({
 	preview = { value: figure(1250), problem: null },
 	refuseWrite,
 	unversioned = false,
+	calculate,
+	savedHold,
+	writeHold,
 }: SetUp = {}) {
 	const network = arrange({
 		counts: {},
@@ -145,22 +168,25 @@ function setUp({
 				measures_unavailable: [],
 			};
 		}),
-		getGetNetworkDerivedValueResultsMockHandler(() => ({
-			version_id: state.version,
-			authoring_run_id: "run-1",
-			timesteps: [],
-			derived_values: state.derived.map((each) => ({
-				name: each.name,
-				expression: each.expression,
-				unit: each.unit ?? "",
-				description: each.description ?? "",
-				value: figure(VALUES[each.name] ?? 0),
-				problem: null,
-			})),
-			measures_computing: [],
-			measures_unavailable: [],
-			is_live: live,
-		})),
+		getGetNetworkDerivedValueResultsMockHandler(async () => {
+			await savedHold;
+			return {
+				version_id: state.version,
+				authoring_run_id: "run-1",
+				timesteps: [],
+				derived_values: state.derived.map((each) => ({
+					name: each.name,
+					expression: each.expression,
+					unit: each.unit ?? "",
+					description: each.description ?? "",
+					value: figure(VALUES[each.name] ?? 0),
+					problem: null,
+				})),
+				measures_computing: [],
+				measures_unavailable: [],
+				is_live: live,
+			};
+		}),
 		getGetRunMockHandler(
 			getGetRunResponseMock({
 				id: "run-1",
@@ -183,6 +209,15 @@ function setUp({
 		getCalculateRunDerivedValuesMockHandler(async ({ params, request }) => {
 			const body = (await request.json()) as NetworkDerivedValues;
 			calls.previews.push({ run: String(params.id), body });
+			const answered = calculate?.(
+				body.derived_values[0]?.expression ?? "",
+				calls.previews.length - 1,
+			);
+			if (answered instanceof Response) throw answered;
+			const {
+				measures_computing = [],
+				...outcome
+			}: Outcome & { measures_computing?: string[] } = answered ?? preview;
 			return {
 				version_id: "v7",
 				authoring_run_id: "run-1",
@@ -192,9 +227,9 @@ function setUp({
 					expression: each.expression,
 					unit: each.unit ?? "",
 					description: each.description ?? "",
-					...preview,
+					...outcome,
 				})),
-				measures_computing: [],
+				measures_computing,
 				measures_unavailable: [],
 				is_live: live,
 			};
@@ -202,6 +237,7 @@ function setUp({
 		getWriteNetworkDerivedValuesMockHandler(async ({ request }) => {
 			const body = (await request.json()) as NetworkDerivedValues;
 			calls.writes.push({ ifMatch: request.headers.get("If-Match"), body });
+			await writeHold;
 			const refusal = refuseWrite?.();
 			if (refusal !== undefined) throw refusal;
 			state.version = "v8";
@@ -211,6 +247,10 @@ function setUp({
 	);
 	return { calls, state };
 }
+
+afterEach(() => {
+	vi.useRealTimers();
+});
 
 const card = () => screen.findByRole("region", { name: "Statistics" });
 const panel = () =>
@@ -272,6 +312,53 @@ const save = (dialog: HTMLElement) =>
 
 const checked = (dialog: HTMLElement) =>
 	within(dialog).findByText("Checks out");
+
+const valueBox = (dialog: HTMLElement) =>
+	within(within(dialog).getByRole("region", { name: "Value" }));
+
+const closed = () =>
+	waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Add custom statistic" }),
+		).toBeNull(),
+	);
+
+const cardAdd = async () =>
+	within(await card()).getByRole("button", { name: "Add custom statistic" });
+
+const tabAdd = () =>
+	within(screen.getByRole("region", { name: "Custom statistics" })).getByRole(
+		"button",
+		{ name: "Add custom statistic" },
+	);
+
+function deferred() {
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	return { held, release };
+}
+
+function noRunValues() {
+	server.use(
+		getGetCapabilitiesMockHandler({
+			network_history: { is_available: true, reason: "configured", detail: "" },
+			run_measures: {
+				is_available: false,
+				reason: "storage-keeps-no-measures",
+				detail: "This warehouse keeps no run measures.",
+			},
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: [],
+			},
+			mcp_server: { is_available: false, reason: "configured", detail: "" },
+		}),
+	);
+}
 
 test("a check error keeps Save off and says what is wrong", async () => {
 	// Arrange
@@ -365,6 +452,9 @@ test("on a warehouse that keeps no versions, a saved statistic shows its value o
 	const dialog = await addFromCard();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
+	expect(
+		within(dialog).getByText("Saves the network; the solve's results are kept"),
+	).toBeVisible();
 
 	// Act
 	await userEvent.click(save(dialog));
@@ -479,42 +569,309 @@ test("a network too big to work out live waits for Preview", async () => {
 	expect(calls.previews).toHaveLength(1);
 });
 
-test("a server that keeps no run values previews nothing, says why, and still saves", async () => {
+test("a server that keeps no run values still works out an expression that reads no stored measure", async () => {
 	// Arrange
-	const { calls } = setUp();
-	server.use(
-		getGetCapabilitiesMockHandler({
-			network_history: { is_available: true, reason: "configured", detail: "" },
-			run_measures: {
-				is_available: false,
-				reason: "storage-keeps-no-measures",
-				detail: "This warehouse keeps no run measures.",
+	const { calls } = setUp({
+		calculate: () => ({ value: figure(3), problem: null }),
+	});
+	noRunValues();
+	await openOverview();
+	const dialog = await addFromCard();
+
+	// Act
+	await fill(dialog, { name: "Three", expression: "1 + 2" });
+
+	// Assert
+	expect(await valueBox(dialog).findByText("3")).toBeVisible();
+	expect(calls.previews).toHaveLength(1);
+	expect(save(dialog)).toBeEnabled();
+});
+
+test("a server that keeps no run values shows the calculation's problem for an expression that needs one, and still saves", async () => {
+	// Arrange
+	const { calls } = setUp({
+		calculate: () => ({
+			value: null,
+			problem: {
+				severity: "error",
+				message: "supply needs run values, which this server does not keep.",
+				position: null,
+				end: null,
 			},
-			network_files: {
-				is_available: true,
-				reason: "configured",
-				detail: "",
-				formats: [],
-			},
-			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
-	);
+	});
+	noRunValues();
 	await openOverview();
 	const dialog = await addFromCard();
 
 	// Act
 	await fill(dialog, SOLAR);
-	await checked(dialog);
 
 	// Assert
-	const value = within(within(dialog).getByRole("region", { name: "Value" }));
 	expect(
-		value.getByText("This warehouse keeps no run measures."),
+		await valueBox(dialog).findByText(
+			"supply needs run values, which this server does not keep.",
+		),
 	).toBeVisible();
-	expect(value.queryByRole("button", { name: "Preview" })).toBeNull();
 	await userEvent.click(save(dialog));
 	await waitFor(() => expect(calls.writes).toHaveLength(1));
-	expect(calls.previews).toEqual([]);
+});
+
+test("a value read while its measure is still worked out is worked out again until it is done", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const { calls } = setUp({
+		calculate: (_, call) =>
+			call === 0
+				? {
+						value: { dimensions: [], rows: [] },
+						problem: null,
+						measures_computing: ["supply"],
+					}
+				: { value: figure(1250), problem: null },
+	});
+	await openOverview();
+	const dialog = await addFromCard();
+
+	// Act
+	await fill(dialog, SOLAR);
+
+	// Assert
+	expect(
+		await valueBox(dialog).findByText("Still being worked out"),
+	).toBeVisible();
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	expect(await valueBox(dialog).findByText("1,250")).toBeVisible();
+	expect(calls.previews).toHaveLength(2);
+});
+
+test("a Preview that failed can be asked again", async () => {
+	// Arrange
+	setUp({
+		live: false,
+		calculate: (_, call) =>
+			call === 0
+				? problem(503, "/problems/storage-unavailable", "The server is busy.")
+				: { value: figure(1250), problem: null },
+	});
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+	const preview = () =>
+		valueBox(dialog).getByRole("button", { name: "Preview" });
+	await userEvent.click(preview());
+	expect(
+		await valueBox(dialog).findByText("The server is busy."),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(preview());
+
+	// Assert
+	expect(await valueBox(dialog).findByText("1,250")).toBeVisible();
+});
+
+test("an edit after a live value hides it until the new text checks, then works the new text out", async () => {
+	// Arrange
+	const { calls } = setUp({ live: true });
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await valueBox(dialog).findByText("1,250");
+
+	// Act
+	await userEvent.type(
+		within(dialog).getByRole("textbox", { name: "expression" }),
+		" + 1",
+	);
+
+	// Assert
+	expect(valueBox(dialog).queryByText("1,250")).toBeNull();
+	expect(await valueBox(dialog).findByText("1,250")).toBeVisible();
+	expect(calls.previews.at(-1)?.body.derived_values[0]?.expression).toBe(
+		`${SOLAR.expression} + 1`,
+	);
+});
+
+test("an edit after a Preview turns Preview back on once the new text checks", async () => {
+	// Arrange
+	setUp({ live: false });
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+	const preview = () =>
+		valueBox(dialog).getByRole("button", { name: "Preview" });
+	await userEvent.click(preview());
+	await valueBox(dialog).findByText("1,250");
+	expect(preview()).toBeDisabled();
+
+	// Act
+	await userEvent.type(
+		within(dialog).getByRole("textbox", { name: "expression" }),
+		" + 1",
+	);
+
+	// Assert
+	expect(valueBox(dialog).queryByText("1,250")).toBeNull();
+	await waitFor(() => expect(preview()).toBeEnabled());
+});
+
+test("until the saved values say whether the network is small enough, the panel neither works a value out nor offers Preview", async () => {
+	// Arrange
+	const saved = deferred();
+	const { calls } = setUp({ live: true, savedHold: saved.held });
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+
+	// Act
+	const before = {
+		preview: valueBox(dialog).queryByRole("button", { name: "Preview" }),
+		live: valueBox(dialog).queryByText("Updates as you type"),
+		previews: calls.previews.length,
+	};
+	saved.release();
+
+	// Assert
+	expect(before).toEqual({ preview: null, live: null, previews: 0 });
+	expect(
+		await valueBox(dialog).findByText("Updates as you type"),
+	).toBeVisible();
+	expect(await valueBox(dialog).findByText("1,250")).toBeVisible();
+});
+
+test("the fields are read only while the save is sent", async () => {
+	// Arrange
+	const write = deferred();
+	setUp({ writeHold: write.held });
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	const at = within(dialog);
+	await waitFor(() =>
+		expect(at.getByRole("textbox", { name: "name" })).toBeDisabled(),
+	);
+	expect(at.getByRole("textbox", { name: "unit" })).toBeDisabled();
+	expect(at.getByRole("textbox", { name: "description" })).toBeDisabled();
+	expect(at.getByRole("textbox", { name: "expression" })).toHaveAttribute(
+		"readonly",
+	);
+	write.release();
+	await closed();
+});
+
+test("the panel opens with the name field focused", async () => {
+	// Arrange
+	setUp();
+	await openOverview();
+
+	// Act
+	const dialog = await addFromCard();
+
+	// Assert
+	await waitFor(() =>
+		expect(within(dialog).getByRole("textbox", { name: "name" })).toHaveFocus(),
+	);
+});
+
+test("Escape with input asks before discarding, and Discard returns focus to the card's Add", async () => {
+	// Arrange
+	setUp();
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, { unit: "MWh" });
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	const asking = await screen.findByRole("dialog", {
+		name: "Discard your input?",
+	});
+	await userEvent.click(
+		within(asking).getByRole("button", { name: "Discard" }),
+	);
+	await closed();
+	await waitFor(async () => expect(await cardAdd()).toHaveFocus());
+});
+
+test("the close button with input asks before discarding", async () => {
+	// Arrange
+	setUp();
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, { unit: "MWh" });
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+
+	// Assert
+	const asking = await screen.findByRole("dialog", {
+		name: "Discard your input?",
+	});
+	await userEvent.click(
+		within(asking).getByRole("button", { name: "Keep editing" }),
+	);
+	expect(
+		within(await panel()).getByRole("textbox", { name: "unit" }),
+	).toHaveValue("MWh");
+});
+
+test("Cancel returns focus to the card's Add", async () => {
+	// Arrange
+	setUp();
+	await openOverview();
+	const dialog = await addFromCard();
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	await closed();
+	await waitFor(async () => expect(await cardAdd()).toHaveFocus());
+});
+
+test("a save from the card returns focus to the card's Add", async () => {
+	// Arrange
+	setUp();
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await closed();
+	await waitFor(async () => expect(await cardAdd()).toHaveFocus());
+});
+
+test("a save from the tab returns focus to the tab's Add, drawn again for the new version", async () => {
+	// Arrange
+	setUp();
+	await openTab();
+	const opener = await waitFor(tabAdd);
+	const dialog = await addFromTab();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await closed();
+	await waitFor(() => expect(tabAdd()).toHaveFocus());
+	expect(opener.isConnected).toBe(false);
 });
 
 test("a save refused because the network changed asks to reload, and the next save names the version Reload read", async () => {
@@ -540,6 +897,7 @@ test("a save refused because the network changed asks to reload, and the next sa
 	).toBeVisible();
 	refuse = false;
 	state.version = "v9";
+	state.derived = [WIND_SHARE, OTHER_TAB];
 	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
 	await waitFor(() =>
 		expect(
@@ -550,6 +908,11 @@ test("a save refused because the network changed asks to reload, and the next sa
 	await userEvent.click(save(dialog));
 	await waitFor(() => expect(calls.writes).toHaveLength(2));
 	expect(calls.writes[1]?.ifMatch).toBe('"v9"');
+	expect(calls.writes[1]?.body.derived_values).toEqual([
+		WIND_SHARE,
+		OTHER_TAB,
+		SOLAR,
+	]);
 });
 
 test("a name another custom statistic holds, in any case, is refused before saving", async () => {

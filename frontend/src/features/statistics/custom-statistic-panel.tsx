@@ -5,7 +5,6 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type {
 	DerivedValue,
 	Network,
@@ -37,6 +36,8 @@ import {
 	networkOverviewQueryOptions,
 	refusalOf,
 } from "@/features/networks/utils";
+import { RUN_POLL_MS } from "@/features/runs/constants";
+import { addButton } from "@/features/statistics/add-custom-statistic";
 import { CustomStatisticValue } from "@/features/statistics/custom-statistic-value";
 import { derivedValuesQueryOptions } from "@/features/statistics/derived-values";
 import { useCustomStatisticPanel } from "@/features/statistics/use-custom-statistic-panel";
@@ -68,6 +69,7 @@ const noRefusal = () => undefined;
 export function CustomStatisticPanel() {
 	const { t } = useLingui();
 	const target = useCustomStatisticPanel((state) => state.target);
+	const opener = useCustomStatisticPanel((state) => state.opener);
 	const close = useCustomStatisticPanel((state) => state.close);
 	const [unsaved, setUnsaved] = useState(false);
 	const [asking, setAsking] = useState(false);
@@ -88,7 +90,12 @@ export function CustomStatisticPanel() {
 					if (!next) requestClose();
 				}}
 			>
-				<DrawerContent initialFocus={() => document.getElementById(nameId)}>
+				<DrawerContent
+					initialFocus={() => document.getElementById(nameId)}
+					// A save redraws the place it opened from for the new version, so its Add is
+					// found again rather than kept.
+					finalFocus={() => addButton(opener)}
+				>
 					<DrawerHeader>
 						<DrawerTitle>{t`Add custom statistic`}</DrawerTitle>
 						<DrawerClose
@@ -280,11 +287,15 @@ function CustomStatisticForm({
 	};
 
 	let saves: string;
-	if (base.runId === undefined)
-		saves =
-			number === undefined
-				? t`Saves a new version`
-				: t`Saves v${i18n.number(number + 1)}`;
+	if (base.runId === undefined) {
+		if (base.version === undefined) saves = t`Saves the network`;
+		else
+			saves =
+				number === undefined
+					? t`Saves a new version`
+					: t`Saves v${i18n.number(number + 1)}`;
+	} else if (base.version === undefined)
+		saves = t`Saves the network; the solve's results are kept`;
 	else
 		saves =
 			number === undefined
@@ -333,6 +344,7 @@ function CustomStatisticForm({
 									aria-describedby={
 										nameError === undefined ? undefined : `${nameId}-error`
 									}
+									disabled={submitting}
 									value={field.state.value}
 									onBlur={field.handleBlur}
 									onChange={(event) => field.handleChange(event.target.value)}
@@ -354,6 +366,7 @@ function CustomStatisticForm({
 								required
 								value={field.state.value}
 								onChange={field.handleChange}
+								{...(submitting && { readOnly: true as const })}
 								onBlur={field.handleBlur}
 								check={check}
 							/>
@@ -371,6 +384,7 @@ function CustomStatisticForm({
 										id={`${nameId}-unit`}
 										className="h-11.5 rounded-lg px-3"
 										autoComplete="off"
+										disabled={submitting}
 										value={field.state.value}
 										onBlur={field.handleBlur}
 										onChange={(event) => field.handleChange(event.target.value)}
@@ -389,6 +403,7 @@ function CustomStatisticForm({
 								<Textarea
 									id={`${nameId}-description`}
 									className="rounded-lg px-3 py-3"
+									disabled={submitting}
 									value={field.state.value}
 									onBlur={field.handleBlur}
 									onChange={(event) => field.handleChange(event.target.value)}
@@ -449,9 +464,7 @@ function CustomStatisticPreview({
 	checked: boolean;
 }) {
 	const { t, i18n } = useLingui();
-	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
-	const runMeasures = capabilities.data?.run_measures;
-	const readable = runId !== undefined && runMeasures?.is_available !== false;
+	const readable = runId !== undefined;
 	const saved = useQuery({
 		...derivedValuesQueryOptions(project, networkName, version, runId, {
 			computing: false,
@@ -468,8 +481,10 @@ function CustomStatisticPreview({
 		(each) => each.version_id === solve.data?.output_version_id,
 	)?.version_number;
 	const [previewed, setPreviewed] = useState<string>();
+	// A failed read leaves the value to Preview.
+	const sized = saved.data !== undefined || saved.isError;
 	const live = saved.data?.is_live === true;
-	const asked = checked && (live || previewed === expression);
+	const asked = checked && sized && (live || previewed === expression);
 	const calculation = useQuery({
 		queryKey: [
 			`${getGetRunQueryKey(runId ?? "")[0]}/derived-values:calculate`,
@@ -485,15 +500,16 @@ function CustomStatisticPreview({
 		enabled: readable && asked,
 		staleTime: "static",
 		retry: false,
+		refetchInterval: ({ state }) =>
+			state.data?.measures_computing.length ? RUN_POLL_MS : false,
 	});
 	const result = calculation.data?.derived_values[0];
+	const computing = (calculation.data?.measures_computing.length ?? 0) > 0;
 	const quiet = (text: string) => (
 		<p className="text-foreground-secondary text-sm">{text}</p>
 	);
 	let body: ReactNode;
 	if (runId === undefined) body = quiet(t`The value shows after a solve.`);
-	else if (runMeasures?.is_available === false)
-		body = quiet(runMeasures.detail);
 	else if (!asked) body = quiet("—");
 	else if (calculation.error)
 		body = (
@@ -504,6 +520,11 @@ function CustomStatisticPreview({
 		);
 	else if (calculation.data === undefined || result === undefined)
 		body = quiet(t`Working out…`);
+	else if (
+		computing &&
+		(result.problem !== null || result.value?.rows.length === 0)
+	)
+		body = quiet(t`Still being worked out`);
 	else if (result.problem)
 		body = <p className="text-destructive text-sm">{result.problem.message}</p>;
 	else if (result.value === null) body = quiet("—");
@@ -531,6 +552,7 @@ function CustomStatisticPreview({
 			)}
 			{body}
 			{readable &&
+				sized &&
 				(live ? (
 					<p className="text-foreground-secondary text-xs">
 						{t`Updates as you type`}
@@ -541,8 +563,15 @@ function CustomStatisticPreview({
 							type="button"
 							variant="outline"
 							size="sm"
-							disabled={!checked || previewed === expression}
-							onClick={() => setPreviewed(expression)}
+							disabled={
+								!checked ||
+								calculation.isFetching ||
+								(previewed === expression && !calculation.isError)
+							}
+							onClick={() => {
+								if (previewed === expression) void calculation.refetch();
+								else setPreviewed(expression);
+							}}
 						>
 							{t`Preview`}
 						</Button>
