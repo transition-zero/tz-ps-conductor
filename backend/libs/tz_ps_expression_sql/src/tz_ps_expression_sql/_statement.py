@@ -99,13 +99,31 @@ _GROUP = "group_index"
 
 _COUNT = "count"
 
-_FOLDED_AGGREGATE = "sum"
-"""The one aggregate over the components whose fallback is added up for each group. A mean
-asks for this one too, and divides the sum by the cells the answer counts."""
+_FOLDED_REDUCTIONS = frozenset({"sum", "mean", "max", "min"})
+"""The reductions of a whole formula that read a folded fallback. ``MEASURE_TOTAL`` reads a
+measure, which has no fallback."""
+
+_POWER_HOURS = 0
+"""The ``hours`` of a power, which a sum over time scales by the weighting. A folded plan
+reads one attribute and no measure, so it is always a power."""
+
+_EXTREMES = frozenset({"max", "min"})
 
 _SUMMED = "summed"
 
 _COUNTED = "counted"
+
+_WEIGHED = "weighed"
+
+_PARTIAL = "partial"
+"""What one part of a folded answer makes of its own cells with the answer's aggregate: a
+sum for a sum or a mean, and the extreme for a maximum or a minimum."""
+
+_STEPS = "steps"
+
+_TOTALS = "axis_totals"
+
+_STATIC_PART = "static_part"
 
 _PARTS = "parts"
 
@@ -156,7 +174,7 @@ def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
         *(_build_divisor_cells(plan, divisor, parameters) for divisor in plan.divisors),
     ]
     if folded is not None:
-        parts.append(_build_static_fallback(folded))
+        parts.append(_build_static_cells(plan, folded))
     return AggregateStatement(
         f"WITH {', '.join(parts)} {_build_answer(plan, folded)}",
         tuple(parameters),
@@ -165,37 +183,50 @@ def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
 
 
 def _find_folded_fallback(plan: AggregatePlan) -> StoredLeaf | None:
-    """The leaf whose fallback this statement adds up once for each group, rather than
+    """The leaf whose fallback this statement reads once for each component, rather than
     writing it out at every timestep. None keeps the rows.
 
-    A component that stores no series holds one number, so its part of a group's sum is the
-    same at every timestep. Writing that number out at each one costs a row for every
-    component and timestep the version has no series for, and the group adds them away.
+    A component that stores no series holds one number, so where every other value its cell
+    reads is one number for each component, the cell is the same at every timestep. Writing
+    it out at each one costs a row for every component and timestep the version has no
+    series for, which on a large network is more than the memory one query may take.
 
-    Everything below needs the rows. A cell that reads a second value over time needs the
-    component's number to meet that value at each timestep. A count counts a component once
-    however many timesteps it holds, a reduction over time folded here reads the weighting
-    of each timestep, and the part below zero needs the cells apart from their sum.
+    Everything below needs the rows. A second value over time, a value every component shares
+    at each timestep, or a reduction written inside the formula can tell one timestep from
+    another. A division refuses from cells of its own, and a once-charged part divides by the
+    number of cells. The part below zero needs the cells apart from their sum.
     """
-    grouping = plan.grouping
-    if grouping is None or grouping.over_time is not None or grouping.is_split_by_sign:
-        return None
-    if grouping.aggregate != _FOLDED_AGGREGATE:
-        return None
-    if not plan.has_components or not plan.has_time or plan.once is not None:
-        return None
-    if plan.reduced or plan.divisors or plan.by_timestep or plan.conditions:
-        return None
-    if len(plan.stored) != 1:
+    if not _can_fold_answer(plan) or not _can_fold_cells(plan):
         return None
     leaf = plan.stored[0]
     if leaf.fallback is None or not leaf.is_over_time or leaf.targets is not None:
         return None
-    if leaf.is_optional or _is_typed(leaf) or plan.sql != leaf.alias:
-        return None
-    if plan.aliases - {leaf.alias, leaf.fallback}:
+    if leaf.is_optional or plan.aliases - {leaf.alias, leaf.fallback} - _list_given(plan):
         return None
     return leaf
+
+
+def _can_fold_answer(plan: AggregatePlan) -> bool:
+    grouping = plan.grouping
+    if grouping is None:
+        return plan.reduction in _FOLDED_REDUCTIONS
+    return not grouping.is_split_by_sign
+
+
+def _can_fold_cells(plan: AggregatePlan) -> bool:
+    """Whether the cells read one stored leaf and nothing else that can change between two
+    timesteps."""
+    if not plan.has_components or not plan.has_time or plan.once is not None:
+        return False
+    if plan.hours != _POWER_HOURS or plan.reduced or plan.divisors or plan.by_timestep:
+        return False
+    return len(plan.stored) == 1 and not _is_read_typed(plan)
+
+
+def _list_given(plan: AggregatePlan) -> frozenset[str]:
+    """The leaves holding one number for each component, which a folded cell reads beside
+    its fallback."""
+    return frozenset(leaf.alias for leaf in plan.given if not leaf.is_fallback)
 
 
 def _build_cells_plan(plan: AggregatePlan, folded: StoredLeaf | None) -> AggregatePlan:
@@ -206,23 +237,42 @@ def _build_cells_plan(plan: AggregatePlan, folded: StoredLeaf | None) -> Aggrega
     return replace(plan, stored=(replace(folded, fallback=None),))
 
 
-def _build_static_fallback(leaf: StoredLeaf) -> str:
-    """What the components that store no series add to each group, as its own sum and its
-    own count of cells, in one row for each group.
+def _build_static_cells(plan: AggregatePlan, leaf: StoredLeaf) -> str:
+    """The one cell of each component that stores no series, which stands for that
+    component's cell at every timestep, under the conditions every cell takes.
 
     Only a component with no stored row at all reads its one number, gap rows included, as
     the rows this replaces read it. A number that is not held reads no cell, and a NaN reads
     one, because the cells this replaces were not tested for one.
     """
+    columns = [f"({plan.sql}) AS {_VALUE}"]
+    if plan.grouping is not None:
+        columns.insert(0, _GROUP)
+    if plan.grouping is not None and plan.grouping.aggregate == _COUNT:
+        columns.append(_build_counted_columns(plan))
+    given = [found for found in _list_read_leaves(plan, plan.aliases) if found is not leaf]
+    sources = [
+        f"{_build_fallen_rows(leaf)} AS {leaf.alias}_held",
+        f"JOIN {_COMPONENTS} USING ({_COMPONENT})",
+        *(_build_leaf_join(found) for found in _list_leaves_widest_first(given)),
+    ]
+    conditions = _list_held_conditions(plan.sql, plan.conditions)
+    return (
+        f"{_build_static(leaf)} AS (SELECT {', '.join(columns)} "
+        f"FROM {' '.join(sources)}{_build_where(conditions)})"
+    )
+
+
+def _build_fallen_rows(leaf: StoredLeaf) -> str:
+    """The one number of each component that stores no series of this leaf, under the
+    leaf's own alias, so the formula reads it where it reads a stored value."""
     fallback = leaf.fallback
     assert fallback is not None, "a folded leaf holds a fallback"
     return (
-        f"{_build_static(leaf)} AS (SELECT named.{_GROUP}, sum({fallback}.value) AS {_SUMMED}, "
-        f"count(*) AS {_COUNTED} FROM {fallback} JOIN {_COMPONENTS} AS named "
-        f"ON named.{_COMPONENT} = {fallback}.{_COMPONENT} "
+        f"(SELECT {fallback}.{_COMPONENT}, {fallback}.value AS {leaf.alias} FROM {fallback} "
         f"WHERE {fallback}.value IS NOT NULL AND NOT EXISTS "
         f"(SELECT 1 FROM {_build_names(leaf)} AS stored "
-        f"WHERE stored.{_COMPONENT} = {fallback}.{_COMPONENT}) GROUP BY named.{_GROUP})"
+        f"WHERE stored.{_COMPONENT} = {fallback}.{_COMPONENT}))"
     )
 
 
@@ -856,18 +906,27 @@ def _build_flags(plan: AggregatePlan) -> str:
 
 
 def _build_answered(plan: AggregatePlan, folded: StoredLeaf | None = None) -> str:
-    if folded is not None:
-        return _build_folded_answer(plan, folded)
-    if plan.grouping is None:
+    grouping = plan.grouping
+    if grouping is None and folded is not None:
+        return _build_folded_whole(plan, folded)
+    if grouping is None:
         return (
             f"SELECT NULL::INTEGER AS {GROUP_COLUMN}, NULL::INTEGER AS {_TIMESTEP}, "
             f"{_build_reduction(plan.reduction, plan.hours, plan.once)} AS {ANSWER_COLUMN}, "
             f"{_build_held(plan.reduction)} AS {HELD_COLUMN}, "
             f"0::BIGINT AS {COUNT_COLUMN}, NULL::DOUBLE AS {NEGATIVE_COLUMN} FROM {_CELLS}"
         )
-    grouping = plan.grouping
     if grouping.over_time is not None:
-        return _build_reduced_over_time(plan, grouping)
+        stepped = (
+            _build_stepped(plan, grouping)
+            if folded is None
+            else _build_folded_stepped(grouping, folded)
+        )
+        return _build_reduced_over_time(plan, grouping, stepped)
+    if folded is not None and grouping.aggregate == _COUNT:
+        return _build_folded_count(plan, folded)
+    if folded is not None:
+        return _build_folded_answer(grouping, folded)
     is_by_step = plan.has_time and grouping.aggregate != _COUNT
     step = _TIMESTEP if is_by_step else f"NULL::INTEGER AS {_TIMESTEP}"
     grouped = f"{_GROUP}, {_TIMESTEP}" if is_by_step else _GROUP
@@ -880,40 +939,164 @@ def _build_answered(plan: AggregatePlan, folded: StoredLeaf | None = None) -> st
     )
 
 
-def _build_folded_answer(plan: AggregatePlan, leaf: StoredLeaf) -> str:
+def _build_folded_answer(grouping: AggregateGrouping, leaf: StoredLeaf) -> str:
     """One row for each group and timestep, from two parts: the cells of the series the
-    version stores, and the one row for each group its fallback adds up to.
+    version stores, and the static cells of each group at every timestep.
 
-    Each part carries its own sum and its own count, so this adds the parts rather than
-    counting the rows under them. A group and timestep that holds one part alone answers
-    from that part, as it answers today from the cells of it alone.
+    Each part carries its own figure and its own count, so this combines the parts rather
+    than counting the rows under them. A group and timestep that holds one part alone
+    answers from that part, as it answers from the cells of it alone.
     """
-    assert plan.grouping is not None, "a folded fallback answers a grouped plan"
     return (
         f"SELECT {_GROUP} AS {GROUP_COLUMN}, {_TIMESTEP}, "
-        f"sum({_SUMMED}) AS {ANSWER_COLUMN}, true AS {HELD_COLUMN}, "
+        f"{_build_recombined(grouping.aggregate)} AS {ANSWER_COLUMN}, true AS {HELD_COLUMN}, "
         f"sum({_COUNTED})::BIGINT AS {COUNT_COLUMN}, NULL::DOUBLE AS {NEGATIVE_COLUMN} "
-        f"FROM ({_build_cell_part()} UNION ALL {_build_static_part(leaf)}) AS {_PARTS} "
-        f"GROUP BY {_GROUP}, {_TIMESTEP}"
+        f"FROM ({_build_stepped_parts(grouping, leaf)}) AS {_PARTS} GROUP BY {_GROUP}, {_TIMESTEP}"
     )
 
 
-def _build_cell_part() -> str:
+def _build_folded_stepped(grouping: AggregateGrouping, leaf: StoredLeaf) -> str:
+    """Each group's figure at each timestep, as ``_build_stepped`` answers it, from the two
+    parts of a folded answer."""
     return (
-        f"SELECT {_GROUP}, {_TIMESTEP}, sum({_VALUE}) AS {_SUMMED}, count(*) AS {_COUNTED} "
-        f"FROM {_CELLS} GROUP BY {_GROUP}, {_TIMESTEP}"
+        f"SELECT {_GROUP}, {_TIMESTEP}, {_build_recombined(grouping.aggregate)} AS {_FIGURE} "
+        f"FROM ({_build_stepped_parts(grouping, leaf)}) AS {_PARTS} GROUP BY {_GROUP}, {_TIMESTEP}"
     )
 
 
-def _build_static_part(leaf: StoredLeaf) -> str:
-    """The fallback's own sum and count, at each timestep the answer keeps. The axis a read
-    window narrows is the axis here, so a window reads no more of the fallback than it
-    reads of the stored rows."""
+def _build_stepped_parts(grouping: AggregateGrouping, leaf: StoredLeaf) -> str:
+    """The stored cells and the static cells, each as one row for each group and timestep.
+    The static figure of a group is the same at every timestep, so it is worked out once
+    and repeated over the weighting's rows, which are the timesteps the answer keeps."""
+    partial = _build_partial(grouping.aggregate)
     static = _build_static(leaf)
     return (
-        f"SELECT {static}.{_GROUP}, axis.{_TIMESTEP}, {static}.{_SUMMED}, {static}.{_COUNTED} "
-        f"FROM {static} CROSS JOIN {_AXIS} AS axis"
+        f"SELECT {_GROUP}, {_TIMESTEP}, {partial} AS {_PARTIAL}, count(*) AS {_COUNTED} "
+        f"FROM {_CELLS} GROUP BY {_GROUP}, {_TIMESTEP} UNION ALL "
+        f"SELECT {_STATIC_PART}.{_GROUP}, {_WEIGHTS}.{_TIMESTEP}, {_STATIC_PART}.{_PARTIAL}, "
+        f"{_STATIC_PART}.{_COUNTED} FROM (SELECT {_GROUP}, {partial} AS {_PARTIAL}, "
+        f"count(*) AS {_COUNTED} FROM {static} GROUP BY {_GROUP}) AS {_STATIC_PART} "
+        f"CROSS JOIN {_WEIGHTS}"
     )
+
+
+def _build_folded_count(plan: AggregatePlan, leaf: StoredLeaf) -> str:
+    """How many components of each group hold a cell. A component that stores no series
+    holds one at every timestep or at none, so it counts once where the answer keeps any
+    timestep, and its cells count once for each of them."""
+    counted = f"count(DISTINCT ({_build_counted_columns(plan)}))"
+    return (
+        f"SELECT {_GROUP} AS {GROUP_COLUMN}, NULL::INTEGER AS {_TIMESTEP}, "
+        f"sum({_PARTIAL})::DOUBLE AS {ANSWER_COLUMN}, true AS {HELD_COLUMN}, "
+        f"sum({_COUNTED})::BIGINT AS {COUNT_COLUMN}, NULL::DOUBLE AS {NEGATIVE_COLUMN} "
+        f"FROM (SELECT {_GROUP}, {counted} AS {_PARTIAL}, count(*) AS {_COUNTED} "
+        f"FROM {_CELLS} GROUP BY {_GROUP} UNION ALL {_build_count_static_part(leaf)}) "
+        f"AS {_PARTS} GROUP BY {_GROUP}"
+    )
+
+
+def _build_count_static_part(leaf: StoredLeaf) -> str:
+    part, totals = _STATIC_PART, _TOTALS
+    return (
+        f"SELECT {part}.{_GROUP}, {part}.{_PARTIAL}, {part}.{_COUNTED} * {totals}.{_STEPS} "
+        f"FROM (SELECT {_GROUP}, count(*) AS {_PARTIAL}, count(*) AS {_COUNTED} "
+        f"FROM {_build_static(leaf)} GROUP BY {_GROUP}) AS {part} "
+        f"CROSS JOIN {_build_axis_totals()} WHERE {totals}.{_STEPS} > 0"
+    )
+
+
+def _build_folded_whole(plan: AggregatePlan, leaf: StoredLeaf) -> str:
+    """One number for the whole version, from the stored cells and the static cells. Each
+    part answers its scaled sum, its weight and its count of cells, and the extreme where the
+    reduction is one, so the reduction combines the parts as it combines cells."""
+    reduction = plan.reduction
+    assert reduction is not None, "a folded whole formula states its own reduction"
+    return (
+        f"SELECT NULL::INTEGER AS {GROUP_COLUMN}, NULL::INTEGER AS {_TIMESTEP}, "
+        f"{_build_whole_reduction(reduction)} AS {ANSWER_COLUMN}, "
+        f"{_build_whole_held(reduction)} AS {HELD_COLUMN}, "
+        f"0::BIGINT AS {COUNT_COLUMN}, NULL::DOUBLE AS {NEGATIVE_COLUMN} "
+        f"FROM ({_build_whole_cell_part(plan)} UNION ALL "
+        f"{_build_whole_static_part(plan, leaf)}) AS {_PARTS}"
+    )
+
+
+def _build_whole_cell_part(plan: AggregatePlan) -> str:
+    return (
+        f"SELECT sum({_VALUE} * {_WEIGHT}) AS {_SUMMED}, sum({_WEIGHT}) AS {_WEIGHED}, "
+        f"count(*) AS {_COUNTED}, {_build_extreme(plan.reduction)} AS {_PARTIAL} FROM {_CELLS}"
+    )
+
+
+def _build_whole_static_part(plan: AggregatePlan, leaf: StoredLeaf) -> str:
+    """A static cell stands at every timestep, so its sum over time is its value times the
+    axis's weighting."""
+    part, totals = _STATIC_PART, _TOTALS
+    summed = f"sum({_VALUE}) AS {_SUMMED}, count(*) AS {_COUNTED}"
+    return (
+        f"SELECT {part}.{_SUMMED} * {totals}.{_WEIGHED}, {part}.{_COUNTED} * {totals}.{_WEIGHED}, "
+        f"{part}.{_COUNTED} * {totals}.{_STEPS}, {part}.{_PARTIAL} "
+        f"FROM (SELECT {summed}, {_build_extreme(plan.reduction)} AS {_PARTIAL} "
+        f"FROM {_build_static(leaf)}) AS {part} "
+        f"CROSS JOIN {_build_axis_totals()} WHERE {totals}.{_STEPS} > 0"
+    )
+
+
+def _build_axis_totals() -> str:
+    """How many timesteps the answer keeps, and what they weigh together."""
+    return (
+        f"(SELECT count(*) AS {_STEPS}, sum({_WEIGHT}) AS {_WEIGHED} FROM {_WEIGHTS}) AS {_TOTALS}"
+    )
+
+
+def _build_partial(aggregate: str) -> str:
+    """A part's own figure: the sum a sum or a mean adds the parts up by, and the extreme a
+    maximum or a minimum compares them by."""
+    return _build_extreme(aggregate) if aggregate in _EXTREMES else f"sum({_VALUE})"
+
+
+def _build_extreme(reduction: str | None) -> str:
+    if reduction not in _EXTREMES:
+        return "NULL::DOUBLE"
+    return _build_combined(reduction, _COMPONENT)
+
+
+def _build_recombined(aggregate: str) -> str:
+    """The parts' figures combined as ``_build_combined`` combines cells. A part whose
+    extreme is a NaN makes the answer a NaN, as one cell holding a NaN does."""
+    match aggregate:
+        case "sum":
+            return f"sum({_PARTIAL})"
+        case "mean":
+            return f"sum({_PARTIAL}) / nullif(sum({_COUNTED}), 0)"
+        case "min":
+            return (
+                f"CASE WHEN bool_or(isnan({_PARTIAL})) THEN 'nan'::DOUBLE ELSE min({_PARTIAL}) END"
+            )
+        case _:
+            return f"{aggregate}({_PARTIAL})"
+
+
+def _build_whole_reduction(reduction: str) -> str:
+    """The parts combined as ``_build_reduction`` combines cells."""
+    match reduction:
+        case "sum":
+            return f"coalesce(sum({_SUMMED}), 0.0)"
+        case "mean":
+            return f"sum({_SUMMED}) / nullif(sum({_WEIGHED}), 0)"
+        case _:
+            return _build_recombined(reduction)
+
+
+def _build_whole_held(reduction: str) -> str:
+    """As ``_build_held``, over the parts."""
+    match reduction:
+        case "sum":
+            return "true"
+        case "mean":
+            return f"coalesce(sum({_WEIGHED}), 0) > 0"
+        case _:
+            return f"coalesce(sum({_COUNTED}), 0) > 0"
 
 
 def _is_scaled_by_weighting(plan: AggregatePlan) -> bool:
@@ -931,7 +1114,7 @@ _FIGURE = "figure"
 _NEGATIVE_FIGURE = "negative_figure"
 
 
-def _build_reduced_over_time(plan: AggregatePlan, grouping: AggregateGrouping) -> str:
+def _build_reduced_over_time(plan: AggregatePlan, grouping: AggregateGrouping, stepped: str) -> str:
     """One row for each group, with the time axis reduced away here rather than by the
     caller, so the caller holds a row for each group and not a row for each timestep of it.
 
@@ -958,7 +1141,7 @@ def _build_reduced_over_time(plan: AggregatePlan, grouping: AggregateGrouping) -
         f"SELECT {_GROUP} AS {GROUP_COLUMN}, NULL::INTEGER AS {_TIMESTEP}, "
         f"{answer} AS {ANSWER_COLUMN}, {held} AS {HELD_COLUMN}, "
         f"1::BIGINT AS {COUNT_COLUMN}, {negative} AS {NEGATIVE_COLUMN} "
-        f"FROM ({_build_stepped(plan, grouping)}) AS {_STEPPED} "
+        f"FROM ({stepped}) AS {_STEPPED} "
         f"JOIN {_WEIGHTS} USING ({_TIMESTEP}) GROUP BY {_GROUP}"
     )
 

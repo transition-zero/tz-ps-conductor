@@ -10,18 +10,20 @@ number, 0.8, at every timestep.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from tz_ps_expression_sql import (
     AggregatePlan,
+    _statement,
     build_aggregate_plan,
     build_aggregate_statement,
     build_grouped_plan,
 )
 from tz_ps_expressions import parse_derived_value
 
-from .conftest import BothPaths, ConformanceSource
+from .conftest import CARRIER_BY_GENERATOR, BothPaths, ConformanceSource
 
 if TYPE_CHECKING:
     import duckdb
@@ -30,6 +32,8 @@ _BY_CARRIER = (0, 1, 2, 2)
 """g0 is gas, g1 is coal, and g2 and g3 are both wind."""
 
 _CARRIERS = 3
+
+_CODE_BY_CARRIER = {"gas": 0, "coal": 1, "wind": 2}
 
 
 def _build_grouped_plan(
@@ -40,10 +44,20 @@ def _build_grouped_plan(
     is_split_by_sign: bool = False,
     codes: tuple[int, ...] = _BY_CARRIER,
     count: int = _CARRIERS,
+    over_time: str | None = None,
+    window: tuple[int, int] | None = None,
 ) -> AggregatePlan:
     plan = build_aggregate_plan(parse_derived_value(text), source)
     assert isinstance(plan, AggregatePlan), plan
-    return build_grouped_plan(plan, aggregate, codes, count, is_split_by_sign=is_split_by_sign)
+    return build_grouped_plan(
+        plan,
+        aggregate,
+        codes,
+        count,
+        is_split_by_sign=is_split_by_sign,
+        over_time=over_time,
+        window=window,
+    )
 
 
 def _build_rows(
@@ -261,3 +275,230 @@ def test_a_where_of_two_named_components_answers_the_branch_its_condition_picks(
     # Assert
     assert held == (0.75, True)
     assert held == read_statement("mean(Generator['g2'].p_max_pu)")
+
+
+_FOLDED = "_static AS ("
+"""What a statement holds where it reads each fallback once for each component."""
+
+
+def _is_folded(plan: AggregatePlan) -> bool:
+    return _FOLDED in build_aggregate_statement(plan).sql
+
+
+def _read_unfolded_rows(
+    source: ConformanceSource,
+    connection: duckdb.DuckDBPyConnection,
+    plan: AggregatePlan,
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[tuple[Any, ...]]:
+    """The rows the statement answers when it writes every fallback out at each timestep,
+    which is the path every formula that cannot fold still takes."""
+    with monkeypatch.context() as patched:
+        patched.setattr(_statement, "_find_folded_fallback", lambda _plan: None)
+        return sorted(BothPaths(source, connection).read_rows(plan))
+
+
+def test_a_mean_over_time_of_each_group_reads_each_fallback_once(
+    source: ConformanceSource, connection: duckdb.DuckDBPyConnection
+) -> None:
+    """The timesteps weigh 1, 2, 1 and 3. g0's mean is 6.5 / 7. Wind's mean at each timestep
+    is g2's value and g3's 0.8 halved, 0.525, 0.65, 0.9 and 0.9, so its mean over time is
+    5.425 / 7. g1 stores a series of nothing but gaps, so coal holds no cell and answers no
+    row, where g1's own 0.6 would answer one."""
+    # Arrange
+    plan = _build_grouped_plan(source, "Generator.p_max_pu", "mean", over_time="mean")
+
+    # Act
+    rows = sorted(BothPaths(source, connection).read_rows(plan))
+
+    # Assert
+    assert _is_folded(plan)
+    assert [(group, value) for group, _, value, *_ in rows] == [
+        (0, pytest.approx(6.5 / 7)),
+        (2, pytest.approx(5.425 / 7)),
+    ]
+
+
+def test_a_static_value_times_a_series_reads_each_fallback_once(
+    source: ConformanceSource, connection: duckdb.DuckDBPyConnection
+) -> None:
+    """g3 stores no ``p_max_pu`` series and costs 10, so its cell is 8 at every timestep. g2
+    costs nothing, so wind answers 8 from two cells. Gas is g0's series times 50."""
+    # Arrange
+    plan = _build_grouped_plan(source, "Generator.p_max_pu * Generator.marginal_cost", "sum")
+
+    # Act
+    rows = sorted(BothPaths(source, connection).read_rows(plan))
+
+    # Assert
+    assert _is_folded(plan)
+    assert [(group, step, value, count) for group, step, value, _, count, _ in rows] == [
+        (0, 0, 50.0, 1),
+        (0, 1, 50.0, 1),
+        (0, 2, 25.0, 1),
+        (0, 3, 50.0, 1),
+        (2, 0, 8.0, 2),
+        (2, 1, 8.0, 2),
+        (2, 2, 8.0, 2),
+        (2, 3, 8.0, 2),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param("mean(Generator.p_max_pu)", 17.35 / 21, id="mean"),
+        pytest.param("sum(Generator.p_max_pu)", 17.35, id="sum"),
+        pytest.param("max(Generator.p_max_pu)", 1.0, id="max"),
+        pytest.param("min(Generator.p_max_pu)", 0.25, id="min"),
+    ],
+)
+def test_a_reduction_of_the_whole_formula_reads_each_fallback_once(
+    text: str,
+    expected: float,
+    build_plan: Callable[[str], AggregatePlan],
+    read_statement: Callable[[str], tuple[float | None, bool]],
+) -> None:
+    """Each cell counts its timestep's weight, 1, 2, 1 and 3. g0 adds 6.5 over 7, g2 adds
+    5.25 over 7, and g3 reads 0.8 at every timestep, so it adds 5.6 over 7. g1 stores a
+    series of nothing but gaps and adds nothing, where its own 0.6 would add 4.2."""
+    # Act
+    value, is_held = read_statement(text)
+
+    # Assert
+    assert _FOLDED in build_aggregate_statement(build_plan(text)).sql
+    assert is_held
+    assert value == pytest.approx(expected)
+
+
+_FOLDED_SHAPES = [
+    pytest.param(aggregate, over_time, window, id=f"{aggregate}-{over_time}-{window}")
+    for aggregate, over_time in (
+        ("sum", None),
+        ("min", None),
+        ("max", None),
+        ("count", None),
+        ("sum", "sum"),
+        ("mean", "mean"),
+        ("min", "mean"),
+        ("max", "sum"),
+    )
+    for window in (None, (1, 3))
+]
+
+_FOLDED_FORMULAS = [
+    pytest.param("Generator.p_max_pu", id="a-series"),
+    pytest.param("Generator.p_max_pu * Generator.marginal_cost", id="times-a-static-value"),
+    pytest.param("where(Generator.marginal_cost > 5, Generator.p_max_pu)", id="a-condition"),
+    pytest.param("Generator[carrier = 'wind'].p_max_pu - 0.5", id="a-selection"),
+    pytest.param("where(Generator.p_max_pu > 0.6, Generator.marginal_cost)", id="read-as-a-test"),
+    # g3's solved capacity is an infinity, so its static cell is a NaN, which a minimum and
+    # a maximum answer wherever they read one.
+    pytest.param("Generator.p_max_pu * 0 * Generator.p_nom_opt", id="a-static-nan"),
+]
+
+
+@pytest.mark.parametrize("text", _FOLDED_FORMULAS)
+@pytest.mark.parametrize(("aggregate", "over_time", "window"), _FOLDED_SHAPES)
+def test_a_folded_fallback_answers_the_rows_written_out_at_every_timestep(
+    text: str,
+    aggregate: str,
+    over_time: str | None,
+    window: tuple[int, int] | None,
+    source: ConformanceSource,
+    connection: duckdb.DuckDBPyConnection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A component that stores no series holds the same cell at every timestep, so reading
+    it once must answer exactly what reading it at each timestep answers, whatever the
+    aggregate, the reduction over time and the window."""
+    # Arrange
+    ungrouped = build_aggregate_plan(parse_derived_value(text), source)
+    assert isinstance(ungrouped, AggregatePlan), ungrouped
+    codes = [_CODE_BY_CARRIER[CARRIER_BY_GENERATOR[key.name]] for key in ungrouped.components]
+    plan = build_grouped_plan(
+        ungrouped, aggregate, codes, _CARRIERS, over_time=over_time, window=window
+    )
+    expected = _read_unfolded_rows(source, connection, plan, monkeypatch)
+
+    # Act
+    rows = sorted(BothPaths(source, connection).read_rows(plan))
+
+    # Assert
+    assert _is_folded(plan)
+    assert [row[:2] for row in rows] == [row[:2] for row in expected]
+    assert [row[2:] for row in rows] == [pytest.approx(row[2:], nan_ok=True) for row in expected]
+
+
+@pytest.mark.parametrize("reduction", ["sum", "mean", "max", "min"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("Generator.p_max_pu", id="a-series"),
+        pytest.param("Generator.p_max_pu * Generator.p_nom", id="a-power"),
+        pytest.param("where(Generator.marginal_cost > 5, Generator.p_max_pu)", id="a-condition"),
+        pytest.param("Generator.p_max_pu * 0 * Generator.p_nom_opt", id="a-static-nan"),
+        pytest.param("where(Generator.p_max_pu > 0.6, Generator.marginal_cost)", id="not-a-power"),
+    ],
+)
+def test_a_folded_reduction_of_the_whole_formula_answers_the_rows_written_out(
+    text: str,
+    reduction: str,
+    source: ConformanceSource,
+    connection: duckdb.DuckDBPyConnection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    plan = build_aggregate_plan(parse_derived_value(f"{reduction}({text})"), source)
+    assert isinstance(plan, AggregatePlan), plan
+    expected = _read_unfolded_rows(source, connection, plan, monkeypatch)
+
+    # Act
+    rows = sorted(BothPaths(source, connection).read_rows(plan))
+
+    # Assert
+    assert _is_folded(plan)
+    assert rows == [pytest.approx(row, nan_ok=True) for row in expected]
+
+
+def test_a_whole_formula_that_is_not_a_power_keeps_its_rows(
+    build_plan: Callable[[str], AggregatePlan],
+) -> None:
+    """A static cell's sum over time is its value times the weighting, which only a power
+    takes. No formula that reads one attribute is anything else today."""
+    # Arrange
+    energy = replace(build_plan("mean(Generator.p_max_pu)"), hours=1)
+
+    # Act
+    is_folded = _is_folded(energy)
+
+    # Assert
+    assert not is_folded
+
+
+@pytest.mark.parametrize(
+    ("text", "is_split_by_sign"),
+    [
+        pytest.param("Generator.p_max_pu * Generator.p", False, id="a-second-series"),
+        pytest.param("Generator.p_max_pu * Bus['north'].marginal_price", False, id="shared"),
+        pytest.param("Generator.marginal_cost / Generator.p_max_pu", False, id="a-division"),
+        pytest.param(
+            "Generator.p_max_pu - mean(Generator.p_max_pu, over=time)", False, id="a-reduction"
+        ),
+        pytest.param("Generator.p_max_pu - 0.6", True, id="split-by-sign"),
+    ],
+)
+def test_a_formula_whose_cells_can_change_over_time_keeps_its_rows(
+    text: str, is_split_by_sign: bool, source: ConformanceSource
+) -> None:
+    """A second series, a value the components share at each timestep, a division that
+    refuses from cells of its own, and a reduction written inside the formula can each tell
+    one timestep from another. The part below zero needs the cells apart from their sum."""
+    # Arrange
+    plan = _build_grouped_plan(source, text, "sum", is_split_by_sign=is_split_by_sign)
+
+    # Act
+    is_folded = _is_folded(plan)
+
+    # Assert
+    assert not is_folded
