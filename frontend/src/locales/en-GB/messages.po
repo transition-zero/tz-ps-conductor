@@ -9913,6 +9913,7 @@ msgstr "Try a different name."
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/networks/read-failed.tsx
 #: src/features/solve/solver-log.tsx
+#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Try again"
 msgstr "Try again"
