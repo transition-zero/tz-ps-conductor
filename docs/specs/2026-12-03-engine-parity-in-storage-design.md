@@ -415,7 +415,8 @@ year's total, not the window's, and the cells of such a reduction read the same 
 answer still narrows, because the weighting narrows it, and only the read stays wide.
 
 A division inside such a reduction checks its divisor over the reduction's whole horizon
-too, because the reduction reads every timestep. A review found that the check joined the
+too, because the reduction reads every timestep. A `where` around the reduction keeps none
+of the reduction's cells out either, so a branch's condition does not reach inside it. A review found that the check joined the
 answer's narrowed weighting, so a zero outside the window answered an infinity where the
 whole horizon refuses the formula.
 
@@ -808,6 +809,11 @@ short plan must also weigh each timestep alike (`_is_alike_over_time`):
 A request that names or counts the timesteps builds the short plan only where some stored
 leaf keeps its time axis after the short read (`_can_keep_time`), so
 `Generator.marginal_cost` by time plans once, not twice.
+
+A short plan with no time axis left must also read snapshots that weigh more than nothing
+together (`_has_positive_weighting`). Where every snapshot weighs nothing,
+`mean(Generator.marginal_cost)` holds no value as a series, and one number read with no
+snapshot under it would hold the number.
 
 ### What it measures
 
