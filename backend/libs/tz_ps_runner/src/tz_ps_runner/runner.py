@@ -354,9 +354,7 @@ class Runner:
             raise RunWroteNoResultsError(run.run_id, run.method)
         try:
             version = self._find_results_version(key, run, record)
-        except VersionNotFoundError as moved:
-            if self.networks.keeps_history:
-                raise UnknownResultError(run_id) from moved
+        except VersionNotFoundError:
             version = self._find_results_version_again(key, run)
         except NetworkNotFoundError as gone:
             raise UnknownResultError(run_id) from gone

@@ -236,12 +236,20 @@ class MeasuresBackfill:
             offset += len(page)
 
     def _is_missing_any(self, run_id: str) -> bool:
-        """False for a run whose version cannot be read, which the backfill cannot reach."""
+        """False for a run whose version cannot be read, which the backfill cannot reach. A
+        save that moves the run's values while they are read is looked past once, as
+        ``_write_missing_measures`` does."""
         try:
-            key, version = self._runner.get_authored_version(run_id)
-            return bool(list_missing_measures(self._networks, key, version, self._solvers))
+            try:
+                return self._is_missing_any_at_results_version(run_id)
+            except VersionNotFoundError:
+                return self._is_missing_any_at_results_version(run_id)
         except RunWroteNoResultsError:
             return False
         except Exception:
             logger.warning("could not read which measures run %r holds", run_id, exc_info=True)
             return False
+
+    def _is_missing_any_at_results_version(self, run_id: str) -> bool:
+        key, version = self._runner.get_authored_version(run_id)
+        return bool(list_missing_measures(self._networks, key, version, self._solvers))

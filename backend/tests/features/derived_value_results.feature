@@ -187,6 +187,17 @@ Feature: Calculate a network's derived values from a solve's results
       | versioned   |
       | unversioned |
 
+  Scenario: A draft reads the run's stored measures after a save that kept them on an unversioned warehouse
+    Given a running API against an empty unversioned warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the network's current version is remembered
+    And the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    Then the API answers 200
+    And the network is no longer at the version that was remembered
+    When the derived values [{"name": "supplied", "expression": "sum(supply(Generator))"}] are drafted against the run
+    Then the API answers 200
+    And derived value "supplied" is the number 80
+
   Scenario: A draft against a run whose results the warehouse no longer keeps is refused as a read is
     Given a running API against an empty unversioned warehouse
     And a succeeded run of the two-bus network in "acme"/"baseline"

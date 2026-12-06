@@ -189,8 +189,6 @@ def _save_derived_values(name: str, statistic: str = "total") -> None:
 
 
 def _save_during_the_first_run_values_read(runner: Runner, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Between the record's read and its run values' read, a save moves the record to a
-    fresh version id."""
     networks_type = type(runner.networks)
     list_run_value_names = networks_type.list_run_value_names
     saved: list[bool] = []
@@ -320,6 +318,34 @@ def test_a_save_during_a_runs_lookup_still_lists_it_as_missing_measures(
 
     assert _list_statistics(runner) == ["moved"]
     assert listed == [run_moved_during_its_lookup]
+
+
+@pytest.mark.usefixtures("unversioned")
+def test_a_save_after_a_runs_lookup_still_lists_it_as_missing_measures(
+    runner: Runner,
+    backfill: MeasuresBackfill,
+    run_holding_one_measure: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    get_authored_version = Runner.get_authored_version
+    saved: list[bool] = []
+
+    def look_up_then_save(self: Runner, run_id: str) -> Any:
+        found = get_authored_version(self, run_id)
+        if not saved:
+            saved.append(True)
+            _save_derived_values("old")
+        return found
+
+    monkeypatch.setattr(Runner, "get_authored_version", look_up_then_save)
+
+    # Act
+    listed = backfill.list_runs_missing_measures()
+
+    # Assert
+    assert _list_statistics(runner) == ["total"]
+    assert listed == [run_holding_one_measure]
 
 
 @pytest.mark.usefixtures("unversioned")
