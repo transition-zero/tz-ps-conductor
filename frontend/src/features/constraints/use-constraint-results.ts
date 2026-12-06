@@ -3,7 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { createElement, useEffect, useMemo, useRef } from "react";
-import type { DataGridCellProps, DataGridColumn } from "@/components/data-grid";
+import {
+	type DataGridCellProps,
+	type DataGridColumn,
+	OUTPUT_CELL_CLASS,
+} from "@/components/data-grid";
 import {
 	RESULT_FIGURES,
 	resultFigureHints,
@@ -176,7 +180,7 @@ export function useConstraintResults({
 				numeric: field !== "binding",
 				initialWidth: 130,
 				minWidth: 110,
-				cellClass: "text-foreground-secondary",
+				cellClass: `${OUTPUT_CELL_CLASS} text-foreground-secondary`,
 			}),
 		);
 		const fields = RESULT_FIGURES.map(
