@@ -236,7 +236,7 @@ describe("Export", () => {
 		expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		expect((await downloads[0]?.text)?.split(/\r?\n/)[0]).toBe(
-			'"name","expression","description"',
+			'"name","expression","value","slack","dual","binding","description"',
 		);
 	});
 
@@ -257,8 +257,8 @@ describe("Export", () => {
 		expect(await screen.findByText("Exported 1 row as CSV")).toBeVisible();
 		expect(downloads[0]?.fileName).toBe("custom_constraints-filtered.csv");
 		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
-			'"name","expression","description"',
-			'"wind_share","sum(Generator[carrier=""wind""].p) >= 0.4 * sum(Load.p_set)","At least 40% of demand from wind"',
+			'"name","expression","value","slack","dual","binding","description"',
+			'"wind_share","sum(Generator[carrier=""wind""].p) >= 0.4 * sum(Load.p_set)","","","","","At least 40% of demand from wind"',
 		]);
 	});
 
@@ -291,15 +291,15 @@ describe("the panel", () => {
 		const opened = await screen.findByRole("region", {
 			name: /^battery_ratio/,
 		});
-		expect(within(opened).getByLabelText("Name")).toHaveValue("battery_ratio");
-		expect(within(opened).getByLabelText("Name")).toHaveAttribute("readonly");
-		const expression = within(opened).getByLabelText("Expression");
+		const expression = within(opened).getByRole("textbox", {
+			name: "expression",
+		});
 		expect(expression).toHaveValue(LONG);
 		expect(expression).toHaveAttribute("readonly");
-		expect(within(opened).getByLabelText("Description")).toHaveValue(
+		expect(within(opened).getByLabelText("description")).toHaveValue(
 			"Charger sized to the discharger, less losses",
 		);
-		expect(within(opened).getByLabelText("Description")).toHaveAttribute(
+		expect(within(opened).getByLabelText("description")).toHaveAttribute(
 			"readonly",
 		);
 		await userEvent.click(expression);
@@ -329,7 +329,9 @@ describe("the panel", () => {
 			name: /^battery_ratio/,
 		});
 		await waitFor(() =>
-			expect(within(opened).getByLabelText("Expression")).toHaveFocus(),
+			expect(
+				within(opened).getByRole("textbox", { name: "expression" }),
+			).toHaveFocus(),
 		);
 		await userEvent.keyboard("{Escape}");
 		expect(
@@ -421,7 +423,9 @@ describe("the panel", () => {
 		const opened = await screen.findByRole("region", {
 			name: /^battery_ratio/,
 		});
-		const expression = within(opened).getByLabelText("Expression");
+		const expression = within(opened).getByRole("textbox", {
+			name: "expression",
+		});
 		expect(expression).toHaveAttribute("readonly");
 		await userEvent.click(expression);
 		await userEvent.keyboard("{Home}{ArrowRight>6/}");
@@ -480,20 +484,4 @@ test("the table is the shared grid's, with Filter rows, Full view, Export and Ad
 	).toBeVisible();
 	expect(screen.queryByRole("button", { name: /^Columns/ })).toBeNull();
 	expect(described).not.toContain("custom_constraints");
-});
-
-test("Add offers no Import CSV… for custom constraints", async () => {
-	// Arrange
-	await open();
-
-	// Act
-	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to add custom constraints" }),
-	);
-
-	// Assert
-	const menu = within(await screen.findByRole("menu"));
-	expect(menu.getByRole("menuitem", { name: "Add a row" })).toBeVisible();
-	expect(menu.getByRole("menuitem", { name: "Add in a panel…" })).toBeVisible();
-	expect(menu.queryByRole("menuitem", { name: "Import CSV…" })).toBeNull();
 });

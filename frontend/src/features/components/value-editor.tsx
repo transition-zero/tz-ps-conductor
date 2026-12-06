@@ -10,6 +10,7 @@ import {
 	shownDefault,
 	unboundedAsGlyph,
 } from "@/features/components/utils";
+import { spansLines } from "@/features/constraints/constants";
 import type { DraftRow } from "@/features/drafts/draft";
 
 export function ValueEditor({
@@ -21,7 +22,7 @@ export function ValueEditor({
 	typed,
 }: DataGridEditorProps<DraftRow>) {
 	const { t, i18n } = useLingui();
-	const { fields, edit, fieldProblem } = useEditScope();
+	const { fields, edit, fieldProblem, type } = useEditScope();
 	const setCells = use(SetCellsContext);
 	const field = fields.find((each) => each.name === colId);
 	if (field === undefined) return null;
@@ -48,6 +49,12 @@ export function ValueEditor({
 				return problem === undefined
 					? parseTyped(field, text)
 					: { error: problem };
+			}}
+			pasteProblem={(text) => {
+				const name = field.name;
+				return spansLines(type, name, text)
+					? t`${name} spans several lines`
+					: undefined;
 			}}
 			onCommit={(parsed) => {
 				edit(row, field.name, parsed);

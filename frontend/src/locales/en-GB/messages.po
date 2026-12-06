@@ -97,6 +97,11 @@ msgstr "{0, plural, one {# {one}} other {# {many}}}"
 msgid "{0, plural, one {# bus} other {# buses}}"
 msgstr "{0, plural, one {# bus} other {# buses}}"
 
+#. placeholder {0}: result.cells.length
+#: src/features/constraints/constraint-cells-panel.tsx
+msgid "{0, plural, one {# cell} other {# cells}}"
+msgstr "{0, plural, one {# cell} other {# cells}}"
+
 #. placeholder {0}: plan?.columns ?? 0
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {# column} other {# columns}}"
@@ -614,6 +619,11 @@ msgctxt "list separator"
 msgid "{before}, {after}"
 msgstr "{before}, {after}"
 
+#: src/features/constraints/constraint-result-figure.tsx
+#: src/features/constraints/use-constraint-results.ts
+msgid "{binds} of {of}"
+msgstr "{binds} of {of}"
+
 #: src/features/map/map-filter-chip.tsx
 msgid "{bus} bus"
 msgstr "{bus} bus"
@@ -676,6 +686,10 @@ msgstr "{chip}, read-only, open versions"
 msgid "{chosen, plural, one {# set} other {# set}}"
 msgstr "{chosen, plural, one {# set} other {# set}}"
 
+#: src/features/constraints/constraint-cells-panel.tsx
+msgid "{component} ({componentType})"
+msgstr "{component} ({componentType})"
+
 #: src/features/series/series-page.tsx
 msgid "{component} (static)"
 msgstr "{component} (static)"
@@ -721,6 +735,10 @@ msgid "{count, plural, one {{compact} change} other {{compact} changes}}"
 msgstr "{count, plural, one {{compact} change} other {{compact} changes}}"
 
 #: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {{header}: # row has an error} other {{header}: # rows have an error}}"
+msgstr "{count, plural, one {{header}: # row has an error} other {{header}: # rows have an error}}"
+
+#: src/features/components/import-dialog.tsx
 msgid "{count, plural, one {{header}: # row names a {label} this network doesn't have} other {{header}: # rows name a {label} this network doesn't have}}"
 msgstr "{count, plural, one {{header}: # row names a {label} this network doesn't have} other {{header}: # rows name a {label} this network doesn't have}}"
 
@@ -757,6 +775,10 @@ msgstr "{count, plural, one {# cell is not a number} other {# cells are not numb
 #: src/features/components/utils.ts
 msgid "{count, plural, one {# cell not written} other {# cells not written}}"
 msgstr "{count, plural, one {# cell not written} other {# cells not written}}"
+
+#: src/features/constraints/constraint-result-figure.tsx
+msgid "{count, plural, one {# cell} other {# cells}}"
+msgstr "{count, plural, one {# cell} other {# cells}}"
 
 #: src/features/shell/crumbs.tsx
 msgid "{count, plural, one {# change drafted on an earlier version} other {# changes drafted on an earlier version}}"
@@ -800,8 +822,8 @@ msgid "{count, plural, one {# row has a {header} that isn't true or false} other
 msgstr "{count, plural, one {# row has a {header} that isn't true or false} other {# rows have a {header} that isn't true or false}}"
 
 #: src/features/components/import-dialog.tsx
-msgid "{count, plural, one {# row has a name a component can't take} other {# rows have a name a component can't take}}"
-msgstr "{count, plural, one {# row has a name a component can't take} other {# rows have a name a component can't take}}"
+msgid "{count, plural, one {# row has a name a {one} can't take} other {# rows have a name a {one} can't take}}"
+msgstr "{count, plural, one {# row has a name a {one} can't take} other {# rows have a name a {one} can't take}}"
 
 #: src/features/components/import-dialog.tsx
 msgid "{count, plural, one {# row has no {field}} other {# rows have no {field}}}"
@@ -820,12 +842,12 @@ msgid "{count, plural, one {# row is deleted in your draft} other {# rows are de
 msgstr "{count, plural, one {# row is deleted in your draft} other {# rows are deleted in your draft}}"
 
 #: src/features/components/import-dialog.tsx
-msgid "{count, plural, one {# row names a component your draft already holds} other {# rows name components your draft already holds}}"
-msgstr "{count, plural, one {# row names a component your draft already holds} other {# rows name components your draft already holds}}"
+msgid "{count, plural, one {# row names a {one} your draft already holds} other {# rows name {other} your draft already holds}}"
+msgstr "{count, plural, one {# row names a {one} your draft already holds} other {# rows name {other} your draft already holds}}"
 
 #: src/features/components/import-dialog.tsx
-msgid "{count, plural, one {# row names a component your draft renames} other {# rows name components your draft renames}}"
-msgstr "{count, plural, one {# row names a component your draft renames} other {# rows name components your draft renames}}"
+msgid "{count, plural, one {# row names a {one} your draft renames} other {# rows name {other} your draft renames}}"
+msgstr "{count, plural, one {# row names a {one} your draft renames} other {# rows name {other} your draft renames}}"
 
 #: src/features/components/import-dialog.tsx
 msgid "{count, plural, one {# row names another component type} other {# rows name another component type}}"
@@ -1185,8 +1207,11 @@ msgstr "{held, plural, one {A series of # value} other {A series of # values}}"
 msgid "{held} and {next}"
 msgstr "{held} and {next}"
 
+#: src/features/expressions/names-check.ts
+msgid "{held} cannot be filtered by {written}. Use {list}."
+msgstr "{held} cannot be filtered by {written}. Use {list}."
+
 #: src/features/constraints/constraint-draft.ts
-#: src/features/constraints/constraint-panel.tsx
 #: src/features/constraints/use-constraint-edit-scope.ts
 msgid "{held} is already in use."
 msgstr "{held} is already in use."
@@ -1288,7 +1313,7 @@ msgstr "{label} could not be read"
 msgid "{label} has a value"
 msgstr "{label} has a value"
 
-#: src/features/expressions/use-local-check.ts
+#: src/features/expressions/names-check.ts
 msgid "{label} has no component type {quoted}."
 msgstr "{label} has no component type {quoted}."
 
@@ -1581,6 +1606,13 @@ msgstr "{name} no longer exists, so it was not renamed."
 msgid "{name} now has a newer version, so nothing was solved."
 msgstr "{name} now has a newer version, so nothing was solved."
 
+#: src/features/components/use-range-writes.tsx
+#: src/features/components/utils.ts
+#: src/features/components/value-editor.tsx
+#: src/features/constraints/use-constraint-edit-scope.ts
+msgid "{name} spans several lines"
+msgstr "{name} spans several lines"
+
 #: src/features/components/utils.ts
 msgid "{name}: {error}"
 msgstr "{name}: {error}"
@@ -1588,10 +1620,6 @@ msgstr "{name}: {error}"
 #: src/features/expressions/reading.ts
 msgid "{name}'s {step}"
 msgstr "{name}'s {step}"
-
-#: src/features/constraints/constraint-panel-slot.tsx
-msgid "{named} was not added: {held} is already in use."
-msgstr "{named} was not added: {held} is already in use."
 
 #: src/features/constraints/use-constraint-edit-scope.ts
 msgid "{named} was not added: {why}"
@@ -1681,7 +1709,7 @@ msgstr "{refused} is a name the View menu already uses."
 msgid "{repeatedCount, plural, =1 {{repeated} appears twice, so the first value is kept.} other {{repeated} appear twice, so the first value is kept.}}"
 msgstr "{repeatedCount, plural, =1 {{repeated} appears twice, so the first value is kept.} other {{repeated} appear twice, so the first value is kept.}}"
 
-#: src/features/expressions/use-local-check.ts
+#: src/features/expressions/names-check.ts
 #: src/features/visualisation/filters.ts
 msgid "{rest} and {last}"
 msgstr "{rest} and {last}"
@@ -1691,6 +1719,7 @@ msgctxt "list ending"
 msgid "{rest} and {last}"
 msgstr "{rest} and {last}"
 
+#: src/features/expressions/names-check.ts
 #: src/features/expressions/reading.ts
 #: src/features/visualisation/filters.ts
 msgid "{rest} or {last}"
@@ -1741,6 +1770,10 @@ msgstr "{set} of {total} set"
 #: src/features/components/utils.ts
 msgid "{shown, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
 msgstr "{shown, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
+
+#: src/features/constraints/constraint-cells-panel.tsx
+msgid "{shown} · {timestep}"
+msgstr "{shown} · {timestep}"
 
 #: src/features/components/import-dialog.tsx
 msgid "{shown} and {more} more"
@@ -1921,6 +1954,10 @@ msgstr "{total} series removed"
 msgid "{type} {name}"
 msgstr "{type} {name}"
 
+#: src/features/expressions/names-check.ts
+msgid "{type} cannot be filtered by {written}."
+msgstr "{type} cannot be filtered by {written}."
+
 #. placeholder {0}: target.component
 #: src/features/inspector/component-inspector.tsx
 msgid "{typeName} \"{0}\" no longer exists."
@@ -1982,15 +2019,27 @@ msgstr "{word}, {side}, current version, {date}"
 msgid "{word}, current version, {date}"
 msgstr "{word}, current version, {date}"
 
-#: src/features/expressions/use-local-check.ts
+#: src/features/expressions/names-check.ts
+msgid "{written} is a result, which a constraint can't use."
+msgstr "{written} is a result, which a constraint can't use."
+
+#: src/features/expressions/names-check.ts
+msgid "{written} is not a function or a measure of a {shownFramework} network."
+msgstr "{written} is not a function or a measure of a {shownFramework} network."
+
+#: src/features/expressions/names-check.ts
+msgid "{written} is not a quantity a constraint can use."
+msgstr "{written} is not a quantity a constraint can use."
+
+#: src/features/expressions/names-check.ts
 msgid "{written} is not a quantity a constraint can use. {owner} has no quantity."
 msgstr "{written} is not a quantity a constraint can use. {owner} has no quantity."
 
-#: src/features/expressions/use-local-check.ts
+#: src/features/expressions/names-check.ts
 msgid "{written} is not a quantity a constraint can use. {owner}'s quantities are {list}."
 msgstr "{written} is not a quantity a constraint can use. {owner}'s quantities are {list}."
 
-#: src/features/expressions/use-local-check.ts
+#: src/features/expressions/names-check.ts
 msgid "{written} is not an attribute."
 msgstr "{written} is not an attribute."
 
@@ -2057,6 +2106,10 @@ msgstr "3/4"
 #: src/features/shell/activity-tray.tsx
 msgid "99+"
 msgstr "99+"
+
+#: src/features/expressions/names-check.ts
+msgid "A Calliope constraint can't follow a reference."
+msgstr "A Calliope constraint can't follow a reference."
 
 #: src/features/components/utils.ts
 msgid "A component cannot be named {name}."
@@ -2458,6 +2511,11 @@ msgstr "An earlier version is read-only."
 msgid "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
 msgstr "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
 
+#: src/features/constraints/constraint-draft.ts
+#: src/features/constraints/use-import-expression-check.ts
+msgid "An expression cannot hold the NUL character"
+msgstr "An expression cannot hold the NUL character"
+
 #: src/features/expressions/reading.ts
 msgid "An input."
 msgstr "An input."
@@ -2544,7 +2602,6 @@ msgid "Apply"
 msgstr "Apply"
 
 #: src/features/component-panel/form-panel.tsx
-#: src/features/constraints/constraint-panel.tsx
 msgid "Apply to draft"
 msgstr "Apply to draft"
 
@@ -2675,6 +2732,7 @@ msgstr "Between the file's values"
 msgid "Between the source's values"
 msgstr "Between the source's values"
 
+#: src/features/constraints/constants.ts
 #: src/features/constraints/use-global-constraint-results.ts
 msgid "Binding"
 msgstr "Binding"
@@ -2777,6 +2835,14 @@ msgstr "Calculated"
 msgid "Calculated when the card loads. It can take a while on a large model."
 msgstr "Calculated when the card loads. It can take a while on a large model."
 
+#: src/features/expressions/names-check.ts
+msgid "Calliope has no quantity {held}."
+msgstr "Calliope has no quantity {held}."
+
+#: src/features/expressions/names-check.ts
+msgid "Calliope has no quantity on {named}. Use {list}."
+msgstr "Calliope has no quantity on {named}. Use {list}."
+
 #: src/features/shell/activity-tray.tsx
 msgid "Can't check on solves. Trying again."
 msgstr "Can't check on solves. Trying again."
@@ -2796,7 +2862,6 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/components/delete-dialog.tsx
 #: src/features/components/import-dialog.tsx
 #: src/features/components/save-view-dialog.tsx
-#: src/features/constraints/constraint-panel.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/networks/blank-network-panel.tsx
 #: src/features/networks/copy-network-panel.tsx
@@ -2878,6 +2943,14 @@ msgstr "carriers"
 #: src/features/networks/utils.ts
 msgid "Carriers"
 msgstr "Carriers"
+
+#: src/features/constraints/constraint-cells-panel.tsx
+msgid "Cell"
+msgstr "Cell"
+
+#: src/features/constraints/constraint-cells-panel.tsx
+msgid "Cells of {name}"
+msgstr "Cells of {name}"
 
 #: src/features/components/import-dialog.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -3205,11 +3278,13 @@ msgid "Completions"
 msgstr "Completions"
 
 #: src/features/components/components-page.tsx
+#: src/features/components/import-dialog.tsx
 #: src/features/expressions/expression-reference.tsx
 msgctxt "a single component of an unknown type, inside a sentence"
 msgid "component"
 msgstr "component"
 
+#: src/features/constraints/constraint-cells-panel.tsx
 #: src/features/history/compare-table.tsx
 #: src/features/series/copy-series-dialog.tsx
 #: src/features/visualisation/customise.tsx
@@ -3217,6 +3292,10 @@ msgstr "component"
 #: src/features/visualisation/table-settings.tsx
 msgid "Component"
 msgstr "Component"
+
+#: src/features/constraints/constraint-cells-panel.tsx
+msgid "Component · timestep"
+msgstr "Component · timestep"
 
 #: src/features/inspector/component-inspector.tsx
 msgid "Component not found"
@@ -3241,6 +3320,7 @@ msgstr "Component type"
 msgid "Component types"
 msgstr "Component types"
 
+#: src/features/components/import-dialog.tsx
 #: src/features/expressions/expression-reference.tsx
 msgctxt "components of an unknown type, inside a sentence"
 msgid "components"
@@ -3676,10 +3756,12 @@ msgstr "Could not slice the time axis. Try again."
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
 
+#: src/features/components/import-dialog.tsx
 #: src/features/expressions/expression-problems.tsx
 msgid "Couldn't check: {detail}"
 msgstr "Couldn't check: {detail}"
 
+#: src/features/components/import-dialog.tsx
 #: src/features/expressions/expression-problems.tsx
 msgid "Couldn't check: the server did not answer."
 msgstr "Couldn't check: the server did not answer."
@@ -4068,7 +4150,6 @@ msgid "Derived values removed"
 msgstr "Derived values removed"
 
 #: src/features/constraints/constants.ts
-#: src/features/constraints/constraint-panel.tsx
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/history/compare-table.tsx
 #: src/features/networks/new-network-fields.tsx
@@ -4306,6 +4387,14 @@ msgstr "dropped"
 msgid "dropped with the series removal"
 msgstr "dropped with the series removal"
 
+#: src/features/constraints/constants.ts
+msgid "Dual"
+msgstr "Dual"
+
+#: src/features/constraints/constraint-result-figure.tsx
+msgid "Duals not stored"
+msgstr "Duals not stored"
+
 #: src/features/components/components-page.tsx
 #: src/features/visualisation/chart-card-menu.tsx
 #: src/features/visualisation/dashboard-tabs.tsx
@@ -4383,10 +4472,8 @@ msgstr "Earlier lines are hidden. Download the log to read all of it."
 msgid "Edit"
 msgstr "Edit"
 
-#. placeholder {0}: constraint.name
 #. placeholder {0}: row.body.name
 #: src/features/component-panel/form-panel.tsx
-#: src/features/constraints/constraint-panel.tsx
 msgid "Edit {0}"
 msgstr "Edit {0}"
 
@@ -4548,6 +4635,10 @@ msgstr "Enter a whole number of years of at least 1."
 msgid "Enter a whole number."
 msgstr "Enter a whole number."
 
+#: src/features/constraints/constraint-result-figure.tsx
+msgid "Enter shows its cells"
+msgstr "Enter shows its cells"
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "Enter the end date."
 msgstr "Enter the end date."
@@ -4576,6 +4667,10 @@ msgstr "Error at {token}:"
 #: src/features/expressions/expression-problems.tsx
 msgid "Error:"
 msgstr "Error:"
+
+#: src/features/components/component-grid.tsx
+msgid "Error: {message}"
+msgstr "Error: {message}"
 
 #: src/features/palette/command-palette.tsx
 msgid "Esc"
@@ -4664,6 +4759,10 @@ msgstr "Export again"
 msgid "Export as {title}"
 msgstr "Export as {title}"
 
+#: src/features/constraints/constraint-cells-panel.tsx
+msgid "Export cells"
+msgstr "Export cells"
+
 #: src/features/components/components-page.tsx
 msgid "Export selected"
 msgstr "Export selected"
@@ -4685,15 +4784,10 @@ msgid "Exporting {title}"
 msgstr "Exporting {title}"
 
 #: src/features/constraints/constants.ts
-#: src/features/constraints/constraint-panel.tsx
 #: src/features/history/compare-table.tsx
 #: src/features/visualisation/customise.tsx
 msgid "Expression"
 msgstr "Expression"
-
-#: src/features/constraints/use-constraint-edit-scope.ts
-msgid "expression is written in its panel"
-msgstr "expression is written in its panel"
 
 #: src/features/visualisation/customise.tsx
 msgid "Facet by"
@@ -5879,6 +5973,11 @@ msgstr "Metric"
 msgid "Min"
 msgstr "Min"
 
+#. placeholder {0}: shownNumber(i18n, least)
+#: src/features/constraints/constraint-result-figure.tsx
+msgid "min {0}"
+msgstr "min {0}"
+
 #: src/features/visualisation/utils.ts
 msgid "Minimum"
 msgstr "Minimum"
@@ -6018,7 +6117,6 @@ msgstr "MW installed"
 #: src/features/components/component-grid.tsx
 #: src/features/components/name-editor.tsx
 #: src/features/components/save-view-dialog.tsx
-#: src/features/constraints/constraint-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/new-network-fields.tsx
@@ -6137,10 +6235,6 @@ msgstr "New {one}"
 msgid "New chart"
 msgstr "New chart"
 
-#: src/features/constraints/constraint-panel.tsx
-msgid "New custom constraint"
-msgstr "New custom constraint"
-
 #: src/features/visualisation/dashboard-tabs.tsx
 msgid "New dashboard"
 msgstr "New dashboard"
@@ -6208,7 +6302,10 @@ msgstr "Next page"
 msgid "no"
 msgstr "no"
 
+#: src/features/constraints/constraint-cells-panel.tsx
+#: src/features/constraints/constraint-result-figure.tsx
 #: src/features/constraints/global-constraint-figure.tsx
+#: src/features/constraints/use-constraint-results.ts
 #: src/features/constraints/use-global-constraint-results.ts
 #: src/features/series/series-page-filters.tsx
 #: src/features/visualisation/chart-filters.tsx
@@ -7445,7 +7542,7 @@ msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v
 msgid "Results could not be read."
 msgstr "Results could not be read."
 
-#. placeholder {0}: globals.failure.detail
+#. placeholder {0}: results.failure.detail
 #: src/features/components/components-page.tsx
 msgid "Results could not be read. {0}"
 msgstr "Results could not be read. {0}"
@@ -8141,6 +8238,7 @@ msgstr "Skip"
 msgid "Skip setup"
 msgstr "Skip setup"
 
+#: src/features/constraints/constants.ts
 #: src/features/constraints/use-global-constraint-results.ts
 msgid "Slack"
 msgstr "Slack"
@@ -9213,7 +9311,7 @@ msgstr "Theme"
 msgid "Then ask Claude Code to list your Conductor networks."
 msgstr "Then ask Claude Code to list your Conductor networks."
 
-#: src/features/expressions/use-local-check.ts
+#: src/features/expressions/names-check.ts
 msgid "There is no component type {name}."
 msgstr "There is no component type {name}."
 
@@ -9442,6 +9540,10 @@ msgstr "Times are converted from {zones}."
 #: src/features/series/series-panel.tsx
 msgid "timestep"
 msgstr "timestep"
+
+#: src/features/constraints/constraint-cells-panel.tsx
+msgid "Timestep"
+msgstr "Timestep"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Timestep labels"
@@ -9821,6 +9923,7 @@ msgid "V{staleOn} · Draft behind"
 msgstr "V{staleOn} · Draft behind"
 
 #: src/components/set-cells-dialog.tsx
+#: src/features/constraints/constants.ts
 #: src/features/constraints/use-global-constraint-results.ts
 #: src/features/runs/option-rows.tsx
 #: src/features/visualisation/customise.tsx
@@ -9973,6 +10076,10 @@ msgstr "Warning at {token}:"
 #: src/features/expressions/expression-problems.tsx
 msgid "Warning:"
 msgstr "Warning:"
+
+#: src/features/components/component-grid.tsx
+msgid "Warning: {message}"
+msgstr "Warning: {message}"
 
 #: src/features/networks/time-axis/timesteps.ts
 #: src/features/series/fit.ts
@@ -10168,7 +10275,10 @@ msgstr "Years differ"
 msgid "yes"
 msgstr "yes"
 
+#: src/features/constraints/constraint-cells-panel.tsx
+#: src/features/constraints/constraint-result-figure.tsx
 #: src/features/constraints/global-constraint-figure.tsx
+#: src/features/constraints/use-constraint-results.ts
 #: src/features/constraints/use-global-constraint-results.ts
 #: src/features/series/series-page-filters.tsx
 #: src/features/visualisation/chart-filters.tsx
