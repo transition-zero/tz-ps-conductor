@@ -109,14 +109,25 @@ export function CustomStatisticValue({
 				{byComponent ? t`No component matched` : t`No value`}
 			</p>
 		);
-	const choiceLabel = ({
-		component,
-		componentType,
-		sharedName,
-	}: ComponentChoice) =>
-		sharedName && componentType !== null
-			? t`${component} (${componentType})`
-			: component;
+	const labelled = (typed: (choice: ComponentChoice) => boolean) =>
+		new Map(
+			choices.map((choice) => {
+				const { key, component, componentType } = choice;
+				return [
+					key,
+					typed(choice) && componentType !== null
+						? t`${component} (${componentType})`
+						: component,
+				];
+			}),
+		);
+	// A component may be named "North (Store)", so any collision types every label.
+	const shared = labelled(({ sharedName }) => sharedName);
+	const labels =
+		new Set(shared.values()).size === shared.size
+			? shared
+			: labelled(() => true);
+	const choiceLabel = ({ key }: ComponentChoice) => labels.get(key) ?? key;
 	const chosenChoice = choices.find(({ key }) => key === chosen);
 	const gridLabel =
 		byComponent && overTime && chosenChoice !== undefined

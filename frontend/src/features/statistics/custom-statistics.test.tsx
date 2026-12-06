@@ -1,3 +1,4 @@
+import { getGetCapabilitiesQueryKey } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import type {
 	DerivedValue,
@@ -33,7 +34,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { server } from "@/test/server";
+import { capabilities, server } from "@/test/server";
 
 const TIMESTEPS = ["2030-01-01 00:00", "2030-01-01 01:00"];
 
@@ -216,6 +217,34 @@ const CALLIOPE_BOTH: DerivedValueResult = {
 				component: "ccgt:region1",
 				total: 12,
 				values: [5, 7],
+			},
+		],
+	},
+};
+
+const LOOKALIKE_BOTH: DerivedValueResult = {
+	...BOTH,
+	name: "Lookalike",
+	value: {
+		dimensions: ["components", "time"],
+		rows: [
+			{
+				component_type: "Generator",
+				component: "North",
+				total: 30,
+				values: [10, 20],
+			},
+			{
+				component_type: "Store",
+				component: "North",
+				total: 12,
+				values: [5, 7],
+			},
+			{
+				component_type: "Generator",
+				component: "North (Store)",
+				total: 1,
+				values: [1, 2],
 			},
 		],
 	},
@@ -751,6 +780,28 @@ test("a Calliope statistic over components and time names a component by its typ
 	).toEqual(["ccgt:region1 (TechNode)", "ccgt:region1"]);
 });
 
+test("a component named like another's name with its type stays apart from it in the picker", async () => {
+	// Arrange
+	setUp([LOOKALIKE_BOTH]);
+	await open();
+	const lookalike = await within(section()).findByRole("article", {
+		name: "Lookalike",
+	});
+
+	// Act
+	await userEvent.click(
+		within(lookalike).getByRole("combobox", {
+			name: "Component for Lookalike",
+		}),
+	);
+	const offered = (await screen.findAllByRole("option")).map(
+		(option) => option.textContent,
+	);
+
+	// Assert
+	expect(new Set(offered).size).toBe(3);
+});
+
 test("a statistic that matched no component says so, with no picker or grid", async () => {
 	// Arrange
 	setUp([NO_COMPONENTS]);
@@ -1007,6 +1058,35 @@ test("a measures read that failed is read again while it has failed, and the val
 	expect(
 		await within(await found("Wind share")).findByText("42.5"),
 	).toBeVisible();
+});
+
+test("values read while the capabilities read had failed are read again once the capabilities recover and the measures read says done", async () => {
+	// Arrange
+	let ready = false;
+	const reads = setUp([WIND_SHARE], {
+		answer: () => [ready ? WIND_SHARE : PENDING_MEASURE],
+	});
+	server.use(
+		getGetCapabilitiesMockHandler(() => {
+			throw problem(500, "/problems/internal", "Capabilities are down.");
+		}),
+	);
+	const { queryClient } = await open();
+	await within(section()).findByText("—");
+	expect(reads.measures).toEqual([]);
+	ready = true;
+	server.use(getGetCapabilitiesMockHandler(capabilities()));
+
+	// Act
+	await act(async () =>
+		queryClient.invalidateQueries({ queryKey: getGetCapabilitiesQueryKey() }),
+	);
+
+	// Assert
+	expect(
+		await within(await found("Wind share")).findByText("42.5"),
+	).toBeVisible();
+	expect(within(section()).queryByText("—")).toBeNull();
 });
 
 test("while a measures read has failed, the values are read again on each poll, whatever they hold", async () => {

@@ -34,8 +34,8 @@ const hasFailed = ({ data, error, errorUpdateCount }: ProbeState) =>
  * The values wait on its first answer. They are polled while it says computing or has
  * failed, and a refused read means none is computing. A measure still being worked out
  * answers no rows, not a problem, so they are read afresh, replacing any read in flight,
- * once it says done after computing or failing, and on mount when the cached answer is
- * older than the probe's.
+ * once it says done after computing or failing, when it first answers after values read
+ * without it, and on mount when the cached answer is older than the probe's.
  */
 export function useDerivedValueResults(network: Network) {
 	const queryClient = useQueryClient();
@@ -79,16 +79,22 @@ export function useDerivedValueResults(network: Network) {
 		results.data !== undefined && results.dataUpdatedAt <= probe.dataUpdatedAt;
 	const inDoubt = useRef(false);
 	const checked = useRef(false);
+	const unprobed = useRef(false);
 	useEffect(() => {
 		if (computing || probeFailed) {
 			inDoubt.current = true;
 			return;
 		}
 		if (!known) return;
+		if (!probed && reading) unprobed.current = true;
 		const first = !checked.current;
 		checked.current = true;
-		const again = inDoubt.current || (first && predatesProbe);
+		const again =
+			inDoubt.current ||
+			(first && predatesProbe) ||
+			(probed && unprobed.current);
 		inDoubt.current = false;
+		if (probed) unprobed.current = false;
 		if (!again) return;
 		// A cancel first, as a refetch joins a read in flight that holds no data yet.
 		void queryClient
@@ -98,6 +104,8 @@ export function useDerivedValueResults(network: Network) {
 		computing,
 		probeFailed,
 		known,
+		probed,
+		reading,
 		predatesProbe,
 		queryKey,
 		queryClient,
