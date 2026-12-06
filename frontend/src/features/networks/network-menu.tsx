@@ -146,8 +146,9 @@ export function NetworkMenu({
 		queryClient.removeQueries({
 			queryKey: getListRunsQueryKey({ project, network: name }),
 		});
-		void forgetNetworkOnDelete(project, name);
 		void refresh();
+		// Before the lock goes: another tab may then make a network of this name.
+		await forgetNetworkOnDelete(project, name);
 	};
 
 	return (

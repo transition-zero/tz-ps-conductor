@@ -54,10 +54,11 @@ export function DeleteNetworksBar({
 		setConfirming((prev) => ({ ...prev, open: false }));
 	const forget = ({ project, name }: { project: string; name: string }) => {
 		removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
-		void forgetNetworkOnDelete(project, name);
 		queryClient.removeQueries({
 			queryKey: getListRunsQueryKey({ project, network: name }),
 		});
+		// Before the lock goes: another tab may then make a network of this name.
+		return forgetNetworkOnDelete(project, name);
 	};
 	const deleteNetwork = useDeleteNetwork({
 		mutation: {

@@ -21,7 +21,12 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	heldIndexedDbRequests,
+	holdIndexedDbWrites,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
 	renderWithRouter,
@@ -466,6 +471,35 @@ test("deleting a network forgets its cached reads, draft, so a new one of that n
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base")),
 	).toBeUndefined();
+});
+
+test("a delete from the list keeps the network's lock until its draft is deleted", async () => {
+	// Arrange
+	let release = () => {};
+	server.use(
+		getDeleteNetworkMockHandler(() => {
+			release = holdIndexedDbWrites();
+			onTestFinished(release);
+		}),
+	);
+	const locked = async () =>
+		((await navigator.locks.query()).held ?? []).some(
+			({ name }) => name === "conductor.draft/gb/base",
+		);
+	await openItem("Delete…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete base?" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+
+	// Assert
+	expect(await locked()).toBe(true);
+	release();
+	await waitFor(async () => expect(await locked()).toBe(false));
 });
 
 test("a rename from the list while another tab has the network open is not sent, and moves no draft", async () => {

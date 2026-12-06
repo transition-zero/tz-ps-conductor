@@ -6,7 +6,13 @@ import {
 import { beforeEach, expect, test, vi } from "vitest";
 import { draftAccess } from "@/features/drafts/store";
 import { failIndexedDbReads } from "@/test/indexed-db";
-import { renderWithRouter, screen, userEvent, waitFor } from "@/test/render";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+} from "@/test/render";
 import { server } from "@/test/server";
 
 const seen = vi.hoisted(() => ({ access: [] as (string | undefined)[] }));
@@ -93,4 +99,31 @@ test("a save whose draft cannot be read offers Reload, which shows the new versi
 	stop();
 	await userEvent.click(reload);
 	expect(await screen.findByText("The overview v3")).toBeVisible();
+});
+
+test("a tab back on a network, by way of another, at an earlier version claims no draft", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/gb/networks/zonal",
+	});
+	await waitFor(() => expect(draftAccess("gb", "zonal")).toBe("writer"));
+	await act(async () =>
+		router.navigate({ href: "/projects/gb/networks/other/versions/v1" }),
+	);
+	await waitFor(() => expect(draftAccess("gb", "zonal")).toBeUndefined());
+
+	// Act
+	await act(async () =>
+		router.navigate({ href: "/projects/gb/networks/zonal/versions/v1" }),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(
+			((await navigator.locks.query()).held ?? []).some((each) =>
+				each.name?.startsWith("conductor.present/gb/zonal/"),
+			),
+		).toBe(true),
+	);
+	expect(draftAccess("gb", "zonal")).toBeUndefined();
 });

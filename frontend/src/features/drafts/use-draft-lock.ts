@@ -35,9 +35,10 @@ export function useDraftLock(
 	const queryClient = useQueryClient();
 	const follow = useEffectEvent(useFollowRename());
 	const key = draftKey(project, network);
-	const [shown, setShown] = useState<string>();
-	if (latest && shown !== key) setShown(key);
-	const claiming = shown === key;
+	const [visit, setVisit] = useState({ key, shown: latest });
+	if (visit.key !== key || (latest && !visit.shown))
+		setVisit({ key, shown: latest });
+	const claiming = visit.key === key && visit.shown;
 	useEffect(() => markPresent(project, network), [project, network]);
 	const [claimed, setClaimed] = useState<string>();
 	const held = useDraftAccessOf({ project, name: network }) !== undefined;
@@ -45,7 +46,10 @@ export function useDraftLock(
 		if (!claiming) return;
 		const unclaim = claimDraft(project, network);
 		setClaimed(draftKey(project, network));
-		return unclaim;
+		return () => {
+			unclaim();
+			setClaimed(undefined);
+		};
 	}, [claiming, project, network]);
 	useEffect(() => {
 		const reread = async () => {

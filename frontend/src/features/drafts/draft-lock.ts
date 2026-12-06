@@ -144,14 +144,12 @@ function selfId(manager: LockManager): Promise<string | undefined> {
 		};
 		manager
 			.request(name, () => {
-				void manager
-					.query()
-					.then(
-						({ held = [] }) =>
-							found(held.find((each) => each.name === name)?.clientId),
-						unknown,
-					);
-				return new Promise<void>(() => {});
+				return manager.query().then(({ held = [] }) => {
+					const id = held.find((each) => each.name === name)?.clientId;
+					if (id === undefined) return unknown();
+					found(id);
+					return new Promise<void>(() => {});
+				});
 			})
 			.catch(unknown);
 	});
@@ -837,6 +835,8 @@ export function claimDraft(project: string, network: string): () => void {
 		ours.queued = undefined;
 		ours.unseen = false;
 		ours.closed = settled(key).then(async () => {
+			// Work begun on a return since, which `settled` had already passed.
+			while (ours.users === 0 && !idle(key)) await settled(key);
 			if (ours.users === 0 && claims.get(key) === ours) {
 				close(key, ours);
 				return;

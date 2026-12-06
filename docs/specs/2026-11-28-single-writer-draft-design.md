@@ -122,6 +122,7 @@ A tab that is not on a network's pages holds no claim of it: the project's list 
 ## What sub-issue 1 leaves to later parts
 
 - A Take over that falls back to `steal` while the old writer is saving leaves the saved edits in the new writer's draft, on the old base, so it shows the Stale band.
+- A second Take over heard while the writer checks a first taker whose tab has just closed can go unanswered. It then steals after 5 s, and text typed into an open cell editor meanwhile is lost.
 - Version skew: a tab built before sub-issue 1 takes no lock, and writes as before. The writer token and the stamp fence limit what it can overwrite.
 - A rename whose server answer takes longer than a writer has to settle before a Take over steals (30 s) can lose the lock mid-rename. The draft then stays under the old name, with the notice that says where it is.
 - Navigation to the new name slower than the 10 s a claim has to adopt the writer's hold can let a reader take the new name's lock first.

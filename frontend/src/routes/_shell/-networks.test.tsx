@@ -14,7 +14,12 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { holdNetwork } from "@/features/drafts/draft-lock";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	heldIndexedDbRequests,
+	holdIndexedDbWrites,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
 	fireEvent,
@@ -593,7 +598,7 @@ test("when one of three answers 409, it comes back with a toast naming it and th
 			"Could not delete n003: A run of this network is still solving.",
 		),
 	).toBeVisible();
-	expect(screen.getByText("Deleted 2 networks")).toBeVisible();
+	expect(await screen.findByText("Deleted 2 networks")).toBeVisible();
 	await waitFor(() =>
 		expect(rowNames().slice(0, 3)).toEqual(["gb/n002", "gb/n003", "gb/n004"]),
 	);
@@ -633,6 +638,34 @@ test("a bulk delete leaves a network another tab has open, says so, and deletes 
 			"gb/n006",
 		]),
 	);
+});
+
+test("a bulk delete keeps a network's lock until its draft is deleted", async () => {
+	// Arrange
+	let release = () => {};
+	server.use(
+		getDeleteNetworkMockHandler(() => {
+			release = holdIndexedDbWrites();
+			onTestFinished(release);
+		}),
+	);
+	const locked = async () =>
+		((await navigator.locks.query()).held ?? []).some(
+			({ name }) => name === "conductor.draft/gb/n001",
+		);
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	await tickRow("n001");
+
+	// Act
+	await confirmDelete(1);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+
+	// Assert
+	expect(await locked()).toBe(true);
+	release();
+	await waitFor(async () => expect(await locked()).toBe(false));
 });
 
 test("a bulk delete leaves a network whose lock the browser refuses, says so, and deletes the rest", async () => {

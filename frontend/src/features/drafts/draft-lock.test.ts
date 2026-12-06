@@ -25,6 +25,7 @@ import {
 	draftRevision,
 	draftsSettled,
 	forgetLoadedDrafts,
+	holdUnload,
 	loadDraft,
 	moveDraft,
 	readDraft,
@@ -2375,6 +2376,60 @@ test("a project rename moves nothing, and warns of nothing, for a network loaded
 	// Assert
 	expect(outcome).toEqual({ ran: true, value: [] });
 	expect(add).not.toHaveBeenCalled();
+});
+
+test("a Take over that cannot look up this tab's id keeps no lock for it", async () => {
+	// Arrange
+	writerElsewhere();
+	await claimed("reader");
+	const query = vi
+		.spyOn(navigator.locks, "query")
+		.mockRejectedValue(new DOMException("Denied", "SecurityError"));
+
+	// Act
+	await takeOverDraft("p", "n");
+
+	// Assert
+	query.mockRestore();
+	const { held = [] } = await navigator.locks.query();
+	expect(held.filter(({ name }) => name?.startsWith("conductor.tab/"))).toEqual(
+		[],
+	);
+});
+
+test("work begun on a return to the network keeps its lock once the tab leaves again", async () => {
+	// Arrange
+	const first = await claimed("writer");
+	let finishWrite = () => {};
+	void holdUnload(
+		new Promise<void>((resolve) => {
+			finishWrite = resolve;
+		}),
+	);
+	first();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	const second = claimDraft("p", "n");
+	let finishWork = () => {};
+	const work = holdHandover(
+		"p",
+		"n",
+		() =>
+			new Promise<void>((resolve) => {
+				finishWork = resolve;
+			}),
+	);
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	second();
+
+	// Act
+	finishWrite();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+
+	// Assert
+	expect(await heldNow(LOCK)).toBe(true);
+	finishWork();
+	await work;
+	await waitFor(async () => expect(await heldNow(LOCK)).toBe(false));
 });
 
 test("an edit made while the writer checks that its taker still asks is stored before it lets go", async () => {
