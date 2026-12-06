@@ -190,7 +190,7 @@ const linesKeyAt = (version: string) =>
 	getListComponentsQueryKey("gb", "zonal", "lines", { version });
 
 async function settle() {
-	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
 	act(() => fireMapEvent("onIdle", {}));
 }
 
@@ -220,7 +220,7 @@ const openEarlier = () => {
 	return openMap(`${NETWORK}/versions/v1/map`);
 };
 
-test("clicking a bus opens its inspector: the type, its attributes grouped, each with its PyPSA name", async () => {
+test("clicking a bus opens its inspector: its attributes grouped, each with its PyPSA name", async () => {
 	// Arrange
 	const { router } = await openMap();
 
@@ -233,7 +233,6 @@ test("clicking a bus opens its inspector: the type, its attributes grouped, each
 		name: /^v_nom$/,
 	});
 	expect(voltage).toHaveValue("380");
-	expect(panel.getByText("Bus")).toBeVisible();
 	expect(panel.getByRole("button", { name: /^Basics/ })).toBeVisible();
 	expect(panel.getByText("v_nom")).toBeVisible();
 	expect(panel.getByText("kV")).toBeVisible();
@@ -440,7 +439,7 @@ test("required fields come first in their own section, then the parameter groups
 	).toBeVisible();
 });
 
-test("the header shows the type's glyph, the name, the type badge and Close", async () => {
+test("the header shows the type's glyph, the name and Close, with no type badge", async () => {
 	// Arrange
 	await openMap();
 
@@ -453,7 +452,7 @@ test("the header shows the type's glyph, the name, the type badge and Close", as
 	const heading = panel.getByRole("heading", { name: "Edit North" });
 	expect(heading).toBeVisible();
 	expect(heading.parentElement?.querySelector("svg")).not.toBeNull();
-	expect(panel.getByText("Bus")).toBeVisible();
+	expect(panel.queryByText("Bus")).toBeNull();
 	expect(panel.getByRole("button", { name: "Close" })).toBeVisible();
 });
 
@@ -580,7 +579,7 @@ test("a closed inspector keeps showing its component until it has slid out", asy
 
 	// Act
 	await userEvent.click(panel.getByRole("button", { name: "Close" }));
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
 	expect(
@@ -609,13 +608,13 @@ test("a component opened while the last one slides out stays open once that slid
 			{ finished: new Promise<void>((resolve) => (finish = resolve)) },
 		] as unknown as Animation[]);
 	await userEvent.click(panel.getByRole("button", { name: "Close" }));
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	held.mockRestore();
 
 	// Act
 	click("branch-lines", named("branches", "n-c"));
 	act(() => finish());
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
 	expect(await inspector("n-c")).toBeVisible();
@@ -776,7 +775,7 @@ test("a link to a selection draws it selected, and leaving the map closes the in
 	// Act
 	click("buses", named("buses", "North"));
 	await inspector("North");
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name",
 			params: { project: "gb", name: "zonal" },
@@ -1117,7 +1116,7 @@ test("right-clicking the empty map opens no menu", async () => {
 	rightClick("none", undefined);
 
 	// Assert
-	await act(() => Promise.resolve());
+	await act(async () => Promise.resolve());
 	expect(screen.queryByRole("menu")).toBeNull();
 });
 
@@ -1252,7 +1251,7 @@ test("a tiles Retry does not open an inspector the user left closed", async () =
 	act(() => fireMapEvent("onLoad", {}));
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(screen.queryByRole("complementary", { name: "North" })).toBeNull();
 });
 
@@ -1309,7 +1308,7 @@ test("when the network moves on, an open inspector reads the new version, and sa
 
 	// Act
 	current = "v3";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -1339,7 +1338,7 @@ test("a selection that names no map type, or no component, selects nothing and o
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ selected: "__proto__/x" }),
 	);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(screen.getByTestId("map")).toBeVisible();
 	expect(screen.queryByRole("complementary", { name: "x" })).toBeNull();
 	expect(screen.queryByRole("complementary", { name: "North" })).toBeNull();
@@ -1522,13 +1521,13 @@ test("while the map still draws the last version, the inspector reads that versi
 
 	// Act
 	current = "v3";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
 	);
 
-	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
 
 	// Assert
 	expect(panel.getByRole("textbox", { name: /^v_nom$/ })).toHaveValue("380");
@@ -1632,7 +1631,7 @@ test("a click on a merged line does nothing", async () => {
 	click("merged-hits", merged);
 
 	// Assert
-	await act(() => Promise.resolve());
+	await act(async () => Promise.resolve());
 	expect(router.state.location.search).toEqual({ selected: "buses/b055" });
 	expect(await inspector("b055")).toBeVisible();
 });
@@ -1712,7 +1711,7 @@ test("an inspector first opened while the next version loads reads the version d
 	});
 	await screen.findByTestId("map");
 	current = "v3";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -1800,14 +1799,14 @@ test("Select closes an open inspector and keeps the new selection", async () => 
 
 	// Act
 	await userEvent.click(menuItem);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
 	expect(screen.queryByRole("complementary", { name: "n-c" })).toBeNull();
 	held.mockRestore();
 	act(() => finish());
 	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 	expect(named("branches", "n-c")?.properties.selected).toBe(true);
 });
@@ -1821,7 +1820,7 @@ test("a long press on a bus opens its menu", async () => {
 	fireEvent.touchStart(screen.getByTestId("map"), {
 		touches: [{ clientX: 200, clientY: 200 }],
 	});
-	await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 700)));
 
 	// Assert
 	expect(
@@ -1842,7 +1841,7 @@ test("a right-click on the attribution keeps the browser's own menu", async () =
 
 	// Assert
 	expect(shown).toBe(true);
-	await act(() => Promise.resolve());
+	await act(async () => Promise.resolve());
 	expect(screen.queryByRole("menu")).toBeNull();
 });
 
@@ -1917,7 +1916,7 @@ test("a touch that pans the map before the long press ends opens no menu", async
 		touches: [{ clientX: 200, clientY: 200 }],
 	});
 	act(() => fireMapEvent("onMoveStart", {}));
-	await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 700)));
 
 	// Assert
 	expect(screen.queryByRole("menu")).toBeNull();
@@ -2004,7 +2003,7 @@ test("a new version that draws the same moves an open inspector to it, with no i
 
 	// Act
 	current = "v3";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -2350,7 +2349,7 @@ test("a version route named other than by its id keeps the inspector open, and a
 	await inspector("North");
 
 	// Act
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
 	expect(screen.getByRole("complementary", { name: "North" })).toBeVisible();
@@ -2514,7 +2513,7 @@ test("a refresh that leaves nothing to draw closes the inspector", async () => {
 
 	// Act
 	current = "v3";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -2644,7 +2643,7 @@ test("a click on a feature from the last drawing keeps the selection", async () 
 	);
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(router.state.location.search).toEqual({ selected: "buses/North" });
 });
 
@@ -2719,7 +2718,7 @@ test("when the network moves on, focus in a field moves to the inspector, so Esc
 
 	// Act
 	current = "v3";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -2812,7 +2811,7 @@ test("a refresh that turns the focused field into a time series keeps focus in t
 
 	// Act
 	current = "v3";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -2862,7 +2861,7 @@ test("a component deleted when the network moves on keeps focus in the inspector
 
 	// Act
 	current = "v3";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -2995,7 +2994,7 @@ describe("the draft", () => {
 		act(() => {
 			writeDraft("gb", "zonal", { baseVersion: "v2", entries: [RENAME_NORTH] });
 		});
-		await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
 
 		// Assert
 		expect(panel.queryAllByRole("combobox")).toEqual([]);
@@ -3211,7 +3210,7 @@ describe("editing", () => {
 	});
 
 	const stored = async () => {
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 		return storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"));
 	};
 
@@ -3480,7 +3479,11 @@ describe("editing", () => {
 
 		// Assert
 		const panel = within(await inspector("n-c"));
-		await panel.findByRole("textbox", { name: /Nominal power/ });
+		await panel.findAllByRole("button", { name: "About Nominal power" });
+		await settle();
+		expect(
+			screen.queryByRole("complementary", { name: "Edit n-c" }),
+		).toBeNull();
 		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
 	});
 
@@ -3534,7 +3537,7 @@ describe("editing", () => {
 		});
 
 		// Assert
-		await act(() => going);
+		await act(async () => going);
 		expect(router.state.location.pathname).toBe(`${NETWORK}/components/lines`);
 		expect(
 			screen.queryByRole("dialog", { name: "Discard your input?" }),
@@ -3978,7 +3981,7 @@ describe("editing", () => {
 		);
 		return async (queryClient: QueryClient) => {
 			current = "v3";
-			await act(() =>
+			await act(async () =>
 				queryClient.invalidateQueries({
 					queryKey: getGetNetworkQueryKey("gb", "zonal"),
 				}),
@@ -4173,7 +4176,7 @@ describe("editing", () => {
 		);
 		const prompt = await discardPrompt();
 		current = "v3";
-		await act(() =>
+		await act(async () =>
 			queryClient.invalidateQueries({
 				queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			}),
@@ -4404,7 +4407,7 @@ describe("editing", () => {
 	// The network moves on to v3, whose series index cannot be read.
 	const moveOnWithoutSeries = async (queryClient: QueryClient) => {
 		current = "v3";
-		await act(() =>
+		await act(async () =>
 			queryClient.invalidateQueries({
 				queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			}),
@@ -4519,7 +4522,7 @@ describe("editing", () => {
 
 		// Act
 		current = "v3";
-		await act(() =>
+		await act(async () =>
 			queryClient.invalidateQueries({
 				queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			}),
@@ -4581,7 +4584,7 @@ describe("editing", () => {
 
 		// Act
 		current = "v3";
-		await act(() =>
+		await act(async () =>
 			queryClient.invalidateQueries({
 				queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			}),
@@ -4642,7 +4645,7 @@ describe("editing", () => {
 		const aside = await editLine();
 		const power = await typePower(aside, "700");
 		current = "v3";
-		await act(() =>
+		await act(async () =>
 			queryClient.invalidateQueries({
 				queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			}),

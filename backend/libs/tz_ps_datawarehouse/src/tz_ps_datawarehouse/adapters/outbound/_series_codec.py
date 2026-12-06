@@ -2,24 +2,28 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path, PurePosixPath
 from shutil import copytree, rmtree
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, NamedTuple, Protocol, TypeVar
 from urllib.parse import unquote
 
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     SERIES_COLUMNS,
+    WHOLE_AXIS,
     FloatArray,
     NetworkAwaitingSeries,
     NetworkModel,
     SeriesIdentity,
+    SeriesSelection,
+    TimestepWindow,
     ValueKind,
     list_component_keys,
 )
@@ -29,6 +33,7 @@ from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
+    _IS_HELD,
     MisindexedSeries,
     MisindexedSeriesError,
     read_series_arrays,
@@ -37,9 +42,11 @@ from tz_ps_datawarehouse.adapters.outbound._series_files import (
     SERIES_GROUP_COLUMN,
     GroupPlan,
     build_group_file_name,
+    list_group_files_holding,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_view import (
     SERIES_VIEW,
+    STORED_PARQUET_OPTIONS,
     create_series_view,
     write_partitions,
 )
@@ -74,6 +81,8 @@ _WANTED_FROM_THE_UPDATE = "wanted_from_the_update"
 
 _WANTED_FROM_THE_PREVIOUS_VERSION = "wanted_from_the_previous_version"
 """Two copies can be live in one statement, so each names its own table."""
+
+_WANTED_TO_CHECK = "wanted_to_check"
 
 _KEPT_TIMESTEPS = "kept_timesteps"
 _SNAPSHOT_WEIGHTINGS = "snapshot_weightings"
@@ -304,6 +313,15 @@ def list_parquet_series(document: dict[str, Any]) -> list[SeriesIdentity]:
     ]
 
 
+def list_inline_series(document: dict[str, Any]) -> list[SeriesIdentity]:
+    """The series a document holds the numbers of, so no parquet file may hold them too."""
+    return [
+        _build_identity(parameter)
+        for parameter in document.get(_PARAMETERS, []) or []
+        if parameter.get(_FORM) == _INLINE
+    ]
+
+
 def holds_a_partition(document: dict[str, Any]) -> bool:
     return any(
         parameter.get(_FORM) == _PARQUET for parameter in document.get(_PARAMETERS, []) or []
@@ -421,7 +439,7 @@ class StoredSeries:
             connection.execute(
                 f"COPY ({rows_to_write}) "
                 f"TO {encode_sql_literal(self.location.as_posix())} "
-                f"(FORMAT PARQUET, PARTITION_BY ({', '.join(partition_by)}), "
+                f"({STORED_PARQUET_OPTIONS}, PARTITION_BY ({', '.join(partition_by)}), "
                 "OVERWRITE_OR_IGNORE)"
             )
             if group_plan:
@@ -480,12 +498,149 @@ class StoredSeries:
             if _can_hold_a_wanted_series(self.build_relative_name(file), wanted)
         ]
 
+    def list_files_holding(self, lengths: Mapping[SeriesIdentity, int]) -> list[Path]:
+        """The files that hold the series ``lengths`` names, each with the length its
+        document gives. A partition split into groups gives only the files of the wanted
+        series' groups. A partition whose narrowed files hold a wanted series short of its
+        length gives every file, so a file that breaks its name's promise cannot make a
+        read answer a short series."""
+        files = self.list_partition_files({build_partition_pair(identity) for identity in lengths})
+        partitions = build_partition_files(
+            [self.build_relative_name(file) for file in files], list(lengths)
+        )
+        short = self.list_short_partitions(partitions, lengths)
+        return [self.build_path(relative) for relative in list_files_to_read(partitions, short)]
+
+    def list_short_partitions(
+        self,
+        partitions: Mapping[tuple[str, str], PartitionFiles],
+        lengths: Mapping[SeriesIdentity, int],
+    ) -> list[tuple[str, str]]:
+        """Each narrowed partition whose narrowed files, read from this directory, do not
+        hold a series ``lengths`` names in as many rows as its length, under as many
+        indexes, from index 0 to its length less one.
+
+        A check that outgrows the memory limit names every narrowed partition, so a read
+        that cannot prove its narrowed files opens the whole partition.
+        """
+        narrowed = {pair for pair, partition in partitions.items() if partition.is_narrowed}
+        checked = [identity for identity in lengths if build_partition_pair(identity) in narrowed]
+        if not checked:
+            return []
+        files = [self.build_path(name) for pair in narrowed for name in partitions[pair].narrowed]
+        # duckdb is imported here, never at module level: building a warehouse must load no
+        # driver, which `libs/tz_ps_datawarehouse/tests/test_import_isolation.py` holds.
+        import duckdb
+
+        try:
+            held = self._read_held_indexes(checked, files) if files else {}
+        except duckdb.OutOfMemoryException:
+            return sorted(narrowed)
+        short = {
+            build_partition_pair(identity)
+            for identity in checked
+            if held.get(identity) != _HeldIndexes.build_whole(lengths[identity])
+        }
+        return sorted(short)
+
+    def _read_held_indexes(
+        self, wanted: Sequence[SeriesIdentity], files: Sequence[Path]
+    ) -> dict[SeriesIdentity, _HeldIndexes]:
+        with _open_connection(self.limits) as connection:
+            _create_wanted_table(connection, wanted, _WANTED_TO_CHECK)
+            return _read_held_indexes_of_wanted_series(connection, files)
+
     def build_path(self, relative: str) -> Path:
         return self.location / relative
 
     def discard(self) -> None:
         if self.location.exists():
             rmtree(self.location)
+
+
+@dataclass(frozen=True)
+class PartitionFiles:
+    every: list[str]
+    narrowed: list[str]
+
+    @property
+    def is_narrowed(self) -> bool:
+        return len(self.narrowed) < len(self.every)
+
+
+def build_partition_files(
+    relatives: Sequence[str], wanted: Collection[SeriesIdentity]
+) -> dict[tuple[str, str], PartitionFiles]:
+    """``relatives`` names files below a version's series directory."""
+    by_pair: dict[tuple[str, str], list[str]] = {}
+    for relative in relatives:
+        by_pair.setdefault(parse_partition_pair(relative), []).append(relative)
+    names_by_pair: dict[tuple[str, str], list[str]] = {}
+    for identity in wanted:
+        names_by_pair.setdefault(build_partition_pair(identity), []).append(identity.component_name)
+    return {
+        pair: _build_partition_files_of(files, names_by_pair.get(pair, []))
+        for pair, files in by_pair.items()
+    }
+
+
+def _build_partition_files_of(files: list[str], component_names: list[str]) -> PartitionFiles:
+    """Files that name no wanted series' partition, such as those outside the hive layout,
+    are all kept, because a read cannot tell which series they hold."""
+    if not component_names:
+        return PartitionFiles(files, files)
+    return PartitionFiles(files, list_group_files_holding(files, component_names))
+
+
+def list_files_to_read(
+    partitions: Mapping[tuple[str, str], PartitionFiles], short: Collection[tuple[str, str]]
+) -> list[str]:
+    return [
+        relative
+        for pair, partition in partitions.items()
+        for relative in (partition.every if pair in short else partition.narrowed)
+    ]
+
+
+def build_partition_pair(identity: SeriesIdentity) -> tuple[str, str]:
+    return identity.component_type, identity.attribute
+
+
+class _HeldIndexes(NamedTuple):
+    rows: int
+    indexes: int
+    lowest: int
+    highest: int
+    fractional_indexes: int
+
+    @classmethod
+    def build_whole(cls, length: int) -> _HeldIndexes:
+        return cls(length, length, 0, length - 1, 0)
+
+
+def _read_held_indexes_of_wanted_series(
+    connection: duckdb.DuckDBPyConnection, files: Sequence[Path]
+) -> dict[SeriesIdentity, _HeldIndexes]:
+    identity = ", ".join(_IDENTITY_COLUMNS)
+    # The distinct count holds every index of every wanted series, so it outgrows a small
+    # memory limit where the count alone fits; its caller then reads the whole partition.
+    # The fractional count is there because the rest read 0, 0.5, 2 as a whole series of 3.
+    found = connection.execute(
+        f"SELECT {identity}, count(*), count(DISTINCT timestep_index), "
+        "min(timestep_index), max(timestep_index), "
+        "count(*) FILTER (WHERE timestep_index <> floor(timestep_index)) "
+        f"FROM read_parquet({_encode_file_list(files)}, hive_partitioning=true, "
+        "hive_types_autocast=false) "
+        f"SEMI JOIN {_WANTED_TO_CHECK} USING ({identity}) "
+        f"WHERE {_IS_HELD} "
+        "GROUP BY ALL"
+    ).fetchall()
+    return {
+        SeriesIdentity(*(str(column) for column in row[:3])): _HeldIndexes(
+            *(int(number) for number in row[3:])
+        )
+        for row in found
+    }
 
 
 @contextmanager
@@ -675,13 +830,17 @@ def _build_previous_version_rows_query(
     table: str,
     renumbers: bool = False,
     files: Sequence[Path] | None = None,
+    window: TimestepWindow = WHOLE_AXIS,
 ) -> str:
     """``hive_partitioning`` because the component type and the attribute are in the
     directory names, not in the files. The join names each row by the series that takes
     it, which ``_create_wanted_sources_table`` lists. ``renumbers`` joins the table
     ``_create_kept_timesteps_table`` made, which drops every other timestep. ``files``
     names the partition files to read, where the directory holds partitions this query
-    wants none of; without it the query reads every partition the directory holds."""
+    wants none of; without it the query reads every partition the directory holds.
+    ``window`` goes in the same query block as the scan, so DuckDB drops a row as it reads
+    it. It prunes no row group: a partition holds one series after another, so every row
+    group spans the whole axis."""
     partitions = _encode_partitions_to_read(parquet, files)
     held = (
         "SELECT stored.component_type, wanted.component_name, stored.attribute, "
@@ -690,6 +849,7 @@ def _build_previous_version_rows_query(
         f"JOIN {table} AS wanted ON stored.component_type = wanted.component_type "
         f"AND stored.component_name = wanted.{_SOURCE_NAME} "
         "AND stored.attribute = wanted.attribute"
+        + build_window_clause(window, "stored.timestep_index")
     )
     if not renumbers:
         return held
@@ -700,9 +860,40 @@ def _build_previous_version_rows_query(
     )
 
 
+def build_window(selection: SeriesSelection | None) -> TimestepWindow:
+    return WHOLE_AXIS if selection is None else selection.window
+
+
+LARGEST_TIMESTEP_INDEX = 2**31 - 1
+"""A stored ``timestep_index`` is an INTEGER and a PostgreSQL array subscript is a signed
+32-bit integer, so no axis reaches this. A bound is clamped to it before it is written into
+SQL, because Python refuses to spell an integer of more than 4,300 digits at all."""
+
+
+def normalise_timestep_index(bound: int) -> int:
+    return min(max(int(bound), 0), LARGEST_TIMESTEP_INDEX)
+
+
+def build_window_clause(window: TimestepWindow, column: str) -> str:
+    """The WHERE clause that keeps the rows ``window`` names, and the empty string for the
+    whole axis. Each bound is an int, so it is safe inside the text."""
+    bounds = [f"{column} >= {normalise_timestep_index(window.start)}"] if window.start else []
+    if window.stop is not None:
+        bounds.append(f"{column} < {normalise_timestep_index(window.stop)}")
+    if not bounds:
+        return ""
+    return " WHERE " + " AND ".join(bounds)
+
+
 def _encode_partitions_to_read(parquet: StoredSeries, files: Sequence[Path] | None) -> str:
     if files is None:
         return encode_sql_literal(f"{parquet.location.as_posix()}/**/*.parquet")
+    return _encode_file_list(files)
+
+
+def _encode_file_list(files: Sequence[Path]) -> str:
+    """The files themselves, never a glob: a storage root holding "[" names a character
+    class, and the statement would then match no file and raise."""
     return f"[{', '.join(encode_sql_literal(file.as_posix()) for file in files)}]"
 
 
@@ -718,6 +909,8 @@ class SeriesReader(Protocol):
     def max_inline_length(self) -> int | None: ...
 
     def read_lengths(self) -> dict[SeriesIdentity, int]: ...
+
+    def read_incomplete_series(self) -> dict[SeriesIdentity, IncompleteSeries]: ...
 
     def read_values(
         self, identities: Sequence[SeriesIdentity]
@@ -736,14 +929,37 @@ class ParquetSeriesReader:
 
     def read_lengths(self) -> dict[SeriesIdentity, int]:
         """Without reading one of the numbers."""
+        return {length.identity: length.rows for length in self._series_lengths}
+
+    def read_incomplete_series(self) -> dict[SeriesIdentity, IncompleteSeries]:
+        """Each series holding a NULL value, with its rows and the rows holding a number.
+
+        A reader of the values skips a NULL row, so such a series comes back shorter than
+        ``read_lengths`` answers. PostgreSQL keeps the NULL in its stored array and reads it
+        as a NaN, so only a caller writing the file layout asks this.
+        """
+        return {
+            length.identity: IncompleteSeries(length.rows, length.values)
+            for length in self._series_lengths
+            if length.values < length.rows
+        }
+
+    @cached_property
+    def _series_lengths(self) -> list[_SeriesLength]:
+        """Read once: the query groups over every row of the object, and a write asks for
+        the lengths and then for the incomplete series of the same object.
+
+        ``count(value)`` counts the rows holding a number, beside the rows themselves.
+        """
         with _open_connection(self.limits, self.parquet) as connection:
             found = connection.execute(
                 f"SELECT {', '.join(_IDENTITY_COLUMNS)}, count(*), "
-                "count(DISTINCT timestep_index), min(timestep_index), max(timestep_index) "
+                "count(DISTINCT timestep_index), min(timestep_index), max(timestep_index), "
+                "count(value) "
                 f"FROM read_parquet({encode_sql_literal(SERIES_URL)}) "
                 "GROUP BY ALL"
             ).fetchall()
-        return _build_lengths_or_raise([_parse_series_length(row) for row in found])
+        return _validate_indexes([_parse_series_length(row) for row in found])
 
     def read_values(self, identities: Sequence[SeriesIdentity]) -> dict[SeriesIdentity, FloatArray]:
         """The numbers of the series that go back into the document, in timestep order."""
@@ -791,9 +1007,18 @@ class _SeriesLength:
     identity: SeriesIdentity
     rows: int
     misindexing: str | None
+    values: int = 0
+    """The rows holding a number. Below ``rows`` the series holds a NULL."""
 
 
-def _build_lengths_or_raise(parsed: list[_SeriesLength]) -> dict[SeriesIdentity, int]:
+class IncompleteSeries(NamedTuple):
+    """One series' rows, and the rows of it that hold a number."""
+
+    rows: int
+    values: int
+
+
+def _validate_indexes(parsed: list[_SeriesLength]) -> list[_SeriesLength]:
     """Raises MisindexedSeriesError naming every misindexed series, not only the first."""
     misindexed = [
         MisindexedSeries(length.identity, length.misindexing)
@@ -802,23 +1027,24 @@ def _build_lengths_or_raise(parsed: list[_SeriesLength]) -> dict[SeriesIdentity,
     ]
     if misindexed:
         raise MisindexedSeriesError(sorted(misindexed, key=lambda series: series.identity))
-    return {length.identity: length.rows for length in parsed}
+    return parsed
 
 
 def _parse_series_length(row: Sequence[Any]) -> _SeriesLength:
-    component_type, component_name, attribute, rows, distinct, lowest, highest = row
+    component_type, component_name, attribute, rows, distinct, lowest, highest, values = row
     identity = SeriesIdentity(str(component_type), str(component_name), str(attribute))
     # The lowest index needs its own check: -1, 0, 2 holds three rows over three distinct
     # indexes whose highest is 2, so only the lowest tells it apart from a dense series.
     # Compared without int(), which would round 0.5 and 1.5 into a dense 0 and 1.
     if int(distinct) == int(rows) and lowest == 0 and highest == int(rows) - 1:
-        return _SeriesLength(identity, int(rows), None)
+        return _SeriesLength(identity, int(rows), None, int(values))
     return _SeriesLength(
         identity,
         int(rows),
         f"series {attribute!r} of {component_type} {component_name!r} holds {rows} "
         f"row(s) over {distinct} distinct timestep index(es), running {lowest} to "
         f"{highest}; a series must hold 0 to {int(rows) - 1} once each",
+        int(values),
     )
 
 
@@ -834,6 +1060,7 @@ def build_version_with_incoming_series(
         else reader.max_inline_length
     )
     lengths = _build_lengths_of_held_components(version_to_write.document, reader.read_lengths())
+    _validate_every_series_is_whole(reader, set(lengths))
     document = _build_document_without_dropped(version_to_write.document, set(lengths))
     claimed = [identity for identity, length in lengths.items() if length > limit]
     inline = _read_whole_values(
@@ -852,6 +1079,15 @@ def build_version_with_incoming_series(
             if identity not in lengths
         ],
     )
+
+
+def _validate_every_series_is_whole(reader: SeriesReader, kept: set[SeriesIdentity]) -> None:
+    """The file layout holds a series as its rows alone, so a NULL row would store a length
+    the numbers do not fill. A read of the values catches that for a series going back into
+    the document; this catches it for one going to parquet as well."""
+    incomplete = reader.read_incomplete_series()
+    for identity in sorted(kept & set(incomplete)):
+        raise IncompleteSeriesError(identity, *incomplete[identity])
 
 
 def _read_whole_values(

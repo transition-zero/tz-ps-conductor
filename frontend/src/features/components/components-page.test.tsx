@@ -131,19 +131,20 @@ test("the type list draws the sections in order, each type with its count", asyn
 		"Generators20",
 		"Loads20",
 		"Storage units0",
+		"Stores0",
 		"Carriers6",
 		"Global constraints0",
 	]);
 });
 
-test("Advanced fields lists every type, a standard-type table indented after its parent", async () => {
+test("Show advanced types lists every type, a standard-type table indented after its parent", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
 	await screen.findByRole("heading", { level: 1, name: "Buses" });
 
 	// Act
 	await userEvent.click(
-		typeList().getByRole("button", { name: "Advanced fields" }),
+		typeList().getByRole("button", { name: "Show advanced types" }),
 	);
 
 	// Assert
@@ -168,7 +169,7 @@ test("Advanced fields lists every type, a standard-type table indented after its
 	expect(nestedUnder("Transformers")).toEqual(["Transformer types0"]);
 	expect(nestedUnder("Links")).toEqual([]);
 	const hide = typeList().getByRole("button", {
-		name: "Hide advanced fields",
+		name: "Hide advanced types",
 	});
 	expect(hide).toHaveAttribute("aria-expanded", "true");
 
@@ -177,7 +178,7 @@ test("Advanced fields lists every type, a standard-type table indented after its
 
 	// Assert
 	expect(
-		typeList().getByRole("button", { name: "Advanced fields" }),
+		typeList().getByRole("button", { name: "Show advanced types" }),
 	).toHaveAttribute("aria-expanded", "false");
 	expect(typeList().queryByRole("link", { name: /^Shapes/ })).toBeNull();
 });
@@ -257,18 +258,20 @@ test("a standard-type table opened from the URL is listed under its parent, thou
 	expect(listed()).toEqual([
 		"Buses2",
 		"Lines0",
+		"Links0",
 		"Transformers0",
 		"Transformer types0",
 		"Generators0",
 		"Loads0",
 		"Storage units0",
+		"Stores0",
 		"Carriers0",
 		"Global constraints0",
 	]);
 	expect(nestedUnder("Transformers")).toEqual(["Transformer types0"]);
 });
 
-test("Advanced fields is not offered when the only type behind it is the one open", async () => {
+test("Show advanced types is not offered when the only type behind it is the one open", async () => {
 	// Arrange
 	arrange({ framework: "calliope", types: CALLIOPE, counts: { nodes: 2 } });
 
@@ -279,16 +282,16 @@ test("Advanced fields is not offered when the only type behind it is the one ope
 	await screen.findByRole("heading", { level: 1, name: "Globals" });
 	expect(listed()).toContain("Globals0");
 	expect(
-		typeList().queryByRole("button", { name: /advanced fields/i }),
+		typeList().queryByRole("button", { name: /advanced types/i }),
 	).toBeNull();
 });
 
-test("Advanced fields stays open across hiding and showing the list", async () => {
+test("Show advanced types stays open across hiding and showing the list", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
 	await screen.findByRole("heading", { level: 1, name: "Buses" });
 	await userEvent.click(
-		typeList().getByRole("button", { name: "Advanced fields" }),
+		typeList().getByRole("button", { name: "Show advanced types" }),
 	);
 
 	// Act
@@ -302,7 +305,7 @@ test("Advanced fields stays open across hiding and showing the list", async () =
 	// Assert
 	expect(listed()).toContain("Shapes0");
 	expect(
-		typeList().getByRole("button", { name: "Hide advanced fields" }),
+		typeList().getByRole("button", { name: "Hide advanced types" }),
 	).toHaveAttribute("aria-expanded", "true");
 });
 
@@ -324,8 +327,8 @@ test("Hide components list folds the list away until Show components list, and i
 	).toBeNull();
 
 	// Act
-	await act(() => router.navigate({ href: NETWORK }));
-	await act(() =>
+	await act(async () => router.navigate({ href: NETWORK }));
+	await act(async () =>
 		router.navigate({ href: `${NETWORK}/components/generators` }),
 	);
 
@@ -390,7 +393,7 @@ test("the shown type is the current one in the list, and another opens on a clic
 	);
 });
 
-test("a type behind Advanced fields that the URL opens is listed", async () => {
+test("an advanced type that the URL opens is listed", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/shapes` });
 
@@ -744,7 +747,7 @@ const G2 = {
 };
 
 const moveNetworkTo = (queryClient: QueryClient, version: string) =>
-	act(() => {
+	act(async () => {
 		queryClient.setQueryData<Network>(
 			getGetNetworkQueryKey("gb", "zonal"),
 			(was) => was && { ...was, version_id: version },
@@ -889,12 +892,12 @@ test("rows newer than a network read that keeps failing say so, and Try again re
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
 	);
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
 		}),
@@ -940,7 +943,7 @@ test("rows read at a version newer than the network read the network again, and 
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
 		}),

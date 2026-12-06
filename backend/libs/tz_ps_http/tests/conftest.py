@@ -1,22 +1,33 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+import time
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import anyio
 import pytest
+import tz_ps_pypsa
 from fastapi.testclient import TestClient
 from mcp import Client
 from mcp.types import CallToolResult, Tool
-from tz_ps_datawarehouse import Warehouse
+from tz_ps_datawarehouse import SolveResult, Warehouse
 from tz_ps_http.app import build_app
 from tz_ps_http.mcp import McpSettings, build_mcp_server
 from tz_ps_http.routes import get_runner_dependency, get_warehouse_dependency
+from tz_ps_models import OBJECTIVE, NetworkKey, ObjectKey, RunAttempt, SeriesIdentity
+from tz_ps_ports import NetworkHandover
 from tz_ps_runner import Runner
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.solved_handover import write_solved_handover
 
+from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import clear_dependencies, get_warehouse
 from tz_ps_conductor.seed import SEED_ENV_VAR
+
+_ENDED = ("succeeded", "failed", "cancelled")
+_HANG_SECONDS = 600
 
 
 @pytest.fixture(autouse=True)
@@ -62,18 +73,50 @@ def import_folder(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def mcp_settings(import_folder: Path) -> McpSettings:
-    return McpSettings(import_folder=import_folder)
+def export_folder(tmp_path: Path) -> Path:
+    folder = tmp_path / "mcp-exports"
+    folder.mkdir()
+    return folder
+
+
+@pytest.fixture
+def mcp_settings(import_folder: Path, export_folder: Path) -> McpSettings:
+    return McpSettings(import_folder=import_folder, export_folder=export_folder)
 
 
 @pytest.fixture
 def call_tool(mcp_settings: McpSettings) -> Callable[..., CallToolResult]:
-    def call(name: str, arguments: dict[str, Any] | None = None) -> CallToolResult:
+    def call(
+        name: str,
+        arguments: dict[str, Any] | None = None,
+        *,
+        max_response_bytes: int = mcp_settings.max_response_bytes,
+    ) -> CallToolResult:
+        settings = replace(mcp_settings, max_response_bytes=max_response_bytes)
+
         async def run() -> CallToolResult:
-            async with Client(build_mcp_server(mcp_settings)) as client:
+            async with Client(build_mcp_server(settings)) as client:
                 return await client.call_tool(name, arguments or {})
 
         return anyio.run(run)
+
+    return call
+
+
+@pytest.fixture
+def call_until_ended(call_tool: Callable[..., CallToolResult]) -> Callable[..., CallToolResult]:
+    """Calls a tool that waits, again until the work it follows has ended or the call is
+    refused. A slow runner then costs time, not a failure; the deadline only catches a
+    hang."""
+
+    def call(name: str, arguments: dict[str, Any]) -> CallToolResult:
+        deadline = time.monotonic() + _HANG_SECONDS
+        while True:
+            result = call_tool(name, {**arguments, "wait_seconds": 50})
+            content = result.structured_content or {}
+            if result.is_error or content["status"] in _ENDED:
+                return result
+            assert time.monotonic() < deadline, f"{name} did not end in {_HANG_SECONDS} seconds"
 
     return call
 
@@ -85,3 +128,51 @@ def tools(mcp_settings: McpSettings) -> dict[str, Tool]:
             return {tool.name: tool for tool in (await client.list_tools()).tools}
 
     return anyio.run(read)
+
+
+@pytest.fixture
+def save_solved_network() -> Callable[..., str]:
+    """Saves a network of one wind generator, then a version that holds results no solve
+    ran for, and answers that version's id. ``objective`` and ``p_nom_opt`` are what the
+    results hold. ``p`` adds a generator for each name, with those values as its output
+    ``p`` over ``timesteps``."""
+
+    def save(
+        project: str = "aus",
+        network: str = "grid",
+        *,
+        objective: float = 10.0,
+        p_nom_opt: float = 5.0,
+        timesteps: tuple[str, ...] = ("t0",),
+        p: Mapping[str, Sequence[float]] | None = None,
+    ) -> str:
+        p = p or {}
+        built = Network(name=network, framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        built.timesteps = list(timesteps)
+        built.add_component("Bus", "north")
+        for name in ("wind", *p):
+            built.add_component("Generator", name, bus="north", p_nom_extendable=True)
+        saved = Project.create(project).save_network(built, title="create network")
+        handover = NetworkHandover(
+            InMemoryObjectStore(),
+            topology=ObjectKey("handover/job-1/0/output/topology.json"),
+            series=ObjectKey("handover/job-1/0/output/series.parquet"),
+        )
+        write_solved_handover(
+            handover,
+            timesteps=timesteps,
+            metadata={OBJECTIVE: objective},
+            series={
+                SeriesIdentity("Generator", "wind", "p_nom_opt"): [p_nom_opt],
+                **{SeriesIdentity("Generator", name, "p"): held for name, held in p.items()},
+            },
+        )
+        solved = get_warehouse().networks.update(
+            NetworkKey(project=project, name=network),
+            SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1"), handover),
+            "results",
+            parent_version_id=saved.version_id,
+        )
+        return str(solved.version_id)
+
+    return save

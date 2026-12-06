@@ -19,7 +19,14 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import {
 	act,
@@ -221,6 +228,46 @@ test("Create sends the network, opens its Overview with no toast, and refreshes 
 	expect(screen.queryByRole("button", { name: "Close toast" })).toBeNull();
 	await waitFor(() => expect(projectReads).toBeGreaterThan(projectsBefore));
 	expect(networkReads).toBeGreaterThan(networksBefore);
+});
+
+test("a created network's page opens while the read of that network is still in flight", async () => {
+	// Arrange
+	let release: () => void = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(() => release());
+	server.use(
+		getCreateNetworkMockHandler(async ({ params, request }) => {
+			const data = (await request.json()) as NetworkCreate;
+			return getGetNetworkResponseMock({
+				project: String(params.project),
+				name: data.name,
+			});
+		}),
+		getGetNetworkMockHandler(async ({ params }) => {
+			const name = String(params.name);
+			if (name === "Zonal 2030") await held;
+			return getGetNetworkResponseMock({
+				project: String(params.project),
+				name,
+			});
+		}),
+	);
+	const { dialog, router } = await openDialog();
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal 2030");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByRole("heading", { level: 1, name: "Zonal 2030" }),
+		).toBeVisible(),
+	);
+	expect(pathOf(router)).toBe("/projects/vn/networks/Zonal 2030");
+	release();
 });
 
 test("a refused read of the project's networks shows the error and keeps Create disabled", async () => {

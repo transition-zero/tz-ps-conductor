@@ -128,7 +128,7 @@ async function open(path = PAGE) {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| { entries: unknown[]; constraints?: unknown[] }
 		| undefined;
@@ -2032,6 +2032,6 @@ test("an Apply stored after the filter was typed and taken back leaves focus in 
 	await waitFor(async () =>
 		expect((await stored())?.constraints).toHaveLength(1),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(filter).toHaveFocus();
 });

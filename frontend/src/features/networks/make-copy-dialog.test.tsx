@@ -293,12 +293,12 @@ test("a failed refetch of the projects keeps the form and what was typed", async
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: allProjectsQueryOptions().queryKey,
 		}),
 	);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 
 	// Assert
 	expect(

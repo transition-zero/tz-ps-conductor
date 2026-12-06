@@ -317,7 +317,7 @@ test("a solve whose runs read lands after another tab took the network over is n
 	});
 	await screen.findByText("Editing in another tab");
 	await act(async () => answer());
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
 	expect(sent).toEqual([]);
@@ -345,10 +345,10 @@ test("a solve whose runs read lands after the tab left the network is not sent",
 	await waitFor(() => expect(asked).toBe(true));
 
 	// Act
-	await act(() => router.navigate({ to: "/" }));
+	await act(async () => router.navigate({ to: "/" }));
 	await waitFor(() => expect(draftAccess("gb", "zonal")).toBeUndefined());
 	await act(async () => answer());
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
 	expect(sent).toEqual([]);
@@ -380,7 +380,7 @@ test("the page solves the network's current version once a newer one is saved", 
 	runsAnswer(queued);
 	const { panel, queryClient } = await openPage();
 	versionId = "id6";
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Act
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
@@ -421,7 +421,7 @@ test("a run started on the page that succeeds puts the repeat line under Solve w
 
 	// Act
 	listed = [runOn("r1", "succeeded", "id5")];
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
 
 	// Assert
 	expect(
@@ -534,7 +534,7 @@ test("the form starts from the latest run's options and keeps an edit when a new
 	// Act
 	await pick(panel, "Algorithm", "Simplex");
 	listed = [runOn("r2", "failed", "id5", { solve_params: { threads: 2 } })];
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Assert
 	await waitFor(() =>
@@ -713,7 +713,7 @@ test("the dialog summarises and sends the request the page built, although the m
 			],
 		}),
 	);
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 	await userEvent.click(await saveAndSolveOn(panel));
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Save and solve" }),
@@ -864,7 +864,7 @@ test("a page that could not read the methods opens Save and solve on its full fo
 		"Could not read the solve options. Solve with the defaults.",
 	);
 	failing = false;
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Act
 	await userEvent.click(await saveAndSolveOn(panel));
@@ -997,7 +997,7 @@ test("a solve whose answer was lost is claimed, not posted again, once the form 
 	const { panel, queryClient } = await openPage();
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
 	await panel.findByRole("alert");
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Act
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
@@ -1030,7 +1030,7 @@ test("a method the server refused on one version can be solved once a newer vers
 
 	// Act
 	versionId = "id6";
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			exact: true,
@@ -1061,7 +1061,7 @@ test("another network's Solve page opens on that network's latest run, read befo
 	await pick(panel, "Algorithm", "Simplex");
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name/solve",
 			params: { project: "gb", name: "other" },
@@ -1158,7 +1158,7 @@ test("a solve whose answer was lost is not posted again on a newer version while
 	const { panel, queryClient } = await openPage();
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
 	await panel.findByRole("alert");
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			exact: true,
@@ -1231,7 +1231,7 @@ test("a lost solve whose runs could not be read before it was sent is reported o
 	const { panel, queryClient } = await openPage();
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
 	await panel.findByRole("alert");
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			exact: true,
@@ -1287,7 +1287,7 @@ test("a lost solve does not claim another method's run on the version it was sen
 	const { panel, queryClient } = await openPage();
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
 	await panel.findByRole("alert");
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			exact: true,
@@ -1353,7 +1353,7 @@ test("switching method and back takes the options of the run the page opened on,
 	listed = [
 		runOn("r2", "failed", "id5", { solve_params: { algorithm: "simplex" } }),
 	];
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 	await waitFor(() =>
 		expect(runRegion()).toHaveAccessibleDescription(/^Failed/),
 	);
@@ -1430,7 +1430,7 @@ test("a lost solve sent with the server's defaults, while the methods cannot be 
 	);
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
 	await panel.findByRole("alert");
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			exact: true,
@@ -1499,7 +1499,7 @@ test("a lost solve that started nothing does not repeat a solve of the newer ver
 	const { panel, queryClient } = await openPage();
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
 	await panel.findByRole("alert");
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			exact: true,
@@ -1630,7 +1630,7 @@ test("a run the header started, then claimed by a page whose own solve was lost,
 	await waitFor(() => expect(sent).toHaveLength(2));
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	await waitFor(() => expect(panel.queryByRole("alert")).toBeNull());
-	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
 	expect(
 		track.mock.calls.filter(([event]) => event === "run_started"),
 	).toHaveLength(1);

@@ -22,6 +22,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     list_rename_intent_paths,
     record_lock,
     record_lock_if_present,
+    rename_views_if_present,
     write_atomically,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
@@ -132,6 +133,7 @@ def move_network(root: Path, old_path: Path, payload: dict[str, Any], new_projec
     document = payload["network"]
     new_path = build_network_record_path(root, new_project, document["name"])
     rename_record_sidecars(old_path, new_path, payload)
+    rename_views_if_present(old_path, new_path)
     held = old_path.stat()
     moved = {**payload, "network": {**document, "project_name": new_project}}
     write_atomically(old_path, json.dumps(moved, indent=2) + "\n")

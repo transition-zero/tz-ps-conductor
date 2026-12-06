@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import io
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -33,10 +34,12 @@ class _Store:
 
     def __init__(self) -> None:
         self.objects: dict[ObjectKey, bytes] = {}
+        self.reads = 0
 
     def open_for_read_seekable(self, key: ObjectKey) -> SeekableBinaryStream:
         if key not in self.objects:
             raise ObjectNotFoundError(key)
+        self.reads += 1
         return io.BytesIO(self.objects[key])
 
     @contextmanager
@@ -126,6 +129,48 @@ def test_it_reports_the_size_it_wrote(handover: NetworkHandover, store: _Store) 
         stream.write(b"PAR1PAR1")
 
     assert StoredObjectFileSystem.build_for_handover(handover).info(SERIES_URL)["size"] == 8
+
+
+def test_it_measures_the_object_once_however_often_its_size_is_asked_for(
+    handover: NetworkHandover, store: _Store
+) -> None:
+    # DuckDB asked for the size of one series object 111,401 times in one export.
+    with handover.open_series_for_write() as stream:
+        stream.write(b"PAR1PAR1")
+    filesystem = StoredObjectFileSystem.build_for_handover(handover)
+    opened_before = store.reads
+
+    for _ in range(3):
+        assert filesystem.info(SERIES_URL)["size"] == 8
+
+    assert store.reads - opened_before == 1
+
+
+def test_a_write_through_it_makes_the_next_read_answer_the_new_size(
+    handover: NetworkHandover,
+) -> None:
+    # A COPY can write an object and then read it back through the same filesystem.
+    filesystem = StoredObjectFileSystem.build_for_handover(handover)
+    with handover.open_series_for_write() as stream:
+        stream.write(b"PAR1PAR1")
+    assert filesystem.info(SERIES_URL)["size"] == 8
+
+    with filesystem._open(SERIES_URL, mode="wb") as stream:
+        stream.write(b"PAR1")
+
+    assert filesystem.info(SERIES_URL)["size"] == 4
+
+
+def test_a_size_asked_for_while_a_write_is_open_is_not_kept(handover: NetworkHandover) -> None:
+    filesystem = StoredObjectFileSystem.build_for_handover(handover)
+    with handover.open_series_for_write() as stream:
+        stream.write(b"PAR1PAR1")
+
+    with filesystem._open(SERIES_URL, mode="wb") as writing:
+        writing.write(b"PAR1")
+        assert filesystem.info(SERIES_URL)["size"] == 8
+
+    assert filesystem.info(SERIES_URL)["size"] == 4
 
 
 def test_two_handovers_read_their_own_objects(store: _Store) -> None:
@@ -326,3 +371,128 @@ def test_a_named_object_is_listed_after_the_series(store: _Store) -> None:
     )
 
     assert filesystem.ls(SERIES_URL, detail=False) == ["series", "first"]
+
+
+def test_a_size_measured_while_a_write_commits_is_not_kept(
+    handover: NetworkHandover, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The read opens the object the write is about to replace, so the size it measures is
+    the old one and must not outlive the write."""
+    # Arrange
+    filesystem = StoredObjectFileSystem.build_for_handover(handover)
+    with handover.open_series_for_write() as stream:
+        stream.write(b"PAR1PAR1")
+    writing = filesystem._open(SERIES_URL, mode="wb")
+    writing.write(b"PAR1")
+    open_for_read = filesystem._open_for_read
+
+    def _commit_the_write_after_opening(name: str) -> Any:
+        opened = open_for_read(name)
+        writing.close()
+        return opened
+
+    monkeypatch.setattr(filesystem, "_open_for_read", _commit_the_write_after_opening)
+
+    # Act
+    measured = filesystem.info(SERIES_URL)["size"]
+
+    # Assert
+    monkeypatch.undo()
+    assert measured == 8
+    assert filesystem.info(SERIES_URL)["size"] == 4
+
+
+def test_a_write_through_one_name_drops_the_size_kept_under_another(store: _Store) -> None:
+    """Two names can serve one object, so a write through either replaces what both
+    measure."""
+    # Arrange
+    shared = StoredObject(store, ObjectKey("handover/job-1/1/input/series.parquet"))
+    filesystem = StoredObjectFileSystem(series=shared, named={"alias": shared})
+    with shared.open_for_write() as stream:
+        stream.write(b"PAR1PAR1")
+    assert filesystem.info(build_url("alias"))["size"] == 8
+
+    # Act
+    with filesystem._open(SERIES_URL, mode="wb") as writing:
+        writing.write(b"PAR1")
+
+    # Assert
+    assert filesystem.info(build_url("alias"))["size"] == 4
+
+
+def test_a_size_measured_while_a_write_is_open_is_not_kept_past_the_commit(
+    handover: NetworkHandover, store: _Store
+) -> None:
+    """The write commits as its stream closes, so a size measured before that is the size
+    of the object the write replaces."""
+    # Arrange
+    filesystem = StoredObjectFileSystem.build_for_handover(handover)
+    with handover.open_series_for_write() as stream:
+        stream.write(b"PAR1PAR1")
+    writing = filesystem._open(SERIES_URL, mode="wb")
+    writing.write(b"PAR1")
+    assert filesystem.info(SERIES_URL)["size"] == 8
+
+    # Act
+    measured = store.reads
+    filesystem.info(SERIES_URL)
+
+    # Assert
+    assert store.reads - measured == 1, "the size of an object a write is open on is measured again"
+
+
+class _RefusingWriteStore(_Store):
+    """Its write stream never opens, as a disk error stops a real one from opening."""
+
+    @contextmanager
+    def open_for_write(self, key: ObjectKey) -> Iterator[WritableBinaryStream]:
+        raise OSError("this object store cannot open a write stream")
+        yield io.BytesIO()  # pragma: no cover
+
+
+def _build_refusing_filesystem() -> tuple[StoredObjectFileSystem, _RefusingWriteStore]:
+    store = _RefusingWriteStore()
+    handover = _handover(store)
+    store.objects[ObjectKey("handover/run-91f3/input/series.parquet")] = b"PAR1PAR1"
+    return StoredObjectFileSystem.build_for_handover(handover), store
+
+
+def _assert_a_size_is_kept(filesystem: StoredObjectFileSystem, store: _RefusingWriteStore) -> None:
+    assert filesystem.info(SERIES_URL)["size"] == 8
+    measured = store.reads
+    filesystem.info(SERIES_URL)
+    assert store.reads == measured, "no size is kept, so every read measures the object again"
+
+
+def test_a_write_that_never_opens_leaves_no_open_write_behind_it() -> None:
+    """A caller that holds the refusal holds the stream that never opened with it, so the
+    stream's own close cannot end the write while that caller lives."""
+    # Arrange
+    filesystem, store = _build_refusing_filesystem()
+
+    # Act
+    held: OSError | None = None
+    try:
+        filesystem._open(SERIES_URL, mode="wb")
+    except OSError as refusal:
+        held = refusal
+
+    # Assert
+    assert held is not None
+    _assert_a_size_is_kept(filesystem, store)
+
+
+def test_a_write_that_never_opens_is_ended_once_and_not_twice() -> None:
+    """Once the refusal goes, the stream that never opened is finalised, and its close runs.
+    A close that ended the write a second time would take the count of open writes below
+    zero, where the filesystem keeps no size at all."""
+    # Arrange
+    filesystem, store = _build_refusing_filesystem()
+
+    # Act
+    with pytest.raises(OSError):
+        filesystem._open(SERIES_URL, mode="wb")
+    gc.collect()
+
+    # Assert
+    _assert_a_size_is_kept(filesystem, store)

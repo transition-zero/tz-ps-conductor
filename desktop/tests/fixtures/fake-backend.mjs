@@ -1,24 +1,17 @@
 // Stands in for `tz-ps-conductor serve`, keeping to the supervisor contract.
 // FAKE_BACKEND_MODE picks a behaviour; FAKE_BACKEND_STATE is a directory that keeps
 // a start count across restarts and records how each run stopped.
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	appendFileSync,
+	existsSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 
 const state = process.env.FAKE_BACKEND_STATE;
 const config = process.env.TZ_PS_CONDUCTOR_CONFIG;
-// FAKE_BACKEND_MIGRATE=failed answers as a backend whose move failed; otherwise the
-// move has nothing to do.
-if (process.argv[2] === "migrate-root") {
-	record("migrate-root");
-	if (process.env.FAKE_BACKEND_MIGRATE === "failed") {
-		process.stderr.write(
-			"tz-ps-conductor: error: the storage root /tmp/old was not moved: renaming it failed\n",
-		);
-		process.exit(5);
-	}
-	process.exit(0);
-}
 // A config document's `fake_backend.mode` wins, so a restart can change the behaviour.
 const mode =
 	(config === undefined ? undefined : JSON.parse(config).fake_backend?.mode) ??
@@ -200,7 +193,16 @@ function listRuns() {
 		.map((status, index) => ({ id: `run-${index}`, status }));
 }
 
+// Read at start, as the backend reads its config, so a save that waits keeps the old answer.
+const servesMcp =
+	config !== undefined && JSON.parse(config).mcp?.enabled === true;
+
 const server = createServer((request, response) => {
+	if (request.url === "/api/capabilities") {
+		response.setHeader("content-type", "application/json");
+		response.end(JSON.stringify({ mcp_server: { is_available: servesMcp } }));
+		return;
+	}
 	if (request.url?.startsWith("/api/runs")) {
 		const runs = listRuns();
 		response.setHeader("content-type", "application/json");
@@ -214,8 +216,21 @@ const server = createServer((request, response) => {
 		);
 		return;
 	}
-	response.end("fake backend");
+	answerPage(request, response, true);
 });
+
+// A page waits to answer while a `hold-page` file is in FAKE_BACKEND_STATE, and records
+// that it is held.
+function answerPage(request, response, first) {
+	if (state !== undefined && existsSync(path.join(state, "hold-page"))) {
+		if (first) {
+			record(`held ${request.url}`);
+		}
+		setTimeout(() => answerPage(request, response, false), 50);
+		return;
+	}
+	response.end("fake backend");
+}
 
 // The line uvicorn logs, and its exit code, when the port cannot be bound.
 server.on("error", (error) => {
@@ -225,7 +240,20 @@ server.on("error", (error) => {
 	process.exit(3);
 });
 
-server.listen(port, "127.0.0.1", () => {
+// A restart waits to listen while a `hold-restart` file is in FAKE_BACKEND_STATE.
+function listen(callback) {
+	if (
+		start > 1 &&
+		state !== undefined &&
+		existsSync(path.join(state, "hold-restart"))
+	) {
+		setTimeout(() => listen(callback), 50);
+		return;
+	}
+	server.listen(port, "127.0.0.1", callback);
+}
+
+listen(() => {
 	if (mode === "never-listen") {
 		return;
 	}

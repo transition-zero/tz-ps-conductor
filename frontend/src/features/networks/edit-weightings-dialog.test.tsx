@@ -300,7 +300,7 @@ test("a weightings save in flight holds back another tab's Take over until it la
 
 	// Act
 	askToTakeOver("gb", "zonal");
-	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
 
 	// Assert
 	expect(draftAccess("gb", "zonal")).toBe("writer");
@@ -1222,7 +1222,7 @@ test("the form keeps what it opened on when the weightings are read again", asyn
 	held = { ...held, objective: [7, 7, 7, 7] };
 
 	// Act
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Assert
 	expect(dialog.getByLabelText("Objective")).toHaveValue("3");

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -20,15 +23,18 @@ from tz_ps_expressions import (
     iterate_references,
     list_framework_figures,
     parse_derived_value,
+    version_values,
 )
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     MAX_FIGURE_ROWS,
     Aggregate,
+    ComponentKey,
     ComponentModel,
     DerivedValue,
     Figure,
+    NetworkModel,
     NetworkStatus,
     Parameter,
     ProblemSeverity,
@@ -504,3 +510,110 @@ def test_a_sum_over_nothing_is_held_so_the_count_comes_from_the_operand() -> Non
     assert (zero.values[0][0], bool(zero.is_held[0][0])) == (0.0, True)
     assert int(no_rows.is_held.sum()) == 0
     assert int(one_row.is_held.sum()) == 1
+
+
+def test_a_write_that_holds_the_model_stores_the_same_figures_as_one_that_does_not() -> None:
+    """A save that holds the model gives it to the figures rather than parsing the
+    document it is about to store, so no figure may move."""
+    # Arrange
+    network = _build_pypsa_network()
+    network.add_component("Carrier", "wind")
+    network.add_component(
+        "Generator", "wind1", bus="b0", carrier="wind", p_nom=40.0, p_max_pu=[0.3, 0.7]
+    )
+    document = network.model.serialize_with_series_lengths()
+
+    # Act
+    from_the_document = build_figure_metadata(
+        document, read_series=None, read_run_values=None, fills_results=False
+    )
+    with _a_parse_that_refuses():
+        from_the_model = build_figure_metadata(
+            document,
+            read_series=None,
+            read_run_values=None,
+            fills_results=False,
+            network=network.model,
+        )
+
+    # Assert
+    assert from_the_document != {}
+    assert from_the_model == from_the_document
+
+
+@contextmanager
+def _a_parse_that_refuses() -> Iterator[None]:
+    """A parse of the document inside the block fails the test, which is how the block
+    proves that the call reads the model it was given."""
+
+    def refuse(document: Mapping[str, Any]) -> NetworkModel:
+        raise AssertionError("the call parsed the document rather than reading the model")
+
+    with patch.object(version_values, "parse_network_without_series", refuse):
+        yield
+
+
+def test_a_write_whose_model_holds_a_link_with_an_undeclared_series_stores_the_figures() -> None:
+    """A PyPSA import keeps a series of an attribute the framework declares nowhere, and
+    that series lands on the component as an extra attribute. A ``Link`` checks its extra
+    attributes whenever it is copied, and refuses one that is not a port name, so a save
+    that holds such a model must still store the figures the document gives."""
+    # Arrange
+    network = _build_pypsa_network()
+    network.add_component("Link", "l0", bus0="b0", bus1="b1", p_nom=10.0)
+    link = network.model.find_component(ComponentKey(name="l0", component_type="Link"))
+    assert link is not None
+    link.set_parameter(
+        Parameter(attribute="future_input", values=np.array([1.0, 2.0])),
+        check_capability=False,
+    )
+    document = network.model.serialize_with_series_lengths()
+
+    # Act
+    from_the_document = build_figure_metadata(
+        document, read_series=None, read_run_values=None, fills_results=False
+    )
+    from_the_model = build_figure_metadata(
+        document,
+        read_series=None,
+        read_run_values=None,
+        fills_results=False,
+        network=network.model,
+    )
+
+    # Assert
+    assert from_the_document != {}
+    assert from_the_model == from_the_document
+
+
+def test_a_write_whose_model_holds_a_generic_component_stores_the_parsed_figures() -> None:
+    """A network loaded under a framework nothing registers keeps each component generic,
+    and a later framework of its own does not type them. Such a component holds the text
+    the file gave, where a parse builds the framework's model and reads that text as a
+    number or a flag, so the figures must come from the parse."""
+    # Arrange
+    model = NetworkModel(name="divergent", framework_name="pypsa")
+    model.add_or_replace(ComponentModel(name="b0", component_type="Bus"))
+    model.add_or_replace(
+        ComponentModel.model_validate(
+            {
+                "name": "wind1",
+                "component_type": "Generator",
+                "bus": "b0",
+                "active": "false",
+                "p_nom": 40.0,
+            }
+        )
+    )
+    document = model.serialize_with_series_lengths()
+
+    # Act
+    from_the_document = build_figure_metadata(
+        document, read_series=None, read_run_values=None, fills_results=False
+    )
+    from_the_model = build_figure_metadata(
+        document, read_series=None, read_run_values=None, fills_results=False, network=model
+    )
+
+    # Assert
+    assert from_the_model == from_the_document
