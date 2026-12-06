@@ -223,11 +223,6 @@ export function OverviewHeader({
 					onReload={title.reload}
 				/>
 				{title.reloaded && <ReloadedLine text={title.reloaded.name} />}
-				{renaming && (
-					<p className="px-2 text-xs text-foreground-faint">
-						{t`Enter to save · Esc to cancel`}
-					</p>
-				)}
 			</Editable>
 			<OverviewDescription
 				value={network.description ?? ""}
@@ -350,7 +345,8 @@ function OverviewDescription({
 				aria-invalid={refusal !== undefined}
 				aria-describedby={refusal ? "overview-description-refusal" : undefined}
 				onChange={onType}
-				className="text-foreground"
+				placeholder={t`No description.`}
+				className="max-h-20 w-auto max-w-full align-top text-foreground"
 			/>
 			{!editing && (long || open) && (
 				<Button

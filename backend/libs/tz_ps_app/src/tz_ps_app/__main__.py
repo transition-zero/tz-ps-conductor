@@ -19,7 +19,7 @@ from fastapi import FastAPI
 from tz_ps_demo_data import DEMO_PROJECT
 from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS, HttpServerConfig
 from tz_ps_http.cross_site import build_cross_site_policy
-from tz_ps_http.mcp import is_mcp_served
+from tz_ps_http.mcp import MCP_OWN_PORT, find_mcp_own_address, is_mcp_on_its_own_port, is_mcp_served
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
@@ -34,7 +34,6 @@ from tz_ps_conductor import (
     InvalidConfigError,
     SeedResult,
     StorageRootInUseError,
-    StorageRootNotMovedError,
     get_config,
     run_measures_backfill,
     start_root_lock,
@@ -43,9 +42,7 @@ from tz_ps_conductor import (
     stop_runner,
     write_demo_project,
 )
-from tz_ps_conductor.dependencies import ENV_VAR, build_default_document, load_config
-from tz_ps_conductor.logging_config import LoggingConfig, configure_logging
-from tz_ps_conductor.root_move import log_root_move
+from tz_ps_conductor.dependencies import ENV_VAR, build_default_document
 
 if sys.platform == "win32":
     import ctypes
@@ -53,13 +50,19 @@ if sys.platform == "win32":
 
 CONFIG_ERROR_EXIT_CODE = 2
 ROOT_IN_USE_EXIT_CODE = 4
-ROOT_NOT_MOVED_EXIT_CODE = 5
 BACKFILL_FAILED_EXIT_CODE = 1
 SEED_FOUND_NO_DEMO_DATA_EXIT_CODE = 1
 MCP_PROXY_FAILED_EXIT_CODE = 1
+STOP_OVERRAN_EXIT_CODE = 5
+STOP_DEADLINE_SECONDS = 15.0
+_STOP_LOG_WAIT_SECONDS = 2.0
 _STDIN_CHUNK_BYTES = 1 << 16
 _STD_INPUT_HANDLE = -10
 _LOOPBACK_HOSTS = {"0.0.0.0": "127.0.0.1", "::": "::1"}
+
+# Not __name__: run as `python -m tz_ps_app`, as the desktop app runs it, that is
+# "__main__", which no logging config names.
+logger = logging.getLogger("tz_ps_app.__main__")
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -71,8 +74,6 @@ def main(argv: Sequence[str] | None = None) -> None:
         parser.exit(CONFIG_ERROR_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
     except StorageRootInUseError as exc:
         parser.exit(ROOT_IN_USE_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
-    except StorageRootNotMovedError as exc:
-        parser.exit(ROOT_NOT_MOVED_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -81,8 +82,8 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             f"exit codes: {CONFIG_ERROR_EXIT_CODE} the config or the flags are refused; "
             f"{ROOT_IN_USE_EXIT_CODE} another process holds the storage root; "
-            f"{ROOT_NOT_MOVED_EXIT_CODE} the old default root ~/tz-ps-composer could not "
-            "be moved, and is left where it was"
+            f"{STOP_OVERRAN_EXIT_CODE} serve did not stop within {STOP_DEADLINE_SECONDS:.0f} "
+            "seconds of its standard input closing"
         ),
     )
     commands = parser.add_subparsers(dest="command", metavar="command", required=True)
@@ -118,12 +119,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="where Conductor serves, by default the config's host and port",
     )
     mcp_parser.set_defaults(run=run_mcp_proxy)
-
-    migrate_parser = commands.add_parser(
-        "migrate-root",
-        help="move the storage root from ~/tz-ps-composer, as every other command does first",
-    )
-    migrate_parser.set_defaults(run=run_migrate_root)
     return parser
 
 
@@ -169,6 +164,7 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         app = build_app(
             allowed_origins=http_server.allowed_origins,
             serves_mcp=serves_mcp,
+            mcp_own_address=find_mcp_own_address(),
             cross_site=build_cross_site_policy(http_server),
         )
         _set_lifespan_startup_reporting(app)
@@ -290,10 +286,34 @@ def _detach_stdin() -> int:
 
 def _stop_when_stdin_closes(server: uvicorn.Server, watched: int) -> None:
     """Works where a signal cannot: Windows has no SIGTERM to send a child. A stop set
-    during startup still runs the lifespan's shutdown once startup finishes."""
+    during startup runs the lifespan's shutdown once startup finishes, unless startup and
+    the stop together pass the deadline."""
     while os.read(watched, _STDIN_CHUNK_BYTES):
         pass
     server.should_exit = True
+    deadline = threading.Timer(STOP_DEADLINE_SECONDS, _stop_process_now, args=(server,))
+    deadline.daemon = True
+    deadline.start()
+
+
+def _stop_process_now(server: uvicorn.Server) -> None:
+    """os._exit, as sys.exit on this thread would end only the thread. The log line gets
+    a bounded wait: a handler stuck on a lock or a dead stderr must not hold the exit."""
+    try:
+        stage = "stop" if server.started else "startup and the stop"
+        writer = threading.Thread(
+            target=logger.error,
+            args=(
+                "the %s took longer than %.0f seconds, so the process is ending without finishing",
+                stage,
+                STOP_DEADLINE_SECONDS,
+            ),
+            daemon=True,
+        )
+        writer.start()
+        writer.join(_STOP_LOG_WAIT_SECONDS)
+    finally:
+        os._exit(STOP_OVERRAN_EXIT_CODE)
 
 
 def run_seed(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -340,23 +360,16 @@ def run_mcp_proxy(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     base_url = args.url
     if base_url is None:
         http_server = get_config(HttpServerConfig)
-        if http_server.port == 0:
+        if is_mcp_on_its_own_port():
+            base_url = build_url("127.0.0.1", MCP_OWN_PORT)
+        elif http_server.port == 0:
             parser.error("the config asks the OS for a port, so pass --url")
-        base_url = build_url(http_server.host, http_server.port)
+        else:
+            base_url = build_url(http_server.host, http_server.port)
     try:
         run_proxy(build_mcp_url(base_url))
     except (BackendUnreachableError, HostNotAllowedError, McpNotServedError) as exc:
         parser.exit(MCP_PROXY_FAILED_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
-
-
-def run_migrate_root(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    """The desktop app runs this before it reads the config file itself. Exit code 4 says
-    a backend holds the old root, which is left where it is."""
-    # To the console only, so the move's own lines show before the config is read.
-    configure_logging(LoggingConfig(console_level="INFO"))
-    move = load_config()
-    if move is not None:
-        log_root_move(move)
 
 
 def build_url(host: str, port: int) -> str:

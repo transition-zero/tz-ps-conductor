@@ -76,7 +76,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
-| `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
+| `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it with MCP on, and check `/` is the frontend, `/api/projects` and `/api/version` answer, and `/api/mcp` answers initialize. |
 | `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker, which also serves `/api/mcp` when the config's `mcp.enabled` is true. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
@@ -349,9 +349,9 @@ section keeps only what none of them states.
 - **A project name is checked by `validate_project_name` (tz_ps_models `project.py`)
   alone.** `ProjectModel`, the warehouse's `validate_renameable` and
   `tz_ps_http.schemas.ProjectName` call it; do not copy it.
-- **A response that answers a network's version carries `version_id` in the body as well
-  as in the `ETag`,** and a component is never the bare body, because the SDK cannot read
-  headers.
+- **A response that answers a network's version carries `version_id` in its body,**
+  because the SDK cannot read headers, and a component is never the bare body. The
+  response's `ETag` is a digest and is not that id.
 - **Nothing can hang below a component's path.** The name is the rest of the path
   (`{component_name:name_path}`), so it may hold `/` and `:`. A verb on one component goes
   on the network, as `components:referrers` does.
@@ -390,6 +390,11 @@ section keeps only what none of them states.
   framework name, because tests register stub frameworks under the same name.
 - **A framework read's `ETag` moves whenever its body would.** The headers are set by
   hand, so a new framework read answers through `_respond_unless_unchanged`.
+- **A conditional read of a stored version digests `_build_version_revision`, never the
+  bare `version_id`,** and the route adds every parameter the body moves with. A
+  PostgreSQL warehouse gives a network created again under a name it held before the
+  version ids of the network before it, so a tag of the version id alone would answer 304
+  for another network's body.
 - **A part of a body that few readers need is opt-in through a boolean query parameter
   named for it,** as `?descriptions=true` is. Without it the property is left out of the
   body, never sent as null, and the contract makes it optional. The read's `ETag` digests
@@ -723,9 +728,11 @@ agreement on the parquet; the solver's use of DuckDB binds that solver alone.
   and `string_agg(... ORDER BY)` hold every value of every group and do not spill, so a
   statement that groups a whole object must take it in batches sized from the memory limit,
   as `postgresql._crossings` does. The one that does not is
-  `series_read._build_series_query`, which a window of timesteps bounds instead. An
-  aggregate that spills, such as the `count(DISTINCT ...)` in
-  `ParquetSeriesReader.read_lengths`, is safe over a whole object.
+  `series_read._build_series_query`, which the read's own selection and timestep window
+  bound instead: the warehouse narrows the staged object to both before the query runs. A
+  read that names no series and no window is bounded by nothing. An aggregate that spills, such
+  as the `count(DISTINCT ...)` in `ParquetSeriesReader.read_lengths`, is safe over a whole
+  object.
 - **Do not cap `threads` to make a write fit its limit.** It works, and it is DuckDB's own
   first suggestion, but it leaves a grouped aggregate fewer partitions, each then too large
   for the limit, which fails the PostgreSQL staging write.

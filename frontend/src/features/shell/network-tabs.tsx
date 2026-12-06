@@ -61,10 +61,6 @@ export function NetworkTabs() {
 					<DraftHeaderControls project={project} name={name} />
 				)}
 				{access === "reader" && <ReaderBanner project={project} name={name} />}
-				<NetworkMenu />
-				{(!readOnly || keepsHistory) && (
-					<span aria-hidden className="mx-1 h-5 w-px bg-border" />
-				)}
 				{!readOnly ? (
 					<RunControls
 						key={`${project}/${name}`}
@@ -80,6 +76,7 @@ export function NetworkTabs() {
 						/>
 					)
 				)}
+				<NetworkMenu />
 			</div>
 		</div>
 	);

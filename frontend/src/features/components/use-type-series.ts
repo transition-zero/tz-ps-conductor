@@ -18,8 +18,10 @@ const NO_SERIES: TypeSeries = {};
 /**
  * A type's series as the table shows them: the version's saved ones, with the draft's
  * added and without its removed, where the draft rests on the version shown.
- * `removalsApply` says whether the draft's removals are laid over `series`: the draft
- * rests on the network's version, and on its time axis where both axes are known.
+ * `removalsApply` says whether the draft's removals are laid over `series`: the network
+ * is read, and the draft rests on `versionId`, the version shown, and on its axis when
+ * the network is at that version. The network can be read at a newer version than the
+ * rows shown.
  */
 export function useTypeSeries({
 	type,
@@ -36,7 +38,6 @@ export function useTypeSeries({
 	network: Pick<Network, "version_id" | "timesteps"> | undefined;
 	versionId: string | undefined;
 }) {
-	const networkVersion = network?.version_id;
 	const savedSeries =
 		held !== undefined && Object.hasOwn(held, type)
 			? (held[type] ?? NO_SERIES)
@@ -47,13 +48,13 @@ export function useTypeSeries({
 		network !== undefined && network.version_id === recordSeries?.baseVersion
 			? network.timesteps?.length
 			: undefined;
-	const shownAxis = network?.timesteps;
-	// A removal is laid over the series only where the series part rests on the shown
-	// version and axis.
+	const shownAxis =
+		network?.version_id === versionId ? network?.timesteps : undefined;
 	const removalsApply =
-		networkVersion !== undefined &&
-		(recordSeries?.baseVersion ?? record?.baseVersion ?? networkVersion) ===
-			networkVersion &&
+		versionId !== undefined &&
+		network !== undefined &&
+		(recordSeries?.baseVersion ?? record?.baseVersion ?? versionId) ===
+			versionId &&
 		(recordSeries?.baseAxis === undefined ||
 			shownAxis === undefined ||
 			axisCompatible(recordSeries.baseAxis, axisFingerprint(shownAxis)));

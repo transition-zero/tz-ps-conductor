@@ -30,6 +30,9 @@ from tz_ps_models import AuthoringStep, NetworkKey, SeriesIdentity
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesReader, StoredSeries
 from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
+    holds_every_series_named,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
     build_project_record_path,
@@ -168,17 +171,25 @@ class NetworkMirror:
 
     def save_network_onto_held_partitions(
         self, key: NetworkKey, document: dict[str, Any], *, keeps_run_values: bool = False
-    ) -> int:
+    ) -> int | None:
         """Call under ``hold(key)``, and only while the mirror record holds the version
         ``document`` was built from, whose partitions it keeps. Returns as ``save_network``
-        does."""
+        does, and None where the record holds no parquet for a series ``document`` names.
+
+        None rather than a write, because a record written under another inline limit holds
+        inline what ``document`` sends to parquet, and such a record reads as a series of no
+        values on this adapter and on NON_VERSIONED alike. The caller writes the whole
+        version instead.
+        """
         path = build_network_record_path(self._root, key.project, key.name)
         with record_lock(path):
+            payload = StoredNetwork.payload_in(path)
+            if not holds_every_series_named(
+                self._warehouse._build_stored_series(payload, path), payload, document
+            ):
+                return None
             self._warehouse._write_document_onto_held_partitions(
-                path,
-                document,
-                StoredNetwork.payload_in(path),
-                keeps_run_values=keeps_run_values,
+                path, document, payload, keeps_run_values=keeps_run_values
             )
             return int(path.stat().st_mtime_ns)
 
@@ -187,9 +198,13 @@ class NetworkMirror:
 
     def discard_network(self, key: NetworkKey) -> None:
         """Call under ``hold(key)``. A mirror record already absent is not a fault -
-        it may never have existed on a root older than this feature."""
-        with suppress(NetworkNotFoundError):
-            self._warehouse.delete(key)
+        it may never have existed on a root older than this feature. Leaves the
+        views, which the caller removes once git's refs have gone."""
+        with (
+            suppress(NetworkNotFoundError),
+            self._warehouse._hold_existing_record(key) as path,
+        ):
+            self._warehouse._delete_held_record(path, key)
 
 
 class ProjectMirror:

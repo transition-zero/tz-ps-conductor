@@ -481,7 +481,7 @@ test("a table chosen in an earlier visit opens as a table", async () => {
 		"conductor:projects-view",
 		JSON.stringify({ state: { view: "table" }, version: 0 }),
 	);
-	await act(() => useProjectsView.persist.rehydrate());
+	await act(async () => useProjectsView.persist.rehydrate());
 
 	// Act
 	await renderWithRouter({ initialLocation: "/projects" });
@@ -609,7 +609,7 @@ test("a stored view this page does not know shows the cards, with Cards pressed"
 		"conductor:projects-view",
 		JSON.stringify({ state: { view: "list" }, version: 0 }),
 	);
-	await act(() => useProjectsView.persist.rehydrate());
+	await act(async () => useProjectsView.persist.rehydrate());
 
 	// Act
 	await renderWithRouter({ initialLocation: "/projects" });

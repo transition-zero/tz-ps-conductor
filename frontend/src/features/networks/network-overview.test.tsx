@@ -400,7 +400,7 @@ test("renaming in place takes the network's draft to the new name, on the versio
 			name: "V2 · Draft · 1 change, open versions",
 		}),
 	).toBeVisible();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(storedDraft("zonal-2030")).toMatchObject(DRAFTED);
 	expect(storedDraft("zonal")).toBeUndefined();
 	expect(current.version_id).not.toBe("v2");
@@ -426,7 +426,7 @@ test("renaming onto a name that already holds a draft keeps both drafts where th
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "zonal-2030" }),
 	).toBeVisible();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(storedDraft("zonal-2030")).toEqual(theirs);
 	expect(storedDraft("zonal")).toEqual(DRAFTED);
 });
@@ -458,7 +458,7 @@ test("a new network under a renamed one's old name does not show the renamed one
 	current = { ...current, name: "zonal", version_id: "v1" };
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name",
 			params: { project: "gb", name: "zonal" },
@@ -559,7 +559,7 @@ test("a rename that lands while the person is on another tab keeps its search an
 	await renameTo("zonal-2030");
 
 	// Act
-	await act(() => router.navigate({ href: `${NETWORK}/map?x=1#rows` }));
+	await act(async () => router.navigate({ href: `${NETWORK}/map?x=1#rows` }));
 	await act(async () => answer());
 
 	// Assert
@@ -603,7 +603,7 @@ test("a failed read of the network with nothing to show raises the error", async
 	onTestFinished(() => warned.mockRestore());
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.resetQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -636,7 +636,7 @@ test("an edit refused on one network does not follow the person to another", asy
 	await header().findByRole("alert");
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name",
 			params: { project: "gb", name: "solved" },
@@ -878,21 +878,16 @@ test("Reload keeps the description's draft and shows what it now reads beside it
 	await waitFor(() => expect(header().queryByText(/^Now reads:/)).toBeNull());
 });
 
-test("the rename hint shows only while the title is being edited", async () => {
+test("editing the title shows no save hint under it", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("heading", { level: 1, name: "zonal" });
-	expect(header().queryByText("Enter to save · Esc to cancel")).toBeNull();
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "zonal" }));
 
 	// Assert
-	expect(header().getByText("Enter to save · Esc to cancel")).toBeVisible();
-	await userEvent.type(
-		screen.getByRole("textbox", { name: "Network name" }),
-		"{Escape}",
-	);
+	expect(screen.getByRole("textbox", { name: "Network name" })).toBeVisible();
 	expect(header().queryByText("Enter to save · Esc to cancel")).toBeNull();
 });
 
@@ -1300,7 +1295,7 @@ test("a network deleted elsewhere draws Not found when its Overview reads it aga
 	);
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	expect(
@@ -1421,7 +1416,7 @@ test("a network reopened while its delete is in flight draws Not found once the 
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	await confirmDelete();
 	await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-	await act(() => router.navigate({ href: NETWORK }));
+	await act(async () => router.navigate({ href: NETWORK }));
 	await screen.findByRole("heading", { level: 1, name: "zonal" });
 
 	// Act
@@ -1895,7 +1890,7 @@ test("with draft changes, the export says Saved version and exports the saved ve
 	exportsFiles();
 	const sent = exportSucceeds();
 	await renderWithRouter({ initialLocation: NETWORK });
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	const menu = await openNetworkMenu();
 	const item = await menu.findByRole("menuitem", {
 		name: /^Export as PyPSA NetCDF/,
@@ -1930,7 +1925,7 @@ test("renaming moves the network's draft to the new name, on the version it was 
 	expect(
 		await screen.findByRole("region", { name: "Draft behind" }),
 	).toBeVisible();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal-2030")),
 	).toMatchObject({ baseVersion: "v2", entries: DRAFT.entries });
@@ -1962,7 +1957,7 @@ test("a draft already held under the new name is kept, the renamed network's dra
 			"zonal-2030 already had a draft in this browser, so the draft made on zonal was not moved.",
 		),
 	).toBeVisible();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal-2030")),
 	).toMatchObject({ baseVersion: "v9" });
@@ -1997,7 +1992,7 @@ test("a draft the browser will not move stays under the old name, the rename sti
 		"/projects/gb/networks/zonal-2030",
 	);
 	stop();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal")),
 	).toMatchObject({ baseVersion: "v2", entries: DRAFT.entries });
@@ -2029,7 +2024,7 @@ test("a stored draft this build cannot read stays under the old name, and the pe
 		),
 	).toBeVisible();
 	expect(await screen.findByText("Network renamed")).toBeVisible();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal")),
 	).toEqual(unreadable);
@@ -2057,7 +2052,7 @@ test("a draft another tab discarded before the rename moves nothing to the new n
 
 	// Assert
 	expect(await screen.findByText("Network renamed")).toBeVisible();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal-2030")),
 	).toBeUndefined();
@@ -2070,7 +2065,7 @@ test("a first draft another tab stored after this tab read none moves with the r
 	updateSucceeds();
 	await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("button", { name: /open versions$/ });
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFT);
 
 	// Act
@@ -2078,7 +2073,7 @@ test("a first draft another tab stored after this tab read none moves with the r
 
 	// Assert
 	expect(await screen.findByText("Network renamed")).toBeVisible();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal-2030")),
 	).toMatchObject({ baseVersion: "v2", entries: DRAFT.entries });
@@ -2104,7 +2099,7 @@ test("a moved draft keeps its life under the new name, so a rename begun on it i
 
 	// Assert
 	expect(await screen.findByText("Network renamed")).toBeVisible();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(draftLife("gb", "zonal-2030")).toBe("their-life");
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal-2030")),

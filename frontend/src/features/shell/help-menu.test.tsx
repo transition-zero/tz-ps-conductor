@@ -44,7 +44,7 @@ afterEach(() => {
 async function openForm(location: string, kind: string) {
 	await renderWithRouter({ initialLocation: location });
 	await userEvent.click(
-		await screen.findByRole("button", { name: "Help and feedback" }),
+		await screen.findByRole("button", { name: "Feedback" }),
 	);
 	await userEvent.click(await screen.findByRole("button", { name: kind }));
 }
@@ -127,22 +127,4 @@ test("Back returns from a form to the menu", async () => {
 		await screen.findByRole("button", { name: "Suggest an idea" }),
 	).toBeVisible();
 	expect(screen.queryByRole("textbox")).toBeNull();
-});
-
-test("Documentation links to the wiki in a new tab", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: "/" });
-
-	// Act
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Help and feedback" }),
-	);
-
-	// Assert
-	const link = await screen.findByRole("link", { name: "Documentation" });
-	expect(link).toHaveAttribute(
-		"href",
-		"https://github.com/transition-zero/tz-ps-conductor/wiki",
-	);
-	expect(link).toHaveAttribute("target", "_blank");
 });

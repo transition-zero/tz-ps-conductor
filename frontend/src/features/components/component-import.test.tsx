@@ -157,7 +157,7 @@ function dropOnWindow(files: File[]) {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| { entries: { op: string; name: string }[] }
 		| undefined;
@@ -1538,7 +1538,7 @@ test("an import over another tab's write it has not heard of adds no row and kee
 	);
 
 	// Assert
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect((await stored())?.entries).toEqual([theirs]);
 });
 
@@ -1896,7 +1896,7 @@ test("a reference read that fails again after it answered keeps the review", asy
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			predicate: ({ queryKey: [key] }) =>
 				typeof key === "string" && key.endsWith("/components/buses"),
@@ -2329,7 +2329,7 @@ test("a closed import keeps its plan and asks for no reference listing", async (
 	const before = asked;
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	expect(asked).toBe(before);

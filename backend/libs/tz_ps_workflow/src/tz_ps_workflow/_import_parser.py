@@ -39,7 +39,6 @@ LOOP_UNTIL: Final = ImportedName("tz_ps_workflow", "loop_until", None)
 # Each name that the generator imports from a module that is not a step module.
 _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
     "typing": {"Annotated": ImportedName("typing", "Annotated", Annotated)},
-    "tz_ps_composer": {"Network": ImportedName("tz_ps_composer", "Network", Network)},
     "tz_ps_conductor": {"Network": ImportedName("tz_ps_conductor", "Network", Network)},
     "tz_ps_models": {"NetworkRef": ImportedName("tz_ps_models", "NetworkRef", NetworkRef)},
     "tz_ps_workflow": {

@@ -29,7 +29,6 @@ import { type FakeGitHub, startFakeGitHub } from "./fixtures/fake-github.ts";
 // nightly that the test serves from a stand-in for GitHub.
 const from = process.env.DESKTOP_UPDATE_FROM || undefined;
 const to = process.env.DESKTOP_UPDATE_TO || undefined;
-const TOKEN = "gho_fakeTokenForTheUpdateTests";
 const INSTALLED_NAME = "Conductor";
 const PACKAGE_NAME = "tz-ps-composer-desktop";
 const fakeBackend = path.join(
@@ -56,7 +55,7 @@ test.beforeAll(() => {
 	);
 	test.skip(
 		process.platform === "darwin",
-		"An unsigned Mac app does not update in place",
+		"A Mac app updates in place only when a release signed it, and a CI build is signed ad hoc",
 	);
 });
 
@@ -163,15 +162,13 @@ async function launch(
 		path.join(userData, "preferences.json"),
 		JSON.stringify({ updateChannel: "nightly" }),
 	);
-	const { GH_TOKEN, GITHUB_TOKEN, ...inherited } = process.env;
 	const app = await _electron.launch({
 		executablePath: executable,
 		args: [`--user-data-dir=${userData}`],
 		env: {
-			...inherited,
+			...process.env,
 			[ROOT_VARIABLE]: path.join(scratch, "root"),
 			[GITHUB_VARIABLE]: github?.url ?? "",
-			GH_CONFIG_DIR: path.join(scratch, "gh"),
 			...env,
 		} as Record<string, string>,
 	});
@@ -243,9 +240,27 @@ async function waitUntilInstalled(
 	return replaced;
 }
 
-function record(feed: string, next: Metadata, bytes: number): void {
+interface Downloaded {
+	readonly bytes: number;
+	readonly ranges: number;
+	/** Requests to the API, which allows 60 an hour per address without a token. */
+	readonly api: number;
+}
+
+function downloaded(next: Metadata): Downloaded {
+	const requests = github?.requests ?? [];
+	return {
+		bytes: github?.bytesServed(next.installer) ?? 0,
+		ranges: requests.filter(
+			(request) => request.asset === next.installer && request.status === 206,
+		).length,
+		api: requests.filter((request) => request.path.startsWith("/api/")).length,
+	};
+}
+
+function record(next: Metadata, { bytes, ranges, api }: Downloaded): void {
 	const percent = ((100 * bytes) / next.size).toFixed(1);
-	const line = `| ${process.platform} | ${feed} | ${next.installer} | ${next.size} | ${bytes} | ${percent}% |`;
+	const line = `| ${process.platform} | ${next.installer} | ${next.size} | ${bytes} | ${percent}% | ${ranges} | ${api} |`;
 	console.log(line);
 	test.info().annotations.push({ type: "downloaded", description: line });
 	const summary = process.env.GITHUB_STEP_SUMMARY;
@@ -270,11 +285,10 @@ function releaseAssets(directory: string): Record<string, string> {
 
 /** N+1 as the newest release, and N below it: an NSIS update finds N's blockmap in N's
  * release, by N's version in N+1's URL. */
-async function serveNext(token: string | undefined): Promise<Metadata> {
+async function serveNext(): Promise<Metadata> {
 	const next = metadata(to ?? "", "nightly");
 	const current = metadata(from ?? "", "latest");
 	github = await startFakeGitHub({
-		token,
 		releases: [
 			{
 				tag: `v${next.version}`,
@@ -289,45 +303,23 @@ async function serveNext(token: string | undefined): Promise<Metadata> {
 
 test("updates N to the next nightly through the public feed, downloading only the blocks that changed", async () => {
 	// Arrange
-	const next = await serveNext(undefined);
+	const next = await serveNext();
 	const current = metadata(from ?? "", "latest");
 	const installed = install(path.join(from ?? "", current.installer));
 	const { app, page } = await launch(installed, {});
 
 	// Act
 	await waitUntilReady(page, next.version);
-	const downloaded = github?.bytesServed(next.installer) ?? 0;
+	const delta = downloaded(next);
 	await app.close();
 	const updated = await waitUntilInstalled(installed, next);
 
 	// Assert
-	record("public", next, downloaded);
-	expect(downloaded).toBeGreaterThan(0);
-	expect(downloaded).toBeLessThan(next.size);
+	record(next, delta);
+	expect(delta.ranges).toBeGreaterThan(0);
+	expect(delta.bytes).toBeGreaterThan(0);
+	expect(delta.bytes).toBeLessThan(next.size);
 	const relaunched = await launch(updated, {});
-	expect(await relaunched.app.evaluate(({ app }) => app.getVersion())).toBe(
-		next.version,
-	);
-	await relaunched.app.close();
-});
-
-test("updates N to the next nightly through the private feed with the gh token, downloading it whole", async () => {
-	// Arrange
-	const next = await serveNext(TOKEN);
-	const current = metadata(from ?? "", "latest");
-	const installed = install(path.join(from ?? "", current.installer));
-	const { app, page } = await launch(installed, { GH_TOKEN: TOKEN });
-
-	// Act
-	await waitUntilReady(page, next.version);
-	const downloaded = github?.bytesServed(next.installer) ?? 0;
-	await app.close();
-	const updated = await waitUntilInstalled(installed, next);
-
-	// Assert
-	record("private", next, downloaded);
-	expect(downloaded).toBe(next.size);
-	const relaunched = await launch(updated, { GH_TOKEN: TOKEN });
 	expect(await relaunched.app.evaluate(({ app }) => app.getVersion())).toBe(
 		next.version,
 	);
@@ -340,7 +332,7 @@ test("keeps the update while a run is in progress, and installs it at the first 
 		"The stand-in backend is a script, which Windows will not run as a backend",
 	);
 	// Arrange
-	const next = await serveNext(undefined);
+	const next = await serveNext();
 	const current = metadata(from ?? "", "latest");
 	const installed = install(path.join(from ?? "", current.installer));
 	const backend = path.join(scratch, "fake-backend");

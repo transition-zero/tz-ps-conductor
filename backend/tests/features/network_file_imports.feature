@@ -207,13 +207,11 @@ Feature: Running a network file import
     And no file is staged
 
   # A PyPSA user carries constraints in `n.meta["conductor"]["constraints"]`, which PyPSA
-  # writes into the file as JSON; a file from before the rename holds them under
-  # `composer`, which the import reads when `conductor` is absent.
-  # "constraints-under-both-keys.nc" holds "cap" under `conductor` and "share"
-  # under `composer`. "constraints-in-meta.nc" holds "cap" and "share",
+  # writes into the file as JSON.
+  # "constraints-in-meta.nc" holds "cap" and "share",
   # "one-bad-constraint.nc" holds "cap" and a "broken" one naming a component type PyPSA
   # lacks, "malformed-constraints.nc" holds a constraints key that is not a list,
-  # "null-constraints.nc" one that is null, "composer-not-an-object.nc" a `composer` that is
+  # "null-constraints.nc" one that is null, "conductor-not-an-object.nc" a `conductor` that is
   # the list itself, and "constraints-repeated-in-case.nc" holds "cap" and "CAP". "meta-not-json.nc" and "meta-not-an-object.nc" hold a `meta`
   # attribute that is not JSON and one that is a JSON list.
 
@@ -226,14 +224,6 @@ Feature: Running a network file import
     And the import reports no warnings
     And network "iberia" of "acme" holds the constraints "cap, share"
     And constraint "cap" of network "iberia" of "acme" reads "sum(Generator.p_nom) <= 200" described as "Fleet capacity"
-
-  Scenario: A file carrying constraints under both meta keys imports those of the newer key
-    Given a running API against an empty warehouse
-    And project "acme" exists for uploads
-    When "constraints-under-both-keys.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
-    And the import is polled until it ends
-    Then the import reads "succeeded" for network "iberia" of "acme" from file "constraints-under-both-keys.nc"
-    And network "iberia" of "acme" holds the constraints "cap"
 
   Scenario: A file with no constraints in its meta imports none
     Given a running API against an empty warehouse
@@ -271,12 +261,12 @@ Feature: Running a network file import
     And the import's only warning is located at "constraints" and names "must be a list"
     And network "iberia" of "acme" holds no constraints
 
-  Scenario: A composer value that is not an object is one reported problem
+  Scenario: A conductor value that is not an object is one reported problem
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "composer-not-an-object.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
+    When "conductor-not-an-object.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
-    Then the import reads "succeeded" for network "iberia" of "acme" from file "composer-not-an-object.nc"
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "conductor-not-an-object.nc"
     And the import's only warning is located at "constraints" and names "must be an object"
     And network "iberia" of "acme" holds no constraints
 

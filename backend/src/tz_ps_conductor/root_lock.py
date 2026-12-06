@@ -7,9 +7,6 @@ from typing import BinaryIO
 from tz_ps_conductor.errors import StorageRootInUseError
 
 LOCK_FILENAME = "conductor.lock"
-# A backend from before the rename to Conductor takes only this one, so a new backend takes
-# both, in this order, and the two exclude each other whichever starts first.
-_FORMER_LOCK_FILENAME = "composer.lock"
 
 if sys.platform == "win32":
     import msvcrt
@@ -30,16 +27,10 @@ class RootLock:
 
     def __init__(self, root: Path, state_path: Path) -> None:
         state_path.mkdir(parents=True, exist_ok=True)
-        self._files = [_open_locked(root, state_path / LOCK_FILENAME)]
-        try:
-            self._files.append(_open_locked(root, state_path / _FORMER_LOCK_FILENAME))
-        except BaseException:
-            self.stop()
-            raise
+        self._file = _open_locked(root, state_path / LOCK_FILENAME)
 
     def stop(self) -> None:
-        for lock_file in self._files:
-            lock_file.close()
+        self._file.close()
 
 
 def _open_locked(root: Path, path: Path) -> BinaryIO:

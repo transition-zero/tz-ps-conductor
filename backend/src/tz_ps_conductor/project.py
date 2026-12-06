@@ -30,6 +30,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_expressions import VersionValues, build_version_values
 from tz_ps_models import (
+    WHOLE_AXIS,
     AuthoringStep,
     ColumnSelection,
     ComponentKey,
@@ -41,6 +42,7 @@ from tz_ps_models import (
     DerivedValue,
     DerivedValueResults,
     ExpressionMode,
+    ExtendedFloat,
     FloatArray,
     GroupedValues,
     NetworkDocument,
@@ -65,6 +67,7 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    TimestepWindow,
     UnresolvedReference,
     ValueQuery,
     VersionId,
@@ -142,6 +145,7 @@ from tz_ps_conductor.series_read import NetworkSeriesRead, build_selection
 from tz_ps_conductor.timestep_slices import build_kept_indices
 from tz_ps_conductor.value_queries import read_grouped_values
 from tz_ps_conductor.version_comparison import VersionComparison, build_version_comparison
+from tz_ps_conductor.views import NetworkViews, copy_views
 
 
 class Project:
@@ -280,6 +284,12 @@ class Project:
         return self._warehouse.networks.get_record(
             NetworkKey(project=self.name, name=name), version_id=version_id
         )
+
+    def get_views(self, name: str) -> NetworkViews:
+        """The views of one of this project's networks, which belong to the network
+        and to none of its versions: a write to them saves no version and changes no
+        result. Raises NetworkNotFoundError."""
+        return NetworkViews(self._warehouse.views, self.get_network_record(name).key)
 
     def has_network(self, name: str) -> bool:
         return self._warehouse.networks.exists(NetworkKey(project=self.name, name=name))
@@ -793,6 +803,12 @@ class Project:
             ).version_id
         return self.get_network_no_series(name, version_id=version_id)
 
+    def get_results_record(self, name: str) -> NetworkRecord:
+        """The record of the version ``get_results`` answers, with no component loaded.
+        Raises what ``get_results`` raises."""
+        found = self._find_results_info(name, run_id=None, parent_version_id=None)
+        return self.get_network_record(name, version_id=found.version_id)
+
     def copy_network(
         self,
         name: str,
@@ -806,7 +822,8 @@ class Project:
     ) -> VersionInfo:
         """``version_id`` None copies the current version. The copy holds no results, its
         first version names the source as ``copied_from``, and ``title`` defaults to
-        ``Copy of <name> v<n>``. ``network_description`` None keeps the source's. Raises
+        ``Copy of <name> v<n>``. ``network_description`` None keeps the source's. The copy
+        takes the views the source has saved, whichever version is copied. Raises
         ProjectNotFoundError for ``to_project`` other than the empty name, which is
         created, and NetworkAlreadyExistsError for ``to_name`` there."""
         stored = self._warehouse.networks.get_version(
@@ -818,7 +835,7 @@ class Project:
         if network_description is not None:
             copy.description = network_description
         copy.project_name = to_project
-        return run_in_project(
+        info = run_in_project(
             self._projects,
             to_project,
             lambda _: self._warehouse.networks.add(
@@ -830,6 +847,10 @@ class Project:
                 ),
             ),
         )
+        copy_views(
+            self._warehouse.views, NetworkKey(project=self.name, name=name), copy.network_key
+        )
+        return info
 
     def _build_network(self, stored: NetworkVersion) -> Network:
         network = Network.parse_model(stored.network)
@@ -1205,18 +1226,15 @@ class Project:
         UnknownComponentTypeError for a url token the framework does not declare.
         """
         key = NetworkKey(project=self.name, name=name)
-        framework_name = self._warehouse.networks.get_record(
-            key, version_id=version_id
-        ).framework_name
+        record = self._warehouse.networks.get_record(key, version_id=version_id)
         return self._read_series_through_staging(
             key,
-            framework_name,
+            record,
             version_id,
             url_tokens=url_tokens,
             attributes=attributes,
             component_names=component_names,
-            offset=offset,
-            limit=limit,
+            window=_build_timestep_window(record, offset, limit),
             staging_id=staging_id,
         )
 
@@ -1266,13 +1284,12 @@ class Project:
         self._validate_solved(record)
         return self._read_series_through_staging(
             key,
-            record.framework_name,
+            record,
             record.version.version_id,
             url_tokens=url_tokens,
             attributes=attributes,
             component_names=component_names,
-            offset=offset,
-            limit=limit,
+            window=_build_timestep_window(record, offset, limit),
             staging_id=staging_id,
             are_outputs=True,
         )
@@ -1319,13 +1336,12 @@ class Project:
         self._validate_solved(record)
         read = self._read_series_through_staging(
             key,
-            record.framework_name,
+            record,
             record.version.version_id,
             url_tokens=(item.url_token,),
             attributes=(item.attribute,),
             component_names=(item.component_name,),
-            offset=offset,
-            limit=limit,
+            window=_build_timestep_window(record, offset, limit),
             staging_id=staging_id,
             are_outputs=True,
         )
@@ -1335,7 +1351,7 @@ class Project:
         self, read: NetworkSeriesRead, name: str, item: SeriesItem
     ) -> NetworkSeriesRead:
         try:
-            if not read.holds_series():
+            if not read.has_series:
                 self._validate_the_output_item_is_held(name, item, read.version_id)
         except BaseException:
             read.discard()
@@ -1378,46 +1394,47 @@ class Project:
         return _build_narrowed_index(index, url_tokens, attributes, component_names)
 
     def read_single_value_outputs(
-        self,
-        name: str,
-        *,
-        version_id: VersionId,
-        url_tokens: Collection[str] = (),
-        component_names: Collection[str] = (),
+        self, index: SeriesIndex
     ) -> dict[str, dict[str, dict[str, float]]]:
         """Each output series of one value, as its value, keyed url token, attribute,
-        component name, with any that is not a finite number left out. It reads no
-        longer series and loads no network. ``url_tokens`` and ``component_names`` narrow
-        it as they narrow ``get_output_series_index``, which it raises what it raises."""
-        index = self.get_output_series_index(
-            name, version_id=version_id, url_tokens=url_tokens, component_names=component_names
-        )
+        component name, with any that is not a finite number left out.
+
+        ``index`` is the version's output series index, as ``get_output_series_index``
+        answers it, narrowed however the caller narrowed it: the series it lists that hold
+        one value are the series this reads.
+        """
+        return self._read_single_value_outputs(index, NetworkSeriesRead.read_finite_single_values)
+
+    def read_single_value_outputs_as_stored(
+        self, index: SeriesIndex
+    ) -> dict[str, dict[str, dict[str, ExtendedFloat]]]:
+        """``read_single_value_outputs``, with a value that is not a finite number kept, as
+        its ``ExtendedFloat`` spelling."""
+        return self._read_single_value_outputs(index, NetworkSeriesRead.read_single_values)
+
+    def _read_single_value_outputs[Value](
+        self,
+        index: SeriesIndex,
+        read_values: Callable[[NetworkSeriesRead], Mapping[str, Mapping[str, Mapping[str, Value]]]],
+    ) -> dict[str, dict[str, dict[str, Value]]]:
         spellings = ComponentTypeSpellings.build_for_framework(index.record.framework_name)
-        names_by_type_and_attribute: dict[tuple[str, str], list[str]] = {}
-        for held in index.series:
-            declared = spellings.find_declared_type(held.identity.component_type)
-            if held.length == 1 and declared is not None:
-                key = (declared.url_token, held.identity.attribute)
-                names_by_type_and_attribute.setdefault(key, []).append(held.identity.component_name)
-        key = NetworkKey(project=self.name, name=name)
-        found: dict[str, dict[str, dict[str, float]]] = {}
-        for (url_token, attribute), names in names_by_type_and_attribute.items():
-            read = self._read_series_through_staging(
-                key,
-                index.record.framework_name,
-                version_id,
-                url_tokens=(url_token,),
-                attributes=(attribute,),
-                component_names=names,
-                offset=0,
-                limit=None,
-                staging_id=None,
-                are_outputs=True,
-            )
-            for token, by_attribute in read.read_finite_single_values().items():
-                for held_attribute, by_component in by_attribute.items():
-                    found.setdefault(token, {}).setdefault(held_attribute, {}).update(by_component)
-        return found
+        wanted = _build_single_value_keys(index, spellings)
+        if not wanted:
+            return {}
+        read = self._read_series_through_staging(
+            index.record.key,
+            index.record,
+            index.record.version.version_id,
+            url_tokens=sorted({token for token, _, _ in wanted}),
+            attributes=sorted({attribute for _, attribute, _ in wanted}),
+            component_names=sorted({component for _, _, component in wanted}),
+            # A public read clips its window to the axis, where a scalar output holds its
+            # one value whatever the axis holds.
+            window=WHOLE_AXIS,
+            staging_id=None,
+            are_outputs=True,
+        )
+        return _build_wanted_single_values(read_values(read), wanted)
 
     def _validate_solved(self, record: NetworkRecord) -> None:
         status = record.version.status
@@ -1457,13 +1474,12 @@ class Project:
         record = self._warehouse.networks.get_record(key, version_id=version_id)
         read = self._read_series_through_staging(
             key,
-            record.framework_name,
+            record,
             record.version.version_id,
             url_tokens=(item.url_token,),
             attributes=(item.attribute,),
             component_names=(item.component_name,),
-            offset=offset,
-            limit=limit,
+            window=_build_timestep_window(record, offset, limit),
             staging_id=staging_id,
         )
         return self._validate_the_item_was_staged(read, name, item)
@@ -1472,7 +1488,7 @@ class Project:
         self, read: NetworkSeriesRead, name: str, item: SeriesItem
     ) -> NetworkSeriesRead:
         try:
-            if not read.holds_series():
+            if not read.has_series:
                 self._get_item_index(name, item, read.version_id)
         except BaseException:
             read.discard()
@@ -1482,29 +1498,28 @@ class Project:
     def _read_series_through_staging(
         self,
         key: NetworkKey,
-        framework_name: str,
+        record: NetworkRecord,
         version_id: VersionId | None,
         *,
         url_tokens: Collection[str],
         attributes: Collection[str],
         component_names: Collection[str],
-        offset: int,
-        limit: int | None,
+        window: TimestepWindow,
         staging_id: str | None,
         are_outputs: bool = False,
     ) -> NetworkSeriesRead:
-        staging = self._build_staging(framework_name, staging_id)
+        staging = self._build_staging(record.framework_name, staging_id)
         networks = self._warehouse.networks
         write = networks.write_output_series if are_outputs else networks.write_input_series
         try:
-            selection = build_selection(staging.spellings, url_tokens, attributes, component_names)
-            record = write(key, staging.staged_parquet, version_id=version_id, selection=selection)
+            selection = build_selection(
+                staging.spellings, url_tokens, attributes, component_names, window=window
+            )
+            index = write(key, staging.staged_parquet, version_id=version_id, selection=selection)
         except BaseException:
             staging.discard()
             raise
-        stop = None if limit is None else offset + limit
-        start, stop, _ = slice(offset, stop).indices(len(record.timesteps))
-        return NetworkSeriesRead(record, staging, start, max(start, stop))
+        return NetworkSeriesRead(index, staging, window)
 
     def delete_series_item(
         self,
@@ -2031,6 +2046,64 @@ def _build_narrowed_index(
         index,
         series=tuple(held for held in index.series if selection.is_selected(held.identity)),
     )
+
+
+_SeriesKey = tuple[str, str, str]
+"""The url token, the attribute and the component name of one series."""
+
+
+def _build_single_value_keys(
+    index: SeriesIndex, spellings: ComponentTypeSpellings
+) -> set[_SeriesKey]:
+    """Each series of ``index`` that holds one value, by the key a read answers it under. A
+    series whose component type the framework no longer declares has no url token to be
+    keyed by, so it is left out, as a series read leaves it out.
+
+    A key two stored spellings of one type both hold is left out unless both hold one
+    value: the read answers the declared spelling alone, and the window would take its
+    first value as though the series held nothing else.
+
+    A blank component type names no type, and the lookup refuses one, so it is left out
+    here as ``_build_staged_rows`` leaves it out of a series read.
+    """
+    held_lengths: dict[_SeriesKey, set[int]] = {}
+    for held in index.series:
+        if not held.identity.component_type.strip():
+            continue
+        declared = spellings.find_declared_type(held.identity.component_type)
+        if declared is None:
+            continue
+        keyed = (declared.url_token, held.identity.attribute, held.identity.component_name)
+        held_lengths.setdefault(keyed, set()).add(held.length)
+    return {keyed for keyed, lengths in held_lengths.items() if lengths == {1}}
+
+
+def _build_wanted_single_values[Value](
+    answered: Mapping[str, Mapping[str, Mapping[str, Value]]], wanted: set[_SeriesKey]
+) -> dict[str, dict[str, dict[str, Value]]]:
+    """One staging write names every url token, attribute and component name at once, so
+    the window's first value of a longer series reaches ``answered`` too; ``wanted`` is the
+    set of series the index named as holding one value."""
+    kept: dict[str, dict[str, dict[str, Value]]] = {}
+    for token, by_attribute in answered.items():
+        for attribute, by_component in by_attribute.items():
+            found = {
+                component: value
+                for component, value in by_component.items()
+                if (token, attribute, component) in wanted
+            }
+            if found:
+                kept.setdefault(token, {})[attribute] = found
+    return kept
+
+
+def _build_timestep_window(record: NetworkRecord, offset: int, limit: int | None) -> TimestepWindow:
+    """What ``timesteps[offset : offset + limit]`` resolves to, against the axis ``record``
+    holds. Every public read takes a window of the axis, whether or not it narrows one, so
+    a read that names no bounds answers the values of the axis and no more."""
+    stop = None if limit is None else offset + limit
+    start, resolved, _ = slice(offset, stop).indices(len(record.timesteps))
+    return TimestepWindow(start, max(start, resolved))
 
 
 def _build_wide_series_csv(

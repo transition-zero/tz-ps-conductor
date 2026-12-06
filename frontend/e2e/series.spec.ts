@@ -284,7 +284,9 @@ async function copyInto(dialog: Locator) {
 }
 
 async function removeSeries(page: Page, panel: Locator, component: string) {
-	await panel.getByRole("button", { name: "Remove", exact: true }).click();
+	await panel
+		.getByRole("button", { name: "Remove series", exact: true })
+		.click();
 	const confirm = page.getByRole("dialog", {
 		name: `Remove the p_max_pu series of ${component}?`,
 	});
@@ -381,15 +383,17 @@ async function loadCsv(
 	return dialog;
 }
 
-async function addInPanel(page: Page, name: string, bus: string) {
+// The network's only bus fills the required `bus` by itself.
+async function addInPanel(page: Page, name: string, onlyBus: string) {
 	await page
 		.getByRole("button", { name: "More ways to add generators" })
 		.click();
 	await page.getByRole("menuitem", { name: "Add in a panel…" }).click();
 	const form = page.getByRole("form", { name: "Add generators" });
 	await form.getByRole("textbox", { name: "Name" }).fill(name);
-	await form.getByRole("combobox", { name: /^bus\b/ }).fill(bus);
-	await page.getByRole("option", { name: bus, exact: true }).click();
+	await expect(form.getByRole("combobox", { name: /^bus\b/ })).toHaveValue(
+		onlyBus,
+	);
 	return form;
 }
 
@@ -555,7 +559,7 @@ test("from the keyboard, arrowing onto a series previews it, Enter opens its pan
 		cellOf(page, "Z2 wind", "p_max_pu"),
 	);
 	const card = hoverCard(page);
-	await expect(cardStat(card, "Peak")).toHaveText("1");
+	await expect(cardStat(card, "Range")).toHaveText("0 – 1");
 	await expectAccessible(page, card);
 	await page.keyboard.press("Enter");
 	const panel = panelOf(page, "Z2 wind");
@@ -585,6 +589,30 @@ test("from the keyboard, arrowing onto a series previews it, Enter opens its pan
 	await expect(panel).toBeHidden();
 	await expect(cellOf(page, "Z2 wind", "p_max_pu")).toBeFocused();
 	await expectStored(page, DRAFT_OF_ONE);
+});
+
+test("a preview arrowed onto opens its panel from its title", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base } = await networkWithSeries(request);
+	await page.goto(`${base}/components/generators`);
+	await expect(chipOf(page, "Z2 wind")).toBeVisible();
+	await cellOf(page, "Z2 wind", "name").click();
+	await pressUntilFocused(
+		page,
+		"ArrowRight",
+		cellOf(page, "Z2 wind", "p_max_pu"),
+	);
+	const card = hoverCard(page);
+	await expect(cardStat(card, "Range")).toHaveText("0 – 1");
+
+	// Act
+	await card.getByRole("button", { name: "Z2 wind" }).click();
+
+	// Assert
+	await expect(panelOf(page, "Z2 wind")).toBeVisible();
 });
 
 test("Load CSV by its button fits a file into the draft, which is saved and reads back after a reload", async ({
@@ -995,7 +1023,7 @@ const sheetOf = (
 		),
 	].join("\n");
 
-test("Open in editor in the series panel opens the full page on its attribute and component", async ({
+test("Open in the series panel opens the full page on its attribute and component", async ({
 	page,
 	request,
 }) => {
@@ -1005,7 +1033,7 @@ test("Open in editor in the series panel opens the full page on its attribute an
 	const panel = await openPanel(page, "Z2 wind");
 
 	// Act
-	await panel.getByRole("link", { name: "Open in editor" }).click();
+	await panel.getByRole("link", { name: "Open" }).click();
 
 	// Assert
 	await expect(page).toHaveURL(

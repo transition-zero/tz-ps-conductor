@@ -12,13 +12,14 @@ import { useFollowNetwork } from "@/features/networks/use-follow-network";
 import { useRememberNetwork } from "@/features/palette/use-remember-network";
 import { NetworkTabs } from "@/features/shell/network-tabs";
 import { isApiNotFound } from "@/lib/errors";
+import { queryAgainIfCancelled } from "@/lib/query-client";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name",
 )({
 	beforeLoad: async ({ context, params }) => {
 		try {
-			await context.queryClient.query({
+			await queryAgainIfCancelled(context.queryClient, {
 				...getGetNetworkQueryOptions(params.project, params.name),
 				staleTime: "static",
 			});
