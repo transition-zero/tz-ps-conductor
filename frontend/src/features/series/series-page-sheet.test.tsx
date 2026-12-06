@@ -5,12 +5,15 @@ import type {
 	FieldDescription,
 	NetworkSeries,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkSeriesMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetNetworkSeriesIndexMockHandler,
+	getGetNetworkSeriesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkResponseMock,
 	getListFrameworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
@@ -30,6 +33,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { anotherTab, holdElsewhere, holdLockRequests } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -213,6 +217,38 @@ test("an earlier version offers no .csv drop", async () => {
 	// Assert
 	await act(async () => {});
 	expect(screen.queryByText(/^Drop a CSV to import series/)).toBeNull();
+});
+
+test("a reader offers no .csv drop and takes no paste", async () => {
+	// Arrange
+	holdElsewhere("conductor.draft/gb/zonal");
+	const { user } = await open();
+	await screen.findByText("Editing in another tab");
+	act(() => (document.activeElement as HTMLElement | null)?.blur());
+
+	// Act
+	dragOver([SHEET]);
+	await user.paste(TIMED);
+
+	// Assert
+	await act(async () => {});
+	expect(screen.queryByText(/^Drop a CSV to import series/)).toBeNull();
+	expect(screen.queryByRole("dialog")).toBeNull();
+	expect(await storedSeries()).toBeUndefined();
+});
+
+test("Import a sheet is off while the lock has not answered", async () => {
+	// Arrange
+	const release = holdLockRequests();
+	onTestFinished(release);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Import a sheet" }),
+	).toBeDisabled();
 });
 
 test("a timed table pasted on the page that fits the axis and names its components lands as cell edits", async () => {
@@ -984,6 +1020,179 @@ test("a .csv of one column dropped on a page filtered to one component opens Loa
 		Array.from((await storedValues())?.generators?.p_max_pu?.G2 ?? []),
 	).toEqual([0.1, 0.2, 0.3]);
 	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
+});
+
+test("a .csv still being read when the tab becomes a reader and writes again opens nothing", async () => {
+	// Arrange
+	await open(`${PAGE}&component=G2`);
+	let reading = false;
+	let finishReading = () => {};
+	const slow = csv(
+		[
+			"timestep,value",
+			"2019-01-07 00:00,0.1",
+			"2019-01-07 01:00,0.2",
+			"2019-01-07 02:00,0.3",
+		],
+		"slow.csv",
+	);
+	const text = slow.text.bind(slow);
+	Object.defineProperty(slow, "text", {
+		value: () =>
+			new Promise<string>((resolve) => {
+				reading = true;
+				finishReading = () => void text().then(resolve);
+			}),
+	});
+	dropOnWindow([slow]);
+	await waitFor(() => expect(reading).toBe(true));
+	let giveBack = () => {};
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() =>
+					new Promise<void>((resolve) => {
+						giveBack = resolve;
+					}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+	await act(async () => giveBack());
+	await waitFor(() =>
+		expect(screen.queryByText("Editing in another tab")).toBeNull(),
+	);
+
+	// Act
+	await act(async () => finishReading());
+
+	// Assert
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+	expect(screen.queryByRole("dialog", { name: /^Load / })).toBeNull();
+	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
+});
+
+test("a column whose read finishes after another tab took the network over opens nothing", async () => {
+	// Arrange
+	await open(`${PAGE}&component=G2`);
+	const text = await ONE_COLUMN.text();
+	let answer = () => {};
+	const late = new File([text], ONE_COLUMN.name, { type: "text/csv" });
+	late.text = () =>
+		new Promise<string>((resolve) => {
+			answer = () => resolve(text);
+		});
+	dropOnWindow([late]);
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+	await act(async () => answer());
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
+	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
+});
+
+test("a column whose read finishes while the page is behind opens nothing, then or once the page catches up", async () => {
+	// Arrange
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${PAGE}&component=G2`,
+	});
+	await screen.findByRole("grid", { name: "Values" });
+	const text = await ONE_COLUMN.text();
+	let answer = () => {};
+	const late = new File([text], ONE_COLUMN.name, { type: "text/csv" });
+	late.text = () =>
+		new Promise<string>((resolve) => {
+			answer = () => resolve(text);
+		});
+	dropOnWindow([late]);
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ["G1", "G2", "G3"].map(generator) },
+		series: { generators: { p_max_pu: { G2: 3, G3: 3 } } },
+		timesteps: LABELS,
+		currentVersion: "v8",
+	});
+	await act(async () => queryClient.invalidateQueries());
+
+	// Act
+	await act(async () => answer());
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+	server.use(
+		getListComponentsMockHandler(() => ({
+			version_id: "v8",
+			items: ["G1", "G2", "G3"].map(generator),
+			total: 3,
+			limit: null,
+			offset: 0,
+		})),
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "v8",
+			series: { generators: { p_max_pu: { G2: 3, G3: 3 } } },
+		}),
+	);
+	await act(async () => queryClient.invalidateQueries());
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 200)));
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
+	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
+});
+
+test("a column whose read finishes once the page shows another type's component of the same name opens nothing", async () => {
+	// Arrange
+	const store = (name: string) =>
+		({ component_type: "StorageUnit", name, bus: "Z1" }) as ComponentBody;
+	arrange({
+		fields: { generators: FIELDS, storage_units: FIELDS },
+		rows: {
+			generators: ["G1", "G2", "G3"].map(generator),
+			storage_units: ["G2"].map(store),
+		},
+		series: {
+			generators: { p_max_pu: { G2: 3, G3: 3 } },
+			storage_units: { p_max_pu: { G2: 3 } },
+		},
+		timesteps: LABELS,
+	});
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}&component=G2`,
+	});
+	await screen.findByRole("grid", { name: "Values" });
+	const text = await ONE_COLUMN.text();
+	let answer = () => {};
+	const late = new File([text], ONE_COLUMN.name, { type: "text/csv" });
+	late.text = () =>
+		new Promise<string>((resolve) => {
+			answer = () => resolve(text);
+		});
+	dropOnWindow([late]);
+	await act(async () =>
+		router.navigate({
+			href: `${NETWORK}/components/storage_units/series?attribute=p_max_pu&component=G2`,
+		}),
+	);
+	await screen.findByRole("grid", { name: "Values" });
+
+	// Act
+	await act(async () => answer());
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
 });
 
 test("a bare column dropped on a page whose name filter matches one component opens Load CSV for it", async () => {

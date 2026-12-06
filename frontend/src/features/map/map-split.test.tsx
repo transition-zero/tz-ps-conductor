@@ -60,6 +60,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const MAP = networkMap({
 	buses: [
@@ -2484,6 +2485,21 @@ describe("the draft", () => {
 	test("an earlier version's table edits nothing", async () => {
 		// Arrange
 		await openSplit(`${NETWORK}/versions/v1/map`);
+		await userEvent.click(tab(/^Lines/));
+		const power = await cell("n-c", "s_nom");
+
+		// Act
+		await userEvent.dblClick(power);
+
+		// Assert
+		expect(screen.queryByRole("textbox")).toBeNull();
+	});
+
+	test("a reader's table edits nothing", async () => {
+		// Arrange
+		holdElsewhere("conductor.draft/gb/zonal");
+		await openSplit();
+		await screen.findByText("Editing in another tab");
 		await userEvent.click(tab(/^Lines/));
 		const power = await cell("n-c", "s_nom");
 

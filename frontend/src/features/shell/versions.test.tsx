@@ -9,7 +9,9 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { delay, HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
+import { handoverRefusal } from "@/features/drafts/draft-lock";
+import { takeOverElsewhere } from "@/test/other-tabs";
 import {
 	act,
 	renderWithRouter,
@@ -20,6 +22,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import { holdElsewhere } from "@/test/web-locks";
 
 const NETWORK = "/projects/gb/networks/zonal";
 const TITLES = [
@@ -383,6 +386,150 @@ test("Restore on v1 of a network at v5 writes v6 on top of v5 and opens it", asy
 	expect(
 		await screen.findByText("V6 · Restore v1: Initial version"),
 	).toBeVisible();
+});
+
+test("a reader that opens an earlier version cannot restore it, and is offered Take over", async () => {
+	// Arrange
+	holdElsewhere("conductor.draft/gb/zonal");
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Editing in another tab");
+	const menu = await openMenu();
+
+	// Act
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: /Initial version/ }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Restore this version…" }),
+	).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Take over" })).toBeVisible();
+});
+
+test("Restore confirmed while another tab takes the network over is not sent, and its dialog closes once it has", async () => {
+	// Arrange
+	const sent = restoreSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+	const menu = await openMenu();
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: /Initial version/ }),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Restore this version…" }),
+	);
+	const dialog = within(await screen.findByRole("dialog"));
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Restore" })).toBeEnabled(),
+	);
+	const finish = takeOverElsewhere("gb", "zonal");
+	await waitFor(() =>
+		expect(handoverRefusal("gb", "zonal")).toBe(
+			"Another tab is taking over editing.",
+		),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Another tab is taking over editing."),
+	).toBeVisible();
+	finish();
+	expect(
+		await screen.findByRole("button", { name: "Take over" }),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Restore v1?" })).toBeNull(),
+	);
+	expect(sent).toEqual([]);
+});
+
+test("a restore from a tab opened on an earlier version, while another tab has the network open, is not sent, and says so", async () => {
+	// Arrange
+	const sent = restoreSucceeds();
+	holdElsewhere("conductor.draft/gb/zonal");
+	const dialog = await openRestore();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+
+	// Assert
+	expect(await dialog.findByText("Another tab has zonal open.")).toBeVisible();
+	expect(sent).toEqual([]);
+});
+
+test("a restore from a tab opened on an earlier version holds the network's lock while it is sent", async () => {
+	// Arrange
+	let heldWhenSent: boolean | undefined;
+	server.use(
+		getRestoreNetworkVersionMockHandler(async () => {
+			heldWhenSent = ((await navigator.locks.query()).held ?? []).some(
+				(each) => each.name === "conductor.draft/gb/zonal",
+			);
+			versions = [...versions, version(versions.length + 1, "Restored")];
+			return versions.at(-1) as NetworkVersion;
+		}),
+	);
+	const dialog = await openRestore();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+
+	// Assert
+	expect(await screen.findByText("Saved v6")).toBeVisible();
+	expect(heldWhenSent).toBe(true);
+});
+
+test("a restore tells the network's other tabs a version was saved", async () => {
+	// Arrange
+	restoreSucceeds();
+	const heard: unknown[] = [];
+	const channel = new BroadcastChannel("conductor.drafts");
+	channel.onmessage = ({ data }) => heard.push(data);
+	onTestFinished(() => channel.close());
+	const dialog = await openRestore();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(heard).toContainEqual({ kind: "saved", key: "gb/zonal" }),
+	);
+});
+
+test("a Restore opened on v1 closes when Back moves to v2, and restores nothing", async () => {
+	// Arrange
+	const sent = restoreSucceeds();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/id2`,
+	});
+	await screen.findByText(/^V2/);
+	await act(async () => router.navigate({ href: `${NETWORK}/versions/id1` }));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Restore this version…" }),
+	);
+	await screen.findByRole("dialog", { name: "Restore v1?" });
+
+	// Act
+	await act(async () => router.history.back());
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/versions/id2`),
+	);
+	const open = screen.queryByRole("dialog", { name: /^Restore v/ });
+	if (open !== null) {
+		const restore = within(open).getByRole("button", { name: "Restore" });
+		await waitFor(() => expect(restore).toBeEnabled());
+		await userEvent.click(restore);
+	}
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Restore v/ })).toBeNull(),
+	);
+	expect(sent).toEqual([]);
 });
 
 test("the dialog closes as soon as the restore lands, before the network is read again", async () => {

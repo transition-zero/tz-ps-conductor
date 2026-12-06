@@ -36,7 +36,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
-import { anotherTab, holdLockRequests } from "@/test/web-locks";
+import { anotherTab, holdElsewhere, holdLockRequests } from "@/test/web-locks";
 
 const onMac = vi.hoisted(() => ({ value: true }));
 
@@ -1750,6 +1750,27 @@ test("a second tab on a network reads it: its draft bar says so, without Save, D
 	expect(screen.queryByRole("button", { name: /Save version/ })).toBeNull();
 	expect(screen.queryByRole("button", { name: /Save and solve/ })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
+});
+
+test("a reader's network menu offers no rename, discard or delete, but still copies", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	holdElsewhere(LOCK);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Network menu" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Make a copy…" }),
+	).toBeVisible();
+	expect(screen.queryByRole("menuitem", { name: "Rename…" })).toBeNull();
+	expect(screen.queryByRole("menuitem", { name: "Discard draft" })).toBeNull();
+	expect(screen.queryByRole("menuitem", { name: "Delete…" })).toBeNull();
 });
 
 test("the first tab on a network writes it, with no banner", async () => {

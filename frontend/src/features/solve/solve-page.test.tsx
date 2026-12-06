@@ -24,10 +24,12 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { handoverRefusal } from "@/features/drafts/draft-lock";
+import { DRAFT_STORE, draftAccess, draftKey } from "@/features/drafts/store";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { frameworkMethodsQueryOptions } from "@/features/runs/utils";
 import { storeInIndexedDb } from "@/test/indexed-db";
+import { takeOverElsewhere } from "@/test/other-tabs";
 import {
 	act,
 	renderWithRouter,
@@ -38,6 +40,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const SOLVE = "/projects/gb/networks/zonal/solve";
 const HIGHS: SolveOptionGroup = { slug: "highs", label: "HiGHS" };
@@ -254,6 +257,124 @@ test("the page is titled Solve and starts a run at once on the version shown, wi
 	expect(sent[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
 });
 
+test("a reader's page cannot solve", async () => {
+	// Arrange
+	runsAnswer(queued);
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	const { panel } = await openPage();
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	expect(panel.getByRole("button", { name: "Solve" })).toBeDisabled();
+	expect(panel.getByRole("combobox", { name: "Method" })).toBeDisabled();
+});
+
+test("a reader's page cannot save and solve its draft", async () => {
+	// Arrange
+	storeDraft();
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	const { panel } = await openPage();
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	expect(await saveAndSolveOn(panel)).toBeDisabled();
+});
+
+test("a solve whose runs read lands after another tab took the network over is not sent", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const { panel } = await openPage();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let asked = false;
+	server.use(
+		getListRunsMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.get("limit") === "200") {
+				asked = true;
+				await answered;
+			}
+			return { items: [], total: 0, limit: 200, offset: 0 };
+		}),
+	);
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await waitFor(() => expect(asked).toBe(true));
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+	await act(async () => answer());
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(sent).toEqual([]);
+});
+
+test("a solve whose runs read lands after the tab left the network is not sent", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const { panel, router } = await openPage();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let asked = false;
+	server.use(
+		getListRunsMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.get("limit") === "200") {
+				asked = true;
+				await answered;
+			}
+			return { items: [], total: 0, limit: 200, offset: 0 };
+		}),
+	);
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await waitFor(() => expect(asked).toBe(true));
+
+	// Act
+	await act(async () => router.navigate({ to: "/" }));
+	await waitFor(() => expect(draftAccess("gb", "zonal")).toBeUndefined());
+	await act(async () => answer());
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(sent).toEqual([]);
+});
+
+test("a solve confirmed while another tab takes the network over is not sent, and says why", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const { panel } = await openPage();
+	takeOverElsewhere("gb", "zonal");
+	await waitFor(() =>
+		expect(handoverRefusal("gb", "zonal")).toBe(
+			"Another tab is taking over editing.",
+		),
+	);
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await panel.findByRole("alert")).toHaveTextContent(
+		"Another tab is taking over editing.",
+	);
+	expect(sent).toEqual([]);
+});
+
 test("the page solves the network's current version once a newer one is saved", async () => {
 	// Arrange
 	runsAnswer(queued);
@@ -450,6 +571,21 @@ test("a live run's card offers Cancel solve", async () => {
 	expect(
 		await screen.findByRole("dialog", { name: "Cancel solve" }),
 	).toBeVisible();
+});
+
+test("a reader's live run card cannot cancel it", async () => {
+	// Arrange
+	listed = [runOn("r1", "running", "id5")];
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	await openPage();
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	expect(
+		runCard().getByRole("button", { name: "Cancel solve" }),
+	).toBeDisabled();
 });
 
 const edit = (name: string) => ({

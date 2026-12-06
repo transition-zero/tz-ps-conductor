@@ -6,9 +6,11 @@ import {
 	claimDraft,
 	handoverRefusal,
 	holdHandover,
+	holdNetwork,
 	reserveDraft,
 	subscribeSaved,
 	takeOverDraft,
+	writeRefusal,
 } from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import type { DraftRecord } from "@/features/drafts/record";
@@ -3187,4 +3189,260 @@ test("without Web Locks, a write queued before a claim of a network made under a
 
 	// Assert
 	expect(outcome).toBe("stored");
+});
+
+test("a write refused once the tab has left the network says so, not that another tab edits it", async () => {
+	// Arrange
+	const unclaim = await claimed("writer");
+
+	// Act
+	unclaim();
+	await waitFor(() => expect(draftAccess("p", "n")).toBeUndefined());
+
+	// Assert
+	expect(writeRefusal("p", "n")).toBe(
+		"This network is no longer open in this tab, so nothing was changed.",
+	);
+});
+
+test("a write refused in a reader says another tab edits it", async () => {
+	// Arrange
+	void anotherTab().locks.request(LOCK, () => new Promise<void>(() => {}));
+
+	// Act
+	await claimed("reader");
+
+	// Assert
+	expect(writeRefusal("p", "n")).toBe("Another tab is editing this draft.");
+});
+
+test("a write held with no claim waits for a claim its tab left to close, rather than being refused", async () => {
+	// Arrange
+	const unclaim = await claimed("writer");
+	let finish = () => {};
+	void holdHandover(
+		"p",
+		"n",
+		() =>
+			new Promise<void>((resolve) => {
+				finish = resolve;
+			}),
+	);
+	unclaim();
+
+	// Act
+	const held = holdNetwork("p", "n", async () => "done");
+	finish();
+
+	// Assert
+	expect(await held).toEqual({ ran: true, value: "done" });
+});
+
+test("a second write held with no claim while the first runs is refused as still saving", async () => {
+	// Arrange
+	let finish = () => {};
+	const first = holdNetwork(
+		"p",
+		"n",
+		() =>
+			new Promise<void>((resolve) => {
+				finish = resolve;
+			}),
+	);
+	await waitFor(async () =>
+		expect(
+			((await navigator.locks.query()).held ?? []).some(
+				(each) => each.name === LOCK,
+			),
+		).toBe(true),
+	);
+
+	// Act
+	const second = await holdNetwork("p", "n", async () => "done");
+
+	// Assert
+	expect(second).toEqual({
+		ran: false,
+		why: "Still saving n. Try again.",
+		reason: "busy",
+	});
+	finish();
+	expect(await first).toMatchObject({ ran: true });
+});
+
+test("a write held with no claim answers a Take over, though a claim this tab opened meanwhile waits for the lock", async () => {
+	// Arrange
+	let finish = () => {};
+	const first = holdNetwork(
+		"p",
+		"n",
+		() =>
+			new Promise<void>((resolve) => {
+				finish = resolve;
+			}),
+	);
+	await waitFor(async () =>
+		expect(
+			((await navigator.locks.query()).held ?? []).some(
+				(each) => each.name === LOCK,
+			),
+		).toBe(true),
+	);
+	await loadDraft("p", "n");
+	const unclaim = claimDraft("p", "n");
+	onTestFinished(unclaim);
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("reader"));
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+
+	// Act
+	other.post({ kind: "release", key: "p/n", id: "t1" });
+
+	// Assert
+	await waitFor(() =>
+		expect(other.heard).toContainEqual({
+			kind: "releasing",
+			key: "p/n",
+			id: "t1",
+		}),
+	);
+	finish();
+	await first;
+	await waitFor(() =>
+		expect(other.heard).toContainEqual({
+			kind: "released",
+			key: "p/n",
+			id: "t1",
+		}),
+	);
+});
+
+test("a move held with no claim whose lock another tab steals while it fences is refused, and does not run", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	const work = vi.fn(async () => "moved");
+	const held = holdNetwork("p", "n", work, true);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+
+	// Act
+	void anotherTab().locks.request(
+		LOCK,
+		{ steal: true },
+		() => new Promise<void>(() => {}),
+	);
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	releaseWrites();
+
+	// Assert
+	expect(await held).toEqual({
+		ran: false,
+		why: "Another tab has n open.",
+		reason: "open",
+	});
+	expect(work).not.toHaveBeenCalled();
+	expect(draftAccess("p", "n")).not.toBe("writer");
+});
+
+test("a move held with no claim whose lock another tab steals while it reads the draft again, and which hears of it only later, does not run", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const releaseNotices = holdStolenNotices();
+	onTestFinished(releaseNotices);
+	const releaseReads = holdIndexedDbReads();
+	onTestFinished(releaseReads);
+	const work = vi.fn(async () => "moved");
+	const held = holdNetwork("p", "n", work, true);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+
+	// Act
+	await new Promise<void>((granted) => {
+		void anotherTab().locks.request(LOCK, { steal: true }, () => {
+			granted();
+			return new Promise<void>(() => {});
+		});
+	});
+	releaseReads();
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(0));
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	const ranBeforeNotice = work.mock.calls.length;
+	releaseNotices();
+
+	// Assert
+	expect(await held).toEqual({
+		ran: false,
+		why: "Another tab has n open.",
+		reason: "open",
+	});
+	expect(ranBeforeNotice).toBe(0);
+	expect(draftAccess("p", "n")).not.toBe("writer");
+});
+
+test("a claim this tab opens while a move held with no claim fences stays a reader after the move, until its own grant", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	const held = holdNetwork("p", "n", async () => "moved", true);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+	let releaseOther = () => {};
+	void anotherTab().locks.request(
+		LOCK,
+		() =>
+			new Promise<void>((resolve) => {
+				releaseOther = resolve;
+			}),
+	);
+	const unclaim = claimDraft("p", "n");
+	onTestFinished(unclaim);
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("reader"));
+
+	// Act
+	releaseWrites();
+	const outcome = await held;
+
+	// Assert
+	expect(outcome).toEqual({ ran: true, value: "moved" });
+	expect(draftAccess("p", "n")).toBe("reader");
+	releaseOther();
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("writer"));
+});
+
+test("a claim granted while a move held with no claim still runs, after another tab stole and let go, stays the writer after the move", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	let finish = () => {};
+	const held = holdNetwork(
+		"p",
+		"n",
+		() =>
+			new Promise<string>((resolve) => {
+				finish = () => resolve("moved");
+			}),
+		true,
+	);
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("writer"));
+	let releaseOther = () => {};
+	await new Promise<void>((granted) => {
+		void anotherTab().locks.request(LOCK, { steal: true }, () => {
+			granted();
+			return new Promise<void>((resolve) => {
+				releaseOther = resolve;
+			});
+		});
+	});
+	const unclaim = claimDraft("p", "n");
+	onTestFinished(unclaim);
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("reader"));
+	releaseOther();
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("writer"));
+
+	// Act
+	finish();
+	const outcome = await held;
+
+	// Assert
+	expect(outcome).toEqual({ ran: true, value: "moved" });
+	expect(draftAccess("p", "n")).toBe("writer");
 });

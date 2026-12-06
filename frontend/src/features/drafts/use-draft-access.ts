@@ -1,6 +1,5 @@
 import { useParams } from "@tanstack/react-router";
-import { useSyncExternalStore } from "react";
-import { draftAccess, subscribeDrafts } from "@/features/drafts/store";
+import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 
 /**
  * Whether the page may edit the network's draft: "earlier" on an earlier version,
@@ -9,9 +8,7 @@ import { draftAccess, subscribeDrafts } from "@/features/drafts/store";
  */
 export function useDraftAccess(): "writer" | "reader" | "pending" | "earlier" {
 	const { project = "", name = "", version } = useParams({ strict: false });
-	const access = useSyncExternalStore(subscribeDrafts, () =>
-		draftAccess(project, name),
-	);
+	const access = useDraftAccessOf({ project, name });
 	if (version !== undefined) return "earlier";
 	// Before the layout's claim, the lock has not yet answered.
 	return access ?? ("locks" in navigator ? "pending" : "writer");

@@ -24,6 +24,12 @@ import {
 	componentSeriesQueryOptions,
 	type TypeSeries,
 } from "@/features/components/utils";
+import {
+	announceSaved,
+	holdHandover,
+	writeRefusal,
+	writesNetwork,
+} from "@/features/drafts/draft-lock";
 import { seriesPart } from "@/features/drafts/record";
 import {
 	axisFingerprint,
@@ -605,13 +611,30 @@ function ImportSheet({
 			else if (answered) setNotice(moved);
 		};
 		try {
-			const written = await updateNetworkSeries(
+			const written = await holdHandover(
 				project,
 				network,
-				{ [sent.type]: { [sent.attribute]: sent.patch } },
-				{ title: sent.title, description: sent.description },
-				{ headers: { "If-Match": `"${at}"` } },
+				async () => {
+					if (!writesNetwork(project, network)) return undefined;
+					const landed = await updateNetworkSeries(
+						project,
+						network,
+						{ [sent.type]: { [sent.attribute]: sent.patch } },
+						{ title: sent.title, description: sent.description },
+						{ headers: { "If-Match": `"${at}"` } },
+					);
+					if (landed.created) announceSaved(project, network);
+					return landed;
+				},
+				false,
 			);
+			if (written === undefined) {
+				setRefusal({
+					stale: false,
+					detail: writeRefusal(project, network),
+				});
+				return;
+			}
 			// A write that changes nothing skips the If-Match check, so it can answer a
 			// newer version, which the mapping was not reviewed on.
 			if (!written.created && written.version_id !== at) {

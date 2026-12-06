@@ -10,6 +10,7 @@ import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type RefObject, useState } from "react";
 import type { DataGridHandle } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { holdNetwork } from "@/features/drafts/draft-lock";
 import { forgetNetworkOnDelete } from "@/features/drafts/forget-on-delete";
 import { DeleteNetworksDialog } from "@/features/networks/delete-networks-dialog";
 import { track } from "@/features/product-tips/track";
@@ -94,17 +95,50 @@ export function DeleteNetworksBar({
 			const optimistic = before.map(([key]) =>
 				queryClient.getQueryData<Page>(key),
 			);
+			const left = new Map<string, "open" | "busy" | "other">();
 			const settled = await Promise.allSettled(
-				chosen.map(({ project, name }) =>
-					deleteNetwork.mutateAsync({ project, name }).then(
-						() => true,
-						(error: unknown) => {
-							if (!isApiNotFound(error)) throw error;
-							return false;
-						},
-					),
-				),
+				chosen.map(async ({ project, name }) => {
+					const held = await holdNetwork(project, name, () =>
+						deleteNetwork.mutateAsync({ project, name }).then(
+							() => true,
+							(error: unknown) => {
+								if (!isApiNotFound(error)) throw error;
+								return false;
+							},
+						),
+					);
+					if (held.ran) return held.value;
+					left.set(`${project}/${name}`, held.reason);
+					throw new Error(held.why);
+				}),
 			);
+			for (const reason of ["open", "busy", "other"] as const) {
+				const names = chosen
+					.filter(
+						({ project, name }) => left.get(`${project}/${name}`) === reason,
+					)
+					.map(({ name }) => name);
+				if (names.length === 0) continue;
+				const list = names.join(", ");
+				toast.add({
+					title:
+						reason === "open"
+							? plural(names.length, {
+									one: `${list} was left: another tab has it open.`,
+									other: `${list} were left: other tabs have them open.`,
+								})
+							: reason === "busy"
+								? plural(names.length, {
+										one: `${list} was left: it is still being saved here. Try again.`,
+										other: `${list} were left: they are still being saved here. Try again.`,
+									})
+								: plural(names.length, {
+										one: `${list} was left. Try again.`,
+										other: `${list} were left. Try again.`,
+									}),
+					type: "warning",
+				});
+			}
 			const gone = chosen.filter((_, i) => settled[i]?.status === "fulfilled");
 			const refused = chosen.filter(
 				(_, i) => settled[i]?.status === "rejected",

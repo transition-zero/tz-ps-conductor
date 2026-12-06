@@ -11,8 +11,7 @@ import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
 import {
-	handoverRefusal,
-	holdHandover,
+	holdNetwork,
 	reserveDraft,
 	unreserved,
 } from "@/features/drafts/draft-lock";
@@ -76,16 +75,8 @@ export function NetworkMenu({
 	const { project, name } = network;
 
 	const rename = async (to: string) => {
-		const done = await holdHandover(
-			project,
-			name,
-			async () => ({ refusal: await renameNow(to) }),
-			false,
-		);
-		return done === undefined
-			? (handoverRefusal(project, name) ??
-					t`Another tab is editing this draft.`)
-			: done.refusal;
+		const held = await holdNetwork(project, name, () => renameNow(to), true);
+		return held.ran ? held.value : held.why;
 	};
 
 	const renameNow = async (to: string) => {
@@ -133,6 +124,11 @@ export function NetworkMenu({
 	};
 
 	const remove = async () => {
+		const held = await holdNetwork(project, name, () => removeNow());
+		return held.ran ? held.value : held.why;
+	};
+
+	const removeNow = async () => {
 		try {
 			await deleteNetwork.mutateAsync({ project, name });
 			track("networks_deleted", { count: 1 });
