@@ -18,6 +18,7 @@ import axe from "axe-core";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { handoverRefusal } from "@/features/drafts/draft-lock";
 import {
 	DRAFT_STORE,
 	draftKey,
@@ -32,6 +33,7 @@ import {
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
+import { heardElsewhere, takeOverElsewhere } from "@/test/other-tabs";
 import {
 	act,
 	createEvent,
@@ -316,6 +318,42 @@ test("Import writes one version at once, with the If-Match of the version shown,
 		await screen.findByText("Imported p_max_pu: 1 new, 2 replaced."),
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
+});
+
+test("an import tells the network's other tabs a version was saved", async () => {
+	// Arrange
+	capturePatches();
+	const heard = heardElsewhere();
+	const { user, dialog } = await choose();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Import 3 series" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(heard).toContainEqual({ kind: "saved", key: "gb/zonal" }),
+	);
+});
+
+test("an import confirmed while another tab takes the network over is not sent, and says why", async () => {
+	// Arrange
+	const patches = capturePatches();
+	const { user, dialog } = await choose();
+	takeOverElsewhere("gb", "zonal");
+	await waitFor(() =>
+		expect(handoverRefusal("gb", "zonal")).toBe(
+			"Another tab is taking over editing.",
+		),
+	);
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Import 3 series" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("Another tab is taking over editing."),
+	).toBeVisible();
+	expect(patches).toEqual([]);
 });
 
 test("a column pointed at a component by hand imports there, and one left out is not sent", async () => {

@@ -1,8 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
-import { useState, useSyncExternalStore } from "react";
-import { takeOverDraft } from "@/features/drafts/draft-lock";
+import { useSyncExternalStore } from "react";
 import { draftStuck, subscribeDrafts } from "@/features/drafts/store";
-import { Button } from "@/ui/button";
+import { TakeOverButton } from "@/features/drafts/take-over-button";
 
 export function ReaderBanner({
 	project,
@@ -12,7 +11,6 @@ export function ReaderBanner({
 	name: string;
 }) {
 	const { t } = useLingui();
-	const [taking, setTaking] = useState(false);
 	const stuck = useSyncExternalStore(subscribeDrafts, () =>
 		draftStuck(project, name),
 	);
@@ -23,16 +21,7 @@ export function ReaderBanner({
 					? t`This tab could not start editing`
 					: t`Editing in another tab`}
 			</span>
-			<Button
-				variant="outline"
-				disabled={taking}
-				onClick={() => {
-					setTaking(true);
-					void takeOverDraft(project, name).finally(() => setTaking(false));
-				}}
-			>
-				{t`Take over`}
-			</Button>
+			<TakeOverButton project={project} name={name} />
 		</div>
 	);
 }

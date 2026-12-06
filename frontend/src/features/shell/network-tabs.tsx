@@ -70,6 +70,8 @@ export function NetworkTabs() {
 				) : (
 					keepsHistory && (
 						<RestoreVersion
+							// Its confirmation belongs to the version it was opened on.
+							key={`${project}/${name}/${readOnly.version_id}`}
 							project={project}
 							name={name}
 							version={readOnly.version_id}

@@ -25,6 +25,13 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { handoverRefusal } from "@/features/drafts/draft-lock";
+import { draftAccess } from "@/features/drafts/store";
+import {
+	askToTakeOver,
+	heardElsewhere,
+	takeOverElsewhere,
+} from "@/test/other-tabs";
 import {
 	act,
 	renderWithRouter,
@@ -35,6 +42,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import { holdElsewhere } from "@/test/web-locks";
 
 const NETWORK = "/projects/gb/networks/zonal";
 
@@ -208,6 +216,26 @@ async function openDialog() {
 	return { user, dialog, queryClient };
 }
 
+test("a reader's Weightings row opens no editor", async () => {
+	// Arrange
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	const listed = await facts();
+	await waitFor(() =>
+		expect(
+			listed
+				.getAllByRole("listitem")
+				.some((item) => item.textContent?.startsWith("Weightings")),
+		).toBe(true),
+	);
+	expect(listed.queryByRole("button", { name: /^Weightings/ })).toBeNull();
+});
+
 test("Weightings opens Edit snapshot weightings with a uniform weighting filled and a varying one kept as is", async () => {
 	// Act
 	const { dialog } = await openDialog();
@@ -228,6 +256,80 @@ test("Weightings opens Edit snapshot weightings with a uniform weighting filled 
 	).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: "Set weightings" })).toBeDisabled();
 	expect(weightingsReads.at(-1)?.version).toBe("v2");
+});
+
+test("Set weightings tells the network's other tabs a version was saved", async () => {
+	// Arrange
+	const heard = heardElsewhere();
+	const { user, dialog } = await openDialog();
+	const objective = dialog.getByLabelText("Objective");
+
+	// Act
+	await user.clear(objective);
+	await user.type(objective, "2.5");
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(heard).toContainEqual({ kind: "saved", key: "gb/zonal" }),
+	);
+});
+
+test("a weightings save in flight holds back another tab's Take over until it lands", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let sent = 0;
+	server.use(
+		getWriteNetworkSnapshotWeightingsMockHandler(async () => {
+			sent += 1;
+			await answered;
+			current = { ...current, version_id: "v3" };
+			versions = [...versions, version("v3", 3)];
+			return version("v3", 3);
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const objective = dialog.getByLabelText("Objective");
+	await user.clear(objective);
+	await user.type(objective, "2.5");
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+	await waitFor(() => expect(sent).toBe(1));
+
+	// Act
+	askToTakeOver("gb", "zonal");
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+
+	// Assert
+	expect(draftAccess("gb", "zonal")).toBe("writer");
+	await act(async () => answer());
+	expect(await screen.findByText("Weightings saved")).toBeVisible();
+	await screen.findByText("Editing in another tab");
+});
+
+test("Set weightings confirmed while another tab takes the network over is not sent, and says why", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	const objective = dialog.getByLabelText("Objective");
+	await user.clear(objective);
+	await user.type(objective, "2.5");
+	takeOverElsewhere("gb", "zonal");
+	await waitFor(() =>
+		expect(handoverRefusal("gb", "zonal")).toBe(
+			"Another tab is taking over editing.",
+		),
+	);
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("Another tab is taking over editing."),
+	).toBeVisible();
+	expect(written).toEqual([]);
 });
 
 test("Set weightings sends each field, keeps one left blank, and refreshes the Weightings and Version rows", async () => {

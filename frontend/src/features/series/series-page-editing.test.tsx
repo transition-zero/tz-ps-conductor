@@ -21,6 +21,7 @@ import { arrange, field, NETWORK } from "@/test/components";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -28,6 +29,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -453,6 +455,38 @@ test("an earlier version's cells take no edit and offer no Add series", async ()
 	// Assert
 	expect(screen.queryByRole("textbox", { name: /^p_max_pu of G2/ })).toBeNull();
 	expect(screen.queryByRole("button", { name: /^Add series/ })).toBeNull();
+});
+
+test("a reader shows and copies the writer's draft, but its cells take no edit and it offers no Add series or Import a sheet", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { G2: { "0": "0.5" } } } },
+	});
+	holdElsewhere("conductor.draft/gb/zonal");
+	await open();
+	await screen.findByText("Editing in another tab");
+	await waitFor(() => expect(cell(0, "G2")).toHaveTextContent("0.5"));
+
+	// Act
+	await user.click(cell(0, "G2"));
+	const copied: Record<string, string> = {};
+	fireEvent.copy(document.activeElement ?? document.body, {
+		clipboardData: {
+			setData: (type: string, text: string) => {
+				copied[type] = text;
+			},
+		},
+	});
+	await user.dblClick(cell(1, "G2"));
+
+	// Assert
+	expect(copied["text/plain"]).toBe("0.5");
+	expect(screen.queryByRole("textbox", { name: /^p_max_pu of G2/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Add series/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Import a sheet" })).toBeNull();
 });
 
 test("an output's cells take no edit", async () => {

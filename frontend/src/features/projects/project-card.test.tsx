@@ -10,7 +10,14 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import {
+	failIndexedDbKeyReads,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
+import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -19,6 +26,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import { holdElsewhere } from "@/test/web-locks";
 
 const NAME = "GB zonal · 20-zone models";
 
@@ -194,6 +202,176 @@ test("renaming a project updates its card and says so", async () => {
 		expect(sent).toEqual({ project: NAME, data: { name: "GB zonal" } }),
 	);
 	expect(await screen.findByText("Renamed to GB zonal")).toBeVisible();
+});
+
+test("a rename while another tab has one of the project's networks open is not sent, and says so", async () => {
+	// Arrange
+	let sent = 0;
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			sent += 1;
+			return getGetProjectResponseMock({ name: "GB zonal", network_count: 2 });
+		}),
+	);
+	holdElsewhere(`conductor.draft/${NAME}/zonal`);
+	await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename project" }),
+	);
+	const name = dialog.getByLabelText("Name");
+
+	// Act
+	await userEvent.clear(name);
+	await userEvent.type(name, "GB zonal");
+	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(`Another tab has a network of ${NAME} open.`),
+	).toBeVisible();
+	expect(sent).toBe(0);
+});
+
+test("a rename while another tab has an earlier version of one of the project's networks open is not sent, and says so", async () => {
+	// Arrange
+	let sent = 0;
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			sent += 1;
+			return getGetProjectResponseMock({ name: "GB zonal", network_count: 2 });
+		}),
+	);
+	holdElsewhere(`conductor.present/${NAME}/zonal/elsewhere`);
+	await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename project" }),
+	);
+	const name = dialog.getByLabelText("Name");
+
+	// Act
+	await userEvent.clear(name);
+	await userEvent.type(name, "GB zonal");
+	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(`Another tab has a network of ${NAME} open.`),
+	).toBeVisible();
+	expect(sent).toBe(0);
+});
+
+test("a rename while the stored drafts cannot be read is not sent, and says so", async () => {
+	// Arrange
+	let sent = 0;
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			sent += 1;
+			return getGetProjectResponseMock({ name: "GB zonal", network_count: 2 });
+		}),
+	);
+	await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename project" }),
+	);
+	const name = dialog.getByLabelText("Name");
+	const stop = failIndexedDbKeyReads();
+
+	// Act
+	await userEvent.clear(name);
+	await userEvent.type(name, "GB zonal");
+	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			`This browser could not read the drafts of ${NAME}. Try again.`,
+		),
+	).toBeVisible();
+	expect(sent).toBe(0);
+	stop();
+});
+
+test("a rename moves the project's drafts holding each network's lock", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey(NAME, "zonal"), {
+		baseVersion: "v1",
+		entries: [],
+		series: {},
+	});
+	let heldWhenSent: boolean | undefined;
+	server.use(
+		getUpdateProjectMockHandler(async () => {
+			heldWhenSent = ((await navigator.locks.query()).held ?? []).some(
+				(each) => each.name === `conductor.draft/${NAME}/zonal`,
+			);
+			const renamed = getGetProjectResponseMock({
+				name: "GB zonal",
+				network_count: 2,
+			});
+			projects = [renamed];
+			return renamed;
+		}),
+	);
+	await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename project" }),
+	);
+	const name = dialog.getByLabelText("Name");
+
+	// Act
+	await userEvent.clear(name);
+	await userEvent.type(name, "GB zonal");
+	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
+
+	// Assert
+	expect(await screen.findByText("Renamed to GB zonal")).toBeVisible();
+	expect(heldWhenSent).toBe(true);
+	await act(async () => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("GB zonal", "zonal")),
+	).toBeDefined();
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey(NAME, "zonal")),
+	).toBeUndefined();
+});
+
+test("a draft another tab stores while the project is renamed stays under the old name, unmoved", async () => {
+	// Arrange
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			storeInIndexedDb("conductor", DRAFT_STORE, draftKey(NAME, "late"), {
+				baseVersion: "v1",
+				entries: [],
+				series: {},
+			});
+			const renamed = getGetProjectResponseMock({
+				name: "GB zonal",
+				network_count: 2,
+			});
+			projects = [renamed];
+			return renamed;
+		}),
+	);
+	await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename project" }),
+	);
+	const name = dialog.getByLabelText("Name");
+
+	// Act
+	await userEvent.clear(name);
+	await userEvent.type(name, "GB zonal");
+	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
+
+	// Assert
+	expect(await screen.findByText("Renamed to GB zonal")).toBeVisible();
+	await act(async () => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey(NAME, "late")),
+	).toBeDefined();
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("GB zonal", "late")),
+	).toBeUndefined();
 });
 
 test("a refused rename keeps its dialog, with the server's refusal on the field and the name typed", async () => {

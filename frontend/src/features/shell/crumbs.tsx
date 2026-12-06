@@ -18,7 +18,9 @@ import {
 	type RefObject,
 	useState,
 } from "react";
+import { takeOverDraft } from "@/features/drafts/draft-lock";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useStaleDraft } from "@/features/drafts/use-stale-draft";
@@ -492,6 +494,7 @@ function DraftBlock({
 	staleLine?: string;
 }) {
 	const { t } = useLingui();
+	const reads = useDraftAccess() === "reader";
 	const title =
 		staleLine === undefined
 			? t`${plural(count, {
@@ -525,13 +528,21 @@ function DraftBlock({
 					</span>
 					<CheckIcon className="size-4 shrink-0" />
 				</div>
-				{staleLine !== undefined && (
+				{staleLine !== undefined && !reads && (
 					<p className="ps-4.5 pe-2 pb-2 text-sm text-muted-foreground">
 						{t`Move them to the latest version, or discard them.`}
 					</p>
 				)}
 				<div className="flex items-center gap-1 ps-4.5">
-					{staleLine !== undefined && (
+					{reads && (
+						<DropdownMenuItem
+							onClick={() => void takeOverDraft(project, name)}
+							className="h-8 w-auto border bg-card px-2.5"
+						>
+							{t`Take over`}
+						</DropdownMenuItem>
+					)}
+					{staleLine !== undefined && !reads && (
 						<DropdownMenuItem
 							onClick={() => useReapplyDraft.getState().open({ project, name })}
 							className="h-8 w-auto border bg-card px-2.5"
@@ -541,12 +552,14 @@ function DraftBlock({
 								: t`Move changes to v${number}`}
 						</DropdownMenuItem>
 					)}
-					<DropdownMenuItem
-						onClick={() => useDiscardDraft.getState().open({ project, name })}
-						className="ms-auto h-8 w-auto px-2.5 text-muted-foreground"
-					>
-						{t`Discard`}
-					</DropdownMenuItem>
+					{!reads && (
+						<DropdownMenuItem
+							onClick={() => useDiscardDraft.getState().open({ project, name })}
+							className="ms-auto h-8 w-auto px-2.5 text-muted-foreground"
+						>
+							{t`Discard`}
+						</DropdownMenuItem>
+					)}
 				</div>
 			</div>
 			<DropdownMenuSeparator className="-mx-2 mb-1.5" />

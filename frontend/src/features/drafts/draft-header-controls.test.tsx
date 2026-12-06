@@ -36,7 +36,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
-import { anotherTab, holdLockRequests } from "@/test/web-locks";
+import { anotherTab, holdElsewhere, holdLockRequests } from "@/test/web-locks";
 
 const onMac = vi.hoisted(() => ({ value: true }));
 
@@ -1752,6 +1752,27 @@ test("a second tab on a network reads it: its draft bar says so, without Save, D
 	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
 });
 
+test("a reader's network menu offers no rename, discard or delete, but still copies", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	holdElsewhere(LOCK);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Network menu" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Make a copy…" }),
+	).toBeVisible();
+	expect(screen.queryByRole("menuitem", { name: "Rename…" })).toBeNull();
+	expect(screen.queryByRole("menuitem", { name: "Discard draft" })).toBeNull();
+	expect(screen.queryByRole("menuitem", { name: "Delete…" })).toBeNull();
+});
+
 test("the first tab on a network writes it, with no banner", async () => {
 	// Arrange
 	storeDraft([update("g1", "p_nom", 10, 20)]);
@@ -1843,6 +1864,27 @@ test("a reader reads the network again when the writer saves a version", async (
 
 	// Assert
 	await waitFor(() => expect(reads).toBeGreaterThan(0));
+});
+
+test("a reader follows a rename made in the writer's tab, and asks no more for the old name's lock", async () => {
+	// Arrange
+	const { channel } = writerElsewhere();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	channel.postMessage({ kind: "renamed", key: KEY, to: "regional" });
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe(
+			"/projects/gb/networks/regional/components/generators",
+		),
+	);
+	const { pending = [] } = await navigator.locks.query();
+	expect(pending.map((each) => each.name)).not.toContain(LOCK);
 });
 
 test("a tab opened on an earlier version leaves the draft's lock to the next tab", async () => {

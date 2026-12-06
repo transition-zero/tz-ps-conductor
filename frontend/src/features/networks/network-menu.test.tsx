@@ -9,6 +9,7 @@ import type { NetworkUpdate } from "@tz-ps-conductor/sdk/generated/model/network
 import {
 	getDeleteNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getGetNetworkVersionMockHandler,
 	getListAllNetworksMockHandler,
 	getUpdateNetworkMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
@@ -18,7 +19,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
@@ -31,6 +32,7 @@ import {
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import { holdElsewhere } from "@/test/web-locks";
 
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: items.length, offset: 0 };
@@ -159,6 +161,127 @@ test("renaming a network from its menu takes its draft to the new name", async (
 	).toBeUndefined();
 });
 
+test("a second rename from the list, sent just before the first's hold of the new name runs out and answered late, still moves the draft", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	onTestFinished(() => {
+		vi.runOnlyPendingTimers();
+		vi.useRealTimers();
+	});
+	const user = userEvent.setup({
+		advanceTimers: (ms) => {
+			vi.advanceTimersByTime(ms);
+		},
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base"), {
+		baseVersion: "v1",
+		entries: [],
+		series: {},
+	});
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let second = false;
+	server.use(
+		getUpdateNetworkMockHandler(async ({ params, request }) => {
+			const { name: to } = (await request.json()) as NetworkUpdate;
+			if (params.name === "b") {
+				second = true;
+				await answered;
+			}
+			networks = [network(String(to))];
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: String(to),
+				version_id: "v2",
+			});
+		}),
+	);
+	const section = await openItem("Rename…");
+	let dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	await user.clear(dialog.getByLabelText("Name"));
+	await user.type(dialog.getByLabelText("Name"), "b{Enter}");
+	await section.findByRole("link", { name: "b" });
+	await act(async () => vi.advanceTimersByTime(9_000));
+	await user.click(
+		await section.findByRole("button", { name: "Actions for b" }),
+	);
+	await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+	dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	await user.clear(dialog.getByLabelText("Name"));
+	await user.type(dialog.getByLabelText("Name"), "c{Enter}");
+	await waitFor(() => expect(second).toBe(true));
+
+	// Act
+	await act(async () => vi.advanceTimersByTime(5_000));
+	await act(async () => answer());
+
+	// Assert
+	expect(await section.findByRole("link", { name: "c" })).toBeVisible();
+	await act(async () => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "c")),
+	).toBeDefined();
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "b")),
+	).toBeUndefined();
+});
+
+test("renaming a network from its menu moves a draft made on the version it renamed onto the rename's version", async () => {
+	// Arrange
+	const drafted = {
+		baseVersion: "v1",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "g1",
+				patch: { p_nom: 20 },
+				before: { p_nom: 10 },
+			},
+		],
+		series: {},
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base"), drafted);
+	server.use(
+		getUpdateNetworkMockHandler(() => {
+			networks = [network("base 2030")];
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "base 2030",
+				version_id: "v2",
+			});
+		}),
+		getGetNetworkVersionMockHandler(({ params }) => ({
+			version_id: String(params.versionId),
+			version_number: 2,
+			title: "Rename network",
+			created_at: "2026-11-01T00:00:00Z",
+			parent_version_id: params.versionId === "v2" ? "v1" : null,
+		})),
+	);
+	const section = await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+
+	// Act
+	await userEvent.clear(dialog.getByLabelText("Name"));
+	await userEvent.type(dialog.getByLabelText("Name"), "base 2030{Enter}");
+
+	// Assert
+	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
+	await act(async () => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base 2030")),
+	).toMatchObject({ ...drafted, baseVersion: "v2" });
+});
+
 test("a rename holds its dialog open until the server accepts it, then renames the row", async () => {
 	// Arrange
 	let answer = () => {};
@@ -198,6 +321,39 @@ test("a rename holds its dialog open until the server accepts it, then renames t
 	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
 	expect(screen.queryByRole("dialog", { name: "Rename network" })).toBeNull();
 	expect(requests).toBe(1);
+});
+
+test("closing the tab while a rename from the menu is sent asks first", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let sent = false;
+	server.use(
+		getUpdateNetworkMockHandler(async () => {
+			sent = true;
+			await answered;
+			networks = [network("base 2030")];
+			return getGetNetworkResponseMock({ name: "base 2030" });
+		}),
+	);
+	const section = await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	await userEvent.clear(dialog.getByLabelText("Name"));
+	await userEvent.type(dialog.getByLabelText("Name"), "base 2030{Enter}");
+	await waitFor(() => expect(sent).toBe(true));
+	const leaving = new Event("beforeunload", { cancelable: true });
+
+	// Act
+	window.dispatchEvent(leaving);
+
+	// Assert
+	expect(leaving.defaultPrevented).toBe(true);
+	answer();
+	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
 });
 
 test("a refused rename keeps its dialog, with the server's refusal on the field and the name typed", async () => {
@@ -310,6 +466,92 @@ test("deleting a network forgets its cached reads, draft, so a new one of that n
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base")),
 	).toBeUndefined();
+});
+
+test("a rename from the list while another tab has the network open is not sent, and moves no draft", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base"), {
+		baseVersion: "v1",
+		entries: [],
+		series: {},
+	});
+	let sent = 0;
+	server.use(
+		getUpdateNetworkMockHandler(() => {
+			sent += 1;
+			return getGetNetworkResponseMock({ name: "base 2030" });
+		}),
+	);
+	holdElsewhere("conductor.draft/gb/base");
+	await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	const name = dialog.getByLabelText("Name");
+
+	// Act
+	await userEvent.clear(name);
+	await userEvent.type(name, "base 2030{Enter}");
+
+	// Assert
+	expect(await dialog.findByText("Another tab has base open.")).toBeVisible();
+	expect(sent).toBe(0);
+	await act(async () => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base")),
+	).toBeDefined();
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base 2030")),
+	).toBeUndefined();
+});
+
+test("a delete from the list while another tab has the network open is not sent, and says so", async () => {
+	// Arrange
+	let deleted = 0;
+	server.use(
+		getDeleteNetworkMockHandler(() => {
+			deleted += 1;
+		}),
+	);
+	holdElsewhere("conductor.draft/gb/base");
+	await openItem("Delete…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete base?" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	expect(await dialog.findByText("Another tab has base open.")).toBeVisible();
+	expect(deleted).toBe(0);
+});
+
+test("a rename from the list holds the network's lock while it is sent", async () => {
+	// Arrange
+	let heldWhenSent: boolean | undefined;
+	server.use(
+		getUpdateNetworkMockHandler(async () => {
+			heldWhenSent = ((await navigator.locks.query()).held ?? []).some(
+				(each) => each.name === "conductor.draft/gb/base",
+			);
+			networks = [network("base 2030")];
+			return getGetNetworkResponseMock({ name: "base 2030" });
+		}),
+	);
+	const section = await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	const name = dialog.getByLabelText("Name");
+
+	// Act
+	await userEvent.clear(name);
+	await userEvent.type(name, "base 2030{Enter}");
+
+	// Assert
+	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
+	expect(heldWhenSent).toBe(true);
 });
 
 test("a refused delete shows the server's detail and keeps the dialog", async () => {

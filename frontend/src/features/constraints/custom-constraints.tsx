@@ -84,6 +84,7 @@ import { useConstraintResults } from "@/features/constraints/use-constraint-resu
 import { type Draft, type DraftRow, toBatch } from "@/features/drafts/draft";
 import { componentPart, constraintPart } from "@/features/drafts/record";
 import { draftKey, updateConstraints } from "@/features/drafts/store";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useDraftUndo, watchStep } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
@@ -748,8 +749,11 @@ export function CustomConstraints({
 			target === undefined ? focus : { rowId: target.key, colId: target.field },
 		[target, focus],
 	);
-	const base =
-		version === undefined ? (network.data?.version_id ?? undefined) : undefined;
+	const access = useDraftAccess();
+	const writes = access === "writer" || access === "pending";
+	const base = writes ? (network.data?.version_id ?? undefined) : undefined;
+	if (!writes && opened !== undefined && opened.mode !== "read")
+		setOpened(opened.mode === "add" ? undefined : { ...opened, mode: "read" });
 	const components = componentPart(record);
 	const draftBase = record?.baseVersion;
 	// The check and Matches read what the draft rests on, its own base, with its
@@ -806,6 +810,11 @@ export function CustomConstraints({
 		[t],
 	);
 	const editable = base !== undefined;
+	const ticks = version === undefined;
+	// Before the grid takes columns without editors, which an open editor would outlive.
+	useLayoutEffect(() => {
+		if (!editable) grid.current?.cancelEdit();
+	}, [editable]);
 	// The last save's marks on the cells a stored write changed, a field each, as the
 	// component grid clears its own; `undefined` clears every field of the row.
 	const settled = useCallback(
@@ -1563,7 +1572,7 @@ export function CustomConstraints({
 				<TypeCard
 					aria-labelledby={title}
 					aria-busy={network.data === undefined && !network.isError}
-					className={cn(editable && tickedRows.length > 0 && "pb-20")}
+					className={cn(ticks && tickedRows.length > 0 && "pb-20")}
 				>
 					<TypeCardHeader
 						titleId={title}
@@ -1592,7 +1601,7 @@ export function CustomConstraints({
 							<Download />
 							<span className="@max-3xl/toolbar:sr-only">{t`Export`}</span>
 						</Button>
-						{version === undefined && addButton}
+						{writes && addButton}
 					</TypeCardHeader>
 					{network.data !== undefined && (
 						<ResultsBanner
@@ -1645,13 +1654,15 @@ export function CustomConstraints({
 												else useSaveVersion.getState().consumeFocus();
 											}}
 											cellRange
-											{...(editable && {
+											{...(ticks && {
 												onSelectionChange: (chosen: GridRow[]) =>
 													setTicked(chosen.map(tickId)),
 												detailRow: isLine,
 												onShownSelectionChange: (shown: GridRow[]) =>
 													setShownTicked(shown.map(tickId)),
 												selected: tickedKeys,
+											})}
+											{...(editable && {
 												onCellRangeClear: clear,
 												onCellRangeFillDown: fillDown,
 												onPaste,
@@ -1672,7 +1683,7 @@ export function CustomConstraints({
 							</EditingContext>
 						</RefusalsContext>
 					)}
-					{editable && (
+					{ticks && (
 						<SelectionBar
 							count={tickedRows.length}
 							onClear={() => {
@@ -1680,13 +1691,15 @@ export function CustomConstraints({
 								grid.current?.focus();
 							}}
 						>
-							<SelectionBarAction
-								variant="destructive"
-								onClick={() => remove(tickedRows)}
-							>
-								<Trash2Icon />
-								{t`Delete`}
-							</SelectionBarAction>
+							{editable && (
+								<SelectionBarAction
+									variant="destructive"
+									onClick={() => remove(tickedRows)}
+								>
+									<Trash2Icon />
+									{t`Delete`}
+								</SelectionBarAction>
+							)}
 						</SelectionBar>
 					)}
 				</TypeCard>

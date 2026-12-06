@@ -63,7 +63,10 @@ export function RunControls({
 		return () => document.removeEventListener("keydown", onKey);
 	});
 	const { drafted, stale, unsavable, openSave } = useSolveGate(project, name);
-	const writer = useDraftAccess() === "writer";
+	const access = useDraftAccess();
+	const writer = access === "writer";
+	const reads = access === "reader";
+	if (reads && solving) setSolving(false);
 	useSaveShortcut(
 		() => openSave(false),
 		() =>
@@ -145,6 +148,7 @@ export function RunControls({
 			) : isInFlight(run) ? (
 				<Button
 					variant="outline"
+					disabled={!writer}
 					onClick={() =>
 						useCancelSolve.getState().open({ project, name, runId: run.id })
 					}
@@ -152,7 +156,7 @@ export function RunControls({
 					{t`Cancel solve`}
 				</Button>
 			) : (
-				<Button onClick={() => setSolving(true)}>
+				<Button disabled={!writer} onClick={() => setSolving(true)}>
 					<PlayIcon className="fill-current" />
 					{t`Solve`}
 				</Button>
