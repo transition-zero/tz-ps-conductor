@@ -130,6 +130,12 @@ export function grouping(
 	);
 }
 
+/** The groupings the Overview's card offers: the default first, then component type, the other keys, component. */
+export function cardGroupings(measureKeys: readonly string[]) {
+	const first = grouping(measureKeys, undefined);
+	return [...new Set([first, BY_COMPONENT_TYPE, ...measureKeys, BY_COMPONENT])];
+}
+
 /** The keys a grouping reads by: a component is named within its type. */
 export const groupKeys = (grouped: string) =>
 	grouped === BY_COMPONENT ? [BY_COMPONENT_TYPE, BY_COMPONENT] : [grouped];

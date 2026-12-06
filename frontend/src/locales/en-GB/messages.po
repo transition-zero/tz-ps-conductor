@@ -127,6 +127,11 @@ msgstr "{0, plural, one {# component refers to them. It is deleted with them.} o
 msgid "{0, plural, one {# component removed} other {# components removed}}"
 msgstr "{0, plural, one {# component removed} other {# components removed}}"
 
+#. placeholder {0}: saved.length
+#: src/features/statistics/statistics-card.tsx
+msgid "{0, plural, one {# custom statistic is waiting for a solve} other {# custom statistics are waiting for a solve}}"
+msgstr "{0, plural, one {# custom statistic is waiting for a solve} other {# custom statistics are waiting for a solve}}"
+
 #. placeholder {0}: fields.length
 #: src/features/drafts/draft-change-list.tsx
 msgid "{0, plural, one {# field: {listed}…} other {# fields: {listed}…}}"
@@ -554,7 +559,9 @@ msgstr "{0} wide · {1} rows"
 msgid "{0}: {1}"
 msgstr "{0}: {1}"
 
+#. placeholder {0}: measureLabel(i18n, measure)
 #. placeholder {0}: measureLabel(i18n, name)
+#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "{0}: {detail}"
 msgstr "{0}: {detail}"
@@ -723,6 +730,10 @@ msgstr "{component}, {words}, Base: {value}"
 #: src/features/history/compare-table.tsx
 msgid "{component}, {words}, Compare: {value}"
 msgstr "{component}, {words}, Compare: {value}"
+
+#: src/features/statistics/custom-statistics-summary.tsx
+msgid "{components, plural, one {# component} other {# components}}"
+msgstr "{components, plural, one {# component} other {# components}}"
 
 #: src/features/networks/imported-tile.tsx
 msgid "{components} · {axis}, {from}"
@@ -2004,6 +2015,10 @@ msgstr "{value} {unit}"
 msgid "{values, plural, one {# value, of the {0} one import can write.} other {# values, of the {1} one import can write.}}"
 msgstr "{values, plural, one {# value, of the {0} one import can write.} other {# values, of the {1} one import can write.}}"
 
+#: src/features/statistics/custom-statistics-summary.tsx
+msgid "{values, plural, one {# value} other {# values}}"
+msgstr "{values, plural, one {# value} other {# values}}"
+
 #: src/features/visualisation/utils.ts
 msgid "{what} by {x}"
 msgstr "{what} by {x}"
@@ -2812,6 +2827,10 @@ msgstr "Build your first network"
 #: src/features/statistics/statistics-tab.tsx
 msgid "Built-in statistics"
 msgstr "Built-in statistics"
+
+#: src/features/statistics/statistics-card.tsx
+msgid "Built-in statistics need run values, which this server does not keep."
+msgstr "Built-in statistics need run values, which this server does not keep."
 
 #: src/features/visualisation/markdown-card.tsx
 msgid "Bulleted"
@@ -3853,6 +3872,7 @@ msgstr "Couldn't read the component types."
 msgid "Couldn't read the components this type refers to. Close and try again."
 msgstr "Couldn't read the components this type refers to. Close and try again."
 
+#: src/features/statistics/custom-statistics-summary.tsx
 #: src/features/statistics/custom-statistics.tsx
 msgid "Couldn't read the custom statistics."
 msgstr "Couldn't read the custom statistics."
@@ -3864,6 +3884,7 @@ msgstr "Couldn't read the file. Choose it again."
 #: src/features/components/use-column-views.ts
 #: src/features/components/use-statistic-fields.ts
 #: src/features/components/use-statistic-values.ts
+#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Couldn't read the statistics."
 msgstr "Couldn't read the statistics."
@@ -3990,6 +4011,7 @@ msgstr "custom constraints"
 msgid "Custom constraints"
 msgstr "Custom constraints"
 
+#: src/features/statistics/custom-statistics-summary.tsx
 #: src/features/statistics/custom-statistics.tsx
 #: src/features/visualisation/utils.ts
 msgid "Custom statistics"
@@ -4821,6 +4843,7 @@ msgid "Export cells"
 msgstr "Export cells"
 
 #: src/features/statistics/custom-statistic.tsx
+#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Export CSV"
 msgstr "Export CSV"
@@ -5057,6 +5080,15 @@ msgstr "From calendar"
 msgid "From month"
 msgstr "From month"
 
+#: src/features/statistics/statistics-card.tsx
+msgid "From the solve"
+msgstr "From the solve"
+
+#. placeholder {0}: i18n.number(number)
+#: src/features/statistics/statistics-card.tsx
+msgid "From the solve of v{0}"
+msgstr "From the solve of v{0}"
+
 #: src/components/chart/time-window.tsx
 msgid "From time"
 msgstr "From time"
@@ -5226,6 +5258,7 @@ msgstr "Greater than or equal to"
 msgid "Group and filter the statistics"
 msgstr "Group and filter the statistics"
 
+#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Group by"
 msgstr "Group by"
@@ -5901,6 +5934,7 @@ msgstr "Loading constraints"
 msgid "Loading custom constraints"
 msgstr "Loading custom constraints"
 
+#: src/features/statistics/custom-statistics-summary.tsx
 #: src/features/statistics/custom-statistics.tsx
 msgid "Loading custom statistics"
 msgstr "Loading custom statistics"
@@ -5917,6 +5951,7 @@ msgstr "Loading global constraints"
 msgid "Loading installed capacity"
 msgstr "Loading installed capacity"
 
+#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Loading statistics"
 msgstr "Loading statistics"
@@ -6248,6 +6283,10 @@ msgstr "Narrow it with a filter."
 msgid "Navigate"
 msgstr "Navigate"
 
+#: src/features/statistics/custom-statistics-summary.tsx
+msgid "Needs run values"
+msgstr "Needs run values"
+
 #: src/features/components/type-list.tsx
 #: src/features/networks/blank-network-panel.tsx
 #: src/features/networks/network-card.tsx
@@ -6465,6 +6504,7 @@ msgid "No component gives this formula a value."
 msgstr "No component gives this formula a value."
 
 #: src/features/statistics/custom-statistic-value.tsx
+#: src/features/statistics/custom-statistics-summary.tsx
 msgid "No component matched"
 msgstr "No component matched"
 
@@ -6476,6 +6516,7 @@ msgstr "No constraints."
 msgid "No custom constraints."
 msgstr "No custom constraints."
 
+#: src/features/statistics/custom-statistics-summary.tsx
 #: src/features/statistics/custom-statistics.tsx
 msgid "No custom statistics"
 msgstr "No custom statistics"
@@ -6598,6 +6639,7 @@ msgid "No snapshot matches."
 msgstr "No snapshot matches."
 
 #: src/features/statistics/custom-statistics.tsx
+#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "No solve wrote this version's results."
 msgstr "No solve wrote this version's results."
@@ -6639,6 +6681,7 @@ msgid "No unit into {unit}"
 msgstr "No unit into {unit}"
 
 #: src/features/statistics/custom-statistic-value.tsx
+#: src/features/statistics/custom-statistics-summary.tsx
 #: src/features/visualisation/filter-values.tsx
 #: src/features/visualisation/page-filter.tsx
 msgid "No value"
@@ -7005,6 +7048,7 @@ msgstr "Open row in Components"
 
 #: src/features/history/compare-table.tsx
 #: src/features/networks/constraints-card.tsx
+#: src/features/statistics/statistics-card.tsx
 msgid "Open table"
 msgstr "Open table"
 
@@ -8448,6 +8492,7 @@ msgstr "Solve the network again to see its statistics."
 msgid "Solve the network to see its statistics."
 msgstr "Solve the network to see its statistics."
 
+#: src/features/statistics/custom-statistics-summary.tsx
 #: src/features/statistics/custom-statistics.tsx
 msgid "Solve the network to see its value."
 msgstr "Solve the network to see its value."
@@ -8625,6 +8670,7 @@ msgstr "Starts"
 #: src/features/components/component-grid.tsx
 #: src/features/components/use-view-labels.ts
 #: src/features/shell/network-tabs.tsx
+#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 #: src/features/visualisation/utils.ts
 msgid "Statistics"
@@ -8638,11 +8684,13 @@ msgstr "Status"
 msgid "Step"
 msgstr "Step"
 
-#: src/features/statistics/statistics-tab.tsx
-#~ msgid "Still being worked out"
-#~ msgstr "Still being worked out"
+#: src/features/statistics/custom-statistics-summary.tsx
+msgid "Still being worked out"
+msgstr "Still being worked out"
 
 #. placeholder {0}: measures.data.measures_computing .map((each) => measureLabel(i18n, each)) .join(", ")
+#. placeholder {0}: measures.data.measures_computing .map((each) => measureLabel(i18n, each)) .join(", ")
+#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Still being worked out from the solve: {0}"
 msgstr "Still being worked out from the solve: {0}"
@@ -8808,6 +8856,7 @@ msgstr "System"
 msgid "Table"
 msgstr "Table"
 
+#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Table status"
 msgstr "Table status"
@@ -9611,6 +9660,10 @@ msgstr "This table lists {many}, and {other} is another component. Use an attrib
 msgid "This type no longer has any of its columns."
 msgstr "This type no longer has any of its columns."
 
+#: src/features/statistics/statistics-card.tsx
+msgid "This version has no solve yet. Its statistics show once it is solved."
+msgstr "This version has no solve yet. Its statistics show once it is solved."
+
 #. placeholder {0}: i18n.number(values)
 #. placeholder {1}: i18n.number(IMPORT_CAP)
 #: src/features/series/import-sheet-dialog.tsx
@@ -10040,6 +10093,11 @@ msgstr "v{0} · {1}"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "v{0} · Current · {1}"
 msgstr "v{0} · Current · {1}"
+
+#. placeholder {0}: i18n.number(readOnly.version_number)
+#: src/features/statistics/statistics-card.tsx
+msgid "v{0} · read only"
+msgstr "v{0} · read only"
 
 #. placeholder {0}: i18n.number(current.data.version_number)
 #. placeholder {1}: i18n.number(current.data.version_number)
