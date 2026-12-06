@@ -5,15 +5,18 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Generator, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from tz_ps_models import (
+    WHOLE_AXIS,
+    ExtendedFloat,
     NetworkRecord,
-    SeriesIdentity,
+    SeriesIndex,
     SeriesSelection,
     SeriesSummary,
+    TimestepWindow,
     VersionId,
 )
 
@@ -23,7 +26,7 @@ from tz_ps_conductor.series_patch import SeriesChangeStaging, open_limited_conne
 if TYPE_CHECKING:
     from duckdb import DuckDBPyConnection
 
-_TYPE_LOOKUP_TABLE = "type_lookup_table"
+_STAGED_SERIES_TABLE = "staged_series_table"
 
 _JSON_OF_VALUE = """CASE
     WHEN isnan(series.value) THEN '"NaN"'
@@ -34,6 +37,10 @@ END"""
 """DuckDB writes a DOUBLE as the shortest text that reads back as the same number, so the
 JSON round-trips; a non-finite one becomes its ``ExtendedFloat`` sentinel."""
 
+_StagedRow = tuple[str, str, str, str]
+"""The url token, the stored component type, the component name and the attribute of one
+series the body answers."""
+
 
 def build_selection(
     spellings: ComponentTypeSpellings,
@@ -42,9 +49,15 @@ def build_selection(
     component_names: Collection[str],
     *,
     includes_results: bool = False,
+    window: TimestepWindow = WHOLE_AXIS,
 ) -> SeriesSelection | None:
-    """Raises UnknownComponentTypeError for a url token the framework does not declare."""
-    if not (url_tokens or attributes or component_names or includes_results):
+    """None where the read narrows nothing: no series named and the whole time axis.
+
+    Raises UnknownComponentTypeError for a url token the framework does not declare.
+    """
+    if window.is_whole_axis and not (
+        url_tokens or attributes or component_names or includes_results
+    ):
         return None
     return SeriesSelection(
         component_types=frozenset(
@@ -53,6 +66,8 @@ def build_selection(
         attributes=frozenset(attributes),
         component_names=frozenset(component_names),
         includes_results=includes_results,
+        start=window.start,
+        stop=window.stop,
     )
 
 
@@ -73,13 +88,19 @@ class SeriesSummaryPage:
 @dataclass(frozen=True)
 class NetworkSeriesRead:
     """Each read discards the staged parquet when it ends; a caller that reads nothing
-    calls ``discard``."""
+    calls ``discard``.
 
-    record: NetworkRecord
+    ``index`` names every series the warehouse staged, whether or not the window left it a
+    row, so the body keeps a key for a series the window empties.
+    """
+
+    index: SeriesIndex
     staging: SeriesChangeStaging
-    start: int
-    stop: int
-    """The window of timestep indexes the read answers, ``stop`` exclusive."""
+    window: TimestepWindow
+
+    @property
+    def record(self) -> NetworkRecord:
+        return self.index.record
 
     @property
     def version_id(self) -> VersionId:
@@ -87,11 +108,18 @@ class NetworkSeriesRead:
 
     @property
     def timesteps(self) -> tuple[str, ...]:
-        return self.record.timesteps[self.start : self.stop]
+        return self.record.timesteps[self.window.start : self.window.stop]
 
-    def iterate_json(self) -> Iterator[bytes]:
+    @property
+    def has_series(self) -> bool:
+        """Whether the warehouse staged a series, whatever the window left of it."""
+        return bool(self.index.series)
+
+    def iterate_json(self) -> Generator[bytes]:
         """The whole body, one series to a chunk. The query runs before the first chunk is
-        yielded, so taking that chunk is what surfaces a failing query."""
+        yielded, so taking that chunk is what surfaces a failing query. A caller that takes
+        that chunk and then answers without the body closes this, which ends the connection
+        the chunk left open and discards the staging."""
         try:
             with open_limited_connection(self.staging.limits) as connection:
                 found = _query_series(connection, self)
@@ -107,24 +135,38 @@ class NetworkSeriesRead:
         finally:
             self.discard()
 
-    def read_finite_single_values(self) -> dict[str, dict[str, dict[str, float]]]:
+    def read_single_values(self) -> dict[str, dict[str, dict[str, ExtendedFloat]]]:
         """The one value of each series, keyed url token, attribute, component name, with
-        any that is not a finite number left out. The values become Python floats, so
-        stage only series of one value."""
+        one that is not a finite number as its ``ExtendedFloat`` spelling. The values
+        become Python floats, so stage only series of one value."""
         body = json.loads(b"".join(self.iterate_json()))
         return {
             token: {
                 attribute: {
                     component: values[0]
                     for component, values in by_component.items()
-                    if len(values) == 1 and not isinstance(values[0], str)
+                    if len(values) == 1
                 }
                 for attribute, by_component in by_attribute.items()
             }
             for token, by_attribute in body["series"].items()
         }
 
-    def iterate_item_json(self) -> Iterator[bytes]:
+    def read_finite_single_values(self) -> dict[str, dict[str, dict[str, float]]]:
+        """``read_single_values``, with any that is not a finite number left out."""
+        return {
+            token: {
+                attribute: {
+                    component: value
+                    for component, value in by_component.items()
+                    if not isinstance(value, str)
+                }
+                for attribute, by_component in by_attribute.items()
+            }
+            for token, by_attribute in self.read_single_values().items()
+        }
+
+    def iterate_item_json(self) -> Generator[bytes]:
         """The body of a read of one series: its values beside the timesteps, never keyed.
         A read that staged no series answers its values as ``[]``."""
         try:
@@ -142,56 +184,23 @@ class NetworkSeriesRead:
         finally:
             self.discard()
 
-    def holds_series(self) -> bool:
-        from tz_ps_duckdb_filesystem import SERIES_URL
-
-        with open_limited_connection(self.staging.limits) as connection:
-            _open_staged_series(connection, self)
-            found = connection.execute(
-                f"SELECT 1 FROM read_parquet('{SERIES_URL}') LIMIT 1"
-            ).fetchone()
-        return found is not None
-
-    def read_means(self) -> dict[SeriesIdentity, float | None]:
-        """The mean of each series over its whole length, whatever the window, and None
-        for one whose mean is not a finite number."""
-        from tz_ps_duckdb_filesystem import SERIES_URL
-
-        try:
-            with open_limited_connection(self.staging.limits) as connection:
-                _open_staged_series(connection, self)
-                rows = connection.execute(
-                    f"""
-                    SELECT component_type, component_name, attribute, avg(value)
-                    FROM read_parquet('{SERIES_URL}')
-                    GROUP BY ALL
-                    """
-                ).fetchall()
-        finally:
-            self.discard()
-        return {
-            SeriesIdentity(component_type, name, attribute): (
-                mean if mean is not None and math.isfinite(mean) else None
-            )
-            for component_type, name, attribute, mean in rows
-        }
-
     def read_summary_page(self, limit: int, offset: int) -> SeriesSummaryPage:
-        """Each series' statistics over its whole length, whatever the window, sorted by url
-        token, attribute and component, and cut to the page. A series two stored spellings
-        of its type both hold is summarised once, as ``_build_winner_clause`` picks it, and
-        one of a type the framework does not declare is left out. No value becomes a Python
+        """Each series' statistics over the timesteps the read staged, which its window
+        narrows, sorted by url token, attribute and component, and cut to the page. A series
+        two stored spellings of its type both hold is summarised once, as
+        ``_build_staged_rows`` picks it, and one of a type the framework does not declare is
+        left out. No value becomes a Python
         float but the five each series on the page answers."""
         try:
             with open_limited_connection(self.staging.limits) as connection:
                 _open_staged_series(connection, self)
-                rows = _read_type_lookup_rows(connection, self.staging.spellings)
-                _create_type_lookup_table(connection, rows)
-                winner = _build_winner_clause(rows)
+                _create_staged_series_table(
+                    connection, _build_staged_rows(self.index, self.staging.spellings)
+                )
                 found = connection.execute(
-                    _build_summary_query(winner) + " LIMIT ? OFFSET ?", [limit, offset]
+                    _build_summary_query() + " LIMIT ? OFFSET ?", [limit, offset]
                 ).fetchall()
-                total = found[0][-1] if found else _read_summary_count(connection, winner)
+                total = found[0][-1] if found else _read_summary_count(connection)
         finally:
             self.discard()
         return SeriesSummaryPage(
@@ -231,11 +240,8 @@ class NetworkSeriesRead:
 
 def _query_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> DuckDBPyConnection:
     _open_staged_series(connection, read)
-    rows = _read_type_lookup_rows(connection, read.staging.spellings)
-    _create_type_lookup_table(connection, rows)
-    return connection.execute(
-        _build_series_query(_build_winner_clause(rows)), [read.start, read.stop]
-    )
+    _create_staged_series_table(connection, _build_staged_rows(read.index, read.staging.spellings))
+    return connection.execute(_build_series_query())
 
 
 def _open_staged_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> None:
@@ -279,79 +285,77 @@ def _encode(text: str) -> bytes:
     return json.dumps(text).encode("utf-8")
 
 
-def _read_type_lookup_rows(
-    connection: DuckDBPyConnection, spellings: ComponentTypeSpellings
-) -> list[tuple[str, str, bool]]:
-    """Each stored spelling of a declared type, as its url token, that spelling and
-    whether it is the declared one. Matched in Python so the join normalises a type as
-    ``SeriesSelection`` does."""
-    from tz_ps_duckdb_filesystem import SERIES_URL
+def _build_staged_rows(index: SeriesIndex, spellings: ComponentTypeSpellings) -> list[_StagedRow]:
+    """One row for each series the body answers, keyed by the url token of its declared
+    component type. A component type the framework does not declare has no url token to be
+    keyed by, so its series is left out.
 
-    stored = connection.execute(
-        f"SELECT DISTINCT component_type FROM read_parquet('{SERIES_URL}')"
-    ).fetchall()
-    return [
-        (declared.url_token, name, name == declared.name)
-        for (name,) in stored
-        if name.strip() and (declared := spellings.find_declared_type(name)) is not None
-    ]
-
-
-def _create_type_lookup_table(
-    connection: DuckDBPyConnection, rows: list[tuple[str, str, bool]]
-) -> None:
-    connection.execute(
-        f"CREATE TABLE {_TYPE_LOOKUP_TABLE} "
-        "(url_token VARCHAR, component_type VARCHAR, is_declared_spelling BOOLEAN)"
+    Where two stored spellings of one type hold one series, the declared spelling wins,
+    then the first in code-point order, so their values are never merged.
+    """
+    best: dict[tuple[str, str, str], tuple[bool, str]] = {}
+    for held in index.series:
+        identity = held.identity
+        if not identity.component_type.strip():
+            continue
+        declared = spellings.find_declared_type(identity.component_type)
+        if declared is None:
+            continue
+        keyed = (declared.url_token, identity.attribute, identity.component_name)
+        candidate = (identity.component_type != declared.name, identity.component_type)
+        if keyed not in best or candidate < best[keyed]:
+            best[keyed] = candidate
+    return sorted(
+        (url_token, component_type, component_name, attribute)
+        for (url_token, attribute, component_name), (_, component_type) in best.items()
     )
+
+
+_STAGED_COLUMNS = ("url_token", "component_type", "component_name", "attribute")
+
+
+def _create_staged_series_table(connection: DuckDBPyConnection, rows: list[_StagedRow]) -> None:
+    """One statement: ``executemany`` inserts a row at a time, and a wide network stages
+    thousands of series, which cost more to insert that way than the read they serve."""
+    columns = ", ".join(f"{name} VARCHAR" for name in _STAGED_COLUMNS)
+    connection.execute(f"CREATE TABLE {_STAGED_SERIES_TABLE} ({columns})")
     if rows:
-        connection.executemany(f"INSERT INTO {_TYPE_LOOKUP_TABLE} VALUES (?, ?, ?)", rows)
+        unnested = ", ".join("unnest(?::VARCHAR[])" for _ in _STAGED_COLUMNS)
+        connection.execute(
+            f"INSERT INTO {_STAGED_SERIES_TABLE} SELECT {unnested}",
+            [list(column) for column in zip(*rows, strict=True)],
+        )
 
 
-def _build_winner_clause(rows: list[tuple[str, str, bool]]) -> str:
-    """Where two stored spellings of a type hold one series, the declared spelling wins,
-    then the first in code-point order, so their values are never merged. The clause is
-    empty where each url token has one stored spelling, because the window sorts every
-    staged row."""
-    if len({url_token for url_token, _, _ in rows}) == len(rows):
-        return ""
-    return """
-        QUALIFY dense_rank() OVER (
-            PARTITION BY lookup.url_token, held.attribute, held.component_name
-            ORDER BY lookup.is_declared_spelling DESC, held.component_type
-        ) = 1
-        """
-
-
-def _build_series_query(winner_clause: str) -> str:
-    """One row per series, its values already JSON text. A series in the window's range
-    holding no value there answers ``[]``. A component type the framework does not
-    declare has no url token to be keyed by, so it is left out."""
+def _build_series_query() -> str:
+    """One row per staged series, its values already JSON text. The staged series lead the
+    join, so a series the window left no row for answers ``[]`` rather than leaving the
+    body."""
     from tz_ps_duckdb_filesystem import SERIES_URL
 
     return f"""
-    SELECT series.url_token, series.attribute, series.component_name,
+    SELECT held.url_token, held.attribute, held.component_name,
            '[' || coalesce(
-               string_agg({_JSON_OF_VALUE}, ', ' ORDER BY series.timestep_index)
-                   FILTER (WHERE series.timestep_index >= $1 AND series.timestep_index < $2),
+               string_agg({_JSON_OF_VALUE}, ', ' ORDER BY series.timestep_index),
                ''
            ) || ']'
-    FROM (
-        SELECT lookup.url_token, held.*
-        FROM read_parquet('{SERIES_URL}') AS held
-        JOIN {_TYPE_LOOKUP_TABLE} AS lookup ON lookup.component_type = held.component_type
-        {winner_clause}
-    ) AS series
-    GROUP BY series.url_token, series.attribute, series.component_name
-    ORDER BY series.url_token, series.attribute, series.component_name
+    FROM {_STAGED_SERIES_TABLE} AS held
+    LEFT JOIN read_parquet('{SERIES_URL}') AS series
+        ON series.component_type = held.component_type
+       AND series.component_name = held.component_name
+       AND series.attribute = held.attribute
+    GROUP BY held.url_token, held.attribute, held.component_name
+    ORDER BY held.url_token, held.attribute, held.component_name
     """
 
 
-def _build_summary_query(winner_clause: str) -> str:
+def _build_summary_query() -> str:
+    """One row per staged series that holds a value, over the values the staged parquet
+    holds. A series the parquet holds no row for is left out, so a count is a length."""
     from tz_ps_duckdb_filesystem import SERIES_URL
 
     return f"""
-    SELECT series.url_token, series.attribute, series.component_name,
+    SELECT held.url_token, held.attribute, held.component_name,
         count(*),
         count(*) FILTER (WHERE NOT isfinite(series.value)),
         min(series.value) FILTER (WHERE isfinite(series.value)),
@@ -359,22 +363,19 @@ def _build_summary_query(winner_clause: str) -> str:
         avg(series.value) FILTER (WHERE isfinite(series.value)),
         sum(series.value) FILTER (WHERE isfinite(series.value)),
         count(*) OVER ()
-    FROM (
-        SELECT lookup.url_token, held.*
-        FROM read_parquet('{SERIES_URL}') AS held
-        JOIN {_TYPE_LOOKUP_TABLE} AS lookup ON lookup.component_type = held.component_type
-        {winner_clause}
-    ) AS series
-    GROUP BY series.url_token, series.attribute, series.component_name
-    ORDER BY series.url_token, series.attribute, series.component_name
+    FROM {_STAGED_SERIES_TABLE} AS held
+    JOIN read_parquet('{SERIES_URL}') AS series
+        ON series.component_type = held.component_type
+       AND series.component_name = held.component_name
+       AND series.attribute = held.attribute
+    GROUP BY held.url_token, held.attribute, held.component_name
+    ORDER BY held.url_token, held.attribute, held.component_name
     """
 
 
-def _read_summary_count(connection: DuckDBPyConnection, winner_clause: str) -> int:
+def _read_summary_count(connection: DuckDBPyConnection) -> int:
     """For a page past the last series, which carries no row to read the count from."""
-    counted = connection.execute(
-        f"SELECT count(*) FROM ({_build_summary_query(winner_clause)})"
-    ).fetchone()
+    counted = connection.execute(f"SELECT count(*) FROM ({_build_summary_query()})").fetchone()
     return 0 if counted is None else int(counted[0])
 
 

@@ -10,7 +10,7 @@ import httpx2
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.stdio import stdio_server
 from mcp.shared.message import SessionMessage
-from tz_ps_http.mcp import MCP_PATH
+from tz_ps_http.mcp import MCP_OWN_PORT, MCP_PATH
 
 _PROBE_TIMEOUT_SECONDS = 2.0
 # The SDK's own defaults: a server may hold a response stream open for minutes.
@@ -29,7 +29,7 @@ class McpNotServedError(Exception):
     def __init__(self, url: str) -> None:
         super().__init__(
             f"Conductor at {url} does not serve MCP: set mcp.enabled to true and serve on a "
-            "loopback host"
+            f"loopback host, or set mcp.own_port to serve it on port {MCP_OWN_PORT}"
         )
 
 

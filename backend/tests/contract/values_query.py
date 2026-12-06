@@ -1,19 +1,28 @@
 from __future__ import annotations
 
 import json
+import shutil
 import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import duckdb
 import pytest
 import yaml
+from dbos import DBOS, WorkflowStatusString
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from tz_ps_datawarehouse import AggregateOutOfMemoryError, ExpressionAggregate, SolveResult
+from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
 from tz_ps_expression_sql import UnsupportedPart
+from tz_ps_expressions import (
+    MAX_EXPRESSION_CELLS,
+    VersionValues,
+)
 from tz_ps_models import (
     Aggregate,
     BuiltIn,
@@ -38,23 +47,31 @@ from tests.steps.api_client import (
     PROJECT,
     URL_TOKENS,
     add_components,
-    build_client_on,
+    build_client,
     create_network,
     create_project,
+    get,
     network_url,
     patch,
     poll_until_terminal,
     post,
     put,
+    use_storage,
 )
+from tests.support.waits import wait_until
 from tz_ps_conductor import Network, Project, grouped_values, value_queries
-from tz_ps_conductor.dependencies import get_evaluation_lock, get_warehouse
-from tz_ps_conductor.derived_value_results import VersionValues
+from tz_ps_conductor.dependencies import (
+    clear_dependencies,
+    get_evaluation_lock,
+    get_warehouse,
+    start_runner,
+)
 from tz_ps_conductor.errors import InvalidValueQueryError
 
 _CONTRACT = yaml.safe_load(
     (REPOSITORY / "contracts" / "openapi" / "core-api.yaml").read_text(encoding="utf-8")
 )
+_ROOT_FOLDER = Path(DEFAULT_ROOT_PATH).name
 _SNAPSHOTS = ("s0", "s1", "s2", "s3")
 _WEIGHTS = [1.0, 2.0, 3.0, 2.0]
 _THREE_NODE_WEIGHTS = [1.0, 3.0, 2.0]
@@ -72,12 +89,73 @@ _DIVIDED = "Generator.marginal_cost / Generator.p_max_pu"
 it refuses the formula unless a condition leaves those two cells out."""
 
 
+@dataclass
+class _SolvedTemplate:
+    root: Path | None = None
+    run_id: str = ""
+
+
+@pytest.fixture(scope="session")
+def solved_template() -> _SolvedTemplate:
+    return _SolvedTemplate()
+
+
 @pytest.fixture
 def client(
-    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    default_storage: dict[str, object],
 ) -> Iterator[TestClient]:
+    # The root must be seeded before the app opens it, and a test names `client` before
+    # `solved`, so `solved` cannot seed it itself.
+    if "solved" in request.fixturenames:
+        request.getfixturevalue("seeded_run_id")
+    use_storage(monkeypatch, default_storage)
+    _start_runner_without_backfills()
     with ExitStack() as stack:
-        yield build_client_on(stack, monkeypatch, default_storage)
+        yield build_client(stack)
+
+
+@pytest.fixture
+def seeded_run_id(
+    isolated_home: Path,
+    default_storage: dict[str, object],
+    solved_template: _SolvedTemplate,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> str | None:
+    """A copy of one solve per test process, since a solve takes about 40 seconds on a
+    Windows runner. None on PostgreSQL, whose database a copied folder does not carry."""
+    if default_storage:
+        return None
+    if solved_template.root is None:
+        template_home = tmp_path_factory.mktemp("solved-template")
+        with pytest.MonkeyPatch.context() as template_patch:
+            template_patch.setenv("HOME", str(template_home))
+            template_patch.setenv("USERPROFILE", str(template_home))
+            clear_dependencies()
+            _start_runner_without_backfills()
+            with ExitStack() as stack:
+                solved_template.run_id = _build_solved(build_client(stack))
+                # A workflow still pending in the copied system database would run again
+                # in every copy.
+                wait_until(_has_no_unfinished_workflow, "the template's workflows to end")
+            clear_dependencies()
+        solved_template.root = template_home / _ROOT_FOLDER
+    shutil.copytree(solved_template.root, isolated_home / _ROOT_FOLDER)
+    return solved_template.run_id
+
+
+def _start_runner_without_backfills() -> None:
+    # A fresh solve holds every measure and figure, so the start-up's backfills would only
+    # read the warehouse to find that, which takes minutes on a loaded Windows runner. One
+    # still running when its test ends outlives the runner's stop, and builds storage again
+    # under the next test's home, where a seeded root is then copied.
+    start_runner(submits_the_backfills=False)
+
+
+def _has_no_unfinished_workflow() -> bool:
+    unfinished = [WorkflowStatusString.PENDING.value, WorkflowStatusString.ENQUEUED.value]
+    return not DBOS.list_workflows(status=unfinished, load_input=False, load_output=False)
 
 
 @pytest.fixture
@@ -107,9 +185,13 @@ def inputs(client: TestClient) -> TestClient:
 
 
 @pytest.fixture
-def solved(client: TestClient) -> str:
+def solved(client: TestClient, seeded_run_id: str | None) -> str:
     """The three-node network solved on snapshots of unequal weight, with no carrier on
     sa_gas; answers the run id."""
+    return seeded_run_id or _build_solved(client)
+
+
+def _build_solved(client: TestClient) -> str:
     _expect_ok(create_project(client))
     _expect_ok(create_network(client, timesteps=THREE_NODE_TIMESTEPS))
     bodies: list[dict[str, Any]] = []
@@ -152,10 +234,10 @@ def _query_in_storage(
     """A request only a compiled statement can answer: one cell is over the limit a read
     that builds a grid meets, so a 200 proves the statement answered it. The limit goes
     back, so a later request of the same test is held to the real one."""
-    held = grouped_values.MAX_QUERY_CELLS
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    held = MAX_EXPRESSION_CELLS
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
     answer = _query(client, body)
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", held)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", held)
     return answer
 
 
@@ -435,7 +517,7 @@ def test_a_plain_measure_is_grouped_in_storage_and_not_counted_as_cells(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
     body = {"group_by": ["carrier"]}
 
     # Act
@@ -466,7 +548,7 @@ def test_a_scalar_formula_is_worked_out_in_storage_and_not_counted_as_cells(
 ) -> None:
     """A formula that states its own reduction answers however many values it reads."""
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
 
     # Act
     compiled = _query(inputs, {"expression": f"sum({_AVAILABLE})"})
@@ -672,7 +754,7 @@ def test_a_grouped_formula_is_worked_out_in_storage_and_not_counted_as_cells(
     together put out 130 and 108 over the weighted hours, solar 40 and gas 35.
     """
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
     body = {"expression": _AVAILABLE, "group_by": ["carrier"], "over_time": "sum"}
 
     # Act
@@ -689,7 +771,7 @@ def test_a_count_is_worked_out_in_storage_and_not_counted_as_cells(
     """Storage counts the components of each group that hold a cell. One cell is over the
     limit a read that builds a grid meets, so an answer proves that storage counted them."""
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
     body = {"expression": _AVAILABLE, "aggregate": "count", "group_by": ["carrier"]}
 
     # Act
@@ -709,7 +791,7 @@ def test_a_sign_split_is_worked_out_in_storage_and_not_counted_as_cells(
     -15; the mean over snapshots that weigh 1, 2, 3 and 2 reduces each part.
     """
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
     body = {"expression": f"{_AVAILABLE} - 10", "split_by_sign": True}
 
     # Act
@@ -727,7 +809,7 @@ def test_a_mean_over_two_keys_is_worked_out_in_storage(
     """Storage answers each group's sum and the cells behind it, so a mean of groups the
     query folds together divides by their cells and not by their groups."""
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
     body = {"expression": _AVAILABLE, "aggregate": "mean", "group_by": ["carrier", "bus"]}
 
     # Act
@@ -744,7 +826,7 @@ def test_a_formula_naming_one_component_in_every_reference_is_worked_out_in_stor
     no component axis. g1 is 10, 5, 5 and 0 over snapshots that weigh 1, 2, 3 and 2, whose
     mean is 4.375."""
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
     body = {"expression": "Generator['g1'].marginal_cost * Generator['g1'].p_max_pu"}
 
     # Act
@@ -780,7 +862,7 @@ def test_a_limit_narrows_the_groups_storage_answered(
     it. One cell is over the limit a read that builds a grid meets, so an answer proves
     that storage read it and built none."""
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
     body = {
         "expression": _AVAILABLE,
         "group_by": ["time", "carrier"],
@@ -821,7 +903,7 @@ def test_a_share_of_hours_is_worked_out_in_storage(
     each, which is 24 of 32, so the share is 0.75.
     """
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
     body = {"expression": "mean(Generator.p_max_pu > 0.4)"}
 
     # Act
@@ -1062,7 +1144,7 @@ def test_a_built_in_the_framework_declares_is_worked_out_in_storage(
     expands it and storage answers it. One cell is over the limit a read that builds a
     grid meets, so a 200 proves that storage answered and built none."""
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
 
     # Act
     response = _query(client, {"expression": "curtailment(Generator)"})
@@ -1078,7 +1160,7 @@ def test_a_generic_built_in_is_worked_out_in_storage(
     plan reads as cells of its own. One cell is over the limit a read that builds a grid
     meets, so a 200 proves that storage answered and built none."""
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
 
     # Act
     response = _query(client, {"expression": "capacity_factor(Generator)"})
@@ -1151,7 +1233,7 @@ def test_a_measure_read_from_storage_over_time_is_counted_before_it_is_read(
 ) -> None:
     # Arrange
     generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", generators * snapshots - 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", generators * snapshots - 1)
 
     def read_nothing(*_: object) -> None:
         raise AssertionError("the run values were read")
@@ -1324,7 +1406,7 @@ def test_split_by_sign_on_a_measure_is_worked_out_in_storage(
     so one statement splits by sign. One cell is over the limit a read that builds a grid
     meets, so an answer proves that storage read it and built none."""
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
 
     # Act
     response = _query(client, {"expression": "supply(Generator)", "split_by_sign": True})
@@ -1406,11 +1488,6 @@ def test_a_measure_before_a_solve_answers_409(inputs: TestClient) -> None:
     ("body", "location"),
     [
         pytest.param(
-            {"expression": "Generator.capital_cost", "time": {"offset": 1}},
-            "body.time",
-            id="a-window-on-a-value-that-does-not-vary",
-        ),
-        pytest.param(
             {"expression": _AVAILABLE, "time": {"bucket_starts": [0, 2]}},
             "body.time.bucket_starts",
             id="buckets-with-no-time-key",
@@ -1450,7 +1527,7 @@ def test_opex_outside_a_mean_is_counted_as_one_grid(
 ) -> None:
     # Arrange
     generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", generators * snapshots)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", generators * snapshots)
 
     # Act
     response = _query(client, {"expression": "opex(Generator) * 1"})
@@ -1660,6 +1737,128 @@ def test_the_grid_is_released_before_the_evaluation_lock(
     assert released == [True]
 
 
+def _read_figure(client: TestClient, name: str) -> dict[str, Any]:
+    response = client.get("/api/frameworks/pypsa/figures")
+    _expect_ok(response)
+    found = next(held for held in response.json()["figures"] if held["name"] == name)
+    assert isinstance(found, dict)
+    return found
+
+
+def _answer_the_declared_query(client: TestClient, name: str) -> dict[str, Any]:
+    figure = _read_figure(client, name)
+    return _answer(
+        client,
+        {
+            "expression": figure["expression"],
+            "group_by": [figure["group_by"]],
+            "aggregate": figure["aggregate"],
+        },
+    )
+
+
+def test_a_grouped_figure_s_declared_query_answers_one_row_for_each_key(
+    inputs: TestClient,
+) -> None:
+    """The query the figures read tells a client to send, sent exactly as described.
+    g1 is 10 MW of gas, g2 20 and g3 30 of wind, g4 5 of solar."""
+    # Act
+    answer = _answer_the_declared_query(inputs, "installed_generator_capacity_by_carrier")
+
+    # Assert
+    assert answer["keys"][0]["values"] == ["wind", "gas", "solar"]
+    assert _series(answer) == [([], [50.0, 10.0, 5.0])]
+
+
+def test_the_other_grouped_figure_s_declared_query_answers_its_own_component_type(
+    inputs: TestClient,
+) -> None:
+    """Decision 17 declares one grouped figure for each component type, so each one's
+    declaration must reach the query. s1 is 7 MW of battery, s2 3 and s3 4 of
+    pumped-hydro."""
+    # Arrange
+    for response in add_components(
+        inputs,
+        (
+            {
+                "component_type": "StorageUnit",
+                "name": "s1",
+                "bus": "b1",
+                "carrier": "battery",
+                "p_nom": 7.0,
+            },
+            {
+                "component_type": "StorageUnit",
+                "name": "s2",
+                "bus": "b2",
+                "carrier": "battery",
+                "p_nom": 3.0,
+            },
+            {
+                "component_type": "StorageUnit",
+                "name": "s3",
+                "bus": "b2",
+                "carrier": "pumped-hydro",
+                "p_nom": 4.0,
+            },
+        ),
+    ):
+        _expect_ok(response)
+
+    # Act
+    answer = _answer_the_declared_query(inputs, "installed_storage_capacity_by_carrier")
+
+    # Assert
+    assert answer["component_types"] == ["StorageUnit"]
+    assert answer["keys"][0]["values"] == ["battery", "pumped-hydro"]
+    assert _series(answer) == [([], [10.0, 4.0])]
+
+
+@pytest.mark.parametrize("name", ["curtailment"])
+def test_a_scalar_figure_s_declared_query_is_answered_on_a_solved_network(
+    client: TestClient, solved: str, name: str
+) -> None:
+    """The expression the figures read gives, sent as it describes, answers a number rather
+    than a refusal or a gap."""
+    # Arrange
+    figure = _read_figure(client, name)
+    assert figure["group_by"] is None
+    assert figure["aggregate"] is None
+
+    # Act
+    answer = _answer(client, {"expression": figure["expression"], "group_by": []})
+
+    # Assert
+    assert answer["keys"] == []
+    assert [len(held["values"]) for held in answer["series"]] == [1]
+    assert isinstance(answer["series"][0]["values"][0], (int, float))
+
+
+@pytest.mark.parametrize(
+    ("name", "detail"),
+    [
+        ("co2_emissions", "Generator `sa_gas` names no carrier."),
+        ("peak_line_loading", "The two sides share no component."),
+    ],
+)
+def test_a_scalar_figure_this_network_cannot_answer_is_refused_rather_than_left_empty(
+    client: TestClient, solved: str, name: str, detail: str
+) -> None:
+    """The other two scalar figures cannot run on this network. ``co2_emissions`` steps
+    through ``Generator.carrier`` and ``sa_gas`` names none. ``peak_line_loading`` divides
+    ``Line.p0`` by ``Line.s_nom_opt`` and this network models transmission as Links, so
+    neither side matches a component."""
+    # Arrange
+    figure = _read_figure(client, name)
+
+    # Act
+    response = _query(client, {"expression": figure["expression"], "group_by": []})
+
+    # Assert
+    problem = _assert_problem(response, 422, "invalid-derived-values")
+    assert problem["detail"].startswith(detail)
+
+
 @pytest.fixture
 def filtered_network(client: TestClient) -> TestClient:
     """Five generators on two buses, g5 with no carrier; only wind is a Carrier."""
@@ -1817,7 +2016,7 @@ def test_a_filtered_plain_measure_is_grouped_in_storage_as_the_same_selection(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
     body = {"group_by": ["carrier"]}
     value_filter = _filter(("bus", "in", ["SA"]))
 
@@ -1839,7 +2038,7 @@ def test_a_filter_brings_a_measure_under_the_cell_limit(
     the limit caps that grid. A filter narrows the components, so the same read fits."""
     # Arrange
     generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", generators * snapshots - 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", generators * snapshots - 1)
     value_filter = _filter(("bus", "in", ["SA"]))
     body = {"expression": "supply(Generator)", "group_by": ["time"]}
 
@@ -2373,3 +2572,900 @@ def test_a_plain_measure_grouped_through_a_reference_reads_the_target_s_values(
     # Assert
     (key,) = answer["keys"]
     assert key["values"] == ["AC"]
+
+
+def _page(*conditions: tuple[str, str, Sequence[str | None]]) -> list[dict[str, Any]]:
+    return [
+        {"key": key, "operator": operator, "values": values} for key, operator, values in conditions
+    ]
+
+
+def test_a_page_condition_and_a_filter_that_matches_any_keep_what_meets_both(
+    filtered_network: TestClient,
+) -> None:
+    """The panel keeps gas or wind, g1 to g3, and the page keeps bus b1, g1 and g2. Folding
+    the page condition into a filter that matches any would keep all three."""
+    # Arrange
+    value_filter = _filter(("carrier", "in", ["gas"]), ("carrier", "in", ["wind"]), match="any")
+
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "expression": "Generator.p_nom",
+            "group_by": ["component"],
+            "filter": value_filter,
+            "page_conditions": _page(("bus", "in", ["b1"])),
+        },
+    )
+
+    # Assert
+    assert sorted(answer["keys"][0]["values"]) == ["g1", "g2"]
+    assert answer["ignored_page_keys"] == []
+
+
+def test_a_component_is_kept_only_if_it_meets_every_page_condition(
+    filtered_network: TestClient,
+) -> None:
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "expression": "Generator.p_nom",
+            "group_by": ["component"],
+            "page_conditions": _page(("bus", "in", ["b2"]), ("carrier", "not in", ["wind"])),
+        },
+    )
+
+    # Assert
+    assert sorted(answer["keys"][0]["values"]) == ["g4", "g5"]
+
+
+def test_a_page_condition_reads_a_key_one_step_through_a_reference(
+    filtered_network: TestClient,
+) -> None:
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "expression": "Generator.p_nom",
+            "group_by": ["component"],
+            "page_conditions": _page(("bus.location", "in", ["DE"])),
+        },
+    )
+
+    # Assert
+    assert sorted(answer["keys"][0]["values"]) == ["g1", "g2"]
+
+
+def test_a_page_condition_on_a_key_the_type_lacks_changes_nothing_and_is_named(
+    filtered_network: TestClient,
+) -> None:
+    # Arrange
+    body = {"expression": "Generator.p_nom", "group_by": ["carrier"]}
+    conditions = _page(
+        ("s_nom", ">", ["1"]),
+        ("x", ">", ["1"]),
+        ("max_hours", ">", ["1"]),
+        ("s_nom", "<", ["9"]),
+        ("r", ">", ["1"]),
+        ("bus0", "in", ["b1"]),
+    )
+
+    # Act
+    plain = _answer(filtered_network, body)
+    paged = _answer(filtered_network, {**body, "page_conditions": conditions})
+
+    # Assert
+    assert paged["ignored_page_keys"] == ["bus0", "max_hours", "r", "s_nom", "x"]
+    assert plain["ignored_page_keys"] == []
+    assert {**paged, "ignored_page_keys": []} == plain
+
+
+def test_a_page_condition_applies_to_each_type_that_holds_its_key_and_names_the_rest(
+    filtered_network: TestClient,
+) -> None:
+    """The generators on b1 hold 30 MW, and the two buses 600 kV between them: a Bus holds
+    no ``bus``, so every bus stays."""
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "expression": "sum(Bus.v_nom) + sum(Generator.p_nom)",
+            "page_conditions": _page(("bus", "in", ["b1"])),
+        },
+    )
+
+    # Assert
+    assert _series(answer) == [([], [630.0])]
+    assert answer["ignored_page_keys"] == ["bus"]
+
+
+def test_a_formula_that_reads_no_components_ignores_every_page_condition(
+    client: TestClient, solved: str
+) -> None:
+    # Arrange
+    conditions = _page(("carrier", "in", ["gas"]), ("bus", "in", ["SA"]))
+
+    # Act
+    plain = _answer(client, {"expression": "objective()"})
+    paged = _answer(client, {"expression": "objective()", "page_conditions": conditions})
+
+    # Assert
+    assert paged["ignored_page_keys"] == ["bus", "carrier"]
+    assert paged["series"] == plain["series"]
+
+
+def test_a_count_of_a_filter_honours_the_page_conditions(filtered_network: TestClient) -> None:
+    # Arrange
+    body = {"aggregate": "count", "filter": _filter(("carrier", "in", ["wind"]))}
+
+    # Act
+    counted = _answer(filtered_network, {**body, "page_conditions": _page(("bus", "in", ["b1"]))})
+    ignoring = _answer(
+        filtered_network, {**body, "page_conditions": _page(("max_hours", ">", ["1"]))}
+    )
+
+    # Assert
+    assert _series(counted) == [([], [1.0])]
+    assert (_series(ignoring), ignoring["ignored_page_keys"]) == ([([], [2.0])], ["max_hours"])
+
+
+def test_a_count_of_a_formula_honours_the_page_conditions(filtered_network: TestClient) -> None:
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "expression": "Generator.p_nom",
+            "aggregate": "count",
+            "group_by": ["carrier"],
+            "page_conditions": _page(("bus", "in", ["b1"])),
+        },
+    )
+
+    # Assert
+    assert sorted(answer["keys"][0]["values"]) == ["gas", "wind"]
+    assert _series(answer) == [([], [1.0, 1.0])]
+
+
+def test_a_plain_measure_under_a_page_condition_is_grouped_in_storage_as_the_same_selection(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
+    body = {"group_by": ["carrier"]}
+
+    # Act
+    paged = _answer(
+        client,
+        {
+            "expression": "supply(Generator)",
+            "page_conditions": _page(("bus", "in", ["SA"])),
+            **body,
+        },
+    )
+    selected = _answer(client, {"expression": 'supply(Generator[bus in ("SA")])', **body})
+
+    # Assert
+    assert paged["keys"] == selected["keys"]
+    assert _series(paged) == [
+        (groups, pytest.approx(values)) for groups, values in _series(selected)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("condition", "location"),
+    [
+        pytest.param(("p_nom", "in", ["10"]), "operator", id="a-number-key-with-a-membership"),
+        pytest.param(("carrier", ">", ["1"]), "operator", id="a-text-key-with-a-comparison"),
+        pytest.param(("p_nom", ">", ["1", "2"]), "values", id="a-comparison-with-two-numbers"),
+    ],
+)
+def test_a_page_condition_its_key_s_type_refuses_answers_validation_failed_at_the_field(
+    filtered_network: TestClient, condition: tuple[str, str, list[str]], location: str
+) -> None:
+    # Act
+    response = _query(
+        filtered_network,
+        {
+            "expression": "Generator.p_nom",
+            "page_conditions": _page(("bus", "in", ["b1"]), condition),
+        },
+    )
+
+    # Assert
+    problem = _assert_problem(response, 422, "validation-failed")
+    assert [error["location"] for error in problem["errors"]] == [
+        f"body.page_conditions.1.{location}"
+    ]
+
+
+def test_a_page_condition_that_leaves_two_sides_nothing_in_common_answers_no_rows(
+    filtered_network: TestClient,
+) -> None:
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "expression": (
+                'Generator[carrier="gas"].p_nom + Generator[carrier in ("gas", "wind")].p_nom'
+            ),
+            "group_by": ["carrier"],
+            "page_conditions": _page(("carrier", "in", ["wind"])),
+        },
+    )
+
+    # Assert
+    assert answer["series"] == []
+    assert answer["component_types"] == []
+
+
+def test_a_scalar_formula_worked_out_in_storage_honours_the_page_conditions(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Of the 313 the four generators hold over the 8 weighted hours, g1 and g2 on b1 hold
+    35 and 130."""
+    # Arrange
+    body = {
+        "expression": f"sum({_AVAILABLE})",
+        "page_conditions": _page(("bus", "in", ["b1"]), ("s_nom", ">", ["1"])),
+    }
+
+    # Act
+    response = _query_in_storage(inputs, body, monkeypatch)
+
+    # Assert
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    assert _series(answer) == [([], [165.0])]
+    assert answer["ignored_page_keys"] == ["s_nom"]
+
+
+def test_a_query_with_neither_new_field_answers_as_it_did_with_two_empty_lists_more(
+    inputs: TestClient,
+) -> None:
+    """Available power summed inside each snapshot and averaged over the 8 hours of the
+    four: wind 10, 16, 32 and 50, gas 10, 5, 5 and 0, and solar 5 throughout."""
+    # Act
+    answer = _answer(inputs, {"expression": _AVAILABLE, "group_by": ["carrier"]})
+
+    # Assert
+    version_id = answer.pop("version_id")
+    assert version_id == get(inputs, network_url()).json()["version_id"]
+    assert answer == {
+        "results_run_id": None,
+        "expression": _AVAILABLE,
+        "unit": None,
+        "varies_over_time": True,
+        "component_types": ["Generator"],
+        "aggregate": "sum",
+        "time": {"offset": 0, "limit": 4, "reduced_by": "mean", "starts": None},
+        "keys": [
+            {"by": "carrier", "values": ["wind", "solar", "gas"], "total": 3, "has_other": False}
+        ],
+        "series": [{"groups": [], "values": [29.75, 5.0, 4.375], "negative": None}],
+        "ignored_page_keys": [],
+        "columns": [],
+    }
+
+
+_GAS_CAPACITY = 'Generator[carrier="gas"].p_nom'
+_GAS_COST = 'Generator[carrier="gas"].marginal_cost'
+_EVERY_CAPITAL_COST = "Generator.capital_cost"
+
+
+def test_several_formulas_answer_a_column_each_over_one_set_of_rows(inputs: TestClient) -> None:
+    """Gas is the one carrier the first two formulas hold; the third holds wind and solar
+    too, which are rows with no value in the other two columns."""
+    # Act
+    answer = _answer(
+        inputs,
+        {
+            "expressions": [_GAS_CAPACITY, _GAS_COST, _EVERY_CAPITAL_COST],
+            "group_by": ["carrier"],
+        },
+    )
+
+    # Assert
+    assert answer["keys"] == [
+        {"by": "carrier", "values": ["gas", "wind", "solar"], "total": 3, "has_other": False}
+    ]
+    assert [(column["expression"], column["series"]) for column in answer["columns"]] == [
+        (_GAS_CAPACITY, [{"groups": [], "values": [10.0, None, None], "negative": None}]),
+        (_GAS_COST, [{"groups": [], "values": [10.0, None, None], "negative": None}]),
+        (_EVERY_CAPITAL_COST, [{"groups": [], "values": [10.0, 50.0, 5.0], "negative": None}]),
+    ]
+
+
+def test_each_column_answers_what_its_formula_answers_alone(inputs: TestClient) -> None:
+    # Arrange
+    formulas = [_EVERY_CAPITAL_COST, "Generator.p_nom", _AVAILABLE]
+    body = {"group_by": ["carrier"], "aggregate": "max", "over_time": "mean"}
+
+    # Act
+    together = _answer(inputs, {"expressions": formulas, **body})
+    alone = [_answer(inputs, {"expression": formula, **body}) for formula in formulas]
+
+    # Assert
+    assert [
+        (column["expression"], column["unit"], column["component_types"])
+        for column in together["columns"]
+    ] == [(held["expression"], held["unit"], held["component_types"]) for held in alone]
+    for column, held in zip(together["columns"], alone, strict=True):
+        by_group = dict(zip(held["keys"][0]["values"], held["series"][0]["values"], strict=True))
+        assert column["series"][0]["values"] == [
+            by_group.get(group) for group in together["keys"][0]["values"]
+        ]
+
+
+def test_the_top_of_the_answer_repeats_the_first_column(inputs: TestClient) -> None:
+    # Act
+    answer = _answer(
+        inputs, {"expressions": [_EVERY_CAPITAL_COST, _GAS_CAPACITY], "group_by": ["carrier"]}
+    )
+
+    # Assert
+    first = answer["columns"][0]
+    assert {name: answer[name] for name in first} == first
+
+
+def test_several_formulas_over_two_keys_line_up_series_for_series(inputs: TestClient) -> None:
+    """One series for each bus, its values along the carriers. Gas sits on b1 alone."""
+    # Act
+    answer = _answer(
+        inputs,
+        {"expressions": [_GAS_CAPACITY, _EVERY_CAPITAL_COST], "group_by": ["carrier", "bus"]},
+    )
+
+    # Assert
+    assert [(key["by"], key["values"]) for key in answer["keys"]] == [
+        ("carrier", ["gas", "wind", "solar"]),
+        ("bus", ["b1", "b2"]),
+    ]
+    assert [_series(column) for column in answer["columns"]] == [
+        [([0], [10.0, None, None]), ([1], [None, None, None])],
+        [([0], [10.0, 20.0, None]), ([1], [None, 30.0, 5.0])],
+    ]
+
+
+def test_a_page_condition_and_a_filter_apply_to_every_formula(inputs: TestClient) -> None:
+    # Act
+    answer = _answer(
+        inputs,
+        {
+            "expressions": ["Generator.p_nom", _EVERY_CAPITAL_COST],
+            "group_by": ["component"],
+            "filter": _filter(("carrier", "in", ["wind", "solar"])),
+            "page_conditions": _page(("bus", "in", ["b2"]), ("s_nom", ">", ["1"])),
+        },
+    )
+
+    # Assert
+    assert sorted(answer["keys"][0]["values"]) == ["g3", "g4"]
+    assert [sorted(column["series"][0]["values"]) for column in answer["columns"]] == [
+        [5.0, 30.0],
+        [5.0, 30.0],
+    ]
+    assert answer["ignored_page_keys"] == ["s_nom"]
+
+
+def test_a_time_window_reaches_only_the_formulas_that_vary_over_time(inputs: TestClient) -> None:
+    """Wind holds 10 and 16 in the first two snapshots, of 1 and 2 hours: a mean of 14. A
+    capital cost holds no time, so the window leaves it as it is."""
+    # Act
+    answer = _answer(
+        inputs,
+        {
+            "expressions": [_EVERY_CAPITAL_COST, _AVAILABLE],
+            "group_by": ["carrier"],
+            "time": {"offset": 0, "limit": 2},
+        },
+    )
+
+    # Assert
+    rows = answer["keys"][0]["values"]
+    capital_cost, available = (
+        dict(zip(rows, column["series"][0]["values"], strict=True)) for column in answer["columns"]
+    )
+    assert capital_cost == {"wind": 50.0, "gas": 10.0, "solar": 5.0}
+    assert available["wind"] == pytest.approx(14.0)
+
+
+@pytest.mark.parametrize(
+    ("expression", "whole", "window"),
+    [
+        pytest.param(f"max(sum({_AVAILABLE}, over=components))", 55.0, 26.0, id="a-peak"),
+        pytest.param(f"sum({_AVAILABLE}, over=time)", 313.0, 25.0 + 26.0 * 2, id="a-sum-over-time"),
+        pytest.param("sum(Generator.capital_cost)", 65.0, 65.0, id="a-formula-of-no-time"),
+    ],
+)
+def test_a_window_narrows_the_snapshots_a_formula_with_no_time_axis_reads(
+    inputs: TestClient, expression: str, whole: float, window: float
+) -> None:
+    # Act
+    answers = [
+        _answer(inputs, {"expression": expression, **body})
+        for body in ({}, {"time": {"offset": 0, "limit": 2}})
+    ]
+
+    # Assert
+    assert [_series(answer) for answer in answers] == [[([], [whole])], [([], [window])]]
+    assert [answer["time"] for answer in answers] == [None, None]
+
+
+def test_a_window_past_the_snapshots_of_a_formula_with_no_time_axis_is_refused(
+    inputs: TestClient,
+) -> None:
+    # Act
+    response = _query(inputs, {"expression": "Generator.capital_cost", "time": {"offset": 4}})
+
+    # Assert
+    problem = _assert_problem(response, 422, "validation-failed")
+    assert [error["location"] for error in problem["errors"]] == ["body.time.offset"]
+
+
+def test_a_window_reaches_a_column_that_sums_over_time_as_it_reaches_one_over_time(
+    inputs: TestClient,
+) -> None:
+    """Wind holds 10 and 16 in the first two snapshots, of 1 and 2 hours: 42 summed and
+    a mean of 14."""
+    # Act
+    answer = _answer(
+        inputs,
+        {
+            "expressions": [f"sum({_AVAILABLE}, over=time)", _AVAILABLE],
+            "group_by": ["carrier"],
+            "time": {"offset": 0, "limit": 2},
+        },
+    )
+
+    # Assert
+    rows = answer["keys"][0]["values"]
+    summed, available = (
+        dict(zip(rows, column["series"][0]["values"], strict=True)) for column in answer["columns"]
+    )
+    assert summed["wind"] == pytest.approx(42.0)
+    assert available["wind"] == pytest.approx(14.0)
+
+
+def test_each_column_states_the_time_reduction_its_formula_takes_alone(
+    client: TestClient, solved: str
+) -> None:
+    """On snapshots of unequal weight, a measure sums over time and a formula of inputs
+    averages."""
+    # Arrange
+    formulas = ["supply(Generator)", _AVAILABLE]
+
+    # Act
+    together = _answer(client, {"expressions": formulas, "group_by": ["carrier"]})
+    alone = [
+        _answer(client, {"expression": formula, "group_by": ["carrier"]}) for formula in formulas
+    ]
+
+    # Assert
+    assert [column["time"] for column in together["columns"]] == [held["time"] for held in alone]
+    assert [held["time"]["reduced_by"] for held in alone] == ["sum", "mean"]
+
+
+@pytest.mark.parametrize(
+    ("body", "location"),
+    [
+        pytest.param({"expression": _AVAILABLE}, "body.expressions", id="with-an-expression"),
+        pytest.param({"group_by": []}, "body.group_by", id="with-no-key"),
+        pytest.param(
+            {"group_by": ["carrier", "bus", "component"]}, "body.group_by", id="with-three-keys"
+        ),
+        pytest.param(
+            {"expressions": [_AVAILABLE, _AVAILABLE], "group_by": ["time"]},
+            "body.group_by",
+            id="by-time",
+        ),
+        pytest.param({"split_by_sign": True}, "body.split_by_sign", id="split-by-sign"),
+        pytest.param({"limits": {"carrier": {"count": 2}}}, "body.limits", id="with-a-limit"),
+        pytest.param({"aggregate": "count", "filter": _filter()}, "body.aggregate", id="a-count"),
+    ],
+)
+def test_several_formulas_refuse_what_only_one_formula_takes(
+    inputs: TestClient, body: dict[str, Any], location: str
+) -> None:
+    # Act
+    response = _query(
+        inputs,
+        {"expressions": [_EVERY_CAPITAL_COST, _GAS_CAPACITY], "group_by": ["carrier"], **body},
+    )
+
+    # Assert
+    problem = _assert_problem(response, 422, "validation-failed")
+    assert [error["location"] for error in problem["errors"]] == [location]
+
+
+def test_twenty_four_formulas_answer_twenty_four_columns(inputs: TestClient) -> None:
+    # Act
+    response = _query(inputs, {"expressions": [_EVERY_CAPITAL_COST] * 24, "group_by": ["carrier"]})
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert len(response.json()["columns"]) == 24
+
+
+@pytest.mark.parametrize("count", [0, 1, 25], ids=["none", "one", "twenty-five"])
+def test_fewer_than_two_or_more_than_twenty_four_formulas_are_refused(
+    inputs: TestClient, count: int
+) -> None:
+    # Act
+    response = _query(
+        inputs, {"expressions": [_EVERY_CAPITAL_COST] * count, "group_by": ["carrier"]}
+    )
+
+    # Assert
+    _assert_problem(response, 422, "validation-failed")
+
+
+def test_a_formula_the_language_refuses_among_several_is_located_at_its_place(
+    inputs: TestClient,
+) -> None:
+    # Act
+    response = _query(
+        inputs, {"expressions": [_EVERY_CAPITAL_COST, "Generator.nope"], "group_by": ["carrier"]}
+    )
+
+    # Assert
+    problem = _assert_problem(response, 422, "invalid-derived-values")
+    assert [error["location"] for error in problem["errors"]] == ["body.expressions.1"]
+
+
+def test_each_of_several_formulas_is_worked_out_under_the_evaluation_lock(
+    inputs: TestClient,
+) -> None:
+    # Arrange
+    lock = _CountedLock()
+    inputs.app.dependency_overrides[get_evaluation_lock] = lambda: lock  # type: ignore[attr-defined]
+
+    # Act
+    response = _query(
+        inputs,
+        {"expressions": [_EVERY_CAPITAL_COST, _AVAILABLE, "Generator.p_nom"], "group_by": ["bus"]},
+    )
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert lock.entered == 3
+
+
+@pytest.mark.parametrize("count", [1, 25], ids=["one", "twenty-five"])
+def test_a_query_built_in_python_takes_two_to_twenty_four_formulas_too(
+    inputs: TestClient, count: int
+) -> None:
+    # Arrange
+    query = ValueQuery(expressions=(_EVERY_CAPITAL_COST,) * count, group_by=("carrier",))
+
+    # Act
+    with pytest.raises(InvalidValueQueryError) as refused:
+        Project.get(PROJECT).read_grouped_values(NETWORK, query)
+
+    # Assert
+    assert refused.value.field == "expressions"
+
+
+def test_an_empty_formula_among_several_is_refused(inputs: TestClient) -> None:
+    # Arrange
+    query = ValueQuery(
+        expressions=(_EVERY_CAPITAL_COST, ""),
+        group_by=("carrier",),
+        filter=ValueFilter("Generator"),
+    )
+
+    # Act
+    with pytest.raises(InvalidValueQueryError) as refused:
+        Project.get(PROJECT).read_grouped_values(NETWORK, query)
+
+    # Assert
+    assert refused.value.field == "expressions"
+
+
+_EVERY_SUPPLIER_BUT_SA_GAS = [
+    "sa_load",
+    "sa_solar",
+    "vic_battery",
+    "vic_charger",
+    "vic_discharger",
+    "vic_gas",
+    "vic_load",
+    "vic_sa",
+    "vic_wind",
+]
+
+
+@pytest.mark.parametrize(
+    "body", [{}, {"aggregate": "max"}], ids=["grouped-in-storage", "worked-out-by-the-engine"]
+)
+def test_a_page_condition_narrows_a_measure_called_with_no_selection(
+    client: TestClient, solved: str, body: dict[str, Any]
+) -> None:
+    """``supply()`` reads generators, links, loads and a store, and each type holds a
+    carrier. Only the solar generator's is solar."""
+    # Act
+    answer = _answer(
+        client,
+        {
+            "expression": "supply()",
+            "group_by": ["component"],
+            "page_conditions": _page(("carrier", "in", ["solar"])),
+            **body,
+        },
+    )
+
+    # Assert
+    assert answer["keys"][0]["values"] == ["sa_solar"]
+    assert answer["component_types"] == ["Generator"]
+    assert answer["ignored_page_keys"] == []
+
+
+@pytest.mark.parametrize(
+    "body", [{}, {"aggregate": "max"}], ids=["grouped-in-storage", "worked-out-by-the-engine"]
+)
+def test_a_measure_with_no_selection_keeps_whole_each_type_that_lacks_the_page_key(
+    client: TestClient, solved: str, body: dict[str, Any]
+) -> None:
+    """Generators and links hold ``p_nom_extendable``, and sa_gas alone is not extendable. A
+    load and a store hold no such key, so they stay and the key is named."""
+    # Act
+    answer = _answer(
+        client,
+        {
+            "expression": "supply()",
+            "group_by": ["component"],
+            "page_conditions": _page(("p_nom_extendable", "in", ["True"])),
+            **body,
+        },
+    )
+
+    # Assert
+    assert sorted(answer["keys"][0]["values"]) == _EVERY_SUPPLIER_BUT_SA_GAS
+    assert answer["component_types"] == ["Generator", "Link", "Load", "Store"]
+    assert answer["ignored_page_keys"] == ["p_nom_extendable"]
+
+
+@pytest.mark.parametrize("built_in", ["curtailment()", "capacity_factor()"])
+def test_a_page_condition_narrows_a_built_in_called_with_no_selection(
+    client: TestClient, solved: str, built_in: str
+) -> None:
+    """``curtailment()`` is worked out for generators and for links, and
+    ``capacity_factor()`` for every type that holds a supply and a capacity. Each of those
+    types holds a carrier, and only the solar generator's is solar."""
+    # Act
+    answer = _answer(
+        client,
+        {
+            "expression": built_in,
+            "group_by": ["component"],
+            "page_conditions": _page(("carrier", "in", ["solar"])),
+        },
+    )
+
+    # Assert
+    assert answer["keys"][0]["values"] == ["sa_solar"]
+    assert answer["component_types"] == ["Generator"]
+    assert answer["ignored_page_keys"] == []
+
+
+def test_a_page_condition_leaves_a_built_in_of_one_named_component_as_it_is(
+    client: TestClient, solved: str
+) -> None:
+    # Arrange
+    body = {"expression": 'curtailment(Generator["vic_wind"])'}
+
+    # Act
+    plain = _answer(client, body)
+    paged = _answer(client, {**body, "page_conditions": _page(("carrier", "in", ["solar"]))})
+
+    # Assert
+    assert _series(paged) == _series(plain)
+    assert _series(paged) != []
+
+
+def test_a_measure_with_no_selection_is_read_whole_without_a_page_condition(
+    client: TestClient, solved: str
+) -> None:
+    # Act
+    answer = _answer(client, {"expression": "supply()", "group_by": ["component"]})
+
+    # Assert
+    assert sorted(answer["keys"][0]["values"]) == sorted([*_EVERY_SUPPLIER_BUT_SA_GAS, "sa_gas"])
+
+
+def test_several_formulas_whose_rows_are_all_filtered_away_answer_no_series(
+    inputs: TestClient,
+) -> None:
+    # Arrange
+    body = {"group_by": ["carrier"], "filter": _filter(("carrier", "in", ["coal"]))}
+
+    # Act
+    alone = _answer(inputs, {"expression": _EVERY_CAPITAL_COST, **body})
+    together = _answer(inputs, {"expressions": [_EVERY_CAPITAL_COST, "Generator.p_nom"], **body})
+
+    # Assert
+    assert alone["series"] == []
+    assert together["series"] == []
+    assert [column["series"] for column in together["columns"]] == [[], []]
+
+
+def test_the_top_of_a_several_formula_answer_says_whether_any_formula_varies_over_time(
+    inputs: TestClient,
+) -> None:
+    """A capital cost holds no time and available power does, whichever comes first."""
+    # Arrange
+    window = {"offset": 0, "limit": 2}
+
+    # Act
+    static_first = _answer(
+        inputs,
+        {
+            "expressions": [_EVERY_CAPITAL_COST, _AVAILABLE],
+            "group_by": ["carrier"],
+            "time": window,
+        },
+    )
+    all_static = _answer(
+        inputs, {"expressions": [_EVERY_CAPITAL_COST, "Generator.p_nom"], "group_by": ["carrier"]}
+    )
+
+    # Assert
+    assert static_first["varies_over_time"] is True
+    assert static_first["time"] == {**window, "reduced_by": "mean", "starts": None}
+    assert (all_static["varies_over_time"], all_static["time"]) == (False, None)
+
+
+@pytest.fixture
+def every_preset(client: TestClient) -> TestClient:
+    """The three-node network with a carrier for each generator, a line cheaper to build
+    than the link, a storage unit and a built wind farm, so each PyPSA preset has
+    components to read; solved."""
+    _expect_ok(create_project(client))
+    _expect_ok(create_network(client, timesteps=THREE_NODE_TIMESTEPS))
+    added = (
+        *build_three_node_components(),
+        *(
+            {"component_type": "Carrier", "name": name, "co2_emissions": co2}
+            for name, co2 in (("gas", 0.2), ("wind", 0.0), ("solar", 0.0), ("hydro", 0.0))
+        ),
+        {
+            "component_type": "Line",
+            "name": "vic_sa_line",
+            "bus0": "VIC",
+            "bus1": "SA",
+            "x": 0.1,
+            "s_nom_extendable": True,
+            "capital_cost": 0.1,
+        },
+        {
+            "component_type": "Generator",
+            "name": "sa_wind",
+            "bus": "SA",
+            "carrier": "wind",
+            "p_nom": 50.0,
+            "p_max_pu": [0.2, 0.9, 0.4],
+        },
+        {
+            "component_type": "StorageUnit",
+            "name": "sa_pumped",
+            "bus": "SA",
+            "carrier": "hydro",
+            "p_nom": 10.0,
+            "max_hours": 4.0,
+        },
+    )
+    series: dict[str, dict[str, dict[str, Any]]] = {}
+    for held in added:
+        for attribute, value in held.items():
+            if isinstance(value, list):
+                token = URL_TOKENS[held["component_type"]]
+                series.setdefault(token, {}).setdefault(attribute, {})[held["name"]] = value
+    bodies = tuple(
+        {key: value for key, value in held.items() if not isinstance(value, list)} for held in added
+    )
+    for response in add_components(client, bodies):
+        _expect_ok(response)
+    _expect_ok(patch(client, f"{network_url()}/series", series))
+    _write_weightings(client, _THREE_NODE_WEIGHTS)
+    run_id: str = post(client, f"{network_url()}/runs", {}).json()["id"]
+    assert poll_until_terminal(client, run_id).json()["status"] == "succeeded"
+    return client
+
+
+def _preset_body(preset_id: str) -> dict[str, Any]:
+    preset = next(held for held in PyPSAFramework().view_presets if held.id == preset_id)
+    return preset.query.model_dump(mode="json", exclude_none=True, exclude={"component_type"})
+
+
+def test_every_pypsa_preset_answers_a_number_on_a_solved_network(every_preset: TestClient) -> None:
+    # Act
+    answered = {
+        preset.id: _answer(every_preset, _preset_body(preset.id))
+        for preset in PyPSAFramework().view_presets
+    }
+
+    # Assert
+    blank = [
+        preset_id
+        for preset_id, answer in answered.items()
+        if not any(
+            value is not None
+            for held in answer["columns"] or [answer]
+            for series in held["series"]
+            for value in series["values"]
+        )
+    ]
+    assert blank == []
+
+
+@pytest.mark.parametrize(
+    ("preset_id", "collapsed"),
+    [
+        (
+            "co2",
+            "sum(where(Generator.efficiency > 0, "
+            "supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions))",
+        ),
+        (
+            "total-curtailment",
+            "sum(where(max(Generator.p_max_pu, over=time) > min(Generator.p_max_pu, over=time),"
+            " curtailment(Generator)))",
+        ),
+    ],
+)
+def test_a_trended_metric_preset_answers_over_time_and_its_number_is_the_collapsed_formulas(
+    every_preset: TestClient, preset_id: str, collapsed: str
+) -> None:
+    # Arrange
+    body = _preset_body(preset_id)
+
+    # Act
+    number = _answer(every_preset, body)["series"][0]["values"]
+    over_time = _answer(every_preset, {**body, "group_by": ["time"]})["series"][0]["values"]
+    before = _answer(every_preset, {"expression": collapsed})["series"][0]["values"]
+
+    # Assert
+    assert number == pytest.approx(before)
+    assert len(over_time) == len(THREE_NODE_TIMESTEPS)
+
+
+def test_a_table_preset_s_total_column_counts_investment_once(every_preset: TestClient) -> None:
+    # Act
+    columns = _answer(every_preset, _preset_body("cost-by-carrier"))["columns"]
+
+    # Assert
+    investment, operating, total = (column["series"][0]["values"] for column in columns)
+    assert total == pytest.approx([a + b for a, b in zip(investment, operating, strict=True)])
+
+
+@pytest.mark.parametrize("preset_id", ["capture-price", "curtailment-by-bus"])
+def test_a_preset_by_varying_availability_reads_no_generator_whose_availability_is_flat(
+    every_preset: TestClient, preset_id: str
+) -> None:
+    # Act
+    answer = _answer(every_preset, _preset_body(preset_id))
+
+    # Assert
+    carriers = next(key for key in answer["keys"] if key["by"] == "carrier")["values"]
+    read = {
+        carriers[series["groups"][0]]
+        for series in answer["series"]
+        if any(value is not None for value in series["values"])
+    }
+    assert read == {"solar", "wind"}
+
+
+def test_curtailment_by_carrier_leaves_out_a_generator_whose_availability_is_flat(
+    every_preset: TestClient,
+) -> None:
+    # Act
+    answer = _answer(every_preset, _preset_body("curtailment"))
+
+    # Assert
+    carriers = answer["keys"][0]["values"]
+    values = dict(zip(carriers, answer["series"][0]["values"], strict=True))
+    assert {carrier for carrier, value in values.items() if value is not None} == {
+        "solar",
+        "wind",
+    }

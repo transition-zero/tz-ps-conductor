@@ -89,7 +89,7 @@ test("on a short table the add row sits right under the last row, with or withou
 	await expect.poll(gap).toBeLessThanOrEqual(1);
 });
 
-test("on a long table the add row stays at the foot, clear of the selection bar, and Enter on it scrolls to and focuses the new row", async ({
+test("on a long table the add row stays at the foot under the selection bar, the last row scrolls clear of the bar, and Enter on the add row scrolls to and focuses the new row", async ({
 	page,
 	request,
 }) => {
@@ -117,7 +117,20 @@ test("on a long table the add row stays at the foot, clear of the selection bar,
 		.getByRole("button", { name: "Clear selection" })
 		.locator("..");
 	await expect(async () => {
-		expect(await footEnd()).toBeLessThanOrEqual((await box(bar)).y);
+		const cardBox = await box(card);
+		const foot = await box(add);
+		expect(foot.y + foot.height).toBeGreaterThan(
+			cardBox.y + cardBox.height - 3,
+		);
+		const barBox = await box(bar);
+		expect(barBox.y + barBox.height).toBeLessThanOrEqual(foot.y);
+	}).toPass();
+	await card.locator(".ag-grid-viewport").evaluate((element) => {
+		element.scrollTop = element.scrollHeight;
+	});
+	await expect(async () => {
+		const last = await box(grid.getByRole("gridcell", { name: "carrier 60" }));
+		expect(last.y + last.height).toBeLessThanOrEqual((await box(bar)).y);
 	}).toPass();
 
 	// Act
@@ -133,6 +146,44 @@ test("on a long table the add row stays at the foot, clear of the selection bar,
 		const body = await box(card.locator(".ag-grid-viewport"));
 		expect(cell.y).toBeGreaterThanOrEqual(body.y);
 		expect(cell.y + cell.height).toBeLessThanOrEqual(body.y + body.height + 1);
+	}).toPass();
+});
+
+test("on a table whose rows fit but end under the selection bar, the last row scrolls clear of the bar", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const base = await networkWith(request, 18);
+	await page.goto(`${base}/components/carriers`);
+	const grid = page.getByRole("grid", { name: "Carriers" });
+	const viewport = page.locator("[data-grid] .ag-grid-viewport");
+	await expect(
+		grid.getByRole("gridcell", { name: "carrier 01" }),
+	).toBeVisible();
+	expect(
+		await viewport.evaluate(
+			(element) => element.scrollHeight > element.clientHeight,
+		),
+	).toBe(false);
+	await tick(page, "carrier 01");
+	const bar = page
+		.getByRole("button", { name: "Clear selection" })
+		.locator("..");
+	const last = grid.getByRole("gridcell", { name: "carrier 18" });
+	expect((await box(last)).y + (await box(last)).height).toBeGreaterThan(
+		(await box(bar)).y,
+	);
+
+	// Act
+	await viewport.evaluate((element) => {
+		element.scrollTop = element.scrollHeight;
+	});
+
+	// Assert
+	await expect(async () => {
+		const row = await box(last);
+		expect(row.y + row.height).toBeLessThanOrEqual((await box(bar)).y);
 	}).toPass();
 });
 

@@ -52,20 +52,33 @@ export function parseLabel(label: string): number | undefined {
 	return date.getTime();
 }
 
-// The real instant of a label: its wall-clock time less any offset it carries.
-function instantOf(label: string, wall: number): number {
+/** The real instant of a label: its wall-clock time less any offset it carries. */
+export function instantOf(label: string, wall: number): number {
 	const [, sign, hours, minutes] = LABEL.exec(label)?.slice(7) ?? [];
 	if (!sign) return wall;
 	const offset = (Number(hours) * 60 + Number(minutes)) * 60_000;
 	return sign === "+" ? wall - offset : wall + offset;
 }
 
+// A network's labels are one array for as long as its query holds them, and a year of
+// hours takes tens of milliseconds to read: each array is read once.
+const parsed = new WeakMap<readonly string[], readonly number[] | undefined>();
+
 /**
  * Every label's wall-clock time, or undefined unless every label is a date and none
  * is earlier in real time than the one before. An unzoned label at a clock change can
  * repeat an hour; a zoned one runs on in real time while its wall clock goes back.
  */
-export function parseLabels(labels: readonly string[]): number[] | undefined {
+export function parseLabels(
+	labels: readonly string[],
+): readonly number[] | undefined {
+	if (parsed.has(labels)) return parsed.get(labels);
+	const times = readLabels(labels);
+	parsed.set(labels, times);
+	return times;
+}
+
+function readLabels(labels: readonly string[]): number[] | undefined {
 	const times: number[] = [];
 	let previous = Number.NEGATIVE_INFINITY;
 	for (const label of labels) {

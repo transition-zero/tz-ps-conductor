@@ -77,6 +77,7 @@ import type {
   ConstraintVocabulary,
   Error,
   Framework,
+  FrameworkFigures,
   FrameworkMeasures,
   FrameworkPage,
   GetFrameworkComponentTypeParams,
@@ -85,7 +86,8 @@ import type {
   ListFrameworkSolveOptionsParams,
   RunMethodPage,
   SolveOptionPage,
-  StandardTypePage
+  StandardTypePage,
+  ViewPresetPage
 } from '../model';
 
 import { customFetch } from '../../client.ts';
@@ -1081,6 +1083,195 @@ export function useListFrameworkStandardTypesSuspense<TData = Awaited<ReturnType
 
 
 
+export const getListFrameworkViewPresetsUrl = (framework: string,) => {
+
+
+
+
+  return `/frameworks/${encodeURIComponent(String(framework))}/view-presets`
+}
+
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export const listFrameworkViewPresets = async (framework: string, options?: Parameters<typeof customFetch>[1]): Promise<ViewPresetPage> => {
+
+  return customFetch<ViewPresetPage>(getListFrameworkViewPresetsUrl(framework),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListFrameworkViewPresetsQueryKey = (framework: string,) => {
+    return [
+    `/frameworks/${framework}/view-presets`
+    ] as const;
+    }
+
+
+export const getListFrameworkViewPresetsQueryOptions = <TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFrameworkViewPresetsQueryKey(framework);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFrameworkViewPresets>>> = ({ signal }) => listFrameworkViewPresets(framework, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined,  staleTime: Infinity,  ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListFrameworkViewPresetsQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkViewPresets>>>
+export type ListFrameworkViewPresetsQueryError = ErrorType<void | Error>
+
+
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listFrameworkViewPresets>>,
+          TError,
+          Awaited<ReturnType<typeof listFrameworkViewPresets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listFrameworkViewPresets>>,
+          TError,
+          Awaited<ReturnType<typeof listFrameworkViewPresets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListFrameworkViewPresetsQueryOptions(framework,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListFrameworkViewPresetsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFrameworkViewPresetsQueryKey(framework);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFrameworkViewPresets>>> = ({ signal }) => listFrameworkViewPresets(framework, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey,   staleTime: Infinity,  ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListFrameworkViewPresetsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkViewPresets>>>
+export type ListFrameworkViewPresetsSuspenseQueryError = ErrorType<void | Error>
+
+
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The panels a view of one of the framework's networks may add ready-made,
+ * in the order the framework declares them.
+ * @summary List the ready-made panels a framework offers.
+ */
+export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListFrameworkViewPresetsSuspenseQueryOptions(framework,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 export const getListFrameworkSolveOptionsUrl = (framework: string,
     params?: ListFrameworkSolveOptionsParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -1956,6 +2147,267 @@ export function useGetFrameworkMeasuresSuspense<TData = Awaited<ReturnType<typeo
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetFrameworkMeasuresSuspenseQueryOptions(framework,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetFrameworkFiguresUrl = (framework: string,) => {
+
+
+
+
+  return `/frameworks/${encodeURIComponent(String(framework))}/figures`
+}
+
+/**
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
+ */
+export const getFrameworkFigures = async (framework: string, options?: Parameters<typeof customFetch>[1]): Promise<FrameworkFigures> => {
+
+  return customFetch<FrameworkFigures>(getGetFrameworkFiguresUrl(framework),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetFrameworkFiguresQueryKey = (framework: string,) => {
+    return [
+    `/frameworks/${framework}/figures`
+    ] as const;
+    }
+
+
+export const getGetFrameworkFiguresQueryOptions = <TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFrameworkFiguresQueryKey(framework);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFrameworkFigures>>> = ({ signal }) => getFrameworkFigures(framework, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetFrameworkFiguresQueryResult = NonNullable<Awaited<ReturnType<typeof getFrameworkFigures>>>
+export type GetFrameworkFiguresQueryError = ErrorType<void | Error>
+
+
+/**
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
+ */
+export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
+ framework: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFrameworkFigures>>,
+          TError,
+          Awaited<ReturnType<typeof getFrameworkFigures>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
+ */
+export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFrameworkFigures>>,
+          TError,
+          Awaited<ReturnType<typeof getFrameworkFigures>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
+ */
+export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
+ */
+export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetFrameworkFiguresQueryOptions(framework,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetFrameworkFiguresSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFrameworkFiguresQueryKey(framework);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFrameworkFigures>>> = ({ signal }) => getFrameworkFigures(framework, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetFrameworkFiguresSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getFrameworkFigures>>>
+export type GetFrameworkFiguresSuspenseQueryError = ErrorType<void | Error>
+
+
+/**
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
+ */
+export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
+ framework: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
+ */
+export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
+ */
+export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, the key it is grouped by, and how it reduces each group. A figure is one
+ * named number the app shows as a headline, such as the emissions of a solved
+ * network. Empty for a framework that carries none.
+ *
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
+ * @summary Read the headline figures a network of this framework carries.
+ */
+export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkFigures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetFrameworkFiguresSuspenseQueryOptions(framework,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

@@ -58,14 +58,23 @@ function UndoButton({ onUndo }: { onUndo: () => void }) {
 		return () => {
 			if (button === null || button !== document.activeElement) return;
 			// The chip is absent while the version cannot be read. Full view draws its own.
-			const next =
-				(
-					button.closest("[role=dialog]") ?? document
-				).querySelector<HTMLElement>(`#${VERSION_CHIP_ID}`) ??
-				[...(button.parentElement?.querySelectorAll("button") ?? [])].find(
-					(each) => each !== button && !each.disabled,
-				);
-			next?.focus();
+			const chip = (
+				button.closest("[role=dialog]") ?? document
+			).querySelector<HTMLElement>(`#${VERSION_CHIP_ID}`);
+			if (chip !== null) {
+				chip.focus();
+				return;
+			}
+			// After the commit: the undo that empties the draft also swaps Save version
+			// for Solve, so a control picked now can leave the page with the focus.
+			const row = button.parentElement;
+			queueMicrotask(() => {
+				const active = document.activeElement;
+				if (active !== null && active !== document.body) return;
+				[...(row?.querySelectorAll("button") ?? [])]
+					.find((each) => each.isConnected && !each.disabled)
+					?.focus();
+			});
 		};
 	}, []);
 	return (

@@ -92,7 +92,7 @@ test("with every type shown, Custom constraints still follows Global constraints
 
 	// Act
 	await userEvent.click(
-		typeList().getByRole("button", { name: "Advanced fields" }),
+		typeList().getByRole("button", { name: "Show advanced types" }),
 	);
 
 	// Assert
@@ -250,7 +250,7 @@ describe("Export", () => {
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
-		await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 		expect(track.mock.calls).toEqual([
 			["results_exported", { what: "constraints" }],
 		]);

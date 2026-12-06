@@ -30,6 +30,7 @@ from tz_ps_durable_runner import (
 )
 from tz_ps_models import NetworkRef, Outcome, StoredVersionInput, VersionId
 from tz_ps_ports import (
+    FiguresSteps,
     ImportSteps,
     MeasuresSteps,
     Published,
@@ -159,6 +160,7 @@ def runtime_for(build_workflows_url: str, jobs_url: str) -> RuntimeFactory:
         measures: MeasuresSteps | None = None,
         scheduled_jobs: ScheduledJobs | None = None,
         imports: ImportSteps | None = None,
+        figures: FiguresSteps | None = None,
     ) -> DurableRuntime:
         return DurableRuntime(
             system_database_url=url or build_workflows_url,
@@ -169,6 +171,7 @@ def runtime_for(build_workflows_url: str, jobs_url: str) -> RuntimeFactory:
             measures=measures,
             scheduled_jobs=scheduled_jobs,
             imports=imports,
+            figures=figures,
         )
 
     return _runtime

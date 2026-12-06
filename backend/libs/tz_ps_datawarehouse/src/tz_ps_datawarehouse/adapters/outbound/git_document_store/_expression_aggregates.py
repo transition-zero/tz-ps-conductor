@@ -40,13 +40,15 @@ from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     StoredSeries,
+    _encode_file_list,
     _open_connection,
     build_parameter_identity,
+    build_partition_pair,
     is_a_series,
     is_held_apart,
-    parse_partition_pairs,
     read_series_length,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_files import read_parquet_series_lengths
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import MisindexedMeasureError
 
@@ -127,13 +129,19 @@ def holds_a_measure(plan: AggregatePlan) -> bool:
     return any(leaf.is_measure for leaf in plan.stored)
 
 
-def build_wanted_partitions(
+def build_wanted_series_lengths(
     plan: AggregatePlan, document: Mapping[str, Any]
-) -> set[tuple[str, str]]:
-    """The partitions the plan's series leaves read, in the document's own spellings, which
-    is what names a stored partition. A formula that reads no series wants none."""
+) -> dict[SeriesIdentity, int]:
+    """The parquet series the plan's series leaves read, each with the length the document
+    gives, in the document's own spellings, which is what names a stored file. A formula
+    that reads no series wants none."""
     named = build_series_components(plan)
-    return {pair for pair in parse_partition_pairs(dict(document)) if _build_pair(*pair) in named}
+    return {
+        identity: length
+        for identity, length in read_parquet_series_lengths(document).items()
+        if identity.component_name
+        in named.get(_build_pair(identity.component_type, identity.attribute), ())
+    }
 
 
 def _build_pair(component_type: str, attribute: str) -> tuple[str, str]:
@@ -160,16 +168,18 @@ def _build_parquet_select(
     plan: AggregatePlan, document: Mapping[str, Any], stored: StoredSeries
 ) -> str:
     """A gap is a row whose value is NaN, and it stays in: the statement tells a series of
-    nothing but gaps from a component that stores no series. Naming the partitions lets
-    DuckDB read only their files."""
-    wanted = build_wanted_partitions(plan, document)
-    if not wanted or not stored.list_files():
+    nothing but gaps from a component that stores no series. Naming the files lets DuckDB
+    read only the ones holding a wanted series."""
+    wanted = build_wanted_series_lengths(plan, document)
+    files = stored.list_files_holding(wanted) if wanted else []
+    if not files:
         return f"SELECT * FROM {_INLINE} WHERE false"
-    pattern = f"{stored.location.as_posix()}/**/*.parquet"
+    pairs = {build_partition_pair(identity) for identity in wanted}
     return (
         "SELECT component_type, component_name, attribute, timestep_index, value "
-        f"FROM read_parquet({encode_sql_literal(pattern)}, hive_partitioning=true) "
-        f"WHERE timestep_index IS NOT NULL AND ({_build_partition_filter(wanted)})"
+        f"FROM read_parquet({_encode_file_list(files)}, hive_partitioning=true, "
+        "hive_types_autocast=false) "
+        f"WHERE timestep_index IS NOT NULL AND ({_build_partition_filter(pairs)})"
     )
 
 

@@ -1,5 +1,5 @@
-"""Owns handler attachment for the packages that log: each calls
-logging.getLogger(__name__) and adds no handler beyond the NullHandler in its __init__.
+"""Owns handler attachment for the packages that log: each takes a logger under its
+package's name and adds no handler beyond the NullHandler in its __init__.
 
 Every package that logs needs naming here. A package left out reaches the handlers only
 through the root, at WARNING and above.
@@ -26,11 +26,13 @@ from tz_ps_ports import (
 
 _OWN_LOGGER_NAMES = (
     "tz_ps_datawarehouse",
+    "tz_ps_expressions",
     "tz_ps_conductor",
     "tz_ps_runner",
     "tz_ps_durable_runner",
     "tz_ps_http",
     "tz_ps_workflow",
+    "tz_ps_app",
 )
 _THIRD_PARTY_LOGGER_NAMES = (
     "uvicorn",

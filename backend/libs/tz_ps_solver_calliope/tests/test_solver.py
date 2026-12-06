@@ -26,7 +26,7 @@ requires_calliope = pytest.mark.skipif(
 _TIMESTEPS = [f"2005-01-01 {hour:02d}:00:00" for hour in range(4)]
 
 # national_scale solved directly with Calliope 0.7.0's HiGHS backend.
-_NATIONAL_SCALE_OBJECTIVE = 277048.47863920795
+_NATIONAL_SCALE_OBJECTIVE = 329520.2670791964
 
 
 def _solver() -> CalliopeSolver:

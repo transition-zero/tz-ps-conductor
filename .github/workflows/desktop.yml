@@ -39,9 +39,6 @@ on:
       RUNNER_STATUS_TOKEN:
         description: A token with Self-hosted runners read on the organization, to see whether the self-hosted Mac is online
         required: false
-      TZ_HIGHS_TOKEN:
-        description: A token with Contents read on the TZ-HiGHS release's repository, while it is private
-        required: false
       USER_PILOT_TOKEN:
         description: The Userpilot app token, stamped into a release build so its product tips can load
         required: false
@@ -117,7 +114,8 @@ jobs:
       || !github.event.pull_request.draft
       || github.event.pull_request.base.ref == 'main'
     runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
-    # A Windows leg runs two update tests of about 19 min each after a 20 min build.
+    # A Windows leg runs an update test of about 19 min after a 20 min build; the rest is
+    # headroom for a slow hosted runner.
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -145,7 +143,6 @@ jobs:
         uses: ./.github/actions/desktop-build
         with:
           sign: false
-          tz_highs_token: ${{ secrets.TZ_HIGHS_TOKEN }}
           # A push or same-repository pull_request run reads the repository's secrets
           # too, so the token is stamped only when a release calls with a version.
           user_pilot_token: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
@@ -194,7 +191,7 @@ jobs:
         run: $DISPLAY_WRAPPER pnpm exec playwright test --project app
 
       # N+1 for the update test: this build again as the next patch's nightly, so the test
-      # takes the nightly path through both of electron-updater's GitHub providers. Only
+      # takes the nightly path through electron-updater's GitHub provider. Only
       # on a push or pull_request run, which builds 0.0.0; a release's own build is not
       # held up by it.
       - name: Build the next version, for the update test
@@ -218,8 +215,8 @@ jobs:
         run: |
           {
             echo "### ${RUNNER_OS} update downloads"
-            echo '| OS | Feed | Installer | Size (bytes) | Downloaded (bytes) | Share |'
-            echo '| --- | --- | --- | --- | --- | --- |'
+            echo '| OS | Installer | Size (bytes) | Downloaded (bytes) | Share | Range requests | API requests |'
+            echo '| --- | --- | --- | --- | --- | --- | --- |'
           } >> "$GITHUB_STEP_SUMMARY"
           $DISPLAY_WRAPPER pnpm exec playwright test --project update
 
@@ -234,6 +231,8 @@ jobs:
             desktop/release/*.exe.blockmap
             desktop/release/*.dmg
             desktop/release/*.dmg.blockmap
+            desktop/release/*.zip
+            desktop/release/*.zip.blockmap
             desktop/release/*.AppImage
             desktop/release/latest*.yml
             desktop/release/nightly*.yml
@@ -270,7 +269,6 @@ jobs:
         uses: ./.github/actions/desktop-build
         with:
           sign: true
-          tz_highs_token: ${{ secrets.TZ_HIGHS_TOKEN }}
           user_pilot_token: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
           azure_tenant_id: ${{ secrets.AZURE_TENANT_ID }}
           azure_client_id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -302,6 +300,8 @@ jobs:
             desktop/release/*.exe.blockmap
             desktop/release/*.dmg
             desktop/release/*.dmg.blockmap
+            desktop/release/*.zip
+            desktop/release/*.zip.blockmap
             desktop/release/*.AppImage
             desktop/release/latest*.yml
             desktop/release/nightly*.yml
@@ -338,7 +338,6 @@ jobs:
         uses: ./.github/actions/desktop-build
         with:
           sign: true
-          tz_highs_token: ${{ secrets.TZ_HIGHS_TOKEN }}
           user_pilot_token: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
           csc_link: ${{ secrets.CSC_LINK }}
           csc_key_password: ${{ secrets.CSC_KEY_PASSWORD }}
@@ -359,6 +358,8 @@ jobs:
             desktop/release/*.exe.blockmap
             desktop/release/*.dmg
             desktop/release/*.dmg.blockmap
+            desktop/release/*.zip
+            desktop/release/*.zip.blockmap
             desktop/release/*.AppImage
             desktop/release/latest*.yml
             desktop/release/nightly*.yml

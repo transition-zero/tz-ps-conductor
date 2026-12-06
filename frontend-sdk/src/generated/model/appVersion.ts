@@ -63,6 +63,6 @@ export interface AppVersion {
   version: string;
   /** Which builds this one belongs with, as a fixed slug to match on. `stable`: a release. `nightly`, `rc`, `beta`: a pre-release with that label. `dev`: any other build, such as a source checkout, which is never offered an update. */
   channel: AppVersionChannel;
-  /** The newest release newer than the running version on its channel: a `stable` install is offered releases, and a pre-release install the pre-releases of its own channel and releases. Null when there is none, when the build is on the `dev` channel, and when the lookup found nothing or failed, which it logs once. It is looked up through the GitHub CLI when that is installed and logged in, otherwise through the GitHub REST API, and kept for up to an hour. */
+  /** The newest release newer than the running version on its channel: a `stable` install is offered releases, and a pre-release install the pre-releases of its own channel and releases. Null when there is none, when the build is on the `dev` channel, and when the lookup found nothing or failed, which it logs once. It is looked up through the GitHub REST API, without a token, and kept for up to an hour. */
   newer_release: NewerRelease | null;
 }

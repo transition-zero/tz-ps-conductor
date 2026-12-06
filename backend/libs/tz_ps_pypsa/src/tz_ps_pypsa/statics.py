@@ -1,6 +1,9 @@
 import logging
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, NamedTuple
 
+import numpy as np
+import numpy.typing as npt
 import pandas as pd
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -30,6 +33,7 @@ from tz_ps_pypsa.component_names import (
     find_name_changes,
     log_name_changes,
 )
+from tz_ps_pypsa.conductor_import import import_derived_values, import_description
 from tz_ps_pypsa.constraint_import import import_constraints
 from tz_ps_pypsa.invalid_values import (
     find_invalid_fields,
@@ -126,9 +130,213 @@ def _log_case_clashes(
         )
 
 
-def _build_unmapped_values(
-    statics: pd.DataFrame, component_name: Any, undeclared: tuple[str, ...], component_type: str
-) -> dict[str, Any]:
+class _RowFault(NamedTuple):
+    """The first row a column read could not type, and what reading it raised."""
+
+    position: int
+    failure: Exception
+
+
+class _UnmappedValues(NamedTuple):
+    held: list[dict[str, Any]]
+    unstorable: list[list[tuple[str, Any]]]
+    fault: _RowFault | None
+
+
+class _RowValues(NamedTuple):
+    """What each row of a static frame holds of its own, one mapping for each row in frame
+    order and an empty one for each row this pass builds no component from."""
+
+    attributes: list[dict[str, Any]]
+    """The declared attributes whose value is not the framework's default."""
+
+    unmapped: list[dict[str, Any]]
+    """The columns the framework declares nothing about."""
+
+    unstorable: list[list[tuple[str, Any]]]
+    """Each column and value a component cannot hold, for the row that holds it. Said out
+    loud by the row loop as it reaches each row, so a row the loop never reaches draws no
+    warning."""
+
+    fault: _RowFault | None = None
+    """The first row no column read could type, where one of them could not.
+
+    The caller builds the rows before it and then reports the fault, so a cell the reader
+    cannot type does not take the problems of the rows before it with it.
+    """
+
+
+def _build_row_values(
+    statics: pd.DataFrame,
+    defaults: Mapping[str, Any],
+    undeclared: Sequence[str],
+    names_to_keep: set[str] | None,
+) -> _RowValues:
+    built = _build_built_rows_mask(statics, names_to_keep)
+    attributes, fault = _build_attributes_by_row(
+        statics, _list_mapped_fields(statics, defaults), defaults, built
+    )
+    unmapped = _build_unmapped_by_row(statics, undeclared, built)
+    return _RowValues(
+        attributes,
+        unmapped.held,
+        unmapped.unstorable,
+        _find_the_earlier_fault(fault, unmapped.fault),
+    )
+
+
+def _build_built_rows_mask(
+    statics: pd.DataFrame, names_to_keep: set[str] | None
+) -> npt.NDArray[np.bool_]:
+    """Which rows this pass builds a component from. A row the type selection dropped, and
+    a row with no name, are left out, so no value of theirs is read or reported."""
+    wanted = [
+        not _has_no_name(name) and (names_to_keep is None or name in names_to_keep)
+        for name in statics.index
+    ]
+    return np.array(wanted, dtype=bool)
+
+
+def _list_mapped_fields(statics: pd.DataFrame, defaults: Mapping[str, Any]) -> list[str]:
+    """The declared attributes a row holds under their own name. ``itertuples`` renames a
+    column that is not a Python identifier to a positional ``_1``, so a row never held
+    such a column under the name the registry declares."""
+    first = next(iter(statics.head(1).itertuples(index=True)), None)
+    row_fields: frozenset[str] = frozenset(getattr(first, "_fields", ()))
+    columns = frozenset(statics.columns)
+    return [field for field in defaults if field in columns and field in row_fields]
+
+
+def _get_first_column(statics: pd.DataFrame, name: str) -> pd.Series:
+    """The column of that name, and the first of them where the frame holds two.
+
+    ``statics[name]`` answers a frame for a name held twice, which no read here can take.
+    The first is the one a row held under that name before this reader worked by column.
+    """
+    held = statics[name]
+    return held.iloc[:, 0] if isinstance(held, pd.DataFrame) else held
+
+
+def _build_attributes_by_row(
+    statics: pd.DataFrame,
+    fields: Sequence[str],
+    defaults: Mapping[str, Any],
+    built: npt.NDArray[np.bool_],
+) -> tuple[list[dict[str, Any]], _RowFault | None]:
+    held: list[dict[str, Any]] = [{} for _ in range(len(statics))]
+    fault: _RowFault | None = None
+    for field in fields:
+        values = _get_first_column(statics, field)
+        read = _build_non_default_mask(values, defaults[field], built)
+        fault = _find_the_earlier_fault(fault, read.fault)
+        for position, value in _iterate_values_at(values, read.mask):
+            held[position][field] = value
+    return held, fault
+
+
+def _find_the_earlier_fault(held: _RowFault | None, found: _RowFault | None) -> _RowFault | None:
+    if found is None:
+        return held
+    if held is None or found.position < held.position:
+        return found
+    return held
+
+
+class _ColumnRead(NamedTuple):
+    mask: npt.NDArray[np.bool_]
+    fault: _RowFault | None
+
+
+def _build_non_default_mask(
+    values: pd.Series, default: Any, built: npt.NDArray[np.bool_]
+) -> _ColumnRead:
+    """``_is_scalar_equal`` negated, over the whole column at once, and False for a row no
+    component comes from.
+
+    A column that holds anything but numbers goes cell by cell, because a cell holding a
+    list is a fault no pass of this rung types: ``pd.isna`` answers an array for one, and
+    a truth test on that raises. The walk stops at that cell and names its row.
+
+    A nullable dtype such as ``Float64`` answers ``pd.NA`` where a value is absent, and
+    ``fillna`` reads that as not the default, which sends the row to the path the
+    framework's own check then leaves the value out of.
+    """
+    if not pd.api.types.is_numeric_dtype(values):
+        return _build_mask_cell_by_cell(values, default, built)
+    if _is_missing(default):
+        return _ColumnRead(~values.isna().to_numpy() & built, None)
+    if _is_beyond_the_exact_integers(values, default):
+        return _build_mask_cell_by_cell(values, default, built)
+    compared = (_as_float64_when_narrower(values) == default).fillna(False)
+    return _ColumnRead(~np.asarray(compared, dtype=bool) & built, None)
+
+
+_LARGEST_EXACT_FLOAT_INTEGER = 2**53
+"""Above this an integer has no 64-bit float of its own, so two integers one apart share
+one float."""
+
+
+def _is_beyond_the_exact_integers(values: pd.Series, default: Any) -> bool:
+    """Whether an integer column must be compared cell by cell.
+
+    A comparison of an integer column against a float default takes both to float, which
+    reads a value one apart from a default this large as equal to it. Python's own
+    comparison, which the cell walk makes, is exact.
+    """
+    if getattr(_read_backing_dtype(values), "kind", "") not in "iu":
+        return False
+    return isinstance(default, float) and abs(default) >= _LARGEST_EXACT_FLOAT_INTEGER
+
+
+def _read_backing_dtype(values: pd.Series) -> Any:
+    """The numpy dtype behind the column's own, which a nullable or sparse dtype wraps."""
+    dtype: Any = values.dtype
+    return getattr(dtype, "numpy_dtype", getattr(dtype, "subtype", dtype))
+
+
+def _as_float64_when_narrower(values: pd.Series) -> pd.Series:
+    """A float narrower than 64 bits compared against a 64-bit default takes the narrower
+    width, which reads a value that differs from the default as equal to it.
+
+    A sparse dtype is read by the dtype behind it, so a narrow sparse float is widened to
+    a dense ``Float64`` too.
+    """
+    dtype: Any = values.dtype
+    backing: Any = _read_backing_dtype(values)
+    if getattr(backing, "kind", "") != "f" or getattr(backing, "itemsize", 8) >= 8:
+        return values
+    return values.astype(
+        "Float64" if isinstance(dtype, pd.api.extensions.ExtensionDtype) else "float64"
+    )
+
+
+def _build_mask_cell_by_cell(
+    values: pd.Series, default: Any, built: npt.NDArray[np.bool_]
+) -> _ColumnRead:
+    wanted = np.zeros(len(values), dtype=bool)
+    for position, value in enumerate(values):
+        if not built[position]:
+            continue
+        try:
+            wanted[position] = not _is_scalar_equal(value, default)
+        except (ValueError, TypeError) as failure:
+            return _ColumnRead(wanted, _RowFault(position, failure))
+    return _ColumnRead(wanted, None)
+
+
+def _iterate_values_at(
+    values: pd.Series, wanted: npt.NDArray[np.bool_]
+) -> Iterator[tuple[int, Any]]:
+    positions = np.flatnonzero(wanted)
+    taken = (_as_python_scalar(value) for value in values.iloc[positions])
+    return zip(positions.tolist(), taken, strict=True)
+
+
+def _build_unmapped_by_row(
+    statics: pd.DataFrame,
+    undeclared: Sequence[str],
+    built: npt.NDArray[np.bool_],
+) -> _UnmappedValues:
     """The values of the columns the framework declares nothing about.
 
     Carried in the component's ``unmapped`` field rather than as attributes: a
@@ -141,27 +349,62 @@ def _build_unmapped_values(
     renames a column that is not a Python identifier to a positional ``_1``, and an
     undeclared column is precisely where a name like ``x-coord`` turns up.
     """
-    values: dict[str, Any] = {}
+    held: list[dict[str, Any]] = [{} for _ in range(len(statics))]
+    unstorable: list[list[tuple[str, Any]]] = [[] for _ in range(len(statics))]
+    fault: _RowFault | None = None
     for column in undeclared:
-        raw = statics.at[component_name, column]
-        if raw is None or _is_missing(raw):
-            continue
-        value = _as_python_scalar(raw)
-        if not ComponentModel.is_metadata_value(value):
-            # The field holds scalars, so a date or an array cannot travel in it. Said
-            # out loud rather than dropped quietly - and skipped here rather than left
-            # to fail validation, because the generic fallback validates this field too
-            # and would raise from inside its own handler, failing the whole file.
-            logger.warning(
-                "The value is a %s, which a component cannot hold, so it was not imported",
-                type(value).__name__,
-                extra=NetworkFileWarning.build_log_extra(
-                    component_type, str(component_name), column
-                ),
-            )
-            continue
-        values[column] = value
-    return values
+        read = _build_held_values(_get_first_column(statics, column), built)
+        fault = _find_the_earlier_fault(fault, read.fault)
+        for position, value in read.values:
+            if ComponentModel.is_metadata_value(value):
+                held[position][column] = value
+            else:
+                unstorable[position].append((column, value))
+    return _UnmappedValues(held, unstorable, fault)
+
+
+class _HeldValues(NamedTuple):
+    values: list[tuple[int, Any]]
+    fault: _RowFault | None
+
+
+def _build_held_values(values: pd.Series, built: npt.NDArray[np.bool_]) -> _HeldValues:
+    """Every value the column holds for a row a component comes from, by position.
+
+    A cell holding an array of more than one value is a fault no pass of this rung types:
+    ``item`` refuses it. The walk stops at that cell and names its row.
+    """
+    held: list[tuple[int, Any]] = []
+    wanted = ~values.isna().to_numpy() & built
+    for position in np.flatnonzero(wanted).tolist():
+        try:
+            held.append((position, _as_python_scalar(values.iloc[position])))
+        except (ValueError, TypeError) as failure:
+            return _HeldValues(held, _RowFault(position, failure))
+    return _HeldValues(held, None)
+
+
+def _log_every_unstorable_value(
+    unstorable: Sequence[tuple[str, Any]], component_type: str, component_name: str
+) -> None:
+    """In column order, because the cap on how many words the user is given takes the
+    first of them."""
+    for column, value in sorted(unstorable, key=lambda found: found[0]):
+        _log_unstorable_value(value, component_type, component_name, column)
+
+
+def _log_unstorable_value(
+    value: Any, component_type: str, component_name: str, column: str
+) -> None:
+    """The field holds scalars, so a date or an array cannot travel in it. Said out loud
+    rather than dropped quietly - and skipped rather than left to fail validation, because
+    the generic fallback validates this field too and would raise from inside its own
+    handler, failing the whole file."""
+    logger.warning(
+        "The value is a %s, which a component cannot hold, so it was not imported",
+        type(value).__name__,
+        extra=NetworkFileWarning.build_log_extra(component_type, component_name, column),
+    )
 
 
 def _is_missing(value: Any) -> bool:
@@ -326,8 +569,11 @@ def _import_statics(
     refused: set[ComponentKey] = set()
     undeclared = _build_undeclared_columns(statics, declared)
     _log_case_clashes(undeclared, declared, component_type)
+    rows = _build_row_values(statics, defaults, undeclared, names_to_keep)
     try:
         for position, component in enumerate(statics.itertuples(index=True)):
+            if rows.fault is not None and position == rows.fault.position:
+                break
             component_name = component[0]
             ## Drop rows build_type_names_to_keep did not select.
             if names_to_keep is not None and component_name not in names_to_keep:
@@ -341,18 +587,15 @@ def _import_statics(
                 ]
                 _log_unnamed_row(component, component_type, defaults, populated_undeclared)
                 continue
-            metadata = {
-                field: _as_python_scalar(getattr(component, field))
-                for field, default in defaults.items()
-                if _is_non_default(component, field, default)
-            }
 
             ## Build and validate a component
+            _log_every_unstorable_value(
+                rows.unstorable[position], component_type, str(component_name)
+            )
+            metadata = rows.attributes[position]
             metadata["name"] = component_name
             metadata["component_type"] = component_type
-            metadata["unmapped"] = _build_unmapped_values(
-                statics, component_name, undeclared, component_type
-            )
+            metadata["unmapped"] = rows.unmapped[position]
             built = _build_component(metadata, component_type)
             if built.component is None:
                 kept.add(built.problems)
@@ -363,6 +606,8 @@ def _import_statics(
         # The entry function reads only these two as a fault in the file. A row that
         # raises one must not take the problems of the rows before it.
         return _StaticRows(PassOutcome(kept, failure), frozenset(refused))
+    if rows.fault is not None:
+        return _StaticRows(PassOutcome(kept, rows.fault.failure), frozenset(refused))
     return _StaticRows(PassOutcome(kept), frozenset(refused))
 
 
@@ -600,7 +845,10 @@ def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> Netw
             raise
         raise _build_untyped_refusal(problems, failure) from failure
 
-    import_constraints(base_model, getattr(pypsa_network, "meta", None))
+    meta = getattr(pypsa_network, "meta", None)
+    import_description(base_model, meta)
+    import_derived_values(base_model, meta)
+    import_constraints(base_model, meta)
     _log_negative_capacities(base_model)
     problems = kept.list_problems()
     if problems:

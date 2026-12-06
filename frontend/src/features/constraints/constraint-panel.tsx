@@ -97,7 +97,6 @@ function ReadPanel({
 			<PanelHeader
 				glyph="custom_constraint"
 				title={constraint.name}
-				typeName={t`Custom constraint`}
 				headingId={headingId}
 				onClose={onClose}
 			/>
@@ -248,7 +247,6 @@ function EditPanel({
 						? t`Edit ${constraint.name}`
 						: t`New custom constraint`
 				}
-				typeName={t`Custom constraint`}
 				headingId={headingId}
 				onClose={onClose}
 			/>

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
+from typing import NamedTuple
+
 from tz_ps_models import UnknownFrameworkError as ModelsUnknownFrameworkError
 
 
@@ -99,6 +102,30 @@ class UnknownStepError(WorkflowError): ...
 class UnsavedNetworkError(WorkflowError): ...
 
 
+class RunValueFailure(NamedTuple):
+    variable: str
+    """The name of the variable, carrying no transport prefix."""
+
+    message: str
+
+
+class InvalidRunValuesError(WorkflowError):
+    """Every value a run of a stored workflow refuses, so a form shows each refused field at
+    once. ``Workflow.run`` raises the first typed error instead, which decision 2 of #1439
+    records."""
+
+    def __init__(self, failures: Iterable[RunValueFailure]) -> None:
+        self.failures = tuple(failures)
+        listed = "; ".join(failure.message for failure in self.failures)
+        super().__init__(f"the run values hold {len(self.failures)} problem(s): {listed}")
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the failures.
+    def __reduce__(
+        self,
+    ) -> tuple[type[InvalidRunValuesError], tuple[tuple[RunValueFailure, ...]]]:
+        return (type(self), (self.failures,))
+
+
 class UndeclaredFrameworkError(WorkflowError): ...
 
 
@@ -185,6 +212,17 @@ class NotGeneratedCodeError(WorkflowError):
 
     def __str__(self) -> str:
         return f"line {self.line}, column {self.column}: {self.message}"
+
+
+class UnannouncedStepModuleError(NotGeneratedCodeError):
+    """A parse refused because no ``tz_ps_workflow.steps`` entry point of this process
+    announces a module the code imports. A subclass, so a caller that reads any parse
+    refusal is unchanged, and a transport can tell this one from code that is not generated
+    code: it says the process lacks a step package, not that the code is wrong."""
+
+    def __init__(self, line: int, column: int, message: str, module: str) -> None:
+        super().__init__(line, column, message)
+        self.module = module
 
 
 class StepExitedError(WorkflowError):

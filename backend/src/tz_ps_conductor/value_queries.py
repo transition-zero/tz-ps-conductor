@@ -26,6 +26,7 @@ from tz_ps_expressions import (
     Negation,
     Operation,
     Shape,
+    VersionValues,
     build_derived_shape,
     find_declared,
     is_one_name,
@@ -47,6 +48,7 @@ from tz_ps_models import (
     FilterCondition,
     FilterMatch,
     Framework,
+    GroupedColumn,
     GroupedSeries,
     Measure,
     NetworkDocument,
@@ -76,7 +78,6 @@ from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.grouped_values import GroupedValues
 from tz_ps_models.snapshot_weightings import OBJECTIVE_WEIGHTING
 
-from tz_ps_conductor.derived_value_results import VersionValues
 from tz_ps_conductor.errors import (
     ConductorError,
     InvalidFormulaError,
@@ -93,6 +94,8 @@ from tz_ps_conductor.grouped_values import (
     Groups,
     PreCombined,
     build_grouped_values,
+    build_shared_groups,
+    build_window,
     validate_cell_count,
     validate_value_query,
 )
@@ -136,15 +139,84 @@ def read_grouped_values(
     read_aggregate: ReadAggregate,
 ) -> GroupedValues:
     validate_value_query(query)
+    if not query.expressions:
+        return _read_one_formula(stored, values, query, evaluation_lock, read_aggregate)
+    answers = [
+        _read_one_of_several(stored, values, query, position, evaluation_lock, read_aggregate)
+        for position in range(len(query.expressions))
+    ]
+    keys, laid_out = build_shared_groups(
+        [Groups(answer.time, answer.keys, answer.series) for answer in answers]
+    )
+    return replace(
+        answers[0],
+        results_run_id=next(
+            (answer.results_run_id for answer in answers if answer.results_run_id is not None),
+            None,
+        ),
+        varies_over_time=any(answer.varies_over_time for answer in answers),
+        time=next((answer.time for answer in answers if answer.time is not None), None),
+        keys=keys,
+        series=laid_out[0],
+        ignored_page_keys=tuple(
+            sorted({key for answer in answers for key in answer.ignored_page_keys})
+        ),
+        columns=tuple(
+            GroupedColumn(
+                answer.expression, answer.unit, answer.component_types, series, answer.time
+            )
+            for answer, series in zip(answers, laid_out, strict=True)
+        ),
+    )
+
+
+def _read_one_of_several(
+    stored: NetworkDocument,
+    values: VersionValues,
+    query: ValueQuery,
+    position: int,
+    evaluation_lock: AbstractContextManager[object],
+    read_aggregate: ReadAggregate,
+) -> GroupedValues:
+    """One after another, so the evaluation lock holds one formula's grid at a time."""
+    alone = replace(query, expression=query.expressions[position], expressions=())
+    try:
+        return _read_one_formula(stored, values, alone, evaluation_lock, read_aggregate)
+    except InvalidFormulaError as refusal:
+        raise InvalidFormulaError(refusal.problems, f"expressions.{position}") from refusal
+
+
+def _read_one_formula(
+    stored: NetworkDocument,
+    values: VersionValues,
+    query: ValueQuery,
+    evaluation_lock: AbstractContextManager[object],
+    read_aggregate: ReadAggregate,
+) -> GroupedValues:
     record = stored.record
     framework = record.framework_name
     if not query.expression and query.filter is not None:
         kept = _read_kept_names(query.filter, values, framework)
-        return _build_filter_count(query.filter.component_type, kept, values, query, record)
+        component_type = query.filter.component_type
+        paged, ignored = _read_names_the_page_keeps(
+            component_type, query.page_conditions, values, framework
+        )
+        counted = _build_filter_count(
+            component_type, kept if paged is None else kept & paged, values, query, record
+        )
+        return replace(counted, ignored_page_keys=tuple(sorted(ignored)))
     expression, shape = _parse_checked(query.expression, values)
+    # A window over an answer with no time axis narrows the snapshots the formula reads.
+    is_windowed = not shape.has_time and query.time != TimeWindow()
+    if is_windowed:
+        start, stop, _ = build_window(query.time, values.timestep_count, by_time=False)
+        values = values.build_windowed(start, stop)
+        query = replace(query, time=TimeWindow())
     if query.filter is not None:
         kept = _read_kept_names(query.filter, values, framework)
         expression = _build_filtered_expression(expression, query.filter.component_type, kept)
+    page = _Page(query.page_conditions, values, framework)
+    expression = _build_paged_expression(expression, page)
     is_solved = values.is_solved
     if not is_solved and _has_result_read(expression, values, framework):
         raise NetworkNotSolvedError(
@@ -155,11 +227,14 @@ def read_grouped_values(
         )
     if not is_solved:
         values = values.build_without_results()
-    compiled = _find_aggregate_plan(expression, values, query)
+    if query.page_conditions:
+        values = values.build_narrowed(page.read_kept_names)
+    # The stored aggregate and a plain measure read the whole period from storage.
+    compiled = None if is_windowed else _find_aggregate_plan(expression, values, query)
     selection = _find_selection(expression)
     measure = (
         None
-        if compiled is not None
+        if compiled is not None or is_windowed
         else _find_plain_measure(expression, query, selection, record, shape, values.framework)
     )
     grouped = (
@@ -209,6 +284,7 @@ def read_grouped_values(
         time=groups.time,
         keys=groups.keys,
         series=groups.series,
+        ignored_page_keys=page.list_ignored_keys(),
     )
 
 
@@ -545,18 +621,14 @@ def _read_condition_matches(
     values: VersionValues,
     framework: str,
 ) -> frozenset[str]:
-    found = _find_key(component_type, condition.key, values, framework)
-    parameter = None if found is None else found.parameter
-    if (
-        found is None
-        or found.facts.is_over_time
-        or (parameter is not None and parameter.is_output_field)
-    ):
+    found = _find_condition_key(component_type, condition.key, values, framework)
+    if found is None:
         raise InvalidValueQueryError(
             f"{field}.key",
             f"{component_type} components hold no {condition.key!r} as one input value; a key "
             "is an attribute or one step through a reference",
         )
+    parameter = found.parameter
     is_number = parameter is not None and parameter.value_type in _NUMBERS
     if condition.operator not in (_COMPARISONS if is_number else _MEMBERSHIPS):
         raise InvalidValueQueryError(
@@ -580,6 +652,79 @@ def _read_condition_matches(
         unheld = read_matches(FilterOperator.NOT_IN, ()) - read_matches(FilterOperator.LIKE, ("*",))
         matched = matched | unheld if condition.operator is FilterOperator.IN else matched - unheld
     return matched
+
+
+def _find_condition_key(
+    component_type: str, key: str, values: VersionValues, framework: str
+) -> _Key | None:
+    """None unless the type holds the key as one input value."""
+    found = _find_key(component_type, key, values, framework)
+    if found is None or found.facts.is_over_time:
+        return None
+    if found.parameter is not None and found.parameter.is_output_field:
+        return None
+    return found
+
+
+def _read_names_the_page_keeps(
+    component_type: str,
+    conditions: Sequence[FilterCondition],
+    values: VersionValues,
+    framework: str,
+) -> tuple[frozenset[str] | None, set[str]]:
+    """The components of one type that meet every page condition whose key the type holds,
+    or None where it holds none of the keys, and the keys it does not hold."""
+    matched = []
+    ignored = set()
+    for index, condition in enumerate(conditions):
+        if _find_condition_key(component_type, condition.key, values, framework) is None:
+            ignored.add(condition.key)
+            continue
+        matched.append(
+            _read_condition_matches(
+                component_type, condition, f"page_conditions.{index}", values, framework
+            )
+        )
+    return (frozenset[str].intersection(*matched) if matched else None), ignored
+
+
+class _Page:
+    """A query's page conditions, read for each component type as the formula reaches it:
+    a type a reference names, and a type a measure called with no selection holds a value
+    for, which only its read can say."""
+
+    def __init__(
+        self, conditions: Sequence[FilterCondition], values: VersionValues, framework: str
+    ) -> None:
+        self._conditions = conditions
+        self._values = values
+        self._framework = framework
+        self._kept: dict[str, frozenset[str] | None] = {}
+        self._ignored: set[str] = set()
+
+    def read_kept_names(self, component_type: str) -> frozenset[str] | None:
+        """None keeps the type whole: it holds none of the keys."""
+        if component_type not in self._kept:
+            kept, left_out = _read_names_the_page_keeps(
+                component_type, self._conditions, self._values, self._framework
+            )
+            self._kept[component_type] = kept
+            self._ignored |= left_out
+        return self._kept[component_type]
+
+    def list_ignored_keys(self) -> tuple[str, ...]:
+        """Call once the formula is worked out. Every key, where it read no component."""
+        ignored = self._ignored if self._kept else {held.key for held in self._conditions}
+        return tuple(sorted(ignored))
+
+
+def _build_paged_expression(expression: Expression, page: _Page) -> Expression:
+    read = dict.fromkeys(reference.component_type for reference in iterate_references(expression))
+    for component_type in read:
+        kept = page.read_kept_names(component_type)
+        if kept is not None:
+            expression = _build_with_filter(expression, component_type, _build_name_filter(kept))
+    return expression
 
 
 def _is_one_number(held: Sequence[str | None]) -> bool:
@@ -624,8 +769,11 @@ def _build_filtered_expression(
         raise InvalidValueQueryError(
             "filter.component_type", f"the formula reads no {component_type}"
         )
-    kept = Filter(_NAME_KEY, tuple(sorted(names)), 0, FilterOperator.IN, end=0)
-    return _build_with_filter(expression, component_type, kept)
+    return _build_with_filter(expression, component_type, _build_name_filter(names))
+
+
+def _build_name_filter(names: frozenset[str]) -> Filter:
+    return Filter(_NAME_KEY, tuple(sorted(names)), 0, FilterOperator.IN, end=0)
 
 
 def _build_with_filter(node: Expression, component_type: str, kept: Filter) -> Expression:

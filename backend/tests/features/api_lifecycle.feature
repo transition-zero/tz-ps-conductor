@@ -176,7 +176,7 @@ Feature: Driving a solve over the HTTP API
     When network "baseline" of "acme" is fetched
     Then the API answers 200
     And the network body names project "acme" and framework "pypsa"
-    And the network reports status "not_run" and no metadata
+    And the network reports status "not_run" and no metadata from a solve
 
   # The default warehouse keeps one version, so the history it can offer is that one.
   Scenario: A network's versions are listed, ending at the current one
@@ -321,7 +321,7 @@ Feature: Driving a solve over the HTTP API
     Then the run failed
     When the version the run authored of network "baseline" of "acme" is fetched
     Then the API answers 200
-    And the network reports status "infeasible" and no metadata
+    And the network reports status "infeasible" and no metadata from a solve
 
   Scenario: A component of a type the framework does not declare is left out of the outputs
     Given a running API whose solver reports a component of type "Widget"

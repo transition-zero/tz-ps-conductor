@@ -1461,3 +1461,69 @@ def test_framework_network_problems_join_the_reference_problems_in_one_error() -
         "Generator.a.bus",
         "Generator.a.name",
     ]
+
+
+class TestBuildWithoutSeries:
+    """A save that holds the model takes this in place of parsing the document it writes,
+    so the two must answer the same model."""
+
+    @pytest.mark.parametrize("representation", ["series", "constant", "extra"])
+    def test_a_never_run_network_answers_what_a_parse_of_its_document_answers(
+        self, representation: str, solving_framework: Framework
+    ) -> None:
+        # Arrange
+        network = _network_holding(representation)
+
+        # Act
+        built = network.build_without_series()
+
+        # Assert
+        assert built == parse_network_without_series(network.serialize_with_series_lengths())
+
+    def test_a_solved_network_answers_what_a_parse_of_its_document_answers(
+        self, solving_framework: Framework
+    ) -> None:
+        # Arrange
+        network = _solved_network()
+        generator = network.find_component(_key("gas", "generator"))
+        assert generator is not None
+        generator.set_parameter(
+            Parameter(attribute="p", value_kind=ValueKind.CONSTANT, values=(5.0,)),
+            capable=frozenset({"p", "p_max_pu"}),
+        )
+
+        # Act
+        built = network.build_without_series()
+
+        # Assert
+        assert built == parse_network_without_series(network.serialize_with_series_lengths())
+        assert _attributes_of(built) == {"p"}
+
+    def test_it_drops_the_series_and_keeps_the_constant(self, solving_framework: Framework) -> None:
+        # Arrange
+        network = _solved_network()
+        generator = network.find_component(_key("gas", "generator"))
+        assert generator is not None
+        generator.set_parameter(
+            Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, values=(7.0,)),
+            capable=frozenset({"p", "p_max_pu"}),
+        )
+
+        # Act
+        built = network.build_without_series()
+
+        # Assert
+        assert _attributes_of(built) == {"p_nom"}
+
+    def test_it_changes_nothing_in_the_network_it_was_built_from(
+        self, solving_framework: Framework
+    ) -> None:
+        # Arrange
+        network = _solved_network()
+        before = network.model_dump_json(indent=2)
+
+        # Act
+        network.build_without_series()
+
+        # Assert
+        assert network.model_dump_json(indent=2) == before

@@ -59,6 +59,7 @@ from tz_ps_conductor.dependencies import (
     get_runner,
     get_warehouse,
     start_root_lock,
+    start_runner,
     stop_persistence,
     stop_runner,
 )
@@ -527,6 +528,12 @@ class TestGetRunner:
     def test_stop_runner_is_harmless_before_anything_is_built(self) -> None:
         stop_runner()
 
+    def test_a_runner_started_without_the_backfills_queues_no_workflow(self) -> None:
+        runner = start_runner(submits_the_backfills=False)
+
+        assert get_runner() is runner
+        assert DBOS.list_workflows(load_input=False, load_output=False) == []
+
     def test_start_up_deletes_left_solver_logs_before_the_durable_runtime_launches(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -599,10 +606,10 @@ class TestGetRunner:
         assert after.runs.get_job(job_id).job_id == job_id
 
 
-def _slow_build_runner(*, submits_measures_backfill: bool) -> Runner:
+def _slow_build_runner(*, submits_the_backfills: bool) -> Runner:
     """Widen the build window so an unguarded get_runner() would race."""
     time.sleep(0.01)
-    return build_runner(submits_measures_backfill=submits_measures_backfill)
+    return build_runner(submits_the_backfills=submits_the_backfills)
 
 
 def test_get_runner_builds_one_runner_under_concurrent_first_calls(
@@ -942,7 +949,7 @@ def test_logging_is_configured_before_frameworks_are_discovered(
         dependencies,
         "build_persistence",
         lambda: Persistence(
-            Warehouse(Mock(), Mock(), Mock()),
+            Warehouse(Mock(), Mock(), Mock(), Mock()),
             Mock(),
             Mock(),
             Mock(),

@@ -201,7 +201,7 @@ test("in Full view, the right-click menu, the Columns list and the type list ope
 
 	// Act
 	await userEvent.keyboard("{Escape}");
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 
 	// Assert
 	expect(full).toContainElement(
@@ -321,24 +321,19 @@ test("Clear selection hands focus to the grid, so range keys still reach it", as
 	expect(document.activeElement?.closest("[role=grid]")).not.toBeNull();
 });
 
-test("the bar leaves room under the grid while it is up", async () => {
+test("the grid's card keeps its size while the bar is up", async () => {
 	// Arrange
 	await open();
 	const card = () =>
 		screen.getByRole("heading", { level: 1 }).closest('[data-slot="card"]');
-	expect(card()).not.toHaveClass("pb-20");
+	const before = card()?.className;
 
 	// Act
 	await tick("Z1 gas");
 
 	// Assert
-	expect(card()).toHaveClass("pb-20");
-
-	// Act
-	await userEvent.click(bar().getByRole("button", { name: "Clear selection" }));
-
-	// Assert
-	await waitFor(() => expect(card()).not.toHaveClass("pb-20"));
+	expect(bar().getByText("1 selected")).toBeVisible();
+	expect(card()?.className).toBe(before);
 });
 
 test("Clear selection also unticks the rows a filter hides", async () => {
@@ -542,7 +537,7 @@ describe("Export selected", () => {
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
-		await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 		expect(track.mock.calls).toEqual([
 			["results_exported", { what: "grid_selection", table: "generator" }],
 		]);
@@ -896,6 +891,7 @@ const EDITING: EditScope = {
 	retry: () => {},
 	rename: () => {},
 	namesInUse: () => new Set(),
+	coloursInUse: () => new Set(),
 	addRow: () => undefined,
 	addComponents: async () => "stored",
 	applyEdit: async () => "dropped" as const,
@@ -1072,14 +1068,14 @@ test("a tick on a row the draft created stays on it once the save lands", async 
 
 	// Act
 	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
-	await act(() => delay(300));
+	await act(async () => delay(300));
 	await act(async () => {
 		const saved = readDraftRecord("gb", "zonal");
 		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
 	});
 
 	await waitFor(() => expect(cell("Z4 hydro", "p_nom")).toHaveTextContent("5"));
-	await act(() => delay(300));
+	await act(async () => delay(300));
 
 	// Assert
 	expect(bar().getByText("1 selected")).toBeVisible();
@@ -1113,10 +1109,10 @@ test("a tick on a row the draft created waits for the refetch when the draft cle
 		const saved = readDraftRecord("gb", "zonal");
 		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
 	});
-	await act(() => delay(300));
+	await act(async () => delay(300));
 	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
 	await waitFor(() => expect(cell("Z4 hydro", "p_nom")).toHaveTextContent("5"));
-	await act(() => delay(300));
+	await act(async () => delay(300));
 
 	// Assert
 	expect(bar().getByText("1 selected")).toBeVisible();
@@ -1149,7 +1145,7 @@ test("a tick on a saved row stays on it once the save of its rename lands", asyn
 		generator("Z1 hydro", 1600),
 		...GENERATORS.slice(1),
 	]);
-	await act(() => delay(300));
+	await act(async () => delay(300));
 	await act(async () => {
 		const saved = readDraftRecord("gb", "zonal");
 		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
@@ -1157,7 +1153,7 @@ test("a tick on a saved row stays on it once the save of its rename lands", asyn
 	await waitFor(() =>
 		expect(cell("Z1 hydro", "p_nom")).toHaveTextContent("1,600"),
 	);
-	await act(() => delay(300));
+	await act(async () => delay(300));
 
 	// Assert
 	expect(bar().getByText("1 selected")).toBeVisible();
@@ -1196,7 +1192,7 @@ test("Clear selection during the refetch gap leaves the created row unticked whe
 	await userEvent.click(bar().getByRole("button", { name: "Clear selection" }));
 	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
 	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-	await act(() => delay(1000));
+	await act(async () => delay(1000));
 
 	// Assert
 	expect(noBar()).toBeNull();
@@ -1227,7 +1223,7 @@ test("a tick on a created row with no id waits for the refetch when the draft cl
 		const saved = readDraftRecord("gb", "zonal");
 		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
 	});
-	await act(() => delay(300));
+	await act(async () => delay(300));
 	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
 
 	// Assert
@@ -1304,7 +1300,7 @@ describe("Space", () => {
 
 		// Assert
 		await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
-		await act(() => delay(300));
+		await act(async () => delay(300));
 		expect(readDraftRecord("gb", "zonal")?.entries ?? []).toEqual([]);
 	});
 });
