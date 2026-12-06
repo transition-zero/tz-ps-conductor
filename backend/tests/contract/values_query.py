@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from tz_ps_datawarehouse import AggregateOutOfMemoryError, ExpressionAggregate, SolveResult
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
-from tz_ps_expression_sql import AggregatePlan, UnsupportedPart
+from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_statement
 from tz_ps_models import (
     Aggregate,
     BuiltIn,
@@ -1400,6 +1400,126 @@ def test_a_request_that_counts_the_timesteps_reads_an_input_with_no_series_over_
     assert static["varies_over_time"] == stored["varies_over_time"]
     assert static["time"] == stored["time"]
     _assert_same_series(static, stored)
+
+
+_GAPS = ["NaN"] * len(_SNAPSHOTS)
+"""A stored series of nothing but gaps, which holds no cell and never reads the one number
+the component would fall back to."""
+
+_DEFAULT_AVAILABILITY = 1.0
+"""PyPSA's default ``p_max_pu``, which g4 reads at every snapshot because it stores no
+series."""
+
+_FOLDED_REQUESTS = [
+    pytest.param(
+        {"expression": "Generator.p_max_pu", "group_by": ["carrier"], "aggregate": "mean"},
+        id="a-mean-of-each-carrier-over-the-horizon",
+    ),
+    pytest.param(
+        {"expression": "Generator.p_max_pu", "group_by": ["carrier"], "aggregate": "max"},
+        id="a-maximum-of-each-carrier-over-the-horizon",
+    ),
+    pytest.param(
+        {
+            "expression": "Generator.p_max_pu",
+            "group_by": ["carrier"],
+            "aggregate": "min",
+            "over_time": "sum",
+        },
+        id="a-minimum-of-each-carrier-summed-over-time",
+    ),
+    pytest.param(
+        {"expression": "Generator.p_max_pu", "group_by": ["time", "carrier"], "aggregate": "mean"},
+        id="a-mean-of-each-carrier-at-each-snapshot",
+    ),
+    pytest.param(
+        {"expression": "Generator.p_max_pu", "group_by": ["carrier"], "aggregate": "count"},
+        id="a-count-of-each-carrier",
+    ),
+    pytest.param(
+        {
+            "expression": "Generator.p_max_pu",
+            "group_by": ["carrier"],
+            "time": {"offset": 1, "limit": 2},
+        },
+        id="a-window",
+    ),
+    pytest.param({"expression": "mean(Generator.p_max_pu)"}, id="a-mean-of-the-formula"),
+    pytest.param({"expression": "max(Generator.p_max_pu)"}, id="a-maximum-of-the-formula"),
+    pytest.param({"expression": "sum(Generator.p_max_pu)"}, id="a-sum-of-the-formula"),
+    pytest.param({"expression": f"mean({_AVAILABLE})"}, id="a-mean-of-a-value-not-a-power"),
+    pytest.param(
+        {"expression": _AVAILABLE, "group_by": ["time", "carrier"]},
+        id="a-static-value-times-a-series-at-each-snapshot",
+    ),
+    pytest.param(
+        {"expression": _AVAILABLE, "group_by": ["carrier"], "over_time": "sum"},
+        id="a-static-value-times-a-series-summed-over-time",
+    ),
+    pytest.param(
+        {"expression": 'Generator[carrier="solar"].p_max_pu', "group_by": ["carrier"]},
+        id="a-selection",
+    ),
+    pytest.param(
+        {"expression": "where(Generator.marginal_cost > 6, Generator.p_max_pu)"},
+        id="a-condition",
+    ),
+]
+
+
+@pytest.mark.parametrize("body", _FOLDED_REQUESTS)
+def test_a_generator_that_stores_no_series_answers_as_a_series_of_its_one_number(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch, body: Mapping[str, Any]
+) -> None:
+    """g4 stores no ``p_max_pu`` series, so storage reads its one number once rather than
+    at every snapshot. A version that stores that number at every snapshot must answer
+    alike. g2 stores a series of nothing but gaps in both versions, so neither reads the
+    number g2 would fall back to."""
+    # Arrange
+    gaps = {"generators": {"p_max_pu": {"g2": _GAPS}}}
+    _expect_ok(patch(inputs, f"{network_url()}/series", gaps))
+    answered = _record_statements(monkeypatch)
+    folded = _answer(inputs, body)
+    assert any("_static AS (" in build_aggregate_statement(plan).sql for plan in answered)
+    stored = {"g4": [_DEFAULT_AVAILABILITY] * len(_SNAPSHOTS)}
+
+    # Act
+    _expect_ok(patch(inputs, f"{network_url()}/series", {"generators": {"p_max_pu": stored}}))
+    expanded = _answer_in_storage(inputs, body, monkeypatch)
+
+    # Assert
+    assert folded["varies_over_time"] == expanded["varies_over_time"]
+    assert folded["time"] == expanded["time"]
+    _assert_same_series(folded, expanded)
+
+
+@pytest.mark.parametrize(
+    ("body", "series"),
+    [
+        pytest.param(
+            {"expression": "Generator.p_max_pu", "group_by": ["carrier"], "aggregate": "mean"},
+            [([], [1.0, 0.45, 0.4375])],
+            id="each-carrier",
+        ),
+        pytest.param({"expression": "mean(Generator.p_max_pu)"}, [([], [15.1 / 24])], id="whole"),
+    ],
+)
+def test_a_mean_over_the_horizon_reads_a_series_of_gaps_as_no_cell(
+    inputs: TestClient, body: Mapping[str, Any], series: list[tuple[list[Any], list[float]]]
+) -> None:
+    """Over snapshots weighing 1, 2, 3 and 2, g1 averages 3.5 / 8 = 0.4375, g3 averages
+    3.6 / 8 = 0.45 and g4 reads 1.0 throughout. g2 stores a series of nothing but gaps, so
+    wind holds g3 alone: reading g2's default would make wind 0.725. The whole formula
+    weighs each generator's cells alike, (3.5 + 3.6 + 8) / 24."""
+    # Arrange
+    gaps = {"generators": {"p_max_pu": {"g2": _GAPS}}}
+    _expect_ok(patch(inputs, f"{network_url()}/series", gaps))
+
+    # Act
+    answer = _answer(inputs, body)
+
+    # Assert
+    assert _series(answer) == [(groups, pytest.approx(values)) for groups, values in series]
 
 
 def test_a_mean_over_two_keys_ranks_each_carrier_by_the_cells_behind_it(

@@ -13,6 +13,7 @@ from tz_ps_datawarehouse import AggregateCells, AggregateOutOfMemoryError, Expre
 from tz_ps_expression_sql import (
     AggregateGrouping,
     AggregatePlan,
+    StoredLeaf,
     UnsupportedPart,
     build_aggregate_plan,
     build_grouped_plan,
@@ -227,18 +228,44 @@ def _build_plan(
     A plan may read what the version holds rather than what each attribute may hold, so a
     leaf the version stores no series for is one number for each component. That short read
     is what makes a chart of such a value draw, because the long read crosses the one number
-    with every timestep. It is only safe where no answered number counts the timesteps, so
-    the formula is planned against the declared capability first: that plan says which
-    reduction over time the request takes, which the value's own unit can decide.
+    with every timestep. It is safe where the formula still varies over time after it, or
+    where no answered number counts or names the timesteps, so the formula is planned
+    against the declared capability first: that plan says which reduction over time the
+    request takes, which the value's own unit can decide.
     """
     declared = build_aggregate_plan(expression, values)
     if isinstance(declared, UnsupportedPart) or not declared.has_time:
         return declared
-    if not _can_read_stored_series_only(query, declared):
+    read = values.build_as_read()
+    if not _can_read_shorter(declared, read):
         return declared
     if _holds_a_reduction_that_counts_the_timesteps(expression, values.framework):
         return declared
-    return build_aggregate_plan(expression, values.build_as_read())
+    short = build_aggregate_plan(expression, read)
+    if isinstance(short, UnsupportedPart):
+        return declared
+    return short if _can_take_short_plan(query, declared, short) else declared
+
+
+def _can_read_shorter(plan: AggregatePlan, read: VersionValues) -> bool:
+    """Whether the short read turns any stored leaf of ``plan`` into one number for each
+    component. Where it turns none, both plans are the same and the second is not built."""
+    return any(_is_read_as_one_number(leaf, read) for leaf in plan.stored)
+
+
+def _is_read_as_one_number(leaf: StoredLeaf, read: VersionValues) -> bool:
+    if leaf.is_measure or leaf.component_type is None or not leaf.is_over_time:
+        return False
+    facts = read.find_attribute(leaf.component_type, leaf.name)
+    return facts is not None and not facts.is_over_time
+
+
+def _can_take_short_plan(query: ValueQuery, declared: AggregatePlan, short: AggregatePlan) -> bool:
+    """A short plan that still varies over time answers each timestep from the same cells
+    the declared plan writes out, so every request may take it. One with no time axis left
+    answers one repeated number, which only a request that counts and names no timestep
+    reads the same."""
+    return short.has_time or _can_read_stored_series_only(query, declared)
 
 
 def _can_read_stored_series_only(query: ValueQuery, plan: AggregatePlan) -> bool:
