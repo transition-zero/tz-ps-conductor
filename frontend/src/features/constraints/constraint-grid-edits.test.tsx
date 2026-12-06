@@ -606,6 +606,21 @@ describe("a Calliope cell edit", () => {
 		expect(await stored()).toBeUndefined();
 	});
 
+	test("refuses a selection on a type that holds no quantity", async () => {
+		// Arrange
+		const queryClient = await open();
+		await vocabularyRead(queryClient, "calliope");
+
+		// Act
+		await editInCell("gas_cap", 'sum(Node["zone"]) <= 5');
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Calliope has no quantity on `Node`. Use `TechNode` or `Tech`.",
+		);
+		expect(await stored()).toBeUndefined();
+	});
+
 	test("refuses a quantity on a type that holds none", async () => {
 		// Arrange
 		const queryClient = await open();
@@ -1226,6 +1241,49 @@ describe("the server check", () => {
 				expect(marksOf("wind_share")).toEqual(["Error: No attribute p_nmo."]),
 			);
 			expect(marksOf("gas_cap")).toEqual(["Warning: Matches nothing."]);
+		});
+
+		test("an answer dropped for a newer version does not come back when a stale draft returns to its version", async () => {
+			// Arrange
+			const queryClient = await openMarked();
+			arrangeWith(
+				[
+					{ ...WIND, expression: "sum(Generator.p_nmo) >= 1" },
+					{ ...GAS, expression: "sum(Generator[bus=Z9].p_nom) <= 2000" },
+				],
+				{ currentVersion: "v8" },
+			);
+			const release = holdChecks();
+			await act(async () => {
+				await queryClient.invalidateQueries({
+					queryKey: getGetNetworkQueryKey("gb", "zonal"),
+				});
+			});
+			await waitFor(() => expect(marksOf("wind_share")).toEqual([]));
+			const asked = checks.length;
+
+			// Act
+			storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+				baseVersion: "v7",
+				entries: [
+					{
+						op: "update",
+						type: "generators",
+						name: "Z1 gas",
+						patch: { p_nom: 1800 },
+						before: { p_nom: 1600 },
+					},
+				],
+				series: {},
+			});
+			new BroadcastChannel("conductor.drafts").postMessage(KEY);
+
+			// Assert
+			await waitFor(() => expect(checks.length).toBeGreaterThan(asked));
+			expect(checks.at(-1)?.draft?.version_id).toBe("v7");
+			expect(marksOf("wind_share")).toEqual([]);
+			expect(marksOf("gas_cap")).toEqual([]);
+			release();
 		});
 
 		test("a check that fails drops the marks", async () => {
