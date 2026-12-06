@@ -4,7 +4,7 @@ import { notFound } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import type { DataGridHandle } from "@/components/data-grid";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
@@ -219,8 +219,18 @@ function StatisticsTabTable({
 		label: keyLabel(i18n, value),
 	}));
 	const updating = measures.isPlaceholderData;
+	const expired = isExpired(measures.error);
+	const failedAgain =
+		measures.error !== null && !expired && measures.data !== undefined;
 	const notes = [
 		...(updating ? [t`Updating the table…`] : []),
+		...(failedAgain
+			? [
+					[t`Couldn't read the statistics.`, problemOf(measures.error)?.detail]
+						.filter(Boolean)
+						.join(" "),
+				]
+			: []),
 		...(measures.data?.measures_computing.length
 			? [
 					t`Still being worked out from the solve: ${measures.data.measures_computing
@@ -235,7 +245,7 @@ function StatisticsTabTable({
 	const version =
 		earlier && readOnly !== null ? `-v${readOnly.version_number}` : "";
 	let body: ReactNode;
-	if (isExpired(measures.error))
+	if (expired)
 		body = (
 			<div role="alert" className="flex flex-col gap-1 rounded-lg border p-4">
 				<p className="font-medium">{t`This solve's results are no longer kept`}</p>
@@ -249,7 +259,7 @@ function StatisticsTabTable({
 				)}
 			</div>
 		);
-	else if (measures.error)
+	else if (measures.error && !failedAgain)
 		body = (
 			<ReadFailed
 				title={t`Couldn't read the statistics.`}
@@ -308,9 +318,7 @@ function StatisticsTabTable({
 				</search>
 				<Button
 					variant="outline"
-					disabled={
-						measures.data === undefined || updating || measures.error !== null
-					}
+					disabled={measures.data === undefined || updating || expired}
 					onClick={() =>
 						grid.current?.exportCsv({
 							fileName: `${network.name}${version}-statistics-by-${shown}`,
@@ -325,7 +333,7 @@ function StatisticsTabTable({
 			<div
 				role="status"
 				aria-label={t`Table status`}
-				className="flex flex-col gap-1 text-sm text-foreground-secondary empty:hidden"
+				className="flex flex-col gap-1 text-sm text-foreground-secondary empty:sr-only"
 			>
 				{notes.map((note) => (
 					<p key={note}>{note}</p>
@@ -369,10 +377,14 @@ function StatisticsTabFilter({
 }) {
 	const { t, i18n } = useLingui();
 	const [open, setOpen] = useState(false);
+	const [opened, setOpened] = useState(false);
+	const asked = opened || chosen.length > 0;
+	// Shares its key with the table grouped by this key, whose failure is the table's.
 	const taken = useQuery({
 		...measuresQueryOptions(runId, { group_by: [filterKey], filters: {} }),
-		enabled: open || chosen.length > 0,
+		enabled: asked,
 	});
+	const failed = asked && taken.error !== null;
 	const values = [
 		...new Set([
 			...chosen,
@@ -381,57 +393,70 @@ function StatisticsTabFilter({
 			),
 		]),
 	].sort((a, b) => a.localeCompare(b));
-	// A key held blank reads as the table's unset key.
 	const shownValue = (value: string) => (value === "" ? "—" : value);
 	const label = keyLabel(i18n, filterKey);
-	let note: ReactNode = null;
-	if (taken.error)
-		note = (
-			<div className="flex flex-col items-start gap-2 px-2 py-1.5 text-sm">
-				<p>{t`Couldn't read the values.`}</p>
-				<Button
-					variant="outline"
-					size="xs"
-					onClick={() => void taken.refetch()}
-				>
-					{t`Try again`}
-				</Button>
-			</div>
-		);
-	else if (taken.isPending)
-		note = <p className="px-2 py-1.5 text-sm">{t`Loading…`}</p>;
+	const failedId = useId();
+	let note: string | null = null;
+	if (failed) note = t`Couldn't read the values.`;
+	else if (taken.isPending) note = t`Loading…`;
 	else if (values.length === 0)
-		note = <p className="px-2 py-1.5 text-sm">{t`No values`}</p>;
+		note = taken.data?.measures_computing.length
+			? t`Still being worked out from the solve…`
+			: t`No values`;
 	return (
 		<StatisticsTabField label={label}>
-			<Select
-				multiple
-				value={[...chosen]}
-				open={open}
-				onOpenChange={setOpen}
-				items={values.map((value) => ({ value, label: shownValue(value) }))}
-				onValueChange={(next: string[]) => onChange(next)}
-			>
-				<SelectTrigger aria-label={label} className="min-w-35">
-					<SelectValue>
-						{(picked: string[]) =>
-							picked.length === 0 ? t`Any` : picked.map(shownValue).join(", ")
-						}
-					</SelectValue>
-				</SelectTrigger>
-				<SelectContent>
-					{values.map((value) => (
-						<SelectItem
-							key={value}
-							value={value}
-							aria-label={value === "" ? t`Not set` : undefined}
+			<div className="flex items-center gap-1">
+				<Select
+					multiple
+					value={[...chosen]}
+					open={open}
+					onOpenChange={(next) => {
+						setOpen(next);
+						if (next) setOpened(true);
+					}}
+					items={values.map((value) => ({ value, label: shownValue(value) }))}
+					onValueChange={(next: string[]) => onChange(next)}
+				>
+					<SelectTrigger aria-label={label} className="min-w-35">
+						<SelectValue>
+							{(picked: string[]) =>
+								picked.length === 0 ? t`Any` : picked.map(shownValue).join(", ")
+							}
+						</SelectValue>
+					</SelectTrigger>
+					<SelectContent>
+						{values.map((value) => (
+							<SelectItem
+								key={value}
+								value={value}
+								aria-label={value === "" ? t`Not set` : undefined}
+							>
+								{shownValue(value)}
+							</SelectItem>
+						))}
+						{note !== null && (
+							<p className="px-2 py-1.5 text-sm text-muted-foreground">
+								{note}
+							</p>
+						)}
+					</SelectContent>
+				</Select>
+				{failed && (
+					<>
+						<span id={failedId} className="sr-only">
+							{t`Couldn't read the ${label} values.`}
+						</span>
+						<Button
+							variant="link"
+							size="xs"
+							aria-describedby={failedId}
+							onClick={() => void taken.refetch()}
 						>
-							{shownValue(value)}
-						</SelectItem>
-					))}
-					{note}
-				</SelectContent>
-			</Select>
+							{t`Try again`}
+						</Button>
+					</>
+				)}
+			</div>
 		</StatisticsTabField>
 	);
 }

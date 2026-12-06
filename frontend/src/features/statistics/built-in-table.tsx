@@ -6,6 +6,7 @@ import {
 	type DataGridColumn,
 	type DataGridHandle,
 } from "@/components/data-grid";
+import { seriesHeader } from "@/features/series/csv";
 import {
 	keyLabel,
 	measureLabel,
@@ -31,6 +32,7 @@ export function BuiltInTable({ measures, className, ref }: BuiltInTableProps) {
 				(key, at): DataGridColumn<StatisticsRow> => ({
 					colId: `key:${key}`,
 					headerName: keyLabel(i18n, key),
+					exportHeader: key,
 					filter: "text",
 					minWidth: 140,
 					valueGetter: ({ data }) => data?.group[at] ?? null,
@@ -45,6 +47,7 @@ export function BuiltInTable({ measures, className, ref }: BuiltInTableProps) {
 					return {
 						colId: `measure:${name}`,
 						headerName: unit === "" ? label : t`${label} (${unit})`,
+						exportHeader: seriesHeader(name, unit === "" ? null : unit),
 						numeric: true,
 						filter: "number",
 						minWidth: 160,

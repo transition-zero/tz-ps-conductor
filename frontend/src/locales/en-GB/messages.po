@@ -3825,6 +3825,10 @@ msgstr "Couldn't load this project's networks."
 msgid "Couldn't put back the name of {component}."
 msgstr "Couldn't put back the name of {component}."
 
+#: src/features/statistics/statistics-tab.tsx
+msgid "Couldn't read the {label} values."
+msgstr "Couldn't read the {label} values."
+
 #: src/components/data-grid/range-menu.tsx
 msgid "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
 msgstr "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
@@ -8602,6 +8606,10 @@ msgstr "Step"
 #: src/features/statistics/statistics-tab.tsx
 msgid "Still being worked out from the solve: {0}"
 msgstr "Still being worked out from the solve: {0}"
+
+#: src/features/statistics/statistics-tab.tsx
+msgid "Still being worked out from the solve…"
+msgstr "Still being worked out from the solve…"
 
 #: src/features/networks/import-queue.tsx
 #: src/features/networks/import-tray-row.tsx

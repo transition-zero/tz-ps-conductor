@@ -410,6 +410,45 @@ test("a grouping the framework does not offer falls back to its default", async 
 	expect(reads.map(({ query }) => query.group_by)).toEqual([["carrier"]]);
 });
 
+test("a grouping Calliope does not offer falls back to its tech", async () => {
+	// Arrange
+	setUpCalliope();
+	const reads = recordReads((query) => answer(CALLIOPE_RUN, query));
+
+	// Act
+	await open(`${NETWORK}/statistics?group=carrier`);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByRole("combobox", { name: "Group by" }),
+		).toHaveTextContent("Tech"),
+	);
+	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+	expect(reads.map(({ query }) => query.group_by)).toEqual([["techs"]]);
+});
+
+test("a framework with no keys of its own groups by component type", async () => {
+	// Arrange
+	setUpPypsa();
+	measureKeys([]);
+	const reads = recordReads();
+
+	// Act
+	await open(`${NETWORK}/statistics?group=carrier`);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByRole("combobox", { name: "Group by" }),
+		).toHaveTextContent("Component type"),
+	);
+	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+	expect(reads.map(({ query }) => query.group_by)).toEqual([
+		["component_type"],
+	]);
+});
+
 test("Group by offers component, component type and each of PyPSA's keys, and Component groups by type and name", async () => {
 	// Arrange
 	setUpPypsa();
@@ -484,6 +523,48 @@ test("a filter keeps only the components holding the values chosen under its key
 	);
 });
 
+test("filters under two keys both hold, and clearing one keeps the other", async () => {
+	// Arrange
+	setUpPypsa();
+	const reads = recordReads();
+	await open(`${NETWORK}/statistics?group=component`);
+	await waitFor(() => expect(tableText()).toHaveLength(5));
+
+	// Act
+	await choose("Carrier", "wind");
+	await userEvent.keyboard("{Escape}");
+	await choose("Bus", "Z1");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(reads.at(-1)?.query.filters).toEqual({
+			carrier: ["wind"],
+			bus: ["Z1"],
+		}),
+	);
+	await waitFor(() =>
+		expect(tableText().slice(1)).toEqual([
+			["Generator", "Z1 wind", "1,842.6", "4,000"],
+		]),
+	);
+	await choose("Carrier", "wind");
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(reads.at(-1)?.query.filters).toEqual({ bus: ["Z1"] }),
+	);
+	await waitFor(() =>
+		expect(tableText().slice(1)).toEqual([
+			["Generator", "Z1 gas", "850", "2,500"],
+			["Generator", "Z1 wind", "1,842.6", "4,000"],
+			["Store", "Z1 battery", "—", "300"],
+		]),
+	);
+	expect(screen.getByRole("combobox", { name: "Carrier" })).toHaveTextContent(
+		"Any",
+	);
+});
+
 test("Calliope groups by tech at first, and offers its node and tech", async () => {
 	// Arrange
 	setUpCalliope();
@@ -515,7 +596,7 @@ test("Calliope groups by tech at first, and offers its node and tech", async () 
 	).toEqual(["Component", "Component type", "Node", "Tech"]);
 });
 
-test("Export CSV writes each total unformatted, in the table's order, under a header per column with its unit", async () => {
+test("Export CSV writes each total unformatted, in the table's order, under each key's and measure's id with its unit", async () => {
 	// Arrange
 	setUpPypsa();
 	recordReads();
@@ -529,7 +610,7 @@ test("Export CSV writes each total unformatted, in the table's order, under a he
 	await waitFor(() => expect(downloads).toHaveLength(1));
 	expect(downloads[0]?.fileName).toBe("zonal-statistics-by-carrier.csv");
 	expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
-		'"Carrier","Optimal capacity (MW)","Supply (MWh)"',
+		'"carrier","optimal_capacity [MW]","supply [MWh]"',
 		'"battery","","300"',
 		'"gas","850","2500"',
 		'"wind","2442.6","5500"',
@@ -565,7 +646,7 @@ test("Export CSV waits while another grouping is read, and then writes that grou
 	await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
 	await waitFor(() => expect(downloads).toHaveLength(1));
 	expect((await downloads[0]?.text)?.split(/\r?\n/)[0]).toBe(
-		'"Bus","Optimal capacity (MW)","Supply (MWh)"',
+		'"bus","optimal_capacity [MW]","supply [MWh]"',
 	);
 });
 
@@ -804,7 +885,7 @@ test("a filter that leaves a measure without a total keeps its column, in the ta
 	// Assert
 	await waitFor(() => expect(downloads).toHaveLength(1));
 	expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
-		'"Carrier","Optimal capacity (MW)","Supply (MWh)"',
+		'"carrier","optimal_capacity [MW]","supply [MWh]"',
 		'"battery","","300"',
 	]);
 });
@@ -839,7 +920,7 @@ test("while another grouping is read, the table shown says it is updating", asyn
 	expect(table().closest("[aria-busy]")).toHaveAttribute("aria-busy", "false");
 });
 
-test("a filter whose values cannot be read says so, and Try again reads them", async () => {
+test("a filter whose values cannot be read says so, and Try again beside it reads them, by keyboard", async () => {
 	// Arrange
 	setUpPypsa();
 	let failing = true;
@@ -850,26 +931,95 @@ test("a filter whose values cannot be read says so, and Try again reads them", a
 	);
 	await open(`${NETWORK}/statistics?group=bus`);
 	await waitFor(() => expect(tableText()).toHaveLength(3));
+	const carrier = screen.getByRole("combobox", { name: "Carrier" });
+	carrier.focus();
 
 	// Act
-	await userEvent.click(screen.getByRole("combobox", { name: "Carrier" }));
+	await userEvent.keyboard("{ArrowDown}");
 	const listbox = await screen.findByRole("listbox");
 	expect(
 		await within(listbox).findByText("Couldn't read the values."),
 	).toBeVisible();
-	failing = false;
-	await userEvent.click(
-		within(listbox).getByRole("button", { name: "Try again" }),
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+	await waitFor(() => expect(carrier).toHaveFocus());
+	await userEvent.tab();
+	const retry = screen.getByRole("button", { name: "Try again" });
+	expect(retry).toHaveFocus();
+	expect(retry).toHaveAccessibleDescription(
+		"Couldn't read the Carrier values.",
 	);
+	failing = false;
+	await userEvent.keyboard("{Enter}");
 
 	// Assert
 	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "Try again" })).toBeNull(),
+	);
+	await userEvent.click(carrier);
+	await waitFor(() =>
 		expect(
-			within(listbox)
+			within(screen.getByRole("listbox"))
 				.getAllByRole("option")
 				.map((option) => option.textContent),
 		).toEqual(["battery", "gas", "wind"]),
 	);
+});
+
+test("a filter whose values are still worked out says so, not that there are none", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads((query) =>
+		query.group_by?.[0] === "carrier"
+			? answer(PYPSA_RUN, query, { computing: ["optimal_capacity", "supply"] })
+			: answer(PYPSA_RUN, query),
+	);
+	await open(`${NETWORK}/statistics?group=bus`);
+	await waitFor(() => expect(tableText()).toHaveLength(3));
+
+	// Act
+	await userEvent.click(screen.getByRole("combobox", { name: "Carrier" }));
+	const listbox = await screen.findByRole("listbox");
+
+	// Assert
+	expect(
+		await within(listbox).findByText("Still being worked out from the solve…"),
+	).toBeVisible();
+	expect(within(listbox).queryByText("No values")).toBeNull();
+});
+
+test("a background read that fails keeps the table shown and says so, until a read answers again", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	setUpPypsa();
+	const run = { computing: ["supply"], failing: false };
+	recordReads((query) =>
+		run.failing
+			? problem(500, "/problems/internal", "The warehouse did not answer.")
+			: answer(PYPSA_RUN, query, run),
+	);
+	await open(`${NETWORK}/statistics`);
+	await waitFor(() => expect(tableText()[1]).toEqual(["gas", "850", "—"]));
+	const status = screen.getByRole("status", { name: "Table status" });
+
+	// Act
+	run.failing = true;
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await waitFor(() =>
+		expect(status).toHaveTextContent(
+			"Couldn't read the statistics. The warehouse did not answer.",
+		),
+	);
+
+	// Assert
+	expect(tableText()[1]).toEqual(["gas", "850", "—"]);
+	expect(screen.queryByRole("alert")).toBeNull();
+	expect(screen.getByRole("button", { name: "Export CSV" })).toBeEnabled();
+	run.failing = false;
+	run.computing = [];
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await waitFor(() => expect(tableText()[1]).toEqual(["battery", "—", "300"]));
+	expect(status).not.toHaveTextContent("Couldn't read");
 });
 
 test("a key a component holds blank is offered as a filter named Not set", async () => {
@@ -920,7 +1070,7 @@ test("components that do not hold the grouping's key are one row, first, shown b
 	// Assert
 	await waitFor(() => expect(downloads).toHaveLength(1));
 	expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
-		'"Bus 0","Optimal capacity (MW)","Supply (MWh)"',
+		'"bus0","optimal_capacity [MW]","supply [MWh]"',
 		'"","3292.6","8300"',
 		'"Z1","100",""',
 	]);
@@ -942,7 +1092,7 @@ test("an earlier version's CSV is named for its version", async () => {
 	expect(downloads[0]?.fileName).toBe("zonal-v3-statistics-by-carrier.csv");
 });
 
-test("picking an earlier version in the badge's menu keeps the Statistics tab", async () => {
+test("picking an earlier version in the badge's menu keeps the Statistics tab and its grouping", async () => {
 	// Arrange
 	arrange({
 		resultsRunId: "run-1",
@@ -956,9 +1106,9 @@ test("picking an earlier version in the badge's menu keeps the Statistics tab", 
 			status: "succeeded" as const,
 		})),
 	});
-	measureKeys(["carrier"]);
+	measureKeys(["carrier", "bus"]);
 	recordReads();
-	const { router } = await open(`${NETWORK}/statistics`);
+	const { router } = await open(`${NETWORK}/statistics?group=bus`);
 	await userEvent.click(
 		within(screen.getByRole("banner")).getByRole("button", {
 			name: /open versions$/,
@@ -976,4 +1126,5 @@ test("picking an earlier version in the badge's menu keeps the Statistics tab", 
 			`${NETWORK}/versions/v6/statistics`,
 		),
 	);
+	expect(router.state.location.search).toEqual({ group: "bus" });
 });
