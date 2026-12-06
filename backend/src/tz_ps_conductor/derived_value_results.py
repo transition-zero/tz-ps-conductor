@@ -137,7 +137,7 @@ class VersionValues:
 
         Every other caller asks what the attribute may hold, because a key is refused on
         that: a version that happens to store no series for an attribute does not turn that
-        attribute into a key. ``_build_plan_values`` in ``value_queries`` decides which
+        attribute into a key. ``_build_plan`` in ``value_queries`` decides which
         question a value query asks."""
         read = copy(self)
         read._reads_stored_series_only = True

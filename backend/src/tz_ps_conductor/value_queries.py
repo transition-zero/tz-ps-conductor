@@ -228,10 +228,10 @@ def _build_plan(
     A plan may read what the version holds rather than what each attribute may hold, so a
     leaf the version stores no series for is one number for each component. That short read
     is what makes a chart of such a value draw, because the long read crosses the one number
-    with every timestep. It is safe where the formula still varies over time after it, or
-    where no answered number counts or names the timesteps, so the formula is planned
-    against the declared capability first: that plan says which reduction over time the
-    request takes, which the value's own unit can decide.
+    with every timestep. It is safe where the formula still varies over time after it and
+    weighs each timestep alike, or where no answered number counts or names the timesteps,
+    so the formula is planned against the declared capability first: that plan says which
+    reduction over time the request takes, which the value's own unit can decide.
     """
     declared = build_aggregate_plan(expression, values)
     if isinstance(declared, UnsupportedPart) or not declared.has_time:
@@ -241,16 +241,26 @@ def _build_plan(
         return declared
     if _holds_a_reduction_that_counts_the_timesteps(expression, values.framework):
         return declared
-    short = build_aggregate_plan(expression, read)
-    if isinstance(short, UnsupportedPart):
+    if not _can_keep_time(declared, read) and not _can_read_stored_series_only(query, declared):
         return declared
-    return short if _can_take_short_plan(query, declared, short) else declared
+    short = build_aggregate_plan(expression, read)
+    if isinstance(short, UnsupportedPart) or not _can_take_short_plan(query, declared, short):
+        return declared
+    return short
 
 
 def _can_read_shorter(plan: AggregatePlan, read: VersionValues) -> bool:
     """Whether the short read turns any stored leaf of ``plan`` into one number for each
     component. Where it turns none, both plans are the same and the second is not built."""
     return any(_is_read_as_one_number(leaf, read) for leaf in plan.stored)
+
+
+def _can_keep_time(plan: AggregatePlan, read: VersionValues) -> bool:
+    """Whether the short plan may still vary over time, so that it is worth building for a
+    request that names or counts the timesteps."""
+    return bool(plan.by_timestep) or any(
+        leaf.is_over_time and not _is_read_as_one_number(leaf, read) for leaf in plan.stored
+    )
 
 
 def _is_read_as_one_number(leaf: StoredLeaf, read: VersionValues) -> bool:
@@ -261,11 +271,20 @@ def _is_read_as_one_number(leaf: StoredLeaf, read: VersionValues) -> bool:
 
 
 def _can_take_short_plan(query: ValueQuery, declared: AggregatePlan, short: AggregatePlan) -> bool:
-    """A short plan that still varies over time answers each timestep from the same cells
-    the declared plan writes out, so every request may take it. One with no time axis left
-    answers one repeated number, which only a request that counts and names no timestep
-    reads the same."""
-    return short.has_time or _can_read_stored_series_only(query, declared)
+    """A short plan with no time axis left answers one repeated number, which only a request
+    that counts and names no timestep reads the same."""
+    if short.has_time:
+        return _is_alike_over_time(declared, short)
+    return _can_read_stored_series_only(query, declared)
+
+
+def _is_alike_over_time(declared: AggregatePlan, short: AggregatePlan) -> bool:
+    """Whether a short plan that still varies over time answers each timestep as the
+    declared plan does. Its cells are the same, but a static value no longer carries its
+    weighting or its hours, so the plan may take another leaf's. A reduction written inside
+    the formula then reduces one number rather than a series, and reads no weight."""
+    is_weighed_alike = short.weighting == declared.weighting and short.hours == declared.hours
+    return is_weighed_alike and not declared.reduced
 
 
 def _can_read_stored_series_only(query: ValueQuery, plan: AggregatePlan) -> bool:
@@ -615,7 +634,7 @@ def _read_answered(
     assert grouping is not None, "a grouped read carries its grouping"
     validate_read_size(grouping.count, read.width)
     answered = _build_empty_answer(grouping.count, read.width)
-    _write_cells(answered, _read_aggregate(found.plan, read_aggregate).cells, read.offset)
+    _set_cells(answered, _read_aggregate(found.plan, read_aggregate).cells, read.offset)
     return answered
 
 
@@ -626,7 +645,7 @@ def _build_empty_answer(group_count: int, width: int) -> _Answered:
     )
 
 
-def _write_cells(answered: _Answered, cells: AggregateCells, offset: int) -> None:
+def _set_cells(answered: _Answered, cells: AggregateCells, offset: int) -> None:
     """Each answered number into its own place, by index rather than one row at a time: the
     columns arrive packed, so nothing here makes a Python object of a number. ``offset``
     takes each timestep back to its column, because the statement names a timestep by its

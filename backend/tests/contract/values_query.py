@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack
+from dataclasses import replace
 from typing import Any
 
 import duckdb
@@ -108,6 +109,22 @@ def inputs(client: TestClient) -> TestClient:
 def solved(client: TestClient) -> str:
     """The three-node network solved on snapshots of unequal weight, with no carrier on
     sa_gas; answers the run id."""
+    return _solve_three_node(client, _build_weightings(_THREE_NODE_WEIGHTS))
+
+
+@pytest.fixture
+def solved_on_two_weightings(client: TestClient) -> str:
+    """As ``solved``, but a bus's price weighs each snapshot 1 where a generator's values
+    weigh it 1, 3 and 2."""
+    weightings = _build_weightings(_THREE_NODE_WEIGHTS) | {"objective": [1.0, 1.0, 1.0]}
+    return _solve_three_node(client, weightings)
+
+
+def _build_weightings(weights: list[float]) -> dict[str, list[float]]:
+    return {name: weights for name in ("objective", "generators", "stores")}
+
+
+def _solve_three_node(client: TestClient, weightings: Mapping[str, list[float]]) -> str:
     _expect_ok(create_project(client))
     _expect_ok(create_network(client, timesteps=THREE_NODE_TIMESTEPS))
     bodies: list[dict[str, Any]] = []
@@ -128,14 +145,14 @@ def solved(client: TestClient) -> str:
     for response in add_components(client, tuple(bodies)):
         _expect_ok(response)
     _expect_ok(patch(client, f"{network_url()}/series", series))
-    _write_weightings(client, _THREE_NODE_WEIGHTS)
+    _expect_ok(put(client, f"{network_url()}/snapshot-weightings", {"weightings": weightings}))
     run_id: str = post(client, f"{network_url()}/runs", {}).json()["id"]
     assert poll_until_terminal(client, run_id).json()["status"] == "succeeded"
     return run_id
 
 
 def _write_weightings(client: TestClient, weights: list[float]) -> None:
-    body = {"weightings": {name: weights for name in ("objective", "generators", "stores")}}
+    body = {"weightings": _build_weightings(weights)}
     _expect_ok(put(client, f"{network_url()}/snapshot-weightings", body))
 
 
@@ -1372,6 +1389,21 @@ for, over snapshots whose weightings add to 8."""
             [([], [65.0])],
             id="a-request-with-a-window",
         ),
+        pytest.param(
+            {"expression": _AVAILABLE, "group_by": ["time"]},
+            [([], [25.0, 26.0, 42.0, 55.0])],
+            id="a-series-times-the-input-with-a-time-key",
+        ),
+        pytest.param(
+            {"expression": _AVAILABLE, "time": {"offset": 1, "limit": 2}},
+            [([], [(2 * 26.0 + 3 * 42.0) / 5])],
+            id="a-series-times-the-input-with-a-window",
+        ),
+        pytest.param(
+            {"expression": _AVAILABLE, "over_time": "sum"},
+            [([], [25.0 + 2 * 26.0 + 3 * 42.0 + 2 * 55.0])],
+            id="a-series-times-the-input-summed-over-time",
+        ),
     ],
 )
 def test_a_request_that_counts_the_timesteps_reads_an_input_with_no_series_over_time(
@@ -1382,7 +1414,8 @@ def test_a_request_that_counts_the_timesteps_reads_an_input_with_no_series_over_
 ) -> None:
     """A plan reads an input the version holds no series for as one number for each
     component, which is what makes a chart of such a value draw. A request whose answer
-    counts or names the timesteps must not take that short read. The formula counts them
+    counts or names the timesteps must not take that short read unless the formula still
+    varies over time after it, as a series times the input does. The formula counts them
     with a sum or a count over time; the request counts them with its own sum over time, and
     names them with a time key or with a window. One number repeated over the horizon and a
     stored series of that same number must therefore answer alike.
@@ -1400,6 +1433,77 @@ def test_a_request_that_counts_the_timesteps_reads_an_input_with_no_series_over_
     assert static["varies_over_time"] == stored["varies_over_time"]
     assert static["time"] == stored["time"]
     _assert_same_series(static, stored)
+
+
+def _answer_on_the_declared_plan(
+    client: TestClient, body: Mapping[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> dict[str, Any]:
+    """The answer a plan of what each attribute may hold gives, which writes the one number
+    of an input with no stored series out at every snapshot."""
+    with monkeypatch.context() as patched:
+        patched.setattr(value_queries, "_can_take_short_plan", lambda *_: False)
+        return _answer_in_storage(client, body, patched)
+
+
+def test_a_reduction_inside_the_formula_weighs_a_static_value_as_a_series(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every snapshot weighs nothing, so a mean over time of ``marginal_cost`` divides by
+    zero and holds no value at any snapshot, as a series of it does. Read as one number, it
+    would hold one, and the sum over time would answer 0 where it holds nothing."""
+    # Arrange
+    _write_weightings(inputs, [0.0] * len(_SNAPSHOTS))
+    body = {
+        "expression": f"Generator.p_max_pu + mean({_COST}, over=time)",
+        "group_by": ["time"],
+        "over_time": "sum",
+    }
+    expected = _answer_on_the_declared_plan(inputs, body, monkeypatch)
+
+    # Act
+    answer = _answer_in_storage(inputs, body, monkeypatch)
+
+    # Assert
+    _assert_same_series(answer, expected)
+
+
+def test_a_static_value_under_a_condition_keeps_its_own_weighting(
+    client: TestClient, solved_on_two_weightings: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``marginal_cost`` is stored as no series, so the short read makes it one number and
+    the bus's price is the one value left over time. Summed over time it must still weigh
+    each snapshot as a generator's value, not as the price."""
+    # Arrange
+    body = {
+        "expression": f"where(Bus['VIC'].marginal_price > -1000, {_COST})",
+        "group_by": ["carrier"],
+        "over_time": "sum",
+    }
+    expected = _answer_on_the_declared_plan(client, body, monkeypatch)
+
+    # Act
+    answer = _answer_in_storage(client, body, monkeypatch)
+
+    # Assert
+    _assert_same_series(answer, expected)
+
+
+def test_a_short_plan_that_scales_by_other_hours_is_not_taken(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No condition a PyPSA network can write counts other hours than a static value does
+    today, so the plan is changed by hand."""
+    # Arrange
+    answered = _record_statements(monkeypatch)
+    _answer(inputs, {"expression": _AVAILABLE, "group_by": ["time"]})
+    (plan,) = answered
+
+    # Act
+    is_alike = value_queries._is_alike_over_time(plan, replace(plan, hours=1))
+
+    # Assert
+    assert value_queries._is_alike_over_time(plan, plan)
+    assert not is_alike
 
 
 _GAPS = ["NaN"] * len(_SNAPSHOTS)
