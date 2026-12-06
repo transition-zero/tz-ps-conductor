@@ -541,7 +541,7 @@ test("renaming in place moves a draft made on the version it renamed onto the re
 			name: "V3 · Draft · 1 change, open versions",
 		}),
 	).toBeVisible();
-	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
+	expect(screen.queryByRole("region", { name: "Draft behind" })).toBeNull();
 });
 
 test("renaming in place leaves a draft made on an earlier version than the one it renamed stale", async () => {
@@ -557,7 +557,7 @@ test("renaming in place leaves a draft made on an earlier version than the one i
 
 	// Assert
 	expect(
-		await screen.findByRole("region", { name: "Stale draft" }),
+		await screen.findByRole("region", { name: "Draft behind" }),
 	).toBeVisible();
 	await act(async () => draftsSettled());
 	expect(storedDraft("zonal-2030")).toMatchObject(behind);
