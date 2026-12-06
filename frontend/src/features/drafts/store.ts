@@ -2165,7 +2165,7 @@ async function moveDraftBetween(
 }
 
 /**
- * The networks of the project with a draft stored here, or loaded in this tab. Rejects
+ * The networks of the project with a draft stored here, or held in this tab. Rejects
  * when the stored drafts cannot be read, unless `tolerant`, which counts only the
  * drafts this tab holds.
  */
@@ -2180,9 +2180,12 @@ export async function projectDrafts(
 	} catch (error) {
 		if (!tolerant) throw error;
 	}
+	const held = [...loaded.keys()].filter(
+		(key) => loaded.get(key)?.record !== undefined,
+	);
 	return [
 		...new Set(
-			[...stored, ...loaded.keys()].flatMap((key) =>
+			[...stored, ...held].flatMap((key) =>
 				typeof key === "string" && key.startsWith(prefix)
 					? [key.slice(prefix.length)]
 					: [],
@@ -2287,6 +2290,9 @@ export async function forgetDrafts(
 
 export const draftDecided = (project: string, network: string) =>
 	decided(draftKey(project, network));
+
+export const draftRetired = (project: string, network: string) =>
+	retired.has(draftKey(project, network));
 
 export const draftStuck = (project: string, network: string) =>
 	blocked.has(draftKey(project, network));

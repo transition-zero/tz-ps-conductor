@@ -130,6 +130,8 @@ export function useDraftLock(
 				getListRunsQueryKey({ project, network: to }),
 			])
 				void queryClient.invalidateQueries({ queryKey });
+			// A later visit to the old name is not this follow's to move.
+			if (ended) return;
 			await follow(
 				{ to: NETWORK_OVERVIEW, params: { project, name: network } },
 				{ to: NETWORK_OVERVIEW, params: { project, name: to } },

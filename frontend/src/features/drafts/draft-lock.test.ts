@@ -7,12 +7,16 @@ import {
 	handoverRefusal,
 	holdHandover,
 	holdNetwork,
+	holdProject,
 	reserveDraft,
 	subscribeSaved,
 	takeOverDraft,
 	writeRefusal,
 } from "@/features/drafts/draft-lock";
-import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
+import {
+	moveDraftOnRename,
+	moveProjectDraftsOnRename,
+} from "@/features/drafts/move-on-rename";
 import type { DraftRecord } from "@/features/drafts/record";
 import {
 	DRAFT_STORE,
@@ -77,11 +81,11 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-const edit = (name: string, value: number) =>
+const edit = (name: string, value: number, network = "n") =>
 	new Promise<WriteOutcome>((resolve) => {
 		updateDraft(
 			"p",
-			"n",
+			network,
 			"v7",
 			(draft) =>
 				editField(
@@ -2286,6 +2290,91 @@ test("a rename held with no claim whose lock is stolen while it reserves the new
 
 	// Assert
 	expect(outcome).toEqual({ ran: true, value: "refused" });
+});
+
+test("a rename whose lock another tab stole is refused before the notice of the steal arrives", async () => {
+	// Arrange
+	await claimed("writer");
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	const reserving = reserveDraft("p", "n", "m");
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+	onTestFinished(holdStolenNotices());
+	await new Promise<void>((granted) => {
+		void anotherTab().locks.request(LOCK, { steal: true }, () => {
+			granted();
+			return new Promise<void>(() => {});
+		});
+	});
+
+	// Act
+	releaseWrites();
+
+	// Assert
+	expect(await reserving).toBe("refused");
+});
+
+test("a tab that opens a rename's new name while its hold fences becomes its writer, and the rename is refused", async () => {
+	// Arrange
+	await claimed("writer");
+	await loadDraft("p", "m");
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	const reserving = reserveDraft("p", "n", "m");
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+	onTestFinished(claimDraft("p", "m"));
+
+	// Act
+	releaseWrites();
+
+	// Assert
+	expect(await reserving).toBe("refused");
+	await waitFor(() => expect(draftAccess("p", "m")).toBe("writer"));
+	expect(await edit("g1", 20, "m")).toBe("stored");
+});
+
+test("a network made under a name renamed to and away from within its hold's ten seconds takes edits", async () => {
+	// Arrange
+	for (const [from, to] of [
+		["n", "m"],
+		["m", "k"],
+	] as const) {
+		await loadDraft("p", from);
+		await holdNetwork(
+			"p",
+			from,
+			async () => {
+				const reservation = await reserveDraft("p", from, to);
+				if (typeof reservation === "string") throw new Error(reservation);
+				await moveDraftOnRename("p", from, to, reservation);
+			},
+			true,
+		);
+	}
+
+	// Act
+	onTestFinished(claimDraft("p", "m"));
+
+	// Assert
+	expect(draftAccess("p", "m")).toBe("writer");
+	expect(await edit("g1", 20, "m")).toBe("stored");
+});
+
+test("a project rename moves nothing, and warns of nothing, for a network loaded with no draft", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const add = vi.spyOn(toast, "add");
+
+	// Act
+	const outcome = await holdProject("p", async (held) => {
+		await loadDraft("p", "late");
+		await moveProjectDraftsOnRename("p", "q", held);
+		return [...held];
+	});
+
+	// Assert
+	expect(outcome).toEqual({ ran: true, value: [] });
+	expect(add).not.toHaveBeenCalled();
 });
 
 test("an edit made while the writer checks that its taker still asks is stored before it lets go", async () => {

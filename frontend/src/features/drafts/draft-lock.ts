@@ -9,6 +9,7 @@ import {
 	draftAccess,
 	draftDecided,
 	draftKey,
+	draftRetired,
 	draftsIdle,
 	draftsSettled,
 	dropUnstored,
@@ -99,6 +100,8 @@ interface Claim {
 // A lock taken for a rename's new name, waiting for the claim that follows the rename.
 interface Reserved {
 	release: () => void;
+	// A claim adopts it only once its token is stored.
+	fenced: boolean;
 	grantedTime: number;
 	timer?: ReturnType<typeof setTimeout>;
 	onLost: () => void;
@@ -510,12 +513,15 @@ function open(key: string, claim: Claim) {
 		return;
 	}
 	const kept = reserved.get(key);
-	if (kept !== undefined) {
+	if (kept?.fenced) {
 		reserved.delete(key);
 		clearTimeout(kept.timer);
 		claim.release = kept.release;
 		claim.grantedTime = kept.grantedTime;
 		kept.onLost = () => lost(key, claim);
+		// The hold's name was itself renamed away, and a network made since under it.
+		if (draftRetired(claim.project, claim.network))
+			void reviveDraft(claim.project, claim.network);
 		setDraftAccess(claim.project, claim.network, "writer");
 		return;
 	}
@@ -1213,8 +1219,8 @@ export async function reserveDraft(
 	const manager = locks();
 	const key = draftKey(project, to);
 	if (!(await draftDecided(project, from))) return "refused";
-	if (manager === undefined || draftAccess(project, from) !== "writer")
-		return unreserved;
+	if (manager === undefined) return unreserved;
+	if (draftAccess(project, from) !== "writer") return "refused";
 	if (claims.has(key) || reserved.has(key)) return "refused";
 	let kept: Reserved | undefined;
 	return new Promise((answered) => {
@@ -1224,11 +1230,12 @@ export async function reserveDraft(
 				return new Promise<void>((release) => {
 					const ours: Reserved = {
 						release,
+						fenced: false,
 						grantedTime: Date.now(),
 						onLost: () => {
 							if (reserved.get(key) !== ours) return;
 							reserved.delete(key);
-							setDraftAccess(project, to, undefined);
+							if (!claims.has(key)) setDraftAccess(project, to, undefined);
 						},
 					};
 					kept = ours;
@@ -1252,10 +1259,21 @@ export async function reserveDraft(
 						() => {
 							unmarked = true;
 						},
-					).then((fenced) => {
+					).then(async (fenced) => {
+						// A steal's notice can reach this tab after the new holder's grant.
+						const holds =
+							fenced &&
+							(await Promise.all([
+								holderOf(manager, draftKey(project, from)),
+								selfId(manager),
+							]).then(
+								([holder, here]) => here === undefined || holder === here,
+								() => true,
+							));
 						if (
-							!fenced ||
+							!holds ||
 							reserved.get(key) !== ours ||
+							claims.has(key) ||
 							draftAccess(project, from) !== "writer"
 						) {
 							letGo();
@@ -1263,6 +1281,7 @@ export async function reserveDraft(
 						}
 						// While it holds the lock, before a claim adopts it: so an edit made
 						// as the renamed page loads lands.
+						ours.fenced = true;
 						setDraftAccess(project, to, "writer");
 						answered({
 							token: writerToken(project, to),

@@ -889,6 +889,32 @@ test("closing the tab while a rename in place is sent asks first", async () => {
 	expect(await screen.findByText("Network renamed")).toBeVisible();
 });
 
+test("a rename followed by a page since left does not move a later visit to the old name", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	const read = readOfZonal2030Held();
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Great Britain in 20 zones.");
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+	await read.entered;
+	await userEvent.click(screen.getByRole("link", { name: "Conductor" }));
+	await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+	await act(async () => router.navigate({ href: NETWORK }));
+	await screen.findByText("Great Britain in 20 zones.");
+
+	// Act
+	await act(async () => read.answer());
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(router.state.location.pathname).toBe(NETWORK);
+});
+
 test("a reader that leaves while it follows a rename reads no name the network is renamed to after", async () => {
 	// Arrange
 	void anotherTab().locks.request(
