@@ -354,11 +354,23 @@ class Runner:
             raise RunWroteNoResultsError(run.run_id, run.method)
         try:
             version = self._find_results_version(key, run, record)
-        except (NetworkNotFoundError, VersionNotFoundError) as gone:
+        except VersionNotFoundError as moved:
+            if self.networks.keeps_history:
+                raise UnknownResultError(run_id) from moved
+            version = self._find_results_version_again(key, run)
+        except NetworkNotFoundError as gone:
             raise UnknownResultError(run_id) from gone
         if version is None:
             raise UnknownResultError(run_id)
         return key, version
+
+    def _find_results_version_again(self, key: NetworkKey, run: Run) -> VersionId | None:
+        """Where only one version is kept, a save between the record's read and the read of
+        its run values moves the record to a fresh version id."""
+        try:
+            return self._find_results_version(key, run, self._get_record_of_run(run, key))
+        except (NetworkNotFoundError, VersionNotFoundError) as gone:
+            raise UnknownResultError(run.run_id) from gone
 
     def _get_record_of_run(self, run: Run, key: NetworkKey) -> NetworkRecord:
         version_id = run.output_version_id if self.networks.keeps_history else None
@@ -378,7 +390,7 @@ class Runner:
         if self.networks.keeps_history or record.metadata.get(RESULTS_RUN_ID) != run.run_id:
             return False
         stored = record.version.version_id
-        if stored == run.output_version_id or not self.networks.keeps_run_values:
+        if stored == run.output_version_id:
             return True
         # A whole-network save keeps the results, and the run id with them, but not the
         # run values.

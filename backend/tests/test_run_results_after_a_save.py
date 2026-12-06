@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import json
-
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import RunRequest, UnknownResultError, WarehouseKind
+from tz_ps_datawarehouse import RunRequest, UnknownResultError
 from tz_ps_models import (
     RESULTS_RUN_ID,
     DerivedValue,
@@ -18,8 +16,6 @@ from tz_ps_models import (
 
 from tests.support.waits import wait_until
 from tz_ps_conductor.dependencies import (
-    ENV_VAR,
-    clear_dependencies,
     get_evaluation_lock,
     get_runner,
     get_series_staging_space,
@@ -30,10 +26,7 @@ from tz_ps_conductor.project import Project
 
 
 @pytest.fixture
-def project(monkeypatch: pytest.MonkeyPatch) -> Project:
-    storage = {"warehouse_kind": WarehouseKind.NON_VERSIONED.value}
-    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
-    clear_dependencies()
+def project(unversioned: None) -> Project:
     return Project.build_factory(
         get_warehouse(), get_series_staging_space(), get_evaluation_lock()
     ).create("acme")

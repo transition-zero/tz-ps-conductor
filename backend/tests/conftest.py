@@ -185,6 +185,15 @@ def storage_by_backend(versioned_storage: dict[str, object]) -> dict[str, dict[s
     }
 
 
+@pytest.fixture
+def unversioned(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Request it before any fixture that reaches the warehouse, which reads the config
+    once."""
+    storage = {"warehouse_kind": WarehouseKind.NON_VERSIONED.value}
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
+    clear_dependencies()
+
+
 @pytest.fixture(autouse=True)
 def isolated_dependencies(
     isolated_home: Path, monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]

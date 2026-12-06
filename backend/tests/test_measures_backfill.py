@@ -3,7 +3,6 @@ worked out in a solve process, and keeps the measures it held."""
 
 from __future__ import annotations
 
-import json
 from dataclasses import replace
 from typing import Any
 
@@ -11,12 +10,7 @@ import pytest
 import tz_ps_calliope
 import tz_ps_pypsa
 from dbos import DBOS, WorkflowStatusString
-from tz_ps_datawarehouse import (
-    RunRequest,
-    StorageConfig,
-    WarehouseKind,
-    build_solved_network_writer,
-)
+from tz_ps_datawarehouse import RunRequest, StorageConfig, build_solved_network_writer
 from tz_ps_durable_runner import (
     APPLICATION_VERSION,
     get_measures_backfill_result,
@@ -42,8 +36,6 @@ from tz_ps_runner import HandoverSpace, LocalProcessSolver, Runner, UnknownSolve
 from tests.support.waits import wait_until
 from tz_ps_conductor import dependencies
 from tz_ps_conductor.dependencies import (
-    ENV_VAR,
-    clear_dependencies,
     get_config,
     get_evaluation_lock,
     get_object_store,
@@ -187,20 +179,29 @@ def _fail_backfill(
     assert written == (run_id, (), FAILURE)
 
 
-@pytest.fixture
-def unversioned(monkeypatch: pytest.MonkeyPatch) -> None:
-    storage = {"warehouse_kind": WarehouseKind.NON_VERSIONED.value}
-    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
-    clear_dependencies()
-
-
-def _save_derived_values(name: str) -> None:
+def _save_derived_values(name: str, statistic: str = "total") -> None:
     project = Project.build_factory(
         get_warehouse(), get_series_staging_space(), get_evaluation_lock()
     ).get("acme")
     project.update_derived_values(
-        name, [DerivedValue(name="total", expression="sum(Generator.p)")], title="add a statistic"
+        name, [DerivedValue(name=statistic, expression="sum(Generator.p)")], title="a statistic"
     )
+
+
+def _save_during_the_first_run_values_read(runner: Runner, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Between the record's read and its run values' read, a save moves the record to a
+    fresh version id."""
+    networks_type = type(runner.networks)
+    list_run_value_names = networks_type.list_run_value_names
+    saved: list[bool] = []
+
+    def save_then_list(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if not saved:
+            saved.append(True)
+            _save_derived_values("old", statistic="moved")
+        return list_run_value_names(self, *args, **kwargs)
+
+    monkeypatch.setattr(networks_type, "list_run_value_names", save_then_list)
 
 
 def _list_stored_measures(runner: Runner, name: str) -> set[str]:
@@ -293,6 +294,41 @@ def test_a_save_that_keeps_the_values_while_measures_are_worked_out_still_gets_t
 
     # Assert
     assert saved
+    assert (set(written.measures), written.failure) == (set(EVERY_MEASURE) - {HELD}, None)
+    assert _list_stored_measures(runner, "old") == set(EVERY_MEASURE)
+
+
+@pytest.fixture
+def run_moved_during_its_lookup(
+    runner: Runner, run_holding_one_measure: str, monkeypatch: pytest.MonkeyPatch
+) -> str:
+    _save_derived_values("old")
+    _save_during_the_first_run_values_read(runner, monkeypatch)
+    return run_holding_one_measure
+
+
+def _list_statistics(runner: Runner) -> list[str]:
+    record = runner.networks.get_record(NetworkKey(project="acme", name="old"))
+    return [held.name for held in record.derived_values]
+
+
+@pytest.mark.usefixtures("unversioned")
+def test_a_save_during_a_runs_lookup_still_lists_it_as_missing_measures(
+    runner: Runner, backfill: MeasuresBackfill, run_moved_during_its_lookup: str
+) -> None:
+    listed = backfill.list_runs_missing_measures()
+
+    assert _list_statistics(runner) == ["moved"]
+    assert listed == [run_moved_during_its_lookup]
+
+
+@pytest.mark.usefixtures("unversioned")
+def test_a_save_during_a_runs_lookup_still_lands_its_measures(
+    runner: Runner, backfill: MeasuresBackfill, run_moved_during_its_lookup: str
+) -> None:
+    written = backfill.write_missing_measures(run_moved_during_its_lookup)
+
+    assert _list_statistics(runner) == ["moved"]
     assert (set(written.measures), written.failure) == (set(EVERY_MEASURE) - {HELD}, None)
     assert _list_stored_measures(runner, "old") == set(EVERY_MEASURE)
 
