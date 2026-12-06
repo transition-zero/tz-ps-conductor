@@ -424,7 +424,8 @@ def _build_in_horizon(plan: AggregatePlan) -> str:
     """A row whose timestep the horizon does not hold reaches no cell on either path: the
     engine joins the axis and the statement joins the weights. The bitstring below counts
     only these, because a timestep past the horizon is outside the range it covers."""
-    return f"timestep_index BETWEEN 0 AND {int(plan.timestep_count) - 1}"
+    first = int(plan.first_timestep)
+    return f"timestep_index BETWEEN {first} AND {first + int(plan.timestep_count) - 1}"
 
 
 def _build_counted_timesteps(plan: AggregatePlan, inside: str) -> str:
@@ -432,7 +433,8 @@ def _build_counted_timesteps(plan: AggregatePlan, inside: str) -> str:
     bitstring holds one bit per timestep, so two rows of one timestep light one bit."""
     if plan.timestep_count < 1:
         return "0"
-    held = f"bitstring_agg(timestep_index, 0, {int(plan.timestep_count) - 1})"
+    first = int(plan.first_timestep)
+    held = f"bitstring_agg(timestep_index, {first}, {first + int(plan.timestep_count) - 1})"
     return f"coalesce(bit_count({held} FILTER (WHERE {inside})), 0)"
 
 

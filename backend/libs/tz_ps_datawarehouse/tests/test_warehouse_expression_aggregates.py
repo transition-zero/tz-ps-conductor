@@ -135,6 +135,8 @@ class _Facts:
         self._length = length
         self._names = tuple(names)
 
+    first_timestep = 0
+
     @property
     def timestep_count(self) -> int:
         return self._length
@@ -437,7 +439,8 @@ def test_a_formula_over_one_component_opens_no_file_of_another_group(
     )
 
     assert corrupted
-    assert answer.value == pytest.approx(LONG * (LONG + 1) / 2)
+    (cell,) = answer.cells
+    assert cell.value == pytest.approx(LONG * (LONG + 1) / 2)
 
 
 def test_a_formula_over_one_component_extracts_the_files_of_its_group(
@@ -455,7 +458,8 @@ def test_a_formula_over_one_component_extracts_the_files_of_its_group(
         KEY, _build_plan("sum(Load.p_set)", LONG, ("north",))
     )
 
-    assert answer.value == pytest.approx(LONG * (LONG + 1) / 2)
+    (cell,) = answer.cells
+    assert cell.value == pytest.approx(LONG * (LONG + 1) / 2)
     if not keeps_every_version:
         assert extracted == []
         return
@@ -492,7 +496,8 @@ def test_a_formula_answers_the_whole_series_where_its_group_file_holds_another(
         KEY, _build_plan("sum(Load.p_set)", LONG, ("north",))
     )
 
-    assert answer.value == pytest.approx(LONG * (LONG + 1) / 2)
+    (cell,) = answer.cells
+    assert cell.value == pytest.approx(LONG * (LONG + 1) / 2)
 
 
 def test_a_formula_over_an_attribute_whose_name_reads_as_a_timestamp_reads_its_series(
@@ -512,4 +517,5 @@ def test_a_formula_over_an_attribute_whose_name_reads_as_a_timestamp_reads_its_s
         KEY, _build_plan(f"sum(Load.{_TIMESTAMP_ATTRIBUTE})", LONG, ("north",))
     )
 
-    assert answer.value == pytest.approx(2.0 * LONG)
+    (cell,) = answer.cells
+    assert cell.value == pytest.approx(2.0 * LONG)

@@ -108,6 +108,12 @@ class AggregateFacts(ValueSource, Protocol):
     def timestep_count(self) -> int: ...
 
     @property
+    def first_timestep(self) -> int:
+        """Where the ``timestep_count`` timesteps start in the version's own time axis. A
+        window over the version moves it, and each stored row is read from there."""
+        ...
+
+    @property
     def framework(self) -> Framework:
         """Which measures and built-ins the formula's calls name."""
         ...
@@ -320,6 +326,8 @@ class AggregatePlan:
     energy as it is."""
     once: str | None = None
     """As ``ReducedLeaf.once``, for the cells of the formula itself."""
+    first_timestep: int = 0
+    """As ``AggregateFacts.first_timestep``."""
 
 
 GROUPED_AGGREGATES = frozenset({"sum", "max", "min", "count"})
@@ -455,7 +463,7 @@ def _build_plan(
         is_in_mean=reduction == _MEAN,
     )
     built = walk.build(value)
-    walk.make_branch_only_leaves_optional()
+    walk.set_branch_only_leaves_optional()
     if reduction == "sum" and built.hours not in _SUM_HOURS:
         raise _RefusedError(
             UnsupportedPart(
@@ -484,6 +492,7 @@ def _build_plan(
         weighting_name=built.weighting,
         hours=built.hours,
         once=built.once,
+        first_timestep=facts.first_timestep,
     )
 
 
@@ -1116,7 +1125,7 @@ class _Walk:
         takes no cell away and a branch reading one alone changes nothing."""
         return frozenset(leaf.alias for leaf in self.given if leaf.is_fallback)
 
-    def make_branch_only_leaves_optional(self) -> None:
+    def set_branch_only_leaves_optional(self) -> None:
         optional = self._build_optional_aliases()
         self.stored[:] = [_build_optional(leaf, optional) for leaf in self.stored]
         self.given[:] = [_build_optional(leaf, optional) for leaf in self.given]

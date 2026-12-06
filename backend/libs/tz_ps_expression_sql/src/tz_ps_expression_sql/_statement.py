@@ -126,7 +126,7 @@ def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
     parts = [
         _build_axis(plan.timestep_count, parameters),
         *(_build_given(leaf, parameters) for leaf in plan.given),
-        *(_build_stored(leaf, parameters) for leaf in plan.stored),
+        *(_build_stored(leaf, plan, parameters) for leaf in plan.stored),
         *(_build_by_timestep(leaf, parameters) for leaf in plan.by_timestep),
         *(_build_reduced(leaf, plan, parameters) for leaf in plan.reduced),
         _build_components(
@@ -212,21 +212,22 @@ def _build_given(leaf: GivenLeaf, parameters: list[object]) -> str:
     return f"{leaf.alias} AS (SELECT {', '.join(columns)})"
 
 
-def _build_stored(leaf: StoredLeaf, parameters: list[object]) -> str:
+def _build_stored(leaf: StoredLeaf, plan: AggregatePlan, parameters: list[object]) -> str:
     """A series' gaps stay in, so a leaf that falls back can tell a series of nothing but
     gaps from a component that stores no series. That leaf takes a second part naming the
     components the version stores it for: reading its own rows again instead would make
     DuckDB hold every one of them."""
     table, column = (MEASURES_TABLE, "name") if leaf.is_measure else (SERIES_TABLE, "attribute")
     step = f"{_TIMESTEP} IS NOT NULL" if leaf.is_over_time else f"{_TIMESTEP} IS NULL"
+    columns = f"{_build_component_columns(leaf)}, {_build_moved_timestep(leaf, plan, parameters)}"
     if leaf.component_type is None:
         held = f"WHERE {column} = ? AND {step}"
         parameters.append(leaf.name)
     else:
         held = f"WHERE lower({_COMPONENT_TYPE}) = lower(?) AND {column} = ? AND {step}"
         parameters.extend([leaf.component_type, leaf.name])
-    columns = f"{_build_component_columns(leaf)}, {_TIMESTEP}"
-    parts = [f"{leaf.alias} AS (SELECT {columns}, value FROM {table} {held})"]
+    window = _build_stored_window(leaf, plan, parameters)
+    parts = [f"{leaf.alias} AS (SELECT {columns}, value FROM {table} {held}{window})"]
     if leaf.targets is not None:
         parameters.extend([[key.name for key in leaf.components], list(leaf.targets)])
         parts.append(
@@ -238,6 +239,22 @@ def _build_stored(leaf: StoredLeaf, parameters: list[object]) -> str:
         parameters.extend([leaf.component_type, leaf.name])
         parts.append(f"{_build_names(leaf)} AS ({_build_stored_names(leaf, table, held)})")
     return ", ".join(parts)
+
+
+def _build_moved_timestep(leaf: StoredLeaf, plan: AggregatePlan, parameters: list[object]) -> str:
+    """A row's timestep counted from the plan's first timestep, which the axis and the
+    weighting count from."""
+    if not leaf.is_over_time or not plan.first_timestep:
+        return _TIMESTEP
+    parameters.append(plan.first_timestep)
+    return f"{_TIMESTEP} - ? AS {_TIMESTEP}"
+
+
+def _build_stored_window(leaf: StoredLeaf, plan: AggregatePlan, parameters: list[object]) -> str:
+    if not leaf.is_over_time or not plan.first_timestep:
+        return ""
+    parameters.extend([plan.first_timestep, plan.first_timestep + plan.timestep_count])
+    return f" AND {_TIMESTEP} >= ? AND {_TIMESTEP} < ?"
 
 
 def _build_stored_names(leaf: StoredLeaf, table: str, held: str) -> str:

@@ -74,6 +74,10 @@ class VersionValues:
     def timestep_count(self) -> int:
         return self._window.stop - self._window.start
 
+    @property
+    def first_timestep(self) -> int:
+        return self._window.start
+
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         facts = self._lookup.find_attribute(component_type, attribute)
         if self._hides_results and facts is not None and facts.kind is AttributeKind.RESULT:
@@ -208,12 +212,9 @@ class VersionValues:
 
     def list_measure_components(self, measure: Measure) -> list[tuple[str, str]]:
         """The read keeps the total row of each component and no row over time, which is
-        every component a writer writes: each writes a total for every component before it
-        writes that component's rows over time (``tz_ps_solver_pypsa._measures``,
-        ``tz_ps_solver_calliope._measures``). A read that kept the rows over time would
-        gather one list of the whole horizon for each component, which is the cost this
-        path exists not to pay.
-        """
+        every component a writer writes: each solver writes a total for every component
+        before that component's rows over time. A read that kept the rows over time would
+        gather one list of the whole horizon for each component."""
         table = self._read_run_values(
             RunValuesQuery(
                 names=frozenset({measure.name}),
