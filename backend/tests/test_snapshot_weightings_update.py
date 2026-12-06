@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from typing import Any
 
-import duckdb
 import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import VersionConflictError
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_models.errors import InvalidSnapshotWeightingsError
+from tz_ps_testing.held_statements import refuse_duckdb_outside_held_statements
 
 from tz_ps_conductor import Network, Project
 
@@ -130,7 +130,7 @@ def test_an_update_reads_and_writes_no_series(monkeypatch: pytest.MonkeyPatch) -
 
     # Act
     with monkeypatch.context() as refusing:
-        refusing.setattr(duckdb, "connect", _refuse)
+        refuse_duckdb_outside_held_statements(refusing, _refuse)
         refusing.setattr(StoredSeries, "read", _refuse)
         refusing.setattr(StoredSeries, "write", _refuse)
         refusing.setattr(_git, "extract_series", _refuse)

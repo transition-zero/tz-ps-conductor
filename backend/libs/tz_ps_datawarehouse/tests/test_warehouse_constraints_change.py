@@ -9,7 +9,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import duckdb
 import pytest
 from tz_ps_datawarehouse import ConstraintsChange, NetworkWarehouse, ProjectWarehouse
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
@@ -39,6 +38,7 @@ from tz_ps_models import (
     ValueType,
 )
 from tz_ps_models.expressions import AttributeKind
+from tz_ps_testing.held_statements import refuse_duckdb_outside_held_statements
 
 FRAMEWORK = "constrained_fw"
 
@@ -201,7 +201,7 @@ class TestAConstraintsChange:
     ) -> None:
         # Act
         with monkeypatch.context() as refusing:
-            refusing.setattr(duckdb, "connect", _refuse)
+            refuse_duckdb_outside_held_statements(refusing, _refuse)
             refusing.setattr(StoredSeries, "read", _refuse)
             refusing.setattr(StoredSeries, "write", _refuse)
             refusing.setattr(_git, "extract_series", _refuse)
