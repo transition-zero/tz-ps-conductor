@@ -1,10 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
-import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { type ReactNode, useId, useRef, useState } from "react";
+import {
+	type Dispatch,
+	type ReactNode,
+	type SetStateAction,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import type { DataGridHandle } from "@/components/data-grid";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
@@ -13,17 +18,17 @@ import { BuiltInTable } from "@/features/statistics/built-in-table";
 import { CustomStatistics } from "@/features/statistics/custom-statistics";
 import { ResultsExpired } from "@/features/statistics/results-expired";
 import {
+	type BuiltInStatistics,
+	useBuiltInStatistics,
+} from "@/features/statistics/use-built-in-statistics";
+import {
 	BY_COMPONENT_TYPE,
-	grouping,
 	groupings,
-	groupKeys,
-	isResultsExpired,
 	keyLabel,
-	measureLabel,
 	measuresQueryOptions,
 	type StatisticsFilters,
 } from "@/features/statistics/utils";
-import { isApiNotFound, problemOf } from "@/lib/errors";
+import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -134,15 +139,10 @@ function StatisticsTabBuiltIn({
 	onGroupChange: (group: string) => void;
 }) {
 	const { t } = useLingui();
-	const runId = network.results_run_id ?? undefined;
-	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
-	const runMeasures = capabilities.data?.run_measures;
-	const vocabulary = useQuery({
-		...getGetFrameworkConstraintVocabularyQueryOptions(network.framework),
-		enabled: runId !== undefined && runMeasures?.is_available === true,
-	});
+	const [filters, setFilters] = useState<StatisticsFilters>({});
+	const built = useBuiltInStatistics(network, { group, filters });
 	let content: ReactNode;
-	if (runId === undefined)
+	if (built.stage === "unsolved")
 		content = (
 			<StatisticsTabState title={t`No built-in statistics yet`}>
 				{earlier
@@ -150,40 +150,29 @@ function StatisticsTabBuiltIn({
 					: t`Solve the network to see its statistics.`}
 			</StatisticsTabState>
 		);
-	else if (runMeasures === undefined)
-		content = capabilities.error ? (
+	else if (built.stage === "loading") content = <StatisticsTabLoading />;
+	else if (built.stage === "failed")
+		content = (
 			<ReadFailed
 				title={t`Couldn't read the statistics.`}
-				error={capabilities.error}
-				onRetry={() => void capabilities.refetch()}
+				error={built.error}
+				onRetry={built.retry}
 			/>
-		) : (
-			<StatisticsTabLoading />
 		);
-	else if (!runMeasures.is_available)
+	else if (built.stage === "unavailable")
 		content = (
 			<StatisticsTabState title={t`No built-in statistics here`}>
-				{runMeasures.detail}
+				{built.detail}
 			</StatisticsTabState>
-		);
-	else if (vocabulary.data === undefined)
-		content = vocabulary.error ? (
-			<ReadFailed
-				title={t`Couldn't read the statistics.`}
-				error={vocabulary.error}
-				onRetry={() => void vocabulary.refetch()}
-			/>
-		) : (
-			<StatisticsTabLoading />
 		);
 	else
 		content = (
 			<StatisticsTabTable
 				network={network}
-				runId={runId}
 				earlier={earlier}
-				measureKeys={vocabulary.data.measure_keys}
-				group={group}
+				built={built}
+				filters={filters}
+				onFiltersChange={setFilters}
 				onGroupChange={onGroupChange}
 			/>
 		);
@@ -199,87 +188,47 @@ function StatisticsTabBuiltIn({
 
 function StatisticsTabTable({
 	network,
-	runId,
 	earlier,
-	measureKeys,
-	group,
+	built: { runId, measureKeys, shown, view, updating, exportable, notes },
+	filters,
+	onFiltersChange,
 	onGroupChange,
 }: {
 	network: Network;
-	runId: string;
 	earlier: boolean;
-	measureKeys: readonly string[];
-	group: string | undefined;
+	built: Extract<BuiltInStatistics, { stage: "ready" }>;
+	filters: StatisticsFilters;
+	onFiltersChange: Dispatch<SetStateAction<StatisticsFilters>>;
 	onGroupChange: (group: string) => void;
 }) {
 	const { t, i18n } = useLingui();
-	const [filters, setFilters] = useState<StatisticsFilters>({});
 	const grid = useRef<DataGridHandle>(null);
 	const readOnly = useReadOnlyVersion();
-	const shown = grouping(measureKeys, group);
-	const measures = useQuery({
-		...measuresQueryOptions(runId, { group_by: groupKeys(shown), filters }),
-		placeholderData: keepPreviousData,
-	});
 	const offered = groupings(measureKeys).map((value) => ({
 		value,
 		label: keyLabel(i18n, value),
 	}));
-	const updating = measures.isPlaceholderData;
-	const expired = isResultsExpired(measures.error);
-	const failedAgain =
-		measures.error !== null && !expired && measures.data !== undefined;
-	const notes = [
-		...(updating ? [{ text: t`Updating the table…`, retry: false }] : []),
-		...(failedAgain
-			? [
-					{
-						text: [
-							t`Couldn't read the statistics.`,
-							problemOf(measures.error)?.detail,
-						]
-							.filter(Boolean)
-							.join(" "),
-						retry: true,
-					},
-				]
-			: []),
-		...(measures.data?.measures_computing.length
-			? [
-					{
-						text: t`Still being worked out from the solve: ${measures.data.measures_computing
-							.map((each) => measureLabel(i18n, each))
-							.join(", ")}`,
-						retry: false,
-					},
-				]
-			: []),
-		...(measures.data?.measures_unavailable ?? []).map(({ name, detail }) => ({
-			text: t`${measureLabel(i18n, name)}: ${detail}`,
-			retry: false,
-		})),
-	];
 	const version =
 		earlier && readOnly !== null ? `-v${readOnly.version_number}` : "";
 	let body: ReactNode;
-	if (expired)
-		body = <ResultsExpired error={measures.error} earlier={earlier} />;
-	else if (measures.error && !failedAgain)
+	if (view.kind === "expired")
+		body = <ResultsExpired error={view.error} earlier={earlier} />;
+	else if (view.kind === "failed")
 		body = (
 			<ReadFailed
 				title={t`Couldn't read the statistics.`}
-				error={measures.error}
-				onRetry={() => void measures.refetch()}
+				error={view.error}
+				onRetry={view.retry}
 			/>
 		);
-	else if (measures.data === undefined) body = <StatisticsTabLoading />;
+	else if (view.kind === "loading") body = <StatisticsTabLoading />;
 	else
 		body = (
 			<div
 				aria-busy={updating}
 				className={cn("transition-opacity", updating && "opacity-60")}
 			>
-				<BuiltInTable ref={grid} measures={measures.data} className="h-128" />
+				<BuiltInTable ref={grid} measures={view.measures} className="h-128" />
 			</div>
 		);
 	return (
@@ -314,7 +263,7 @@ function StatisticsTabTable({
 							filterKey={key}
 							chosen={filters[key] ?? []}
 							onChange={(values) =>
-								setFilters(({ [key]: _left, ...others }) =>
+								onFiltersChange(({ [key]: _left, ...others }) =>
 									values.length === 0 ? others : { ...others, [key]: values },
 								)
 							}
@@ -323,7 +272,7 @@ function StatisticsTabTable({
 				</search>
 				<Button
 					variant="outline"
-					disabled={measures.data === undefined || updating || expired}
+					disabled={!exportable}
 					onClick={() =>
 						grid.current?.exportCsv({
 							fileName: `${network.name}${version}-statistics-by-${shown}`,
@@ -344,11 +293,7 @@ function StatisticsTabTable({
 					<p key={text} className="flex flex-wrap items-center gap-x-2">
 						{text}
 						{retry && (
-							<Button
-								variant="link"
-								size="xs"
-								onClick={() => void measures.refetch()}
-							>
+							<Button variant="link" size="xs" onClick={retry}>
 								{t`Try again`}
 							</Button>
 						)}

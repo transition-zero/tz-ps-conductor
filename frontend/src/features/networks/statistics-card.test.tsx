@@ -18,7 +18,7 @@ import {
 	getGetRunResponseMock,
 	getQueryRunMeasuresMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { delay } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { arrange, CALLIOPE, NETWORK } from "@/test/components";
@@ -32,7 +32,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { server } from "@/test/server";
+import { capabilities, server } from "@/test/server";
 
 type Component = Record<string, string | null>;
 
@@ -230,6 +230,82 @@ const listed = ({
 	description,
 });
 
+const BOTH: DerivedValueResult = {
+	name: "Dispatch",
+	expression: "supply(Generator) + withdrawal(Store)",
+	unit: "MW",
+	description: "",
+	value: {
+		dimensions: ["components", "time"],
+		rows: [
+			{
+				component_type: "Generator",
+				component: "North",
+				total: 30,
+				values: [10, 20],
+			},
+			{
+				component_type: "Store",
+				component: "North",
+				total: 12,
+				values: [5, 7],
+			},
+			{
+				component_type: "Generator",
+				component: "South",
+				total: 1,
+				values: [1, null],
+			},
+			{ component_type: "Store", component: "South", total: 2, values: [1, 1] },
+		],
+	},
+	problem: null,
+};
+
+const NEEDS_MEASURE: DerivedValueResult = {
+	name: "Supply total",
+	expression: "sum(supply(Generator))",
+	unit: "MWh",
+	description: "",
+	value: null,
+	problem: {
+		severity: "error",
+		message: "supply needs run values, which this server does not keep.",
+		position: null,
+		end: null,
+	},
+};
+
+const OTHER_RUN: Fake = {
+	components: [
+		{
+			group: {
+				component_type: "Generator",
+				component: "S1 solar",
+				carrier: "solar",
+				bus: "Z9",
+			},
+			totals: { optimal_capacity: 70, supply: 90 },
+		},
+	],
+	units: PYPSA_RUN.units,
+};
+
+const THIRD_RUN: Fake = {
+	components: [
+		{
+			group: {
+				component_type: "Generator",
+				component: "H1 hydro",
+				carrier: "hydro",
+				bus: "Z8",
+			},
+			totals: { optimal_capacity: 33, supply: 44 },
+		},
+	],
+	units: PYPSA_RUN.units,
+};
+
 const TIMESTEPS = ["2030-01-01 00:00", "2030-01-01 01:00"];
 
 const downloads = captureDownloads();
@@ -262,28 +338,34 @@ const version = (number: number): NetworkVersion => ({
 	status: "succeeded",
 });
 
+interface Live {
+	computing: string[];
+	failing: boolean;
+}
+
 interface SetUp {
 	calliope?: boolean;
 	solved?: boolean;
-	statistics?: DerivedValueResult[];
-	computing?: string[];
-	respond?: (query: MeasureQuery) => RunMeasures | Promise<RunMeasures>;
+	statistics?: DerivedValueResult[] | (() => DerivedValueResult[]);
+	live?: Live;
+	respond?: (query: MeasureQuery) => RunMeasures | Response;
 }
 
 function setUp({
 	calliope = false,
 	solved = true,
 	statistics = [],
-	computing = [],
+	live = { computing: [], failing: false },
 	respond,
 }: SetUp = {}) {
 	const run = calliope ? CALLIOPE_RUN : PYPSA_RUN;
+	const read = typeof statistics === "function" ? statistics : () => statistics;
 	const network = arrange({
 		...(calliope && { framework: "calliope", types: CALLIOPE }),
 		counts: {},
 		versionCounts: {},
 		resultsRunId: solved ? "run-1" : null,
-		derivedValues: statistics.map(listed),
+		derivedValues: read().map(listed),
 		versions: [version(6), version(7)],
 	});
 	measureKeys(calliope ? ["nodes", "techs"] : ["carrier", "bus"]);
@@ -292,32 +374,28 @@ function setUp({
 		getQueryRunMeasuresMockHandler(async ({ params, request }) => {
 			const query = (await request.json()) as MeasureQuery;
 			reads.push({ run: String(params.id), query });
-			return respond?.(query) ?? answer(run, query, { computing });
+			if (live.failing)
+				throw problem(
+					500,
+					"/problems/internal",
+					"The warehouse did not answer.",
+				);
+			const answered =
+				respond?.(query) ?? answer(run, query, { computing: live.computing });
+			if (answered instanceof Response) throw answered;
+			return answered;
 		}),
 		getGetNetworkDerivedValueResultsMockHandler(
-			computing.length > 0
-				? {
-						version_id: "v7",
-						authoring_run_id: "run-1",
-						timesteps: TIMESTEPS,
-						derived_values: statistics.map((each) => ({
-							...each,
-							value: { dimensions: [], rows: [] },
-							problem: null,
-						})),
-						measures_computing: [],
-						measures_unavailable: [],
-						is_live: true,
-					}
-				: ({
-						version_id: "v7",
-						authoring_run_id: "run-1",
-						timesteps: TIMESTEPS,
-						derived_values: statistics,
-						measures_computing: [],
-						measures_unavailable: [],
-						is_live: true,
-					} satisfies DerivedValueResults),
+			() =>
+				({
+					version_id: "v7",
+					authoring_run_id: "run-1",
+					timesteps: TIMESTEPS,
+					derived_values: read(),
+					measures_computing: [],
+					measures_unavailable: [],
+					is_live: true,
+				}) satisfies DerivedValueResults,
 		),
 		getGetRunMockHandler(
 			getGetRunResponseMock({
@@ -329,17 +407,25 @@ function setUp({
 			}),
 		),
 	);
-	return { network, reads };
+	return { network, reads, live };
 }
+
+const problem = (status: number, type: string, detail: string) =>
+	HttpResponse.json(
+		{ type, title: "Refused", status, detail },
+		{ status, headers: { "content-type": "application/problem+json" } },
+	);
 
 // The network at any earlier version holds `run`; the current one holds run-1.
 function atEarlierVersion(
-	run: string | null | ((version: string) => string | null),
+	run: string | null,
+	calliope = false,
+	statistics: DerivedValueResult[] = [],
 ) {
 	const current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
-		framework: "pypsa",
+		framework: calliope ? "calliope" : "pypsa",
 		version_id: "v7",
 		status: "succeeded",
 		timesteps: [],
@@ -355,11 +441,30 @@ function atEarlierVersion(
 				: {
 						...current,
 						version_id: asked,
-						results_run_id: typeof run === "function" ? run(asked) : run,
+						results_run_id: run,
+						derived_values: statistics.map(listed),
 					};
 		}),
 	);
 }
+
+function withoutRunValues() {
+	server.use(
+		getGetCapabilitiesMockHandler({
+			...capabilities(),
+			run_measures: {
+				is_available: false,
+				reason: "storage-keeps-no-measures",
+				detail: "This warehouse keeps no run measures.",
+			},
+		}),
+	);
+}
+
+const FRAMEWORKS = [
+	["PyPSA", false, "Carrier"],
+	["Calliope", true, "Tech"],
+] as const;
 
 const card = () => screen.findByRole("region", { name: "Statistics" });
 const table = () => screen.getByRole("grid", { name: "Built-in statistics" });
@@ -369,6 +474,17 @@ async function open(location = NETWORK) {
 	const rendered = await renderWithRouter({ initialLocation: location });
 	await screen.findByRole("heading", { level: 1, name: "zonal" });
 	return rendered;
+}
+
+const advance = (ms: number) =>
+	act(async () => vi.advanceTimersByTimeAsync(ms));
+
+// A read answers in real time, so a poll that follows one is due only once it has.
+async function advanceUntil(done: () => boolean) {
+	for (let at = 0; at < 30 && !done(); at++) {
+		await advance(RUN_POLL_MS);
+		await new Promise((settle) => setTimeout(settle, 50));
+	}
 }
 
 test("the Statistics card sits between the Network and Constraints cards", async () => {
@@ -444,8 +560,9 @@ test("Group by regroups the table, and Open table opens the tab at that grouping
 	const { reads } = setUp();
 	await open();
 	await waitFor(() => expect(tableText()).toHaveLength(3));
-	const open_ = within(await card()).getByRole("link", { name: "Open table" });
-	expect(open_).toHaveAttribute("href", `${NETWORK}/statistics?group=carrier`);
+	expect(
+		within(await card()).getByRole("link", { name: "Open table" }),
+	).toHaveAttribute("href", `${NETWORK}/statistics?group=carrier`);
 
 	// Act
 	await userEvent.click(
@@ -490,9 +607,9 @@ test("Export CSV writes the table the card shows", async () => {
 	]);
 });
 
-test("each custom statistic is listed with its expression, and a figure shows its value", async () => {
+test("each custom statistic is listed with its expression, a figure shows its value, and the others say how much they hold and in what unit", async () => {
 	// Arrange
-	setUp({ statistics: [WIND_SHARE, BY_COMPONENT, OVER_TIME] });
+	setUp({ statistics: [WIND_SHARE, BY_COMPONENT, OVER_TIME, BOTH] });
 
 	// Act
 	await open();
@@ -504,8 +621,9 @@ test("each custom statistic is listed with its expression, and a figure shows it
 	const rows = within(list).getAllByRole("listitem");
 	expect(rows.map((row) => row.textContent)).toEqual([
 		`Wind share${WIND_SHARE.expression}42.5%`,
-		`Capacity by component${BY_COMPONENT.expression}4 components`,
-		`System price${OVER_TIME.expression}2 values`,
+		`Capacity by component${BY_COMPONENT.expression}4 componentsMW`,
+		`System price${OVER_TIME.expression}2 values£/MWh`,
+		`Dispatch${BOTH.expression}4 components · 2 timestepsMW`,
 	]);
 	expect(
 		within(rows[1] as HTMLElement).getByRole("link", { name: "4 components" }),
@@ -527,10 +645,13 @@ test("a custom statistic with a problem shows it in place of a value", async () 
 	).toBeVisible();
 });
 
-test("while the solve's measures are worked out, a custom statistic says it is still being worked out", async () => {
+test("while the solve's measures are worked out, a statistic that has no value yet says it is still being worked out", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
-	setUp({ statistics: [WIND_SHARE], computing: ["supply"] });
+	setUp({
+		statistics: () => [{ ...WIND_SHARE, value: { dimensions: [], rows: [] } }],
+		live: { computing: ["supply"], failing: false },
+	});
 
 	// Act
 	await open();
@@ -539,39 +660,16 @@ test("while the solve's measures are worked out, a custom statistic says it is s
 	expect(
 		await within(await card()).findByText("Still being worked out"),
 	).toBeVisible();
-	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await advance(RUN_POLL_MS);
 	expect(within(await card()).queryByRole("alert")).toBeNull();
 });
 
-test("a version no solve wrote says so, and reads no statistics", async () => {
+test("while the solve's measures are worked out, a statistic's own problem still shows as its problem", async () => {
 	// Arrange
-	const { reads } = setUp({ solved: false, statistics: [WIND_SHARE, FAILING] });
-
-	// Act
-	await open();
-
-	// Assert
-	const body = within(await card());
-	expect(
-		await body.findByText(
-			"This version has no solve yet. Its statistics show once it is solved.",
-		),
-	).toBeVisible();
-	expect(
-		body.getByText("2 custom statistics are waiting for a solve"),
-	).toBeVisible();
-	expect(body.queryByRole("grid")).toBeNull();
-	expect(body.queryByRole("button", { name: "Export CSV" })).toBeNull();
-	expect(reads).toEqual([]);
-});
-
-test("while the table is read, the card shows a loading state", async () => {
-	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
 	setUp({
-		respond: async (query) => {
-			await delay("infinite");
-			return answer(PYPSA_RUN, query);
-		},
+		statistics: [FAILING],
+		live: { computing: ["supply"], failing: false },
 	});
 
 	// Act
@@ -579,110 +677,286 @@ test("while the table is read, the card shows a loading state", async () => {
 
 	// Assert
 	expect(
-		await within(await card()).findByRole("status", {
-			name: "Loading statistics",
-		}),
-	).toBeVisible();
-	expect(screen.queryByRole("grid")).toBeNull();
-});
-
-test("a server that keeps no run values says so, and lists the custom statistics as needing them", async () => {
-	// Arrange
-	setUp({ statistics: [WIND_SHARE] });
-	server.use(
-		getGetCapabilitiesMockHandler({
-			network_history: { is_available: true, reason: "configured", detail: "" },
-			run_measures: {
-				is_available: false,
-				reason: "storage-keeps-no-measures",
-				detail: "This warehouse keeps no run measures.",
-			},
-			network_files: {
-				is_available: true,
-				reason: "configured",
-				detail: "",
-				formats: [],
-			},
-			mcp_server: { is_available: false, reason: "configured", detail: "" },
-		}),
-	);
-
-	// Act
-	await open();
-
-	// Assert
-	const body = within(await card());
-	expect(
-		await body.findByText(
-			"Built-in statistics need run values, which this server does not keep.",
-		),
-	).toBeVisible();
-	expect(body.getByText("This warehouse keeps no run measures.")).toBeVisible();
-	const row = body.getByRole("listitem");
-	expect(row).toHaveTextContent(
-		`Wind share${WIND_SHARE.expression}Needs run values`,
-	);
-	expect(body.queryByRole("grid")).toBeNull();
-});
-
-test("an earlier version's card is read only, reads that version's solve and opens the tab at that version", async () => {
-	// Arrange
-	atEarlierVersion("run-3");
-	const { reads } = setUp();
-	atEarlierVersion("run-3");
-
-	// Act
-	await open(`${NETWORK}/versions/v6`);
-
-	// Assert
-	const body = within(await card());
-	expect(await body.findByText("v3 · read only")).toBeVisible();
-	await waitFor(() => expect(tableText()).toHaveLength(3));
-	expect(reads.map(({ run }) => run)).toEqual(["run-3"]);
-	expect(body.getByRole("link", { name: "Open table" })).toHaveAttribute(
-		"href",
-		`${NETWORK}/versions/v6/statistics?group=carrier`,
-	);
-});
-
-test("an earlier version no solve wrote says so", async () => {
-	// Arrange
-	setUp();
-	atEarlierVersion(null);
-
-	// Act
-	await open(`${NETWORK}/versions/v6`);
-
-	// Assert
-	expect(
 		await within(await card()).findByText(
-			"No solve wrote this version's results.",
+			"supply(Generator) is zero everywhere.",
 		),
 	).toBeVisible();
+	expect(within(await card()).queryByText("Still being worked out")).toBeNull();
 });
 
-test("moving to another earlier version never shows the figures of the one left", async () => {
+test("a value read while the measures are worked out says it may change, and the completed value replaces it", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const live = { computing: ["supply"], failing: false };
+	setUp({
+		statistics: () => [
+			live.computing.length > 0
+				? { ...WIND_SHARE, value: figure(0) }
+				: WIND_SHARE,
+		],
+		live,
+	});
+	await open();
+	const body = within(await card());
+	const note = "Values may change while the solve's measures are worked out.";
+	expect(await body.findByText(note)).toBeVisible();
+	expect(body.getByText("0")).toBeVisible();
+
+	// Act
+	live.computing = [];
+	await advanceUntil(() => screen.queryByText("42.5") !== null);
+
+	// Assert
+	expect(await body.findByText("42.5")).toBeVisible();
+	expect(body.queryByText(note)).toBeNull();
+	expect(body.queryByText("0")).toBeNull();
+});
+
+test.each(FRAMEWORKS)(
+	"%s: a version no solve wrote lists its custom statistics by name, offers Open table, and reads no statistics",
+	async (_, calliope) => {
+		// Arrange
+		const { reads } = setUp({
+			calliope,
+			solved: false,
+			statistics: [WIND_SHARE, FAILING],
+		});
+
+		// Act
+		await open();
+
+		// Assert
+		const body = within(await card());
+		expect(
+			await body.findByText(
+				"This version has no solve yet. Its statistics show once it is solved.",
+			),
+		).toBeVisible();
+		expect(body.getAllByRole("listitem").map((row) => row.textContent)).toEqual(
+			[
+				`Wind share${WIND_SHARE.expression}`,
+				`Curtailment share${FAILING.expression}`,
+			],
+		);
+		expect(body.getByRole("link", { name: "Open table" })).toHaveAttribute(
+			"href",
+			`${NETWORK}/statistics?group=component_type`,
+		);
+		expect(body.queryByRole("grid")).toBeNull();
+		expect(body.queryByRole("button", { name: "Export CSV" })).toBeNull();
+		expect(reads).toEqual([]);
+	},
+);
+
+test.each(FRAMEWORKS)(
+	"%s: while the table is read, the card shows a loading state",
+	async (_, calliope) => {
+		// Arrange
+		setUp({ calliope });
+		server.use(
+			getQueryRunMeasuresMockHandler(async () => {
+				await delay("infinite");
+				return answer(PYPSA_RUN, {});
+			}),
+		);
+
+		// Act
+		await open();
+
+		// Assert
+		expect(
+			await within(await card()).findByRole("status", {
+				name: "Loading statistics",
+			}),
+		).toBeVisible();
+		expect(screen.queryByRole("grid")).toBeNull();
+	},
+);
+
+test.each(FRAMEWORKS)(
+	"%s: a server that keeps no run values says so and offers Open table, and each custom statistic still shows its value or its own problem",
+	async (_, calliope) => {
+		// Arrange
+		setUp({ calliope, statistics: [WIND_SHARE, NEEDS_MEASURE] });
+		withoutRunValues();
+
+		// Act
+		await open();
+
+		// Assert
+		const body = within(await card());
+		expect(
+			await body.findByText(
+				"Built-in statistics need run values, which this server does not keep.",
+			),
+		).toBeVisible();
+		expect(
+			body.getByText("This warehouse keeps no run measures."),
+		).toBeVisible();
+		expect(body.getByRole("link", { name: "Open table" })).toHaveAttribute(
+			"href",
+			`${NETWORK}/statistics?group=component_type`,
+		);
+		await waitFor(() =>
+			expect(
+				body.getAllByRole("listitem").map((row) => row.textContent),
+			).toEqual([
+				`Wind share${WIND_SHARE.expression}42.5%`,
+				`Supply total${NEEDS_MEASURE.expression}supply needs run values, which this server does not keep.`,
+			]),
+		);
+		expect(body.queryByRole("grid")).toBeNull();
+	},
+);
+
+test.each(FRAMEWORKS)(
+	"%s: an earlier version's card is read only, reads that version's solve and opens the tab at that version",
+	async (_, calliope, firstColumn) => {
+		// Arrange
+		const { reads } = setUp({ calliope });
+		atEarlierVersion("run-3", calliope);
+
+		// Act
+		await open(`${NETWORK}/versions/v6`);
+
+		// Assert
+		const body = within(await card());
+		expect(await body.findByText("v3 · read only")).toBeVisible();
+		await waitFor(() => expect(tableText()).toHaveLength(3));
+		expect(tableText()[0]?.[0]).toBe(firstColumn);
+		expect(reads.map(({ run }) => run)).toEqual(["run-3"]);
+		expect(body.getByRole("link", { name: "Open table" })).toHaveAttribute(
+			"href",
+			`${NETWORK}/versions/v6/statistics?group=${calliope ? "techs" : "carrier"}`,
+		);
+	},
+);
+
+test("an earlier version's CSV is named for its version", async () => {
 	// Arrange
 	setUp();
-	atEarlierVersion((asked) => (asked === "v6" ? "run-3" : "run-4"));
-	const { router } = await open(`${NETWORK}/versions/v6`);
+	atEarlierVersion("run-3");
+	await open(`${NETWORK}/versions/v6`);
 	await waitFor(() => expect(tableText()).toHaveLength(3));
+
+	// Act
+	await userEvent.click(
+		within(await card()).getByRole("button", { name: "Export CSV" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(downloads[0]?.fileName).toBe("zonal-v3-statistics-by-carrier.csv");
+});
+
+test.each(FRAMEWORKS)(
+	"%s: an earlier version no solve wrote says so, and lists its custom statistics",
+	async (_, calliope) => {
+		// Arrange
+		setUp({ calliope });
+		atEarlierVersion(null, calliope);
+
+		// Act
+		await open(`${NETWORK}/versions/v6`);
+
+		// Assert
+		const body = within(await card());
+		expect(
+			await body.findByText("No solve wrote this version's results."),
+		).toBeVisible();
+		expect(body.queryByText(/Solve the network/)).toBeNull();
+	},
+);
+
+test("an earlier version whose custom statistics were never worked out says no solve wrote its results, and asks for no solve", async () => {
+	// Arrange
+	setUp();
+	atEarlierVersion("run-3", false, [WIND_SHARE]);
+	server.use(
+		getGetNetworkDerivedValueResultsMockHandler(() => {
+			throw problem(409, "/problems/network-not-solved", "Not solved.");
+		}),
+	);
+
+	// Act
+	await open(`${NETWORK}/versions/v6`);
+
+	// Assert
+	const body = within(await card());
+	expect(
+		await body.findByText("No solve wrote this version's results."),
+	).toBeVisible();
+	expect(body.queryByText("Solve the network to see its value.")).toBeNull();
+});
+
+test("moving between versions shows each version's own figures and custom statistics, never the one left", async () => {
+	// Arrange
+	const { network } = setUp({ statistics: [WIND_SHARE] });
+	const own: Record<
+		string,
+		{ run: string; fake: Fake; statistics: DerivedValueResult[] }
+	> = {
+		v6: { run: "run-3", fake: OTHER_RUN, statistics: [BY_COMPONENT] },
+		v5: { run: "run-4", fake: THIRD_RUN, statistics: [OVER_TIME] },
+	};
 	let release = () => {};
 	const held = new Promise<void>((done) => {
 		release = done;
 	});
 	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			const version = asked === null ? undefined : own[asked];
+			return asked === null || version === undefined
+				? network
+				: {
+						...network,
+						version_id: asked,
+						results_run_id: version.run,
+						derived_values: version.statistics.map(listed),
+					};
+		}),
 		getQueryRunMeasuresMockHandler(async ({ params, request }) => {
 			const query = (await request.json()) as MeasureQuery;
 			if (params.id === "run-4") await held;
-			return answer(PYPSA_RUN, query);
+			const fake = Object.values(own).find(
+				({ run }) => run === params.id,
+			)?.fake;
+			return answer(fake ?? PYPSA_RUN, query);
+		}),
+		getGetNetworkDerivedValueResultsMockHandler(async ({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			if (asked === "v5") await held;
+			return {
+				version_id: asked ?? "v7",
+				authoring_run_id: null,
+				timesteps: TIMESTEPS,
+				derived_values:
+					asked === null ? [WIND_SHARE] : (own[asked]?.statistics ?? []),
+				measures_computing: [],
+				measures_unavailable: [],
+				is_live: true,
+			};
 		}),
 	);
+	const { router } = await open();
+	const names = async () =>
+		within(await card())
+			.queryAllByRole("listitem")
+			.map((row) => row.querySelector("span")?.textContent);
+	await waitFor(() => expect(tableText()[1]?.[0]).toBe("gas"));
+	await waitFor(() => expect(names()).resolves.toEqual(["Wind share"]));
 
 	// Act
-	await act(async () => router.navigate({ href: `${NETWORK}/versions/v5` }));
+	await act(async () => router.navigate({ href: `${NETWORK}/versions/v6` }));
 
 	// Assert
+	await waitFor(() => expect(tableText()[1]?.[0]).toBe("solar"));
+	await waitFor(() =>
+		expect(names()).resolves.toEqual(["Capacity by component"]),
+	);
+	expect(within(await card()).queryByText("42.5%")).toBeNull();
+	await act(async () => router.navigate({ href: `${NETWORK}/versions/v5` }));
 	expect(
 		await within(await card()).findByRole("status", {
 			name: "Loading statistics",
@@ -691,6 +965,188 @@ test("moving to another earlier version never shows the figures of the one left"
 	expect(
 		screen.queryByRole("grid", { name: "Built-in statistics" }),
 	).toBeNull();
+	expect(
+		await within(await card()).findByRole("status", {
+			name: "Loading custom statistics",
+		}),
+	).toBeVisible();
+	expect(await names()).toEqual([]);
+	expect(within(await card()).queryByText("4 components")).toBeNull();
 	release();
+	await waitFor(() => expect(tableText()[1]?.[0]).toBe("hydro"));
+	expect(await names()).toEqual(["System price"]);
+	expect(
+		await within(await card()).findByRole("link", { name: "2 values" }),
+	).toBeVisible();
+});
+
+test("a solve whose results are no longer kept says so, and that solving again shows them", async () => {
+	// Arrange
+	setUp({
+		respond: () =>
+			problem(
+				409,
+				"/problems/results-expired",
+				"Run run-1's results are no longer available.",
+			),
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	const alert = await within(await card()).findByRole("alert");
+	expect(alert).toHaveTextContent("This solve's results are no longer kept");
+	expect(alert).toHaveTextContent(
+		"Run run-1's results are no longer available.",
+	);
+	expect(alert).toHaveTextContent(
+		"Solve the network again to see its statistics.",
+	);
+	expect(
+		within(await card()).getByRole("button", { name: "Export CSV" }),
+	).toBeDisabled();
+});
+
+test("a failed read of the table says so, and Try again reads it again", async () => {
+	// Arrange
+	const live = { computing: [], failing: true };
+	setUp({ live });
+	await open();
+	const alert = await within(await card()).findByRole("alert");
+	expect(alert).toHaveTextContent("Couldn't read the statistics.");
+	expect(alert).toHaveTextContent("The warehouse did not answer.");
+
+	// Act
+	live.failing = false;
+	await userEvent.click(
+		within(alert).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(tableText()).toHaveLength(3));
+});
+
+test("a refresh that fails after the table was shown keeps the table and says so, in a region that was already there", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const live = { computing: ["supply"], failing: false };
+	setUp({ live });
+	await open();
+	const status = await within(await card()).findByRole("status", {
+		name: "Table status",
+	});
+	await waitFor(() =>
+		expect(status).toHaveTextContent(
+			"Still being worked out from the solve: Supply",
+		),
+	);
+
+	// Act
+	live.failing = true;
+	await advance(RUN_POLL_MS);
+
+	// Assert
+	await waitFor(() =>
+		expect(status).toHaveTextContent(
+			"Couldn't read the statistics. The warehouse did not answer.",
+		),
+	);
+	expect(tableText()).toHaveLength(3);
+	expect(
+		within(status).getByRole("button", { name: "Try again" }),
+	).toBeVisible();
+	expect(within(await card()).queryByRole("alert")).toBeNull();
+	expect(
+		within(await card()).getByRole("button", { name: "Export CSV" }),
+	).toBeEnabled();
+	live.failing = false;
+	live.computing = [];
+	await advanceUntil(() => !(status.textContent ?? "").includes("Couldn't"));
+	await waitFor(() => expect(status).toHaveTextContent(/^$/));
+});
+
+test("the table's status region is in the card before it has anything to say", async () => {
+	// Arrange
+	setUp();
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() => expect(tableText()).toHaveLength(3));
+	expect(
+		within(await card()).getByRole("status", { name: "Table status" }),
+	).toHaveTextContent(/^$/);
+});
+
+test("a measure the solve could not give is told with why", async () => {
+	// Arrange
+	setUp({
+		respond: (query) => ({
+			...answer(PYPSA_RUN, query, { computing: ["supply"] }),
+			measures_computing: [],
+			measures_unavailable: [
+				{ name: "supply", reason: "backfill-failed", detail: "Out of memory." },
+			],
+		}),
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(screen.getByRole("region", { name: "Statistics" })).getByRole(
+				"status",
+				{ name: "Table status" },
+			),
+		).toHaveTextContent("Supply: Out of memory."),
+	);
+});
+
+test("a failed read of the server's capabilities says so, and Try again reads them again", async () => {
+	// Arrange
+	setUp();
+	server.use(
+		http.get("*/capabilities", () =>
+			problem(500, "/problems/internal", "The server did not say."),
+		),
+	);
+	await open();
+	const alert = await within(await card()).findByRole("alert");
+	expect(alert).toHaveTextContent("Couldn't read the statistics.");
+	expect(alert).toHaveTextContent("The server did not say.");
+
+	// Act
+	server.use(getGetCapabilitiesMockHandler(capabilities()));
+	await userEvent.click(
+		within(alert).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(tableText()).toHaveLength(3));
+});
+
+test("a failed read of the framework's keys says so, and Try again reads them again", async () => {
+	// Arrange
+	setUp();
+	server.use(
+		http.get("*/constraint-vocabulary", () =>
+			problem(500, "/problems/internal", "The framework did not answer."),
+		),
+	);
+	await open();
+	const alert = await within(await card()).findByRole("alert");
+	expect(alert).toHaveTextContent("The framework did not answer.");
+
+	// Act
+	measureKeys(["carrier", "bus"]);
+	await userEvent.click(
+		within(alert).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
 	await waitFor(() => expect(tableText()).toHaveLength(3));
 });

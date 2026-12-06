@@ -84,7 +84,6 @@ export function componentTypeLink(
 			});
 }
 
-/** The Statistics tab grouped by `group`, at `version` or the current one. */
 export function statisticsLink(
 	project: string,
 	name: string,

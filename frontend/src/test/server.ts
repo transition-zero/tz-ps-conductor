@@ -8,7 +8,6 @@ import type {
 	FrameworkFigures,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
-	getGetNetworkDerivedValueResultsMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkSnapshotWeightingsMockHandler,
 	getGetNetworkVersionMockHandler,
@@ -22,7 +21,6 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
-	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkFiguresMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 	getGetFrameworkMockHandler,
@@ -31,10 +29,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getGetRunLogMockHandler,
-	getGetRunMockHandler,
-	getGetRunResponseMock,
 	getListRunsMockHandler,
-	getQueryRunMeasuresMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { getListNetworkViewsMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
 import { setupServer } from "msw/node";
@@ -142,31 +137,6 @@ export const server = setupServer(
 		supports_constraints: false,
 	})),
 	getListRunsMockHandler(empty),
-	getGetRunMockHandler(({ params }) =>
-		getGetRunResponseMock({ id: String(params.id), status: "succeeded" }),
-	),
-	getQueryRunMeasuresMockHandler(({ params }) => ({
-		run_id: String(params.id),
-		timesteps: [],
-		group_by: [],
-		measures: [],
-		measures_computing: [],
-		measures_unavailable: [],
-	})),
-	getGetFrameworkConstraintVocabularyMockHandler({
-		quantities: [],
-		filter_keys: [],
-		measure_keys: [],
-	}),
-	getGetNetworkDerivedValueResultsMockHandler(({ request }) => ({
-		version_id: askedVersion(request),
-		authoring_run_id: null,
-		timesteps: [],
-		derived_values: [],
-		measures_computing: [],
-		measures_unavailable: [],
-		is_live: true,
-	})),
 	getGetRunLogMockHandler({
 		lines: [],
 		next_after: null,

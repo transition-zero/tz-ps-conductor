@@ -130,7 +130,6 @@ export function grouping(
 	);
 }
 
-/** The groupings the Overview's card offers: the default first, then component type, the other keys, component. */
 export function cardGroupings(measureKeys: readonly string[]) {
 	const first = grouping(measureKeys, undefined);
 	return [...new Set([first, BY_COMPONENT_TYPE, ...measureKeys, BY_COMPONENT])];

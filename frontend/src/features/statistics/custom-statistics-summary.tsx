@@ -16,14 +16,16 @@ export interface CustomStatisticsSummaryProps {
 	network: Network;
 	// Where a statistic too big for a line is read in full.
 	link: LinkOptions;
-	// False where the server keeps no run values to work them out from.
-	readable: boolean;
+	// False while the version holds no solve, so there are no values to read.
+	solved: boolean;
+	earlier: boolean;
 }
 
 export function CustomStatisticsSummary({
 	network,
 	link,
-	readable,
+	solved,
+	earlier,
 }: CustomStatisticsSummaryProps) {
 	const { t } = useLingui();
 	const headingId = useId();
@@ -35,19 +37,15 @@ export function CustomStatisticsSummary({
 				{t`No custom statistics`}
 			</p>
 		);
-	else if (!readable)
+	else if (!solved)
 		body = (
 			<List>
 				{saved.map((statistic) => (
-					<Row key={statistic.name} statistic={statistic}>
-						<span className="text-destructive text-sm">
-							{t`Needs run values`}
-						</span>
-					</Row>
+					<Row key={statistic.name} statistic={statistic} />
 				))}
 			</List>
 		);
-	else body = <Values network={network} link={link} />;
+	else body = <Values network={network} link={link} earlier={earlier} />;
 	return (
 		<section aria-labelledby={headingId} className="flex flex-col gap-2">
 			<h3 id={headingId} className="font-semibold text-sm">
@@ -58,7 +56,15 @@ export function CustomStatisticsSummary({
 	);
 }
 
-function Values({ network, link }: { network: Network; link: LinkOptions }) {
+function Values({
+	network,
+	link,
+	earlier,
+}: {
+	network: Network;
+	link: LinkOptions;
+	earlier: boolean;
+}) {
 	const { t } = useLingui();
 	const saved = network.derived_values ?? [];
 	const { results, computing } = useDerivedValueResults(network);
@@ -66,7 +72,9 @@ function Values({ network, link }: { network: Network; link: LinkOptions }) {
 		if (isNotSolved(results.error))
 			return (
 				<p className="text-foreground-secondary text-sm">
-					{t`Solve the network to see its value.`}
+					{earlier
+						? t`No solve wrote this version's results.`
+						: t`Solve the network to see its value.`}
 				</p>
 			);
 		if (results.error)
@@ -91,6 +99,11 @@ function Values({ network, link }: { network: Network; link: LinkOptions }) {
 	const outcomes = new Map(
 		(results.data?.derived_values ?? []).map((each) => [each.name, each]),
 	);
+	const mayChange =
+		computing &&
+		[...outcomes.values()].some(
+			({ value, problem }) => !problem && (value?.rows.length ?? 0) > 0,
+		);
 	return (
 		<>
 			{results.error && !computing && results.data !== undefined && (
@@ -113,6 +126,11 @@ function Values({ network, link }: { network: Network; link: LinkOptions }) {
 					</Row>
 				))}
 			</List>
+			{mayChange && (
+				<p className="text-foreground-secondary text-xs">
+					{t`Values may change while the solve's measures are worked out.`}
+				</p>
+			)}
 		</>
 	);
 }
@@ -134,7 +152,7 @@ function Row({
 	children,
 }: {
 	statistic: DerivedValue;
-	children: ReactNode;
+	children?: ReactNode;
 }) {
 	return (
 		<li className="flex items-center gap-3 px-3 py-2.5">
@@ -173,11 +191,7 @@ function Outcome({
 	if (outcome === undefined) return computing ? waiting : quiet("—");
 	const { value, problem } = outcome;
 	if (problem)
-		return computing ? (
-			waiting
-		) : (
-			<span className="text-destructive">{problem.message}</span>
-		);
+		return <span className="text-destructive">{problem.message}</span>;
 	if (value === null) return quiet("—");
 	const byComponent = value.dimensions.includes("components");
 	const overTime = value.dimensions.includes("time");
@@ -198,23 +212,24 @@ function Outcome({
 			? waiting
 			: quiet(byComponent ? t`No component matched` : t`No value`);
 	const components = value.rows.length;
-	const values = timesteps.length;
-	const words = [
-		...(byComponent
-			? [
-					t`${plural(components, { one: "# component", other: "# components" })}`,
-				]
-			: []),
-		...(overTime
-			? [t`${plural(values, { one: "# value", other: "# values" })}`]
-			: []),
-	].join(" · ");
+	const steps = timesteps.length;
+	let words: string;
+	if (byComponent && overTime)
+		words = t`${plural(components, { one: "# component", other: "# components" })} · ${plural(steps, { one: "# timestep", other: "# timesteps" })}`;
+	else if (byComponent)
+		words = t`${plural(components, { one: "# component", other: "# components" })}`;
+	else words = t`${plural(steps, { one: "# value", other: "# values" })}`;
 	return (
-		<Link
-			{...link}
-			className="font-medium text-brand underline-offset-4 hover:underline"
-		>
-			{words}
-		</Link>
+		<span className="flex items-baseline justify-end gap-1.5">
+			<Link
+				{...link}
+				className="font-medium text-brand underline-offset-4 hover:underline"
+			>
+				{words}
+			</Link>
+			{unit !== "" && (
+				<span className="text-foreground-secondary text-xs">{unit}</span>
+			)}
+		</span>
 	);
 }
