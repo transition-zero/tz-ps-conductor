@@ -856,6 +856,24 @@ test("writes while the lock is asked for wait for the answer", async () => {
 	await waitFor(() => expect(outcome).toBe("stored"));
 });
 
+test("a tab back on the network while its lock is asked for leaves no second request queued", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const release = holdLockRequests();
+	onTestFinished(release);
+	const unclaim = claimDraft("p", "n");
+	unclaim();
+	onTestFinished(claimDraft("p", "n"));
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("writer"));
+	const { pending = [] } = await navigator.locks.query();
+	expect(pending.filter(({ name }) => name === LOCK)).toEqual([]);
+});
+
 test("a writer that turns reader drops the edits it had not stored, and says so", async () => {
 	// Arrange
 	await claimed("writer");

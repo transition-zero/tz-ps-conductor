@@ -4445,6 +4445,34 @@ test("⌘S in a cell's editor opens nothing once another tab takes over while th
 	).toBeNull();
 });
 
+test("a save whose lock another tab steals while it reads what to send sends nothing", async () => {
+	// Arrange
+	await open();
+	const dialog = await openSave();
+	let release = () => {};
+	gate.hold = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(() => {
+		gate.hold = undefined;
+		release();
+	});
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		{ steal: true },
+		() => new Promise<void>(() => {}),
+	);
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	release();
+
+	// Assert
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(batches).toHaveLength(0);
+});
+
 test("⌘S in a cell's editor opens nothing once a dialog opened while the edit settled", async () => {
 	// Arrange
 	await open();

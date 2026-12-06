@@ -82,19 +82,19 @@ A tab that is not on a network's pages holds no claim of it: the project's list 
   - a new `use-draft-access.ts`, the one source of the reader state (decision 13), built on a new `use-draft-access-of.ts`, a network's access from the lock, and a new `use-writes-network.ts`;
   - `draft-lock.ts`'s `holdNetwork` and `holdProject` for the writes no claim governs, and `markPresent` for a tab's presence on a network's pages;
   - a new `take-over-button.tsx`, the Take over control the banner, the Stale band, the series panel and Restore share;
-  - the "Editing in another tab" banner;
+  - a new `reader-banner.tsx`, the "Editing in another tab" banner;
   - `store.ts` refuses writes without the lock where Web Locks exists (without it every tab writes, and a write over another tab's is refused), fences by writer token and by stamp, and in sub-issue 4 loses the replay code a single writer no longer reaches;
-  - `use-draft-undo.ts` and `draft-header-controls.tsx`;
-  - `stale-draft-band.tsx`, `save-version-dialog.tsx`, `move-on-rename.ts`.
+  - `stale-draft-band.tsx`, `save-version-dialog.tsx`, `reapply-draft-dialog.tsx`, `use-save-shortcut.ts`, `record.ts`, `move-on-rename.ts`.
 - `frontend/src/routes/_shell/projects/$project/networks/$name.tsx`: takes and frees the lock with the layout.
 - Editing surfaces:
-  - `features/components/` (`use-type-edit-scope.ts`, `components-page.tsx`, `use-delete-components.ts`, `use-range-writes.tsx`, `import-dialog.tsx`);
+  - `features/components/` (`use-type-edit-scope.ts`, `components-page.tsx`, `component-grid.tsx`, `use-delete-components.ts`);
   - `features/series/` (`series-panel.tsx`, `series-page*.tsx`, `import-sheet-dialog.tsx`);
   - `features/constraints/custom-constraints.tsx`;
-  - `features/map/` (`map-pane.tsx`, `inspector/`);
-  - `features/shell/` (`network-tabs.tsx`, `crumbs.tsx`, `network-menu.tsx`);
-  - `features/runs/` (`run-controls.tsx`, `use-solve-gate.ts`);
-  - `features/networks/` (`overview-header.tsx`, `network-menu.tsx`).
+  - `features/map/map-pane.tsx` and `features/inspector/component-inspector.tsx`;
+  - `features/shell/` (`network-tabs.tsx`, `crumbs.tsx`, `network-menu.tsx`, `restore-version.tsx`);
+  - `features/runs/` (`run-controls.tsx`, `cancel-solve.tsx`, `solve-form.tsx`) and `features/solve/run-card.tsx`;
+  - `features/networks/` (`overview-header.tsx`, `network-overview.tsx`, `network-menu.tsx`, `network-facts.tsx`, `delete-networks-bar.tsx`, `edit-time-axis-dialog.tsx`, `edit-weightings-dialog.tsx`);
+  - `features/projects/` (`project-page.tsx`, `project-menu.tsx`, `use-rename-project.ts`).
 - `frontend/src/test/`: a Web Locks double with a holder per "tab", `steal` and `ifAvailable`, installed in `setup.ts`; `other-tabs.ts`, another tab that takes the network over or hears the drafts' channel.
 - `frontend/e2e/`: a new `draft-lock.spec.ts`.
 - `frontend/src/locales/`: the new strings.
@@ -123,9 +123,7 @@ A tab that is not on a network's pages holds no claim of it: the project's list 
 
 - A Take over that falls back to `steal` while the old writer is saving leaves the saved edits in the new writer's draft, on the old base, so it shows the Stale band.
 - Version skew: a tab built before sub-issue 1 takes no lock, and writes as before. The writer token and the stamp fence limit what it can overwrite.
-- The renames in the networks table and of a project, and a restore from a tab opened on an earlier version, which no claim governs, are sub-issue 2's second part.
 - A rename whose server answer takes longer than a writer has to settle before a Take over steals (30 s) can lose the lock mid-rename. The draft then stays under the old name, with the notice that says where it is.
-- The rename in the networks table still moves a draft that another tab's claim governs without the writer's checks (#2722).
 - Navigation to the new name slower than the 10 s a claim has to adopt the writer's hold can let a reader take the new name's lock first.
 - A rename of the new name made between a reader's last read of it and its page there subscribing is not followed; the reader stays on the name until it reads the network again.
 - Without Web Locks, a claim of a network made under a renamed one's old name whose clearing of the mark the browser refuses has each edit refused, with the notice, until the page is reloaded.

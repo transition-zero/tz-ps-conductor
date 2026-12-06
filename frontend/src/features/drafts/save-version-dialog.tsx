@@ -57,7 +57,12 @@ import {
 	toBatch,
 	type UpdateEntry,
 } from "@/features/drafts/draft";
-import { announceSaved, holdHandover } from "@/features/drafts/draft-lock";
+import {
+	announceSaved,
+	holdHandover,
+	writeRefusal,
+	writesNetwork,
+} from "@/features/drafts/draft-lock";
 import {
 	afterBatch,
 	componentPart,
@@ -993,6 +998,9 @@ function SaveVersionDialogBody({
 				if (moved) return refusedStale(parts);
 				return await nothingChanged();
 			}
+			// Another tab can steal the lock while the reads above wait.
+			if (!writesNetwork(project, name))
+				return fail([writeRefusal(project, name)]);
 			const written = await send(write, settled.baseVersion);
 			// The current version back means the save changed nothing; a newer one without
 			// a new version means another writer already made this change.

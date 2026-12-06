@@ -786,7 +786,12 @@ export function claimDraft(project: string, network: string): () => void {
 		if (claim.renamed && (claim.release !== undefined || locks() === undefined))
 			void reviveDraft(project, network);
 		claim.renamed = false;
-		if (claim.release === undefined) queue(key, claim);
+		// While the first request is still answering, it queues itself if refused.
+		if (
+			claim.release === undefined &&
+			draftAccess(project, network) !== "pending"
+		)
+			queue(key, claim);
 	}
 	claim.users += 1;
 	const ours = claim;

@@ -191,7 +191,10 @@ export function NetworkMenu() {
 	}) => {
 		await navigate({ to: "/" });
 		try {
-			if (!writesNetwork(project, name)) return;
+			if (!writesNetwork(project, name)) {
+				toast.add({ title: writeRefusal(project, name), type: "error" });
+				return;
+			}
 			await deleteNetwork.mutateAsync({ project, name });
 			track("networks_deleted", { count: 1 });
 			toast.add({ title: t`Deleted ${name}`, type: "success" });
