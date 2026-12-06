@@ -1,0 +1,29 @@
+name: Feature request
+description: Propose a change to what Conductor does.
+labels: ["type:feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Agree the approach in this issue before you write the code. A small fix can go straight to a pull request. [`CONTRIBUTING.md`](https://github.com/transition-zero/tz-ps-conductor/blob/main/CONTRIBUTING.md#proposing-a-change) says more.
+
+        A change to how a network is optimised belongs upstream in PyPSA or Calliope. A change to how a network is stored, versioned, composed or orchestrated belongs here.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do, and what stops you now.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: The change you want
+      description: What Conductor should do instead. If the change needs a new convention, such as how config is read or which library is used, give the options and their consequences.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: Other ways to get the same result, including what you do now, and why they are not enough.

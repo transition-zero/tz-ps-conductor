@@ -92,10 +92,13 @@ say more about each side.
 
 ## Reporting a bug
 
-Search the open issues first. If the problem is new, open an issue that says:
+For a question, start a discussion instead: [`SUPPORT.md`](SUPPORT.md) says where each
+kind of request goes. Search the open issues first. If the problem is new, open an issue
+with the **Bug report** form, which asks for:
 
 - What you ran, and what happened instead of what you expected.
-- The Conductor version or commit, your Python or Node version, and your OS.
+- The Conductor version or commit, how you run it (the desktop app, the web app and
+  server, the Docker image or the Python API), your OS, and your Python or Node version.
 - The smallest input that reproduces it. A network file cut down to the components that
   matter is worth far more than a large one. Say so if the model is not yours to share,
   and describe its shape instead.
@@ -107,9 +110,9 @@ send it.
 
 ## Proposing a change
 
-A small fix can go straight to a pull request. For anything else, open an issue first and
-agree the approach. That is much cheaper than finding out at review that the shape was
-settled somewhere else.
+A small fix can go straight to a pull request. For anything else, open an issue first, with
+the **Feature request** form, and agree the approach. That is much cheaper than finding
+out at review that the shape was settled somewhere else.
 
 Two decisions always come before the code:
 
@@ -416,8 +419,9 @@ pass. Mutation testing and an accessibility audit run on a schedule, not on a pu
 request.
 
 A pull request also gets one automated review from CodeRabbit, and a review from a
-maintainer. Reply to each review comment as you address it, and say briefly how. Push once
-every open comment is answered, rather than once per fix.
+maintainer. It merges to `main` only once a code owner approves it. Reply to each review
+comment as you address it, and say briefly how. Push once every open comment is answered,
+rather than once per fix.
 
 A pull request is squash-merged, so its title becomes the commit subject on `main` and the
 sign-off trailers of its commits are kept in the body.
@@ -573,8 +577,14 @@ own blockmap, so Linux takes a delta either way.
 ## Governance
 
 TransitionZero maintains Conductor and decides its direction. The maintainers are the
-`@transition-zero/software-team` team on GitHub. They review and merge every change, and
-they settle a disagreement that review cannot.
+members of two teams on GitHub:
+
+- **`@transition-zero/software-team`** works on Conductor and reviews changes.
+- **`@transition-zero/tz-conductor-admins`** are the code owners that
+  [`.github/CODEOWNERS`](.github/CODEOWNERS) names. A pull request merges to `main` only
+  once one of them approves it.
+
+The maintainers settle a disagreement that review cannot.
 
 There is no committee and no vote. A contributor from outside TransitionZero becomes a
 maintainer by invitation, once they have contributed enough that the maintainers already

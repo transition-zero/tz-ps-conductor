@@ -1,0 +1,65 @@
+name: Bug report
+description: Report something in Conductor that does not work as it should.
+labels: ["type:bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not report a security problem here.** Report it privately, as [`SECURITY.md`](https://github.com/transition-zero/tz-ps-conductor/blob/main/SECURITY.md) says.
+
+        Search the open issues first. If the problem is new, fill in each field below.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Conductor version or commit
+      description: The release you installed, or the commit you built from.
+      placeholder: v0.1.0, or a commit SHA
+    validations:
+      required: true
+  - type: dropdown
+    id: how-you-run-it
+    attributes:
+      label: How you run Conductor
+      options:
+        - Desktop app
+        - Web app and server
+        - Docker image
+        - Python API
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 15.4, Windows 11, Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Python or Node version
+      description: Fill this in if you run the server, the Python API or the web app from source.
+      placeholder: Python 3.13.2, Node 22.14.0
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Smallest input that reproduces it
+      description: |
+        Attach a network file cut down to the components that matter, and the steps that show the problem. A small file is worth far more than a large one. If the model is not yours to share, say so and describe its shape instead.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Paste the lines around the error from `~/tz-ps-conductor/logs/tz-ps-conductor.log`. In the desktop app, **Help → Open Logs** opens that folder.
+      render: text
