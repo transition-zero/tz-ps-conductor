@@ -6,6 +6,10 @@ const create = (
 	body: Record<string, unknown> = {},
 ) => ({ op: "create", type, name, body });
 
+// A whole figure, not a part of a longer one.
+const figure = (value: number) =>
+	new RegExp(`(?<![\\d.,])${value}(?![\\d,]|\\.\\d)`);
+
 test("a solved network's statistics are read on the Overview card by carrier, a custom statistic added there shows its value, the Statistics tab opens at the same grouping, and the built-in statistics still show after the save", async ({
 	page,
 	request,
@@ -82,8 +86,19 @@ test("a solved network's statistics are read on the Overview card by carrier, a 
 	await expect(panel).toBeHidden();
 	const list = card.getByRole("list", { name: "Custom statistics" });
 	const row = list.getByRole("listitem").filter({ hasText: "Gas supply" });
-	await expect(row).toContainText("200");
-	await expect(built.getByRole("gridcell", { name: "gas" })).toBeVisible();
+	await expect(row).toContainText(figure(200));
+
+	// Act
+	await page.reload();
+
+	// Assert
+	const gas = built.getByRole("row").filter({
+		has: page.getByRole("gridcell", { name: "gas", exact: true }),
+	});
+	await expect(gas.locator('[col-id="measure:optimal_capacity"]')).toHaveText(
+		"300",
+	);
+	await expect(gas.locator('[col-id="measure:supply"]')).toHaveText("200");
 
 	// Act
 	await card.getByRole("link", { name: "Open table" }).click();
@@ -102,6 +117,6 @@ test("a solved network's statistics are read on the Overview card by carrier, a 
 			.getByRole("gridcell", { name: "gas" }),
 	).toBeVisible();
 	await expect(page.getByRole("article", { name: "Gas supply" })).toContainText(
-		"200",
+		figure(200),
 	);
 });

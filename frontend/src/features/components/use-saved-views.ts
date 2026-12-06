@@ -171,8 +171,9 @@ export function useTypeViews(
 const fresh = (key: string) => shown(reread(), useUnsaved.getState(), key);
 
 // Writes the one scope over the others as storage holds them, never another scope this
-// tab could not store; answers whether storage took it.
-function write(key: string, views: SavedView[]): boolean {
+// tab could not store; answers whether storage took it. A refusal is told by a toast
+// unless `quiet`.
+function write(key: string, views: SavedView[], quiet = false): boolean {
 	const { stored } = useSavedViews.getState();
 	try {
 		useSavedViews.setState({ stored: { ...stored, [key]: views } });
@@ -181,10 +182,11 @@ function write(key: string, views: SavedView[]): boolean {
 		// puts memory back without writing what it read.
 		reread();
 		useUnsaved.setState({ [key]: { views, base: baseOf(stored, key) } });
-		toast.add({
-			title: t`This browser did not save the view.`,
-			type: "warning",
-		});
+		if (!quiet)
+			toast.add({
+				title: t`This browser did not save the view.`,
+				type: "warning",
+			});
 		return false;
 	}
 	const { [key]: was, ...rest } = useUnsaved.getState();
@@ -218,20 +220,24 @@ export function saveView(
 	return undefined;
 }
 
-/** Writes the type's views as `strip` leaves them, which answers a view itself where nothing changes. */
-export function dropStatistics(
+/**
+ * Replaces each of the type's views with what `rewrite` makes of it, or drops it where
+ * that is undefined, without a word if storage refuses. `rewrite` answers its argument
+ * itself where nothing changes.
+ */
+export function rewriteViews(
 	framework: string,
 	type: string,
-	strip: (view: SavedView) => SavedView | undefined,
+	rewrite: (view: SavedView) => SavedView | undefined,
 ) {
 	const key = keyOf(framework, type);
 	const views = fresh(key);
-	const kept = views.flatMap((view) => strip(view) ?? []);
+	const kept = views.flatMap((view) => rewrite(view) ?? []);
 	if (
 		kept.length !== views.length ||
 		kept.some((view) => !views.includes(view))
 	)
-		write(key, kept);
+		write(key, kept, true);
 }
 
 /**

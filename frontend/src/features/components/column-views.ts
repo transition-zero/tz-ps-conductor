@@ -35,7 +35,8 @@ const namesOf = (
 
 /**
  * The required fields of `fields`, and each that names a component of a type in the
- * `nodes` section, such as a Bus or a Node: what Results keeps beside its own columns. Until the types are read, every field that names a component.
+ * `nodes` section, such as a Bus or a Node: what Results keeps beside its own columns.
+ * Until the types are read, every field that names a component.
  */
 export function identityColumns(
 	fields: readonly FieldDescription[],
@@ -176,16 +177,14 @@ export function savedColumns(
 
 /**
  * `view` without its statistic columns, which no grid shows now. Undefined where it
- * named some and nothing beyond the identity columns is left, so it would show none of
- * what it was saved for.
+ * named some and `holdsContent` finds no column left that the type still offers beyond
+ * its identity columns, so it would show none of what it was saved for.
  */
 export function withoutStatistics<View extends { columns: string[] }>(
 	view: View,
-	isIdentityColumn: (name: string) => boolean,
+	holdsContent: (name: string) => boolean,
 ): View | undefined {
 	const columns = view.columns.filter((name) => !isStatisticName(name));
 	if (columns.length === view.columns.length) return view;
-	return columns.some((name) => !isIdentityColumn(name))
-		? { ...view, columns }
-		: undefined;
+	return columns.some(holdsContent) ? { ...view, columns } : undefined;
 }

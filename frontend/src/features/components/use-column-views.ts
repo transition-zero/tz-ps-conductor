@@ -20,8 +20,8 @@ import {
 import { useColumnChoice } from "@/features/components/use-column-choice";
 import {
 	deleteView,
-	dropStatistics,
 	renameView,
+	rewriteViews,
 	type SavedView,
 	saveView,
 	useTypeViews,
@@ -180,6 +180,14 @@ export function useColumnViews({
 		() => new Set(shownFields.map((each) => each.name)),
 		[shownFields],
 	);
+	const inIdentity = useCallback(
+		(name: string) =>
+			description !== undefined &&
+			isIdentity(description, identity, listedNames, name),
+		[description, identity, listedNames],
+	);
+	// Until the types are read, the identity columns are too many to judge a view by.
+	const judged = description !== undefined && typeItems !== undefined;
 	const [visible, choose, reveal, chosen, storedChoice] = useColumnChoice(
 		framework,
 		type,
@@ -198,6 +206,7 @@ export function useColumnViews({
 					identity,
 					isResult: (name) => isResultColumn(description, name),
 				},
+		judged ? inIdentity : undefined,
 	);
 	const views = useMemo(() => {
 		const source = {
@@ -216,34 +225,34 @@ export function useColumnViews({
 	const holdsResults = (columns: ReadonlySet<string>) =>
 		description !== undefined &&
 		[...columns].some((name) => isResultColumn(description, name));
-	const inIdentity = useCallback(
-		(name: string) =>
-			description !== undefined &&
-			isIdentity(description, identity, listedNames, name),
-		[description, identity, listedNames],
-	);
 	const holdsListedInput = (columns: ReadonlySet<string>) =>
 		[...columns].some((name) => listedNames.has(name) && !inIdentity(name));
-	// Until the types are read, the identity columns are too many to judge a view by.
-	const judged = description !== undefined && typeItems !== undefined;
+	const holdsContent = useCallback(
+		(name: string) =>
+			description !== undefined &&
+			savedColumns(description, [name]).size > 0 &&
+			!inIdentity(name),
+		[description, inIdentity],
+	);
 	const shownViews = useMemo(
 		() =>
 			judged
 				? savedViews.filter(
-						(view) => withoutStatistics(view, inIdentity) !== undefined,
+						(view) => withoutStatistics(view, holdsContent) !== undefined,
 					)
 				: savedViews,
-		[savedViews, judged, inIdentity],
+		[savedViews, judged, holdsContent],
 	);
+	// A person did not make this change, so storage refusing it is not told.
 	useEffect(() => {
 		if (
 			judged &&
-			savedViews.some((view) => withoutStatistics(view, inIdentity) !== view)
+			savedViews.some((view) => withoutStatistics(view, holdsContent) !== view)
 		)
-			dropStatistics(framework, type, (view) =>
-				withoutStatistics(view, inIdentity),
+			rewriteViews(framework, type, (view) =>
+				withoutStatistics(view, holdsContent),
 			);
-	}, [judged, savedViews, framework, type, inIdentity]);
+	}, [judged, savedViews, framework, type, holdsContent]);
 	// What picking each saved view stores: its own columns, without the required fields.
 	const savedChoices = new Map<PickedView, ReadonlySet<string>>();
 	const saved = shownViews.flatMap(({ name, columns }): OfferedView[] => {

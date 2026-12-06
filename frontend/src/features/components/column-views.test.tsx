@@ -28,7 +28,7 @@ import {
 } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
-import { arrange, CALLIOPE, field, NETWORK } from "@/test/components";
+import { arrange, CALLIOPE, field, NETWORK, PYPSA } from "@/test/components";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -895,8 +895,20 @@ test("a view leaves out a port a stored choice named that no row sets now", asyn
 	await waitFor(() => expect(leafColumns()).not.toContain("p_min_pu"));
 	cleanup();
 
+	const toBus = reference(["Bus"]);
+
 	// Act
-	await openLinks([link({ bus2: "Z3" })]);
+	await openLinks([link({ bus2: "Z3" })], {
+		fields: LINK_FIELDS.map((each) =>
+			each.name.startsWith("bus") ? { ...each, references: toBus } : each,
+		),
+		families: {
+			links: LINK_FAMILIES.links.map((each) => ({
+				...each,
+				references: toBus,
+			})),
+		},
+	});
 
 	// Assert
 	expect(leafColumns()).not.toContain("bus2");
@@ -1263,6 +1275,13 @@ test("a stored choice naming inputs and statistics shows its inputs, and reads C
 	expect(viewButton()).toHaveAccessibleName("Columns: Custom");
 });
 
+const OLD_STATISTICS_VIEW = [
+	"bus",
+	"measure:curtailment",
+	"measure:optimal_capacity",
+	"statistic:wind_share",
+];
+
 test("a stored choice of statistics alone is set aside for the defaults", async () => {
 	// Arrange
 	arrangeStatistics();
@@ -1277,6 +1296,89 @@ test("a stored choice of statistics alone is set aside for the defaults", async 
 	// Assert
 	await waitFor(() => expect(leafColumns()).toEqual(SOLVED_DEFAULTS));
 	expect(viewButton()).toHaveAccessibleName("Columns: Default");
+});
+
+test("a choice the old Statistics view stored, read before the type's fields arrive, is set aside for the defaults once they do", async () => {
+	// Arrange
+	arrangeStatistics();
+	localStorage.setItem(CHOICE, JSON.stringify(OLD_STATISTICS_VIEW));
+	const { held, release } = (() => {
+		let done = () => {};
+		const held = new Promise<void>((resolve) => {
+			done = resolve;
+		});
+		return { held, release: done };
+	})();
+	const summary = PYPSA.find((each) => each.url_token === "generators");
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(async () => {
+			await held;
+			return {
+				component_type: "Generator",
+				url_token: "generators",
+				display: summary?.display as NonNullable<typeof summary>["display"],
+				fields: WITH_OUTPUT,
+				port_families: [],
+				referenced_by: [],
+			};
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Act
+	await screen.findByRole("button", { name: /^Columns/ });
+	release();
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toEqual(SOLVED_DEFAULTS));
+	expect(viewButton()).toHaveAccessibleName("Columns: Default");
+});
+
+test("a choice the old Statistics view stored, read after the type's fields are known, is set aside for the defaults", async () => {
+	// Arrange
+	arrangeStatistics();
+	await open();
+	await userEvent.click(screen.getByRole("link", { name: /^Loads/ }));
+	await screen.findByRole("heading", { name: /^Loads/ });
+	localStorage.setItem(CHOICE, JSON.stringify(OLD_STATISTICS_VIEW));
+
+	// Act
+	await userEvent.click(screen.getByRole("link", { name: /^Generators/ }));
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toEqual(SOLVED_DEFAULTS));
+	expect(viewButton()).toHaveAccessibleName("Columns: Default");
+});
+
+test("a choice the old Statistics view stored on a Link, with its ports, is set aside for the defaults", async () => {
+	// Arrange
+	localStorage.setItem(
+		"conductor.columns.pypsa/links",
+		JSON.stringify(["bus0", "bus1", "bus2", "measure:curtailment"]),
+	);
+
+	const toBus = reference(["Bus"]);
+
+	// Act
+	await openLinks([link({ bus2: "Z3" })], {
+		fields: LINK_FIELDS.map((each) =>
+			each.name.startsWith("bus") ? { ...each, references: toBus } : each,
+		),
+		families: {
+			links: LINK_FAMILIES.links.map((each) => ({
+				...each,
+				references: toBus,
+			})),
+		},
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(viewButton()).toHaveAccessibleName("Columns: Default"),
+	);
+	expect(leafColumns()).toContain("efficiency");
 });
 
 test("a column chosen beside a stored statistic is stored without the statistic", async () => {

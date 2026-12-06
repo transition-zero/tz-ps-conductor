@@ -10,7 +10,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkDerivedValueResultsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { useSavedViews } from "@/features/components/use-saved-views";
 import { arrange, CALLIOPE, field, NETWORK } from "@/test/components";
@@ -200,6 +200,51 @@ test("a saved view of statistics alone is not offered, and is gone from storage"
 	await waitFor(() => expect(storedViews()).toEqual([]));
 	const menu = await openMenu();
 	expect(menu.queryByRole("menuitemcheckbox", { name: /^Stats/ })).toBeNull();
+});
+
+test("a saved view of statistics and a field the type no longer has is not offered, and is gone from storage", async () => {
+	// Arrange
+	arrangeStatistics();
+	await store(["measure:curtailment", "retired_field"]);
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() => expect(storedViews()).toEqual([]));
+	const menu = await openMenu();
+	expect(menu.queryByRole("menuitemcheckbox", { name: /^Stats/ })).toBeNull();
+});
+
+test("where the browser refuses the rewrite of a saved view that names statistics, the view opens without them and nothing is said", async () => {
+	// Arrange
+	arrangeStatistics();
+	await store(["bus", "p_nom", "measure:curtailment"]);
+	const setItem = Storage.prototype.setItem;
+	let refusing = true;
+	const refuse = vi
+		.spyOn(Storage.prototype, "setItem")
+		.mockImplementation(function (this: Storage, key, value) {
+			if (refusing && key === STORE)
+				throw new DOMException("Full", "QuotaExceededError");
+			setItem.call(this, key, value);
+		});
+	onTestFinished(() => refuse.mockRestore());
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(refuse.mock.calls.some(([key]) => key === STORE)).toBe(true),
+	);
+	const menu = await openMenu();
+	await userEvent.click(
+		await menu.findByRole("menuitemcheckbox", { name: /^Stats, / }),
+	);
+	await waitFor(() => expect(choice()).toEqual(["bus", "p_nom"]));
+	refusing = false;
+	expect(screen.queryByText("This browser did not save the view.")).toBeNull();
 });
 
 test("a saved view of required fields alone, which names no statistic, stays offered", async () => {
