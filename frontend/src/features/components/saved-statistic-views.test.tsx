@@ -1,4 +1,3 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import type {
 	ComponentBody,
 	ComponentOutputs,
@@ -7,16 +6,10 @@ import type {
 	FrameworkMeasures,
 	MeasureDescription,
 	MeasureQuery,
-	Network,
 	RunMeasures,
 } from "@tz-ps-conductor/sdk/generated/model";
-import {
-	getGetNetworkDerivedValueResultsMockHandler,
-	getGetNetworkMockHandler,
-} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { getGetFrameworkMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getGetNetworkDerivedValueResultsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { useSavedViews } from "@/features/components/use-saved-views";
@@ -64,10 +57,7 @@ const measure = (
 });
 
 const MEASURES: FrameworkMeasures = {
-	measures: [
-		measure("curtailment", ["Generator"]),
-		measure("energy_balance", ["Bus"]),
-	],
+	measures: [measure("curtailment", ["Generator"])],
 	built_ins: [],
 };
 
@@ -104,13 +94,13 @@ const WIND_SHARE: DerivedValueResults = {
 const CHOICE = "conductor.columns.pypsa/generators";
 const STORE = "conductor:column-views";
 
-function arrangeStatistics({ custom = ["wind_share"] } = {}) {
+function arrangeStatistics() {
 	const network = arrange({
 		fields: { generators: FIELDS },
 		rows: { generators: ROWS },
 		outputs: { generators: SOLVED },
 		measures: MEASURES,
-		derivedValues: custom.map((name) => ({ name, expression: "x", unit: "%" })),
+		derivedValues: [{ name: "wind_share", expression: "x", unit: "%" }],
 		resultsRunId: "run-1",
 	});
 	server.use(
@@ -123,23 +113,6 @@ function arrangeStatistics({ custom = ["wind_share"] } = {}) {
 	return network;
 }
 
-const networkAtRows = (network: Network, answer: () => Promise<void>) =>
-	getGetNetworkMockHandler(async ({ request }) => {
-		const asked = new URL(request.url).searchParams.get("version");
-		if (asked === null) return network;
-		await answer();
-		return { ...network, version_id: asked };
-	});
-
-const failed = (detail: string) =>
-	HttpResponse.json(
-		{ type: "/problems/internal", title: "Failed", status: 500, detail },
-		{
-			status: 500,
-			headers: { "content-type": "application/problem+json" },
-		},
-	);
-
 beforeEach(() => {
 	localStorage.clear();
 	// As another tab's clear, which also lets go of what this tab could not store.
@@ -148,16 +121,19 @@ beforeEach(() => {
 	);
 });
 
-function store(columns: string[]) {
+function store(columns: string[], name = "Stats") {
 	localStorage.setItem(
 		STORE,
 		JSON.stringify({
-			state: { views: { "pypsa:generators": [{ name: "Stats", columns }] } },
+			state: { views: { "pypsa:generators": [{ name, columns }] } },
 			version: 1,
 		}),
 	);
 	return useSavedViews.persist.rehydrate();
 }
+
+const storedViews = (key = "pypsa:generators") =>
+	JSON.parse(localStorage.getItem(STORE) ?? "{}").state?.views[key] ?? [];
 
 async function open() {
 	await renderWithRouter({
@@ -180,10 +156,10 @@ async function openMenu() {
 
 const choice = (): string[] => JSON.parse(localStorage.getItem(CHOICE) ?? "[]");
 
-test("once the type's measures are known, a saved measure the type is not offered is left out", async () => {
+test("a saved view naming inputs and statistics opens with its inputs alone", async () => {
 	// Arrange
 	arrangeStatistics();
-	await store(["bus", "measure:curtailment", "measure:energy_balance"]);
+	await store(["bus", "p_nom", "measure:curtailment", "statistic:wind_share"]);
 	await open();
 	const menu = await openMenu();
 
@@ -193,150 +169,64 @@ test("once the type's measures are known, a saved measure the type is not offere
 	);
 
 	// Assert
-	await waitFor(() => expect(choice()).toContain("measure:curtailment"));
-	expect(choice()).not.toContain("measure:energy_balance");
+	await waitFor(() => expect(choice()).toEqual(["bus", "p_nom"]));
 });
 
-test("once the network's custom statistics are known, a saved one it does not have is left out", async () => {
+test("a saved view that names inputs and statistics is stored again without the statistics", async () => {
 	// Arrange
 	arrangeStatistics();
-	await store(["bus", "statistic:wind_share", "statistic:retired"]);
-	await open();
-	const menu = await openMenu();
+	await store(["bus", "p_nom", "measure:curtailment", "statistic:wind_share"]);
 
 	// Act
-	await userEvent.click(
-		await menu.findByRole("menuitemcheckbox", { name: /^Stats, / }),
-	);
-
-	// Assert
-	await waitFor(() => expect(choice()).toContain("statistic:wind_share"));
-	expect(choice()).not.toContain("statistic:retired");
-});
-
-test("where the server keeps no run measures, a saved view of statistics cannot be picked and says why in the server's words", async () => {
-	// Arrange
-	arrangeStatistics();
-	server.use(
-		getGetCapabilitiesMockHandler({
-			network_history: { is_available: true, reason: "configured", detail: "" },
-			run_measures: {
-				is_available: false,
-				reason: "storage-keeps-no-measures",
-				detail: "This storage keeps no run measures.",
-			},
-			network_files: {
-				is_available: true,
-				reason: "configured",
-				detail: "",
-				formats: [],
-			},
-			mcp_server: { is_available: false, reason: "configured", detail: "" },
-		}),
-	);
-	await store(["bus", "measure:curtailment"]);
 	await open();
 
-	// Act
-	const menu = await openMenu();
-
 	// Assert
-	const item = menu.getByRole("menuitemcheckbox", { name: "Stats" });
 	await waitFor(() =>
-		expect(item).toHaveAccessibleDescription(
-			"This storage keeps no run measures.",
-		),
+		expect(storedViews()).toEqual([
+			{ name: "Stats", columns: ["bus", "p_nom"] },
+		]),
 	);
-	expect(item).toHaveAttribute("aria-disabled", "true");
 });
 
-test("where the framework's measures cannot be listed, a saved view of statistics says so and cannot be picked", async () => {
+test("a saved view of statistics alone is not offered, and is gone from storage", async () => {
 	// Arrange
 	arrangeStatistics();
-	server.use(
-		getGetFrameworkMeasuresMockHandler(() => {
-			throw failed("The measures can't be listed.");
-		}),
-	);
-	await store(["bus", "measure:curtailment"]);
-	await open();
+	await store(["bus", "measure:curtailment", "statistic:wind_share"]);
 
 	// Act
-	const menu = await openMenu();
+	await open();
 
 	// Assert
-	const item = menu.getByRole("menuitemcheckbox", { name: /^Stats/ });
-	await waitFor(() =>
-		expect(item).toHaveAccessibleDescription("Couldn't read the statistics."),
-	);
-	expect(item).toHaveAttribute("aria-disabled", "true");
+	await waitFor(() => expect(storedViews()).toEqual([]));
+	const menu = await openMenu();
+	expect(menu.queryByRole("menuitemcheckbox", { name: /^Stats/ })).toBeNull();
 });
 
-test("a saved view of statistics waits, saying it is loading, until the network at the rows' version is read", async () => {
+test("a saved view of required fields alone, which names no statistic, stays offered", async () => {
 	// Arrange
-	const network = arrangeStatistics();
-	let release = () => {};
-	const held = new Promise<void>((done) => {
-		release = done;
-	});
-	server.use(networkAtRows(network, () => held));
-	await store(["bus", "statistic:wind_share"]);
-	await open();
-	const menu = await openMenu();
-	const item = menu.getByRole("menuitemcheckbox", { name: "Stats" });
-	expect(item).toHaveAttribute("aria-disabled", "true");
-	expect(item).toHaveAccessibleDescription("Loading…");
+	arrangeStatistics();
+	await store(["bus"], "Bare");
 
 	// Act
-	release();
+	await open();
 
 	// Assert
+	const menu = await openMenu();
 	expect(
-		await menu.findByRole("menuitemcheckbox", { name: /^Stats, / }),
+		menu.getByRole("menuitemcheckbox", { name: /^Bare, / }),
 	).not.toHaveAttribute("aria-disabled", "true");
+	expect(storedViews()).toEqual([{ name: "Bare", columns: ["bus"] }]);
 });
 
-test("Save leaves out a chosen custom statistic the network, once read, does not have", async () => {
+test("Save leaves out a statistic a stored choice names", async () => {
 	// Arrange
-	arrangeStatistics({ custom: [] });
-	localStorage.setItem(CHOICE, JSON.stringify(["bus", "statistic:wind_share"]));
-	await open();
-	const menu = await openMenu();
-	// The statistics read is in once Statistics can be picked.
-	await menu.findByRole("menuitemcheckbox", { name: /^Statistics, / });
-	await userEvent.keyboard("{Escape}");
-	await userEvent.click(
-		(await openColumns()).getByRole("button", {
-			name: "Save current columns as a view…",
-		}),
-	);
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Save view" }),
-	);
-	await userEvent.type(dialog.getByRole("textbox", { name: "Name" }), "Mine");
-
-	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Save" }));
-
-	// Assert
-	await waitFor(() =>
-		expect(
-			JSON.parse(localStorage.getItem(STORE) ?? "{}").state?.views[
-				"pypsa:generators"
-			]?.[0]?.columns,
-		).toEqual(["bus"]),
-	);
-});
-
-test("Save keeps a chosen statistic the statistics read has not listed yet", async () => {
-	// Arrange
-	const network = arrange({
-		fields: { generators: [...FIELDS, field("active", { group: "basics" })] },
+	const FIELDS_WITH_ACTIVE = [...FIELDS, field("active", { group: "basics" })];
+	arrange({
+		fields: { generators: FIELDS_WITH_ACTIVE },
 		rows: { generators: ROWS },
 		measures: MEASURES,
 		derivedValues: [{ name: "wind_share", expression: "x", unit: "%" }],
 	});
-	server.use(networkAtRows(network, () => new Promise(() => {})));
 	localStorage.setItem(
 		CHOICE,
 		JSON.stringify(["bus", "active", "statistic:wind_share"]),
@@ -357,11 +247,7 @@ test("Save keeps a chosen statistic the statistics read has not listed yet", asy
 
 	// Assert
 	await waitFor(() =>
-		expect(
-			JSON.parse(localStorage.getItem(STORE) ?? "{}").state?.views[
-				"pypsa:generators"
-			]?.[0]?.columns,
-		).toContain("statistic:wind_share"),
+		expect(storedViews()[0]?.columns).toEqual(["bus", "active"]),
 	);
 });
 
@@ -415,12 +301,6 @@ async function openTechs(columns: string[]) {
 	return (await openMenu()).getByRole("menuitemcheckbox", { name: /^Mine/ });
 }
 
-const TECH_SOLVED: ComponentOutputs = {
-	status: "succeeded",
-	values: { T1: { flow_cap: 12 } },
-	series: {},
-};
-
 test("on a Calliope tech before a solve, a saved view of outputs cannot be picked, and says a solve shows them", async () => {
 	// Arrange
 	arrangeTechs({ status: "not_run", values: {}, series: {} });
@@ -431,139 +311,6 @@ test("on a Calliope tech before a solve, a saved view of outputs cannot be picke
 	// Assert
 	expect(item).toHaveAttribute("aria-disabled", "true");
 	expect(item).toHaveAccessibleDescription("Solve the network to see results.");
-});
-
-test("on a Calliope tech where the server keeps no run measures, a saved view of statistics says why", async () => {
-	// Arrange
-	arrangeTechs(TECH_SOLVED);
-	server.use(
-		getGetCapabilitiesMockHandler({
-			network_history: { is_available: true, reason: "configured", detail: "" },
-			run_measures: {
-				is_available: false,
-				reason: "storage-keeps-no-measures",
-				detail: "This storage keeps no run measures.",
-			},
-			network_files: {
-				is_available: true,
-				reason: "configured",
-				detail: "",
-				formats: [],
-			},
-			mcp_server: { is_available: false, reason: "configured", detail: "" },
-		}),
-	);
-
-	// Act
-	const item = await openTechs(["base_tech", "measure:curtailment"]);
-
-	// Assert
-	await waitFor(() =>
-		expect(item).toHaveAccessibleDescription(
-			"This storage keeps no run measures.",
-		),
-	);
-	expect(item).toHaveAttribute("aria-disabled", "true");
-});
-
-test("on a Calliope tech where the measures cannot be listed, a saved view of statistics says so", async () => {
-	// Arrange
-	arrangeTechs(TECH_SOLVED);
-	server.use(
-		getGetFrameworkMeasuresMockHandler(() => {
-			throw failed("The measures can't be listed.");
-		}),
-	);
-
-	// Act
-	const item = await openTechs(["base_tech", "measure:curtailment"]);
-
-	// Assert
-	await waitFor(() =>
-		expect(item).toHaveAccessibleDescription("Couldn't read the statistics."),
-	);
-	expect(item).toHaveAttribute("aria-disabled", "true");
-});
-
-test("on a Calliope tech a saved view of statistics says it is loading until the network at the rows' version is read", async () => {
-	// Arrange
-	const network = arrangeTechs(TECH_SOLVED);
-	server.use(networkAtRows(network, () => new Promise(() => {})));
-
-	// Act
-	const item = await openTechs(["base_tech", "measure:curtailment"]);
-
-	// Assert
-	expect(item).toHaveAttribute("aria-disabled", "true");
-	expect(item).toHaveAccessibleDescription("Loading…");
-});
-
-test("a saved Link view of statistics whose port no row holds now is gated as Statistics, saying it is loading", async () => {
-	// Arrange
-	const network = arrange({
-		fields: {
-			links: [
-				field("bus0", { value_type: "string", required: true, rank: 1 }),
-				field("bus1", { value_type: "string", required: true, rank: 2 }),
-				field("p0", { group: "operation", pairedInput: null }),
-			],
-		},
-		families: {
-			links: [
-				{
-					name: "bus",
-					base: "bus1",
-					input: true,
-					pattern: "^bus(?:[2-9]|[1-9]\\d+)$",
-					members: "",
-					references: null,
-				},
-			],
-		},
-		rows: {
-			links: [
-				{
-					component_type: "Link",
-					name: "L1",
-					bus0: "Z1",
-					bus1: "Z2",
-				} as ComponentBody,
-			],
-		},
-		outputs: {
-			links: { status: "succeeded", values: { L1: { p0: 1 } }, series: {} },
-		},
-		measures: { measures: [measure("curtailment", ["Link"])], built_ins: [] },
-		resultsRunId: "run-1",
-	});
-	server.use(networkAtRows(network, () => new Promise(() => {})));
-	localStorage.setItem(
-		STORE,
-		JSON.stringify({
-			state: {
-				views: {
-					"pypsa:links": [
-						{
-							name: "Ports",
-							columns: ["bus0", "bus1", "bus2", "measure:curtailment"],
-						},
-					],
-				},
-			},
-			version: 1,
-		}),
-	);
-	await useSavedViews.persist.rehydrate();
-	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
-	await screen.findByTestId(gridTestId.cell("L1", "name"));
-
-	// Act
-	const menu = await openMenu();
-
-	// Assert
-	const item = menu.getByRole("menuitemcheckbox", { name: /^Ports/ });
-	expect(item).toHaveAttribute("aria-disabled", "true");
-	expect(item).toHaveAccessibleDescription("Loading…");
 });
 
 test("before a solve, a saved Link view of an output and a port a row holds can be picked, as the grid shows both", async () => {

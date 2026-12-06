@@ -218,6 +218,22 @@ export function saveView(
 	return undefined;
 }
 
+/** Writes the type's views as `strip` leaves them, which answers a view itself where nothing changes. */
+export function dropStatistics(
+	framework: string,
+	type: string,
+	strip: (view: SavedView) => SavedView | undefined,
+) {
+	const key = keyOf(framework, type);
+	const views = fresh(key);
+	const kept = views.flatMap((view) => strip(view) ?? []);
+	if (
+		kept.length !== views.length ||
+		kept.some((view) => !views.includes(view))
+	)
+		write(key, kept);
+}
+
 /**
  * Renames `from` in its place, dropping another view named `to` once `replacing` is that
  * view as storage holds it now; otherwise answers the view to ask about. Where `from` is

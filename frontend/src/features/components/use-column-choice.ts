@@ -1,17 +1,26 @@
 import { useMemo, useState } from "react";
+import { isStatisticName } from "@/features/components/utils";
 
 // The same key as the old app's, so a choice it saved carries over.
 const storageKey = (framework: string, type: string) =>
 	`conductor.columns.${framework}/${type}`;
 
-function readChoice(key: string): Set<string> | undefined {
+// A statistic the old app stored is dropped; a choice left with nothing beyond `pinned`
+// after that is none, as it held only what the statistics views stored.
+function readChoice(
+	key: string,
+	pinned: ReadonlySet<string>,
+): Set<string> | undefined {
 	try {
 		const stored = localStorage.getItem(key);
 		if (stored === null) return undefined;
 		const parsed: unknown = JSON.parse(stored);
-		return Array.isArray(parsed)
-			? new Set(parsed.filter((item) => typeof item === "string"))
-			: undefined;
+		if (!Array.isArray(parsed)) return undefined;
+		const names = parsed.filter((item) => typeof item === "string");
+		const kept = names.filter((name) => !isStatisticName(name));
+		if (kept.length < names.length && kept.every((name) => pinned.has(name)))
+			return undefined;
+		return new Set(kept);
 	} catch {
 		return undefined;
 	}
@@ -45,8 +54,9 @@ function merge(
 	key: string,
 	visible: ReadonlySet<string> | undefined,
 	outputs: ReadonlySet<string>,
+	pinned: ReadonlySet<string>,
 ) {
-	const solved = readChoice(key + LEGACY_SUFFIX);
+	const solved = readChoice(key + LEGACY_SUFFIX, pinned);
 	if (solved === undefined) return visible;
 	const merged =
 		visible === undefined
@@ -65,21 +75,26 @@ function merge(
 	return merged;
 }
 
-function read(key: string, outputs: ReadonlySet<string>, known: boolean) {
+function read(
+	key: string,
+	outputs: ReadonlySet<string>,
+	known: boolean,
+	pinned: ReadonlySet<string>,
+) {
 	try {
 		localStorage.removeItem(key + MARK_SUFFIX);
 	} catch {
 		// It is left for the next read.
 	}
-	const stored = readChoice(key);
+	const stored = readChoice(key, pinned);
 	// `outputs` holds an expanded member only once the version's output values are in,
 	// so merging earlier would drop one and delete the key. A version no solve wrote
 	// never brings them, and keeps the key.
 	const waiting =
 		stored !== undefined &&
 		!known &&
-		readChoice(key + LEGACY_SUFFIX) !== undefined;
-	const visible = waiting ? stored : merge(key, stored, outputs);
+		readChoice(key + LEGACY_SUFFIX, pinned) !== undefined;
+	const visible = waiting ? stored : merge(key, stored, outputs, pinned);
 	return { key, visible, waiting, revealed: NONE };
 }
 
@@ -116,16 +131,16 @@ export function useColumnChoice(
 ) {
 	const key = storageKey(framework, type);
 	const { names, known } = outputs;
-	const [chosen, setChosen] = useState(() => read(key, names, known));
+	const [chosen, setChosen] = useState(() => read(key, names, known, pinned));
 	let current = chosen;
 	if (chosen.key !== key) {
-		current = read(key, names, known);
+		current = read(key, names, known, pinned);
 		setChosen(current);
 	} else if (chosen.waiting && known) {
 		// Into the choice held here, which storage may have refused.
 		current = {
 			...chosen,
-			visible: merge(key, chosen.visible, names),
+			visible: merge(key, chosen.visible, names, pinned),
 			waiting: false,
 		};
 		setChosen(current);

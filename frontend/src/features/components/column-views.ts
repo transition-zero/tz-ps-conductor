@@ -9,7 +9,7 @@ import {
 import {
 	familyMember,
 	isSet,
-	statisticKind,
+	isStatisticName,
 	type TypeSeries,
 } from "@/features/components/utils";
 
@@ -18,9 +18,8 @@ export interface ViewSource {
 	fields: readonly FieldDescription[];
 	rows: readonly ComponentBody[];
 	series: TypeSeries;
-	// The output and statistic columns the grid lists once the version has a solve.
+	// The output columns the grid lists once the version has a solve.
 	outputs: readonly FieldDescription[];
-	statistics: readonly FieldDescription[];
 	identity: ReadonlySet<string>;
 }
 
@@ -36,8 +35,7 @@ const namesOf = (
 
 /**
  * The required fields of `fields`, and each that names a component of a type in the
- * `nodes` section, such as a Bus or a Node: what Results and Statistics keep beside
- * their own columns. Until the types are read, every field that names a component.
+ * `nodes` section, such as a Bus or a Node: what Results keeps beside its own columns. Until the types are read, every field that names a component.
  */
 export function identityColumns(
 	fields: readonly FieldDescription[],
@@ -87,10 +85,6 @@ const VIEWS = {
 		),
 	results: (source: ViewSource) =>
 		source.outputs.length === 0 ? undefined : beside(source, source.outputs),
-	statistics: (source: ViewSource) =>
-		source.statistics.length === 0
-			? undefined
-			: beside(source, source.statistics),
 } satisfies Record<
 	string,
 	(source: ViewSource) => ReadonlySet<string> | undefined
@@ -163,34 +157,35 @@ export const isIdentity = (
 				identity.has(family.base) && new RegExp(family.pattern).test(name),
 		));
 
-export interface KnownStatistics {
-	// The measure columns the type is offered, once the framework's measures are read.
-	measures: ReadonlySet<string> | undefined;
-	// The custom statistic columns of the network, once it is read at the rows' version.
-	custom: ReadonlySet<string> | undefined;
-}
-
-export const mayOffer = (name: string, known: KnownStatistics) =>
-	(statisticKind(name) === "measure" ? known.measures : known.custom)?.has(
-		name,
-	) ?? true;
-
 /**
  * The columns of a saved view the type still has. A port family's member is judged by
- * its family, as it is listed only while a row or series holds it; a statistic is kept
- * until `known` says it is not offered.
+ * its family, as it is listed only while a row or series holds it.
  */
 export function savedColumns(
 	description: ComponentTypeDescription,
 	columns: readonly string[],
-	known: KnownStatistics,
 ): ReadonlySet<string> {
-	const kept = (name: string) => {
-		if (statisticKind(name) !== undefined) return mayOffer(name, known);
-		return (
-			description.fields.some((each) => each.name === name) ||
-			familyMember(description, name) !== undefined
-		);
-	};
-	return new Set(columns.filter(kept));
+	return new Set(
+		columns.filter(
+			(name) =>
+				description.fields.some((each) => each.name === name) ||
+				familyMember(description, name) !== undefined,
+		),
+	);
+}
+
+/**
+ * `view` without its statistic columns, which no grid shows now. Undefined where it
+ * named some and nothing beyond the identity columns is left, so it would show none of
+ * what it was saved for.
+ */
+export function withoutStatistics<View extends { columns: string[] }>(
+	view: View,
+	isIdentityColumn: (name: string) => boolean,
+): View | undefined {
+	const columns = view.columns.filter((name) => !isStatisticName(name));
+	if (columns.length === view.columns.length) return view;
+	return columns.some((name) => !isIdentityColumn(name))
+		? { ...view, columns }
+		: undefined;
 }
