@@ -8,7 +8,7 @@ const create = (
 
 // A whole figure, not a part of a longer one.
 const figure = (value: number) =>
-	new RegExp(`(?<![\\d.,])${value}(?![\\d,]|\\.\\d)`);
+	new RegExp(`(?<![\\d.,-])${value}(?![\\d,]|\\.\\d)`);
 
 test("a solved network's statistics are read on the Overview card by carrier, a custom statistic added there shows its value, the Statistics tab opens at the same grouping, and the built-in statistics still show after the save", async ({
 	page,
@@ -61,14 +61,24 @@ test("a solved network's statistics are read on the Overview card by carrier, a 
 	// Act
 	await page.goto(`/projects/${project}/networks/${network}`);
 	const card = page.getByRole("region", { name: "Statistics" });
-	await card
-		.getByRole("group", { name: "Group by" })
-		.getByRole("button", { name: "Carrier" })
-		.click();
+	const groupBy = card.getByRole("group", { name: "Group by" });
+	const built = card.getByRole("grid", { name: "Built-in statistics" });
+	await groupBy.getByRole("button", { name: "Component type" }).click();
 
 	// Assert
-	const built = card.getByRole("grid", { name: "Built-in statistics" });
+	await expect(
+		built.getByRole("gridcell", { name: "Generator" }),
+	).toBeVisible();
+	await expect(built.getByRole("gridcell", { name: "gas" })).toHaveCount(0);
+
+	// Act
+	await groupBy.getByRole("button", { name: "Carrier" }).click();
+
+	// Assert
 	await expect(built.getByRole("gridcell", { name: "gas" })).toBeVisible();
+	await expect(built.getByRole("gridcell", { name: "Generator" })).toHaveCount(
+		0,
+	);
 	await expect(
 		built.getByRole("columnheader", { name: /^Optimal capacity/ }),
 	).toBeVisible();
@@ -111,11 +121,14 @@ test("a solved network's statistics are read on the Overview card by carrier, a 
 	await expect(page.getByRole("combobox", { name: "Group by" })).toHaveText(
 		/^Carrier/,
 	);
+	const tabGas = page
+		.getByRole("grid", { name: "Built-in statistics" })
+		.getByRole("row")
+		.filter({ has: page.getByRole("gridcell", { name: "gas", exact: true }) });
 	await expect(
-		page
-			.getByRole("grid", { name: "Built-in statistics" })
-			.getByRole("gridcell", { name: "gas" }),
-	).toBeVisible();
+		tabGas.locator('[col-id="measure:optimal_capacity"]'),
+	).toHaveText("300");
+	await expect(tabGas.locator('[col-id="measure:supply"]')).toHaveText("200");
 	await expect(page.getByRole("article", { name: "Gas supply" })).toContainText(
 		figure(200),
 	);

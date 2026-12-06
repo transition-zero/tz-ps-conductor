@@ -1381,6 +1381,25 @@ test("a choice the old Statistics view stored on a Link, with its ports, is set 
 	expect(leafColumns()).toContain("efficiency");
 });
 
+test("a legacy solved choice of statistics and identity columns is set aside for the defaults on the load after it was merged", async () => {
+	// Arrange
+	arrangeStatistics();
+	localStorage.setItem(LEGACY, JSON.stringify(["bus", "measure:supply"]));
+	await open();
+	await waitFor(() =>
+		expect(viewButton()).toHaveAccessibleName("Columns: Default"),
+	);
+	expect(localStorage.getItem(LEGACY)).toBeNull();
+	cleanup();
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toEqual(SOLVED_DEFAULTS));
+	expect(viewButton()).toHaveAccessibleName("Columns: Default");
+});
+
 test("a column chosen beside a stored statistic is stored without the statistic", async () => {
 	// Arrange
 	arrangeStatistics();

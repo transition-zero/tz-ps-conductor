@@ -7,8 +7,9 @@ const storageKey = (framework: string, type: string) =>
 
 interface Stored {
 	names: Set<string>;
-	// Whether the old app's statistic columns were dropped from it.
-	stripped: boolean;
+	// The old app's statistic columns dropped from it; written back with the names, so
+	// every load works out again that they were there.
+	dropped: string[];
 }
 
 // The old app's choices could name statistic columns, which no grid shows now.
@@ -19,8 +20,10 @@ function readChoice(key: string): Stored | undefined {
 		const parsed: unknown = JSON.parse(stored);
 		if (!Array.isArray(parsed)) return undefined;
 		const names = parsed.filter((item) => typeof item === "string");
-		const kept = names.filter((name) => !isStatisticName(name));
-		return { names: new Set(kept), stripped: kept.length < names.length };
+		return {
+			names: new Set(names.filter((name) => !isStatisticName(name))),
+			dropped: names.filter(isStatisticName),
+		};
 	} catch {
 		return undefined;
 	}
@@ -65,9 +68,9 @@ function merge(
 						...visible.names,
 						...[...solved.names].filter((name) => outputs.has(name)),
 					]),
-		stripped: solved.stripped || (visible?.stripped ?? false),
+		dropped: [...solved.dropped, ...(visible?.dropped ?? [])],
 	};
-	if (writeChoice(key, merged.names)) {
+	if (writeChoice(key, new Set([...merged.names, ...merged.dropped]))) {
 		try {
 			localStorage.removeItem(key + LEGACY_SUFFIX);
 		} catch {
@@ -95,7 +98,7 @@ function read(key: string, outputs: ReadonlySet<string>, known: boolean) {
 	return {
 		key,
 		visible: choice?.names,
-		stripped: choice?.stripped ?? false,
+		dropped: choice?.dropped ?? [],
 		waiting,
 		revealed: NONE,
 	};
@@ -119,8 +122,8 @@ export interface ListedColumns {
 // fifth is the choice as stored, set aside or not.
 //
 // A stored choice that named the old app's statistic columns drops them, and is none
-// where nothing but identity columns (and Name) is left, once `isIdentityColumn` is
-// given, so it shows the defaults as a saved view of statistics alone is removed.
+// where nothing but identity columns (and Name) is left, and until `isIdentityColumn`
+// is given, so it shows the defaults as a saved view of statistics alone is removed.
 //
 // Given `listed`, a choice that names an output the table does not list, and no listed
 // input outside the identity columns, as Results stores, is set aside for `defaults`. A
@@ -147,25 +150,26 @@ export function useColumnChoice(
 		// Into the choice held here, which storage may have refused.
 		const merged = merge(
 			key,
-			chosen.visible && { names: chosen.visible, stripped: chosen.stripped },
+			chosen.visible && { names: chosen.visible, dropped: chosen.dropped },
 			names,
 		);
 		current = {
 			...chosen,
 			visible: merged?.names,
-			stripped: merged?.stripped ?? false,
+			dropped: merged?.dropped ?? [],
 			waiting: false,
 		};
 		setChosen(current);
 	}
 	const { revealed } = current;
+	const named = current.dropped.length > 0;
 	const visible =
-		current.stripped &&
 		current.visible !== undefined &&
-		isIdentityColumn !== undefined &&
-		[...current.visible].every(
-			(name) => name === "name" || isIdentityColumn(name),
-		)
+		named &&
+		(isIdentityColumn === undefined ||
+			[...current.visible].every(
+				(name) => name === "name" || isIdentityColumn(name),
+			))
 			? undefined
 			: current.visible;
 	const unlisted = (columns: ReadonlySet<string> | undefined) =>
@@ -200,7 +204,7 @@ export function useColumnChoice(
 		setChosen({
 			key,
 			visible: kept && new Set(kept),
-			stripped: false,
+			dropped: [],
 			waiting: false,
 			revealed: NONE,
 		});

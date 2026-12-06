@@ -22,6 +22,7 @@ import {
 	vi,
 } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { useSavedViews } from "@/features/components/use-saved-views";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { arrange, field, NETWORK, PYPSA } from "@/test/components";
 import { storeInIndexedDb } from "@/test/indexed-db";
@@ -578,6 +579,119 @@ test("on an earlier version, the View menu waits for the framework's types", asy
 	await act(async () => release());
 	await waitFor(() =>
 		expect(columns.getByRole("button", { name: /^View/ })).toBeEnabled(),
+	);
+});
+
+test("on an earlier version, a saved view that names statistics is kept until the framework's types are read, then rewritten", async () => {
+	// Arrange
+	const toNode = (type: string) => ({
+		kind: "component" as const,
+		component_types: [type],
+		type_from_field: null,
+		component_type: null,
+		strength: null,
+		also_catalogue: false,
+	});
+	arrange({
+		fields: {
+			generators: FIELDS.map((each) =>
+				each.name === "bus" || each.name === "carrier"
+					? {
+							...each,
+							references: toNode(each.name === "bus" ? "Bus" : "Carrier"),
+						}
+					: each,
+			),
+		},
+		rows: { generators: ROWS },
+		outputs: { generators: SOLVED },
+		resultsRunId: "run-1",
+	});
+	localStorage.setItem(
+		"conductor:column-views",
+		JSON.stringify({
+			state: {
+				views: {
+					"pypsa:generators": [
+						{ name: "Stats", columns: ["measure:supply", "carrier"] },
+					],
+				},
+			},
+			version: 1,
+		}),
+	);
+	await useSavedViews.persist.rehydrate();
+	const stored = () =>
+		JSON.parse(localStorage.getItem("conductor:column-views") ?? "{}").state
+			?.views["pypsa:generators"];
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await held;
+			return { items: PYPSA };
+		}),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v6/map`,
+	});
+	await screen.findByTestId("map");
+	await showGenerators();
+	await waitFor(() =>
+		expect(
+			queryClient
+				.getQueriesData({
+					queryKey: getListComponentsQueryKey("gb", "zonal", "generators"),
+				})
+				.some(([, data]) => data !== undefined),
+		).toBe(true),
+	);
+	await act(async () => new Promise((done) => setTimeout(done, 50)));
+
+	// Assert
+	expect(stored()).toEqual([
+		{ name: "Stats", columns: ["measure:supply", "carrier"] },
+	]);
+
+	// Act
+	await act(async () => release());
+
+	// Assert
+	await waitFor(() =>
+		expect(stored()).toEqual([{ name: "Stats", columns: ["carrier"] }]),
+	);
+});
+
+test("on an earlier version, a stored choice of identity columns and statistics shows the defaults while the framework's types are read", async () => {
+	// Arrange
+	localStorage.setItem(
+		"conductor.columns.pypsa/generators",
+		JSON.stringify(["bus", "measure:supply"]),
+	);
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await held;
+			return { items: PYPSA };
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v6/map` });
+	await screen.findByTestId("map");
+
+	// Act
+	await showGenerators();
+
+	// Assert
+	await within(table()).findByTestId(gridTestId.cell("G1", "name"));
+	expect(leafColumns(table())).toContain("p_nom");
+	await act(async () => release());
+	await waitFor(() =>
+		expect(viewButton(table())).toHaveAccessibleName("Columns: Default"),
 	);
 });
 

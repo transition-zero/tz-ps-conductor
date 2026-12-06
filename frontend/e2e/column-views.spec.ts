@@ -267,6 +267,9 @@ test("the View menu shows each built-in view's columns, and holds Results back u
 	const chooser = await openColumns(page);
 
 	// Assert
+	await expect(
+		chooser.getByRole("checkbox", { name: "Show Name (required)" }),
+	).toBeVisible();
 	await expect(chooser.getByText("Statistics", { exact: true })).toHaveCount(0);
 	await expect(chooser.getByText("Your measures", { exact: true })).toHaveCount(
 		0,
