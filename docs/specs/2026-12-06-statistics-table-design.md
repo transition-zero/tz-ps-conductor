@@ -8,7 +8,7 @@ A network's statistics get their own table again, on a **Statistics** tab, as th
 
 While here, output columns in the component grids get a background fill, so they are easy to tell from the inputs they sit beside.
 
-**Out of scope:** a statistics builder that composes an expression from pick-lists (a possible follow-up, decision 5); a run picker (the new frontend has no runs list); any change to how statistics are computed on the server; Visualisation's card formulas, which belong to their cards.
+**Out of scope:** a statistics builder that composes an expression from pick-lists (a possible follow-up, decision 5 on epic #3137); a run picker (the new frontend has no runs list); any change to how statistics are computed on the server; Visualisation's card formulas, which belong to their cards.
 
 The owner's request was cut off after "to make it easier to identify the"; this design reads it as "identify the output columns".
 
@@ -26,24 +26,24 @@ The owner's request was cut off after "to make it easier to identify the"; this 
 
 ## Changes by package
 
-- `frontend/src/styles.css`, `frontend/src/components/data-grid/theme.ts`: the output fill token and theme part (decision 8).
+- `frontend/src/styles.css`, `frontend/src/components/data-grid/theme.ts`: the output fill token and theme part (decision 8 on epic #3137).
 - `frontend/src/features/components/component-grid.tsx`, `features/constraints/use-constraint-results.ts`, `use-global-constraint-results.ts`: apply the fill.
-- `frontend/src/features/networks/network-overview.tsx`: the Statistics card below the Network card, at the version the Overview shows (decisions 1, 1a).
+- `frontend/src/features/networks/network-overview.tsx`: the Statistics card below the Network card, at the version the Overview shows (decisions 1, 1a on epic #3137).
 - `frontend/src/routes/_shell/projects/$project/networks/$name/` (and its `versions/$version/`): the Statistics tab's route, which the card's Open table opens; `features/shell/network-tabs.tsx`, `tab-links.ts`: the tab.
 - `frontend/src/features/statistics/` (new): the built-in table (Group by, filters, CSV, unsolved, computing and unavailable states), the custom statistics list, and the custom statistic panel. Takes `measureLabel`, `isOffered` and the measures polling out of `features/components/use-statistic-fields.ts` and `use-statistic-values.ts`.
 - `frontend/src/features/components/`: remove statistics from the grid, the column views, the chooser and the Map's table; drop stored names quietly; keep the network-at-the-rows'-version read for the series hover card.
-- `frontend/src/features/history/compare-table.tsx`: the label (decision 9).
+- `frontend/src/features/history/compare-table.tsx`: the label (decision 9 on epic #3137).
 - `frontend/CLAUDE.md`: the tab URL rule.
 - `frontend/e2e/`: the statistics journey; `column-views.spec.ts` loses its statistics steps.
 - `docs/specs/2026-12-06-statistics-table-design.md`: the design, committed with rung 1.
-- `backend/libs/tz_ps_runner/` (and the warehouse's run-values version check, per decision 10): a solve's results stay readable after a results-keeping save. No contract change under decisions 4A and 10A.
+- `backend/libs/tz_ps_runner/` (and the warehouse's run-values version check, per decision 10 on epic #3137): a solve's results stay readable after a results-keeping save. No contract change under decisions 4A and 10A on epic #3137.
 
 ## Test plan
 
 | Acceptance criterion | Test (public boundary) |
 | --- | --- |
 | Output cells (component grids, constraints' results) carry the fill in light and dark; a range, a ticked row and hover still show over it | Page test on the components and constraints pages; screenshots light and dark |
-| The Overview shows the Statistics card below the map, grouped by carrier, with the custom statistics and Open table; an earlier version's Overview shows that version's, read only | Page test on the Overview |
+| The Overview shows the Statistics card below the map, grouped by the framework's default (carrier for PyPSA, tech for Calliope), with the custom statistics and Open table; an earlier version's Overview shows that version's, read only | Page test on the Overview |
 | The Statistics tab opens at its URL and at an earlier version's URL, between Components and Visualisation | Route test |
 | An unsolved version, a computing one and a server without `run_measures` each show their state | Page test with MSW handlers |
 | The built-in table groups by component, component type and each `measure_keys` key, filters by key, and exports CSV | Page test (PyPSA and Calliope fixtures) |
