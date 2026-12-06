@@ -89,7 +89,7 @@ function selectedTabs() {
 		.map((link) => link.textContent);
 }
 
-test("a network's map shows with Map selected among five tabs", async () => {
+test("a network's map shows with Map selected among six tabs", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
@@ -101,7 +101,14 @@ test("a network's map shows with Map selected among five tabs", async () => {
 		tabs()
 			.getAllByRole("link")
 			.map((link) => link.textContent),
-	).toEqual(["Overview", "Map", "Components", "Visualisation", "History"]);
+	).toEqual([
+		"Overview",
+		"Map",
+		"Components",
+		"Statistics",
+		"Visualisation",
+		"History",
+	]);
 	expect(selectedTabs()).toEqual(["Map"]);
 });
 

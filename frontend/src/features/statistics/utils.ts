@@ -1,0 +1,201 @@
+import type { I18n, MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
+import type {
+	MeasureQuery,
+	MeasureValues,
+	RunMeasures,
+} from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getQueryRunMeasuresMutationKey,
+	queryRunMeasures,
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
+import { RUN_POLL_MS } from "@/features/runs/constants";
+import { isClientError } from "@/lib/errors";
+
+// A Store's capacity is its energy capacity, in MWh, so it has none of the capacity measures.
+export function isOffered(measure: string, componentType: string) {
+	return !(
+		componentType === "Store" &&
+		(measure === "optimal_capacity" || measure === "installed_capacity")
+	);
+}
+
+// The API names a measure by its identifier alone; one added since is shown as its
+// identifier in words.
+const MEASURE_LABELS: Readonly<Record<string, MessageDescriptor>> = {
+	optimal_capacity: msg`Optimal capacity`,
+	installed_capacity: msg`Installed capacity`,
+	optimal_energy_capacity: msg`Optimal energy capacity`,
+	installed_energy_capacity: msg`Installed energy capacity`,
+	supply: msg`Supply`,
+	withdrawal: msg`Withdrawal`,
+	capex: msg`Capex`,
+	opex: msg`Opex`,
+	start_up_opex: msg`Start-up opex`,
+	shut_down_opex: msg`Shut-down opex`,
+	revenue: msg`Revenue`,
+	congestion_rent: msg`Congestion rent`,
+	load_weighted_price: msg`Load-weighted price`,
+	capacity_factor: msg`Capacity factor`,
+	curtailment: msg`Curtailment`,
+	market_value: msg`Market value`,
+};
+
+const inWords = (identifier: string) => {
+	const words = identifier.replaceAll("_", " ");
+	return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+export const measureLabel = (i18n: I18n, measure: string) => {
+	const known = Object.hasOwn(MEASURE_LABELS, measure)
+		? MEASURE_LABELS[measure]
+		: undefined;
+	return known === undefined ? inWords(measure) : i18n._(known);
+};
+
+/**
+ * Whether a measures read answered that the run's measures backfill is still working
+ * some out, which a later read of the same query answers; `only` narrows it to one
+ * measure. A refused read is never polled.
+ */
+export const measuresComputing = (
+	data: RunMeasures | undefined,
+	error: unknown,
+	only?: string,
+) =>
+	data !== undefined &&
+	!isClientError(error) &&
+	(only === undefined
+		? data.measures_computing.length > 0
+		: data.measures_computing.includes(only));
+
+/** A run's measures as `query` groups and filters them, read again while any is computed. */
+export function measuresQueryOptions(runId: string, query: MeasureQuery) {
+	return queryOptions({
+		queryKey: [...getQueryRunMeasuresMutationKey(), runId, query],
+		queryFn: ({ signal }) => queryRunMeasures(runId, query, { signal }),
+		placeholderData: keepPreviousData,
+		refetchInterval: ({ state }) =>
+			measuresComputing(state.data, state.error) ? RUN_POLL_MS : false,
+	});
+}
+
+export const BY_COMPONENT = "component";
+export const BY_COMPONENT_TYPE = "component_type";
+
+// Calliope's keys are `nodes` and `techs`, each naming one node or tech.
+const KEY_LABELS: Readonly<Record<string, MessageDescriptor>> = {
+	[BY_COMPONENT]: msg`Component`,
+	[BY_COMPONENT_TYPE]: msg`Component type`,
+	carrier: msg`Carrier`,
+	bus: msg`Bus`,
+	bus0: msg`Bus 0`,
+	bus1: msg`Bus 1`,
+	nodes: msg`Node`,
+	techs: msg`Tech`,
+};
+
+export const keyLabel = (i18n: I18n, key: string) => {
+	const known = Object.hasOwn(KEY_LABELS, key) ? KEY_LABELS[key] : undefined;
+	return known === undefined ? inWords(key) : i18n._(known);
+};
+
+export const groupings = (measureKeys: readonly string[]) => [
+	BY_COMPONENT,
+	BY_COMPONENT_TYPE,
+	...measureKeys,
+];
+
+// The first of these a framework offers is its default: PyPSA's carrier, Calliope's tech.
+const DEFAULT_KEYS = ["carrier", "techs"];
+
+/**
+ * `asked` where the framework offers it, else its default grouping.
+ * @example
+ * grouping(["carrier", "bus"], "bus"); // "bus"
+ * grouping(["nodes", "techs"], "carrier"); // "techs"
+ */
+export function grouping(
+	measureKeys: readonly string[],
+	asked: string | undefined,
+) {
+	if (asked !== undefined && groupings(measureKeys).includes(asked))
+		return asked;
+	return (
+		DEFAULT_KEYS.find((key) => measureKeys.includes(key)) ??
+		measureKeys[0] ??
+		BY_COMPONENT_TYPE
+	);
+}
+
+/** The keys a grouping reads by: a component is named within its type. */
+export const groupKeys = (grouped: string) =>
+	grouped === BY_COMPONENT ? [BY_COMPONENT_TYPE, BY_COMPONENT] : [grouped];
+
+export type StatisticsFilters = Record<string, string[]>;
+
+export interface StatisticsSearch {
+	group?: string;
+}
+
+export function validateStatisticsSearch(
+	search: Record<string, unknown>,
+): StatisticsSearch {
+	return typeof search.group === "string" && search.group !== ""
+		? { group: search.group }
+		: {};
+}
+
+type Group = (string | null)[];
+
+export interface StatisticsRow {
+	id: string;
+	group: Group;
+	totals: (number | undefined)[];
+}
+
+function compareGroups(a: Group, b: Group): number {
+	for (const [index, left] of a.entries()) {
+		const right = b[index] ?? null;
+		if (left === right) continue;
+		if (left === null) return -1;
+		if (right === null) return 1;
+		return left.localeCompare(right);
+	}
+	return 0;
+}
+
+/**
+ * The answer as a table: the measures that hold a row, and a row per group any of them
+ * holds, sorted by its keys with an unset key first.
+ */
+export function tabulate({ group_by: keys, measures }: RunMeasures): {
+	keys: string[];
+	measures: MeasureValues[];
+	rows: StatisticsRow[];
+} {
+	const shown = measures.filter(({ rows }) => rows.length > 0);
+	const groups = new Map<string, Group>();
+	const totals = shown.map((measure) => {
+		const byGroup = new Map<string, number>();
+		for (const row of measure.rows) {
+			const group = keys.map((key) => row.group[key] ?? null);
+			const id = JSON.stringify(group);
+			groups.set(id, group);
+			byGroup.set(id, row.total);
+		}
+		return byGroup;
+	});
+	return {
+		keys,
+		measures: shown,
+		rows: [...groups.entries()]
+			.sort(([, a], [, b]) => compareGroups(a, b))
+			.map(([id, group]) => ({
+				id,
+				group,
+				totals: totals.map((byGroup) => byGroup.get(id)),
+			})),
+	};
+}

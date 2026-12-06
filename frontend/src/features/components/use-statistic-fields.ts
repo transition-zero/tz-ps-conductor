@@ -1,5 +1,3 @@
-import type { I18n, MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
@@ -15,46 +13,11 @@ import {
 	signatureOf,
 	statisticField,
 } from "@/features/components/utils";
+import { isOffered, measureLabel } from "@/features/statistics/utils";
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
-// A Store's capacity is its energy capacity, in MWh, so it has none of the capacity measures.
-export function isOffered(measure: string, componentType: string) {
-	return !(
-		componentType === "Store" &&
-		(measure === "optimal_capacity" || measure === "installed_capacity")
-	);
-}
-
 const NO_FIELDS: FieldDescription[] = [];
-
-// The API names a measure by its identifier alone; one added since is shown as its
-// identifier in words.
-const LABELS: Readonly<Record<string, MessageDescriptor>> = {
-	optimal_capacity: msg`Optimal capacity`,
-	installed_capacity: msg`Installed capacity`,
-	optimal_energy_capacity: msg`Optimal energy capacity`,
-	installed_energy_capacity: msg`Installed energy capacity`,
-	supply: msg`Supply`,
-	withdrawal: msg`Withdrawal`,
-	capex: msg`Capex`,
-	opex: msg`Opex`,
-	start_up_opex: msg`Start-up opex`,
-	shut_down_opex: msg`Shut-down opex`,
-	revenue: msg`Revenue`,
-	congestion_rent: msg`Congestion rent`,
-	load_weighted_price: msg`Load-weighted price`,
-	capacity_factor: msg`Capacity factor`,
-	curtailment: msg`Curtailment`,
-	market_value: msg`Market value`,
-};
-
-export const measureLabel = (i18n: I18n, measure: string) => {
-	const known = Object.hasOwn(LABELS, measure) ? LABELS[measure] : undefined;
-	if (known !== undefined) return i18n._(known);
-	const words = measure.replaceAll("_", " ");
-	return words.charAt(0).toUpperCase() + words.slice(1);
-};
 
 // Any custom statistic may have a value per component, which only reading it tells, so
 // each is listed; a built-in one says so in the framework's description.

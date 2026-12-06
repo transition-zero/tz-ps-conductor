@@ -25,6 +25,10 @@ export function tabLinks(
 				to: "/projects/$project/networks/$name/components",
 				params,
 			}),
+			statistics: linkOptions({
+				to: "/projects/$project/networks/$name/statistics",
+				params,
+			}),
 			visualisation: linkOptions({
 				to: "/projects/$project/networks/$name/visualisation",
 				params,
@@ -45,6 +49,10 @@ export function tabLinks(
 		}),
 		components: linkOptions({
 			to: "/projects/$project/networks/$name/versions/$version/components",
+			params: at,
+		}),
+		statistics: linkOptions({
+			to: "/projects/$project/networks/$name/versions/$version/statistics",
 			params: at,
 		}),
 		visualisation: linkOptions({

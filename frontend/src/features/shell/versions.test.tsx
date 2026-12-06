@@ -589,7 +589,7 @@ test("with network_history unavailable there is no History tab, version list or 
 		within(screen.getByRole("navigation", { name: "Network" }))
 			.getAllByRole("link")
 			.map((link) => link.textContent),
-	).toEqual(["Overview", "Map", "Components", "Visualisation"]);
+	).toEqual(["Overview", "Map", "Components", "Statistics", "Visualisation"]);
 	expect(
 		screen.queryByRole("button", { name: "Restore this version…" }),
 	).toBeNull();

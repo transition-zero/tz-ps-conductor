@@ -24,26 +24,13 @@ import {
 	statisticOf,
 } from "@/features/components/utils";
 import { RUN_POLL_MS } from "@/features/runs/constants";
+import { measuresComputing } from "@/features/statistics/utils";
 import { isClientError, problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
 type ByComponent = Record<string, Record<string, number>>;
 
 type MeasureRead = Awaited<ReturnType<typeof queryRunMeasures>>;
-
-// A run's results may still wait on the measures backfill, which answers no rows of a
-// measure until it is worked out. `measures_computing` names each one still waiting;
-// `only` narrows it to one measure, and without it any waiting measure counts.
-const computingIn = (
-	data: MeasureRead | undefined,
-	error: unknown,
-	only?: string,
-) =>
-	data !== undefined &&
-	!isClientError(error) &&
-	(only === undefined
-		? data.measures_computing.length > 0
-		: data.measures_computing.includes(only));
 
 // One measure a query, so ticking another reads it alone.
 function measureQueryOptions(
@@ -66,7 +53,7 @@ function measureQueryOptions(
 			),
 		// The whole run's read keeps watching through a server error, never a refusal.
 		refetchInterval: ({ state }) =>
-			computingIn(state.data, state.error, wholeRun ? undefined : name) ||
+			measuresComputing(state.data, state.error, wholeRun ? undefined : name) ||
 			(wholeRun && state.error !== null && !isClientError(state.error))
 				? RUN_POLL_MS
 				: false,
@@ -191,7 +178,7 @@ export function useStatisticValues({
 	const shownComputing =
 		probe === undefined &&
 		queried.some((name, at) =>
-			computingIn(measured.data[at], measured.errors[at], name),
+			measuresComputing(measured.data[at], measured.errors[at], name),
 		);
 	// The backfill state comes from the watched read alone, which polls the whole run.
 	// `doneAt` is its first answer of "none computing" for the run, moved on only by a
@@ -226,7 +213,7 @@ export function useStatisticValues({
 	const runComputing =
 		watched !== undefined &&
 		!watchedFailed &&
-		computingIn(measured.data[watched], measured.errors[watched]) &&
+		measuresComputing(measured.data[watched], measured.errors[watched]) &&
 		!(doneAt !== undefined && watchedAt !== undefined && watchedAt <= doneAt);
 	useEffect(() => {
 		if (runId === undefined || watchedAt === undefined || watchedFailed) return;

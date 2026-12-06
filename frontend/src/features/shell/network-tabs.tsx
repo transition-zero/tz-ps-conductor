@@ -17,6 +17,7 @@ import {
 	CustomResults,
 	CustomTable,
 	History,
+	Sigma,
 } from "@/ui/icons";
 
 export function NetworkTabs() {
@@ -31,6 +32,7 @@ export function NetworkTabs() {
 		{ label: t`Overview`, Icon: CustomGauge, link: links.overview },
 		{ label: t`Map`, Icon: CustomMap, link: links.map },
 		{ label: t`Components`, Icon: CustomTable, link: links.components },
+		{ label: t`Statistics`, Icon: Sigma, link: links.statistics },
 		{ label: t`Visualisation`, Icon: CustomResults, link: links.visualisation },
 		...(keepsHistory
 			? [{ label: t`History`, Icon: History, link: links.history }]

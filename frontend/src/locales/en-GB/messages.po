@@ -554,6 +554,11 @@ msgstr "{0} wide · {1} rows"
 msgid "{0}: {1}"
 msgstr "{0}: {1}"
 
+#. placeholder {0}: measureLabel(i18n, name)
+#: src/features/statistics/statistics-tab.tsx
+msgid "{0}: {detail}"
+msgstr "{0}: {detail}"
+
 #: src/features/series/import-sheet-dialog.tsx
 msgid "{added, plural, one {# new series} other {# new series}}"
 msgstr "{added, plural, one {# new series} other {# new series}}"
@@ -1288,6 +1293,10 @@ msgstr "{label} · {words}"
 #: src/features/component-panel/form-panel.tsx
 msgid "{label} ({numbered})"
 msgstr "{label} ({numbered})"
+
+#: src/features/statistics/built-in-table.tsx
+msgid "{label} ({unit})"
+msgstr "{label} ({unit})"
 
 #: src/features/visualisation/filters.ts
 msgid "{label} {compared}"
@@ -2569,6 +2578,7 @@ msgid "Another tab changed which components hold a series, so the change was not
 msgstr "Another tab changed which components hold a series, so the change was not made."
 
 #: src/features/series/series-page-filters.tsx
+#: src/features/statistics/statistics-tab.tsx
 msgid "Any"
 msgstr "Any"
 
@@ -2792,6 +2802,11 @@ msgstr "Build PyPSA networks and edit them where it suits you."
 msgid "Build your first network"
 msgstr "Build your first network"
 
+#: src/features/statistics/built-in-table.tsx
+#: src/features/statistics/statistics-tab.tsx
+msgid "Built-in statistics"
+msgstr "Built-in statistics"
+
 #: src/features/visualisation/markdown-card.tsx
 msgid "Bulleted"
 msgstr "Bulleted"
@@ -2809,8 +2824,17 @@ msgstr "bus"
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 #: src/features/networks/utils.ts
+#: src/features/statistics/utils.ts
 msgid "Bus"
 msgstr "Bus"
+
+#: src/features/statistics/utils.ts
+msgid "Bus 0"
+msgstr "Bus 0"
+
+#: src/features/statistics/utils.ts
+msgid "Bus 1"
+msgstr "Bus 1"
 
 #: src/features/map/show-on-map.tsx
 msgid "Bus names"
@@ -2916,11 +2940,11 @@ msgstr "Cancelled"
 msgid "Capacity"
 msgstr "Capacity"
 
-#: src/features/components/use-statistic-fields.ts
+#: src/features/statistics/utils.ts
 msgid "Capacity factor"
 msgstr "Capacity factor"
 
-#: src/features/components/use-statistic-fields.ts
+#: src/features/statistics/utils.ts
 msgid "Capex"
 msgstr "Capex"
 
@@ -2935,6 +2959,7 @@ msgstr "carrier"
 
 #: src/features/map/map-tooltip.tsx
 #: src/features/networks/utils.ts
+#: src/features/statistics/utils.ts
 msgid "Carrier"
 msgstr "Carrier"
 
@@ -3291,6 +3316,7 @@ msgstr "component"
 #: src/features/constraints/constraint-cells-panel.tsx
 #: src/features/history/compare-table.tsx
 #: src/features/series/copy-series-dialog.tsx
+#: src/features/statistics/utils.ts
 #: src/features/visualisation/customise.tsx
 #: src/features/visualisation/metric-settings.tsx
 #: src/features/visualisation/table-settings.tsx
@@ -3314,6 +3340,7 @@ msgid "component type"
 msgstr "component type"
 
 #: src/features/series/copy-series-dialog.tsx
+#: src/features/statistics/utils.ts
 #: src/features/visualisation/utils.ts
 msgid "Component type"
 msgstr "Component type"
@@ -3378,7 +3405,7 @@ msgstr "Conductor restarts its server to use these settings. It takes a few seco
 msgid "Configure the solver and press Solve."
 msgstr "Configure the solver and press Solve."
 
-#: src/features/components/use-statistic-fields.ts
+#: src/features/statistics/utils.ts
 msgid "Congestion rent"
 msgstr "Congestion rent"
 
@@ -3817,6 +3844,7 @@ msgstr "Couldn't read the file. Choose it again."
 #: src/features/components/use-column-views.ts
 #: src/features/components/use-statistic-fields.ts
 #: src/features/components/use-statistic-values.ts
+#: src/features/statistics/statistics-tab.tsx
 msgid "Couldn't read the statistics."
 msgstr "Couldn't read the statistics."
 
@@ -3885,7 +3913,7 @@ msgstr "current version"
 msgid "Current version"
 msgstr "Current version"
 
-#: src/features/components/use-statistic-fields.ts
+#: src/features/statistics/utils.ts
 msgid "Curtailment"
 msgstr "Curtailment"
 
@@ -4767,6 +4795,10 @@ msgstr "Export as {title}"
 msgid "Export cells"
 msgstr "Export cells"
 
+#: src/features/statistics/statistics-tab.tsx
+msgid "Export CSV"
+msgstr "Export CSV"
+
 #: src/features/components/components-page.tsx
 msgid "Export selected"
 msgstr "Export selected"
@@ -5160,6 +5192,14 @@ msgstr "Greater than"
 msgid "Greater than or equal to"
 msgstr "Greater than or equal to"
 
+#: src/features/statistics/statistics-tab.tsx
+msgid "Group and filter the statistics"
+msgstr "Group and filter the statistics"
+
+#: src/features/statistics/statistics-tab.tsx
+msgid "Group by"
+msgstr "Group by"
+
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Gurobi is still downloading in Settings. Wait for it, then try again."
 msgstr "Gurobi is still downloading in Settings. Wait for it, then try again."
@@ -5406,8 +5446,8 @@ msgstr "Insert a divider"
 msgid "Insert a table"
 msgstr "Insert a table"
 
-#: src/features/components/use-statistic-fields.ts
 #: src/features/networks/installed-capacity.tsx
+#: src/features/statistics/utils.ts
 msgid "Installed capacity"
 msgstr "Installed capacity"
 
@@ -5423,7 +5463,7 @@ msgstr "Installed capacity could not be worked out for this version."
 msgid "Installed capacity is not worked out yet. A background job is filling it."
 msgstr "Installed capacity is not worked out yet. A background job is filling it."
 
-#: src/features/components/use-statistic-fields.ts
+#: src/features/statistics/utils.ts
 msgid "Installed energy capacity"
 msgstr "Installed energy capacity"
 
@@ -5792,7 +5832,7 @@ msgstr "Load into draft"
 msgid "Load into the form"
 msgstr "Load into the form"
 
-#: src/features/components/use-statistic-fields.ts
+#: src/features/statistics/utils.ts
 msgid "Load-weighted price"
 msgstr "Load-weighted price"
 
@@ -5842,6 +5882,10 @@ msgstr "Loading global constraints"
 #: src/features/networks/installed-capacity.tsx
 msgid "Loading installed capacity"
 msgstr "Loading installed capacity"
+
+#: src/features/statistics/statistics-tab.tsx
+msgid "Loading statistics"
+msgstr "Loading statistics"
 
 #: src/features/networks/network-card.tsx
 msgid "Loading the map"
@@ -5919,7 +5963,7 @@ msgstr "Maps are available for PyPSA networks"
 msgid "Markdown"
 msgstr "Markdown"
 
-#: src/features/components/use-statistic-fields.ts
+#: src/features/statistics/utils.ts
 msgid "Market value"
 msgstr "Market value"
 
@@ -6353,6 +6397,10 @@ msgstr "No attribute matches."
 msgid "No attribute of these {noun} takes a series."
 msgstr "No attribute of these {noun} takes a series."
 
+#: src/features/statistics/statistics-tab.tsx
+msgid "No built-in statistics here"
+msgstr "No built-in statistics here"
+
 #: src/features/networks/network-card.tsx
 msgid "No buses yet."
 msgstr "No buses yet."
@@ -6502,6 +6550,10 @@ msgstr "No series yet · {0} at every timestep"
 msgid "No snapshot matches."
 msgstr "No snapshot matches."
 
+#: src/features/statistics/statistics-tab.tsx
+msgid "No solve wrote this version's results."
+msgstr "No solve wrote this version's results."
+
 #: src/features/runs/use-failure-words.ts
 msgid "no solver found"
 msgstr "no solver found"
@@ -6513,6 +6565,10 @@ msgstr "No solver found"
 #: src/features/runs/use-failure-words.ts
 msgid "No solver that can run this method was found."
 msgstr "No solver that can run this method was found."
+
+#: src/features/statistics/statistics-tab.tsx
+msgid "No statistics yet"
+msgstr "No statistics yet"
 
 #: src/features/series/copy-source.ts
 msgid "No time axis"
@@ -6562,6 +6618,7 @@ msgid "node"
 msgstr "node"
 
 #: src/features/networks/utils.ts
+#: src/features/statistics/utils.ts
 msgid "Node"
 msgstr "Node"
 
@@ -6927,15 +6984,15 @@ msgstr "opens Load CSV with the file"
 msgid "Operation"
 msgstr "Operation"
 
-#: src/features/components/use-statistic-fields.ts
+#: src/features/statistics/utils.ts
 msgid "Opex"
 msgstr "Opex"
 
-#: src/features/components/use-statistic-fields.ts
+#: src/features/statistics/utils.ts
 msgid "Optimal capacity"
 msgstr "Optimal capacity"
 
-#: src/features/components/use-statistic-fields.ts
+#: src/features/statistics/utils.ts
 msgid "Optimal energy capacity"
 msgstr "Optimal energy capacity"
 
@@ -7576,7 +7633,7 @@ msgstr "Retry"
 msgid "Retry the map refresh"
 msgstr "Retry the map refresh"
 
-#: src/features/components/use-statistic-fields.ts
+#: src/features/statistics/utils.ts
 msgid "Revenue"
 msgstr "Revenue"
 
@@ -8218,7 +8275,7 @@ msgstr "shunt impedances"
 msgid "Shunt impedances"
 msgstr "Shunt impedances"
 
-#: src/features/components/use-statistic-fields.ts
+#: src/features/statistics/utils.ts
 msgid "Shut-down opex"
 msgstr "Shut-down opex"
 
@@ -8328,6 +8385,14 @@ msgstr "Solve options: Defaults"
 #: src/features/solve/logs-sheet.tsx
 msgid "Solve settings"
 msgstr "Solve settings"
+
+#: src/features/statistics/statistics-tab.tsx
+msgid "Solve the network again to see its statistics."
+msgstr "Solve the network again to see its statistics."
+
+#: src/features/statistics/statistics-tab.tsx
+msgid "Solve the network to see its statistics."
+msgstr "Solve the network to see its statistics."
 
 #: src/features/components/use-column-views.ts
 #: src/features/visualisation/chart-card.tsx
@@ -8486,7 +8551,7 @@ msgstr "start from a blank network or import your own"
 msgid "Start of the time window"
 msgstr "Start of the time window"
 
-#: src/features/components/use-statistic-fields.ts
+#: src/features/statistics/utils.ts
 msgid "Start-up opex"
 msgstr "Start-up opex"
 
@@ -8501,6 +8566,8 @@ msgstr "Starts"
 #: src/features/components/column-chooser.tsx
 #: src/features/components/component-grid.tsx
 #: src/features/components/use-view-labels.ts
+#: src/features/shell/network-tabs.tsx
+#: src/features/statistics/statistics-tab.tsx
 #: src/features/visualisation/utils.ts
 msgid "Statistics"
 msgstr "Statistics"
@@ -8512,6 +8579,15 @@ msgstr "Status"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Step"
 msgstr "Step"
+
+#: src/features/statistics/statistics-tab.tsx
+msgid "Still being worked out"
+msgstr "Still being worked out"
+
+#. placeholder {0}: computing .map((each) => measureLabel(i18n, each)) .join(", ")
+#: src/features/statistics/statistics-tab.tsx
+msgid "Still being worked out from the solve: {0}"
+msgstr "Still being worked out from the solve: {0}"
 
 #: src/features/networks/import-queue.tsx
 #: src/features/networks/import-tray-row.tsx
@@ -8648,7 +8724,7 @@ msgstr "Suggest an idea"
 msgid "Sum"
 msgstr "Sum"
 
-#: src/features/components/use-statistic-fields.ts
+#: src/features/statistics/utils.ts
 msgid "Supply"
 msgstr "Supply"
 
@@ -8684,6 +8760,7 @@ msgid "tech"
 msgstr "tech"
 
 #: src/features/networks/utils.ts
+#: src/features/statistics/utils.ts
 msgid "Tech"
 msgstr "Tech"
 
@@ -9443,6 +9520,10 @@ msgstr "This run did not record {shownLabel}"
 msgid "This server does not import {framework} files."
 msgstr "This server does not import {framework} files."
 
+#: src/features/statistics/statistics-tab.tsx
+msgid "This solve's results are no longer kept"
+msgstr "This solve's results are no longer kept"
+
 #. placeholder {0}: i18n.number(n)
 #: src/features/runs/solve-form.tsx
 msgid "This solves v{0}, the current version of {name}."
@@ -10197,7 +10278,7 @@ msgstr "with no {one}"
 msgid "With or without"
 msgstr "With or without"
 
-#: src/features/components/use-statistic-fields.ts
+#: src/features/statistics/utils.ts
 msgid "Withdrawal"
 msgstr "Withdrawal"
 
