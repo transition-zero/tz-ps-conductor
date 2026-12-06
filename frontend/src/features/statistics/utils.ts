@@ -11,7 +11,10 @@ import {
 	queryRunMeasures,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { RUN_POLL_MS } from "@/features/runs/constants";
-import { isClientError } from "@/lib/errors";
+import { isClientError, problemOf } from "@/lib/errors";
+
+export const isResultsExpired = (error: unknown) =>
+	problemOf(error)?.type === "/problems/results-expired";
 
 // A Store's capacity is its energy capacity, in MWh, so it has none of the capacity measures.
 export function isOffered(measure: string, componentType: string) {

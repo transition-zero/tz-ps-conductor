@@ -1,0 +1,149 @@
+import type { I18n } from "@lingui/core";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
+import type {
+	DerivedValueCellRow,
+	DerivedValueCells,
+	ExtendedFloat,
+} from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getGetNetworkDerivedValueResultsQueryKey,
+	getNetworkDerivedValueResults,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import Papa from "papaparse";
+import { guardFormula } from "@/components/data-grid/formula-guard";
+import { RUN_POLL_MS } from "@/features/runs/constants";
+import { shownNumber } from "@/lib/format-number";
+
+type Cell = ExtendedFloat | null | undefined;
+
+/**
+ * A version's derived values, worked out from its own results, read again while
+ * `computing`: whether its run's measures are still being worked out, which the read
+ * does not say itself.
+ */
+export function derivedValuesQueryOptions(
+	project: string,
+	name: string,
+	version: string | null | undefined,
+	computing: boolean,
+) {
+	// An unversioned warehouse keeps one version, which a read with none names.
+	const params = version ? { version } : undefined;
+	return queryOptions({
+		queryKey: getGetNetworkDerivedValueResultsQueryKey(project, name, params),
+		queryFn: ({ signal }) =>
+			getNetworkDerivedValueResults(project, name, params, { signal }),
+		placeholderData: keepPreviousData,
+		refetchInterval: computing ? RUN_POLL_MS : false,
+	});
+}
+
+const SPECIAL = { Infinity: "∞", "-Infinity": "−∞", NaN: "NaN" } as const;
+
+export function cellText(i18n: I18n, cell: Cell) {
+	if (cell === null || cell === undefined) return "—";
+	return typeof cell === "number" ? shownNumber(i18n, cell) : SPECIAL[cell];
+}
+
+// A component is named within its type, so two types may share a name.
+export const componentKey = ({
+	component_type: type,
+	component,
+}: Pick<DerivedValueCellRow, "component_type" | "component">) =>
+	`${type ?? ""}\u0000${component ?? ""}`;
+
+export interface ComponentChoice {
+	key: string;
+	component: string;
+	componentType: string | null;
+	// Whether a component of another type shares the name, so the type tells them apart.
+	sharedName: boolean;
+}
+
+export function componentChoices(
+	rows: readonly DerivedValueCellRow[],
+): ComponentChoice[] {
+	const typesOf = new Map<string, Set<string | null>>();
+	for (const { component, component_type } of rows) {
+		const types = typesOf.get(component ?? "") ?? new Set();
+		types.add(component_type);
+		typesOf.set(component ?? "", types);
+	}
+	return rows.map((row) => ({
+		key: componentKey(row),
+		component: row.component ?? "",
+		componentType: row.component_type,
+		sharedName: (typesOf.get(row.component ?? "")?.size ?? 0) > 1,
+	}));
+}
+
+export interface StatisticRow {
+	id: string;
+	componentType: string | null;
+	component: string | null;
+	timestep: string | null;
+	value: Cell;
+}
+
+/** The rows a statistic's grid shows; `picked` is the component a value over both is read for. */
+export function statisticRows(
+	{ dimensions, rows }: DerivedValueCells,
+	timesteps: readonly string[],
+	picked: string | undefined,
+): StatisticRow[] {
+	if (!dimensions.includes("time"))
+		return rows.map((row) => ({
+			id: componentKey(row),
+			componentType: row.component_type,
+			component: row.component,
+			timestep: null,
+			value: row.total,
+		}));
+	const row = dimensions.includes("components")
+		? rows.find((each) => componentKey(each) === picked)
+		: rows[0];
+	return timesteps.map((timestep, at) => ({
+		id: String(at),
+		componentType: null,
+		component: null,
+		timestep,
+		value: row?.values?.[at],
+	}));
+}
+
+// A spreadsheet reads these as numbers; `guardFormula` would turn "-Infinity" to text.
+const csvCell = (cell: Cell) =>
+	cell === null || cell === undefined ? "" : String(cell);
+
+/** Every component and timestep a statistic holds, a cell the version lacks left empty. */
+export function statisticCsv(
+	name: string,
+	unit: string,
+	{ dimensions, rows }: DerivedValueCells,
+	timesteps: readonly string[],
+): string {
+	const byComponent = dimensions.includes("components");
+	const overTime = dimensions.includes("time");
+	return Papa.unparse({
+		fields: [
+			...(byComponent ? ["component_type", "component"] : []),
+			...(overTime ? ["timestep"] : []),
+			guardFormula(unit === "" ? name : `${name} (${unit})`),
+		],
+		data: rows.flatMap((row) => {
+			const own = byComponent
+				? [
+						guardFormula(row.component_type ?? ""),
+						guardFormula(row.component ?? ""),
+					]
+				: [];
+			return overTime
+				? timesteps.map((timestep, at) => [
+						...own,
+						guardFormula(timestep),
+						csvCell(row.values?.[at]),
+					])
+				: [[...own, csvCell(row.total)]];
+		}),
+	});
+}

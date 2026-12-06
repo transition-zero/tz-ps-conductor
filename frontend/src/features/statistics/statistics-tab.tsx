@@ -10,11 +10,14 @@ import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { BuiltInTable } from "@/features/statistics/built-in-table";
+import { CustomStatistics } from "@/features/statistics/custom-statistics";
+import { ResultsExpired } from "@/features/statistics/results-expired";
 import {
 	BY_COMPONENT_TYPE,
 	grouping,
 	groupings,
 	groupKeys,
+	isResultsExpired,
 	keyLabel,
 	measureLabel,
 	measuresQueryOptions,
@@ -63,13 +66,20 @@ export function StatisticsTab({
 		<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28">
 			<h1 className="font-semibold text-2xl">{t`Statistics`}</h1>
 			{network.data !== undefined ? (
-				<StatisticsTabBuiltIn
-					key={`${project}/${name}/${network.data.version_id}`}
-					network={network.data}
-					earlier={version !== undefined}
-					group={group}
-					onGroupChange={onGroupChange}
-				/>
+				<>
+					<StatisticsTabBuiltIn
+						key={`${project}/${name}/${network.data.version_id}`}
+						network={network.data}
+						earlier={version !== undefined}
+						group={group}
+						onGroupChange={onGroupChange}
+					/>
+					<CustomStatistics
+						key={`${project}/${name}/${network.data.version_id}/custom`}
+						network={network.data}
+						earlier={version !== undefined}
+					/>
+				</>
 			) : network.error ? (
 				<ReadFailed
 					title={t`Couldn't read the statistics.`}
@@ -187,9 +197,6 @@ function StatisticsTabBuiltIn({
 	);
 }
 
-const isExpired = (error: unknown) =>
-	problemOf(error)?.type === "/problems/results-expired";
-
 function StatisticsTabTable({
 	network,
 	runId,
@@ -219,7 +226,7 @@ function StatisticsTabTable({
 		label: keyLabel(i18n, value),
 	}));
 	const updating = measures.isPlaceholderData;
-	const expired = isExpired(measures.error);
+	const expired = isResultsExpired(measures.error);
 	const failedAgain =
 		measures.error !== null && !expired && measures.data !== undefined;
 	const notes = [
@@ -256,19 +263,7 @@ function StatisticsTabTable({
 		earlier && readOnly !== null ? `-v${readOnly.version_number}` : "";
 	let body: ReactNode;
 	if (expired)
-		body = (
-			<div role="alert" className="flex flex-col gap-1 rounded-lg border p-4">
-				<p className="font-medium">{t`This solve's results are no longer kept`}</p>
-				<p className="text-sm text-foreground-secondary">
-					{problemOf(measures.error)?.detail}
-				</p>
-				{!earlier && (
-					<p className="text-sm text-foreground-secondary">
-						{t`Solve the network again to see its statistics.`}
-					</p>
-				)}
-			</div>
-		);
+		body = <ResultsExpired error={measures.error} earlier={earlier} />;
 	else if (measures.error && !failedAgain)
 		body = (
 			<ReadFailed

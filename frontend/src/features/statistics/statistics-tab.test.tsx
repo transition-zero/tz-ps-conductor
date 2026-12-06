@@ -245,6 +245,7 @@ function atEarlierVersion(run: string | null) {
 		status: "succeeded",
 		timesteps: [],
 		component_counts: {},
+		derived_values: [],
 		results_run_id: "run-1",
 	});
 	server.use(

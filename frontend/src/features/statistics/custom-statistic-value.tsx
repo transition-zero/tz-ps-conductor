@@ -1,0 +1,156 @@
+import { useLingui } from "@lingui/react/macro";
+import type { DerivedValueCells } from "@tz-ps-conductor/sdk/generated/model";
+import { useMemo, useState } from "react";
+import { DataGrid, type DataGridColumn } from "@/components/data-grid";
+import {
+	type ComponentChoice,
+	cellText,
+	componentChoices,
+	type StatisticRow,
+	statisticRows,
+} from "@/features/statistics/derived-values";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/ui/select";
+
+// Up to this many rows the grid is as tall as they are; beyond it, it scrolls in a box.
+const FIT_ROWS = 10;
+
+const rowId = (row: StatisticRow) => row.id;
+
+export interface CustomStatisticValueProps {
+	name: string;
+	unit: string;
+	value: DerivedValueCells;
+	timesteps: readonly string[];
+}
+
+export function CustomStatisticValue({
+	name,
+	unit,
+	value,
+	timesteps,
+}: CustomStatisticValueProps) {
+	const { t, i18n } = useLingui();
+	const byComponent = value.dimensions.includes("components");
+	const overTime = value.dimensions.includes("time");
+	const choices = useMemo(() => componentChoices(value.rows), [value.rows]);
+	const [picked, setPicked] = useState<string>();
+	const chosen = choices.some(({ key }) => key === picked)
+		? picked
+		: choices[0]?.key;
+	const rows = useMemo(
+		() => statisticRows(value, timesteps, chosen),
+		[value, timesteps, chosen],
+	);
+	const columns = useMemo((): DataGridColumn<StatisticRow>[] => {
+		const keys: DataGridColumn<StatisticRow>[] = overTime
+			? [
+					{
+						colId: "timestep",
+						headerName: t`Timestep`,
+						filter: "text",
+						minWidth: 160,
+						valueGetter: ({ data }) => data?.timestep ?? null,
+					},
+				]
+			: [
+					{
+						colId: "component_type",
+						headerName: t`Component type`,
+						filter: "text",
+						minWidth: 140,
+						valueGetter: ({ data }) => data?.componentType ?? null,
+						valueFormatter: ({ value: shown }) => shown ?? "—",
+					},
+					{
+						colId: "component",
+						headerName: t`Component`,
+						filter: "text",
+						minWidth: 140,
+						valueGetter: ({ data }) => data?.component ?? null,
+						valueFormatter: ({ value: shown }) => shown ?? "—",
+					},
+				];
+		return [
+			...keys,
+			{
+				colId: "value",
+				headerName: unit === "" ? t`Value` : t`Value (${unit})`,
+				numeric: true,
+				filter: "number",
+				minWidth: 160,
+				valueGetter: ({ data }) =>
+					data?.value === null || data?.value === undefined
+						? null
+						: Number(data.value),
+				valueFormatter: ({ data }) => cellText(i18n, data?.value),
+			},
+		];
+	}, [overTime, unit, t, i18n]);
+	if (value.dimensions.length === 0)
+		return (
+			<p className="flex items-baseline gap-2">
+				<span className="font-semibold text-3xl tabular-nums">
+					{cellText(i18n, value.rows[0]?.total)}
+				</span>
+				{unit !== "" && (
+					<span className="text-foreground-secondary">{unit}</span>
+				)}
+			</p>
+		);
+	const choiceLabel = ({
+		component,
+		componentType,
+		sharedName,
+	}: ComponentChoice) =>
+		sharedName && componentType !== null
+			? t`${component} (${componentType})`
+			: component;
+	const grid = (
+		<DataGrid
+			aria-label={name}
+			look="sheet"
+			compact
+			fitContent
+			fitRows={rows.length <= FIT_ROWS}
+			columns={columns}
+			rows={rows}
+			rowId={rowId}
+		/>
+	);
+	return (
+		<div className="flex flex-col gap-2">
+			{byComponent && overTime && (
+				<Select
+					value={chosen ?? ""}
+					items={choices.map((choice) => ({
+						value: choice.key,
+						label: choiceLabel(choice),
+					}))}
+					onValueChange={(next) => next !== null && setPicked(next)}
+				>
+					<SelectTrigger aria-label={t`Component`} className="w-fit min-w-48">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						{choices.map((choice) => (
+							<SelectItem key={choice.key} value={choice.key}>
+								{choiceLabel(choice)}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			)}
+			{rows.length <= FIT_ROWS ? (
+				grid
+			) : (
+				<div className="flex h-96 flex-col">{grid}</div>
+			)}
+		</div>
+	);
+}
