@@ -3479,7 +3479,11 @@ describe("editing", () => {
 
 		// Assert
 		const panel = within(await inspector("n-c"));
-		await panel.findByRole("textbox", { name: /Nominal power/ });
+		await panel.findAllByRole("button", { name: "About Nominal power" });
+		await settle();
+		expect(
+			screen.queryByRole("complementary", { name: "Edit n-c" }),
+		).toBeNull();
 		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
 	});
 

@@ -210,15 +210,13 @@ test("a reader's stale draft keeps its message, with Take over in place of Re-ap
 
 	// Assert
 	expect(
-		await shown.findByText(
-			"zonal changed to v4 while you were editing. Your 1 change sits on v3.",
-		),
+		await shown.findByText("Your 1 change is on v3. v4 is the latest."),
 	).toBeVisible();
 	expect(shown.getByRole("button", { name: "Take over" })).toBeVisible();
 	expect(shown.queryByRole("button", { name: "Discard" })).toBeNull();
 	expect(shown.queryByRole("button", { name: /Re-apply/ })).toBeNull();
 	await userEvent.click(
-		screen.getByRole("button", { name: "V3 · Stale draft, open versions" }),
+		screen.getByRole("button", { name: "V3 · Draft behind, open versions" }),
 	);
 	expect(
 		await screen.findByRole("menuitem", { name: "Take over" }),
