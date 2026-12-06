@@ -2208,6 +2208,86 @@ test("a lock request the browser rejects leaves the tab a reader that says it co
 	);
 });
 
+test("a Take over the browser rejects every lock request of ends, and can be asked again", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const request = vi
+		.spyOn(navigator.locks, "request")
+		.mockImplementation(() =>
+			Promise.reject(new DOMException("Denied", "SecurityError")),
+		);
+	claimDraft("p", "n");
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("reader"));
+	await takeOverDraft("p", "n");
+	const asked = request.mock.calls.length;
+
+	// Act
+	await takeOverDraft("p", "n");
+
+	// Assert
+	expect(request.mock.calls.length).toBeGreaterThan(asked);
+});
+
+test("a Take over whose tab leaves while it looks up the writer asks the writer nothing", async () => {
+	// Arrange
+	writerElsewhere();
+	const unclaim = await claimed("reader");
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	const query = navigator.locks.query.bind(navigator.locks);
+	// The first lookup under the Take over lock checks that the writer is the same.
+	let lookups = 0;
+	vi.spyOn(navigator.locks, "query").mockImplementation(async () => {
+		const found = await query();
+		if (found.held?.some(({ name }) => name === "conductor.draft-take/p/n")) {
+			lookups += 1;
+			if (lookups === 2) unclaim();
+		}
+		return found;
+	});
+
+	// Act
+	await takeOverDraft("p", "n");
+
+	// Assert
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(lookups).toBe(2);
+	expect(other.heard).not.toContainEqual(
+		expect.objectContaining({ kind: "release" }),
+	);
+});
+
+test("a rename held with no claim whose lock is stolen while it reserves the new name is refused", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const held = holdNetwork(
+		"p",
+		"n",
+		async () => {
+			const releaseWrites = holdIndexedDbWrites();
+			onTestFinished(releaseWrites);
+			const reserving = reserveDraft("p", "n", "m");
+			await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+			await new Promise<void>((granted) => {
+				void anotherTab().locks.request(LOCK, { steal: true }, () => {
+					granted();
+					return new Promise<void>(() => {});
+				});
+			});
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			releaseWrites();
+			return reserving;
+		},
+		true,
+	);
+
+	// Act
+	const outcome = await held;
+
+	// Assert
+	expect(outcome).toEqual({ ran: true, value: "refused" });
+});
+
 test("an edit made while the writer checks that its taker still asks is stored before it lets go", async () => {
 	// Arrange
 	await claimed("writer");

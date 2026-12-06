@@ -11,6 +11,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import {
 	claimDraft,
 	markPresent,
+	renewDraftClaim,
 	subscribeRenamed,
 	subscribeSaved,
 } from "@/features/drafts/draft-lock";
@@ -121,6 +122,8 @@ export function useDraftLock(
 				stopAll();
 				following.delete(stopAll);
 			}
+			// Renamed back to the name this tab is on, so no new page claims it.
+			if (to === network && !ended) renewDraftClaim(project, network);
 			for (const queryKey of [
 				getListAllNetworksQueryKey(),
 				getListNetworksQueryKey(project),

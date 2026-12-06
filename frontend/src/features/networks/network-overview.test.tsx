@@ -964,6 +964,38 @@ test("a reader that follows a rename renamed again while it reads lands on the l
 	expect(await screen.findByText("Renamed twice.")).toBeVisible();
 });
 
+test("a reader whose network is renamed away and back while it reads becomes the writer once the writer's tab closes", async () => {
+	// Arrange
+	let close = () => {};
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() =>
+			new Promise<void>((resolve) => {
+				close = resolve;
+			}),
+	);
+	const read = readOfZonal2030Held();
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Editing in another tab");
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+	await read.entered;
+	const heard = heardElsewhere("gb/zonal-2030", "zonal");
+	other.postMessage({ kind: "renamed", key: "gb/zonal-2030", to: "zonal" });
+	await heard;
+	await act(async () => read.answer());
+
+	// Act
+	await act(async () => close());
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByText("Editing in another tab")).toBeNull(),
+	);
+	expect(router.state.location.pathname).toBe(NETWORK);
+});
+
 test("a reader that follows a rename renamed away, back and away again while it reads lands on the latest name", async () => {
 	// Arrange
 	void anotherTab().locks.request(

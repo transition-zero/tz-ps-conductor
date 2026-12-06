@@ -135,17 +135,22 @@ const locks = (): LockManager | undefined =>
 function selfId(manager: LockManager): Promise<string | undefined> {
 	self ??= new Promise((found) => {
 		const name = `conductor.tab/${freshId()}`;
-		void manager.request(name, () => {
-			void manager.query().then(
-				({ held = [] }) =>
-					found(held.find((each) => each.name === name)?.clientId),
-				() => {
-					self = undefined;
-					found(undefined);
-				},
-			);
-			return new Promise<void>(() => {});
-		});
+		const unknown = () => {
+			self = undefined;
+			found(undefined);
+		};
+		manager
+			.request(name, () => {
+				void manager
+					.query()
+					.then(
+						({ held = [] }) =>
+							found(held.find((each) => each.name === name)?.clientId),
+						unknown,
+					);
+				return new Promise<void>(() => {});
+			})
+			.catch(unknown);
 	});
 	return self;
 }
@@ -741,6 +746,7 @@ async function negotiate(
 	for (let round = 0; round < ROUNDS; round += 1) {
 		if (ended()) return;
 		const holder = await holderOf(manager, key);
+		if (ended()) return;
 		if (holder === undefined) {
 			await granted(claim, signal, ANSWER_MS);
 			continue;
@@ -757,6 +763,27 @@ async function negotiate(
 	claim.queued?.abort();
 	claim.queued = undefined;
 	await steal(key, claim, manager, signal);
+}
+
+// Has a claim that heard its network renamed away govern the name again.
+function renew(key: string, claim: Claim) {
+	// With no fence to come, the claim clears the old name's retirement itself.
+	if (claim.renamed && (claim.release !== undefined || locks() === undefined))
+		void reviveDraft(claim.project, claim.network);
+	claim.renamed = false;
+	// While the first request is still answering, it queues itself if refused.
+	if (
+		claim.release === undefined &&
+		draftAccess(claim.project, claim.network) !== "pending"
+	)
+		queue(key, claim);
+}
+
+/** For a tab whose network was renamed away and back while it stayed on the name. */
+export function renewDraftClaim(project: string, network: string): void {
+	const key = draftKey(project, network);
+	const claim = claims.get(key);
+	if (claim?.renamed && claim.users > 0) renew(key, claim);
 }
 
 /**
@@ -788,17 +815,7 @@ export function claimDraft(project: string, network: string): () => void {
 		// Back while its close still settles: it stays open, but a Take over it promised
 		// still stands.
 		claim.leaving = false;
-		// A network made since under the old name: with no fence to come, the claim
-		// clears the old name's retirement itself.
-		if (claim.renamed && (claim.release !== undefined || locks() === undefined))
-			void reviveDraft(project, network);
-		claim.renamed = false;
-		// While the first request is still answering, it queues itself if refused.
-		if (
-			claim.release === undefined &&
-			draftAccess(project, network) !== "pending"
-		)
-			queue(key, claim);
+		renew(key, claim);
 	}
 	claim.users += 1;
 	const ours = claim;
@@ -1033,6 +1050,7 @@ export async function holdNetwork<T>(
 		reason: "other",
 	} as const;
 	let stolen = false;
+	let restore = () => {};
 	const hold = async (lock: Lock | null): Promise<Held<T>> => {
 		if (lock === null) return elsewhere;
 		const end = answerWhileHeld(key);
@@ -1068,18 +1086,21 @@ export async function holdNetwork<T>(
 			const before = draftAccess(project, network);
 			const fence = writerToken(project, network);
 			setDraftAccess(project, network, "writer");
-			try {
-				return { ran: true, value: await work() };
-			} finally {
-				current = false;
-				// A claim opened meanwhile has set its own access, or waits for its grant
-				// under the access it had before this one. One granted after a steal has
-				// stored its own fence, and its "writer" is not this hold's.
+			// A claim opened meanwhile has set its own access, or waits for its grant
+			// under the access it had before this one. One granted after a steal has
+			// stored its own fence, and its "writer" is not this hold's.
+			restore = () => {
 				if (
 					draftAccess(project, network) === "writer" &&
 					writerToken(project, network) === fence
 				)
 					setDraftAccess(project, network, before);
+			};
+			try {
+				return { ran: true, value: await work() };
+			} finally {
+				current = false;
+				restore();
 			}
 		} finally {
 			end();
@@ -1096,8 +1117,10 @@ export async function holdNetwork<T>(
 			},
 		);
 	} catch {
-		// A steal ends the grant, not the work: its outcome is what landed.
+		// A steal ends the grant, not the work: its outcome is what landed. The access
+		// goes at once, so a rename still reserving its new name is not sent.
 		stolen = true;
+		restore();
 		if (running !== undefined) return running;
 		return unchecked;
 	}
