@@ -41,7 +41,6 @@ export type BuiltInStatistics =
 			view: BuiltInView;
 			// Another grouping is being read, the table shown being the last one's.
 			updating: boolean;
-			// False while another grouping is read, and once the results have expired.
 			exportable: boolean;
 			// What the table has to say; empty when nothing.
 			notes: BuiltInNote[];
@@ -49,10 +48,6 @@ export type BuiltInStatistics =
 
 const NO_FILTERS: StatisticsFilters = {};
 
-/**
- * The built-in statistics of a network's version, from what the server can do to the
- * grouped table: each stage the Statistics tab and the Overview's card draw.
- */
 export function useBuiltInStatistics(
 	network: Network,
 	{

@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import type {
 	DerivedValue,
+	DerivedValueCells,
 	DerivedValueResult,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
@@ -68,7 +69,7 @@ function Values({
 	const { t } = useLingui();
 	const saved = network.derived_values ?? [];
 	const { results, computing } = useDerivedValueResults(network);
-	if (results.data === undefined && !computing) {
+	if (results.data === undefined) {
 		if (isNotSolved(results.error))
 			return (
 				<p className="text-foreground-secondary text-sm">
@@ -85,16 +86,17 @@ function Values({
 					onRetry={() => void results.refetch()}
 				/>
 			);
-		return (
-			<div
-				role="status"
-				aria-label={t`Loading custom statistics`}
-				className="flex flex-col gap-2"
-			>
-				<Skeleton className="h-4 w-full bg-foreground/8" />
-				<Skeleton className="h-4 w-4/5 bg-foreground/8" />
-			</div>
-		);
+		if (!computing)
+			return (
+				<div
+					role="status"
+					aria-label={t`Loading custom statistics`}
+					className="flex flex-col gap-2"
+				>
+					<Skeleton className="h-4 w-full bg-foreground/8" />
+					<Skeleton className="h-4 w-4/5 bg-foreground/8" />
+				</div>
+			);
 	}
 	const outcomes = new Map(
 		(results.data?.derived_values ?? []).map((each) => [each.name, each]),
@@ -102,7 +104,7 @@ function Values({
 	const mayChange =
 		computing &&
 		[...outcomes.values()].some(
-			({ value, problem }) => !problem && (value?.rows.length ?? 0) > 0,
+			({ value, problem }) => !problem && value !== null && !hasNoValue(value),
 		);
 	return (
 		<>
@@ -134,6 +136,13 @@ function Values({
 		</>
 	);
 }
+
+// A measure still being worked out answers no rows, or rows with nothing in them.
+const hasNoValue = ({ rows }: DerivedValueCells) =>
+	rows.every(
+		({ total, values }) =>
+			total == null && (values ?? []).every((each) => each == null),
+	);
 
 function List({ children }: { children: ReactNode }) {
 	const { t } = useLingui();
@@ -193,11 +202,12 @@ function Outcome({
 	if (problem)
 		return <span className="text-destructive">{problem.message}</span>;
 	if (value === null) return quiet("—");
+	if (computing && hasNoValue(value)) return waiting;
 	const byComponent = value.dimensions.includes("components");
 	const overTime = value.dimensions.includes("time");
 	if (!byComponent && !overTime) {
 		const total = value.rows[0]?.total;
-		if (value.rows.length === 0) return computing ? waiting : quiet("—");
+		if (value.rows.length === 0) return quiet("—");
 		return (
 			<span className="flex items-baseline justify-end gap-1.5">
 				<span className="font-semibold">{cellText(i18n, total)}</span>
@@ -208,9 +218,7 @@ function Outcome({
 		);
 	}
 	if (value.rows.length === 0)
-		return computing
-			? waiting
-			: quiet(byComponent ? t`No component matched` : t`No value`);
+		return quiet(byComponent ? t`No component matched` : t`No value`);
 	const components = value.rows.length;
 	const steps = timesteps.length;
 	let words: string;

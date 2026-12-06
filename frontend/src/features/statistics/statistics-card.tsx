@@ -13,11 +13,7 @@ import { BuiltInTable } from "@/features/statistics/built-in-table";
 import { CustomStatisticsSummary } from "@/features/statistics/custom-statistics-summary";
 import { ResultsExpired } from "@/features/statistics/results-expired";
 import { useBuiltInStatistics } from "@/features/statistics/use-built-in-statistics";
-import {
-	BY_COMPONENT_TYPE,
-	cardGroupings,
-	keyLabel,
-} from "@/features/statistics/utils";
+import { cardGroupings, keyLabel } from "@/features/statistics/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -53,13 +49,7 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 	const readOnly = useReadOnlyVersion();
 	const grid = useRef<DataGridHandle>(null);
 
-	let group: string | undefined = ready?.shown;
-	if (built.stage === "unsolved" || built.stage === "unavailable")
-		group = BY_COMPONENT_TYPE;
-	const link =
-		group === undefined
-			? undefined
-			: statisticsLink(project, name, version ?? null, group);
+	const link = statisticsLink(project, name, version ?? null, ready?.shown);
 	const fileVersion =
 		earlier && readOnly !== null ? `-v${readOnly.version_number}` : "";
 
@@ -94,15 +84,14 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 			<Skeleton className="h-3 w-2/3 bg-foreground/8" />
 		</div>
 	);
-	const summary = (solved: boolean) =>
-		link !== undefined && (
-			<CustomStatisticsSummary
-				network={network}
-				link={link}
-				solved={solved}
-				earlier={earlier}
-			/>
-		);
+	const summary = (solved: boolean) => (
+		<CustomStatisticsSummary
+			network={network}
+			link={link}
+			solved={solved}
+			earlier={earlier}
+		/>
+	);
 
 	let body: ReactNode;
 	if (built.stage === "unsolved")
@@ -113,13 +102,12 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 						? t`No solve wrote this version's results.`
 						: t`This version has no solve yet. Its statistics show once it is solved.`}
 				</p>
-				{summary(false)}
 			</CardContent>
 		);
 	else if (built.stage === "loading") body = skeleton;
 	else if (built.stage === "failed")
 		body = (
-			<CardContent>
+			<CardContent className="flex flex-col gap-4">
 				<ReadFailed
 					title={t`Couldn't read the statistics.`}
 					error={built.error}
@@ -136,7 +124,6 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 					</p>
 					<p className="text-foreground-secondary text-sm">{built.detail}</p>
 				</div>
-				{summary(true)}
 			</CardContent>
 		);
 	else {
@@ -173,6 +160,7 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 					</span>
 					<ToggleGroup
 						size="xs"
+						className="max-w-full flex-wrap"
 						aria-label={t`Group by`}
 						value={[shown]}
 						onValueChange={(next) => {
@@ -206,7 +194,6 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 					</div>
 					{table}
 				</div>
-				{summary(true)}
 			</CardContent>
 		);
 	}
@@ -232,19 +219,20 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 							{t`Export CSV`}
 						</Button>
 					)}
-					{link !== undefined && (
-						<Link
-							{...link}
-							className="inline-flex items-center gap-1 whitespace-nowrap px-1.5 font-medium text-brand text-sm underline-offset-4 hover:underline"
-						>
-							{t`Open table`}
-							<ArrowRight className="size-3.5" />
-						</Link>
-					)}
+					<Link
+						{...link}
+						className="inline-flex items-center gap-1 whitespace-nowrap px-1.5 font-medium text-brand text-sm underline-offset-4 hover:underline"
+					>
+						{t`Open table`}
+						<ArrowRight className="size-3.5" />
+					</Link>
 				</>
 			}
 		>
 			{body}
+			<CardContent className="pt-0">
+				{summary(built.stage !== "unsolved")}
+			</CardContent>
 		</CardShell>
 	);
 }

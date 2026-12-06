@@ -341,6 +341,8 @@ const version = (number: number): NetworkVersion => ({
 interface Live {
 	computing: string[];
 	failing: boolean;
+	// The custom statistics' results cannot be read.
+	derivedFailing?: boolean;
 }
 
 interface SetUp {
@@ -370,6 +372,7 @@ function setUp({
 	});
 	measureKeys(calliope ? ["nodes", "techs"] : ["carrier", "bus"]);
 	const reads: { run: string; query: MeasureQuery }[] = [];
+	const derivedReads = { count: 0 };
 	server.use(
 		getQueryRunMeasuresMockHandler(async ({ params, request }) => {
 			const query = (await request.json()) as MeasureQuery;
@@ -385,18 +388,20 @@ function setUp({
 			if (answered instanceof Response) throw answered;
 			return answered;
 		}),
-		getGetNetworkDerivedValueResultsMockHandler(
-			() =>
-				({
-					version_id: "v7",
-					authoring_run_id: "run-1",
-					timesteps: TIMESTEPS,
-					derived_values: read(),
-					measures_computing: [],
-					measures_unavailable: [],
-					is_live: true,
-				}) satisfies DerivedValueResults,
-		),
+		getGetNetworkDerivedValueResultsMockHandler(() => {
+			derivedReads.count += 1;
+			if (live.derivedFailing)
+				throw problem(500, "/problems/internal", "The results did not answer.");
+			return {
+				version_id: "v7",
+				authoring_run_id: "run-1",
+				timesteps: TIMESTEPS,
+				derived_values: read(),
+				measures_computing: [],
+				measures_unavailable: [],
+				is_live: true,
+			} satisfies DerivedValueResults;
+		}),
 		getGetRunMockHandler(
 			getGetRunResponseMock({
 				id: "run-1",
@@ -407,7 +412,7 @@ function setUp({
 			}),
 		),
 	);
-	return { network, reads, live };
+	return { network, reads, live, derivedReads };
 }
 
 const problem = (status: number, type: string, detail: string) =>
@@ -474,6 +479,12 @@ async function open(location = NETWORK) {
 	const rendered = await renderWithRouter({ initialLocation: location });
 	await screen.findByRole("heading", { level: 1, name: "zonal" });
 	return rendered;
+}
+
+// The custom statistics' first answer is in, so what shows is theirs and not the wait for it.
+async function answered(derivedReads: { count: number }) {
+	await waitFor(() => expect(derivedReads.count).toBeGreaterThan(0));
+	await new Promise((settle) => setTimeout(settle, 100));
 }
 
 const advance = (ms: number) =>
@@ -648,13 +659,14 @@ test("a custom statistic with a problem shows it in place of a value", async () 
 test("while the solve's measures are worked out, a statistic that has no value yet says it is still being worked out", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
-	setUp({
+	const { derivedReads } = setUp({
 		statistics: () => [{ ...WIND_SHARE, value: { dimensions: [], rows: [] } }],
 		live: { computing: ["supply"], failing: false },
 	});
 
 	// Act
 	await open();
+	await answered(derivedReads);
 
 	// Assert
 	expect(
@@ -712,6 +724,85 @@ test("a value read while the measures are worked out says it may change, and the
 	expect(body.queryByText("0")).toBeNull();
 });
 
+test("a statistic the backend answers with one empty total while the measures are worked out is still being worked out, and the completed value replaces it", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const live = { computing: ["supply"], failing: false };
+	const { derivedReads } = setUp({
+		statistics: () => [
+			live.computing.length > 0
+				? {
+						...WIND_SHARE,
+						value: {
+							dimensions: [],
+							rows: [
+								{
+									component_type: null,
+									component: null,
+									total: null,
+									values: null,
+								},
+							],
+						},
+					}
+				: WIND_SHARE,
+		],
+		live,
+	});
+
+	// Act
+	await open();
+	await answered(derivedReads);
+	const body = within(await card());
+
+	// Assert
+	expect(await body.findByText("Still being worked out")).toBeVisible();
+	expect(
+		body.queryByText(
+			"Values may change while the solve's measures are worked out.",
+		),
+	).toBeNull();
+	live.computing = [];
+	await advanceUntil(() => screen.queryByText("42.5") !== null);
+	expect(await body.findByText("42.5")).toBeVisible();
+	expect(body.queryByText("Still being worked out")).toBeNull();
+});
+
+test("a failed read of the custom statistics shows the failure with Try again, even while the measures are worked out", async () => {
+	// Arrange
+	const live = { computing: ["supply"], failing: false, derivedFailing: true };
+	setUp({ statistics: [WIND_SHARE], live });
+	await open();
+	const body = within(await card());
+
+	// Act
+	const alert = await body.findByText("Couldn't read the custom statistics.");
+
+	// Assert
+	expect(alert).toBeVisible();
+	expect(body.queryByText("Still being worked out")).toBeNull();
+	live.derivedFailing = false;
+	await userEvent.click(
+		within(alert.closest("[role=alert]") as HTMLElement).getByRole("button", {
+			name: "Try again",
+		}),
+	);
+	expect(await body.findByText("42.5")).toBeVisible();
+});
+
+test("Group by wraps onto further lines, so no choice is clipped by the card", async () => {
+	// Arrange
+	setUp();
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		within(await card()).getByRole("group", { name: "Group by" }),
+	).toHaveClass("flex-wrap");
+});
+
 test.each(FRAMEWORKS)(
 	"%s: a version no solve wrote lists its custom statistics by name, offers Open table, and reads no statistics",
 	async (_, calliope) => {
@@ -740,7 +831,7 @@ test.each(FRAMEWORKS)(
 		);
 		expect(body.getByRole("link", { name: "Open table" })).toHaveAttribute(
 			"href",
-			`${NETWORK}/statistics?group=component_type`,
+			`${NETWORK}/statistics`,
 		);
 		expect(body.queryByRole("grid")).toBeNull();
 		expect(body.queryByRole("button", { name: "Export CSV" })).toBeNull();
@@ -795,7 +886,7 @@ test.each(FRAMEWORKS)(
 		).toBeVisible();
 		expect(body.getByRole("link", { name: "Open table" })).toHaveAttribute(
 			"href",
-			`${NETWORK}/statistics?group=component_type`,
+			`${NETWORK}/statistics`,
 		);
 		await waitFor(() =>
 			expect(
@@ -1106,9 +1197,9 @@ test("a measure the solve could not give is told with why", async () => {
 	);
 });
 
-test("a failed read of the server's capabilities says so, and Try again reads them again", async () => {
+test("a failed read of the server's capabilities says so and keeps the custom statistics and Open table, and Try again reads them again", async () => {
 	// Arrange
-	setUp();
+	setUp({ statistics: [WIND_SHARE] });
 	server.use(
 		http.get("*/capabilities", () =>
 			problem(500, "/problems/internal", "The server did not say."),
@@ -1118,6 +1209,16 @@ test("a failed read of the server's capabilities says so, and Try again reads th
 	const alert = await within(await card()).findByRole("alert");
 	expect(alert).toHaveTextContent("Couldn't read the statistics.");
 	expect(alert).toHaveTextContent("The server did not say.");
+	const body = within(await card());
+	await waitFor(() =>
+		expect(body.getAllByRole("listitem").map((row) => row.textContent)).toEqual(
+			[`Wind share${WIND_SHARE.expression}42.5%`],
+		),
+	);
+	expect(body.getByRole("link", { name: "Open table" })).toHaveAttribute(
+		"href",
+		`${NETWORK}/statistics`,
+	);
 
 	// Act
 	server.use(getGetCapabilitiesMockHandler(capabilities()));
@@ -1129,9 +1230,9 @@ test("a failed read of the server's capabilities says so, and Try again reads th
 	await waitFor(() => expect(tableText()).toHaveLength(3));
 });
 
-test("a failed read of the framework's keys says so, and Try again reads them again", async () => {
+test("a failed read of the framework's keys says so and keeps the custom statistics and Open table, and Try again reads them again", async () => {
 	// Arrange
-	setUp();
+	setUp({ statistics: [WIND_SHARE] });
 	server.use(
 		http.get("*/constraint-vocabulary", () =>
 			problem(500, "/problems/internal", "The framework did not answer."),
@@ -1140,6 +1241,16 @@ test("a failed read of the framework's keys says so, and Try again reads them ag
 	await open();
 	const alert = await within(await card()).findByRole("alert");
 	expect(alert).toHaveTextContent("The framework did not answer.");
+	const body = within(await card());
+	await waitFor(() =>
+		expect(body.getAllByRole("listitem").map((row) => row.textContent)).toEqual(
+			[`Wind share${WIND_SHARE.expression}42.5%`],
+		),
+	);
+	expect(body.getByRole("link", { name: "Open table" })).toHaveAttribute(
+		"href",
+		`${NETWORK}/statistics`,
+	);
 
 	// Act
 	measureKeys(["carrier", "bus"]);

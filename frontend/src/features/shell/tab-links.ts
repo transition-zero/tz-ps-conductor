@@ -88,7 +88,7 @@ export function statisticsLink(
 	project: string,
 	name: string,
 	version: string | null,
-	group: string,
+	group?: string,
 ) {
 	return version === null
 		? linkOptions({
