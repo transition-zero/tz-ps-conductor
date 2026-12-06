@@ -41,7 +41,8 @@ group_count = clamp(ceil(value_count * BYTES_PER_VALUE / TARGET_FILE_BYTES), 1, 
 ```
 
 `BYTES_PER_VALUE` is 8, measured over the partitions this change writes. `TARGET_FILE_BYTES`
-is 32 MB, the middle of the 16 MB to 64 MB the owner asked for.
+was 32 MB, the middle of the 16 MB to 64 MB the owner asked for. #3082 lowered it to 8 MB,
+and `docs/specs/2026-12-06-smaller-series-files-design.md` says why.
 
 `group_count` is a function of the partition's series count and its value count. A
 partition that holds the same series, each of the same length, therefore keeps its count. A

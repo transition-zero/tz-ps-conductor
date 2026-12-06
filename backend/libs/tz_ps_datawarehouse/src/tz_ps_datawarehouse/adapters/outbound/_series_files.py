@@ -20,9 +20,13 @@ from typing import Any
 
 from tz_ps_models import SeriesIdentity
 
-TARGET_FILE_BYTES = 32 * 1024 * 1024
-"""The size a group's file is aimed at, the middle of the 16 MB to 64 MB the owner asked
-for in #2969."""
+TARGET_FILE_BYTES = 8 * 1024 * 1024
+"""The size a group's file is aimed at. A smaller target splits a partition into more
+files, so a save rewrites fewer bytes and a read opens more files. Change it only with a
+run of ``backend/ci_scripts/measure_series_save.py`` and of
+``tests/test_warehouse_memory.py``: #3082 measured 32 MB, 8 MB, 4 MB and 1 MB, and at 4 MB
+a whole-version read held 27.8 bytes for each value rather than 18.7, over the 24 that
+test allows."""
 
 BYTES_PER_VALUE = 8
 """What one stored value costs in a partition file, measured over the partitions this

@@ -44,6 +44,13 @@ class TestHowManyFilesAPartitionIsWrittenAs:
     def test_no_partition_asks_for_more_files_than_it_holds_series(self) -> None:
         assert calculate_group_count(series_count=3, value_count=_VALUES_FOR_ONE_FILE * 40) == 3
 
+    def test_the_shipped_target_splits_a_european_network_into_many_files(self) -> None:
+        """The number is the shipped ``TARGET_FILE_BYTES``, not the formula: a save rewrites
+        each file that holds a changed series whole, so the count decides what a sheet
+        import costs. #3082 measured 32 MB, 8 MB, 4 MB and 1 MB to choose it, and a change
+        needs a new run of ``backend/ci_scripts/measure_series_save.py``."""
+        assert calculate_group_count(series_count=8_623, value_count=75_537_480) == 73
+
 
 class TestWhichFileASeriesGoesIn:
     def test_a_component_keeps_its_file_whatever_else_the_partition_holds(self) -> None:
