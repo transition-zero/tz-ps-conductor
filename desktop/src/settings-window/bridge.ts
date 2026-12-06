@@ -74,6 +74,10 @@ export interface SettingsView {
 	readonly fileManager: FileManager;
 	readonly gurobi: GurobiView;
 	readonly pending?: Pending;
+	/** Unset while the backend is not running. */
+	readonly mcpUrl?: string;
+	/** Whether the running backend serves MCP at `mcpUrl`. */
+	readonly mcpServed?: boolean;
 }
 
 export interface SettingsCheck {

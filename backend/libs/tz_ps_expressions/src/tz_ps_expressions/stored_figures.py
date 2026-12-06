@@ -24,7 +24,7 @@ from tz_ps_models import (
     SeriesSelection,
 )
 from tz_ps_models.expressions import Cells
-from tz_ps_models.network import list_component_keys
+from tz_ps_models.network import NetworkModel, list_component_keys
 
 from tz_ps_expressions._parser import parse_derived_value
 from tz_ps_expressions._tree import Expression
@@ -231,6 +231,7 @@ def build_document_with_figures(
     read_run_values: RunValuesReader | None,
     fills_results: bool,
     computed_measures: frozenset[str] | None = None,
+    network: NetworkModel | None = None,
 ) -> dict[str, Any]:
     """``document`` with each figure its framework provides in its metadata, as the stored
     network document the version will hold.
@@ -241,6 +242,8 @@ def build_document_with_figures(
 
     A None reader is a write that cannot read what it names: a figure that needs it is
     stored as not worked out, for the filling job to answer.
+
+    ``network`` is the model ``document`` was serialized from, where the caller holds it.
     """
     built = dict(document)
     metadata = {
@@ -251,6 +254,7 @@ def build_document_with_figures(
             read_run_values=read_run_values,
             fills_results=fills_results,
             computed_measures=computed_measures,
+            network=network,
         ),
     }
     built[_METADATA] = metadata
@@ -262,6 +266,7 @@ def _find_version_values(
     read_series: SeriesValuesReader | None,
     read_run_values: RunValuesReader | None,
     fills_results: bool,
+    network: NetworkModel | None,
 ) -> VersionValues | None:
     """None where no figure can be worked out from this document.
 
@@ -276,6 +281,7 @@ def _find_version_values(
             read_series or _read_no_series,
             read_run_values or _read_no_run_values,
             is_solved=fills_results,
+            network=network,
         )
     except _build_refusals() as refusal:
         logger.warning("no figure is worked out for this version: %s", refusal)
@@ -289,6 +295,7 @@ def build_figure_metadata(
     read_run_values: RunValuesReader | None,
     fills_results: bool,
     computed_measures: frozenset[str] | None = None,
+    network: NetworkModel | None = None,
 ) -> dict[str, str]:
     """One metadata entry for each figure this write fills.
 
@@ -301,7 +308,7 @@ def build_figure_metadata(
     wanted = list_framework_figures(framework)
     if not wanted:
         return {}
-    values = _find_version_values(document, read_series, read_run_values, fills_results)
+    values = _find_version_values(document, read_series, read_run_values, fills_results, network)
     if values is None:
         # The framework answers no value lookup for this document, as a host without that
         # framework installed does. A figure the document already answers is kept, as

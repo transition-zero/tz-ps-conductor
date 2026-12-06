@@ -193,7 +193,13 @@ test("the View menu counts value, slack and binding beside mu under Results, as 
 	solved();
 	localStorage.clear();
 	await open();
-	await userEvent.click(screen.getByRole("button", { name: /^View: / }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+	await userEvent.click(
+		within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
+			"button",
+			{ name: /^View/ },
+		),
+	);
 	const results = within(await screen.findByRole("menu")).getByRole(
 		"menuitemcheckbox",
 		{ name: /^Results/ },
@@ -202,13 +208,14 @@ test("the View menu counts value, slack and binding beside mu under Results, as 
 
 	// Act
 	await userEvent.click(results);
+	await userEvent.keyboard("{Escape}");
 
 	// Assert
 	await waitFor(() => expect(leafColumns()).toContain("result:binding"));
 	expect(await exportCounts()).toEqual(["5", "7"]);
 });
 
-test("Default columns on a solved version shows mu and its figures, and the Not applied badge", async () => {
+test("Default on a solved version shows mu and its figures, and the Not applied badge", async () => {
 	// Arrange
 	solved();
 	localStorage.clear();
@@ -221,8 +228,8 @@ test("Default columns on a solved version shows mu and its figures, and the Not 
 		expect(figures("co2_limit")).toEqual(["-82.4", "18.2", "0", "Yes"]),
 	);
 	expect(leafColumns()).toEqual(["name", "type", "constant", "mu", ...RESULTS]);
-	expect(screen.getByRole("button", { name: /^View: / })).toHaveAccessibleName(
-		"View: Default columns",
+	expect(screen.getByRole("button", { name: /^Columns/ })).toHaveAccessibleName(
+		"Columns: Default",
 	);
 	expect(
 		await within(cell("gas_cap", "name")).findByText("Not applied"),
@@ -234,7 +241,7 @@ test("hiding mu hides value, slack and binding with it, and the shown-columns ex
 	solved();
 	await open();
 	await waitFor(() => expect(leafColumns()).toContain("result:binding"));
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 	const columns = within(
 		await screen.findByRole("dialog", { name: "Columns" }),
 	);
@@ -585,7 +592,7 @@ test("Export waits while a read that failed after one that answered is tried aga
 			},
 		);
 	});
-	await act(() => reread());
+	await act(async () => reread());
 	await screen.findByRole("alert");
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
@@ -704,7 +711,7 @@ test("a version whose solve no longer reads as succeeded drops mu, its results a
 	});
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	await waitFor(() =>

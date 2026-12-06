@@ -107,7 +107,7 @@ Feature: Describing the installed frameworks over HTTP
     Examples:
       | url_token          | glyph         | rank | visibility   |
       | buses              | node          | 10   | always       |
-      | stores             | store         | 80   | when_present |
+      | transformers       | transformer   | 40   | when_present |
       | line_types         | standard_type | 140  | on_expand    |
       | carriers           | carrier       | 90   | always       |
       | global_constraints | constraint    | 100  | always       |

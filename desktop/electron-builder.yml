@@ -36,11 +36,13 @@ extraResources:
 # binary keeps a signature, the bundle fails `codesign --verify`, and Gatekeeper calls a
 # downloaded copy damaged rather than unverified. The hardened runtime is for
 # notarization, and under an ad-hoc signature its library validation refuses Electron's
-# frameworks. No zip: the zip is only the updater's format, and an unsigned Mac cannot
-# update in place.
+# frameworks. The zip and its blockmap are what electron-updater's MacUpdater downloads;
+# the dmg is what a person installs.
 mac:
   target:
     - target: dmg
+      arch: [arm64]
+    - target: zip
       arch: [arm64]
   identity: "-"
   hardenedRuntime: false

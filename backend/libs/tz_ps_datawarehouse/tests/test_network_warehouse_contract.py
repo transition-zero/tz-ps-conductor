@@ -36,7 +36,6 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound import _series_codec
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _paths
-from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_expressions import is_a_figure_key
 from tz_ps_models import (
     AuthoringStep,
@@ -73,6 +72,10 @@ from tz_ps_models.expressions import AttributeKind
 from tz_ps_ports import NetworkHandover
 
 KEY = NetworkKey(project="acme", name="baseline")
+
+_LONG_LENGTH = 513
+"""More values than a test can read at a glance, so a read that reorders or truncates one
+shows up. Every backend holds a series of any length apart from its document."""
 RUN = "run-1"
 OTHER_RUN = "run-2"
 ATTEMPT = "job-1"
@@ -203,12 +206,10 @@ class TestASolveHandsItsSeriesOverAsAFile:
             parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
         }[attribute]
 
-    # The short case is short enough to stay in the document, so it is read back out
-    # of the handover rather than left in parquet.
     @pytest.mark.parametrize(
         "values",
         [
-            tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)),
+            tuple(float(index) for index in range(_LONG_LENGTH)),
             (1.5, 2.5, 3.5),
         ],
         ids=["long", "short"],
@@ -846,7 +847,7 @@ class TestStatusIsStored:
 
 @pytest.mark.usefixtures("needs_series")
 class TestALongSeriesSurvives:
-    """Above the threshold a series leaves the document for parquet. Whichever backend
+    """A series leaves the document for parquet whatever its length. Whichever backend
     holds it, a caller reads back the numbers it wrote."""
 
     def _with_a_series(self, length: int) -> tuple[NetworkModel, tuple[float, ...]]:
@@ -858,10 +859,8 @@ class TestALongSeriesSurvives:
         generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
         return network, values
 
-    @pytest.mark.parametrize(
-        "length", [DEFAULT_MAX_INLINE_SERIES_LENGTH, DEFAULT_MAX_INLINE_SERIES_LENGTH + 1]
-    )
-    def test_a_series_either_side_of_the_threshold_reads_back_whole(
+    @pytest.mark.parametrize("length", [1, _LONG_LENGTH], ids=["one value", "long"])
+    def test_a_series_of_any_length_reads_back_whole(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse, length: int
     ) -> None:
         network, values = self._with_a_series(length)
@@ -878,7 +877,7 @@ class TestALongSeriesSurvives:
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
         # Arrange
-        length = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+        length = _LONG_LENGTH
         network = _network()
         network.timesteps = tuple(f"t{index}" for index in range(length))
         written: dict[SeriesIdentity, tuple[float, ...]] = {}
@@ -915,7 +914,7 @@ class TestALongSeriesSurvives:
     def test_a_second_version_still_reads_the_first(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
-        network, values = self._with_a_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
+        network, values = self._with_a_series(_LONG_LENGTH)
         projects.create(ProjectModel(name=KEY.project))
         first = networks.add(network, "create network")
         networks.update(network.network_key, network, "again", parent_version_id=first.version_id)
@@ -930,8 +929,6 @@ class TestALongSeriesSurvives:
 _NON_FINITE_VALUES = (math.nan, math.inf, -math.inf, -0.0, 1.5)
 
 _SHORT_LENGTH = len(_NON_FINITE_VALUES)
-
-_LONG_LENGTH = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
 
 
 def _build_non_finite_values(length: int) -> tuple[float, ...]:
@@ -957,7 +954,7 @@ def _spell_held_values(network: NetworkModel) -> list[str]:
 
 
 @pytest.mark.usefixtures("needs_series")
-@pytest.mark.parametrize("length", [_SHORT_LENGTH, _LONG_LENGTH], ids=["inline", "parquet"])
+@pytest.mark.parametrize("length", [_SHORT_LENGTH, _LONG_LENGTH], ids=["short", "long"])
 class TestANonFiniteNumberInASeriesSurvivesASave:
     def test_a_first_version(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse, length: int
@@ -1150,7 +1147,7 @@ class TestGetRecord:
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Refusing every DuckDB connection is what proves no partition is decoded."""
-        stored.update(KEY, _with_a_long_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1), "solved")
+        stored.update(KEY, _with_a_long_series(_LONG_LENGTH), "solved")
 
         def _refuse(*args: object, **kwargs: object) -> None:
             raise AssertionError("a record read must decode no partition")
@@ -1272,7 +1269,7 @@ class TestGetDocument:
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # Arrange
-        length = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+        length = _LONG_LENGTH
         stored.update(KEY, _with_an_input_series(length), "add a long series")
 
         def _refuse(*args: object, **kwargs: object) -> None:
@@ -1393,7 +1390,7 @@ class TestGetDocumentWithASelection:
     the bodies, the order and the total the whole read answers, filtered and cut."""
 
     def _with_a_type_to_page(self) -> NetworkModel:
-        network = _with_an_input_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
+        network = _with_an_input_series(_LONG_LENGTH)
         gas = network.find_component(ComponentKey(component_type="Generator", name="gas"))
         assert gas is not None
         gas.set_parameter(
@@ -1520,7 +1517,7 @@ class TestGetDocumentWithASelection:
         assert gas_page.series == (
             HeldSeries(
                 SeriesIdentity("Generator", "gas", "p_max_pu"),
-                DEFAULT_MAX_INLINE_SERIES_LENGTH + 1,
+                _LONG_LENGTH,
             ),
         )
 
@@ -1632,7 +1629,7 @@ def _cut_columns_in_python(whole: NetworkDocument) -> tuple[list[dict[str, Any]]
 
 class TestGetDocumentWithColumns:
     def _with_columns_to_read(self) -> NetworkModel:
-        length = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+        length = _LONG_LENGTH
         network = _with_an_input_series(length)
         bodies: list[dict[str, Any]] = [
             {"name": "north", "component_type": "Bus", "x": 9.5, "y": 53.1, "v_nom": 380.0},
@@ -1677,9 +1674,7 @@ class TestGetDocumentWithColumns:
             parameters, key=json.dumps
         )
         assert selected.series == (
-            HeldSeries(
-                SeriesIdentity("Load", "demand", "p_set"), DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
-            ),
+            HeldSeries(SeriesIdentity("Load", "demand", "p_set"), _LONG_LENGTH),
         )
         assert _without_components(selected.document) == _without_components(whole.document)
 
@@ -1697,7 +1692,7 @@ class TestNetworkNoSeries:
     every component as the full read restores it, short of its series."""
 
     def _with_every_kind_of_value(self) -> NetworkModel:
-        network = _with_an_input_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
+        network = _with_an_input_series(_LONG_LENGTH)
         gas = network.find_component(ComponentKey(component_type="Generator", name="gas"))
         assert gas is not None
         gas.set_parameter(
@@ -1740,7 +1735,7 @@ class TestNetworkNoSeries:
         assert no_series.series == (
             HeldSeries(
                 SeriesIdentity("Generator", "gas", "p_max_pu"),
-                DEFAULT_MAX_INLINE_SERIES_LENGTH + 1,
+                _LONG_LENGTH,
             ),
         )
 
@@ -2149,7 +2144,7 @@ class TestListVersionsDecodesNoPartition:
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Refusing every DuckDB connection is what proves no partition is decoded."""
-        stored.update(KEY, _with_a_long_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1), "solved")
+        stored.update(KEY, _with_a_long_series(_LONG_LENGTH), "solved")
 
         def _refuse(*args: object, **kwargs: object) -> None:
             raise AssertionError("listing versions must decode no partition")

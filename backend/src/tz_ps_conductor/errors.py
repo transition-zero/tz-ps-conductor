@@ -236,16 +236,6 @@ class StorageRootInUseError(ConductorError):
         self.root = root
 
 
-class StorageRootNotMovedError(ConductorError):
-    """The old default root stays where it was, whole. The message says when its config
-    file was already rewritten to name the new root."""
-
-    def __init__(self, root: Path, reason: str) -> None:
-        super().__init__(f"the storage root {root} was not moved: {reason}")
-        self.root = root
-        self.reason = reason
-
-
 class MeasuresNotWorkedOutError(ConductorError):
     def __init__(self, framework: str) -> None:
         super().__init__(f"the {framework} solver cannot work out the measures of a run")
@@ -277,8 +267,40 @@ class InvalidValueQueryError(ConductorError):
 
 
 class InvalidFormulaError(ConductorError):
-    """A formula the expression language refuses, sent as a query's ``expression``."""
+    """A formula the expression language refuses. ``field`` is the body field that sent
+    it."""
 
-    def __init__(self, problems: tuple[ConstraintProblem, ...]) -> None:
+    def __init__(self, problems: tuple[ConstraintProblem, ...], field: str = "expression") -> None:
         super().__init__(problems[0].message)
         self.problems = problems
+        self.field = field
+
+
+class ViewNotFoundError(ConductorError):
+    def __init__(self, view_id: str) -> None:
+        super().__init__(f"the network has no view {view_id!r}")
+
+
+class ViewAlreadyExistsError(ConductorError):
+    def __init__(self, name: str) -> None:
+        super().__init__(f"the network already has a view named {name!r}")
+
+
+class ViewTooLargeError(ConductorError):
+    def __init__(self, size: int, maximum: int) -> None:
+        super().__init__(f"the view holds {size} bytes as stored, over the {maximum} a view may")
+
+
+class TooManyViewsError(ConductorError):
+    def __init__(self, maximum: int) -> None:
+        super().__init__(f"a network holds at most {maximum} views")
+
+
+class LastViewError(ConductorError):
+    def __init__(self, view_id: str) -> None:
+        super().__init__(f"the view {view_id!r} is the network's only one, and a network keeps one")
+
+
+class ViewOrderMismatchError(ConductorError):
+    def __init__(self, held: int) -> None:
+        super().__init__(f"the order must name each of the network's {held} view(s) once")

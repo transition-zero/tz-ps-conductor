@@ -15,6 +15,7 @@ import { roundTicks, STACKED, valueRange } from "@/components/chart/range";
 import { ChartReadout } from "@/components/chart/readout";
 import { ChartPanel, HEIGHT } from "@/components/chart/renderer-tanstack";
 import {
+	BAND_PADDING,
 	barLabelRoom,
 	CANVAS_BARS,
 	MARGIN,
@@ -24,6 +25,7 @@ import {
 	ChartStoreContext,
 	createChartStore,
 	entryId,
+	sameWindow,
 	useChartStore,
 } from "@/components/chart/store";
 import {
@@ -43,6 +45,7 @@ import type {
 } from "@/components/chart/types";
 import { ChartZoom } from "@/components/chart/zoom";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
 
@@ -68,6 +71,8 @@ export function Chart({
 	);
 }
 
+/** The thinnest a column chart over groups draws a bar before its plot scrolls sideways, in pixels. */
+export const MIN_BAR_WIDTH = 8;
 const FACET_HEIGHT = 180;
 const DIMMED_SHARE = "20%";
 // The library's defaults: a value tick every 48px up a plot, at most 7, and every 92px
@@ -104,6 +109,7 @@ function ChartLayout({
 	timeWindowControl = true,
 	zeroRows = false,
 	caption,
+	whole = false,
 	...panel
 }: ChartProps) {
 	const { t, i18n } = useLingui();
@@ -113,12 +119,14 @@ function ChartLayout({
 	const highlighted = useChartStore((state) => state.highlighted);
 	const hover = useChartStore((state) => state.hover);
 	const timeWindow = useChartStore((state) => state.window);
+	const home = useChartStore((state) => state.home);
 	const zoom = useChartStore((state) => state.zoom);
+	const reset = useChartStore((state) => state.reset);
 	const shareY = useChartStore((state) => state.shareY);
 	const pie = type === "pie";
 	const ownTimeWindow = timeWindowControl && positions.kind === "time";
 	const snapshots = positions.kind === "time" ? positions.snapshots : undefined;
-	const stripRow = snapshots && (silhouette || caption || timeWindow);
+	const stripRow = snapshots && (silhouette || caption || timeWindow || home);
 	// Without the period, a snapshot no position starts is labelled "".
 	const labels = useMemo(() => {
 		if (period || !snapshots) return period ?? [];
@@ -244,6 +252,17 @@ function ChartLayout({
 	const stacked =
 		STACKED.has(type) || (type === "bar" && positions.kind === "groups");
 	const [plotWidth, setPlotWidth] = useState<number>();
+	const [measured, setMeasured] = useState<number>();
+	const measure = useCallback((node: HTMLDivElement | null) => {
+		if (!node) return;
+		// Unlaid out, it measures 0, which is no room to judge by.
+		const read = () =>
+			setMeasured(node.getBoundingClientRect().width || undefined);
+		read();
+		const observer = new ResizeObserver(read);
+		observer.observe(node);
+		return () => observer.disconnect();
+	}, []);
 	// The panel that last moved the position announces its readout; the rest follow it.
 	const [announcer, setAnnouncer] = useState(0);
 	const store = useContext(ChartStoreContext);
@@ -348,6 +367,25 @@ function ChartLayout({
 		if (last - first >= MIN_ZOOM) zoom(spanWindow(first, last, labels.length));
 	};
 
+	// A column chart over groups too narrow for its bars is drawn wider, to scroll.
+	const bars =
+		type === "column" ? Math.max(1, drawn[0]?.entries.length ?? 1) : 1;
+	const needed =
+		MARGIN.left +
+		MARGIN.right +
+		Math.ceil(
+			(MIN_BAR_WIDTH * bars * (shownCount + BAND_PADDING)) / (1 - BAND_PADDING),
+		);
+	const room = panel.width ?? measured;
+	const wide =
+		!facets &&
+		positions.kind === "groups" &&
+		(type === "column" || type === "stacked-column") &&
+		room !== undefined &&
+		needed > room
+			? needed
+			: undefined;
+
 	const shown = i18n.number(facets?.panels.length ?? 1);
 	const of = i18n.number(facets?.total ?? 1);
 	const draw = (facet: ChartFacet, index: number) => {
@@ -359,7 +397,8 @@ function ChartLayout({
 			entries:
 				facet.entries.length > 0 || pie || !facets ? facet.entries : blank,
 			yRange: facets ? undefined : panel.yRange,
-			width: facets ? undefined : panel.width,
+			width: facets ? undefined : (wide ?? panel.width),
+			pinYAxis: wide !== undefined,
 			onPlot: index === 0 ? firstPlot : undefined,
 			yTicks,
 			labelRoom,
@@ -378,6 +417,7 @@ function ChartLayout({
 				unit={unit}
 				total={STACKED.has(type)}
 				zeroRows={zeroRows}
+				compact={panel.compactReadout}
 				announce={index === Math.min(announcer, drawn.length - 1)}
 				room={facets ? facetHeight - MARGIN.top - MARGIN.bottom : undefined}
 			/>
@@ -392,7 +432,7 @@ function ChartLayout({
 				onHover={hovers[index]}
 				readout={readout}
 				onZoom={zoomTo}
-				onReset={() => zoom(null)}
+				onReset={reset}
 			/>
 		) : (
 			<ChartPanel
@@ -412,16 +452,22 @@ function ChartLayout({
 				<ChartLegend
 					entries={legendEntries}
 					pie
-					maxHeight={panel.height ?? HEIGHT}
+					maxHeight={whole ? undefined : (panel.height ?? HEIGHT)}
 					dashes={false}
+					whole={whole}
 				/>
 			</div>
 		) : (
-			<ChartLegend entries={entries} pie={false} dashes={type === "line"} />
+			<ChartLegend
+				entries={entries}
+				pie={false}
+				dashes={type === "line"}
+				whole={whole}
+			/>
 		));
 
 	return (
-		<div className="flex flex-col gap-2">
+		<div ref={measure} className="flex flex-col gap-2">
 			{(ownTimeWindow || (facets && !pie)) && (
 				<div className="flex items-center justify-end gap-3 empty:hidden">
 					{facets && !pie && <ChartShareYAxis />}
@@ -455,6 +501,15 @@ function ChartLayout({
 						{legend}
 					</div>
 				</div>
+			) : drawn[0] && wide !== undefined ? (
+				<ScrollArea
+					data-slot="chart-scroll-x"
+					orientation="horizontal"
+					// The pinned value axis sits at the left, which a fade would hide.
+					style={{ "--scroll-fade-s-size": "0px" } as CSSProperties}
+				>
+					{draw(drawn[0], 0)}
+				</ScrollArea>
 			) : drawn[0] &&
 				maxHeight !== undefined &&
 				(panel.height ?? HEIGHT) > maxHeight ? (
@@ -481,12 +536,20 @@ function ChartLayout({
 			)}
 			{stripRow && (
 				// Fixed height, so Reset zoom appearing mid-drag cannot move the strip.
-				<div className="flex h-6 min-w-0 items-center gap-3 text-muted-foreground text-xs">
-					<p className="min-w-0 flex-1 truncate" title={caption}>
+				<div
+					className={cn(
+						"flex min-w-0 items-center gap-3 text-muted-foreground text-xs",
+						whole ? "min-h-6" : "h-6",
+					)}
+				>
+					<p
+						className={cn("min-w-0 flex-1", !whole && "truncate")}
+						title={caption}
+					>
 						{caption}
 					</p>
-					{timeWindow && (
-						<Button variant="ghost" size="xs" onClick={() => zoom(null)}>
+					{!sameWindow(timeWindow, home) && (
+						<Button variant="ghost" size="xs" onClick={reset}>
 							{t`Reset zoom`}
 						</Button>
 					)}
@@ -494,7 +557,10 @@ function ChartLayout({
 			)}
 			{(facets || !pie) && legend}
 			{caption && !stripRow && (
-				<p className="truncate text-muted-foreground text-xs" title={caption}>
+				<p
+					className={cn("text-muted-foreground text-xs", !whole && "truncate")}
+					title={caption}
+				>
 					{caption}
 				</p>
 			)}

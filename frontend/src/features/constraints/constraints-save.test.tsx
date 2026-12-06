@@ -186,7 +186,7 @@ async function openSave() {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY);
 }
 
@@ -700,7 +700,7 @@ test("a refusal's mark goes once a stored write changes that field, and not for 
 	});
 	await user.clear(description);
 	await user.type(description, "Coal{Enter}");
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(
@@ -788,7 +788,7 @@ test("a refusal's mark stays on its constraint through a rename, and no constrai
 	const name = await screen.findByRole("textbox", { name: "Name of coal_out" });
 	await user.clear(name);
 	await user.type(name, "coal_x{Enter}");
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await user.click(screen.getByRole("button", { name: "Add constraint" }));
 	const added = screen.getByRole("region", { name: "New custom constraint" });
 	await user.type(within(added).getByLabelText("Name"), "coal_out");
@@ -798,7 +798,7 @@ test("a refusal's mark stays on its constraint through a rename, and no constrai
 	const apply = within(added).getByRole("button", { name: "Apply to draft" });
 	await waitFor(() => expect(apply).toBeEnabled());
 	await user.click(apply);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(screen.getByTestId(gridTestId.cell("c1", "name"))).toHaveTextContent(

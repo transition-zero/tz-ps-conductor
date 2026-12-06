@@ -1,4 +1,5 @@
-"""Which file of a partition holds a series, so a save writes one file and carries the rest.
+"""Which file of a partition holds a series, so a save writes one file and carries the
+rest, and a read opens only the files of the groups it wants.
 
 A partition's series are split into groups, one file for each group. A series goes in the
 group its component name hashes to, so it stays in its file when another component is
@@ -9,7 +10,7 @@ added or renamed. The design is
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from hashlib import md5
@@ -117,6 +118,26 @@ def is_laid_out_in_groups(
     return {file.count for file in written} == {count} and {file.group for file in written} == set(
         groups
     )
+
+
+def list_group_files_holding(
+    file_names: Sequence[str], component_names: Collection[str]
+) -> list[str]:
+    """The files of one partition whose group, under the count their names give, holds a
+    series of ``component_names``.
+
+    Every file where one file names no group, or two files name different counts. A name
+    says where a series should lie, not that it does, so a caller must still check that
+    the files hold each wanted series in full.
+    """
+    found = [find_group_file(name) for name in file_names]
+    written = [file for file in found if file is not None]
+    counts = {file.count for file in written}
+    if len(written) != len(found) or len(counts) != 1:
+        return list(file_names)
+    count = counts.pop()
+    groups = {calculate_group(name, count) for name in component_names}
+    return [name for name, file in zip(file_names, written, strict=True) if file.group in groups]
 
 
 def build_group_plan(series_lengths: Mapping[SeriesIdentity, int]) -> GroupPlan:

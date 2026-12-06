@@ -56,6 +56,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--leg", action="append", required=True, type=_parse_leg, help="PLATFORM=RESULT"
     )
+    parser.add_argument(
+        "--leg-the-release-does-not-wait-on",
+        action="append",
+        default=[],
+        metavar="PLATFORM",
+        help="A leg whose failure leaves tonight's release to go out",
+    )
     args = parser.parse_args(argv)
     plan = build_issue_plan(
         json.loads(args.issues.read_text(encoding="utf-8")),
@@ -64,6 +71,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         sha=args.sha,
         run_url=args.run_url,
         kind=args.kind,
+        legs_the_release_does_not_wait_on=args.leg_the_release_does_not_wait_on,
     )
     _write_plan(plan, args.plan)
     return 0
@@ -77,6 +85,7 @@ def build_issue_plan(
     sha: str,
     run_url: str,
     kind: str = "nightly",
+    legs_the_release_does_not_wait_on: Sequence[str] = (),
 ) -> IssuePlan:
     marker = MAIN_MARKER if kind == "main" else MARKER
     tracked = next((issue for issue in open_issues if marker in str(issue["body"])), None)
@@ -98,8 +107,7 @@ def build_issue_plan(
         (f"The backend CI on main did not pass at {sha}", "Job")
         if kind == "main"
         else (
-            f"The nightly backend tests of {sha} did not pass on every platform, so no "
-            "nightly was released",
+            _describe_a_failing_night(sha, failing, legs_the_release_does_not_wait_on),
             "Platform",
         )
     )
@@ -114,6 +122,19 @@ def _describe(name: str, result: str, mac: str) -> str:
     if name == "macOS" and mac in _MAC_REASONS:
         return _MAC_REASONS[mac]
     return _RESULTS[result]
+
+
+# A leg the release waits on holds the night's release back; a leg of its own does not,
+# and a reader told otherwise looks for a blocker that is not there. The sentence says
+# which kind of leg failed and never that a nightly was published, because the publishing
+# jobs are not among the legs this script is given.
+def _describe_a_failing_night(
+    sha: str, failing: Sequence[str], does_not_wait_on: Sequence[str]
+) -> str:
+    opening = f"The nightly backend tests of {sha} did not pass"
+    if any(name not in does_not_wait_on for name in failing):
+        return f"{opening} on every platform, so no nightly was released"
+    return f"{opening}, and only a leg the release does not wait on failed"
 
 
 def _parse_leg(text: str) -> tuple[str, str]:
