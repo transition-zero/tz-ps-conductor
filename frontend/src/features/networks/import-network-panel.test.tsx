@@ -675,9 +675,11 @@ test("Continue in background closes the dialog, and success then toasts with Ope
 	await waitFor(() =>
 		expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2"),
 	);
-	expect(
-		await screen.findByRole("heading", { level: 1, name: "scigrid-de 2" }),
-	).toBeVisible();
+	await waitFor(() =>
+		expect(
+			screen.getByRole("heading", { level: 1, name: "scigrid-de 2" }),
+		).toBeVisible(),
+	);
 });
 
 test("an import sent to the background from a missing page still toasts after leaving it", async () => {
@@ -1314,9 +1316,11 @@ test("an Imported tile meant for another network does not show", async () => {
 	);
 
 	// Assert
-	expect(
-		await screen.findByRole("heading", { level: 1, name: "scigrid-de" }),
-	).toBeVisible();
+	await waitFor(() =>
+		expect(
+			screen.getByRole("heading", { level: 1, name: "scigrid-de" }),
+		).toBeVisible(),
+	);
 	expect(router.history.location.state.imported).toBeDefined();
 	expect(
 		screen.queryByRole("status", { name: "Imported scigrid-de.nc" }),
