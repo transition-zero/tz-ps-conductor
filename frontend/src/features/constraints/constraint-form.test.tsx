@@ -14,6 +14,7 @@ import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import {
 	holdIndexedDbWrites,
+	refuseIndexedDbWrites,
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
@@ -192,6 +193,24 @@ test("Edit… opens the shared form on the constraint, and Apply to draft record
 			before: { expression: "sum(Generator.p_nom) <= 2000" },
 		},
 	]);
+});
+
+test("a refused Apply to draft settles the form at once", async () => {
+	// Arrange
+	await open();
+	const opened = await fromRowMenu("gas_cap", "Edit…");
+	typeInto(expressionBox(), "sum(Generator.p_nom) <= 2500");
+	const apply = within(opened).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	refuseIndexedDbWrites();
+
+	// Act
+	await userEvent.click(apply);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("form", { name: "Edit gas_cap" })).toBeNull(),
+	);
 });
 
 test("Duplicate… opens the shared form with the expression copied, under a name free of every other in any case", async () => {

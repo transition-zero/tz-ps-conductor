@@ -53,6 +53,16 @@ export const spansLines = (type: string, field: string, value: unknown) =>
 	typeof value === "string" &&
 	/[\n\r]/.test(value);
 
+/**
+ * Whether the grid's one-line cell editor would drop `value`'s line breaks, because the
+ * field is an expression or a multi-line field. A range write keeps them, so it asks
+ * `spansLines` instead.
+ */
+export const breaksInCell = (type: string, field: string, value: unknown) =>
+	(isExpressionField(type, field) || isMultilineField(type, field)) &&
+	typeof value === "string" &&
+	/[\n\r]/.test(value);
+
 const text = (
 	name: string,
 	display_name: string,

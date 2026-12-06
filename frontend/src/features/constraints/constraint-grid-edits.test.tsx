@@ -1024,6 +1024,68 @@ describe("a multi-line expression", () => {
 	});
 });
 
+describe("a multi-line description", () => {
+	const NOTED: Constraint = {
+		...GAS,
+		name: "noted",
+		description: "Caps wind\nper zone",
+	};
+	beforeEach(() => arrangeWith([WIND, NOTED]));
+
+	test("is not edited in its cell: Enter opens the form on it", async () => {
+		// Arrange
+		await open();
+		act(() => cell("noted", "description").focus());
+
+		// Act
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
+		expect(
+			await screen.findByRole("form", { name: "Edit noted" }),
+		).toBeVisible();
+		expect(
+			screen.queryByRole("textbox", { name: "Description of noted" }),
+		).not.toBeInTheDocument();
+	});
+
+	test("a one-line description still edits in its cell", async () => {
+		// Arrange
+		await open();
+		act(() => cell("wind_share", "description").focus());
+
+		// Act
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
+		expect(
+			await screen.findByRole("textbox", { name: "Description of wind_share" }),
+		).toBeVisible();
+	});
+
+	test("is refused when a paste with a line break goes into an open cell editor, which keeps its text", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		await open();
+		act(() => cell("wind_share", "description").focus());
+		await user.keyboard("{Enter}");
+		const box = await screen.findByRole("textbox", {
+			name: "Description of wind_share",
+		});
+
+		// Act
+		await user.paste("Caps wind\nper zone");
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"description spans several lines",
+		);
+		expect(box).toHaveValue(WIND.description);
+		await user.keyboard("{Enter}");
+		expect(await stored()).toBeUndefined();
+	});
+});
+
 describe("the server check", () => {
 	test("marks the cells whose expression it finds an error or a warning in", async () => {
 		// Arrange

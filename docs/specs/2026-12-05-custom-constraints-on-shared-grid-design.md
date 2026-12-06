@@ -118,7 +118,8 @@ Paths are under `frontend/src/`.
   `constraintPart`; base, loaded, behind, landing, solved; off-features; delete through the
   scope; results columns, the cells panel, `ResultsBanner` on earlier versions.
 - `features/components/component-grid.tsx`: rows keyed by `tickId`; the expression column
-  (tooltip, one-line editor, server marks); the scope's `editable` gate.
+  (tooltip, one-line editor, server marks) and a multi-line description, which the cell
+  does not edit; the scope's `editable` gate.
 - `features/components/use-range-writes.tsx`, `utils.ts`: the instant check, multi-line
   refusal, the scope's name rule.
 - `features/expressions/use-instant-check.ts` (new): the grid's synchronous check, syntax
@@ -159,7 +160,7 @@ page tests stay green unchanged as the components regression guard.
 | Enter on, or a click on, any of a per-cell constraint's four results cells (a "—" included) opens its cells read-only in the side panel with Export cells, on an earlier version too, past the discard prompt; a single-result figure, a note and "Duals not stored" open nothing; Escape or Close returns focus to the cell it was opened from | Page tests |
 | Add, Edit and Duplicate open `FormPanel` with the expression editor; an error keeps Apply off, a warning does not; Cmd/Ctrl+Enter applies | Page test with `checkNetworkConstraints` overridden |
 | Several names with separate expressions each get their own check | Page test |
-| A grid edit, paste or fill with a syntax error or an unknown name is refused and listed; a multi-line expression cannot be edited in the cell | Page test |
+| A grid edit, paste or fill with a syntax error or an unknown name is refused and listed; a multi-line expression or description cannot be edited in the cell (Enter or a double-click opens the form), and a paste with a line break into an open description editor is refused, while a range paste or fill keeps a description's line breaks | Page test |
 | Server errors and warnings mark the cells they name; a blank expression is not sent | Page test |
 | Import matches `name`, `expression`, `description`; a row with an expression error is listed and not added; a failed server check keeps the review drawn, says why, and turns Import off whatever the Existing option, until the file is chosen again | Page test with a file |
 | An earlier version is read-only and shows results and the banner | Page test |

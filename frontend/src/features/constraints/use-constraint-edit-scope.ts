@@ -549,8 +549,8 @@ export function useConstraintEditScope({
 					? { taken: [...new Set(clashes)] }
 					: outcome;
 			},
-			// Answers once the write is stored, or taken out, never on a refused write, which
-			// waits in the draft for the next.
+			// Answers once the write is stored, taken out or refused, a refused one waiting in
+			// the draft for the next.
 			applyEdit: async (row, writes, to) => {
 				const { outcome, refused } = await settledWrite(
 					(current, refuse) =>
@@ -564,7 +564,7 @@ export function useConstraintEditScope({
 							takenIn(row),
 							notChanged(row, refuse),
 						),
-					["stored", "changed"],
+					["stored", "changed", "refused"],
 				);
 				if (outcome === "stored" && refused.length === 0)
 					clearMarks([

@@ -60,8 +60,9 @@ import {
 	tickId,
 } from "@/features/components/utils";
 import {
+	breaksInCell,
 	isExpressionField,
-	spansLines,
+	isMultilineField,
 } from "@/features/constraints/constants";
 import type { ExpressionMarks } from "@/features/constraints/use-constraint-marks";
 import type { DraftRow } from "@/features/drafts/draft";
@@ -152,7 +153,7 @@ export interface ComponentGridProps
 	besideFields?: readonly FieldDescription[];
 	nameNote?: (row: DraftRow) => ReactNode;
 	onOpenSeries?: (row: DraftRow, field: FieldDescription) => void;
-	// Enter or a double-click on an expression the cell does not edit.
+	// Enter or a double-click on an expression or multi-line text the cell does not edit.
 	onOpenExpression?: (row: DraftRow) => void;
 	// The server check's problems with a row's expression, drawn on its cell.
 	expressionMarks?: ExpressionMarks;
@@ -642,14 +643,14 @@ function NameCell({
 	);
 }
 
-// A cell holds a series, a curve, an output or an expression over several lines, none of
-// which it edits, and a row the draft deletes edits nothing.
+// A cell holds a series, a curve, an output or text over several lines, none of which
+// it edits, and a row the draft deletes edits nothing.
 function editableIn(field: FieldDescription, series: TypeSeries, type: string) {
 	return (row: DraftRow) => {
 		const value = row.body[field.name];
 		return (
 			!field.is_output &&
-			!spansLines(type, field.name, value) &&
+			!breaksInCell(type, field.name, value) &&
 			row.status !== "deleted" &&
 			stepsOf(series, field.name, row.key) === undefined &&
 			(typeof value !== "object" || value === null)
@@ -1134,7 +1135,7 @@ export function ComponentGrid({
 				initialWidth: columnWidth(headerOf(field), besideName(field, counted)),
 				minWidth: headerWidth(headerOf(field), besideName(field, counted)),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
-				...(expression && {
+				...((expression || isMultilineField(type, field.name)) && {
 					onOpen: (row: DraftRow) => {
 						if (!editsInCell(row)) openExpression.current?.(row);
 					},

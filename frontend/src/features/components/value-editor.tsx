@@ -10,7 +10,7 @@ import {
 	shownDefault,
 	unboundedAsGlyph,
 } from "@/features/components/utils";
-import { spansLines } from "@/features/constraints/constants";
+import { breaksInCell } from "@/features/constraints/constants";
 import type { DraftRow } from "@/features/drafts/draft";
 
 export function ValueEditor({
@@ -52,7 +52,7 @@ export function ValueEditor({
 			}}
 			pasteProblem={(text) => {
 				const name = field.name;
-				return spansLines(type, name, text)
+				return breaksInCell(type, name, text)
 					? t`${name} spans several lines`
 					: undefined;
 			}}
