@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-router";
 import type {
 	ComponentBody,
+	Constraint,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
@@ -27,7 +28,10 @@ import {
 import { type DataGridHandle, inGridPopup } from "@/components/data-grid";
 import { PopupContainer } from "@/components/popup-container";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
-import { ComponentPanel } from "@/features/component-panel/component-panel";
+import {
+	ComponentPanel,
+	type PanelMode,
+} from "@/features/component-panel/component-panel";
 import { DiscardDialog } from "@/features/component-panel/discard-dialog";
 import { namesCarrier } from "@/features/component-panel/panel-fields";
 import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
@@ -82,7 +86,18 @@ import {
 	CUSTOM_CONSTRAINTS,
 	GLOBAL_CONSTRAINTS,
 } from "@/features/constraints/constants";
-import { CustomConstraints } from "@/features/constraints/custom-constraints";
+import { ConstraintCellsPanel } from "@/features/constraints/constraint-cells-panel";
+import {
+	clashOf,
+	constraintRows,
+} from "@/features/constraints/constraint-draft";
+import {
+	ConstraintCheckContext,
+	useConstraintCheckSource,
+} from "@/features/constraints/use-constraint-check-context";
+import { useConstraintEditScope } from "@/features/constraints/use-constraint-edit-scope";
+import { useConstraintMarks } from "@/features/constraints/use-constraint-marks";
+import { useConstraintResults } from "@/features/constraints/use-constraint-results";
 import { useGlobalConstraintResults } from "@/features/constraints/use-global-constraint-results";
 import {
 	currentName,
@@ -92,6 +107,7 @@ import {
 	sameValue,
 } from "@/features/drafts/draft";
 import {
+	constraintPart,
 	type DraftRecord,
 	sameArray,
 	seriesPart,
@@ -128,6 +144,7 @@ import {
 	WindowDropTitle,
 } from "@/features/shell/window-drop";
 import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import {
 	CopyIcon,
@@ -141,6 +158,8 @@ import {
 import { toast } from "@/ui/toast";
 
 const NO_ROWS: ComponentBody[] = [];
+const NO_CONSTRAINTS: Constraint[] = [];
+const NO_HELD = {};
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: string[] = [];
 const NO_TIMESTEPS: readonly string[] = [];
@@ -184,7 +203,8 @@ function holdsRefused(
 }
 
 interface PanelSource {
-	mode: "duplicate" | "edit";
+	// "view" opens a custom constraint read-only.
+	mode: "duplicate" | "edit" | "view";
 	row: DraftRow;
 }
 
@@ -193,9 +213,19 @@ interface SeriesSource {
 	field: FieldDescription;
 }
 
+// The grid knows a row by its key, and an added constraint by its create's id, which
+// the save's refusals and Go to cell name it by.
+const keyedConstraintRows = (
+	...args: Parameters<typeof constraintRows>
+): DraftRow[] =>
+	constraintRows(...args).map((row) =>
+		row.id === undefined ? row : { ...row, key: row.id },
+	);
+
 interface PanelRequest {
 	source?: PanelSource;
 	series?: SeriesSource;
+	cells?: DraftRow;
 	// The panel a series panel opened from, which Back shows again.
 	back?: PanelSource;
 	// Starts the series in the draft, from the data as it stands once the switch is
@@ -263,22 +293,13 @@ export function ComponentsPage({
 					listHidden ? "lg:ps-4" : "lg:ps-0",
 				)}
 			>
-				{type === CUSTOM_CONSTRAINTS ? (
-					<CustomConstraints
-						key={`${project}/${name}/${version ?? ""}`}
-						project={project}
-						name={name}
-						version={version}
-					/>
-				) : (
-					<ComponentsPageCard
-						key={`${project}/${name}/${version ?? ""}/${type}`}
-						project={project}
-						name={name}
-						version={version}
-						type={type}
-					/>
-				)}
+				<ComponentsPageCard
+					key={`${project}/${name}/${version ?? ""}/${type}`}
+					project={project}
+					name={name}
+					version={version}
+					type={type}
+				/>
 			</div>
 		</div>
 	);
@@ -313,11 +334,16 @@ export function ComponentsPageCard({
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const framework = network.data?.framework ?? "";
 	const networkVersion = network.data?.version_id;
+	// Custom constraints are a list on the network, read with it, with no series.
+	const constraints = type === CUSTOM_CONSTRAINTS;
+	const savedConstraints =
+		(constraints && network.data?.constraints) || NO_CONSTRAINTS;
 	const { typeItems, componentType, description, tokens, incoming } =
 		useTypeReferences(framework, type);
-	const rows = useQuery(
-		componentRowsQueryOptions(project, name, type, version),
-	);
+	const rows = useQuery({
+		...componentRowsQueryOptions(project, name, type, version),
+		enabled: !constraints,
+	});
 	const seriesIndex = useQuery({
 		...componentSeriesQueryOptions(project, name, rows.data?.version_id ?? ""),
 		enabled: rows.data !== undefined,
@@ -347,6 +373,7 @@ export function ComponentsPageCard({
 	const lower = typeNoun(type);
 	// A read that failed again after it once answered keeps what it answered.
 	const error =
+		(constraints && network.data === undefined && network.error) ||
 		(rows.data === undefined && rows.error) ||
 		(description.data === undefined && description.error) ||
 		(seriesIndex.data === undefined && seriesIndex.error) ||
@@ -356,8 +383,16 @@ export function ComponentsPageCard({
 	// Rows and the series read at their version, kept while a newer pair is read so the
 	// grid keeps its sort, filters and widths; never one version's rows with another's
 	// series.
-	const fresh =
-		rows.data !== undefined && seriesIndex.data !== undefined
+	const fresh = constraints
+		? network.data?.version_id == null
+			? undefined
+			: {
+					items: savedConstraints as unknown as ComponentBody[],
+					held: NO_HELD,
+					outputs: undefined,
+					version: network.data.version_id,
+				}
+		: rows.data !== undefined && seriesIndex.data !== undefined
 			? {
 					items: rows.data.items,
 					held: seriesIndex.data.series,
@@ -388,7 +423,7 @@ export function ComponentsPageCard({
 	);
 	const wrote = useSaveVersion((state) => state.wrote[recordKey]);
 	const target =
-		version === undefined &&
+		focus?.version === version &&
 		focus?.project === project &&
 		focus.name === name &&
 		focus.type === type
@@ -403,9 +438,22 @@ export function ComponentsPageCard({
 				: { fields: referenceFields(description.data), tokens },
 		[description.data, typeItems, tokens],
 	);
+	const constraintsHeld = constraints ? constraintPart(record) : undefined;
 	const draftRows = useMemo(
-		() => overlayRows(draft, type, componentType, items, references),
-		[draft, type, componentType, items, references],
+		() =>
+			constraints
+				? keyedConstraintRows(constraintsHeld, savedConstraints)
+				: overlayRows(draft, type, componentType, items, references),
+		[
+			constraints,
+			constraintsHeld,
+			savedConstraints,
+			draft,
+			type,
+			componentType,
+			items,
+			references,
+		],
 	);
 	const bodies = useMemo(
 		() =>
@@ -491,7 +539,9 @@ export function ComponentsPageCard({
 				: gridFields(description.data, bodies, series),
 		[description.data, bodies, series],
 	);
-	const solved = current?.outputs?.status === "succeeded";
+	const solved =
+		(constraints ? network.data?.status : current?.outputs?.status) ===
+		"succeeded";
 	const globalResults = useGlobalConstraintResults({
 		project,
 		name,
@@ -500,6 +550,15 @@ export function ComponentsPageCard({
 		shown: type === GLOBAL_CONSTRAINTS,
 	});
 	const globals = type === GLOBAL_CONSTRAINTS ? globalResults : undefined;
+	const constraintResults = useConstraintResults({
+		project,
+		name,
+		versionId: current?.version,
+		solved,
+		shown: constraints,
+		onOpenCells: (row) => requestPanel({ cells: row }),
+	});
+	const results = globals ?? (constraints ? constraintResults : undefined);
 	const {
 		atRows,
 		statisticSource,
@@ -533,7 +592,8 @@ export function ComponentsPageCard({
 		versionId: current?.version,
 		outputs: current?.outputs,
 		ready: showsGrid,
-		beside: globals?.beside,
+		beside: results?.beside,
+		enabled: !constraints,
 	});
 	const shownVersion = current?.version;
 	// A failed refresh keeps the previous read's run, which may be an earlier solve's.
@@ -558,12 +618,12 @@ export function ComponentsPageCard({
 					},
 		[shownVersion, project, name, version, type, axis, axisError, outputRun],
 	);
-	// The Global constraints' results sit beside mu, so only an export holding mu waits.
-	const allColumnsWait = statisticsWait || globals?.loading === true;
+	// Results sit beside a field, so only an export holding it waits.
+	const allColumnsWait = statisticsWait || results?.loading === true;
 	const shownColumnsWait =
 		statisticsWait ||
-		(globals?.loading === true &&
-			Object.keys(globals.beside).some((field) => visible.has(field)));
+		(results?.loading === true &&
+			Object.keys(results.beside).some((field) => visible.has(field)));
 	// A field the grid has no column for is found, and marked, on the row's name.
 	const columnOf = useCallback(
 		(field: string | undefined) =>
@@ -662,7 +722,7 @@ export function ComponentsPageCard({
 		name,
 		framework,
 		type,
-		base,
+		base: constraints ? undefined : base,
 		current: networkVersion,
 		componentType,
 		tokens: typeItems === undefined ? undefined : tokens,
@@ -681,7 +741,7 @@ export function ComponentsPageCard({
 			if (!focusMovedOn(deleting.opener())) setHandOff({ rowIds: [] });
 		},
 	});
-	const editing = useTypeEditScope({
+	const typeScope = useTypeEditScope({
 		project,
 		name,
 		version,
@@ -690,6 +750,37 @@ export function ComponentsPageCard({
 		fields: shownFields,
 		rows: current,
 	});
+	const constraintScope = useConstraintEditScope({
+		project,
+		name,
+		version,
+		framework,
+		base: constraints ? (networkVersion ?? undefined) : undefined,
+		saved: constraints ? savedConstraints : undefined,
+		fields: shownFields,
+	});
+	const editing = typeScope ?? constraintScope;
+	const checkSource = useConstraintCheckSource({
+		project,
+		name,
+		version,
+		network: constraints ? network.data : undefined,
+		rows: draftRows,
+	});
+	const expressionMarks = useConstraintMarks(
+		editing === undefined ? undefined : checkSource,
+	);
+	const deleteRows =
+		editing?.deleteRows === undefined
+			? deleting.available
+				? deleting.start
+				: undefined
+			: (chosen: DraftRow[]) => {
+					editing.deleteRows?.(chosen);
+					setTicked(NO_TICKS);
+					setHandOff({ rowIds: chosen.map((row) => row.key) });
+				};
+	const restoreRow = editing?.restoreRow ?? deleting.restore;
 	const start = useStartingValues(editing);
 	// Counts each change of scope and the page closing, so an add whose listings were
 	// read across one writes nothing.
@@ -792,7 +883,46 @@ export function ComponentsPageCard({
 	// discarded input starts afresh.
 	const [panel, setPanel] = useState<PanelRequest & { opened: number }>();
 	const panelHeading = useId();
+	// The cells shown close once their row has no cells to show, such as when the draft
+	// changes it.
+	const cellsRow = panel?.cells;
+	const cellsLive =
+		cellsRow === undefined
+			? undefined
+			: draftRows.find((row) => tickId(row) === tickId(cellsRow));
+	const cellsResult =
+		cellsLive === undefined ? undefined : constraintResults.resultOf(cellsLive);
+	const cellsShown = cellsResult?.kind === "cells" ? cellsResult : undefined;
+	const cellsCard = useRef<HTMLElement>(null);
+	// The row whose closed cells held focus, which their card took with it.
+	const [refocusCells, setRefocusCells] = useState<DraftRow>();
+	if (cellsRow !== undefined && cellsShown === undefined) {
+		if (cellsCard.current?.contains(document.activeElement))
+			setRefocusCells(cellsRow);
+		setPanel(undefined);
+	}
+	useEffect(() => {
+		if (refocusCells === undefined) return;
+		setRefocusCells(undefined);
+		if (grid.current?.isShown(refocusCells.key))
+			setAddedFocus({ rowId: refocusCells.key, colId: "result:value" });
+		else grid.current?.focus();
+	}, [refocusCells]);
+	const cellsOpened = panel?.cells === undefined ? undefined : panel.opened;
+	useEffect(() => {
+		if (cellsOpened !== undefined) cellsCard.current?.focus();
+	}, [cellsOpened]);
 	const seriesCard = useRef<HTMLElement>(null);
+	const formCard = useRef<HTMLElement>(null);
+	const focusLeftForm = useRef(false);
+	useEffect(() => {
+		const track = (event: FocusEvent) => {
+			focusLeftForm.current =
+				formCard.current?.contains(event.target as Node) !== true;
+		};
+		document.addEventListener("focusin", track);
+		return () => document.removeEventListener("focusin", track);
+	}, []);
 	const seriesOpened = panel?.series === undefined ? undefined : panel.opened;
 	useEffect(() => {
 		if (seriesOpened !== undefined) seriesCard.current?.focus();
@@ -1007,7 +1137,11 @@ export function ComponentsPageCard({
 			createIdOf(readDraftRecord(project, name), type, latest.key),
 		);
 	};
-	const showPanel = (next: PanelRequest | undefined, request = true) => {
+	const showPanel = (
+		next: PanelRequest | undefined,
+		request = true,
+		focus = true,
+	) => {
 		const token = request ? ++requested.current : requested.current;
 		if (next?.add) {
 			startSeries(next, token);
@@ -1016,7 +1150,7 @@ export function ComponentsPageCard({
 		panelUnsaved.current = false;
 		if (next === undefined) {
 			if (askedToAdd) takeOff(["add"]);
-			focusPastPanel();
+			if (focus) focusPastPanel();
 			setPanel(undefined);
 			return;
 		}
@@ -1034,10 +1168,15 @@ export function ComponentsPageCard({
 		next.source?.mode === panel.source?.mode &&
 		(next.source === undefined ||
 			(panel.source !== undefined &&
-				tickId(next.source.row) === tickId(panel.source.row)));
+				tickId(next.source.row) === tickId(panel.source.row))) &&
+		(next.cells === undefined
+			? panel.cells === undefined
+			: panel.cells !== undefined &&
+				tickId(next.cells) === tickId(panel.cells));
 	const requestPanel = (next: PanelRequest | undefined) => {
 		if (samePanel(next)) {
 			if (next?.series !== undefined) seriesCard.current?.focus();
+			if (next?.cells !== undefined) cellsCard.current?.focus();
 			return;
 		}
 		if (panel !== undefined && panelUnsaved.current) setAsking({ next });
@@ -1058,6 +1197,84 @@ export function ComponentsPageCard({
 				rowId: (liveSeriesRow ?? from.row).key,
 				colId: from.field.name,
 			});
+	};
+	const closeCells = () => {
+		const back = panel?.cells;
+		requestPanel(undefined);
+		if (back !== undefined && grid.current?.isShown(back.key))
+			setAddedFocus({ rowId: back.key, colId: "result:value" });
+	};
+	// The draft's rows now, which a write since the last render may have changed.
+	const draftRowsNow = () =>
+		constraints
+			? keyedConstraintRows(
+					constraintPart(readDraftRecord(project, name)),
+					savedConstraints,
+				)
+			: overlayRows(readDraft(project, name), type, componentType, items);
+	// Settled as the panel opens, so a form whose row the draft deletes meanwhile keeps
+	// its input, and Apply says the row is gone.
+	const [readOnlyAt, setReadOnlyAt] = useState<{
+		opened: number;
+		readOnly: boolean;
+		because?: string;
+	}>();
+	// A constraint the draft cannot edit opens read only, saying why where it can.
+	const readOnlyNow = (row: DraftRow) => {
+		const because = clashOf(constraintsHeld, row);
+		return {
+			opened: panel?.opened ?? 0,
+			readOnly:
+				panel?.source?.mode === "view" ||
+				because !== undefined ||
+				editing === undefined ||
+				row.status === "deleted",
+			...(because !== undefined && { because }),
+		};
+	};
+	const panelMode = ((): PanelMode => {
+		const source = panel?.source;
+		if (source === undefined) return { kind: "add" };
+		if (source.mode === "duplicate") return { kind: "add", source: source.row };
+		if (!constraints || panel === undefined)
+			return { kind: "edit", row: source.row };
+		const live =
+			draftRows.find((each) => tickId(each) === tickId(source.row)) ??
+			source.row;
+		const opening =
+			readOnlyAt?.opened === panel.opened ? readOnlyAt : readOnlyNow(live);
+		if (opening.opened !== readOnlyAt?.opened) setReadOnlyAt(opening);
+		if (!opening.readOnly) return { kind: "edit", row: source.row };
+		return {
+			kind: "view",
+			row: live,
+			...(opening.because !== undefined && { notes: [opening.because] }),
+		};
+	})();
+	// A write can settle after the person has moved on, and focus and the filter then
+	// stay where they put them. Focus on the body counts as the form's only while the
+	// last control to take focus was the form's, as a submit that disables it leaves it.
+	const focusInForm = () => {
+		const at = document.activeElement;
+		if (at !== null && formCard.current?.contains(at) === true) return true;
+		return (at === null || at === document.body) && !focusLeftForm.current;
+	};
+	// A read-only constraint whose row leaves the list, as a save that drops a deleted
+	// row does, closes; a form keeps its input, and Apply says the row is gone.
+	const panelRow = panel?.source?.row;
+	if (
+		constraints &&
+		panelMode.kind === "view" &&
+		panelRow !== undefined &&
+		!draftRows.some((row) => tickId(row) === tickId(panelRow))
+	)
+		setPanel(undefined);
+	// Back to the expression of the row the panel opened on, while it shows.
+	const closeConstraint = () => {
+		const back = panel?.source?.row;
+		showPanel(undefined);
+		if (back !== undefined && grid.current?.isShown(back.key))
+			setAddedFocus({ rowId: back.key, colId: "expression" });
 	};
 	const retryRead = () => {
 		if (network.isError) void network.refetch();
@@ -1203,7 +1420,7 @@ export function ComponentsPageCard({
 			return;
 		event.preventDefault();
 		event.stopPropagation();
-		if (deleting.available) deleting.start(liveTicked);
+		deleteRows?.(liveTicked);
 	};
 	useEffect(() => {
 		if (editing === undefined) grid.current?.cancelEdit();
@@ -1224,15 +1441,29 @@ export function ComponentsPageCard({
 			narrowed,
 			lower,
 			i18n,
-			sent: { what: "grid", table: tableOf(componentType) },
+			sent: constraints
+				? { what: "constraints" }
+				: { what: "grid", table: tableOf(componentType) },
 		});
 
 	return (
 		<div {...region}>
 			<PopupContainer value={full ? fullView : undefined}>
 				<GridBesidePanel
-					panelKey={panel?.series === undefined ? "component" : "series"}
-					initial={panel?.series === undefined ? 360 : 400}
+					panelKey={
+						panel?.series !== undefined
+							? "series"
+							: panel?.cells !== undefined
+								? "cells"
+								: "component"
+					}
+					initial={
+						panel?.series !== undefined
+							? 400
+							: panel?.cells !== undefined
+								? 520
+								: 360
+					}
 					grid={
 						<TypeCard
 							aria-labelledby={title}
@@ -1300,30 +1531,46 @@ export function ComponentsPageCard({
 										{t`Updating…`}
 									</span>
 								)}
-								<ColumnChooser
-									views={{ ...picker, disabled: !showsGrid }}
-									container={full ? fullView : undefined}
-									fields={listed}
-									visible={visible}
-									disabled={!showsGrid}
-									onChange={choose}
-									onResetWidths={() => grid.current?.resetColumnWidths()}
-								/>
+								{!constraints && (
+									<ColumnChooser
+										views={{ ...picker, disabled: !showsGrid }}
+										container={full ? fullView : undefined}
+										fields={listed}
+										visible={visible}
+										disabled={!showsGrid}
+										onChange={choose}
+										onResetWidths={() => grid.current?.resetColumnWidths()}
+									/>
+								)}
 								<FullViewButton full={full} onToggle={() => setFull(!full)} />
 								<span
 									aria-hidden
 									className="h-5 w-px bg-border @max-sm/toolbar:hidden"
 								/>
-								<ExportMenu
-									shown={shownRows}
-									total={liveRows}
-									filtered={narrowed}
-									shownColumns={shownColumnCount}
-									allColumns={allColumnCount}
-									disabled={!showsGrid || shownColumnsWait}
-									allColumnsDisabled={allColumnsWait}
-									onExport={exportCsv}
-								/>
+								{constraints ? (
+									// No column is hidden, so the shown columns are all of them.
+									<Button
+										variant="ghost"
+										disabled={!showsGrid || allColumnsWait}
+										onClick={() => exportCsv(true)}
+										title={t`Export`}
+										className="@max-sm/toolbar:px-1.5"
+									>
+										<DownloadIcon />
+										<span className="@max-3xl/toolbar:sr-only">{t`Export`}</span>
+									</Button>
+								) : (
+									<ExportMenu
+										shown={shownRows}
+										total={liveRows}
+										filtered={narrowed}
+										shownColumns={shownColumnCount}
+										allColumns={allColumnCount}
+										disabled={!showsGrid || shownColumnsWait}
+										allColumnsDisabled={allColumnsWait}
+										onExport={exportCsv}
+									/>
+								)}
 								{version === undefined && (
 									<AddMenu
 										ref={addTrigger}
@@ -1343,24 +1590,30 @@ export function ComponentsPageCard({
 									/>
 								)}
 							</TypeCardHeader>
-							{(version === undefined || type === GLOBAL_CONSTRAINTS) &&
+							{(version === undefined ||
+								type === GLOBAL_CONSTRAINTS ||
+								constraints) &&
 								loaded && (
 									<ResultsBanner
 										project={project}
 										name={name}
 										type={type}
 										current={current?.version}
-										status={current?.outputs?.status}
+										status={
+											constraints
+												? network.data?.status
+												: current?.outputs?.status
+										}
 									/>
 								)}
-							{solved && globals?.failure !== undefined && (
+							{solved && results?.failure !== undefined && (
 								<p
 									role="alert"
 									className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
 								>
-									{globals.failure.detail === undefined
+									{results.failure.detail === undefined
 										? t`Results could not be read.`
-										: t`Results could not be read. ${globals.failure.detail}`}
+										: t`Results could not be read. ${results.failure.detail}`}
 								</p>
 							)}
 							{error ? (
@@ -1394,9 +1647,22 @@ export function ComponentsPageCard({
 									noun={noun}
 									onEditRow={openRow("edit")}
 									onDuplicateRow={openRow("duplicate")}
-									onDeleteRows={deleting.available ? deleting.start : undefined}
-									onRestoreRow={deleting.restore}
+									onDeleteRows={deleteRows}
+									onRestoreRow={restoreRow}
+									{...(constraints && {
+										onOpenExpression: (row: DraftRow) =>
+											requestPanel({
+												source: {
+													mode:
+														editing === undefined || row.status === "deleted"
+															? "view"
+															: "edit",
+													row,
+												},
+											}),
+									})}
 									deletedReference={deletedReferenceOf}
+									expressionMarks={expressionMarks}
 									onOpenSeries={(row, field) =>
 										requestPanel({ series: { row, field } })
 									}
@@ -1414,11 +1680,11 @@ export function ComponentsPageCard({
 									focusCell={focusCell}
 									onFocusCellUsed={onFocusCellUsed}
 									outputs={shownOutputs}
-									{...(globals && {
-										beside: globals.beside,
-										besideFields: globals.besideFields,
-										nameNote: globals.nameNote,
+									{...(results && {
+										beside: results.beside,
+										besideFields: results.besideFields,
 									})}
+									{...(globals && { nameNote: globals.nameNote })}
 									quickFilter={quickFilter}
 									rowFilter={filtersRows ? rowFilter : undefined}
 									onShownChange={onShownChange}
@@ -1477,9 +1743,11 @@ export function ComponentsPageCard({
 									</SelectionBarAction>
 									<SelectionBarAction
 										variant="destructive"
-										disabled={liveTicked.length === 0 || !deleting.available}
+										disabled={
+											liveTicked.length === 0 || deleteRows === undefined
+										}
 										aria-busy={deleting.reading}
-										onClick={() => deleting.start(liveTicked)}
+										onClick={() => deleteRows?.(liveTicked)}
 									>
 										{deleting.reading ? (
 											<Loader2Icon className="animate-spin" />
@@ -1558,81 +1826,135 @@ export function ComponentsPageCard({
 									/>
 								</Card>
 							)) ||
+						(cellsShown !== undefined &&
+							cellsLive !== undefined &&
+							panel !== undefined && (
+								<Card
+									ref={cellsCard}
+									tabIndex={-1}
+									aria-labelledby={panelHeading}
+									className={cn(
+										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
+										barUp && "pb-28",
+									)}
+									onKeyDown={(event) => {
+										if (
+											event.key !== "Escape" ||
+											event.defaultPrevented ||
+											inGridPopup(event.target)
+										)
+											return;
+										event.preventDefault();
+										closeCells();
+									}}
+								>
+									<ConstraintCellsPanel
+										key={panel.opened}
+										network={name}
+										row={cellsLive}
+										result={cellsShown}
+										headingId={panelHeading}
+										onClose={closeCells}
+									/>
+								</Card>
+							)) ||
 						(panel !== undefined &&
 							panel.series === undefined &&
-							panelScope !== undefined &&
+							panel.cells === undefined &&
+							(panelMode.kind === "view" || panelScope !== undefined) &&
+							(!constraints || checkSource !== undefined) &&
 							loaded && (
 								<Card
+									ref={formCard}
+									aria-labelledby={
+										panelMode.kind === "view" ? panelHeading : undefined
+									}
 									className={cn(
 										"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none",
 										barUp && "pb-28",
 									)}
+									onKeyDown={(event) => {
+										if (
+											panelMode.kind !== "view" ||
+											event.key !== "Escape" ||
+											event.defaultPrevented
+										)
+											return;
+										event.preventDefault();
+										closeConstraint();
+									}}
 								>
-									<ComponentPanel
-										key={panel.opened}
-										mode={
-											panel.source === undefined
-												? { kind: "add" }
-												: panel.source.mode === "edit"
-													? { kind: "edit", row: panel.source.row }
-													: { kind: "add", source: panel.source.row }
-										}
-										description={description.data}
-										fields={fields}
-										series={series}
-										shownColumns={visible}
-										colours={colours}
-										headingId={panelHeading}
-										editing={panelScope}
-										seriesAxis={axis?.length ? axis : undefined}
-										axisReading={
-											statisticSource === undefined && !atRows.isError
-										}
-										axisError={axisError}
-										onAxisRetry={() => void atRows.refetch()}
-										onOpenSeries={(row, field) =>
-											requestPanel({
-												series: { row, field },
-												back: { mode: "edit", row },
-											})
-										}
-										writable={editing !== undefined}
-										noun={noun}
-										add={async (bodies, withSeries) => {
-											const landed =
-												panel.source === undefined
-													? useAddWay.getState().begin("panel")
-													: undefined;
-											const outcome = await panelScope.addComponents(
-												bodies,
-												withSeries,
-											);
-											if (outcome === "stored" || outcome === "refused")
-												landed?.();
-											return outcome;
-										}}
-										liveRow={(row) =>
-											overlayRows(
-												readDraft(project, name),
-												type,
-												componentType,
-												items,
-											).find((each) => tickId(each) === tickId(row))
-										}
-										onAdded={(names, mounted) => {
-											if (!mounted) return;
-											setQuickFilter("");
-											// One history step for both, so neither undoes the other.
-											if (askedToAdd) takeOff(["add", "only"]);
-											else unhide();
-											const [first] = names;
-											if (first !== undefined)
-												setAddedFocus({ rowId: first, colId: "name" });
-										}}
-										onUnsavedChange={onPanelUnsaved}
-										onDone={() => showPanel(undefined)}
-										onCancel={() => requestPanel(undefined)}
-									/>
+									<ConstraintCheckContext value={checkSource}>
+										<ComponentPanel
+											key={panel.opened}
+											mode={panelMode}
+											onClose={closeConstraint}
+											description={description.data}
+											fields={fields}
+											series={series}
+											shownColumns={visible}
+											colours={colours}
+											headingId={panelHeading}
+											editing={panelScope}
+											seriesAxis={axis?.length ? axis : undefined}
+											axisReading={
+												statisticSource === undefined && !atRows.isError
+											}
+											axisError={axisError}
+											onAxisRetry={() => void atRows.refetch()}
+											onOpenSeries={(row, field) =>
+												requestPanel({
+													series: { row, field },
+													back: { mode: "edit", row },
+												})
+											}
+											writable={editing !== undefined}
+											noun={noun}
+											add={
+												panelScope === undefined
+													? undefined
+													: async (bodies, withSeries) => {
+															const landed =
+																panel.source === undefined
+																	? useAddWay.getState().begin("panel")
+																	: undefined;
+															const outcome = await panelScope.addComponents(
+																bodies,
+																withSeries,
+															);
+															if (outcome === "stored" || outcome === "refused")
+																landed?.();
+															return outcome;
+														}
+											}
+											liveRow={(row) =>
+												draftRowsNow().find(
+													(each) => tickId(each) === tickId(row),
+												)
+											}
+											onAdded={(names, mounted) => {
+												if (!mounted || !focusInForm()) return;
+												setQuickFilter("");
+												// One history step for both, so neither undoes the other.
+												if (askedToAdd) takeOff(["add", "only"]);
+												else unhide();
+												const [first] = names;
+												const added =
+													constraints && first !== undefined
+														? draftRowsNow().find(
+																(each) =>
+																	each.status === "created" &&
+																	each.body.name === first,
+															)?.key
+														: first;
+												if (added !== undefined)
+													setAddedFocus({ rowId: added, colId: "name" });
+											}}
+											onUnsavedChange={onPanelUnsaved}
+											onDone={() => showPanel(undefined, true, focusInForm())}
+											onCancel={() => requestPanel(undefined)}
+										/>
+									</ConstraintCheckContext>
 								</Card>
 							))
 					}
@@ -1667,6 +1989,7 @@ export function ComponentsPageCard({
 						rows={draftRows}
 						series={series}
 						noun={noun}
+						expressionCheck={constraints ? checkSource : undefined}
 					/>
 				)}
 				<DiscardDialog

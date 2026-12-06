@@ -2770,3 +2770,51 @@ test("a series edit begun where the draft creates no such component applies noth
 			.series,
 	).toEqual({});
 });
+
+test("updateConstraints tells `committed` straight after the run its write stores, over another tab's record", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const theirs = [
+		{
+			op: "update",
+			type: "custom_constraints",
+			name: "wind_share",
+			patch: { description: "Theirs" },
+			before: { description: "" },
+		},
+	];
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [],
+		constraints: theirs,
+		series: {},
+		stamp: "another-tab",
+	});
+	const runs: unknown[] = [];
+	let committed: unknown;
+
+	// Act
+	updateConstraints(
+		"p",
+		"n",
+		"v7",
+		(part) => {
+			runs.push(part.entries);
+			return editField(
+				part,
+				{ type: "custom_constraints", name: "gas_cap" },
+				"description",
+				"Cap",
+				{ component_type: "", name: "gas_cap", description: "" },
+			);
+		},
+		undefined,
+		() => {
+			committed = runs.at(-1);
+		},
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(committed).toEqual(theirs);
+});

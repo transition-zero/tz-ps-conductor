@@ -7,6 +7,7 @@ import type {
 import { useMemo, useRef } from "react";
 import type {
 	EditScope,
+	ImportLeft,
 	WriteUndo,
 } from "@/features/components/use-edit-scope";
 import { useTypeReferences } from "@/features/components/use-type-references";
@@ -56,13 +57,22 @@ import {
 	updateDraft,
 	type WriteOutcome,
 } from "@/features/drafts/store";
-import { useDraftUndo, watchStep } from "@/features/drafts/use-draft-undo";
+import {
+	stepIsCurrent,
+	useDraftUndo,
+	watchStep,
+} from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { addWithSeries } from "@/features/series/add-with-series";
 import { toast } from "@/ui/toast";
 
 const NO_ROWS: readonly ComponentBody[] = [];
+
+// A replay over another tab's draft drops what it cannot apply without saying which.
+const NOTHING_LEFT: ImportLeft = { rows: [], names: [] };
+
+const NO_NAMES: ReadonlySet<string> = new Set();
 
 /**
  * The draft scope for one component type of a network. Undefined for an earlier
@@ -193,6 +203,21 @@ export function useTypeEditScope({
 					.filter((each) => each.type === type && each.name !== key)
 					.flatMap((each) => [each.name, currentName(each)]),
 			]);
+		// Kept for the draft it was read from: a form checks each of its names on every
+		// render.
+		let lastTaken:
+			| { draft: Draft | undefined; key: string; names: ReadonlySet<string> }
+			| undefined;
+		const takenNow = (key: string) => {
+			const draft = readDraft(project, name);
+			if (
+				lastTaken === undefined ||
+				lastTaken.draft !== draft ||
+				lastTaken.key !== key
+			)
+				lastTaken = { draft, key, names: taken(draft, key) };
+			return lastTaken.names;
+		};
 		// A rename and a name's Revert may wait on a read, and apply only to the draft
 		// they began on, in this tab or a replay of another tab's, while the row keeps the
 		// name it showed.
@@ -455,6 +480,7 @@ export function useTypeEditScope({
 				: {
 						undo: () => useDraftUndo.getState().undoStep(project, name, step),
 						onStale: (listener) => watchStep(project, name, step, listener),
+						current: () => stepIsCurrent(project, name, step),
 					};
 		return {
 			key: JSON.stringify([project, name, type, base]),
@@ -530,10 +556,11 @@ export function useTypeEditScope({
 							.clearRefusals(draftKey(project, name), type, reverts);
 				});
 			},
-			editCells: (writes) => stepUndo(writeCells(writes, []).step),
-			importRows: (writes, creates) => {
+			editCells: (writes) => ({ undo: stepUndo(writeCells(writes, []).step) }),
+			importRows: (writes, creates, stored) => {
 				const before = readDraftRecord(project, name);
 				const { step, edit } = writeCells(writes, creates);
+				stored?.(NOTHING_LEFT);
 				if (step !== undefined) return stepUndo(step);
 				const after = readDraftRecord(project, name);
 				if (after !== undefined || before === undefined) return undefined;
@@ -553,6 +580,7 @@ export function useTypeEditScope({
 						});
 						return stop;
 					},
+					current: () => draftRevision(project, name) === revision,
 				};
 			},
 			...(typeItems !== undefined && {
@@ -587,12 +615,15 @@ export function useTypeEditScope({
 				),
 			namesInUse: (key) => taken(readDraft(project, name), key),
 			nameOf: (text) => text.trim(),
-			nameProblem: (text, own) =>
-				nameProblem(
+			nameProblem: (text, own) => {
+				const held = own?.body.name ?? "";
+				return nameProblem(
 					text,
-					own?.body.name ?? "",
-					taken(readDraft(project, name), own?.key ?? ""),
-				),
+					held,
+					text.trim() === held ? NO_NAMES : takenNow(own?.key ?? ""),
+				);
+			},
+			nameKey: (text) => text.trim(),
 			editable: () => true,
 			coloursInUse: (draft = readDraft(project, name)) =>
 				new Set(

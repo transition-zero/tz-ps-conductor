@@ -722,8 +722,8 @@ test("a refusal's mark goes once a stored write changes that field, and not for 
 	await user.click(await screen.findByRole("menuitem", { name: "Edit…" }));
 	fireEvent.change(
 		within(
-			screen.getByRole("region", { name: "Edit coal_out" }),
-		).getByLabelText("Expression"),
+			await screen.findByRole("form", { name: "Edit coal_out" }),
+		).getByRole("textbox", { name: "expression" }),
 		{ target: { value: "sum(Generator.p) <= 0" } },
 	);
 	const apply = screen.getByRole("button", { name: "Apply to draft" });
@@ -794,17 +794,26 @@ test("a refusal's mark stays on its constraint through a rename, and no constrai
 
 	// Act
 	await user.dblClick(screen.getByTestId(gridTestId.cell("c1", "name")));
-	const name = await screen.findByRole("textbox", { name: "Name of coal_out" });
+	const name = await screen.findByRole("textbox", { name: "Name" });
 	await user.clear(name);
 	await user.type(name, "coal_x{Enter}");
 	await act(async () => draftsSettled());
-	await user.click(screen.getByRole("button", { name: "Add constraint" }));
-	const added = screen.getByRole("region", { name: "New custom constraint" });
-	await user.type(within(added).getByLabelText("Name"), "coal_out");
-	fireEvent.change(within(added).getByLabelText("Expression"), {
+	await user.click(
+		screen.getByRole("button", { name: "More ways to add custom constraints" }),
+	);
+	await user.click(
+		await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+	);
+	const added = await screen.findByRole("form", {
+		name: "Add custom constraints",
+	});
+	const addedName = within(added).getByLabelText("Name");
+	await user.clear(addedName);
+	await user.type(addedName, "coal_out");
+	fireEvent.change(within(added).getByRole("textbox", { name: "expression" }), {
 		target: { value: "sum(Generator.p) <= 0" },
 	});
-	const apply = within(added).getByRole("button", { name: "Apply to draft" });
+	const apply = within(added).getByRole("button", { name: "Add to draft" });
 	await waitFor(() => expect(apply).toBeEnabled());
 	await user.click(apply);
 	await act(async () => draftsSettled());

@@ -4,6 +4,7 @@ import type {
 	FieldDescription,
 	TypeGlyph,
 } from "@tz-ps-conductor/sdk/generated/model";
+import type { Figures } from "@/features/constraints/constraint-results";
 
 // The Components tab's url token for a network's custom constraints, which are not a
 // component type and are listed beside them.
@@ -17,9 +18,40 @@ const EXPRESSION_FIELDS: Readonly<Record<string, readonly string[]>> = {
 	[CUSTOM_CONSTRAINTS]: ["expression"],
 };
 
+export const RESULT_FIGURES: readonly (keyof Figures)[] = [
+	"value",
+	"slack",
+	"dual",
+	"binding",
+];
+
+export const resultFigureHints = (): Record<keyof Figures, string> => ({
+	value: t`Value`,
+	slack: t`Slack`,
+	dual: t`Dual`,
+	binding: t`Binding`,
+});
+
 /** Whether a type's field holds an expression, which the SDK's `ValueType` cannot say. */
 export const isExpressionField = (type: string, field: string) =>
 	EXPRESSION_FIELDS[type]?.includes(field) ?? false;
+
+const MULTILINE_FIELDS: Readonly<Record<string, readonly string[]>> = {
+	[CUSTOM_CONSTRAINTS]: ["description"],
+};
+
+/** A field whose line breaks a one-line input would drop. */
+export const isMultilineField = (type: string, field: string) =>
+	MULTILINE_FIELDS[type]?.includes(field) ?? false;
+
+/**
+ * Whether `value` is an expression over several lines, which the grid's one-line editor
+ * would rewrite, so only the form edits it.
+ */
+export const spansLines = (type: string, field: string, value: unknown) =>
+	isExpressionField(type, field) &&
+	typeof value === "string" &&
+	/[\n\r]/.test(value);
 
 const text = (
 	name: string,

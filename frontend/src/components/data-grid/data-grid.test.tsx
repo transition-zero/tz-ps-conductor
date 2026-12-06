@@ -2925,6 +2925,47 @@ test("a paste selects the cells the page reports written, not the cells it was l
 	expect(inRange("p2", "capacity")).toBe(false);
 });
 
+test("of two pastes that wait to be written, the later one leaves its cells selected", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const answers: ((wrote: boolean) => void)[] = [];
+	const results = [
+		[
+			{ rowId: "p1", colId: "capacity" },
+			{ rowId: "p2", colId: "capacity" },
+		],
+		[{ rowId: "p1", colId: "capacity" }],
+	];
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+			onPaste={() => ({
+				cells: results[answers.length] ?? [],
+				wrote: new Promise<boolean>((resolve) => {
+					answers.push(resolve);
+				}),
+			})}
+		/>,
+	);
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("p1", "capacity")),
+	);
+	await user.paste("1\n2");
+	await user.paste("1\n2");
+
+	// Act
+	await act(async () => answers[0]?.(true));
+	await act(async () => answers[1]?.(true));
+
+	// Assert
+	await waitFor(() => expect(inRange("p1", "capacity")).toBe(true));
+	expect(inRange("p2", "capacity")).toBe(false);
+});
+
 test("a paste the page reports wrote nothing ends the range it was laid over", async () => {
 	// Arrange
 	const user = userEvent.setup();
