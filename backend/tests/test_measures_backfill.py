@@ -3,6 +3,7 @@ worked out in a solve process, and keeps the measures it held."""
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from typing import Any
 
@@ -10,7 +11,12 @@ import pytest
 import tz_ps_calliope
 import tz_ps_pypsa
 from dbos import DBOS, WorkflowStatusString
-from tz_ps_datawarehouse import RunRequest, StorageConfig, build_solved_network_writer
+from tz_ps_datawarehouse import (
+    RunRequest,
+    StorageConfig,
+    WarehouseKind,
+    build_solved_network_writer,
+)
 from tz_ps_durable_runner import (
     APPLICATION_VERSION,
     get_measures_backfill_result,
@@ -18,6 +24,7 @@ from tz_ps_durable_runner import (
 )
 from tz_ps_durable_runner.runtime import write_missing_measures_durably
 from tz_ps_models import (
+    DerivedValue,
     JobStatus,
     MeasureFailure,
     NetworkKey,
@@ -35,6 +42,8 @@ from tz_ps_runner import HandoverSpace, LocalProcessSolver, Runner, UnknownSolve
 from tests.support.waits import wait_until
 from tz_ps_conductor import dependencies
 from tz_ps_conductor.dependencies import (
+    ENV_VAR,
+    clear_dependencies,
     get_config,
     get_evaluation_lock,
     get_object_store,
@@ -178,6 +187,31 @@ def _fail_backfill(
     assert written == (run_id, (), FAILURE)
 
 
+@pytest.fixture
+def unversioned(monkeypatch: pytest.MonkeyPatch) -> None:
+    storage = {"warehouse_kind": WarehouseKind.NON_VERSIONED.value}
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
+    clear_dependencies()
+
+
+def _save_derived_values(name: str) -> None:
+    project = Project.build_factory(
+        get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+    ).get("acme")
+    project.update_derived_values(
+        name, [DerivedValue(name="total", expression="sum(Generator.p)")], title="add a statistic"
+    )
+
+
+def _list_stored_measures(runner: Runner, name: str) -> set[str]:
+    key = NetworkKey(project="acme", name=name)
+    return {
+        held.name
+        for held in runner.networks.list_run_value_names(key)
+        if held.kind is RunValueKind.MEASURE
+    }
+
+
 def _declare_with_one_reworded(monkeypatch: pytest.MonkeyPatch) -> None:
     declared = tz_ps_pypsa.PyPSAFramework().measures
     reworded = (
@@ -216,6 +250,51 @@ def test_an_old_run_gains_the_missing_measures_and_keeps_the_one_it_had(
     assert set(_list_measures(runner, run_holding_one_measure)) == set(EVERY_MEASURE)
     assert _read(runner, run_holding_one_measure, HELD) == held
     assert _read(runner, run_holding_one_measure, "revenue").groups
+
+
+@pytest.mark.usefixtures("unversioned")
+def test_a_run_whose_values_a_save_kept_still_gains_its_missing_measures(
+    runner: Runner, backfill: MeasuresBackfill, run_holding_one_measure: str
+) -> None:
+    # Arrange
+    _save_derived_values("old")
+
+    # Act
+    listed = backfill.list_runs_missing_measures()
+    written = backfill.write_missing_measures(run_holding_one_measure)
+
+    # Assert
+    assert listed == [run_holding_one_measure]
+    assert (set(written.measures), written.failure) == (set(EVERY_MEASURE) - {HELD}, None)
+    assert _list_stored_measures(runner, "old") == set(EVERY_MEASURE)
+
+
+@pytest.mark.usefixtures("unversioned")
+def test_a_save_that_keeps_the_values_while_measures_are_worked_out_still_gets_them(
+    runner: Runner,
+    backfill: MeasuresBackfill,
+    run_holding_one_measure: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    write_measures = LocalProcessSolver.write_measures
+    saved: list[bool] = []
+
+    def write_then_save_once(solver: LocalProcessSolver, request: Any) -> None:
+        write_measures(solver, request)
+        if not saved:
+            saved.append(True)
+            _save_derived_values("old")
+
+    monkeypatch.setattr(LocalProcessSolver, "write_measures", write_then_save_once)
+
+    # Act
+    written = backfill.write_missing_measures(run_holding_one_measure)
+
+    # Assert
+    assert saved
+    assert (set(written.measures), written.failure) == (set(EVERY_MEASURE) - {HELD}, None)
+    assert _list_stored_measures(runner, "old") == set(EVERY_MEASURE)
 
 
 def test_a_run_lacking_no_measure_gains_none(runner: Runner, backfill: MeasuresBackfill) -> None:

@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from enum import StrEnum
 from typing import NamedTuple
 
-from tz_ps_datawarehouse import NetworkWarehouse
+from tz_ps_datawarehouse import NetworkWarehouse, VersionNotFoundError
 from tz_ps_models import (
     JobStatus,
     Measure,
@@ -171,6 +171,15 @@ class MeasuresBackfill:
                 return MeasuresWritten(run_id, (), f"{type(failure).__name__}: {failure}")
 
     def _write_missing_measures(self, run_id: str) -> MeasuresWritten:
+        # Where only one version is kept, a save that keeps the run's values moves them to a
+        # fresh version id while they are worked out; the second try finds that version.
+        try:
+            return self._write_missing_measures_at_results_version(run_id)
+        except VersionNotFoundError:
+            logger.info("the version holding run %r's values moved; trying again", run_id)
+            return self._write_missing_measures_at_results_version(run_id)
+
+    def _write_missing_measures_at_results_version(self, run_id: str) -> MeasuresWritten:
         try:
             key, version = self._runner.get_authored_version(run_id)
         except RunWroteNoResultsError:
@@ -182,6 +191,8 @@ class MeasuresBackfill:
             return MeasuresWritten(run_id, ())
         try:
             self._write_measures(run_id, key, version, missing)
+        except VersionNotFoundError:
+            raise
         except Exception as failure:
             logger.exception("could not work out the measures %s of run %r", missing, run_id)
             reason = f"{type(failure).__name__}: {failure}"

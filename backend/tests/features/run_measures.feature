@@ -103,8 +103,11 @@ Feature: Query the measures a run computed
   Scenario Outline: A run's measures stay readable after a save that keeps its results on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     And a succeeded run of the two-bus network in "acme"/"baseline"
-    When the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
-    And the run's "supply" is queried by component
+    When the network's current version is remembered
+    And the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    Then the API answers 200
+    And the network is no longer at the version that was remembered
+    When the run's "supply" is queried by component
     Then the API answers 200
     And generator "gas_north" has a "supply" of 40.0
 
@@ -112,6 +115,17 @@ Feature: Query the measures a run computed
       | backend     |
       | versioned   |
       | unversioned |
+
+  Scenario: The measures and derived values of a run a later run replaced on an unversioned warehouse have expired
+    Given a running API against an empty unversioned warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    And a later succeeded run of "acme"/"baseline"
+    When every measure of the run is queried
+    Then the API answers 409
+    And the problem is a "results-expired"
+    When the derived values [{"name": "total", "expression": "sum(Generator.p)"}] are drafted against the run
+    Then the API answers 409
+    And the problem is a "results-expired"
 
   Scenario: The measures of a run whose results an unversioned warehouse's later edit dropped have expired
     Given a running API against an empty unversioned warehouse

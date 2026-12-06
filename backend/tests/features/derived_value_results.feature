@@ -83,8 +83,11 @@ Feature: Calculate a network's derived values from a solve's results
   Scenario Outline: A run's results stay readable after a save that keeps them on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     And a succeeded run of the two-bus network in "acme"/"baseline"
-    When the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
-    And the derived values of the run are calculated
+    When the network's current version is remembered
+    And the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    Then the API answers 200
+    And the network is no longer at the version that was remembered
+    When the derived values of the run are calculated
     Then the API answers 200
     And derived value "total" is the number 80
 
@@ -171,8 +174,11 @@ Feature: Calculate a network's derived values from a solve's results
   Scenario Outline: A draft is worked out against a run after a save that kept its results on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     And a succeeded run of the two-bus network in "acme"/"baseline"
-    When the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
-    And the derived values [{"name": "draft", "expression": "sum(Generator.p)"}] are drafted against the run
+    When the network's current version is remembered
+    And the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    Then the API answers 200
+    And the network is no longer at the version that was remembered
+    When the derived values [{"name": "draft", "expression": "sum(Generator.p)"}] are drafted against the run
     Then the API answers 200
     And derived value "draft" is the number 80
 

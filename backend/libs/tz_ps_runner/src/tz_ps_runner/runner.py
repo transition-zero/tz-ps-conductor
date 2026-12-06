@@ -335,9 +335,9 @@ class Runner:
             raise UnknownResultError(run_id) from gone
 
     def get_authored_version(self, run_id: str) -> tuple[NetworkKey, VersionId]:
-        """The network, under its current name, and the version the run wrote. Where only
-        one version is kept, a save that keeps the results stores them under a fresh
-        version id, so there it is the stored version while that names the run. Raises
+        """The network, under its current name, and the version that holds the run's
+        results: the version it wrote, or, where only one version is kept, the stored
+        version while that still holds the run's values. Raises
         RunNotFoundError, ResultNotStoredError for a run that writes no version,
         RunHasNoResultsError for a run not finished or cancelled, or whose method writes
         inputs and no results, and UnknownResultError where its version is gone."""
@@ -370,9 +370,19 @@ class Runner:
     def _find_results_version(
         self, key: NetworkKey, run: Run, record: NetworkRecord
     ) -> VersionId | None:
-        if not self.networks.keeps_history and record.metadata.get(RESULTS_RUN_ID) == run.run_id:
+        if self._holds_values_of_run(key, run, record):
             return record.version.version_id
         return run.output_version_id or self._find_authored_version(key, run.run_id)
+
+    def _holds_values_of_run(self, key: NetworkKey, run: Run, record: NetworkRecord) -> bool:
+        if self.networks.keeps_history or record.metadata.get(RESULTS_RUN_ID) != run.run_id:
+            return False
+        stored = record.version.version_id
+        if stored == run.output_version_id or not self.networks.keeps_run_values:
+            return True
+        # A whole-network save keeps the results, and the run id with them, but not the
+        # run values.
+        return bool(self.networks.list_run_value_names(key, version_id=stored))
 
     def _build_no_results_error(self, run_id: str) -> RunHasNoResultsError:
         status = self.get_status(run_id)
