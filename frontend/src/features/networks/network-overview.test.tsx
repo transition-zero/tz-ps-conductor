@@ -904,6 +904,10 @@ test("a rename followed by a page since left does not move a later visit to the 
 	await read.entered;
 	await userEvent.click(screen.getByRole("link", { name: "Conductor" }));
 	await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+	// The location moves before the page goes.
+	await waitFor(() =>
+		expect(screen.queryByText("Great Britain in 20 zones.")).toBeNull(),
+	);
 	await act(async () => router.navigate({ href: NETWORK }));
 	await screen.findByText("Great Britain in 20 zones.");
 
@@ -937,6 +941,10 @@ test("a reader that leaves while it follows a rename reads no name the network i
 	await read.entered;
 	await userEvent.click(screen.getByRole("link", { name: "Conductor" }));
 	await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+	// The location moves before the page goes.
+	await waitFor(() =>
+		expect(screen.queryByText("Great Britain in 20 zones.")).toBeNull(),
+	);
 	current = { ...current, name: "zonal-2040" };
 	const heard = heardElsewhere("gb/zonal-2030", "zonal-2040");
 	other.postMessage({
@@ -988,6 +996,36 @@ test("a reader that follows a rename renamed again while it reads lands on the l
 		),
 	);
 	expect(await screen.findByText("Renamed twice.")).toBeVisible();
+});
+
+test("a reader that follows a rename ignores a rename of another network made since under a name on the way", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	const read = readOfZonal2030Held();
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Great Britain in 20 zones.");
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+	await read.entered;
+	current = { ...current, name: "zonal-2040" };
+	const heard = heardElsewhere("gb/zonal-2030", "unrelated");
+	for (const to of ["zonal-2040", "unrelated"])
+		other.postMessage({ kind: "renamed", key: "gb/zonal-2030", to });
+	await heard;
+
+	// Act
+	await act(async () => read.answer());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2040",
+		),
+	);
 });
 
 test("a reader whose network is renamed away and back while it reads becomes the writer once the writer's tab closes", async () => {

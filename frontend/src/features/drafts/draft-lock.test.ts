@@ -2448,6 +2448,39 @@ test("a claim this tab renames away while its lock is asked for settles its wait
 	expect(await editing).toBe("refused");
 });
 
+test("a write held with no claim answers no Take over once its lock is stolen", async () => {
+	// Arrange
+	let finish = () => {};
+	const held = holdNetwork(
+		"p",
+		"n",
+		() =>
+			new Promise<void>((resolve) => {
+				finish = resolve;
+			}),
+	);
+	await waitFor(async () => expect(await heldNow(LOCK)).toBe(true));
+	await new Promise<void>((granted) => {
+		void anotherTab().locks.request(LOCK, { steal: true }, () => {
+			granted();
+			return new Promise<void>(() => {});
+		});
+	});
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	await new Promise((resolve) => setTimeout(resolve, 20));
+
+	// Act
+	other.post({ kind: "release", key: "p/n", id: "a" });
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	finish();
+	await held;
+	await new Promise((resolve) => setTimeout(resolve, 20));
+
+	// Assert
+	expect(other.heard).toEqual([]);
+});
+
 test("an edit made while the writer checks that its taker still asks is stored before it lets go", async () => {
 	// Arrange
 	await claimed("writer");

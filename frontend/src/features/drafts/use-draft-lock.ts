@@ -107,6 +107,8 @@ export function useDraftLock(
 				watched.add(name);
 				stops.push(
 					subscribeRenamed(project, name, (next) => {
+						// Another network, made since under a name this one has left.
+						if (newest !== name) return;
 						heard.add(name);
 						newest = next;
 						renames += 1;

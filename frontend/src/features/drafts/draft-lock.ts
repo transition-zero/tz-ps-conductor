@@ -613,7 +613,13 @@ async function handOver(
 			handing.id === checked
 		)
 			handing.cancelled = true;
-	} while (!handing.cancelled && (handing.id !== checked || !idle(key)));
+	} while (
+		!handing.cancelled &&
+		(handing.id !== checked ||
+			!idle(key) ||
+			// Opened since `settled` ended the last one.
+			(!claim.leaving && hasPopupEdit() && endPopupEdit()))
+	);
 	if (claim.handing === handing) claim.handing = undefined;
 	if (handing.cancelled) return;
 	// Leaving meanwhile: the leave lets go, and says so to this request too.
@@ -1065,9 +1071,14 @@ export async function holdNetwork<T>(
 	} as const;
 	let stolen = false;
 	let restore = () => {};
+	let stopAnswering = () => {};
 	const hold = async (lock: Lock | null): Promise<Held<T>> => {
 		if (lock === null) return elsewhere;
 		const end = answerWhileHeld(key);
+		const asked = holding.get(key);
+		stopAnswering = () => {
+			if (holding.get(key) === asked) holding.delete(key);
+		};
 		try {
 			if (!movesDraft) return { ran: true, value: await work() };
 			let current = true;
@@ -1135,6 +1146,7 @@ export async function holdNetwork<T>(
 		// goes at once, so a rename still reserving its new name is not sent.
 		stolen = true;
 		restore();
+		stopAnswering();
 		if (running !== undefined) return running;
 		return unchecked;
 	}
