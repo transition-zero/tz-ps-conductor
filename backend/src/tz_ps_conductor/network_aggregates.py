@@ -53,33 +53,45 @@ class _ValueRows:
 
 def _build_rows(plan: AggregatePlan, values: VersionValues) -> ExpressionRows:
     measures = [leaf for leaf in plan.stored if leaf.is_measure]
+    stepped = [leaf for leaf in measures if leaf.is_over_time]
+    totals = [leaf for leaf in measures if not leaf.is_over_time]
     return ExpressionRows(
-        _build_columns(_read_series_rows(plan, values), _ATTRIBUTE, has_time=True),
-        _build_columns(
-            _read_measure_rows(measures, values, is_over_time=True), _MEASURE, has_time=True
-        ),
-        _build_columns(
-            _read_measure_rows(measures, values, is_over_time=False), _MEASURE, has_time=False
-        ),
+        _build_stepped_columns(_read_series_rows(plan, values), _ATTRIBUTE),
+        _build_stepped_columns(_read_measure_rows(stepped, values), _MEASURE),
+        _build_total_columns(_read_measure_rows(totals, values), _MEASURE),
     )
 
 
-def _build_columns(
-    rows: Sequence[_ValueRows], label: str, *, has_time: bool
+def _build_stepped_columns(
+    rows: Sequence[_ValueRows], label: str
 ) -> dict[str, npt.NDArray[np.generic]] | None:
+    """One row for each timestep of each series, which ``timestep_index`` names."""
     if not rows:
         return None
-    columns = {
+    columns = _build_labelled_columns(rows, label)
+    columns[_TIMESTEP] = np.concatenate(
+        [np.arange(len(held.numbers), dtype=np.int32) for held in rows]
+    )
+    return columns
+
+
+def _build_total_columns(
+    rows: Sequence[_ValueRows], label: str
+) -> dict[str, npt.NDArray[np.generic]] | None:
+    """One row for each component, which stands for the whole horizon and names no
+    timestep."""
+    return _build_labelled_columns(rows, label) if rows else None
+
+
+def _build_labelled_columns(
+    rows: Sequence[_ValueRows], label: str
+) -> dict[str, npt.NDArray[np.generic]]:
+    return {
         _TYPE: _build_labels(rows, 0),
         _NAME: _build_labels(rows, 1),
         label: _build_labels(rows, 2),
         _VALUE: np.concatenate([held.numbers for held in rows]),
     }
-    if has_time:
-        columns[_TIMESTEP] = np.concatenate(
-            [np.arange(len(held.numbers), dtype=np.int32) for held in rows]
-        )
-    return columns
 
 
 def _build_labels(rows: Sequence[_ValueRows], position: int) -> npt.NDArray[np.object_]:
@@ -105,20 +117,16 @@ def _read_series_rows(plan: AggregatePlan, values: VersionValues) -> list[_Value
     ]
 
 
-def _read_measure_rows(
-    leaves: Sequence[StoredLeaf], values: VersionValues, *, is_over_time: bool
-) -> list[_ValueRows]:
+def _read_measure_rows(leaves: Sequence[StoredLeaf], values: VersionValues) -> list[_ValueRows]:
     return [
         rows
-        for measure in _list_measures(leaves, values, is_over_time=is_over_time)
+        for measure in _list_measures(leaves, values)
         for rows in _read_one_measure_rows(measure, values)
     ]
 
 
-def _list_measures(
-    leaves: Sequence[StoredLeaf], values: VersionValues, *, is_over_time: bool
-) -> list[Measure]:
-    names = sorted({leaf.name for leaf in leaves if leaf.is_over_time is is_over_time})
+def _list_measures(leaves: Sequence[StoredLeaf], values: VersionValues) -> list[Measure]:
+    names = sorted({leaf.name for leaf in leaves})
     found = (values.framework.find_measure(name) for name in names)
     return [measure for measure in found if measure is not None]
 
