@@ -800,6 +800,72 @@ test("the note stays, and a provisional value is not shown as final, until the r
 	expect(body.queryByText(note)).toBeNull();
 });
 
+test("while the first probe of the measures has failed, a statistic with no rows is still being worked out, not settled", async () => {
+	// Arrange
+	const live: Live = { computing: [], failing: true };
+	const { derivedReads } = setUp({
+		statistics: () => [
+			{ ...BY_COMPONENT, value: { dimensions: ["components"], rows: [] } },
+		],
+		live,
+	});
+
+	// Act
+	const { queryClient } = await open();
+	await waitFor(() => expect(derivedReads.count).toBeGreaterThan(0));
+	await waitFor(() =>
+		expect(
+			queryClient.isFetching({
+				predicate: ({ queryKey }) =>
+					String(queryKey[0]).includes("derived-values"),
+			}),
+		).toBe(0),
+	);
+
+	// Assert
+	const body = within(await card());
+	expect(await body.findByText("Still being worked out")).toBeVisible();
+	expect(body.queryByText("No component matched")).toBeNull();
+});
+
+test("a final read that fails keeps the values provisional, with the failure beside them, until a read succeeds", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const live: Live = { computing: ["supply"], failing: false };
+	setUp({
+		statistics: () => [
+			live.computing.length > 0
+				? { ...WIND_SHARE, value: figure(0) }
+				: WIND_SHARE,
+		],
+		live,
+	});
+	await open();
+	const body = within(await card());
+	const note = "Values may change while the solve's measures are worked out.";
+	expect(await body.findByText(note)).toBeVisible();
+
+	// Act
+	live.computing = [];
+	live.derivedFailing = true;
+	await advanceUntil(
+		() => screen.queryByText("Couldn't read the custom statistics.") !== null,
+	);
+
+	// Assert
+	const alert = (
+		await body.findByText("Couldn't read the custom statistics.")
+	).closest("[role=alert]") as HTMLElement;
+	expect(body.getByText("0")).toBeVisible();
+	expect(body.getByText(note)).toBeVisible();
+	live.derivedFailing = false;
+	await userEvent.click(
+		within(alert).getByRole("button", { name: "Try again" }),
+	);
+	expect(await body.findByText("42.5")).toBeVisible();
+	expect(body.queryByText(note)).toBeNull();
+});
+
 test("a statistic the backend answers with one empty total while the measures are worked out is still being worked out, and the completed value replaces it", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -1064,6 +1130,10 @@ test("moving between versions shows each version's own figures and custom statis
 	const held = new Promise<void>((done) => {
 		release = done;
 	});
+	let releaseCustom = () => {};
+	const heldCustom = new Promise<void>((done) => {
+		releaseCustom = done;
+	});
 	server.use(
 		getGetNetworkMockHandler(({ request }) => {
 			const asked = new URL(request.url).searchParams.get("version");
@@ -1087,7 +1157,7 @@ test("moving between versions shows each version's own figures and custom statis
 		}),
 		getGetNetworkDerivedValueResultsMockHandler(async ({ request }) => {
 			const asked = new URL(request.url).searchParams.get("version");
-			if (asked === "v5") await held;
+			if (asked === "v5") await heldCustom;
 			return {
 				version_id: asked ?? "v7",
 				authoring_run_id: null,
@@ -1135,7 +1205,9 @@ test("moving between versions shows each version's own figures and custom statis
 	expect(within(await card()).queryByText("4 components")).toBeNull();
 	release();
 	await waitFor(() => expect(tableText()[1]?.[0]).toBe("hydro"));
-	expect(await names()).toEqual(["System price"]);
+	expect(await names()).toEqual([]);
+	releaseCustom();
+	await waitFor(() => expect(names()).resolves.toEqual(["System price"]));
 	expect(
 		await within(await card()).findByRole("link", { name: "2 values" }),
 	).toBeVisible();

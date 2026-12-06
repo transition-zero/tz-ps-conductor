@@ -71,8 +71,9 @@ function Values({
 		results,
 		computing: measuresComputing,
 		refreshing,
+		probeFailed,
 	} = useDerivedValueResults(network);
-	const computing = measuresComputing || refreshing;
+	const computing = measuresComputing || refreshing || probeFailed;
 	if (results.data === undefined) {
 		if (isNotSolved(results.error))
 			return (

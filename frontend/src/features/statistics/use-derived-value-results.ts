@@ -36,7 +36,7 @@ const hasFailed = ({ data, error, errorUpdateCount }: ProbeState) =>
  * answers no rows, not a problem, so they are read afresh, replacing any read in flight,
  * once it says done after computing or failing, when it first answers after values read
  * without it, and on mount when the cached answer is older than the probe's; `refreshing`
- * is true while that read is out.
+ * is true from then until a read succeeds, and `probeFailed` while the probe has only failed.
  */
 export function useDerivedValueResults(network: Network) {
 	const queryClient = useQueryClient();
@@ -82,6 +82,7 @@ export function useDerivedValueResults(network: Network) {
 	const checked = useRef(false);
 	const unprobed = useRef(false);
 	const [refreshing, setRefreshing] = useState(false);
+	const freshAfter = useRef<number | null>(null);
 	useEffect(() => {
 		if (computing || probeFailed) {
 			inDoubt.current = true;
@@ -99,11 +100,12 @@ export function useDerivedValueResults(network: Network) {
 		if (probed) unprobed.current = false;
 		if (!again) return;
 		// A cancel first, as a refetch joins a read in flight that holds no data yet.
+		freshAfter.current =
+			queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0;
 		setRefreshing(true);
 		void queryClient
 			.cancelQueries({ queryKey, exact: true })
-			.then(() => refetch())
-			.finally(() => setRefreshing(false));
+			.then(() => refetch());
 	}, [
 		computing,
 		probeFailed,
@@ -115,5 +117,14 @@ export function useDerivedValueResults(network: Network) {
 		queryClient,
 		refetch,
 	]);
-	return { results, computing, refreshing };
+	const answered = results.dataUpdatedAt;
+	useEffect(() => {
+		const from = freshAfter.current;
+		if (from === null || answered === 0) return;
+		if ((queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0) <= from)
+			return;
+		freshAfter.current = null;
+		setRefreshing(false);
+	}, [answered, queryClient, queryKey]);
+	return { results, computing, refreshing, probeFailed };
 }
