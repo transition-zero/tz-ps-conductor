@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import NetworkAlreadyExistsError
+from tz_ps_datawarehouse import NetworkAlreadyExistsError, NetworkNotFoundError
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
     _git_network_rename,
@@ -26,14 +26,19 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_view_warehouse import (
+    JsonViewWarehouse,
+)
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
     NetworkKey,
     NetworkModel,
+    Panel,
     Parameter,
     ProjectModel,
+    View,
 )
 
 OLD = NetworkKey(project="acme", name="baseline")
@@ -65,6 +70,24 @@ def _read_values(networks: JsonNetworkWarehouse | GitJsonNetworkWarehouse) -> tu
     return {parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters}[
         "p"
     ]
+
+
+_SEED = (
+    View(
+        id="default",
+        name="Overview",
+        display={},
+        revision="first",
+        panels=(Panel(id="note", query=None, display={"kind": "text", "note": ""}),),
+    ),
+)
+
+
+_OTHER = _SEED[0].model_copy(update={"name": "Other", "revision": "other"})
+
+
+def _keep(held: Sequence[View]) -> Sequence[View]:
+    return held
 
 
 def _stop(*args: object, **kwargs: object) -> None:
@@ -252,8 +275,156 @@ class TestJson:
         # Assert
         assert networks.list("acme") == [OLD, other]
 
+    @pytest.mark.parametrize("stop", _STOPS)
+    def test_the_views_of_a_stopped_rename_answer_under_the_new_name_once_it_is_finished(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        stop: Callable[[pytest.MonkeyPatch, Path], None],
+    ) -> None:
+        # Arrange
+        networks = _seed_json(tmp_path)
+        JsonViewWarehouse(tmp_path, networks).save(OLD, _keep, seed=_SEED)
+        with monkeypatch.context() as patch:
+            stop(patch, _paths.build_network_record_path(tmp_path, OLD.project, OLD.name))
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+
+        # Act
+        reopened = JsonNetworkWarehouse(tmp_path)
+
+        # Assert
+        views = JsonViewWarehouse(tmp_path, reopened)
+        assert (views.find(NEW), views.find(OLD)) == (_SEED, None)
+
+    def test_a_view_save_under_the_old_name_finishes_the_stopped_rename_first(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The views have moved and the record has not. A save from a fresh seed
+        under the old name would be moved over them by the roll-forward."""
+        # Arrange
+        networks = _seed_json(tmp_path)
+        views = JsonViewWarehouse(tmp_path, networks)
+        views.save(OLD, _keep, seed=_SEED)
+        with monkeypatch.context() as patch:
+            _stop_renaming_the_document(
+                patch, _paths.build_network_record_path(tmp_path, OLD.project, OLD.name)
+            )
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+
+        # Act
+        with pytest.raises(NetworkNotFoundError):
+            views.save(OLD, _keep, seed=(_OTHER,))
+
+        # Assert
+        assert (views.find(NEW), views.find(OLD)) == (_SEED, None)
+        assert _json_network_rename.list_intents(tmp_path) == []
+
+    def test_a_view_read_under_the_old_name_finishes_the_stopped_rename_first(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        networks = _seed_json(tmp_path)
+        views = JsonViewWarehouse(tmp_path, networks)
+        views.save(OLD, _keep, seed=_SEED)
+        with monkeypatch.context() as patch:
+            _stop_renaming_the_document(
+                patch, _paths.build_network_record_path(tmp_path, OLD.project, OLD.name)
+            )
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+
+        # Act
+        found = views.find(OLD)
+
+        # Assert
+        assert found is None
+        assert _json_network_rename.list_intents(tmp_path) == []
+        assert networks.list("acme") == [NEW]
+
+    def test_a_finished_rename_never_replaces_views_already_under_the_new_name(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        networks = _seed_json(tmp_path)
+        views = JsonViewWarehouse(tmp_path, networks)
+        views.save(OLD, _keep, seed=_SEED)
+        old_record = _paths.build_network_record_path(tmp_path, OLD.project, OLD.name)
+        with monkeypatch.context() as patch:
+            _stop_renaming_the_document(patch, old_record)
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+        _paths.build_views_path(old_record).write_text('{"views": []}', encoding="utf-8")
+
+        # Act
+        reopened = JsonNetworkWarehouse(tmp_path)
+
+        # Assert
+        assert JsonViewWarehouse(tmp_path, reopened).find(NEW) == _SEED
+        assert not _paths.build_views_path(old_record).exists()
+
 
 class TestGit:
+    def test_a_view_save_under_the_old_name_finishes_the_stopped_rename_first(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The mirror has moved and the refs have not, so git still holds the old name."""
+        # Arrange
+        networks = _seed_git(tmp_path)
+        views = JsonViewWarehouse(tmp_path, networks)
+        views.save(OLD, _keep, seed=_SEED)
+        with monkeypatch.context() as patch:
+            patch.setattr(_git_network_rename, "_build_alias_ref_update", _stop)
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+
+        # Act
+        with pytest.raises(NetworkNotFoundError):
+            views.save(OLD, _keep, seed=(_OTHER,))
+
+        # Assert
+        assert (views.find(NEW), views.find(OLD)) == (_SEED, None)
+        assert _git_network_rename.list_intents(tmp_path) == []
+
+    def test_a_rename_carries_the_views_of_a_network_whose_mirror_record_is_gone(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        networks = _seed_git(tmp_path)
+        views = JsonViewWarehouse(tmp_path, networks)
+        views.save(OLD, _keep, seed=_SEED)
+        old_record = _paths.build_network_record_path(tmp_path, OLD.project, OLD.name)
+        old_record.unlink()
+
+        # Act
+        networks.rename(OLD, NEW.name)
+
+        # Assert
+        assert (views.find(NEW), views.find(OLD)) == (_SEED, None)
+        assert not _paths.build_views_path(old_record).exists()
+        reopened = GitJsonNetworkWarehouse(tmp_path)
+        assert reopened.exists(NEW)
+        assert JsonViewWarehouse(tmp_path, reopened).find(NEW) == _SEED
+
+    def test_the_views_of_a_stopped_rename_answer_under_the_new_name_once_it_is_finished(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        networks = _seed_git(tmp_path)
+        JsonViewWarehouse(tmp_path, networks).save(OLD, _keep, seed=_SEED)
+        with monkeypatch.context() as patch:
+            patch.setattr(_git_network_rename, "_build_alias_ref_update", _stop)
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+
+        # Act
+        reopened = GitJsonNetworkWarehouse(tmp_path)
+
+        # Assert
+        views = JsonViewWarehouse(tmp_path, reopened)
+        assert (views.find(NEW), views.find(OLD)) == (_SEED, None)
+
     def test_a_rename_stopped_before_its_ref_transaction_is_finished_by_the_next_construction(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

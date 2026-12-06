@@ -1,3 +1,5 @@
+import { getListComponentsQueryKey } from "@tz-ps-conductor/sdk/generated/components/components";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	FieldDescription,
@@ -80,14 +82,16 @@ const PAGE = `${NETWORK}/components/generators/series?attribute=p_max_pu`;
 
 async function open(location = PAGE) {
 	const user = userEvent.setup();
-	await renderWithRouter({ initialLocation: location });
+	const { queryClient, router } = await renderWithRouter({
+		initialLocation: location,
+	});
 	const grid = await screen.findByRole("grid", { name: "Values" });
 	await waitFor(() =>
 		expect(
 			within(grid).getByTestId(gridTestId.cell("1", "c:G2")),
 		).toHaveTextContent("0.5"),
 	);
-	return { user, grid };
+	return { user, grid, queryClient, router };
 }
 
 const csv = (lines: readonly string[], name = "sheet.csv") =>
@@ -124,7 +128,7 @@ function dropOnWindow(files: File[]) {
 }
 
 async function storedSeries() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return (
 		storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 			| { series?: unknown }
@@ -404,7 +408,7 @@ test("a paste the draft refuses says so and claims nothing pasted", async () => 
 
 	// Act
 	await user.paste(TIMED);
-	await act(() => draftsSettled().catch(() => {}));
+	await act(async () => draftsSettled().catch(() => {}));
 
 	// Assert
 	await waitFor(() =>
@@ -437,9 +441,9 @@ test("a menu Paste whose column lost its series while the clipboard was read ope
 			storedInIndexedDb("conductor", DRAFT_STORE, KEY) as object | undefined,
 		).toBeDefined(),
 	);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await act(async () => answer(TIMED));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(await storedSeries()).toEqual({});
@@ -983,7 +987,7 @@ const ONE_COLUMN = csv(
 );
 
 async function storedValues() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return (
 		storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 			| {
@@ -1062,7 +1066,7 @@ test("a .csv still being read when the tab becomes a reader and writes again ope
 	await act(async () => finishReading());
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
 	expect(screen.queryByRole("dialog", { name: /^Load / })).toBeNull();
 	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
 });
@@ -1224,4 +1228,195 @@ test("a component whose name holds a time word takes a timed paste as cell edits
 	expect(await storedSeries()).toEqual({
 		generators: { p_max_pu: { "night time wind": { "0": "0.1", "1": "0.2" } } },
 	});
+});
+
+test("a column dropped on one component is put aside when the network moves to another version before the load", async () => {
+	// Arrange
+	const { queryClient } = await open(`${PAGE}&component=G2`);
+	dropOnWindow([ONE_COLUMN]);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Load p_max_pu for G2" }),
+	);
+	await dialog.findByText("g2.csv");
+
+	// Act
+	const rows = ["G1", "G2", "G3"].map(generator);
+	server.use(
+		getListComponentsMockHandler(() => ({
+			version_id: "v8",
+			items: rows,
+			total: rows.length,
+			limit: null,
+			offset: 0,
+		})),
+	);
+	await act(async () => queryClient.invalidateQueries());
+
+	// Assert
+	expect(await screen.findByText(CLEARED)).toBeVisible();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
+});
+
+const BUSES = `${NETWORK}/components/buses/series?attribute=p_max_pu`;
+
+function withBuses() {
+	arrange({
+		fields: { generators: FIELDS, buses: FIELDS },
+		rows: {
+			generators: ["G1", "G2", "G3"].map(generator),
+			buses: [{ component_type: "Bus", name: "Z1" } as ComponentBody],
+		},
+		series: { generators: { p_max_pu: { G2: 3, G3: 3 } } },
+		timesteps: LABELS,
+	});
+}
+
+// The overview and the rows both move to `version`.
+function moveTo(version: string) {
+	const rows = ["G1", "G2", "G3"].map(generator);
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: rows },
+		series: { generators: { p_max_pu: { G2: 3, G3: 3 } } },
+		timesteps: LABELS,
+		currentVersion: version,
+	});
+	server.use(
+		getListComponentsMockHandler(() => ({
+			version_id: version,
+			items: rows,
+			total: rows.length,
+			limit: null,
+			offset: 0,
+		})),
+	);
+}
+
+const CLEARED =
+	"The network moved to another version or time axis, so the file was cleared. Choose it again.";
+
+function slowColumn() {
+	const slow = csv(["0.9", "0.9", "0.9"], "slow.csv");
+	let finish: (text: string) => void = () => {};
+	Object.defineProperty(slow, "text", {
+		value: () =>
+			new Promise<string>((resolve) => {
+				finish = resolve;
+			}),
+	});
+	return { slow, finish: (text: string) => finish(text) };
+}
+
+test("an earlier drop whose read ends after a later drop's does not replace it", async () => {
+	// Arrange
+	await open(`${PAGE}&component=G2`);
+	const { slow, finish } = slowColumn();
+	dropOnWindow([slow]);
+	dropOnWindow([ONE_COLUMN]);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Load p_max_pu for G2" }),
+	);
+	await dialog.findByText("g2.csv");
+
+	// Act
+	await act(async () => finish("0.9\n0.9\n0.9"));
+
+	// Assert
+	expect(dialog.getByText("g2.csv")).toBeVisible();
+	expect(dialog.queryByText("slow.csv")).toBeNull();
+});
+
+test("a dropped column is put aside once the network reports another version, though the rows still read the old one", async () => {
+	// Arrange
+	const { queryClient } = await open(`${PAGE}&component=G2`);
+	dropOnWindow([ONE_COLUMN]);
+	await screen.findByRole("dialog", { name: "Load p_max_pu for G2" });
+
+	// Act
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ["G1", "G2", "G3"].map(generator) },
+		series: { generators: { p_max_pu: { G2: 3, G3: 3 } } },
+		timesteps: LABELS,
+		currentVersion: "v8",
+	});
+	await act(async () => queryClient.invalidateQueries());
+
+	// Assert
+	expect(await screen.findByText(CLEARED)).toBeVisible();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
+});
+
+test("a column whose read ends after the network moves is put aside, not opened", async () => {
+	// Arrange
+	const { queryClient } = await open(`${PAGE}&component=G2`);
+	const { slow, finish } = slowColumn();
+	dropOnWindow([slow]);
+	moveTo("v8");
+	await act(async () => queryClient.invalidateQueries());
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData<{ version_id: string }>(
+				getListComponentsQueryKey("gb", "zonal", "generators", {
+					outputs: true,
+				}),
+			)?.version_id,
+		).toBe("v8"),
+	);
+
+	// Act
+	await act(async () => finish("0.9\n0.9\n0.9"));
+
+	// Assert
+	expect(await screen.findByText(CLEARED)).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
+});
+
+test("a dropped column is put aside without a word when the page moves to another type, and stays aside on the way back", async () => {
+	// Arrange
+	withBuses();
+	const { router } = await open(`${PAGE}&component=G2`);
+	dropOnWindow([ONE_COLUMN]);
+	await screen.findByRole("dialog", { name: "Load p_max_pu for G2" });
+
+	// Act
+	await act(async () => router.history.push(BUSES));
+	await screen.findByRole("grid", { name: "Values" });
+	await act(async () => router.history.push(`${PAGE}&component=G2`));
+	await screen.findByRole("grid", { name: "Values" });
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
+	expect(screen.queryByText(CLEARED)).toBeNull();
+});
+
+test("a drop still being read when the page moves to another type and back does not open", async () => {
+	// Arrange
+	withBuses();
+	const { user, router } = await open(`${PAGE}&component=G2`);
+	// Load read once, so a dialog the read wrongly opens draws at once.
+	dropOnWindow([ONE_COLUMN]);
+	const first = within(
+		await screen.findByRole("dialog", { name: "Load p_max_pu for G2" }),
+	);
+	await user.click(first.getByRole("button", { name: "Cancel" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
+	const { slow, finish } = slowColumn();
+	dropOnWindow([slow]);
+	await act(async () => router.history.push(BUSES));
+	await screen.findByRole("grid", { name: "Values" });
+	await act(async () => router.history.push(`${PAGE}&component=G2`));
+	await screen.findByRole("grid", { name: "Values" });
+
+	// Act
+	await act(async () => finish("0.9\n0.9\n0.9"));
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
 });

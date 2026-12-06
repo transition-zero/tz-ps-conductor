@@ -30,6 +30,7 @@ test("a paste begun in one scope is refused once another has been shown, though 
 				rows: [],
 				fields: [],
 				series: {},
+				draftSeries: {},
 				ticked: [],
 				shownTicked: [],
 				noun: { one: "item", other: "items" },

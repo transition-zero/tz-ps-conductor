@@ -117,6 +117,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesReader,
     StoredSeries,
     build_document_with_kept_timesteps,
+    build_window,
     parse_partition_pairs,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
@@ -161,6 +162,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     discard_aggregates_except,
     discard_run_values_except,
     discard_series_except,
+    discard_views,
     list_network_record_paths,
     record_lock,
     record_lock_if_present,
@@ -277,6 +279,14 @@ class _NewVersion:
             return self.content
         return None
 
+    def find_network_as_written(self) -> NetworkModel | None:
+        """The model this write stores, for a write that holds a whole network, and None
+        for every other form. The document of such a write is this model serialized."""
+        network = self.whole_network
+        if network is None:
+            return None
+        return build_whole_network_to_write(self.key, network, self.status)
+
     @property
     def series_values(self) -> dict[SeriesIdentity, FloatArray]:
         network = self.whole_network
@@ -383,6 +393,25 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 listed.new,
                 listed.project,
             )
+
+    def is_a_rename_pending(self, key: NetworkKey) -> bool:
+        """Whether a stopped rename of the network or of its project names it, on either
+        side."""
+        return any(
+            key.project in (intent.old, intent.new)
+            for intent in _json_rename.list_intents(self._root)
+        ) or any(
+            key.name in (intent.old, intent.new)
+            for intent in _json_network_rename.list_intents(self._root, key.project)
+        )
+
+    def rename_every_pending(self, project: str) -> None:
+        """The project's own pending rename, then its networks'. Call with no lock held."""
+        self.rename_every_pending_project(project)
+        self.rename_every_pending_network(project)
+
+    def publish_missing_record(self, key: NetworkKey) -> None:
+        """Nothing: here the record is the network."""
 
     def _build_record_path(self, key: NetworkKey) -> Path:
         return build_network_record_path(self._root, key.project, key.name)
@@ -647,6 +676,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         with record_lock(path):
             if path.exists():
                 raise_logged(logger, NetworkAlreadyExistsError(network.network_key))
+            discard_views(path)
             created_at = created_at or datetime.now(UTC)
             network = self._build_network_with_figures(network)
             self._write(path, network, created_at, authors or _FirstVersionAuthors())
@@ -769,6 +799,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 run_values=None,
                 fills_results=False,
                 reads_series=False,
+                network=new.find_network_as_written(),
             )
             self._write_document_onto_held_partitions(
                 path,
@@ -791,6 +822,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 ),
                 run_values=new.run_values,
                 fills_results=_holds_results(document),
+                network=new.find_network_as_written(),
             )
             self._write_document(
                 path,
@@ -841,9 +873,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     ) -> dict[str, Any]:
         """What the new version holds. Only a whole model builds a NetworkModel; the
         other forms read the parent document and never make one."""
-        network = new.whole_network
-        if network is not None:
-            written = build_whole_network_to_write(new.key, network, new.status)
+        written = new.find_network_as_written()
+        if written is not None:
             return written.serialize_with_series_lengths()
         parent = self._build_document(payload, path)
         content = new.content
@@ -943,12 +974,12 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
-        record = self._write_selected_series(
-            key, target, version_id, partial(build_selected_inputs, selection=selection)
+    ) -> SeriesIndex:
+        index = self._write_selected_series(
+            key, target, version_id, partial(build_selected_inputs, selection=selection), selection
         )
         logger.debug("wrote the input series of network %r (project %r)", key.name, key.project)
-        return record
+        return index
 
     def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1017,12 +1048,16 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
-        record = self._write_selected_series(
-            key, target, version_id, partial(build_selected_outputs, selection=selection)
+    ) -> SeriesIndex:
+        index = self._write_selected_series(
+            key,
+            target,
+            version_id,
+            partial(build_selected_outputs, selection=selection),
+            selection,
         )
         logger.debug("wrote the output series of network %r (project %r)", key.name, key.project)
-        return record
+        return index
 
     def get_output_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1037,19 +1072,22 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         target: StoredObject,
         version_id: VersionId | None,
         select: Callable[[dict[str, Any]], dict[str, Any]],
-    ) -> NetworkRecord:
+        selection: SeriesSelection | None,
+    ) -> SeriesIndex:
         with self._hold_existing_record(key) as path:
             record = self._read_record(path)
             if version_id is not None and version_id != record.version.version_id:
                 raise_logged(logger, VersionNotFoundError(key, version_id))
             payload = StoredNetwork.payload_in(path)
-            write_selected_series(
+            written = write_selected_series(
                 target,
                 select(self._build_document(payload, path)),
                 self._build_stored_series(payload, path),
                 self._limits,
+                build_window(selection),
             )
-        return record if record.key == key else record.model_copy(update={"key": key})
+        at_key = record if record.key == key else record.model_copy(update={"key": key})
+        return SeriesIndex(at_key, written)
 
     def get_document(
         self,
@@ -1097,6 +1135,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             read_series=series.read,
             read_run_values=None,
             fills_results=network.status is NetworkStatus.SUCCEEDED,
+            network=network,
         )
         if not figures:
             return network
@@ -1112,9 +1151,13 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         run_values: StoredObject | Path | None,
         fills_results: bool,
         reads_series: bool = True,
+        network: NetworkModel | None = None,
     ) -> dict[str, Any]:
         """``series.document`` with each figure this write can fill in its metadata. The
-        run values are copied out first, because a measure is read from a file."""
+        run values are copied out first, because a measure is read from a file.
+
+        ``network`` is the model ``series.document`` was serialized from, where this write
+        had one."""
         with ExitStack() as stack:
             copied = self._find_staged_run_values(stack, run_values)
             return build_document_with_figures(
@@ -1127,6 +1170,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 ),
                 fills_results=fills_results,
                 computed_measures=read_computed_measures(copied, self._limits),
+                network=network,
             )
 
     @staticmethod
@@ -1247,6 +1291,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             raise_logged(logger, NetworkAlreadyExistsError(intent.new_key))
         self._validate_current_version(old_path, key, expected_version_id)
         _json_network_rename.validate_readable(old_path)
+        # A stopped delete can leave some under the new name, and the move keeps what it
+        # finds there.
+        discard_views(self._build_record_path(intent.new_key))
         _json_network_rename.write_intent(self._root, intent)
         _json_network_rename.rename_network(self._root, intent)
         return self._read_record(self._build_record_path(intent.new_key))
@@ -1259,13 +1306,25 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         expected_import_id: str | None = None,
     ) -> None:
         with self._hold_existing_record(key) as path:
-            self._validate_current_import(path, key, expected_import_id)
-            self._validate_current_version(path, key, expected_version_id)
-            path.unlink()
-            discard_series_except(path, keep=None)
-            discard_aggregates_except(path, keep=None)
-            discard_run_values_except(path, keep=None)
+            self._delete_held_record(path, key, expected_version_id, expected_import_id)
+            discard_views(path)
         logger.info("deleted network %r (project %r)", key.name, key.project)
+
+    def _delete_held_record(
+        self,
+        path: Path,
+        key: NetworkKey,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None:
+        """Call holding the record's lock. Leaves the views, which go only once the
+        network has: a delete that fails here leaves a network that still shows them."""
+        self._validate_current_import(path, key, expected_import_id)
+        self._validate_current_version(path, key, expected_version_id)
+        path.unlink()
+        discard_series_except(path, keep=None)
+        discard_aggregates_except(path, keep=None)
+        discard_run_values_except(path, keep=None)
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         with self._hold_existing_record(key) as path:

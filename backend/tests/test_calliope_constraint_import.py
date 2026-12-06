@@ -56,3 +56,21 @@ def test_a_constraint_the_calliope_network_refuses_is_reported_and_left_out(
     assert warning.location == "constraints.broken.expression"
     assert "Calliope has no quantity on `Generator`" in warning.message
     assert [constraint.name for constraint in imported.constraints] == ["cap"]
+
+
+def test_a_derived_value_the_calliope_network_refuses_is_reported_and_left_out(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    capacity = {"name": "capacity", "expression": "total_timestep_weight()"}
+    broken = {"name": "broken", "expression": "Generator.p_nom"}
+    conductor = json.dumps({"constraints": [], "derived_values": [capacity, broken]})
+
+    # Act
+    with caplog.at_level(logging.WARNING):
+        imported = Network.import_network(CalliopeFramework(), _read_model(conductor))
+
+    # Assert
+    [warning] = _list_warnings(caplog)
+    assert warning.location == "derived_values.broken.expression"
+    assert [value.name for value in imported.derived_values] == ["capacity"]

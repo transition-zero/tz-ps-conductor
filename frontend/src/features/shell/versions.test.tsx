@@ -471,7 +471,7 @@ test("a Restore opened on v1 closes when Back moves to v2, and restores nothing"
 		initialLocation: `${NETWORK}/versions/id2`,
 	});
 	await screen.findByText(/^V2/);
-	await act(() => router.navigate({ href: `${NETWORK}/versions/id1` }));
+	await act(async () => router.navigate({ href: `${NETWORK}/versions/id1` }));
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Restore this version…" }),
 	);
@@ -760,7 +760,7 @@ test("a restore sends version_restored once", async () => {
 
 	// Assert
 	expect(await screen.findByText("Saved v6")).toBeVisible();
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(track.mock.calls).toEqual([["version_restored"]]);
 });
 
@@ -775,6 +775,6 @@ test("a restore refused as stale sends no version_restored", async () => {
 
 	// Assert
 	await dialog.findByRole("alert");
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(track).not.toHaveBeenCalled();
 });

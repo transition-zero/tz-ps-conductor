@@ -223,7 +223,7 @@ async function editCell(
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY);
 }
 
@@ -272,6 +272,86 @@ test("an edit lands in the draft, survives a reload, and shows in the chip, the 
 	expect(
 		list.getByRole("link", { name: /1 edited in your draft/ }),
 	).toBeVisible();
+});
+
+test("Changed shows only the rows the draft changes, and pressed again shows every row", async () => {
+	// Arrange
+	await open();
+	expect(screen.queryByRole("button", { name: /^Changed/ })).toBeNull();
+	await editCell("Z1 gas", "p_nom", "P nom", "2000");
+	const changed = await screen.findByRole("button", { name: "Changed · 1" });
+
+	// Act
+	await userEvent.click(changed);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z2 wind", "name"))).toBeNull(),
+	);
+	expect(cell("Z1 gas", "name")).toBeVisible();
+	expect(changed).toHaveAttribute("aria-pressed", "true");
+
+	// Act
+	await userEvent.click(changed);
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("Z2 wind", "name")),
+	).toBeVisible();
+	expect(changed).toHaveAttribute("aria-pressed", "false");
+});
+
+test("Changed shows a row whose reference the draft's rename rewrites", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "buses",
+				name: "Z1",
+				patch: { name: "Z9" },
+				before: { name: "Z1" },
+			},
+		],
+		series: {},
+	});
+	await open();
+	const changed = await screen.findByRole("button", { name: "Changed · 1" });
+
+	// Act
+	await userEvent.click(changed);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z2 wind", "name"))).toBeNull(),
+	);
+	expect(cell("Z1 gas", "bus")).toHaveTextContent("Z9");
+});
+
+test("an earlier version shows every row though the address asks for Changed", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		versionRows: { generators: GENERATORS },
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+		series: {},
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v3/components/generators?changed`,
+	});
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("Z2 wind", "name")),
+	).toBeVisible();
+	expect(cell("Z1 gas", "name")).toBeVisible();
 });
 
 test("a value that does not parse stays in the editor with the reason", async () => {

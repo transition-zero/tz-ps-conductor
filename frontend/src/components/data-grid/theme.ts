@@ -16,9 +16,10 @@ const overrides = createPart({
 .ag-cell-label-container:has(.column-header-end) :is(.ag-header-cell-label, .ag-header-cell-text, .ag-react-container, .column-header-end) { display: contents; }
 .column-header-name { order: 0; flex: 1 1 auto; min-width: 0; }
 .ag-right-aligned-header .column-header-name { text-align: right; }
-.column-header-help { order: 2; display: flex; flex: none; margin-inline-start: 6px; }
-.ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button { order: 3; margin-inline: 6px 0; }
-.ag-cell-label-container:has(.column-header-end) .ag-sort-indicator-container { order: 4; }
+.column-header-badge { order: 1; display: flex; flex: none; margin-inline-start: 6px; }
+.column-header-help { order: 3; display: flex; flex: none; margin-inline-start: 6px; }
+.ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button { order: 4; margin-inline: 6px 0; }
+.ag-cell-label-container:has(.column-header-end) .ag-sort-indicator-container { order: 5; }
 .ag-cell-label-container:has(.column-header-end) .ag-sort-indicator-icon:not(.ag-hidden) { margin-inline-start: 6px; }
 .ag-overlay-wrapper > .ag-react-container { width: 100%; }
 .ag-cell.ag-cell-focus:not(.ag-cell-range-selected):not(:focus-visible):not([data-revealed] *) { border-color: transparent; }
@@ -94,13 +95,14 @@ export const noRowsGridTheme = gridTheme.withParams({
 
 // The dense look of a spreadsheet: column lines, the header on the page's own colour,
 // and a filter button that shows on hover, focus or while it filters. Beside a column's
-// help it takes no room until the header is hovered or holds focus, and then sits
-// before the help, so the help stays at the edge of a column that neither filters nor
-// sorts and does not move under the pointer.
+// help it takes no room until the header is hovered or holds focus. Shown or filtering,
+// it sits after the badge and before the help, so the help stays at the edge of a column
+// that neither filters nor sorts and does not move under the pointer.
 const sheetOverrides = createPart({
 	feature: "sheet",
 	css: `.ag-header-cell:not(:hover):not(:focus-within) .ag-header-cell-filter-button:not(.ag-filter-active) { opacity: 0; }
-.ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button:not(.ag-filter-active) { order: 1; width: 0; margin: 0; overflow: hidden; }
+.ag-header-cell .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button { order: 2; }
+.ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button:not(.ag-filter-active) { width: 0; margin: 0; overflow: hidden; }
 :is(.ag-header-cell:hover, .ag-header-cell:focus-within) .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button:not(.ag-filter-active) { width: auto; margin-inline-start: 6px; }
 .ag-header-group-cell-label { font-size: 13px; font-weight: 600; color: var(--foreground); }
 .ag-header-group-muted .ag-header-group-cell-label { color: var(--muted-foreground); }`,

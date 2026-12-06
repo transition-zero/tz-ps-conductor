@@ -1008,7 +1008,7 @@ test("a read that fails after one that answered shows no figures, and a failure 
 	);
 
 	// Act
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Assert
 	expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -1024,7 +1024,7 @@ test("a read that fails after one that answered shows no figures, and a failure 
 	);
 
 	// Act
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Assert
 	await waitFor(() =>
@@ -1325,7 +1325,7 @@ test("Export waits while a read that failed after one that answered is tried aga
 			);
 		}),
 	);
-	await act(() => reread());
+	await act(async () => reread());
 	await screen.findByRole("alert");
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),

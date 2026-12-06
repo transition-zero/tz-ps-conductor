@@ -19,12 +19,14 @@ from typing import Any, NoReturn, override
 
 import duckdb
 import pytest
+from tz_ps_datawarehouse.adapters.outbound._handover_codec import write_both_objects
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _mirrored_series
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
     MirroredSeries,
     find_mirrored_series,
     find_the_mirrors_answer,
+    run_the_mirrors_write,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
@@ -48,8 +50,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
     StoredNetwork,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
+from tz_ps_datawarehouse.solved_network import read_network_handover
 from tz_ps_datawarehouse.warehouse import ConstraintsChange
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
+from tz_ps_expressions import StoredFigure, build_figure_key
 from tz_ps_models import (
     ComponentModel,
     CustomConstraint,
@@ -60,9 +64,10 @@ from tz_ps_models import (
     ProjectModel,
     SeriesAggregate,
     SeriesIdentity,
+    VersionId,
     VersionInfo,
 )
-from tz_ps_ports import StoredObject
+from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 KEY = NetworkKey(project="acme", name="baseline")
@@ -98,6 +103,7 @@ def _refuse_every_extract(patch: pytest.MonkeyPatch) -> None:
         raise _ExtractRefused
 
     patch.setattr(_git, "extract_series", _refuse)
+    patch.setattr(_git, "extract_series_holding", _refuse)
 
 
 def _build_network_of(values: tuple[float, ...]) -> NetworkModel:
@@ -405,17 +411,96 @@ def test_a_read_that_fails_with_the_mirror_in_place_raises(tmp_path: Path) -> No
         find_the_mirrors_answer(mirrored, _fail)
 
 
-def test_a_mirror_naming_a_partition_it_holds_no_file_for_is_read_from_git(tmp_path: Path) -> None:
-    """A save that keeps its parent's partitions writes the commit's document over them,
-    so a record migrated under another inline limit can name a partition that never
-    reached the mirror. Such a record answers a series of no values."""
+def _build_warehouse_over_a_mirror_holding_the_series_inline(
+    root: Path,
+) -> GitJsonNetworkWarehouse:
+    """A record the JSON adapter wrote under a higher inline limit, so it holds the series
+    in its own document where a commit of the git adapter below holds it in parquet."""
+    written = JsonNetworkWarehouse(root, _INLINE_IN_THE_MIRROR + 1)
+    JsonProjectWarehouse(root, written).create(ProjectModel(name=KEY.project))
+    written.add(_build_longer_network(_INLINE_IN_THE_MIRROR), "create network")
+    return GitJsonNetworkWarehouse(root, _HELD_APART)
+
+
+def _list_the_mirrors_partitions(root: Path) -> list[str]:
+    path = build_network_record_path(root, KEY.project, KEY.name)
+    return sorted(file.name for file in path.parent.rglob("*.parquet"))
+
+
+@_NEEDS_THE_MIRROR
+def test_a_save_over_a_mirror_holding_the_series_inline_writes_the_partition(
+    tmp_path: Path,
+) -> None:
+    """A save that keeps its parent's partitions writes the commit's document over them, so
+    a record written under another inline limit would be left naming a partition it holds
+    no file for, and such a record reads as a series of no values. The save takes the whole
+    commit instead."""
+    # Arrange
+    warehouse = _build_warehouse_over_a_mirror_holding_the_series_inline(tmp_path)
+
+    # Act
+    info = warehouse.update(KEY, ConstraintsChange((_CAP,)), "a constraints edit")
+
+    # Assert
+    project, name = _build_segments(KEY)
+    found = find_mirrored_series(
+        tmp_path, project, name, info.version_id, DuckdbLimits.build_default(tmp_path)
+    )
+    assert found is not None, "the mirror still names a partition it holds no file for"
+    assert _list_the_mirrors_partitions(tmp_path)
+
+
+_WIND: dict[str, Any] = {"name": "wind", "component_type": "Generator", "bus": "north"}
+
+WIND_P_MAX = SeriesIdentity("Generator", "wind", "p_max_pu")
+
+_SHORT_VALUES = (0.1, 0.2)
+"""Two values whatever the axis, so one inline limit keeps ``wind`` in the mirror's own
+document while ``gas`` holds the same attribute in parquet."""
+
+
+def _build_network_holding_a_short_series(count: int) -> NetworkModel:
+    network = _build_longer_network(count)
+    wind = ComponentModel(**_WIND)
+    wind.set_parameter(
+        Parameter(attribute="p_max_pu", values=_SHORT_VALUES), capable=frozenset({"p_max_pu"})
+    )
+    network.add_or_replace(wind)
+    return network
+
+
+@_NEEDS_THE_MIRROR
+def test_a_save_over_a_mirror_holding_one_series_of_a_partition_inline_writes_the_partition(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One partition can hold a series inline and another in parquet, because a series can
+    be shorter than the axis. The mirror then holds a file for that partition, and a save
+    that kept it would leave the shorter series naming a parquet that holds no row for it."""
     # Arrange
     written = JsonNetworkWarehouse(tmp_path, _INLINE_IN_THE_MIRROR + 1)
     JsonProjectWarehouse(tmp_path, written).create(ProjectModel(name=KEY.project))
-    written.add(_build_longer_network(_INLINE_IN_THE_MIRROR), "create network")
+    written.add(_build_network_holding_a_short_series(_INLINE_IN_THE_MIRROR + 2), "create network")
     warehouse = GitJsonNetworkWarehouse(tmp_path, _HELD_APART)
     warehouse.update(KEY, ConstraintsChange((_CAP,)), "a constraints edit")
     target = _build_target()
+    _refuse_every_extract(monkeypatch)
+
+    # Act
+    warehouse.write_input_series(KEY, target)
+
+    # Assert
+    assert _read_series(target)[WIND_P_MAX] == list(_SHORT_VALUES)
+
+
+@_NEEDS_THE_MIRROR
+def test_a_read_after_that_save_runs_no_git_extract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse = _build_warehouse_over_a_mirror_holding_the_series_inline(tmp_path)
+    warehouse.update(KEY, ConstraintsChange((_CAP,)), "a constraints edit")
+    target = _build_target()
+    _refuse_every_extract(monkeypatch)
 
     # Act
     warehouse.write_input_series(KEY, target)
@@ -544,3 +629,266 @@ def test_a_failure_after_the_read_leaves_no_staged_object(
 
     # Assert
     assert not target.is_stored()
+
+
+def _build_handover() -> NetworkHandover:
+    return NetworkHandover(
+        InMemoryObjectStore(),
+        topology=ObjectKey("export/topology.json"),
+        series=ObjectKey("export/series.parquet"),
+    )
+
+
+@_NEEDS_THE_MIRROR
+def test_a_handover_of_the_current_version_runs_no_git_extract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    handover = _build_handover()
+    _refuse_every_extract(monkeypatch)
+
+    # Act
+    warehouse.write_handover(KEY, handover, VersionId.LATEST)
+
+    # Assert
+    assert _read_series(handover.series) == {GAS_P_MAX: list(_VALUES)}
+
+
+@_NEEDS_THE_MIRROR
+def test_a_handover_taken_from_the_mirror_reads_back_as_the_stored_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    expected = warehouse.get_version(KEY).network
+    handover = _build_handover()
+    _refuse_every_extract(monkeypatch)
+
+    # Act
+    warehouse.write_handover(KEY, handover, VersionId.LATEST)
+
+    # Assert
+    assert read_network_handover(handover, DuckdbLimits.build_default(tmp_path)) == expected
+
+
+class _PublishRefused(Exception):
+    pass
+
+
+def _refuse_the_publish(warehouse: GitJsonNetworkWarehouse, patch: pytest.MonkeyPatch) -> None:
+    def _refuse(*arguments: Any) -> NoReturn:
+        raise _PublishRefused
+
+    patch.setattr(warehouse, "_publish_version", _refuse)
+
+
+@_NEEDS_THE_MIRROR
+def test_a_handover_from_the_mirror_holds_a_figure_whose_publish_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A figure is written onto a version after its commit, and the publish that follows is
+    what puts it in the mirror's record. A publish that fails leaves the record as it was,
+    and the marker still names it, so the mirror keeps answering without that figure."""
+    # Arrange
+    warehouse, version = _build_warehouse_holding_a_series(tmp_path)
+    key = build_figure_key("capacity")
+    filled = StoredFigure(42.0, 7, "a-definition").serialize()
+    with monkeypatch.context() as refused:
+        _refuse_the_publish(warehouse, refused)
+        with pytest.raises(_PublishRefused):
+            warehouse.write_figures(KEY, {key: filled}, version_id=version.version_id)
+    handover = _build_handover()
+    _refuse_every_extract(monkeypatch)
+
+    # Act
+    warehouse.write_handover(KEY, handover, VersionId.LATEST)
+
+    # Assert
+    read = read_network_handover(handover, DuckdbLimits.build_default(tmp_path))
+    assert read.metadata[key] == filled
+
+
+def test_a_handover_of_an_earlier_version_extracts_it_from_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse, first = _build_warehouse_holding_a_series(tmp_path)
+    warehouse.update(KEY, _build_network_of((0.6, 0.7, 0.8)), "replace the values")
+    _refuse_every_extract(monkeypatch)
+
+    # Act and assert
+    with pytest.raises(_ExtractRefused):
+        warehouse.write_handover(KEY, _build_handover(), first.version_id)
+
+
+def test_a_handover_of_an_earlier_version_holds_that_versions_values(tmp_path: Path) -> None:
+    # Arrange
+    warehouse, first = _build_warehouse_holding_a_series(tmp_path)
+    warehouse.update(KEY, _build_network_of((0.6, 0.7, 0.8)), "replace the values")
+    handover = _build_handover()
+
+    # Act
+    warehouse.write_handover(KEY, handover, first.version_id)
+
+    # Assert
+    assert _read_series(handover.series) == {GAS_P_MAX: list(_VALUES)}
+
+
+def test_a_handover_whose_mirror_was_edited_extracts_it_from_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    _touch_the_mirror(tmp_path)
+    _refuse_every_extract(monkeypatch)
+
+    # Act and assert
+    with pytest.raises(_ExtractRefused):
+        warehouse.write_handover(KEY, _build_handover(), VersionId.LATEST)
+
+
+def test_a_handover_whose_mirror_was_edited_still_holds_the_commits_series(tmp_path: Path) -> None:
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    _touch_the_mirror(tmp_path)
+    handover = _build_handover()
+
+    # Act
+    warehouse.write_handover(KEY, handover, VersionId.LATEST)
+
+    # Assert
+    assert _read_series(handover.series) == {GAS_P_MAX: list(_VALUES)}
+
+
+@_NEEDS_THE_MIRROR
+def test_a_handover_the_mirror_could_not_answer_leaves_no_half_written_object(
+    tmp_path: Path,
+) -> None:
+    """The write commits as its stream closes, so the git attempt must find no object of
+    the attempt the mirror abandoned."""
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    mirrored = _find_the_mirror(warehouse, tmp_path)
+    handover = _build_handover()
+
+    # Act
+    def _publish_then_write(stored: StoredSeries) -> None:
+        warehouse.update(KEY, _build_network_of((0.6, 0.7, 0.8)), "replace the values")
+        write_both_objects(
+            handover, mirrored.document, stored, DuckdbLimits.build_default(tmp_path)
+        )
+
+    held = run_the_mirrors_write(mirrored, _publish_then_write, handover.discard)
+
+    # Assert
+    assert held is False
+    assert not handover.series.is_stored()
+    assert not handover.topology.is_stored()
+
+
+def _hold_the_file_back_from_the_record(root: Path, file: Path) -> None:
+    """A write stamped before the record, so the marker's own mtime check passes it on and
+    the file set is what the read has to go on."""
+    stamp = build_network_record_path(root, KEY.project, KEY.name).stat().st_mtime_ns
+    os.utime(file, ns=(stamp - _A_LATER_WRITE, stamp - _A_LATER_WRITE))
+
+
+def _record_every_tree_listing(patch: pytest.MonkeyPatch) -> list[str]:
+    """Each commit whose tree a listing reads, in the order the listings ran."""
+    listed = _git.list_paths_under
+    read: list[str] = []
+
+    def _record(root: Path, commit_sha: str, directory: str) -> list[str]:
+        read.append(commit_sha)
+        return listed(root, commit_sha, directory)
+
+    patch.setattr(_mirrored_series, "list_paths_under", _record)
+    return read
+
+
+@_NEEDS_THE_MIRROR
+def test_a_handover_from_the_mirror_lists_the_commits_tree_one_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read checks the mirror before it opens the files and again after, and a commit's
+    tree never changes, so the second check starts no git of its own."""
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    listed = _record_every_tree_listing(monkeypatch)
+
+    # Act
+    warehouse.write_handover(KEY, _build_handover(), VersionId.LATEST)
+
+    # Assert
+    assert len(listed) == 1, f"the commit's tree was listed {len(listed)} times"
+
+
+def _name_the_second_part(partition: str) -> str:
+    named = partition.replace("_0.parquet", "_1.parquet")
+    assert named != partition, f"the fixture's partition is not a first part: {partition}"
+    return named
+
+
+def _say_the_commit_holds_a_second_part(patch: pytest.MonkeyPatch) -> None:
+    """The commit's listing with one more part in its partition, as a partition whose
+    values do not fit one file carries. The fixture's own partition is one file, and a
+    second needs four million values."""
+    listed = _git.list_paths_under
+
+    def _list_with_a_second_part(*arguments: Any) -> list[str]:
+        names = listed(*arguments)
+        partition = next(name for name in names if name.endswith(".parquet"))
+        return [*names, _name_the_second_part(partition)]
+
+    patch.setattr(_mirrored_series, "list_paths_under", _list_with_a_second_part)
+
+
+def test_a_handover_whose_mirror_lost_one_part_of_a_partition_extracts_it_from_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A partition that keeps one of its files still names the partition, so only the
+    comparison with the commit's own file names catches the loss."""
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    _say_the_commit_holds_a_second_part(monkeypatch)
+    _refuse_every_extract(monkeypatch)
+
+    # Act and assert
+    with pytest.raises(_ExtractRefused):
+        warehouse.write_handover(KEY, _build_handover(), VersionId.LATEST)
+
+
+def test_a_handover_whose_mirror_lost_a_partition_file_extracts_it_from_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """This fixture holds one file for the partition, so losing it leaves the partition
+    with none. The test above pins the loss of one file out of several."""
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    _get_the_mirrors_partition(tmp_path).unlink()
+    _refuse_every_extract(monkeypatch)
+
+    # Act and assert
+    with pytest.raises(_ExtractRefused):
+        warehouse.write_handover(KEY, _build_handover(), VersionId.LATEST)
+
+
+def test_a_handover_whose_mirror_holds_a_file_the_commit_does_not_extracts_it_from_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The copy takes every row of every file it finds, so one file too many costs as much
+    as one file too few. Comparing the mirror's file names with the commit's catches both,
+    and nothing else can: a partition is one file for each group, and a group one file for
+    each part, so neither the document nor a count of the files says how many there are."""
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    held = _get_the_mirrors_partition(tmp_path)
+    left_behind = held.with_name("group_0_of_1_1.parquet")
+    left_behind.write_bytes(held.read_bytes())
+    _hold_the_file_back_from_the_record(tmp_path, left_behind)
+    _refuse_every_extract(monkeypatch)
+
+    # Act and assert
+    with pytest.raises(_ExtractRefused):
+        warehouse.write_handover(KEY, _build_handover(), VersionId.LATEST)

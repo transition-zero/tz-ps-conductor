@@ -13,11 +13,15 @@ from tz_ps_files_pypsa.pypsa_network import build_pypsa_network_with_snapshots
 # pypsa's own import sets these private attributes, because the properties have no setter.
 _PYPSA_ATTRIBUTE_BY_KEY = {OBJECTIVE: "_objective", OBJECTIVE_CONSTANT: "_objective_constant"}
 
+_NO_COMPRESSION: dict[str, object] = {}
+"""An empty mapping, not ``None``: ``None`` is what pypsa replaces with zlib level 4,
+although its docstring says that ``None`` disables compression."""
+
 
 def write_pypsa_netcdf(model: NetworkModel, path: Path) -> None:
     network = build_pypsa_network_with_snapshots(model, _build_snapshots(model.timesteps))
     _set_objective(network, model.metadata)
-    network.export_to_netcdf(path)
+    network.export_to_netcdf(path, compression=_NO_COMPRESSION)
 
 
 def _build_snapshots(timesteps: tuple[str, ...]) -> list[Hashable]:
