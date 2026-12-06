@@ -121,6 +121,11 @@ Paths are under `frontend/src/`.
   (tooltip, one-line editor, server marks); the scope's `editable` gate.
 - `features/components/use-range-writes.tsx`, `utils.ts`: the instant check, multi-line
   refusal, the scope's name rule.
+- `features/expressions/use-instant-check.ts` (new): the grid's synchronous check, syntax
+  and names over the facts already read; `names-check.ts` (new): the names check it
+  shares with the form's `use-local-check.ts`.
+- `features/constraints/use-constraint-marks.ts` (new): the list-wide server check and
+  the marks it puts on the cells it names.
 - `features/components/name-editor.tsx`: `scope.nameProblem`.
 - `features/component-panel/form-panel.tsx`, `panel-control.tsx`, `component-panel.tsx`:
   the expression field with the live check, Apply off on error, separate values, view mode.
@@ -132,7 +137,9 @@ Paths are under `frontend/src/`.
 - `features/networks/utils.ts`: nouns for `custom_constraints`.
 - Delete `custom-constraints.tsx` and `constraint-panel.tsx`; move their tests;
   `frontend/e2e/custom-constraints.spec.ts` follows each rung.
-- No change to `backend/`, `contracts/` or `frontend-sdk/`.
+- `frontend-sdk/src/expressions/names.ts`: each reference's filter keys, with their
+  places; `calls.ts`: each call with its place, which `calledFunctions` reads too.
+- No change to `backend/` or `contracts/`.
 
 ## Test plan
 
@@ -144,7 +151,7 @@ page tests stay green unchanged as the components regression guard.
 | --- | --- |
 | The table is `ComponentGrid` with the shared toolbar (filter, Changed, full view, Export) and no column chooser, statistics or series badge | Page test |
 | A Name or Description cell edit writes the constraint part; one Undo takes it back | Page test reading the stored record |
-| A name clash ignoring case, a blank name or NUL is refused in the cell, the form and the import | Page test per route |
+| A name clash ignoring case, a blank name or NUL is refused in the cell and the form; the import refuses a blank name, NUL or a name given twice in any case, and takes a name the table holds in another case as that constraint, to update, skip or rename | Page test per route |
 | Selection bar Edit, Duplicate, Export selected and Delete; Delete, Restore and Revert write the constraint part | Page test |
 | A save refusal and Go to cell land on an added constraint | Page test with an `invalid-constraints` problem |
 | Add a row adds "New custom constraint N" marked missing; the save will not send it | Page test |

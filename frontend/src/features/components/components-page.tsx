@@ -96,6 +96,7 @@ import {
 	useConstraintCheckSource,
 } from "@/features/constraints/use-constraint-check-context";
 import { useConstraintEditScope } from "@/features/constraints/use-constraint-edit-scope";
+import { useConstraintMarks } from "@/features/constraints/use-constraint-marks";
 import { useConstraintResults } from "@/features/constraints/use-constraint-results";
 import { useGlobalConstraintResults } from "@/features/constraints/use-global-constraint-results";
 import {
@@ -766,6 +767,9 @@ export function ComponentsPageCard({
 		network: constraints ? network.data : undefined,
 		rows: draftRows,
 	});
+	const expressionMarks = useConstraintMarks(
+		editing === undefined ? undefined : checkSource,
+	);
 	const deleteRows =
 		editing?.deleteRows === undefined
 			? deleting.available
@@ -1359,7 +1363,7 @@ export function ComponentsPageCard({
 	const canDrop = canImport && editing !== undefined;
 	const networkFile = useNetworkFileDrop();
 	useWindowDropHandler(
-		version !== undefined || constraints
+		version !== undefined
 			? undefined
 			: {
 					label: (
@@ -1579,14 +1583,10 @@ export function ComponentsPageCard({
 										}
 										onAddRow={() => addRow(true)}
 										onAddInPanel={() => requestPanel({})}
-										onImport={
-											constraints
-												? undefined
-												: () => {
-														setDropped(undefined);
-														setImporting(true);
-													}
-										}
+										onImport={() => {
+											setDropped(undefined);
+											setImporting(true);
+										}}
 									/>
 								)}
 							</TypeCardHeader>
@@ -1662,6 +1662,7 @@ export function ComponentsPageCard({
 											}),
 									})}
 									deletedReference={deletedReferenceOf}
+									expressionMarks={expressionMarks}
 									onOpenSeries={(row, field) =>
 										requestPanel({ series: { row, field } })
 									}
@@ -1978,7 +1979,7 @@ export function ComponentsPageCard({
 						return false;
 					}}
 				/>
-				{canImport && !constraints && description.data !== undefined && (
+				{canImport && description.data !== undefined && (
 					<ImportDialog
 						open={importing}
 						dropped={dropped}
@@ -1988,6 +1989,7 @@ export function ComponentsPageCard({
 						rows={draftRows}
 						series={series}
 						noun={noun}
+						expressionCheck={constraints ? checkSource : undefined}
 					/>
 				)}
 				<DiscardDialog

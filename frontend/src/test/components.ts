@@ -5,6 +5,7 @@ import type {
 	ComponentOutputs,
 	ComponentTypeSummary,
 	Constraint,
+	ConstraintCheckRequest,
 	DerivedValue,
 	FieldDescription,
 	FrameworkMeasures,
@@ -18,6 +19,7 @@ import type {
 	TypeVisibility,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	getCheckNetworkConstraintsMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkResultsMockHandler,
@@ -31,6 +33,7 @@ import {
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
@@ -246,6 +249,21 @@ export function arrange({
 		}),
 		getListFrameworkComponentTypesMockHandler({ items: types }),
 		getGetFrameworkMeasuresMockHandler(measures),
+		getGetFrameworkConstraintVocabularyMockHandler({
+			quantities: [],
+			filter_keys: [],
+			measure_keys: [],
+		}),
+		getCheckNetworkConstraintsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as ConstraintCheckRequest;
+			return {
+				constraints: body.constraints.map(({ name }) => ({
+					name,
+					problems: [],
+					quantities: [],
+				})),
+			};
+		}),
 		getGetFrameworkComponentTypeMockHandler(({ params }) => {
 			const summary = types.find((each) => each.url_token === params.type);
 			return {

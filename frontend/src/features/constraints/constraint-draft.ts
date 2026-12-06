@@ -293,6 +293,12 @@ export const descriptionProblem = (text: string): string | undefined =>
 		? t`A description cannot hold the NUL character`
 		: undefined;
 
+/** Why the API refuses `text` as an expression, before any check reads it. */
+export const expressionProblem = (text: string): string | undefined =>
+	text.includes("\u0000")
+		? t`An expression cannot hold the NUL character`
+		: undefined;
+
 // Python's `str.isspace`, which the API strips a name of: JavaScript's `trim` leaves
 // U+001C–U+001F and U+0085 and takes U+FEFF, which Python keeps.
 const SPACE =

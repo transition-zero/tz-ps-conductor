@@ -1,6 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type {
+	ComponentBody,
 	ComponentTypeDescription,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
@@ -14,10 +15,12 @@ import {
 	useState,
 } from "react";
 import {
+	type ComponentFile,
 	columnReads,
 	type FileProblem,
 	type Ignored,
 	type ImportPlan,
+	type ImportTarget,
 	MAX_COLUMNS,
 	MAX_ROWS,
 	type PlannedRow,
@@ -26,7 +29,11 @@ import {
 	readComponentFile,
 	reasonId,
 } from "@/features/components/import-plan";
-import type { EditScope } from "@/features/components/use-edit-scope";
+import type {
+	EditScope,
+	ImportLeft,
+	WriteUndo,
+} from "@/features/components/use-edit-scope";
 import { useImportReferenceNames } from "@/features/components/use-import-reference-names";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import {
@@ -35,6 +42,12 @@ import {
 	stepsOf,
 	type TypeSeries,
 } from "@/features/components/utils";
+import {
+	CUSTOM_CONSTRAINTS,
+	isExpressionField,
+} from "@/features/constraints/constants";
+import type { ConstraintCheckSource } from "@/features/constraints/use-constraint-check-context";
+import { useImportExpressionCheck } from "@/features/constraints/use-import-expression-check";
 import { currentName, type DraftRow } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
 import { shownValue, singular } from "@/features/drafts/utils";
@@ -83,6 +96,9 @@ export interface ImportDialogProps {
 	rows: readonly DraftRow[];
 	series: TypeSeries;
 	noun: TypeNoun;
+	// What the type's expressions are checked against, as the form checks them; none for
+	// a type without expressions.
+	expressionCheck?: ConstraintCheckSource;
 }
 
 type Existing = "update" | "skip" | "rename";
@@ -100,9 +116,13 @@ export function ImportDialog({
 }: ImportDialogProps) {
 	// A toast's Undo would take back a change on a page the person has left.
 	const undos = useRef(new Map<string, () => void>());
+	// An import stored after the page is left says nothing.
+	const left = useRef(false);
 	useEffect(() => {
 		const shown = undos.current;
+		left.current = false;
 		return () => {
+			left.current = true;
 			for (const [id, stop] of [...shown]) {
 				stop();
 				toast.close(id);
@@ -128,6 +148,7 @@ export function ImportDialog({
 					editing={scope}
 					current={editing !== undefined}
 					undos={undos.current}
+					pageLeft={left}
 					onDone={() => onOpenChange(false)}
 				/>
 			)}
@@ -143,14 +164,17 @@ function ImportDialogContent({
 	rows,
 	series,
 	noun,
+	expressionCheck,
 	current,
 	undos,
+	pageLeft,
 	onDone,
 }: Omit<ImportDialogProps, "onOpenChange" | "editing"> & {
 	editing: EditScope;
 	// Whether `editing` is the scope of the rows now shown.
 	current: boolean;
 	undos: Map<string, () => void>;
+	pageLeft: { readonly current: boolean };
 	onDone: () => void;
 }) {
 	const { t, i18n } = useLingui();
@@ -257,26 +281,126 @@ function ImportDialogContent({
 			]),
 		[editing, draft],
 	);
+	const names = useMemo(
+		() => ({
+			of: editing.nameOf,
+			// A component type takes and matches a name exactly as the file gives it; a
+			// constraint as its API strips and compares names.
+			stored:
+				editing.type === CUSTOM_CONSTRAINTS
+					? editing.nameOf
+					: (name: string) => name,
+			key:
+				editing.type === CUSTOM_CONSTRAINTS
+					? editing.nameKey
+					: (name: string) => name,
+			// A row already named so clashes with none, so this asks the type's own rule.
+			refused: (name: string) =>
+				editing.nameProblem(name, {
+					key: name,
+					body: { name: editing.nameOf(name) } as ComponentBody,
+					changed: [],
+				}) !== undefined,
+		}),
+		[editing],
+	);
 	// Once applied, the plan stays as it was written, whatever the draft does next.
 	const [applied, setApplied] = useState<ImportPlan>();
 	const writing = useRef(false);
 	const renaming = existing === "rename";
-	const planned = useMemo(() => {
+	// The file over the rows, once both are read, and why not.
+	const read = useMemo(():
+		| { file: ComponentFile; target: Omit<ImportTarget, "fieldProblem"> }
+		| { problem: FileProblem }
+		| "failed"
+		| undefined => {
 		if (applied !== undefined) return undefined;
 		if (loaded === undefined || !("read" in loaded)) return undefined;
 		if ("problem" in loaded.read) return { problem: loaded.read.problem };
 		if (references === "failed" || references === undefined) return references;
+		return {
+			file: loaded.read,
+			target: { description, rows, series, references, held, names },
+		};
+	}, [applied, loaded, references, description, rows, series, held, names]);
+	// Planned first by the type's own rules; the server's check of the expressions a plan
+	// writes then refuses more. A type with expressions plans both choices of Existing,
+	// so the expressions checked stay the same when the choice changes and the review
+	// stays drawn.
+	const checksExpressions = description.fields.some((field) =>
+		isExpressionField(editing.type, field.name),
+	);
+	const plans = useMemo(() => {
+		if (read === undefined || read === "failed" || !("file" in read))
+			return undefined;
+		const plan = (rename: boolean) =>
+			planImport(
+				read.file,
+				{ ...read.target, fieldProblem: editing.fieldProblem },
+				rename,
+			);
+		return {
+			update: checksExpressions || !renaming ? plan(false) : undefined,
+			rename: checksExpressions || renaming ? plan(true) : undefined,
+		};
+	}, [read, editing, checksExpressions, renaming]);
+	const instant =
+		plans === undefined ? read : renaming ? plans.rename : plans.update;
+	const expressions = useMemo(() => {
+		if (plans === undefined) return undefined;
+		const planned = [plans.update, plans.rename].filter(
+			(each): each is ImportPlan => each !== undefined && "rows" in each,
+		);
+		return writtenExpressions(planned, editing.type);
+	}, [plans, editing.type]);
+	const checked = useImportExpressionCheck(expressionCheck, expressions);
+	const planned = useMemo(() => {
+		if (
+			instant === undefined ||
+			instant === "failed" ||
+			!("rows" in instant) ||
+			read === undefined ||
+			read === "failed" ||
+			!("file" in read)
+		)
+			return instant;
+		if (checked === undefined) return undefined;
+		if (checked.errors.size === 0) return instant;
 		return planImport(
-			loaded.read,
-			{ description, rows, series, references, held },
+			read.file,
+			{
+				...read.target,
+				fieldProblem: (field, text) =>
+					editing.fieldProblem?.(field, text) ??
+					(isExpressionField(editing.type, field)
+						? checked.errors.get(text)
+						: undefined),
+			},
 			renaming,
 		);
-	}, [applied, loaded, references, description, rows, series, held, renaming]);
+	}, [read, instant, checked, editing, renaming]);
+	const failed = checked?.failed;
+	// A failed check refuses only a choice that writes an expression.
+	const blocked =
+		failed !== undefined &&
+		planned !== undefined &&
+		planned !== "failed" &&
+		"rows" in planned &&
+		writtenExpressions(
+			[{ fields: planned.fields, rows: outcomeOf(planned, existing).shown }],
+			editing.type,
+		).length > 0;
 	const plan =
 		applied ??
 		(planned !== undefined && planned !== "failed" && "rows" in planned
 			? planned
 			: undefined);
+	const detail = failed?.detail;
+	const unchecked = !blocked
+		? undefined
+		: detail === undefined
+			? t`Couldn't check: the server did not answer.`
+			: t`Couldn't check: ${detail}`;
 	const problem =
 		loaded !== undefined && "problem" in loaded
 			? loaded.problem
@@ -301,7 +425,7 @@ function ImportDialogContent({
 	});
 	const importButton = useRef<HTMLButtonElement>(null);
 	const focusedFor = useRef<Loaded | undefined>(undefined);
-	const ready = applied === undefined && total > 0 && current;
+	const ready = applied === undefined && total > 0 && current && !blocked;
 	useEffect(() => {
 		if (!ready || focusedFor.current === loaded) return;
 		focusedFor.current = loaded;
@@ -309,7 +433,13 @@ function ImportDialogContent({
 	}, [ready, loaded]);
 
 	const apply = () => {
-		if (!current || plan === undefined || outcome === undefined || total === 0)
+		if (
+			!current ||
+			blocked ||
+			plan === undefined ||
+			outcome === undefined ||
+			total === 0
+		)
 			return;
 		if (writing.current) return;
 		writing.current = true;
@@ -327,48 +457,71 @@ function ImportDialogContent({
 			...row.values,
 			name: row.name,
 		}));
-		const undo = editing.importRows(writes, creates);
-		const changed = i18n.number(outcome.changed.length);
-		const added = i18n.number(outcome.added.length);
-		const id: string = toast.add({
-			title: plural(total, {
-				one: `# ${one} in your draft`,
-				other: `# ${other} in your draft`,
-			}),
-			description: [
-				outcome.changed.length > 0 ? t`${changed} changed` : "",
-				outcome.added.length > 0 ? t`${added} added` : "",
-			]
-				.filter((each) => each !== "")
-				.join(" · "),
-			type: "success",
-			...(undo !== undefined && {
-				actionProps: {
-					children: t`Undo import`,
-					onClick: () => {
-						if (!undos.has(id)) return;
+		// The toast counts what the draft took, which another tab's draft can refuse.
+		let undo: WriteUndo | undefined;
+		let returned = false;
+		let taken: ImportLeft | undefined;
+		const report = () => {
+			if (!returned || taken === undefined || pageLeft.current) return;
+			const refused = taken;
+			const changedRows = outcome.changed.filter(
+				(row) => row.target === undefined || !refused.rows.includes(row.target),
+			).length;
+			const addedRows = outcome.added.filter(
+				(row) => !refused.names.includes(row.name),
+			).length;
+			const total = changedRows + addedRows;
+			if (total === 0) return;
+			const changed = i18n.number(changedRows);
+			const added = i18n.number(addedRows);
+			// The write settles late, and may find its step already replaced.
+			const live = undo?.current() ? undo : undefined;
+			const id: string = toast.add({
+				title: plural(total, {
+					one: `# ${one} in your draft`,
+					other: `# ${other} in your draft`,
+				}),
+				description: [
+					changedRows > 0 ? t`${changed} changed` : "",
+					addedRows > 0 ? t`${added} added` : "",
+				]
+					.filter((each) => each !== "")
+					.join(" · "),
+				type: "success",
+				...(live !== undefined && {
+					actionProps: {
+						children: t`Undo import`,
+						onClick: () => {
+							if (!undos.has(id)) return;
+							undos.get(id)?.();
+							undos.delete(id);
+							toast.close(id);
+							live.undo();
+						},
+					},
+					onClose: () => {
+						undos.get(id)?.();
+						undos.delete(id);
+					},
+				}),
+			});
+			if (live !== undefined) {
+				undos.set(
+					id,
+					live.onStale(() => {
 						undos.get(id)?.();
 						undos.delete(id);
 						toast.close(id);
-						undo.undo();
-					},
-				},
-				onClose: () => {
-					undos.get(id)?.();
-					undos.delete(id);
-				},
-			}),
+					}),
+				);
+			}
+		};
+		undo = editing.importRows(writes, creates, (refused) => {
+			taken = refused;
+			report();
 		});
-		if (undo !== undefined) {
-			undos.set(
-				id,
-				undo.onStale(() => {
-					undos.get(id)?.();
-					undos.delete(id);
-					toast.close(id);
-				}),
-			);
-		}
+		returned = true;
+		report();
 		onDone();
 	};
 
@@ -523,7 +676,16 @@ function ImportDialogContent({
 						}}
 						noun={noun}
 					/>
-					<ImportReasons outcome={outcome} tokens={editing.tokens} />
+					{unchecked !== undefined && (
+						<p role="alert" className="-mt-4 text-xs text-destructive">
+							{unchecked}
+						</p>
+					)}
+					<ImportReasons
+						outcome={outcome}
+						tokens={editing.tokens}
+						named={editing.type === CUSTOM_CONSTRAINTS ? noun : undefined}
+					/>
 					{outcome.shown.length > 0 && (
 						<ImportPreview
 							outcome={outcome}
@@ -553,7 +715,7 @@ function ImportDialogContent({
 					ref={importButton}
 					type="button"
 					size="lg"
-					disabled={total === 0 || !current}
+					disabled={total === 0 || !current || blocked}
 					onClick={apply}
 				>
 					{total === 0
@@ -578,6 +740,31 @@ interface Outcome {
 	// What Import writes, in file order.
 	shown: PlannedRow[];
 	left: PlannedRow[];
+}
+
+// The expressions the plans write, each once, sorted so that a new plan asks the same
+// check.
+function writtenExpressions(
+	plans: readonly Pick<ImportPlan, "fields" | "rows">[],
+	type: string,
+): string[] {
+	const written = new Set<string>();
+	for (const plan of plans) {
+		const fields = plan.fields.filter((field) =>
+			isExpressionField(type, field.name),
+		);
+		for (const row of fields.length === 0 ? [] : plan.rows) {
+			if (row.state === "left") continue;
+			for (const field of fields) {
+				const value = (row.state === "added" ? row.read : row.values)[
+					field.name
+				];
+				if (typeof value === "string" && value.trim() !== "")
+					written.add(value);
+			}
+		}
+	}
+	return [...written].sort();
 }
 
 function outcomeOf(plan: ImportPlan, existing: Existing): Outcome {
@@ -807,6 +994,7 @@ function reasonText(
 	reason: Reason,
 	count: number,
 	typeLabel: (types: readonly string[]) => string,
+	{ one, other }: TypeNoun,
 ): ReactNode {
 	switch (reason.kind) {
 		case "twice":
@@ -821,8 +1009,8 @@ function reasonText(
 			});
 		case "bad-name":
 			return plural(count, {
-				one: "# row has a name a component can't take",
-				other: "# rows have a name a component can't take",
+				one: `# row has a name a ${one} can't take`,
+				other: `# rows have a name a ${one} can't take`,
 			});
 		case "other-type":
 			return plural(count, {
@@ -836,8 +1024,8 @@ function reasonText(
 			});
 		case "renamed":
 			return plural(count, {
-				one: "# row names a component your draft renames",
-				other: "# rows name components your draft renames",
+				one: `# row names a ${one} your draft renames`,
+				other: `# rows name ${other} your draft renames`,
 			});
 		case "required": {
 			const field = reason.field;
@@ -856,9 +1044,16 @@ function reasonText(
 		}
 		case "held":
 			return plural(count, {
-				one: "# row names a component your draft already holds",
-				other: "# rows name components your draft already holds",
+				one: `# row names a ${one} your draft already holds`,
+				other: `# rows name ${other} your draft already holds`,
 			});
+		case "invalid": {
+			const header = reason.header;
+			return plural(count, {
+				one: `${header}: # row has an error`,
+				other: `${header}: # rows have an error`,
+			});
+		}
 		case "trimmed":
 			return plural(count, {
 				one: "# row has spaces around its name",
@@ -918,11 +1113,24 @@ function grouped(
 function ImportReasons({
 	outcome,
 	tokens,
+	named,
 }: {
 	outcome: Outcome;
 	tokens: ReadonlyMap<string, string>;
+	// What a row's name names, for a type that is no component type.
+	named: TypeNoun | undefined;
 }) {
 	const { t } = useLingui();
+	const noun = named ?? {
+		one: t({
+			message: "component",
+			context: "a single component of an unknown type, inside a sentence",
+		}),
+		other: t({
+			message: "components",
+			context: "components of an unknown type, inside a sentence",
+		}),
+	};
 	const typeLabel = (types: readonly string[]) =>
 		types
 			.map((type) => typeNounOne(tokens.get(type) ?? "") ?? singular(type))
@@ -949,7 +1157,7 @@ function ImportReasons({
 				<ImportReasonsLine
 					key={`${tone}/${reasonId(reason)}`}
 					reason={reason}
-					text={reasonText(reason, rows.length, typeLabel)}
+					text={reasonText(reason, rows.length, typeLabel, noun)}
 					rows={rows}
 					tone={tone}
 					note={note}
@@ -978,12 +1186,20 @@ function ImportReasonsLine({
 	const { t, i18n } = useLingui();
 	const [open, setOpen] = useState(false);
 	const [count, setCount] = useState(PAGE);
-	const rowLabel = ({ row, fileName: name, read, target }: PlannedRow) => {
+	const rowLabel = ({
+		row,
+		fileName: name,
+		read,
+		target,
+		refusals,
+	}: PlannedRow) => {
 		const number = i18n.number(row);
 		const value =
 			reason.kind === "reference"
 				? (read[reason.field] ?? target?.body[reason.field])
-				: undefined;
+				: reason.kind === "invalid"
+					? refusals[reason.field]
+					: undefined;
 		if (typeof value === "string" && value !== "") {
 			return t`Row ${number} · ${name} · ${value}`;
 		}
@@ -1111,7 +1327,7 @@ function ImportPreview({
 								<td
 									className={cn(CELL, "sticky start-0 z-1 bg-card font-medium")}
 								>
-									<span>{row.name}</span>
+									<span>{row.target?.body.name ?? row.name}</span>
 									{row.name !== row.fileName && (
 										<span className="ms-2 text-xs font-normal text-muted-foreground">
 											{t`Renamed from ${row.fileName}`}

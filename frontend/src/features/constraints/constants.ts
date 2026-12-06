@@ -44,6 +44,15 @@ const MULTILINE_FIELDS: Readonly<Record<string, readonly string[]>> = {
 export const isMultilineField = (type: string, field: string) =>
 	MULTILINE_FIELDS[type]?.includes(field) ?? false;
 
+/**
+ * Whether `value` is an expression over several lines, which the grid's one-line editor
+ * would rewrite, so only the form edits it.
+ */
+export const spansLines = (type: string, field: string, value: unknown) =>
+	isExpressionField(type, field) &&
+	typeof value === "string" &&
+	/[\n\r]/.test(value);
+
 const text = (
 	name: string,
 	display_name: string,

@@ -41,6 +41,10 @@ import {
 	tickedCells,
 	tickId,
 } from "@/features/components/utils";
+import {
+	isExpressionField,
+	spansLines,
+} from "@/features/constraints/constants";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
 	axisFingerprint,
@@ -226,10 +230,20 @@ export function useRangeWrites({
 		[referenced],
 	);
 	const names = useReferenceNames(editing, read).get(referenced?.name ?? "");
-	const column = useMemo(
-		() => rangeColumn(columns, fields, tokens, i18n, names),
-		[columns, fields, tokens, i18n, names],
-	);
+	const type = editing?.type ?? "";
+	const column = useMemo(() => {
+		const found = rangeColumn(columns, fields, tokens, i18n, names);
+		const [name] = columns.filter((colId) => isExpressionField(type, colId));
+		return found?.kind !== "text" || name === undefined
+			? found
+			: {
+					...found,
+					pasteCheck: (text: string) =>
+						spansLines(type, name, text)
+							? t`${name} spans several lines`
+							: undefined,
+				};
+	}, [columns, fields, tokens, i18n, names, type, t]);
 	const target = useMemo(
 		() =>
 			setting === undefined || column === undefined

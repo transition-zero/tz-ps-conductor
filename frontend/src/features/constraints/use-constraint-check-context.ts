@@ -26,6 +26,8 @@ export interface ConstraintCheckSource {
 	constraints: readonly Constraint[];
 	// The place of `row`'s expression in `constraints`; one not in it goes last.
 	at: (row: DraftRow | undefined) => number;
+	// The id (`tickId`) of the row each of `constraints` is, in the same order.
+	keys: readonly string[];
 	preview: ExpressionPreviewSource;
 }
 
@@ -39,10 +41,10 @@ const asText = (value: unknown) => (typeof value === "string" ? value : "");
 
 /**
  * The check source for a network's custom constraints as `rows` show them, or none
- * without a network, which reads nothing of the draft. A blank expression is left out
- * of the list, which the check would refuse; a stale draft can add a name the current
- * version has since taken, so each name goes once, the first, and Re-apply settles the
- * clash.
+ * without a network, which reads nothing of the draft. A row the API would refuse,
+ * which would refuse the whole check, is left out of the list: a blank expression, or
+ * NUL in any of its text. A stale draft can add a name the current version has since
+ * taken, so each name goes once, the first, and Re-apply settles the clash.
  */
 export function useConstraintCheckSource({
 	project,
@@ -75,6 +77,12 @@ export function useConstraintCheckSource({
 		return rows.filter((row) => {
 			if (row.status === "deleted") return false;
 			if (asText(row.body.expression).trim() === "") return false;
+			if (
+				Object.values(rowConstraint(row)).some((text) =>
+					text.includes("\u0000"),
+				)
+			)
+				return false;
 			const key = constraintNameKey(asText(row.body.name));
 			if (seen.has(key)) return false;
 			seen.add(key);
@@ -82,6 +90,7 @@ export function useConstraintCheckSource({
 		});
 	}, [checks, rows]);
 	const constraints = useMemo(() => checked.map(rowConstraint), [checked]);
+	const keys = useMemo(() => checked.map(tickId), [checked]);
 	return useMemo(() => {
 		if (network === undefined) return undefined;
 		return {
@@ -89,13 +98,11 @@ export function useConstraintCheckSource({
 			draft,
 			constraints,
 			at: (row) => {
-				const at =
-					row === undefined
-						? -1
-						: checked.findIndex((each) => tickId(each) === tickId(row));
+				const at = row === undefined ? -1 : keys.indexOf(tickId(row));
 				return at === -1 ? constraints.length : at;
 			},
+			keys,
 			preview: networkPreview(network, "constraint", draft),
 		};
-	}, [network, draft, constraints, checked]);
+	}, [network, draft, constraints, keys]);
 }
