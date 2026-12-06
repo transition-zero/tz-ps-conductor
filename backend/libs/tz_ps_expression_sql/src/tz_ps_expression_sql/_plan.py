@@ -1013,20 +1013,21 @@ class _Walk:
     ) -> tuple[_Built, tuple[str, ...]]:
         """``value`` built over ``inner``'s own component axis, with the conditions it
         states. The leaves stay in the plan's one list, so two reductions that read the
-        same value read one leaf."""
-        held = self.components, self.has_components, self.conditions
+        same value read one leaf. A branch around the reduction keeps none of its cells
+        out, because the reduction reads every cell whichever branch answers."""
+        held = self.components, self.has_components, self.conditions, self.in_force
         was_in_mean, was_typed = self.is_in_mean, self.component_type
         self.component_type = None
         self.components = inner.components
         self.has_components = inner.has_components
-        self.conditions = []
+        self.conditions, self.in_force = [], []
         self.is_in_mean = was_in_mean or (
             node is not None and _is_collapsing_mean(node.function, node.over)
         )
         try:
             return self.build(value), tuple(self.conditions)
         finally:
-            self.components, self.has_components, self.conditions = held
+            self.components, self.has_components, self.conditions, self.in_force = held
             self.is_in_mean, self.component_type = was_in_mean, was_typed
 
     def _validate_reduced_sum(self, node: Call, built: _Built) -> None:

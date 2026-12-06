@@ -439,7 +439,9 @@ def test_a_folded_fallback_answers_the_rows_written_out_at_every_timestep(
         pytest.param("Generator.p_max_pu * Generator.p_nom", id="a-power"),
         pytest.param("where(Generator.marginal_cost > 5, Generator.p_max_pu)", id="a-condition"),
         pytest.param("Generator.p_max_pu * 0 * Generator.p_nom_opt", id="a-static-nan"),
-        pytest.param("where(Generator.p_max_pu > 0.6, Generator.marginal_cost)", id="not-a-power"),
+        pytest.param(
+            "where(Generator.p_max_pu > 0.6, Generator.marginal_cost)", id="a-chosen-static-value"
+        ),
     ],
 )
 def test_a_folded_reduction_of_the_whole_formula_answers_the_rows_written_out(
@@ -538,6 +540,49 @@ def test_a_division_inside_a_reduction_refuses_a_zero_outside_the_window(
     zero at timestep 2 and g2's at timestep 0, and the window keeps timestep 1 alone."""
     # Arrange
     text = "Generator.p + mean(Generator.p_max_pu / Generator.p, over=time)"
+    ungrouped = build_aggregate_plan(parse_derived_value(text), source)
+    assert isinstance(ungrouped, AggregatePlan), ungrouped
+    codes = [_CODE_BY_CARRIER[CARRIER_BY_GENERATOR[key.name]] for key in ungrouped.components]
+    plan = build_grouped_plan(ungrouped, "sum", codes, _CARRIERS, window=(1, 2))
+
+    # Act / Assert
+    with pytest.raises(DivisionByZeroError):
+        BothPaths(source, connection).read_rows(plan)
+
+
+def test_a_reduction_inside_a_branch_reads_none_of_the_branch_condition(
+    source: ConformanceSource, connection: duckdb.DuckDBPyConnection
+) -> None:
+    """The reduction answers each component over the whole horizon, whatever the branch
+    around it keeps. g0 adds 10, 60 and 15 where its ``p`` is above zero, g2 adds 40, 7.5
+    and 3, and g3 adds 4 at weights 1, 2, 1 and 3. g1 holds no ``p_max_pu`` and no ``p``."""
+    # Arrange
+    text = "where(Generator.p_max_pu > 0, sum(where(Generator.p > 0, Generator.p), over=time), 0)"
+    ungrouped = build_aggregate_plan(parse_derived_value(text), source)
+    assert isinstance(ungrouped, AggregatePlan), ungrouped
+    plan = build_grouped_plan(ungrouped, "sum", [0, 1, 2, 3], 4)
+
+    # Act
+    rows = sorted(BothPaths(source, connection).read_rows(plan))
+
+    # Assert
+    assert [(group, value) for group, _, value, *_ in rows] == [
+        *[(0, 85.0)] * 4,
+        *[(2, 50.5)] * 4,
+        *[(3, 28.0)] * 4,
+    ]
+
+
+def test_a_division_inside_a_reduction_inside_a_branch_refuses_outside_the_window(
+    source: ConformanceSource, connection: duckdb.DuckDBPyConnection
+) -> None:
+    """The reduction divides at every timestep, whatever the branch around it keeps, so a
+    zero outside the window refuses the formula. g0's ``p`` is zero at timestep 2 and g2's
+    at timestep 0, and the window keeps timestep 1 alone."""
+    # Arrange
+    text = (
+        "where(Generator.marginal_cost > 0, mean(Generator.p_max_pu / Generator.p, over=time), 0)"
+    )
     ungrouped = build_aggregate_plan(parse_derived_value(text), source)
     assert isinstance(ungrouped, AggregatePlan), ungrouped
     codes = [_CODE_BY_CARRIER[CARRIER_BY_GENERATOR[key.name]] for key in ungrouped.components]
