@@ -75,7 +75,7 @@ export const BAND_PADDING = 0.2;
 const TICK_PADDING = 4;
 // ~160px at 11px
 const MAX_LABEL_EMS = 14.5;
-const AREA_OPACITY = 0.35;
+export const AREA_OPACITY = 0.35;
 const STACKED_AREA_OPACITY = 0.85;
 const BAND_OPACITY = 0.17;
 const ISOLATED_BAND_OPACITY = 0.5;
@@ -287,6 +287,7 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 		},
 		tickLabels: {
 			opacity: 1,
+			thin: { priority: "ends", minGap: LABEL_GAP },
 			anchor: ({ value, bandwidth }: { value: number; bandwidth: number }) => {
 				if (!last || (value !== 0 && value !== last)) return undefined;
 				// A point scale puts its end labels on the plot's edges.

@@ -38,6 +38,7 @@ from tz_ps_models.derived_values import (
     ExpressionMode,
     ReferencePreview,
     build_document_with_derived_values,
+    build_kept_derived_values,
 )
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
@@ -57,6 +58,7 @@ from tz_ps_models.errors import (
     InvalidObjectKeyError,
     InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
+    InvalidTimestepWindowError,
     MalformedParameterError,
     MalformedPreviewError,
     MethodNotApplicableError,
@@ -98,10 +100,12 @@ from tz_ps_models.figures import MAX_FIGURE_ROWS, Figure
 from tz_ps_models.float_array import FloatArray
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
 from tz_ps_models.grouped_values import (
+    MAXIMUM_EXPRESSIONS,
     TIME_KEY,
     Aggregate,
     FilterCondition,
     FilterMatch,
+    GroupedColumn,
     GroupedSeries,
     GroupedValues,
     GroupKey,
@@ -160,6 +164,7 @@ from tz_ps_models.network_import import (
     LocatedMessage,
     NetworkFileWarning,
     NetworkImport,
+    build_refusal_detail,
 )
 from tz_ps_models.network_no_series import NetworkNoSeries, parse_network_no_series
 from tz_ps_models.object_key import ObjectKey
@@ -210,6 +215,12 @@ from tz_ps_models.run import (
     RunView,
     StoredVersionInput,
 )
+from tz_ps_models.run_facts import (
+    OBJECTIVE_FACT,
+    SOLVE_SECONDS_FACT,
+    RunFact,
+    build_run_facts,
+)
 from tz_ps_models.run_log import JobAttempt, LogLine, LogSource, RunLog, RunLogLine
 from tz_ps_models.run_method import (
     MethodAvailability,
@@ -255,6 +266,7 @@ from tz_ps_models.run_warning import RunWarning, RunWarningType, build_run_warni
 from tz_ps_models.saved_step_output import SavedStepOutput
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
+    WHOLE_AXIS,
     HeldSeries,
     SeriesAggregate,
     SeriesAggregates,
@@ -263,6 +275,7 @@ from tz_ps_models.series_table import (
     SeriesSelection,
     SeriesSummary,
     SolvedSeriesFile,
+    TimestepWindow,
 )
 from tz_ps_models.snapshot_weightings import PartYearInvestment
 from tz_ps_models.solve_options import (
@@ -284,6 +297,15 @@ from tz_ps_models.types import (
     validate_storable_text,
 )
 from tz_ps_models.version import AuthoringStep, CopiedFrom, VersionId, VersionInfo
+from tz_ps_models.view import (
+    MAXIMUM_PANELS,
+    Display,
+    Panel,
+    PanelQuery,
+    View,
+    ViewContent,
+    ViewPreset,
+)
 from tz_ps_models.workflow import (
     WorkflowCopiedFrom,
     WorkflowKey,
@@ -306,6 +328,19 @@ from tz_ps_models.workflow_run import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "MAXIMUM_EXPRESSIONS",
+    "GroupedColumn",
+    "RunFact",
+    "build_run_facts",
+    "MAXIMUM_PANELS",
+    "Display",
+    "Panel",
+    "PanelQuery",
+    "ViewPreset",
+    "View",
+    "ViewContent",
+    "OBJECTIVE_FACT",
+    "SOLVE_SECONDS_FACT",
     "HELD_AS_CURVE",
     "HELD_AS_SERIES",
     "ExtendedFloat",
@@ -330,6 +365,8 @@ __all__ = [
     "normalise_timesteps",
     "build_document_with_constraints",
     "build_document_with_derived_values",
+    "build_refusal_detail",
+    "build_kept_derived_values",
     "build_column_document",
     "build_component_page_document",
     "build_results_only_document",
@@ -390,6 +427,7 @@ __all__ = [
     "UndeclarableFigureError",
     "Inconsistency",
     "InvalidComponentSelectionError",
+    "InvalidTimestepWindowError",
     "InvalidConstraintsError",
     "InvalidDerivedValuesError",
     "InvalidSnapshotWeightingsError",
@@ -536,6 +574,8 @@ __all__ = [
     "SeriesSelection",
     "SeriesSummary",
     "SolvedSeriesFile",
+    "TimestepWindow",
+    "WHOLE_AXIS",
     "ObjectKey",
     "Outcome",
     "Job",

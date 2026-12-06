@@ -16,6 +16,7 @@ import type {
 	FilterConditionOperator,
 	ValueFilter,
 } from "@tz-ps-conductor/sdk/generated/model";
+import type { ChartPreset } from "@/features/visualisation/cards";
 import { type ChartSettings, typesRead } from "@/features/visualisation/utils";
 
 /**
@@ -35,13 +36,14 @@ export interface ChartFilter {
 }
 
 /**
- * What the words need beyond the card: field names and units, carrier names, and the
- * network's framework.
+ * What the words need beyond the card: field names and units, carrier names, the
+ * network's framework and its presets, whose titles a card made from one takes.
  */
 export interface FilterWords {
 	descriptions: readonly ComponentTypeDescription[];
 	carriers: ReadonlyMap<string, { label?: string }>;
 	framework: string;
+	presets: readonly ChartPreset[];
 }
 
 const LOWER = new Set<FilterConditionOperator>([">", ">="]);
@@ -71,7 +73,10 @@ const typedNumber = (text: string | null | undefined) => {
 };
 
 /** Whether a row narrows the chart: a value chosen, or a number in its box. */
-export const isApplied = ({ operator, values }: ChartFilterCondition) =>
+export const isApplied = ({
+	operator,
+	values,
+}: Pick<ChartFilterCondition, "operator" | "values">) =>
 	isComparison(operator)
 		? typedNumber(values[0]) !== undefined
 		: values.length > 0;
@@ -145,14 +150,28 @@ export function valueFilter(
 	return {
 		component_type: settings.componentType,
 		match: settings.filter.match,
-		conditions: applied.map(({ key, operator, values }) => ({
-			key,
-			operator,
-			values: isComparison(operator)
-				? [typedNumber(values[0]) ?? ""]
-				: [...values],
-		})),
+		conditions: applied.map(plain),
 	};
+}
+
+const plain = ({
+	key,
+	operator,
+	values,
+}: Pick<ChartFilterCondition, "key" | "operator" | "values">) => ({
+	key,
+	operator,
+	values: isComparison(operator) ? [typedNumber(values[0]) ?? ""] : [...values],
+});
+
+/** A stored filter as a request sends it: its applied rows only, numbers made plain. */
+export function sentFilter(
+	filter: ValueFilter | null,
+): ValueFilter | undefined {
+	const applied = filter?.conditions?.filter(isApplied) ?? [];
+	return filter && applied.length > 0
+		? { ...filter, conditions: applied.map(plain) }
+		: undefined;
 }
 
 type Kind = "carrier" | "text" | "bus" | "through" | "number" | "bool";

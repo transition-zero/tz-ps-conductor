@@ -164,7 +164,7 @@ export function TypeList({
 							}}
 							className="-mx-2 mt-1 flex items-center gap-1.5 border-t px-4 pt-3 pb-1 text-start text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground focus-visible:underline"
 						>
-							{all ? t`Hide advanced fields` : t`Advanced fields`}
+							{all ? t`Hide advanced types` : t`Show advanced types`}
 							<ChevronDown
 								aria-hidden
 								className={cn(

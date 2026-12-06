@@ -6,10 +6,6 @@ import {
 	moveDraft,
 	moveProjectDrafts,
 } from "@/features/drafts/store";
-import {
-	moveChartList,
-	moveProjectChartLists,
-} from "@/features/visualisation/use-chart-lists";
 import { toast } from "@/ui/toast";
 
 // The rename's version as a move onto it from its parent, which differs from it only in
@@ -39,7 +35,6 @@ export async function moveDraftOnRename(
 	reservation: Reserving,
 	version?: string,
 ): Promise<void> {
-	moveChartList(project, from, to);
 	const moved = await holdUnload(
 		renamedOnto(project, to, version).then((onto) =>
 			moveDraft(project, from, to, reservation.token, onto),
@@ -67,7 +62,6 @@ export async function moveProjectDraftsOnRename(
 	to: string,
 	held?: ReadonlySet<string>,
 ): Promise<void> {
-	moveProjectChartLists(from, to);
 	for (const { network, moved } of await moveProjectDrafts(from, to, held)) {
 		if (moved === "kept") {
 			toast.add({

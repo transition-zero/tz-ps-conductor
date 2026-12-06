@@ -326,7 +326,7 @@ test("a rename moves the project's drafts holding each network's lock", async ()
 	// Assert
 	expect(await screen.findByText("Renamed to GB zonal")).toBeVisible();
 	expect(heldWhenSent).toBe(true);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("GB zonal", "zonal")),
 	).toBeDefined();
@@ -365,7 +365,7 @@ test("a draft another tab stores while the project is renamed stays under the ol
 
 	// Assert
 	expect(await screen.findByText("Renamed to GB zonal")).toBeVisible();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey(NAME, "late")),
 	).toBeDefined();

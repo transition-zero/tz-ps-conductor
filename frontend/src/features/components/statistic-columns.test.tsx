@@ -189,7 +189,8 @@ async function open(location = `${NETWORK}/components/generators`) {
 }
 
 async function openColumns() {
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	if (screen.queryByRole("dialog", { name: "Columns" }) === null)
+		await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 	return within(await screen.findByRole("dialog", { name: "Columns" }));
 }
 
@@ -417,7 +418,9 @@ test("on a Store, Statistics shows its energy capacity, and Columns offers no po
 	await open(`${NETWORK}/components/stores`);
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: /^View: / }));
+	await userEvent.click(
+		(await openColumns()).getByRole("button", { name: /^View/ }),
+	);
 	await userEvent.click(
 		within(await screen.findByRole("menu")).getByRole("menuitemcheckbox", {
 			name: /^Statistics/,
@@ -583,7 +586,7 @@ test("the version's custom statistics are read again once the run's backfill end
 
 	// Act
 	computing = [];
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	await waitFor(() => expect(rereads).toBe(1));
@@ -832,7 +835,7 @@ test("a read that fails while its measure is computed lets Export go ahead", asy
 
 	// Act
 	expired = true;
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	expect(
@@ -1011,7 +1014,7 @@ test("while the rows move on ahead of the network, a custom statistic keeps its 
 
 	// Act
 	rowsAt = "v8";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			predicate: ({ queryKey }) =>
 				String(queryKey[0]).endsWith("/components/generators"),
@@ -1071,7 +1074,7 @@ test("another measure still being computed neither holds Export nor reads a show
 	);
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
@@ -1114,7 +1117,7 @@ test("a server error on one poll keeps Export waiting for a measure still comput
 
 	// Act
 	failing = true;
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	expect(await screen.findByText("Try again.")).toBeVisible();
@@ -1171,7 +1174,7 @@ test("with a measure shown, a custom statistic still waits on the run's backfill
 
 	// Act
 	computing = [];
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	await waitFor(() =>
@@ -1266,7 +1269,7 @@ test("a failure told on one version is told again on the next, though neither na
 
 	// Act
 	at = "v8";
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	await waitFor(() =>
@@ -1335,9 +1338,9 @@ test("a save that keeps the solve does not tell a failure again", async () => {
 
 	// Act
 	network.at = "v8";
-	await act(() => queryClient.invalidateQueries({ predicate: rowsKey }));
+	await act(async () => queryClient.invalidateQueries({ predicate: rowsKey }));
 	await settle();
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await settle();
 
 	// Assert
@@ -1370,7 +1373,7 @@ test("a custom statistic shown again after the backfill ended while it was hidde
 		columns.getByRole("checkbox", { name: "Show wind_share" }),
 	);
 	computing = [];
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
 	);
@@ -1432,7 +1435,7 @@ test("a network that can't be read again ends the wait and says so", async () =>
 	// Act
 	network.at = "v8";
 	network.failing = true;
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	expect(await screen.findByText("The network can't be read.")).toBeVisible();
@@ -1478,11 +1481,11 @@ test.each([
 		await open();
 		expect(await screen.findByText("Measures are busy.")).toBeVisible();
 		await waitFor(() => expect(customReads).toBe(1));
-		await act(() => vi.advanceTimersByTimeAsync(5_000));
+		await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 		// Act
 		run.computing = [];
-		await act(() => vi.advanceTimersByTimeAsync(5_000));
+		await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 		// Assert
 		expect(await screen.findByText("Can't work it out now.")).toBeVisible();
@@ -1492,7 +1495,7 @@ test.each([
 		);
 		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("—");
 		for (let poll = 0; poll < 3; poll += 1)
-			await act(() => vi.advanceTimersByTimeAsync(5_000));
+			await act(async () => vi.advanceTimersByTimeAsync(5_000));
 		expect(customReads).toBe(2);
 	},
 );
@@ -1524,7 +1527,7 @@ test("a ready measure shown beside the watched one does not hide the backfill's 
 
 	// Act
 	computing = [];
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	await waitFor(() =>
@@ -1556,9 +1559,9 @@ test("a custom read started before the backfill ended is read again, however lat
 	);
 	await open();
 	await waitFor(() => expect(customReads).toBe(1));
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	run.computing = [];
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Act
 	release();
@@ -1613,7 +1616,7 @@ test("a failed network read being read again holds Export once more, and is not 
 	);
 	network.at = "v8";
 	network.failing = true;
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	expect(await screen.findByText("The network can't be read.")).toBeVisible();
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
@@ -1676,7 +1679,7 @@ test("unticking the watched measure does not take an older answer of another for
 	await open();
 	await settle();
 	run.computing = [];
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	await waitFor(() =>
 		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
 	);
@@ -1690,7 +1693,7 @@ test("unticking the watched measure does not take an older answer of another for
 
 	// Assert
 	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	expect(custom.reads).toBe(1);
 	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
 });
@@ -1727,7 +1730,7 @@ test("ticking a measure whose cached answer predates the backfill's end does not
 
 	// Assert
 	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	expect(custom.reads).toBe(1);
 });
 
@@ -1790,7 +1793,7 @@ test("a refused backfill read is told and not polled", async () => {
 	await open();
 	expect(await screen.findByText("Results are gone.")).toBeVisible();
 	for (let poll = 0; poll < 3; poll += 1)
-		await act(() => vi.advanceTimersByTimeAsync(5_000));
+		await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	expect(probes).toBe(1);
@@ -1859,7 +1862,7 @@ test("custom statistics are not read while the backfill runs, and show nothing m
 
 	// Act
 	run.computing = [];
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	await waitFor(() =>
@@ -1888,14 +1891,14 @@ test("a backfill read failing after it reported computing lets the custom statis
 	expect(custom.reads).toBe(0);
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	await waitFor(() =>
 		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
 	);
 	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	expect(probes).toBe(3);
 });
 
@@ -1926,11 +1929,11 @@ test("a provisional custom read that failed is read again once the backfill ends
 	);
 	await open();
 	await waitFor(() => expect(probes).toBe(1));
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	await waitFor(() => expect(customReads).toBe(1));
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	await waitFor(() =>
@@ -2054,7 +2057,7 @@ test("a custom statistic on a type offered no measure still waits on the run's b
 
 	// Act
 	run.computing = [];
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	await waitFor(() =>
@@ -2086,9 +2089,9 @@ test("a custom read started before the backfill ended is read again, though it f
 	);
 	await open();
 	await waitFor(() => expect(customReads).toBe(1));
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	run.computing = [];
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Act
 	release();
@@ -2141,7 +2144,7 @@ test("each version of the run read before the backfill ended is read again once 
 	await waitFor(() => expect(reads).toEqual(["v7", "v8"]));
 	await moveRowsTo("v7");
 	busy = false;
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	await waitFor(() => expect(reads).toEqual(["v7", "v8", "v7"]));
 
 	// Act
@@ -2197,7 +2200,7 @@ test("a version whose re-read failed is read once more, not twice, when it is th
 	await waitFor(() => expect(reads).toEqual(["v7", "v8"]));
 	await moveRowsTo("v7");
 	busy = false;
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	expect(await screen.findByText("Not now.")).toBeVisible();
 	await moveRowsTo("v8");
 	await waitFor(() =>
@@ -2211,7 +2214,7 @@ test("a version whose re-read failed is read once more, not twice, when it is th
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
 	);
-	await act(() => vi.advanceTimersByTimeAsync(2_000));
+	await act(async () => vi.advanceTimersByTimeAsync(2_000));
 	expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("—");
 	expect(reads).toEqual(["v7", "v8", "v7", "v8", "v7"]);
 });
@@ -2238,7 +2241,7 @@ test("a custom read refused after it answered shows its values no more", async (
 
 	// Act
 	expired = true;
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			predicate: ({ queryKey }) =>
 				String(queryKey[0]).endsWith("/results/derived-values"),
@@ -2277,7 +2280,7 @@ test("a measure read refused after it answered shows its values no more", async 
 
 	// Act
 	expired = true;
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	expect(await screen.findByText("The run's results are gone.")).toBeVisible();

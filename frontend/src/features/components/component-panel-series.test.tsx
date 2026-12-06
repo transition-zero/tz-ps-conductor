@@ -159,7 +159,7 @@ async function multipart(request: Request): Promise<Record<string, string>> {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| {
 				entries?: { op: string; name: string; id?: string }[];
@@ -842,7 +842,7 @@ test("after the series is removed from Edit's Open, Edit shows the field's own v
 	await user.click(edit.getByRole("button", { name: "Open P max pu" }));
 	const series = within(await screen.findByRole("region", { name: "Z2 wind" }));
 	await series.findByRole("grid");
-	await user.click(series.getByRole("button", { name: "Remove" }));
+	await user.click(series.getByRole("button", { name: "Remove series" }));
 	await user.click(
 		within(await screen.findByRole("dialog")).getByRole("button", {
 			name: "Remove series",
@@ -985,7 +985,7 @@ async function removeSeriesInEdit(user: Awaited<ReturnType<typeof open>>) {
 	await user.click(edit.getByRole("button", { name: "Open P max pu" }));
 	const series = within(await screen.findByRole("region", { name: "Z2 wind" }));
 	await series.findByRole("grid");
-	await user.click(series.getByRole("button", { name: "Remove" }));
+	await user.click(series.getByRole("button", { name: "Remove series" }));
 	await user.click(
 		within(await screen.findByRole("dialog")).getByRole("button", {
 			name: "Remove series",

@@ -29,7 +29,6 @@ from tz_ps_models import (
     ExpressionMode,
     ExtendedFloat,
     FailureReason,
-    FilterMatch,
     ImportFailureReason,
     ImportPhase,
     ImportStatus,
@@ -44,6 +43,7 @@ from tz_ps_models import (
     ProblemSeverity,
     ReferenceKind,
     ReferenceStrength,
+    RunFact,
     RunLogLine,
     RunWarning,
     SeriesSupport,
@@ -54,6 +54,8 @@ from tz_ps_models import (
     TypeSection,
     TypeVisibility,
     ValueType,
+    View,
+    ViewPreset,
     WorkflowRunStatus,
     WorkflowVersionInfo,
     validate_addressable_name,
@@ -64,6 +66,7 @@ from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.expressions import AttributeKind
+from tz_ps_models.query_body import FilterCondition, QueryBody
 from tz_ps_models.values import MetadataValue, normalise_extended_float
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow import SAVE_TITLE
@@ -892,6 +895,21 @@ class FrameworkPage(BaseModel):
     items: list[Framework]
 
 
+class ViewPresetPage(BaseModel):
+    items: list[ViewPreset]
+
+
+class ViewPage(BaseModel):
+    items: list[View]
+    total: int
+
+
+class ViewOrder(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[Annotated[str, Field(min_length=1)]]
+
+
 class Capability(BaseModel):
     is_available: bool
     reason: CapabilityReason
@@ -1079,6 +1097,7 @@ class Run(BaseModel):
     method: str
     solve_params: dict[str, JsonValue]
     warnings: list[RunWarning]
+    facts: list[RunFact]
 
 
 class RunPage(BaseModel):
@@ -1597,44 +1616,11 @@ class GroupLimit(BaseModel):
     other: bool = False
 
 
-class FilterConditionOperator(StrEnum):
-    IN = "in"
-    NOT_IN = "not in"
-    GREATER = ">"
-    GREATER_EQUAL = ">="
-    LESS = "<"
-    LESS_EQUAL = "<="
-    EQUAL = "="
-    NOT_EQUAL = "!="
-
-
-class FilterCondition(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    key: Annotated[str, Field(min_length=1)]
-    operator: FilterConditionOperator
-    values: list[str | None]
-
-
-class ValueFilter(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    component_type: Annotated[str, Field(min_length=1)]
-    match: FilterMatch = FilterMatch.ALL
-    conditions: list[FilterCondition] = []
-
-
-class ValueQuery(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    expression: Annotated[str, Field(min_length=1)] = ""
-    group_by: Annotated[list[Annotated[str, Field(min_length=1)]], Field(max_length=3)] = []
-    aggregate: Aggregate = Aggregate.SUM
-    over_time: OverTime | None = None
+class ValueQuery(QueryBody):
     time: TimeWindow | None = None
     limits: dict[str, GroupLimit] = {}
     split_by_sign: bool = False
-    filter: ValueFilter | None = None
+    page_conditions: list[FilterCondition] = []
 
 
 class ReducedTime(BaseModel):
@@ -1665,6 +1651,14 @@ class GroupedSeries(BaseModel):
         return [normalise_extended_float(value) for value in values]
 
 
+class GroupedColumn(BaseModel):
+    expression: str
+    unit: str | None
+    component_types: list[str]
+    series: list[GroupedSeries]
+    time: ReducedTime | None
+
+
 class GroupedValues(BaseModel):
     version_id: str
     results_run_id: str | None
@@ -1676,6 +1670,8 @@ class GroupedValues(BaseModel):
     time: ReducedTime | None
     keys: list[GroupKey]
     series: list[GroupedSeries]
+    ignored_page_keys: list[str]
+    columns: list[GroupedColumn]
 
 
 class PreviewedComponent(BaseModel):

@@ -23,7 +23,7 @@ on:
   workflow_call:
     inputs:
       os:
-        description: ubuntu-latest, windows-latest, macos-15 (a PR) or macos-self-hosted (the nightly)
+        description: ubuntu-latest, windows-latest, macos-15 or macos-self-hosted
         type: string
         required: true
       pythons:
@@ -39,7 +39,7 @@ on:
         type: boolean
         default: false
       common:
-        description: Whether to run the jobs every change runs, all but the three optional ones
+        description: Whether to run the jobs every change runs, all but the optional ones
         type: boolean
         default: true
       postgresql:
@@ -92,6 +92,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Stop the PostgreSQL servers an ended job left
+        if: inputs.os == 'macos-self-hosted'
+        run: ci_scripts/discard_leaked_postgresql.sh
+
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -137,6 +141,10 @@ jobs:
         shard: ${{ fromJSON(inputs.os == 'macos-self-hosted' && '[""]' || '["1/4", "2/4", "3/4", "4/4"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Stop the PostgreSQL servers an ended job left
+        if: inputs.os == 'macos-self-hosted'
+        run: ci_scripts/discard_leaked_postgresql.sh
 
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -240,6 +248,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Stop the PostgreSQL servers an ended job left
+        if: inputs.os == 'macos-self-hosted'
+        run: ci_scripts/discard_leaked_postgresql.sh
+
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -269,6 +281,10 @@ jobs:
         python: ${{ fromJSON(inputs.pythons) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Stop the PostgreSQL servers an ended job left
+        if: inputs.os == 'macos-self-hosted'
+        run: ci_scripts/discard_leaked_postgresql.sh
 
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0

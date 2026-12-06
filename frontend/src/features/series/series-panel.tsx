@@ -8,6 +8,8 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	type Ref,
+	type RefObject,
+	useCallback,
 	useContext,
 	useEffect,
 	useLayoutEffect,
@@ -27,8 +29,8 @@ import {
 } from "@/components/data-grid";
 import { PopupContainer } from "@/components/popup-container";
 import { SetCellsDialog } from "@/components/set-cells-dialog";
+import { TooltipButton } from "@/components/tooltip-button";
 import { PanelHeader } from "@/features/component-panel/panel-header";
-import { useTypeName } from "@/features/component-panel/use-type-name";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
 	axisFingerprint,
@@ -83,6 +85,7 @@ import {
 import { problemOf } from "@/lib/errors";
 import { shownNumber } from "@/lib/format-number";
 import { unguardFormula } from "@/lib/formula-guard";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button, buttonVariants } from "@/ui/button";
 import {
@@ -173,10 +176,6 @@ export function SeriesPanel({
 	const reads = useDraftAccess() === "reader";
 	const locked = readOnly || reads;
 	const component = row.key;
-	const typeName = useTypeName(
-		description.url_token,
-		description.component_type,
-	);
 	const {
 		axisChanged,
 		read,
@@ -202,6 +201,7 @@ export function SeriesPanel({
 		savedSteps,
 		timesteps,
 		readOnly,
+		run: runId,
 	});
 	const number = useVersionNumber(
 		project,
@@ -217,8 +217,16 @@ export function SeriesPanel({
 	// dialog goes when another tab replaces it.
 	const [loadBound, setLoadBound] = useState<{
 		createId: string | null | undefined;
+		version: string;
 	}>();
-	if (loadBound !== undefined && (!writable || loadBound.createId !== binding))
+	// A move to another version is left to the effect below, which says so; this close
+	// would swallow it silently.
+	const loadMoved = loadBound !== undefined && loadBound.version !== version;
+	if (
+		loadBound !== undefined &&
+		!loadMoved &&
+		(!writable || loadBound.createId !== binding)
+	)
 		setLoadBound(undefined);
 	const [copyBound, setCopyBound] = useState<{
 		createId: string | null | undefined;
@@ -276,14 +284,22 @@ export function SeriesPanel({
 							return;
 						}
 						setDropped(only);
-						setLoadBound({ createId: binding });
+						setLoadBound({ createId: binding, version });
 					},
 				},
 	);
 	const openLoad = () => {
 		setDropped(undefined);
-		setLoadBound({ createId: binding });
+		setLoadBound({ createId: binding, version });
 	};
+	useEffect(() => {
+		if (!loadMoved) return;
+		setLoadBound(undefined);
+		toast.add({
+			title: t`The network moved to another version, so Load CSV was closed. Open it again.`,
+			type: "warning",
+		});
+	}, [loadMoved, t]);
 	useEffect(() => {
 		if (
 			removeBound !== undefined &&
@@ -319,15 +335,18 @@ export function SeriesPanel({
 		: Math.max(0, invalidCells(record) - bad.length);
 
 	const unitPart = field.unit === null ? [] : [field.unit];
-	const steps = shown?.length ?? savedSteps ?? timesteps?.length ?? 0;
+	const steps = shown?.length ?? savedSteps ?? timesteps?.length;
 	const axisLabels = labels ?? timesteps;
 	const isHourly = useMemo(
 		() => axisLabels !== undefined && hourly(axisLabels),
 		[axisLabels],
 	);
-	const lengthText = isHourly
-		? plural(steps, { one: "# hourly step", other: "# hourly steps" })
-		: plural(steps, { one: "# step", other: "# steps" });
+	const lengthText =
+		steps === undefined
+			? undefined
+			: isHourly
+				? plural(steps, { one: "# hourly step", other: "# hourly steps" })
+				: plural(steps, { one: "# step", other: "# steps" });
 	const versionText =
 		number === undefined ? undefined : t`Version ${i18n.number(number)}`;
 	const outputText =
@@ -347,7 +366,7 @@ export function SeriesPanel({
 				? versionText === undefined
 					? []
 					: [versionText]
-				: [lengthText]),
+				: []),
 	].join(" · ");
 
 	const failure = landing
@@ -365,6 +384,15 @@ export function SeriesPanel({
 		statistics === undefined ||
 		labels === undefined ||
 		(output && runId === undefined);
+	const grid = useRef<DataGridHandle>(null);
+	const fileName = `${component}-${field.name}`;
+	const table = seriesTable(description.component_type, field.name);
+	const download = () => {
+		if (grid.current === null) return;
+		grid.current.exportCsv({ fileName, allColumns: true });
+		track("results_exported", { what: "series", table });
+	};
+	const bodyShown = failure === undefined && !loading && !stale;
 
 	return (
 		<>
@@ -372,11 +400,40 @@ export function SeriesPanel({
 				glyph={description.display.glyph}
 				title={row.body.name}
 				subtitle={subtitle}
+				subtitleEnd={lengthText}
 				tag={locked && <Badge variant="outline">{t`Read-only`}</Badge>}
-				typeName={typeName}
 				headingId={headingId}
 				onClose={onClose}
 				onBack={onBack}
+				actions={
+					bodyShown && (
+						<>
+							<TooltipButton
+								type="button"
+								variant="ghost"
+								size="icon-sm"
+								label={t`Download CSV`}
+								side="bottom"
+								onClick={download}
+							>
+								<Download />
+							</TooltipButton>
+							{!locked && (
+								<TooltipButton
+									type="button"
+									variant="ghost"
+									size="icon-sm"
+									label={t`Remove series`}
+									side="bottom"
+									disabled={!writable || writes === undefined}
+									onClick={() => setRemoveBound({ createId: binding })}
+								>
+									<Trash2Icon />
+								</TooltipButton>
+							)}
+						</>
+					)
+				}
 			/>
 			<span role="status" className="sr-only">
 				{failure === undefined && loading ? t`Reading the series…` : ""}
@@ -429,15 +486,12 @@ export function SeriesPanel({
 						writes={writable ? writes : undefined}
 						statistics={statistics}
 						chartSeries={chartSeries}
-						fileName={`${component}-${field.name}`}
-						table={seriesTable(description.component_type, field.name)}
+						grid={grid}
+						onDownload={download}
 						readOnly={locked}
 						earlier={earlier}
 						onLoad={openLoad}
 						onCopy={() => setCopyBound({ createId: binding })}
-						onRemove={
-							locked ? undefined : () => setRemoveBound({ createId: binding })
-						}
 						unavailable={
 							!locked && !writable
 								? kept
@@ -461,9 +515,9 @@ export function SeriesPanel({
 			</div>
 			{writable && labels !== undefined && (
 				<LoadSeriesDialog
-					open={loadBound !== undefined}
+					open={loadBound !== undefined && !loadMoved}
 					onOpenChange={(open) =>
-						setLoadBound(open ? { createId: binding } : undefined)
+						setLoadBound(open ? { createId: binding, version } : undefined)
 					}
 					project={project}
 					network={network}
@@ -550,13 +604,12 @@ function SeriesPanelBody({
 	writes,
 	statistics,
 	chartSeries,
-	fileName,
-	table,
+	grid,
+	onDownload,
 	readOnly,
 	earlier,
 	onLoad,
 	onCopy,
-	onRemove,
 	editor,
 	unavailable,
 }: {
@@ -575,13 +628,12 @@ function SeriesPanelBody({
 	writes: SeriesWrites | undefined;
 	statistics: SeriesStatistics;
 	chartSeries: Parameters<typeof SeriesChart>[0]["series"];
-	fileName: string;
-	table: string;
+	grid: RefObject<DataGridHandle | null>;
+	onDownload: () => void;
 	readOnly: boolean;
 	earlier: boolean;
 	onLoad: () => void;
 	onCopy: () => void;
-	onRemove: (() => void) | undefined;
 	// The full page for this attribute, filtered to the component.
 	editor: LinkProps;
 	// Why changes are off, where they are.
@@ -589,16 +641,34 @@ function SeriesPanelBody({
 }) {
 	const { t } = useLingui();
 	const container = useContext(PopupContainer);
-	const grid = useRef<DataGridHandle>(null);
 	const editable = writes !== undefined;
 	// Before the grid takes columns without editors, which an open editor would outlive.
 	useLayoutEffect(() => {
 		if (!editable) grid.current?.cancelEdit();
-	}, [editable]);
+	}, [editable, grid]);
 	const [goTo, setGoTo] = useState<{ rowId: string; colId: string }>();
+	// The first step of the bucket under the pointer, the one its readout dates.
+	const [hovered, setHovered] = useState<number | null>(null);
+	const hover = useCallback((from: number | null) => setHovered(from), []);
+	useEffect(() => {
+		if (hovered !== null) grid.current?.scrollToRow(String(hovered));
+	}, [hovered, grid]);
 	const viewport = useRef<HTMLDivElement>(null);
 	const above = useRef<HTMLDivElement>(null);
 	const [gridHeight, setGridHeight] = useState(MIN_GRID_HEIGHT);
+	const footer = useRef<HTMLDivElement>(null);
+	const [narrow, setNarrow] = useState(false);
+	useLayoutEffect(() => {
+		const bar = footer.current;
+		if (bar === null) return;
+		// jsdom has no layout and measures 0: keep the wide default there.
+		const update = () =>
+			setNarrow(bar.clientWidth > 0 && bar.clientWidth < NARROW_FOOTER);
+		update();
+		const watch = new ResizeObserver(update);
+		watch.observe(bar);
+		return () => watch.disconnect();
+	}, []);
 	// The grid fills what the statistics and chart leave, and keeps a usable height in a
 	// short panel, which then scrolls.
 	useLayoutEffect(() => {
@@ -634,16 +704,18 @@ function SeriesPanelBody({
 								}
 							/>
 						)}
-						<SeriesPanelStatistics statistics={statistics} />
+						<SeriesPanelStatistics statistics={statistics} narrow={narrow} />
 						<SeriesChart
 							title={title}
 							unit={field.unit}
 							labels={labels}
 							series={chartSeries}
 							height={200}
+							compactReadout
 							onWindowChange={(window) =>
 								grid.current?.scrollToRow(String(window?.offset ?? 0))
 							}
+							onHover={hover}
 						/>
 					</div>
 					<div style={{ height: gridHeight }} className="flex flex-col">
@@ -659,11 +731,15 @@ function SeriesPanelBody({
 							writes={writes}
 							focusCell={goTo}
 							onFocusCellUsed={() => setGoTo(undefined)}
+							hovered={hovered}
 						/>
 					</div>
 				</div>
 			</ScrollArea>
-			<div className="flex shrink-0 flex-wrap items-center gap-2 border-t px-4 py-3">
+			<div
+				ref={footer}
+				className="flex shrink-0 flex-wrap items-center gap-2 border-t px-4 py-3"
+			>
 				{readOnly && (
 					<span className="text-foreground-secondary text-sm">
 						{earlier
@@ -682,17 +758,53 @@ function SeriesPanelBody({
 					</span>
 				)}
 				{!readOnly && (
-					<Button
-						variant="outline"
-						size="sm"
-						disabled={writes === undefined}
-						onClick={onLoad}
-					>
-						<FileUpIcon />
-						{t`Load CSV`}
-					</Button>
+					<div className="flex">
+						<Button
+							variant="outline"
+							size="sm"
+							className="rounded-e-none"
+							disabled={writes === undefined}
+							onClick={onLoad}
+						>
+							<FileUpIcon />
+							{t`Load CSV`}
+						</Button>
+						<DropdownMenu>
+							<DropdownMenuTrigger
+								render={
+									<Button
+										variant="outline"
+										size="icon-sm"
+										className="rounded-s-none border-s-0"
+										aria-label={t`More ways to load or save`}
+									/>
+								}
+							>
+								<ChevronDown />
+							</DropdownMenuTrigger>
+							<DropdownMenuContent
+								container={container}
+								align="start"
+								className="w-max"
+							>
+								{narrow && (
+									<DropdownMenuItem
+										disabled={writes === undefined}
+										onClick={onCopy}
+									>
+										<CopyIcon />
+										{t`Copy from…`}
+									</DropdownMenuItem>
+								)}
+								<DropdownMenuItem onClick={onDownload}>
+									<Download />
+									{t`Download CSV`}
+								</DropdownMenuItem>
+							</DropdownMenuContent>
+						</DropdownMenu>
+					</div>
 				)}
-				{!readOnly && (
+				{!readOnly && !narrow && (
 					<Button
 						variant="outline"
 						size="sm"
@@ -703,41 +815,14 @@ function SeriesPanelBody({
 						{t`Copy from…`}
 					</Button>
 				)}
-				{onRemove !== undefined && (
-					<Button
-						variant="outline"
-						size="sm"
-						disabled={writes === undefined}
-						onClick={onRemove}
-					>
-						<Trash2Icon />
-						{t`Remove`}
-					</Button>
-				)}
-				<span className="ms-auto">
-					<DropdownMenu>
-						<DropdownMenuTrigger
-							render={<Button variant="outline" size="sm" />}
-						>
-							<Download />
-							{t`Download`}
-							<ChevronDown className="text-muted-foreground" />
-						</DropdownMenuTrigger>
-						<DropdownMenuContent container={container} align="end">
-							<DropdownMenuItem
-								onClick={() => {
-									if (grid.current === null) return;
-									grid.current.exportCsv({ fileName, allColumns: true });
-									track("results_exported", { what: "series", table });
-								}}
-							>
-								{t`CSV`}
-							</DropdownMenuItem>
-						</DropdownMenuContent>
-					</DropdownMenu>
-				</span>
-				<Link {...editor} className={buttonVariants({ size: "sm" })}>
-					{t`Open in editor`}
+				<Link
+					{...editor}
+					className={cn(
+						buttonVariants({ variant: "outline", size: "sm" }),
+						"ms-auto",
+					)}
+				>
+					{t`Open`}
 					<SquareArrowOutUpRightIcon />
 				</Link>
 			</div>
@@ -746,6 +831,10 @@ function SeriesPanelBody({
 }
 
 const VALUE = "value";
+
+// Below this footer width, the statistics show two tiles and Copy from… moves into
+// Load's menu.
+const NARROW_FOOTER = 384;
 
 const NO_CELLS: SeriesCells = {};
 
@@ -760,6 +849,7 @@ export function SeriesPanelValues({
 	writes,
 	focusCell,
 	onFocusCellUsed,
+	hovered = null,
 	ref,
 }: {
 	field: FieldDescription;
@@ -776,6 +866,7 @@ export function SeriesPanelValues({
 	writes?: SeriesWrites;
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
+	hovered?: number | null;
 	ref?: Ref<DataGridHandle>;
 }) {
 	const { t, i18n } = useLingui();
@@ -922,6 +1013,12 @@ export function SeriesPanelValues({
 		],
 		[field.name, field.unit, t, i18n, editable],
 	);
+	const rowClasses = useMemo(
+		() => ({
+			"bg-brand-soft!": (row: SeriesValueRow) => Number(row.id) === hovered,
+		}),
+		[hovered],
+	);
 	const clearText = fallback === undefined ? undefined : String(fallback);
 	const menu =
 		editing &&
@@ -991,6 +1088,7 @@ export function SeriesPanelValues({
 					columns={columns}
 					rows={rows}
 					rowId={rowIdOf}
+					rowClasses={rowClasses}
 					focusCell={focusCell}
 					onFocusCellUsed={onFocusCellUsed}
 					cellRange

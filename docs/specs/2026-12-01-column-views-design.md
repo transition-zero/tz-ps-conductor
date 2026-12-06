@@ -37,10 +37,10 @@ never shows statistics (decision 6).
 6. The Results view replaces the Results switch; after a solve, output columns are ordinary columns in the Columns popover, and ticking one beside inputs reads Custom. After a solve Default columns adds the default outputs and no statistics (owner ruling, 2 December 2026); before one it is inputs only.
 7. Results and Statistics keep the identity columns only; Statistics includes custom statistics.
 8. A view writes the column set; any other set reads Custom.
-9. Default columns is kept.
+9. Default columns is kept, as the view **Default**, first in the View dropdown (amended by the owner, 3 December 2026; it was its own menu entry and a button at the foot of Columns).
 10. User-saved views are the last rung of this epic.
-11. The picker is a View select in the toolbar beside Columns.
-12. The active view is derived from the stored column set, not stored. With no stored choice, Default columns is named first; otherwise views that tie go to the first in menu order, so picking Modified can read Essential.
+11. The picker is a View dropdown at the top of the Columns popover, and the toolbar holds one button, "Columns · <view>" (amended by the owner, 3 December 2026, after a toolbar View select beside Columns; the placement follows the earlier design prototype, moved from its footer to the top).
+12. The active view is derived from the stored column set, not stored. With no stored choice, Default is named first; otherwise views that tie go to the first in menu order, so picking Modified can read Essential.
 
 ## How the views are derived
 
@@ -100,7 +100,7 @@ The Map draws a table only for a framework that declares buses (PyPSA today).
 
 - **One choice, one set of views.** The Map's component table reads and writes the same
   stored choice as the Components grid, and offers the same View picker, saved views
-  included, beside its Columns popover. Both tables work out their series
+  included, in its Columns popover. Both tables work out their series
   (`useTypeSeries`: the version's saved series, with the draft's added and without its
   removed) and their columns and views (`useColumnViews`) in the same hooks, in
   `frontend/src/features/components/`, so a view picked in one is the view the other
@@ -111,14 +111,16 @@ The Map draws a table only for a framework that declares buses (PyPSA today).
   read shows the table's read error, where before it showed the inputs.
 - **Reads.** The View picker waits for the framework's types on every version, as the
   views' identity columns and statistics need them. On an earlier version the rows show
-  without them, as before, so where that read fails the picker stays disabled, but
-  focusable, and says "Couldn't read the component types." in its tooltip. A read that
+  without them, as before, so while that read is pending or where it fails the View
+  field in Columns is disabled and Columns offers "Default columns" in its footer, so a
+  column choice can still be undone; where it fails the field stays focusable and says
+  "Couldn't read the component types." in its tooltip. A read that
   fails again after it once answered keeps what it answered, a re-read not found among
   them: a version gone since is the page's to find. While the table is closed, nothing
   is read for its statistics.
-- **Toolbar.** "View:" is read only by a screen reader below 48rem, as on the grid. The
-  Map table's toolbar also holds the type strip, the bus filter's chip and its actions,
-  so below 36rem the picker drops the view's name and its chevron, and the chip keeps
+- **Toolbar.** "Columns ·" is read only by a screen reader below 48rem, as on the grid.
+  The Map table's toolbar also holds the type strip, the bus filter's chip and its
+  actions, so below 36rem the Columns button drops the view's name and its chevron, and the chip keeps
   only its Clear button (the map draws the bus's name in its own chip). The type strip
   keeps 140px or more from 360px wide, and 100px at 320px.
 - **Full view.** The Map's Full view is a modal, so the toasts (a saved view's, a delete's
@@ -127,10 +129,11 @@ The Map draws a table only for a framework that declares buses (PyPSA today).
 
 ## Saved views
 
-- **Menu.** The View menu lists the type's saved views in a "Saved views" group after the
-  built-in views and before Default columns, each with its column count. Below them,
-  "Save view…" opens a dialog that names the current set, and "Rename view" and
-  "Delete view" are submenus of the saved views. Ties go to the first in menu order, so a
+- **Menu.** The View dropdown lists the type's saved views in a "Saved views" group after
+  the built-in views, each with its column count. Each saved view has a rename and a
+  delete action beside it, shown on hover or keyboard focus and always on a touch screen.
+  While the columns read Custom, "Save current columns as a view…" under the dropdown
+  opens a dialog that names the current set. Ties go to the first in menu order, so a
   saved view with Essential's columns is checked beside Essential and the trigger reads
   Essential.
 - **Store.** One localStorage key, `conductor:column-views`, through zustand `persist`
@@ -150,11 +153,10 @@ The Map draws a table only for a framework that declares buses (PyPSA today).
   menu gives a built-in view, or "Custom", is refused. A name already used asks before
   it replaces that view: the dialog says so and its button reads Replace. Rename onto
   another view's name asks the same. A name the menu cuts short shows in full on hover,
-  on a view that cannot be picked too, and the Rename view and Delete view items are
-  named "Rename <name>" and "Delete <name>". An open Rename view or Delete view submenu
-  keeps the views as it listed them on opening, and stays open where another tab deletes
-  the last of them, so a view another tab changes meanwhile
-  is refused, not acted on in its new form.
+  on a view that cannot be picked too, which keeps its rename and delete actions, named
+  "Rename <name>" and "Delete <name>". The open dropdown keeps each saved view as it
+  first listed it, so a view another tab changes meanwhile is refused, not acted on in
+  its new form.
 - **Every write decides on what storage holds now,** not on what the tab last rendered,
   as another tab may have written since. Replace writes only where the view it would
   replace is still the one the person was asked about; otherwise it asks again. A rename
@@ -165,7 +167,7 @@ The Map draws a table only for a framework that declares buses (PyPSA today).
   written by a later save of another scope, and is let go once another tab changes that
   scope or clears or removes the views, or a later write of it is stored. An accepted
   write records nothing of the kind, so a view another tab deletes stays deleted here.
-- **Delete** acts only on the view as the submenu showed it (same name and columns); one
+- **Delete** acts only on the view as the dropdown first listed it (same name and columns); one
   another tab replaced or renamed, in case alone too, is not deleted, and a warning says
   so. It has an Undo, offered only where the browser stored the delete. It puts the
   view back before the view that followed it, else after the one before it, else last,
@@ -207,9 +209,8 @@ The Map draws a table only for a framework that declares buses (PyPSA today).
   All, as hard-coded lists for 8 PyPSA types with a fallback to every input. It treats
   `start_up_cost` and `min_up_time` as "rarely needed", the opposite of a Unit Commitment
   view. Its menu (presets with a column count and a check) and its "Custom" label for a
-  set that matches no view carry over. Its placement, a View dropdown in the Columns
-  popover's footer, does not: the picker is a View select in the toolbar beside Columns
-  (decision 11). Saved views exist in its code but are not shown; they are keyed by type
+  set that matches no view carry over, and so does its placement, a View dropdown inside
+  the Columns popover, moved from its footer to the top (decision 11). Saved views exist in its code but are not shown; they are keyed by type
   only, not framework, and have no version.
 - **The metadata is uneven across frameworks.** `FieldDescription` carries `required`,
   `default`, `is_output`, `series_support`, `default_rank`, `group` and `paired_input`
