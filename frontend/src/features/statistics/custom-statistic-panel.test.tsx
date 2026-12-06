@@ -23,9 +23,11 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
+import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { arrange, NETWORK } from "@/test/components";
 import { gridText } from "@/test/grid-text";
+import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
 	fireEvent,
@@ -56,6 +58,20 @@ const OTHER_TAB: DerivedValue = {
 	expression: 'sum(supply(Generator[carrier="gas"])) / sum(supply(Generator))',
 	unit: "%",
 	description: "",
+};
+
+const BROKEN: DerivedValue = {
+	name: "Broken",
+	expression: "sum(Generator.p_nomm)",
+	unit: "",
+	description: "",
+};
+
+const BROKEN_PROBLEM: ConstraintCheckProblem = {
+	severity: "error",
+	message: "Generator has no attribute p_nomm.",
+	position: 4,
+	end: 20,
 };
 
 const VALUES: Record<string, number> = {
@@ -95,6 +111,8 @@ interface SetUp {
 	derived?: DerivedValue[];
 	// Answers the version's derived-values read in place of its values.
 	refuseSaved?: () => Response | undefined;
+	// Answers the check's `call`th request (from 0) in place of its problems.
+	refuseCheck?: (call: number) => Response | undefined;
 	preview?: Pick<DerivedValueResult, "value" | "problem">;
 	refuseWrite?: () => Response | undefined;
 	unversioned?: boolean;
@@ -118,6 +136,7 @@ function setUp({
 	held = {},
 	derived = [WIND_SHARE],
 	refuseSaved,
+	refuseCheck,
 	preview = { value: figure(1250), problem: null },
 	refuseWrite,
 	unversioned = false,
@@ -136,7 +155,9 @@ function setUp({
 	const state = {
 		version: "v7",
 		derived,
-		run: solved ? "run-1" : null,
+		run: solved ? "run-1" : (null as string | null),
+		// The current network's read fails while this is set.
+		networkFails: false,
 	};
 	const calls = {
 		checks: [] as NetworkDerivedValues[],
@@ -151,6 +172,12 @@ function setUp({
 		}),
 		getGetNetworkMockHandler(({ request }) => {
 			const asked = new URL(request.url).searchParams.get("version");
+			if (asked === null && state.networkFails)
+				throw problem(
+					500,
+					"/problems/internal",
+					"The warehouse did not answer.",
+				);
 			return asked === null
 				? {
 						...network,
@@ -218,6 +245,8 @@ function setUp({
 		getCheckNetworkDerivedValuesMockHandler(async ({ request }) => {
 			const body = (await request.json()) as NetworkDerivedValues;
 			calls.checks.push(body);
+			const refusal = refuseCheck?.(calls.checks.length - 1);
+			if (refusal !== undefined) throw refusal;
 			const last = body.derived_values.length - 1;
 			return {
 				derived_values: body.derived_values.map(({ name }, at) => ({
@@ -279,12 +308,16 @@ const builtInRows = () =>
 	gridText(screen.getByRole("grid", { name: "Built-in statistics" }));
 
 async function openOverview(location = NETWORK) {
-	await renderWithRouter({ initialLocation: location });
+	const rendered = await renderWithRouter({ initialLocation: location });
 	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	return rendered;
 }
 
-async function openTab(location = `${NETWORK}/statistics`) {
-	const rendered = await renderWithRouter({ initialLocation: location });
+async function openTab(location = `${NETWORK}/statistics`, browser = false) {
+	const rendered = await renderWithRouter({
+		initialLocation: location,
+		browser,
+	});
 	await screen.findByRole("heading", { level: 1, name: "Statistics" });
 	return rendered;
 }
@@ -1078,12 +1111,6 @@ test("an earlier version's tab offers no Add", async () => {
 
 test("a statistic the network already holds that the check refuses is named, and keeps Save off, as the save sends every one", async () => {
 	// Arrange
-	const BROKEN: DerivedValue = {
-		name: "Broken",
-		expression: "sum(Generator.p_nomm)",
-		unit: "",
-		description: "",
-	};
 	const { calls } = setUp({
 		derived: [WIND_SHARE, BROKEN],
 		held: {
@@ -1214,4 +1241,212 @@ test("when the saved values cannot be read, Preview is offered and works", async
 
 	// Assert
 	expect(await valueBox(dialog).findByText("1,250")).toBeVisible();
+});
+
+test("when a statistic the network holds keeps Save off, Reload reads the list again and checks against it", async () => {
+	// Arrange
+	const { calls, state } = setUp({
+		derived: [WIND_SHARE, BROKEN],
+		held: { Broken: [BROKEN_PROBLEM] },
+	});
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await within(dialog).findByText(
+		"Broken holds an error: Generator has no attribute p_nomm.",
+	);
+	state.version = "v9";
+	state.derived = [WIND_SHARE];
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	await waitFor(() => expect(save(dialog)).toBeEnabled());
+	expect(within(dialog).queryByText(/Broken holds an error/)).toBeNull();
+	await userEvent.click(save(dialog));
+	await waitFor(() => expect(calls.writes).toHaveLength(1));
+	expect(calls.writes[0]).toMatchObject({
+		ifMatch: '"v9"',
+		body: { derived_values: [WIND_SHARE, SOLAR] },
+	});
+});
+
+test("a check that failed can be asked again", async () => {
+	// Arrange
+	setUp({
+		refuseCheck: (call) =>
+			call === 0
+				? problem(503, "/problems/storage-unavailable", "The server is busy.")
+				: undefined,
+	});
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	expect(
+		await within(dialog).findByText("Couldn't check: The server is busy."),
+	).toBeVisible();
+	expect(save(dialog)).toBeDisabled();
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Check again" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(save(dialog)).toBeEnabled());
+});
+
+test("a save whose page could not be read again says it was saved, and Reload reads it again", async () => {
+	// Arrange
+	const { calls, state } = setUp();
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+	state.networkFails = true;
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(calls.writes).toHaveLength(1));
+	const toast = await screen.findByText(
+		"Saved the custom statistic, but couldn't refresh the page.",
+	);
+	expect(toast).toBeVisible();
+	expect(screen.queryByText("Custom statistic saved")).toBeNull();
+	await closed();
+	state.networkFails = false;
+	await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+	await waitFor(async () =>
+		expect(
+			within(
+				within(await card()).getByRole("list", { name: "Custom statistics" }),
+			)
+				.getAllByRole("listitem")
+				.at(-1),
+		).toHaveTextContent(`Solar output${SOLAR.expression}1,250MWh`),
+	);
+});
+
+test("going back with input asks first: Keep editing stays, and Discard leaves and closes the panel", async () => {
+	// Arrange
+	setUp();
+	const { router } = await openTab(`${NETWORK}/statistics`, true);
+	await act(async () => router.navigate({ href: NETWORK }));
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	const dialog = await addFromCard();
+	await fill(dialog, { unit: "MWh" });
+
+	// Act
+	await act(async () => router.history.back());
+
+	// Assert
+	const asking = await screen.findByRole("dialog", {
+		name: "Discard your input?",
+	});
+	expect(router.state.location.pathname).toBe(NETWORK);
+	await userEvent.click(
+		within(asking).getByRole("button", { name: "Keep editing" }),
+	);
+	expect(
+		within(await panel()).getByRole("textbox", { name: "unit" }),
+	).toHaveValue("MWh");
+	await act(async () => router.history.back());
+	await userEvent.click(
+		within(
+			await screen.findByRole("dialog", { name: "Discard your input?" }),
+		).getByRole("button", { name: "Discard" }),
+	);
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/statistics`),
+	);
+	await closed();
+});
+
+test("an open draft is behind the network once a statistic is saved", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "v7",
+		entries: [],
+		constraints: [
+			{
+				op: "update",
+				type: "custom_constraints",
+				name: "gas_cap",
+				patch: { expression: "sum(Generator.p_nom) <= 2500" },
+				before: { expression: "sum(Generator.p_nom) <= 2000" },
+			},
+		],
+		series: {},
+	});
+	setUp();
+	await openOverview();
+	await screen.findByRole("button", {
+		name: /· Draft · 1 change, open versions$/,
+	});
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await closed();
+	expect(
+		await screen.findByRole("button", { name: /Draft behind, open versions$/ }),
+	).toBeVisible();
+});
+
+test("an edit after the check passed keeps Save off until the new text is checked", async () => {
+	// Arrange
+	setUp();
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+	await waitFor(() => expect(save(dialog)).toBeEnabled());
+
+	// Act
+	await userEvent.type(
+		within(dialog).getByRole("textbox", { name: "expression" }),
+		" +",
+	);
+
+	// Assert
+	expect(save(dialog)).toBeDisabled();
+});
+
+test("the held statistics' errors stay listed while the edited text is checked again", async () => {
+	// Arrange
+	const { calls } = setUp({
+		derived: [WIND_SHARE, BROKEN],
+		held: { Broken: [BROKEN_PROBLEM] },
+	});
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await within(dialog).findByText(
+		"Broken holds an error: Generator has no attribute p_nomm.",
+	);
+	const listed = within(dialog).getByRole("alert");
+	const asked = calls.checks.length;
+
+	// Act
+	await userEvent.type(
+		within(dialog).getByRole("textbox", { name: "expression" }),
+		" + 1",
+	);
+
+	// Assert
+	expect(within(dialog).getByRole("alert")).toBe(listed);
+	await waitFor(() => expect(calls.checks.length).toBeGreaterThan(asked));
+	await waitFor(() =>
+		expect(
+			within(dialog).getByRole("textbox", { name: "expression" }),
+		).toHaveValue(`${SOLAR.expression} + 1`),
+	);
+	expect(within(dialog).getByRole("alert")).toBe(listed);
 });

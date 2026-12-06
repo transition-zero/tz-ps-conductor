@@ -5,6 +5,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
+import { useBlocker } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type {
 	DerivedValue,
@@ -23,7 +24,14 @@ import {
 	getGetRunQueryKey,
 	getGetRunQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import { DiscardDialog } from "@/features/component-panel/discard-dialog";
 import { ExpressionEditor } from "@/features/expressions/expression-editor";
 import { FloatingField } from "@/features/forms/floating-field";
@@ -71,6 +79,18 @@ export function CustomStatisticPanel() {
 	const opener = useCustomStatisticPanel((state) => state.opener);
 	const close = useCustomStatisticPanel((state) => state.close);
 	const [unsaved, setUnsaved] = useState(false);
+	// Read when a navigation asks, which may come before the next render.
+	const unsavedNow = useRef(false);
+	const reportUnsaved = useCallback((next: boolean) => {
+		unsavedNow.current = next;
+		setUnsaved(next);
+	}, []);
+	const blocker = useBlocker({
+		shouldBlockFn: ({ current, next }) =>
+			unsavedNow.current && current.pathname !== next.pathname,
+		withResolver: true,
+		enableBeforeUnload: false,
+	});
 	const [asking, setAsking] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
 	// The drawer returns the focus after Discard; the question must not take it back.
@@ -124,7 +144,7 @@ export function CustomStatisticPanel() {
 							project={target.project}
 							name={target.name}
 							nameId={nameId}
-							onUnsavedChange={setUnsaved}
+							onUnsavedChange={reportUnsaved}
 							onSubmittingChange={setSubmitting}
 							onCancel={requestClose}
 							onDone={close}
@@ -133,13 +153,20 @@ export function CustomStatisticPanel() {
 				</DrawerContent>
 			</Drawer>
 			<DiscardDialog
-				open={asking}
+				open={asking || blocker.status === "blocked"}
 				finalFocus={() => !discarding.current}
-				onKeep={() => setAsking(false)}
+				onKeep={() => {
+					setAsking(false);
+					blocker.reset?.();
+				}}
 				onDiscard={() => {
 					discarding.current = true;
 					setAsking(false);
 					close();
+					if (blocker.status === "blocked") {
+						unsavedNow.current = false;
+						blocker.proceed();
+					}
 				}}
 			/>
 		</>
@@ -195,9 +222,10 @@ function refresh(queryClient: QueryClient, project: string, name: string) {
 		queryClient,
 		getGetNetworkDerivedValueResultsQueryKey(project, name)[0],
 	);
-	return queryClient.invalidateQueries({
-		queryKey: getGetNetworkQueryKey(project, name),
-	});
+	return queryClient.invalidateQueries(
+		{ queryKey: getGetNetworkQueryKey(project, name) },
+		{ throwOnError: true },
+	);
 }
 
 function CustomStatisticForm({
@@ -236,6 +264,27 @@ function CustomStatisticForm({
 					?.version_number
 			: undefined;
 
+	// The save has landed, so a page that cannot be read again is said, not refused.
+	const refreshOrSay = async (): Promise<boolean> => {
+		try {
+			await refresh(queryClient, project, networkName);
+			return true;
+		} catch {
+			const id: string = toast.add({
+				title: t`Saved the custom statistic, but couldn't refresh the page.`,
+				type: "error",
+				actionProps: {
+					children: t`Reload`,
+					onClick: () => {
+						toast.close(id);
+						void refreshOrSay();
+					},
+				},
+			});
+			return false;
+		}
+	};
+
 	const form = useForm({
 		defaultValues: { name: "", expression: "", unit: "", description: "" },
 		onSubmit: async ({ value }) => {
@@ -248,21 +297,27 @@ function CustomStatisticForm({
 			refuse(undefined);
 			onSubmittingChange(true);
 			try {
-				await write.mutateAsync({
-					project,
-					name: networkName,
-					data: {
-						derived_values: [...base.derived, statistic],
-						title: t`Add custom statistic ${statistic.name}`,
-					},
-				});
-				await refresh(queryClient, project, networkName);
-				toast.add({ title: t`Custom statistic saved`, type: "success" });
+				try {
+					await write.mutateAsync({
+						project,
+						name: networkName,
+						data: {
+							derived_values: [...base.derived, statistic],
+							title: t`Add custom statistic ${statistic.name}`,
+						},
+					});
+				} catch (error) {
+					refuse(
+						refusalOf(
+							error,
+							t`Could not save the custom statistic. Try again.`,
+						),
+					);
+					return;
+				}
+				if (await refreshOrSay())
+					toast.add({ title: t`Custom statistic saved`, type: "success" });
 				onDone();
-			} catch (error) {
-				refuse(
-					refusalOf(error, t`Could not save the custom statistic. Try again.`),
-				);
 			} finally {
 				onSubmittingChange(false);
 			}
@@ -286,6 +341,8 @@ function CustomStatisticForm({
 		check,
 		others,
 		canSave: checked,
+		failed: checkFailed,
+		retry: checkAgain,
 	} = useStatisticCheck(
 		{ project, name: networkName, version_id: base.version },
 		base.derived,
@@ -395,17 +452,42 @@ function CustomStatisticForm({
 							/>
 						)}
 					</form.Field>
+					{checkFailed && (
+						<div className="-mt-3">
+							<Button
+								type="button"
+								variant="link"
+								size="xs"
+								className="px-0"
+								onClick={checkAgain}
+							>
+								{t`Check again`}
+							</Button>
+						</div>
+					)}
 					{others.length > 0 && (
-						<ul
-							role="alert"
-							className="-mt-3 flex flex-col gap-1 text-destructive text-xs"
-						>
-							{others.map(({ name: owner, message }) => (
-								<li key={`${owner}:${message}`}>
-									{t`${owner} holds an error: ${message}`}
-								</li>
-							))}
-						</ul>
+						<div className="-mt-3 flex flex-col items-start gap-1">
+							<ul
+								role="alert"
+								className="flex flex-col gap-1 text-destructive text-xs"
+							>
+								{others.map(({ name: owner, message }) => (
+									<li key={`${owner}:${message}`}>
+										{t`${owner} holds an error: ${message}`}
+									</li>
+								))}
+							</ul>
+							<Button
+								type="button"
+								variant="link"
+								size="xs"
+								className="px-0"
+								disabled={reloading || submitting}
+								onClick={() => void reloadBase()}
+							>
+								{t`Reload`}
+							</Button>
+						</div>
 					)}
 					<div className="grid grid-cols-2 gap-3">
 						<form.Field name="unit">
@@ -495,7 +577,6 @@ function CustomStatisticPreview({
 	name: string;
 	unit: string;
 	expression: string;
-	// Whether the check has passed this text.
 	checked: boolean;
 }) {
 	const { t, i18n } = useLingui();

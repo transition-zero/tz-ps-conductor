@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type {
 	DerivedValue,
 	Network,
@@ -9,11 +9,10 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useMemo } from "react";
 import type { ExpressionCheck } from "@/features/expressions/expression-editor";
+import { CHECK_PAUSE_MS } from "@/features/expressions/utils";
 import { nameInUse } from "@/features/forms/names";
 import { useDebounced } from "@/hooks/use-debounced";
 import { problemOf } from "@/lib/errors";
-
-const CHECK_PAUSE_MS = 350;
 
 // The check refuses a list holding one name twice in any case, and reads no name, so
 // the statistic being written goes under one no other holds.
@@ -28,7 +27,7 @@ function unheldName(held: readonly DerivedValue[]) {
 /**
  * The check of the list a save would send, `held` then `expression`, once typing pauses.
  * A save refuses the whole list when any statistic holds an error, so `others` names
- * each held statistic that does.
+ * each held statistic that does, from the last answer while the next is asked.
  */
 export function useStatisticCheck(
 	network: Pick<Network, "project" | "name" | "version_id">,
@@ -38,6 +37,8 @@ export function useStatisticCheck(
 	check: ExpressionCheck;
 	others: { name: string; message: string }[];
 	canSave: boolean;
+	failed: boolean;
+	retry: () => void;
 } {
 	const { project, name, version_id: version = null } = network;
 	const checking = useDebounced(expression, CHECK_PAUSE_MS);
@@ -60,12 +61,14 @@ export function useStatisticCheck(
 			),
 		enabled: checking.trim() !== "",
 		staleTime: "static",
-		retry: false,
+		placeholderData: keepPreviousData,
 	});
-	const current = checking === expression && query.isSuccess;
-	const answered = current ? query.data.derived_values : undefined;
-	const problems = answered?.at(-1)?.problems;
-	const others = (answered?.slice(0, -1) ?? []).flatMap(
+	const current =
+		checking === expression && query.isSuccess && !query.isPlaceholderData;
+	const problems = current
+		? query.data.derived_values.at(-1)?.problems
+		: undefined;
+	const others = (query.data?.derived_values.slice(0, -1) ?? []).flatMap(
 		({ name: owner, problems: found }) =>
 			found
 				.filter(({ severity }) => severity === "error")
@@ -82,5 +85,7 @@ export function useStatisticCheck(
 			problems !== undefined &&
 			!problems.some(({ severity }) => severity === "error") &&
 			others.length === 0,
+		failed,
+		retry: () => void query.refetch(),
 	};
 }

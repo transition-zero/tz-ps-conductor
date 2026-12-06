@@ -3115,6 +3115,10 @@ msgstr "Chart type"
 msgid "Charts show the saved version, not your unsaved changes."
 msgstr "Charts show the saved version, not your unsaved changes."
 
+#: src/features/statistics/custom-statistic-panel.tsx
+msgid "Check again"
+msgstr "Check again"
+
 #: src/features/expressions/expression-problems.tsx
 msgid "Checks out"
 msgstr "Checks out"
@@ -7553,6 +7557,7 @@ msgstr "Refused: {0}"
 
 #: src/features/networks/overview-header.tsx
 #: src/features/networks/refusal-notice.tsx
+#: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Reload"
 msgstr "Reload"
@@ -8006,6 +8011,10 @@ msgstr "Saved a new version"
 #: src/features/component-panel/panel-header.tsx
 msgid "Saved as {savedAs}"
 msgstr "Saved as {savedAs}"
+
+#: src/features/statistics/custom-statistic-panel.tsx
+msgid "Saved the custom statistic, but couldn't refresh the page."
+msgstr "Saved the custom statistic, but couldn't refresh the page."
 
 #. placeholder {0}: i18n.number(number)
 #. placeholder {0}: i18n.number(restored.version_number)
