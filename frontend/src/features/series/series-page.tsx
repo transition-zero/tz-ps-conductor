@@ -48,6 +48,7 @@ import {
 	type SeriesDraft,
 	seriesAt,
 } from "@/features/drafts/series-draft";
+import { createIdOf } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
@@ -489,6 +490,20 @@ export function SeriesPage({
 	const networkFile = useNetworkFileDrop();
 	// The one component the filters leave, which a dropped column loads into.
 	const one = matched.length === 1 ? matched[0] : undefined;
+	const loadTarget = useRef<string | undefined>(undefined);
+	useInsertionEffect(() => {
+		loadTarget.current =
+			one === undefined || field === undefined
+				? undefined
+				: JSON.stringify([
+						project,
+						name,
+						type,
+						field.name,
+						one.key,
+						createIdOf(record, type, one.key) ?? null,
+					]);
+	});
 	if (reads && loading !== undefined) setLoading(undefined);
 	const currentVersion = network.data?.version_id ?? undefined;
 	useEffect(() => {
@@ -545,17 +560,24 @@ export function SeriesPage({
 							openSheet(only);
 							return;
 						}
+						// The read can outlast the page's editing, or the component it was for.
 						const demoted = demotions.current;
+						const at = shown.current;
+						const target = loadTarget.current;
 						void only.text().then((text) => {
+							const now = shown.current;
 							if (
 								lastDrop.current !== only ||
-								!shown.current.editable ||
-								demotions.current !== demoted
+								!now.editable ||
+								demotions.current !== demoted ||
+								loadTarget.current !== target
 							)
 								return;
+							// A column held at the version it was dropped on is cleared, with a word,
+							// once the page has moved on.
 							if (isOneColumn(text, axis))
 								setLoading({ file: only, version: rowsVersion });
-							else openSheet(only);
+							else if (now.version === at.version) openSheet(only);
 						});
 					},
 				}

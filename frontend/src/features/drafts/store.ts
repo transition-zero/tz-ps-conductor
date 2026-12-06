@@ -8,7 +8,6 @@ import {
 	type EntryKey,
 	emptyDraft,
 	sameValue,
-	type UpdateEntry,
 } from "@/features/drafts/draft";
 import {
 	componentPart,
@@ -17,7 +16,6 @@ import {
 	followCreates,
 	isDraftRecord,
 	movedOnto,
-	type Renames,
 	recordOf,
 	rememberComponentPart,
 	renamesOf,
@@ -139,9 +137,6 @@ interface Operation {
 	reports?: boolean;
 	// The life the draft takes when this operation starts it.
 	life: string;
-	// The record this tab rested on when it was made, moved on by this tab's own writes.
-	// A governed draft takes it only over that record.
-	rests?: Stored;
 	// Whether its last run applied nothing for a conflict: read straight after the
 	// write's replay runs it, as a refresh before the commit runs it again.
 	conflicted?: () => boolean;
@@ -426,13 +421,18 @@ function lands(key: string, operation: Operation, stored: Stored): boolean {
 // governs this tab, and always without Web Locks.
 const checked = (key: string) => access.has(key) || !("locks" in navigator);
 
-// Under a lock, an edit made before any read succeeded is the writer's, over whatever
-// is stored; without one, it assumed an empty store, as `rests` does.
-const madeOn = (key: string, operation: Operation, stored: Stored) =>
-	!checked(key) ||
-	("locks" in navigator
-		? operation.rests === undefined || sameStored(operation.rests, stored)
-		: rests(operation.rests, stored));
+// Whether `stored` may be another tab's write since this tab last read the draft, which
+// its writes then refuse to replay over. Under a lock, a record this tab never managed
+// to read is not; without one, a stored record this tab never showed may be.
+function overAnother(key: string, stored: Stored): boolean {
+	const base = bases.get(key);
+	return (
+		checked(key) &&
+		(base !== undefined
+			? !rests(base, stored)
+			: !("locks" in navigator) && stored.present)
+	);
+}
 
 // The token a write must find stored, taken when the write is queued: null where this
 // tab holds no live grant of the draft. Undefined, so unchecked, without Web Locks, and
@@ -577,13 +577,13 @@ function rebase(key: string, stored: Stored): boolean {
 	);
 }
 
-// Takes out the changes not being written that rest on a record other than `stored`,
-// another tab's write, which a write would refuse, and the Undos of them. Returns
-// whether it took any.
-function dropStale(key: string, stored: Stored): boolean {
-	const stale = (logs.get(key) ?? []).filter(
-		(operation) => !operation.writing && !madeOn(key, operation, stored),
-	);
+// Takes out the changes not being written that were made over the record another tab's
+// write has just replaced, which a write would refuse, and the Undos of them. Returns
+// whether it took any. Call it before the base moves on: a change made before any read
+// succeeded rests on the first record read, so is kept over it.
+function dropStale(key: string): boolean {
+	if (!bases.has(key) || !checked(key)) return false;
+	const stale = (logs.get(key) ?? []).filter((operation) => !operation.writing);
 	if (stale.length === 0) return false;
 	const ids = new Set(stale.map(({ id }) => id));
 	settle(key, (operation) => stale.includes(operation), "changed");
@@ -602,8 +602,9 @@ function confirm(key: string, stored: Stored) {
 		unread.delete(key);
 		return;
 	}
+	const stale = dropStale(key);
 	rebase(key, stored);
-	if (dropStale(key, stored)) warnSuperseded();
+	if (stale) warnSuperseded();
 	refresh(key);
 }
 
@@ -670,7 +671,6 @@ function flush(key: string, healed = false): Promise<void> {
 	// A governed draft is written only by its writer, and only over the record this tab
 	// last read or wrote: a steal does not cancel the old writer's queued writes.
 	let fenced = false;
-	let superseded = false;
 	let replaced = false;
 	let replacedBy: string | undefined;
 	const fence = (
@@ -706,8 +706,7 @@ function flush(key: string, healed = false): Promise<void> {
 		let discarded = false;
 		for (const operation of captured) {
 			operation.writing = true;
-			superseded ||= !madeOn(key, operation, stored);
-			if (lands(key, operation, stored) && madeOn(key, operation, stored)) {
+			if (lands(key, operation, stored)) {
 				const before = shown.record;
 				shown = step(shown, operation);
 				if (operation.conflicted?.()) outcomes.set(operation, "changed");
@@ -764,16 +763,7 @@ function flush(key: string, healed = false): Promise<void> {
 			const request = store.get(key);
 			request.onsuccess = () => {
 				const stored = storedOf(request.result);
-				// Under a lock, a record this tab never managed to read is not another tab's
-				// write since; without one, a stored record this tab never showed may be.
-				const base = bases.get(key);
-				if (
-					checked(key) &&
-					(base !== undefined
-						? !rests(base, stored)
-						: !("locks" in navigator) && stored.present)
-				)
-					fence(stored);
+				if (overAnother(key, stored)) fence(stored);
 				else proceed(store, stored);
 			};
 			return request;
@@ -810,7 +800,6 @@ function flush(key: string, healed = false): Promise<void> {
 				return;
 			}
 			if (found === undefined) return;
-			if (superseded) warnSuperseded();
 			const before = bases.get(key);
 			const known = rests(before, found);
 			const quiet =
@@ -828,7 +817,6 @@ function flush(key: string, healed = false): Promise<void> {
 				),
 			);
 			if (written !== undefined) {
-				advance(key, found, written);
 				const landed = captured.filter((operation) => !outcomes.has(operation));
 				// This tab's draft before the edit holds only what it had read; over any
 				// other record, the Undo takes the edit out of what was written instead,
@@ -856,20 +844,25 @@ function flush(key: string, healed = false): Promise<void> {
 					}
 				}
 			}
-			if (
-				captured.some(
-					(operation) =>
-						operation.kind === "discard" && !outcomes.has(operation),
-				)
-			)
-				unbased.delete(key);
-			const dropped = rebase(
-				key,
-				written ??
-					(found.life === replayedLife
-						? found
-						: { ...found, life: replayedLife }),
+			const discardedHere = captured.some(
+				(operation) => operation.kind === "discard" && !outcomes.has(operation),
 			);
+			if (discardedHere) unbased.delete(key);
+			const next =
+				written ??
+				(found.life === replayedLife
+					? found
+					: { ...found, life: replayedLife });
+			// This tab's own Discard took the edit away, so an Undo queued behind it hears
+			// no conflict.
+			if (discardedHere)
+				settle(
+					key,
+					(operation) =>
+						operation.over !== undefined && !sameStored(operation.over, next),
+					"stored",
+				);
+			const dropped = rebase(key, next);
 			if (!quiet || dropped || diverged) refresh(key);
 			if (written !== undefined) listen().postMessage(key);
 		},
@@ -961,8 +954,8 @@ function fenceOff(
 		(operation) => operation.target !== undefined && ids.has(operation.target),
 		"changed",
 	);
+	if (found !== undefined) dropStale(key);
 	if (found !== undefined && !rests(bases.get(key), found)) rebase(key, found);
-	if (found !== undefined) dropStale(key, found);
 	refresh(key);
 	// Without `found`, this tab stopped writing the draft, and the lock says so.
 	if (found !== undefined) warnSuperseded();
@@ -985,13 +978,6 @@ function warnSuperseded() {
 	});
 }
 
-// Moves the operations that rested on `from` onto `to`, this tab's own write over it.
-function advance(key: string, from: Stored, to: Stored) {
-	for (const operation of logs.get(key) ?? []) {
-		if (rests(operation.rests, from)) operation.rests = to;
-	}
-}
-
 function write(key: string): Promise<void> {
 	return holdUnload(flush(key));
 }
@@ -1003,7 +989,6 @@ function append(
 ): Operation {
 	operations += 1;
 	const added = {
-		rests: bases.get(key),
 		...operation,
 		id: operations,
 		life,
@@ -1192,12 +1177,11 @@ export function readDraftRecord(
 function withComponents(
 	current: DraftRecord | undefined,
 	draft: Draft | undefined,
-	renames: Renames = renamesOf(current, draft),
 ): DraftRecord | undefined {
 	const next = followCreates(
 		current,
 		recordOf(draft, seriesPart(current), constraintPart(current)),
-		renames,
+		renamesOf(current, draft),
 	);
 	rememberComponentPart(next, draft);
 	return next;
@@ -1238,119 +1222,14 @@ function find(entries: Entries, entry: DraftEntry): DraftEntry | undefined {
 		: undefined;
 }
 
-// `current`'s update with the fields `to` changed from `from` set, and those it cleared
-// removed; undefined once no field is left.
-function merged(
-	from: DraftEntry | undefined,
-	to: UpdateEntry | undefined,
-	current: UpdateEntry,
-): UpdateEntry | undefined {
-	const was = from?.op === "update" ? from : undefined;
-	const patch = { ...current.patch };
-	const before = { ...current.before };
-	for (const field of Object.keys(was?.patch ?? {})) {
-		if (to === undefined || !Object.hasOwn(to.patch, field)) {
-			delete patch[field];
-			delete before[field];
-		}
-	}
-	for (const [field, value] of Object.entries(to?.patch ?? {})) {
-		if (
-			was === undefined ||
-			!Object.hasOwn(was.patch, field) ||
-			!sameValue(was.patch[field], value)
-		) {
-			patch[field] = value;
-			before[field] = to?.before[field];
-		}
-	}
-	return Object.keys(patch).length === 0
-		? undefined
-		: { ...current, patch, before };
-}
-
-// `to`'s changes from `from`, made over `current`. An entry `to` holds as `from` did
-// keeps `current`'s, and an entry of `current`'s that `to` did not change stays; an
-// update both changed takes `to`'s changes field by field. Where `to` changed an entry
-// to the name `current`'s holds, the entry falls back to the one `from` held, and is
-// dropped only when that name is taken too.
-function rebased(
-	from: Draft | undefined,
-	to: Draft | undefined,
-	current: Draft | undefined,
-): Draft | undefined {
-	if (current?.entries === from?.entries) return to;
-	const before = indexed(from?.entries);
-	const now = indexed(current?.entries);
-	const written = indexed(to?.entries);
-	const mine = (to?.entries ?? []).filter(
-		(entry) => find(before, entry) !== entry,
-	);
-	const named = new Set(mine.map(keyOf));
-	const entries: DraftEntry[] = [];
-	const keep = (entry: DraftEntry | undefined) => {
-		if (entry === undefined) return;
-		entries.push(entry);
-		named.add(keyOf(entry));
-	};
-	for (const entry of to?.entries ?? []) {
-		const theirs = find(now, entry);
-		if (mine.includes(entry)) {
-			keep(
-				entry.op === "update" && theirs?.op === "update"
-					? merged(find(before, entry), entry, theirs)
-					: entry,
-			);
-		} else if (theirs !== undefined && !named.has(keyOf(theirs))) {
-			keep(theirs);
-		} else if (theirs !== undefined && !named.has(keyOf(entry))) {
-			keep(entry);
-		}
-	}
-	for (const entry of current?.entries ?? []) {
-		const was = find(before, entry);
-		if (find(written, entry) !== undefined || named.has(keyOf(entry))) continue;
-		if (was === undefined) {
-			entries.push(entry);
-		} else if (entry.op === "update") {
-			const kept = merged(was, undefined, entry);
-			if (kept !== undefined) entries.push(kept);
-		}
-	}
-	if (to === undefined) {
-		return current === undefined || entries.length === 0
-			? undefined
-			: { baseVersion: current.baseVersion, entries };
-	}
-	const baseVersion =
-		to.baseVersion !== from?.baseVersion
-			? to.baseVersion
-			: (current?.baseVersion ?? to.baseVersion);
-	return { baseVersion, entries };
-}
-
-// A whole draft is the change from `from`, the record shown when it was written, and
-// each replay over a stored copy makes that change there.
-function rewriting(
-	from: DraftRecord | undefined,
-	draft: Draft | undefined,
-): Change {
-	const renames = renamesOf(from, draft);
-	return (current) =>
-		withComponents(
-			current,
-			rebased(componentPart(from), draft, componentPart(current)),
-			renames,
-		);
-}
-
 export function writeDraft(
 	project: string,
 	network: string,
 	draft: Draft | undefined,
 ): number | undefined {
-	const key = draftKey(project, network);
-	return change(key, rewriting(loaded.get(key)?.record, draft));
+	return change(draftKey(project, network), (current) =>
+		withComponents(current, draft),
+	);
 }
 
 // Each replay runs `edit` again, so a create it makes keeps the id its first run gave
@@ -2028,10 +1907,6 @@ function replayed(
 	const shown = log.reduce<Shown>(
 		(shown, operation) => {
 			if (!lands(key, operation, stored)) return shown;
-			if (!madeOn(key, operation, stored)) {
-				conflicted.push(operation);
-				return shown;
-			}
 			const next = step(shown, operation);
 			if (operation.conflicted?.()) conflicted.push(operation);
 			return next;
@@ -2125,7 +2000,6 @@ async function replaceOnce(
 	}
 	settle(key, (operation) => captured.includes(operation), "stored");
 	unbased.delete(key);
-	advance(key, found, written);
 	rebase(key, written);
 	refresh(key);
 	listen().postMessage(key);
@@ -2163,9 +2037,10 @@ async function moveDraftBetween(
 ): Promise<"moved" | "kept" | "none" | "refused"> {
 	const source = draftKey(fromProject, from);
 	const target = draftKey(toProject, to);
-	// A rename where no claim governs the draft, as from the project's list, moves it
-	// unchecked.
+	// Where Web Locks exists a move needs this tab to hold the source's lock, as a claim
+	// or `holdNetwork` does.
 	const unclaimed = !access.has(source);
+	if (unclaimed && "locks" in navigator) return "refused";
 	if (!(await decided(source)) || refusedHere(source, undefined, unclaimed))
 		return "refused";
 	await Promise.all([load(source), load(target)]);
@@ -2185,7 +2060,6 @@ async function moveDraftBetween(
 		dropped: Operation[];
 		moved?: Stored;
 		emptied?: boolean;
-		unmade?: boolean;
 	} = { captured: [], conflicted: [], dropped: [] };
 	let unreadable = false;
 	const grant = grantOf(source, unclaimed);
@@ -2217,16 +2091,9 @@ async function moveDraftBetween(
 							// As a write does: over another tab's write since this tab last read
 							// the draft, the draft moves as stored, without this tab's changes.
 							const log = logs.get(source) ?? [];
-							const superseded =
-								access.has(source) &&
-								bases.has(source) &&
-								!rests(bases.get(source), found.source);
+							const superseded = overAnother(source, found.source);
 							found.captured = superseded ? [] : [...log];
 							found.dropped = superseded ? [...log] : [];
-							const stored = found.source;
-							found.unmade = found.captured.some(
-								(operation) => !madeOn(source, operation, stored),
-							);
 							const replay = replayed(source, found.captured, found.source);
 							const { life, conflicted } = replay;
 							const record =
@@ -2277,7 +2144,7 @@ async function moveDraftBetween(
 			found.conflicted.includes(operation) || found.dropped.includes(operation),
 		"changed",
 	);
-	if (found.dropped.length > 0 || found.unmade) warnSuperseded();
+	if (found.dropped.length > 0) warnSuperseded();
 	if (!unclaimed) retired.add(source);
 	retired.delete(target);
 	if (found.moved === undefined && !found.emptied) {
@@ -2296,33 +2163,50 @@ async function moveDraftBetween(
 	return "moved";
 }
 
-// The draft keys of the project's networks, stored or held by this tab.
-async function keysIn(project: string): Promise<string[]> {
+/**
+ * The networks of the project with a draft stored here, or loaded in this tab. Rejects
+ * when the stored drafts cannot be read, unless `tolerant`, which counts only the
+ * drafts this tab holds.
+ */
+export async function projectDrafts(
+	project: string,
+	tolerant = false,
+): Promise<string[]> {
+	const prefix = `${project}/`;
 	let stored: IDBValidKey[] = [];
 	try {
 		stored = (await run("readonly", (store) => store.getAllKeys())) ?? [];
-	} catch {
-		// The drafts this tab holds still count.
+	} catch (error) {
+		if (!tolerant) throw error;
 	}
-	return [...new Set([...stored, ...loaded.keys()])].filter(
-		(key): key is string =>
-			typeof key === "string" && key.startsWith(`${project}/`),
-	);
+	return [
+		...new Set(
+			[...stored, ...loaded.keys()].flatMap((key) =>
+				typeof key === "string" && key.startsWith(prefix)
+					? [key.slice(prefix.length)]
+					: [],
+			),
+		),
+	];
 }
 
 // Moves every draft of the project's networks to the project's new name, each as
-// `moveDraft` does, and gives each network's outcome.
+// `moveDraft` does, and gives each network's outcome; with `held`, only those
+// networks', as the ones whose locks a rename holds.
 export async function moveProjectDrafts(
 	from: string,
 	to: string,
+	held?: ReadonlySet<string>,
 ): Promise<
 	{ network: string; moved: Awaited<ReturnType<typeof moveDraft>> }[]
 > {
-	const names = (await keysIn(from)).map((key) => key.slice(`${from}/`.length));
 	return Promise.all(
-		names.map(async (network) => ({
+		(await projectDrafts(from, true)).map(async (network) => ({
 			network,
-			moved: await moveDraftBetween(from, network, to, network),
+			moved:
+				held === undefined || held.has(network)
+					? await moveDraftBetween(from, network, to, network)
+					: ("refused" as const),
 		})),
 	);
 }
@@ -2376,7 +2260,9 @@ export async function forgetDrafts(
 ): Promise<void> {
 	const keys =
 		network === undefined
-			? await keysIn(project)
+			? (await projectDrafts(project, true)).map((each) =>
+					draftKey(project, each),
+				)
 			: [draftKey(project, network)];
 	if (keys.length === 0) return;
 	const begun = generation;
