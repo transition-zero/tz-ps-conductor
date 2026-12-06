@@ -162,11 +162,11 @@ export function CustomStatisticPanel() {
 				onDiscard={() => {
 					discarding.current = true;
 					setAsking(false);
-					close();
 					if (blocker.status === "blocked") {
 						unsavedNow.current = false;
 						blocker.proceed();
 					}
+					close();
 				}}
 			/>
 		</>
