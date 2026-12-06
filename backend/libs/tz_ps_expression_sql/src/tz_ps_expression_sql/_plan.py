@@ -55,9 +55,10 @@ from tz_ps_expression_sql._subset import (
 
 _ENERGY_HOURS = 1
 
-_POWER_HOURS = 0
+POWER_HOURS = 0
+"""The ``hours`` of a power, which a sum over time scales by the weighting."""
 
-_SUM_HOURS = (None, _POWER_HOURS, _ENERGY_HOURS)
+_SUM_HOURS = (None, POWER_HOURS, _ENERGY_HOURS)
 
 _ABSOLUTE = "abs"
 
@@ -919,7 +920,7 @@ class _Walk:
         has_time = left.has_time or right.has_time
         return _Built(
             sql,
-            _POWER_HOURS if has_time else None,
+            POWER_HOURS if has_time else None,
             _build_combined_weighting(left.weighting, right.weighting),
             has_time=has_time,
             aliases=left.aliases | right.aliases,
@@ -1424,9 +1425,7 @@ class _Walk:
             )
         )
         name = OBJECTIVE_WEIGHTING if (owner, attribute) == PRICE else self._read_energy_weighting()
-        return _Built(
-            alias, _POWER_HOURS, name, has_time=True, aliases=frozenset({alias, fallback})
-        )
+        return _Built(alias, POWER_HOURS, name, has_time=True, aliases=frozenset({alias, fallback}))
 
     def _build_one_name_quantity(self, node: Quantity) -> _Built:
         """A reference naming one component answers without the component dimension, so
@@ -1445,7 +1444,7 @@ class _Walk:
         values, is_held = self.facts.read_values(owner, attribute, list(targets), True)
         alias = self._add_by_timestep(_build_row(values[0], is_held[0]))
         name = OBJECTIVE_WEIGHTING if (owner, attribute) == PRICE else self._read_energy_weighting()
-        return _Built(alias, _POWER_HOURS, name, has_time=True, aliases=frozenset({alias}))
+        return _Built(alias, POWER_HOURS, name, has_time=True, aliases=frozenset({alias}))
 
     def _add_by_timestep(self, numbers: tuple[float | None, ...]) -> str:
         leaf = TimestepLeaf(f"by_timestep_{len(self.by_timestep)}", numbers)

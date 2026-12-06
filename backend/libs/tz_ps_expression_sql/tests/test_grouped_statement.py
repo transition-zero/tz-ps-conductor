@@ -22,6 +22,7 @@ from tz_ps_expression_sql import (
     build_grouped_plan,
 )
 from tz_ps_expressions import parse_derived_value
+from tz_ps_models import DivisionByZeroError
 
 from .conftest import CARRIER_BY_GENERATOR, BothPaths, ConformanceSource
 
@@ -461,6 +462,31 @@ def test_a_folded_reduction_of_the_whole_formula_answers_the_rows_written_out(
     assert rows == [pytest.approx(row, nan_ok=True) for row in expected]
 
 
+@pytest.mark.parametrize("reduction", ["sum", "mean"])
+def test_a_folded_infinity_at_a_timestep_that_weighs_nothing_answers_a_nan(
+    reduction: str,
+    source: ConformanceSource,
+    connection: duckdb.DuckDBPyConnection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """g3 stores no ``p_max_pu`` series and its solved capacity is an infinity, so its cell
+    is an infinity at every timestep. Weighed by zero at the first, that cell is a NaN, as
+    it is in the rows written out."""
+    # Arrange
+    text = f"{reduction}(Generator.p_max_pu * Generator.p_nom_opt)"
+    weighed = build_aggregate_plan(parse_derived_value(text), source)
+    assert isinstance(weighed, AggregatePlan), weighed
+    plan = replace(weighed, weighting=(0.0, *weighed.weighting[1:]))
+    expected = _read_unfolded_rows(source, connection, plan, monkeypatch)
+
+    # Act
+    rows = sorted(BothPaths(source, connection).read_rows(plan))
+
+    # Assert
+    assert _is_folded(plan)
+    assert rows == [pytest.approx(row, nan_ok=True) for row in expected]
+
+
 def test_a_whole_formula_that_is_not_a_power_keeps_its_rows(
     build_plan: Callable[[str], AggregatePlan],
 ) -> None:
@@ -502,3 +528,21 @@ def test_a_formula_whose_cells_can_change_over_time_keeps_its_rows(
 
     # Assert
     assert not is_folded
+
+
+def test_a_division_inside_a_reduction_refuses_a_zero_outside_the_window(
+    source: ConformanceSource, connection: duckdb.DuckDBPyConnection
+) -> None:
+    """A reduction written inside the formula reads the whole horizon, so a zero divisor it
+    reads outside the window refuses the formula, as it does with no window. g0's ``p`` is
+    zero at timestep 2 and g2's at timestep 0, and the window keeps timestep 1 alone."""
+    # Arrange
+    text = "Generator.p + mean(Generator.p_max_pu / Generator.p, over=time)"
+    ungrouped = build_aggregate_plan(parse_derived_value(text), source)
+    assert isinstance(ungrouped, AggregatePlan), ungrouped
+    codes = [_CODE_BY_CARRIER[CARRIER_BY_GENERATOR[key.name]] for key in ungrouped.components]
+    plan = build_grouped_plan(ungrouped, "sum", codes, _CARRIERS, window=(1, 2))
+
+    # Act / Assert
+    with pytest.raises(DivisionByZeroError):
+        BothPaths(source, connection).read_rows(plan)

@@ -11,6 +11,7 @@ from tz_ps_models import ComponentKey
 
 from tz_ps_expression_sql._plan import (
     MEASURE_TOTAL,
+    POWER_HOURS,
     AggregateGrouping,
     AggregatePlan,
     DivisorCheck,
@@ -102,10 +103,6 @@ _COUNT = "count"
 _FOLDED_REDUCTIONS = frozenset({"sum", "mean", "max", "min"})
 """The reductions of a whole formula that read a folded fallback. ``MEASURE_TOTAL`` reads a
 measure, which has no fallback."""
-
-_POWER_HOURS = 0
-"""The ``hours`` of a power, which a sum over time scales by the weighting. A folded plan
-reads one attribute and no measure, so it is always a power."""
 
 _EXTREMES = frozenset({"max", "min"})
 
@@ -201,7 +198,7 @@ def _find_folded_fallback(plan: AggregatePlan) -> StoredLeaf | None:
     leaf = plan.stored[0]
     if leaf.fallback is None or not leaf.is_over_time or leaf.targets is not None:
         return None
-    if leaf.is_optional or plan.aliases - {leaf.alias, leaf.fallback} - _list_given(plan):
+    if leaf.is_optional or plan.aliases - {leaf.alias, leaf.fallback} - _build_given_aliases(plan):
         return None
     return leaf
 
@@ -215,15 +212,16 @@ def _can_fold_answer(plan: AggregatePlan) -> bool:
 
 def _can_fold_cells(plan: AggregatePlan) -> bool:
     """Whether the cells read one stored leaf and nothing else that can change between two
-    timesteps."""
+    timesteps. A static cell's sum over time is its value times the weighting, which only a
+    power takes; a plan that reads one attribute and no measure is always one today."""
     if not plan.has_components or not plan.has_time or plan.once is not None:
         return False
-    if plan.hours != _POWER_HOURS or plan.reduced or plan.divisors or plan.by_timestep:
+    if plan.hours != POWER_HOURS or plan.reduced or plan.divisors or plan.by_timestep:
         return False
     return len(plan.stored) == 1 and not _is_read_typed(plan)
 
 
-def _list_given(plan: AggregatePlan) -> frozenset[str]:
+def _build_given_aliases(plan: AggregatePlan) -> frozenset[str]:
     """The leaves holding one number for each component, which a folded cell reads beside
     its fallback."""
     return frozenset(leaf.alias for leaf in plan.given if not leaf.is_fallback)
@@ -599,13 +597,23 @@ def _build_divisor_cells(
     held = _build_components(
         components, divisor.components, parameters, is_typed=_has_typed_leaf(leaves)
     )
+    weights = _build_divisor_weights(plan, divisor)
     sources = _build_sources(
-        leaves, components, _has_time(leaves) or bool(shared), shared, _WEIGHTS, scalars
+        leaves, components, _has_time(leaves) or bool(shared), shared, weights, scalars
     )
     return (
         f"{held}, {divisor.alias}_cells AS (SELECT ({divisor.sql}) AS {_VALUE} "
         f"FROM {sources}{_build_where(divisor.conditions)})"
     )
+
+
+def _build_divisor_weights(plan: AggregatePlan, divisor: DivisorCheck) -> str:
+    """A division inside a reduction written in the formula reads that reduction's whole
+    horizon, where the answer's own weighting holds the window alone."""
+    for leaf in plan.reduced:
+        if divisor.aliases <= leaf.aliases:
+            return f"{leaf.alias}_weights"
+    return _WEIGHTS
 
 
 def _build_scalar_divisor_cells(divisor: DivisorCheck) -> str:
@@ -1029,16 +1037,18 @@ def _build_whole_cell_part(plan: AggregatePlan) -> str:
 
 
 def _build_whole_static_part(plan: AggregatePlan, leaf: StoredLeaf) -> str:
-    """A static cell stands at every timestep, so its sum over time is its value times the
-    axis's weighting."""
-    part, totals = _STATIC_PART, _TOTALS
+    """A static cell stands at every timestep, so its sum over time adds its value times
+    each timestep's weight. Not times the total weight: an infinity weighed by zero is a
+    NaN, as it is in the rows written out."""
+    part, weights = _STATIC_PART, _WEIGHTS
+    columns = f"{part}.{_SUMMED}, {part}.{_COUNTED}, {part}.{_PARTIAL}"
     summed = f"sum({_VALUE}) AS {_SUMMED}, count(*) AS {_COUNTED}"
     return (
-        f"SELECT {part}.{_SUMMED} * {totals}.{_WEIGHED}, {part}.{_COUNTED} * {totals}.{_WEIGHED}, "
-        f"{part}.{_COUNTED} * {totals}.{_STEPS}, {part}.{_PARTIAL} "
-        f"FROM (SELECT {summed}, {_build_extreme(plan.reduction)} AS {_PARTIAL} "
-        f"FROM {_build_static(leaf)}) AS {part} "
-        f"CROSS JOIN {_build_axis_totals()} WHERE {totals}.{_STEPS} > 0"
+        f"SELECT sum({part}.{_SUMMED} * {weights}.{_WEIGHT}), "
+        f"{part}.{_COUNTED} * sum({weights}.{_WEIGHT}), {part}.{_COUNTED} * count(*), "
+        f"{part}.{_PARTIAL} FROM (SELECT {summed}, {_build_extreme(plan.reduction)} AS "
+        f"{_PARTIAL} FROM {_build_static(leaf)}) AS {part} CROSS JOIN {weights} "
+        f"GROUP BY {columns}"
     )
 
 
@@ -1208,7 +1218,7 @@ def _build_reduction(reduction: str | None, hours: int | None, once: str | None 
     A once-charged part is charged whatever its timestep stands for, so a mean divides
     that part by the number of cells and the rest by the weight.
     """
-    scaled = f"{_VALUE} * {_WEIGHT}" if hours == 0 else _VALUE
+    scaled = f"{_VALUE} * {_WEIGHT}" if hours == POWER_HOURS else _VALUE
     if reduction == MEASURE_TOTAL:
         return f"sum({scaled})"
     match reduction:
