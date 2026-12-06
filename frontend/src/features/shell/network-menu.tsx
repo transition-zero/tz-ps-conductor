@@ -190,6 +190,7 @@ export function NetworkMenu() {
 		name: string;
 	}) => {
 		await navigate({ to: "/" });
+		const sentAt = Date.now();
 		try {
 			if (!writesNetwork(project, name)) {
 				toast.add({ title: writeRefusal(project, name), type: "error" });
@@ -198,11 +199,11 @@ export function NetworkMenu() {
 			await deleteNetwork.mutateAsync({ project, name });
 			track("networks_deleted", { count: 1 });
 			toast.add({ title: t`Deleted ${name}`, type: "success" });
-			void forgetNetworkOnDelete(project, name);
+			void forgetNetworkOnDelete(project, name, sentAt);
 		} catch (error) {
 			if (isApiNotFound(error)) {
 				toast.add({ title: t`Deleted ${name}`, type: "success" });
-				void forgetNetworkOnDelete(project, name);
+				void forgetNetworkOnDelete(project, name, sentAt);
 			} else
 				toast.add({
 					title: t`Could not delete ${name}`,

@@ -2,7 +2,7 @@ import {
 	createFileRoute,
 	notFound,
 	Outlet,
-	useLocation,
+	useMatches,
 } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { StaleDraftBand } from "@/features/drafts/stale-draft-band";
@@ -46,8 +46,9 @@ function isEarlierVersion(pathname: string) {
 function NetworkLayout() {
 	const { project, name } = Route.useParams();
 	useRememberNetwork(project, name);
-	const earlier = useLocation({
-		select: ({ pathname }) => isEarlierVersion(pathname),
+	// Not the location, which a navigation away moves before this layout's params.
+	const earlier = useMatches({
+		select: (matches) => isEarlierVersion(matches.at(-1)?.pathname ?? ""),
 	});
 	const asked = useDraftLock(project, name, !earlier);
 	useFollowNetwork(project, name, !earlier);

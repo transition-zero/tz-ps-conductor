@@ -2256,11 +2256,14 @@ export function retireDraft(project: string, network: string): void {
 /**
  * Deletes the draft of a network the server deleted, or with no `network` the drafts of
  * every network in a deleted project, edits not yet stored included. The tab forgets
- * them even when the browser refuses the delete.
+ * them even when the browser refuses the delete. A network's draft stays where another
+ * tab was granted its lock after `sentAt`, when the delete was sent: that tab may write
+ * a network made since under the name.
  */
 export async function forgetDrafts(
 	project: string,
 	network?: string,
+	sentAt?: number,
 ): Promise<void> {
 	const keys =
 		network === undefined
@@ -2270,15 +2273,25 @@ export async function forgetDrafts(
 			: [draftKey(project, network)];
 	if (keys.length === 0) return;
 	const begun = generation;
+	let kept = false;
 	const deleted = await holdUnload(
-		run<undefined>("readwrite", (store) =>
-			keys.map((key) => store.delete(key)).at(-1),
-		).then(
+		runWrite<IDBValidKey[]>((store, meta) => {
+			const key = draftKey(project, network ?? "");
+			const fences = meta.getAllKeys(fenceRange(key));
+			fences.onsuccess = () => {
+				const latest = latestToken(fences.result, key);
+				const granted = latest === undefined ? 0 : grantedAt(latest);
+				kept =
+					sentAt !== undefined && granted > sentAt && granted <= Date.now();
+				if (!kept) for (const each of keys) store.delete(each);
+			};
+			return fences;
+		}).then(
 			() => true,
 			() => false,
 		),
 	);
-	if (begun !== generation) return;
+	if (begun !== generation || kept) return;
 	for (const key of keys) {
 		settle(key, () => true, "changed");
 		unbased.delete(key);

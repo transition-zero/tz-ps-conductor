@@ -3,7 +3,8 @@ import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { beforeEach, expect, test, vi } from "vitest";
+import { HttpResponse, http } from "msw";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { draftAccess } from "@/features/drafts/store";
 import { failIndexedDbReads } from "@/test/indexed-db";
 import {
@@ -126,4 +127,54 @@ test("a tab back on a network, by way of another, at an earlier version claims n
 		).toBe(true),
 	);
 	expect(draftAccess("gb", "zonal")).toBeUndefined();
+});
+
+test("a tab that goes from an earlier version to a slow page claims no draft meanwhile", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let asked = false;
+	server.use(
+		http.get("*/projects/gb/networks/other", async () => {
+			asked = true;
+			await answered;
+			return HttpResponse.json(
+				getGetNetworkResponseMock({ project: "gb", name: "other" }),
+			);
+		}),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/gb/networks/zonal/versions/v1",
+	});
+
+	// Act
+	void router.navigate({ href: "/projects/gb/networks/other" });
+	await waitFor(() => expect(asked).toBe(true));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+
+	// Assert
+	expect(draftAccess("gb", "zonal")).toBeUndefined();
+	await act(async () => answer());
+});
+
+test("a later save whose draft can be read takes the Reload toast away", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/projects/gb/networks/zonal" });
+	await screen.findByText("The overview v2");
+	const otherTab = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => otherTab.close());
+	const stop = failIndexedDbReads();
+	otherTab.postMessage({ kind: "saved", key: "gb/zonal" });
+	await screen.findByRole("button", { name: "Reload" });
+	stop();
+
+	// Act
+	otherTab.postMessage({ kind: "saved", key: "gb/zonal" });
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByText("Could not read your draft.")).toBeNull(),
+	);
 });

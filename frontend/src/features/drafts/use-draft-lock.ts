@@ -52,12 +52,17 @@ export function useDraftLock(
 		};
 	}, [claiming, project, network]);
 	useEffect(() => {
+		const id = `conductor.drafts.unread/${draftKey(project, network)}`;
+		let left = false;
 		const reread = async () => {
 			// The writer cleared the saved draft before it said so: a version read first
 			// would show the old draft as stale, so a draft that cannot be read leaves
 			// the version unread.
-			if (!(await rereadDraft(project, network))) {
-				const id = toast.add({
+			const read = await rereadDraft(project, network);
+			if (left) return;
+			if (!read) {
+				toast.add({
+					id,
 					title: t`Could not read your draft.`,
 					type: "error",
 					timeout: 0,
@@ -71,13 +76,19 @@ export function useDraftLock(
 				});
 				return;
 			}
+			toast.close(id);
 			void invalidatePath(
 				queryClient,
 				getGetNetworkQueryKey(project, network)[0],
 			);
 			void invalidatePath(queryClient, getListAllNetworksQueryKey()[0]);
 		};
-		return subscribeSaved(project, network, reread);
+		const unsubscribe = subscribeSaved(project, network, reread);
+		return () => {
+			left = true;
+			unsubscribe();
+			toast.close(id);
+		};
 	}, [queryClient, project, network]);
 	useEffect(() => {
 		let ended = false;

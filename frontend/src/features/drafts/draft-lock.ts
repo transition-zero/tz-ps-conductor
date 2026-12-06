@@ -194,6 +194,15 @@ function isMessage(data: unknown): data is Message {
 	}
 }
 
+function renameAway(claim: Claim) {
+	retireDraft(claim.project, claim.network);
+	claim.renamed = true;
+	// Neither lock callback decides a renamed claim, so its waiting edits would hold
+	// every leave's settle.
+	if (draftAccess(claim.project, claim.network) === "pending")
+		setDraftAccess(claim.project, claim.network, "reader");
+}
+
 function heard(data: Message) {
 	const claim = claims.get(data.key);
 	switch (data.kind) {
@@ -202,15 +211,10 @@ function heard(data: Message) {
 			return;
 		case "renamed":
 			if (claim !== undefined) {
-				retireDraft(claim.project, claim.network);
-				claim.renamed = true;
+				renameAway(claim);
 				claim.queued?.abort();
 				claim.queued = undefined;
 				claim.taking?.abort();
-				// Neither lock callback decides a renamed claim, so its waiting edits would
-				// hold every leave's settle.
-				if (draftAccess(claim.project, claim.network) === "pending")
-					setDraftAccess(claim.project, claim.network, "reader");
 			}
 			for (const listener of renames.get(data.key) ?? []) listener(data.to);
 			return;
@@ -835,8 +839,12 @@ export function claimDraft(project: string, network: string): () => void {
 		ours.queued = undefined;
 		ours.unseen = false;
 		ours.closed = settled(key).then(async () => {
-			// Work begun on a return since, which `settled` had already passed.
-			while (ours.users === 0 && !idle(key)) await settled(key);
+			// Work begun on a return since, which `settled` had already passed. Not
+			// `settled`, which would end a cell edit on the network the tab is on now.
+			while (ours.users === 0 && !idle(key)) {
+				await workSettled(key);
+				await draftsSettled();
+			}
 			if (ours.users === 0 && claims.get(key) === ours) {
 				close(key, ours);
 				return;
@@ -1339,11 +1347,8 @@ export function markPresent(project: string, network: string): () => void {
 export function announceRenamed(project: string, from: string, to: string) {
 	const key = draftKey(project, from);
 	const claim = claims.get(key);
-	if (claim !== undefined) {
-		claim.renamed = true;
-		// Also where the draft stayed under the old name.
-		retireDraft(project, from);
-	}
+	// Also where the draft stayed under the old name.
+	if (claim !== undefined) renameAway(claim);
 	post({ kind: "renamed", key, to });
 }
 

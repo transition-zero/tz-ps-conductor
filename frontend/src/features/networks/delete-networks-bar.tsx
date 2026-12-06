@@ -52,19 +52,23 @@ export function DeleteNetworksBar({
 	}>({ open: false, networks: [] });
 	if (confirming.open && ticked.length === 0)
 		setConfirming((prev) => ({ ...prev, open: false }));
-	const forget = ({ project, name }: { project: string; name: string }) => {
+	const forget = (
+		{ project, name }: { project: string; name: string },
+		sentAt = Date.now(),
+	) => {
 		removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 		queryClient.removeQueries({
 			queryKey: getListRunsQueryKey({ project, network: name }),
 		});
 		// Before the lock goes: another tab may then make a network of this name.
-		return forgetNetworkOnDelete(project, name);
+		return forgetNetworkOnDelete(project, name, sentAt);
 	};
 	const deleteNetwork = useDeleteNetwork({
 		mutation: {
-			onSuccess: (_, deleted) => forget(deleted),
-			onError: (error, deleted) => {
-				if (isApiNotFound(error)) return forget(deleted);
+			onMutate: () => Date.now(),
+			onSuccess: (_, deleted, sentAt) => forget(deleted, sentAt),
+			onError: (error, deleted, sentAt) => {
+				if (isApiNotFound(error)) return forget(deleted, sentAt);
 				const { name } = deleted;
 				const detail = problemOf(error)?.detail;
 				toast.add({

@@ -2,6 +2,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { editField, emptyDraft } from "@/features/drafts/draft";
 import {
+	announceRenamed,
 	announceSaved,
 	claimDraft,
 	handoverRefusal,
@@ -2430,6 +2431,21 @@ test("work begun on a return to the network keeps its lock once the tab leaves a
 	finishWork();
 	await work;
 	await waitFor(async () => expect(await heldNow(LOCK)).toBe(false));
+});
+
+test("a claim this tab renames away while its lock is asked for settles its waiting edits", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const release = holdLockRequests();
+	onTestFinished(release);
+	onTestFinished(claimDraft("p", "n"));
+	const editing = edit("g1", 20);
+
+	// Act
+	announceRenamed("p", "n", "m");
+
+	// Assert
+	expect(await editing).toBe("refused");
 });
 
 test("an edit made while the writer checks that its taker still asks is stored before it lets go", async () => {

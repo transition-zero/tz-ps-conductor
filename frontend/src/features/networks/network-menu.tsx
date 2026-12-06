@@ -129,6 +129,7 @@ export function NetworkMenu({
 	};
 
 	const removeNow = async () => {
+		const sentAt = Date.now();
 		try {
 			await deleteNetwork.mutateAsync({ project, name });
 			track("networks_deleted", { count: 1 });
@@ -148,7 +149,7 @@ export function NetworkMenu({
 		});
 		void refresh();
 		// Before the lock goes: another tab may then make a network of this name.
-		await forgetNetworkOnDelete(project, name);
+		await forgetNetworkOnDelete(project, name, sentAt);
 	};
 
 	return (
