@@ -415,10 +415,18 @@ year's total, not the window's, and the cells of such a reduction read the same 
 answer still narrows, because the weighting narrows it, and only the read stays wide.
 
 A division inside such a reduction checks its divisor over the reduction's whole horizon
-too, because the reduction reads every timestep. A `where` around the reduction keeps none
-of the reduction's cells out either, so a branch's condition does not reach inside it. A review found that the check joined the
-answer's narrowed weighting, so a zero outside the window answered an infinity where the
-whole horizon refuses the formula.
+too, because the reduction reads every timestep. A division outside the reduction checks
+the window alone, even where it reads the same leaves. In `100 / Generator.p +
+max(Generator.p, over=time)`, a zero `p` outside the window does not refuse.
+
+A `where` around the reduction keeps none of the reduction's cells out, so a branch's
+condition does not reach the reduction's own cells. The condition still decides which of
+the reduction's divisions refuse. In `mean(where(Generator.marginal_cost == 10,
+mean(100 / Generator.p, over=time), 0))`, a zero `p` of a generator whose cost is not 10
+does not refuse.
+
+A division checks only the cells where both sides hold a value, as the engine does. A gap
+in the dividend at a timestep leaves a zero divisor there unchecked.
 
 Two reads stay wide on purpose. The scan that names which components store a series reads
 every timestep, because a component whose series lies outside the window still stores one
@@ -810,10 +818,11 @@ A request that names or counts the timesteps builds the short plan only where so
 leaf keeps its time axis after the short read (`_can_keep_time`), so
 `Generator.marginal_cost` by time plans once, not twice.
 
-A short plan with no time axis left must also read snapshots that weigh more than nothing
-together (`_has_positive_weighting`). Where every snapshot weighs nothing,
-`mean(Generator.marginal_cost)` holds no value as a series, and one number read with no
-snapshot under it would hold the number.
+A short plan with no time axis left must also read only snapshots that weigh something
+(`_has_weight_at_every_snapshot`). A snapshot of weight zero turns an infinity into a NaN,
+so `mean(Generator.marginal_cost)` of a cost of infinity answers a NaN as a series and an
+infinity as one number. Where every snapshot weighs nothing, the mean holds no value as a
+series, and one number read with no snapshot under it would hold the number.
 
 ### What it measures
 
