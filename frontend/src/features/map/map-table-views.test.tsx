@@ -323,6 +323,10 @@ test("after a solve, Results in the Map table shows each row's outputs", async (
 		within(table()).getByTestId(gridTestId.cell(row, "p_nom_opt"));
 	await waitFor(() => expect(cell("G1")).toHaveTextContent("120"));
 	expect(cell("G2")).toHaveTextContent("100");
+	expect(cell("G1")).toHaveClass("data-grid-output");
+	expect(
+		within(table()).getByTestId(gridTestId.cell("G1", "name")),
+	).not.toHaveClass("data-grid-output");
 });
 
 test("after a solve, Statistics in the Map table shows each row's measure", async () => {

@@ -1,6 +1,6 @@
 # The statistics table
 
-The decisions behind this design are on epic #3137.
+The decisions behind this design are on epic #3137. File and line references are at `e2df99e1e`.
 
 ## Goal and scope
 
