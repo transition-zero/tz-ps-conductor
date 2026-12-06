@@ -78,8 +78,10 @@ ATTEMPT = "job-1"
 
 CAPABLE = frozenset({"p", "p_max_pu", "p_min_pu"})
 
-LONG = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
-"""One value longer than the limit, so the version keeps this series as parquet."""
+LONG = tuple(float(index + 1) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
+"""One value longer than the limit, so the version keeps this series as parquet. Never
+zero: the limit is 0, and a multiple of ``(0.0,)`` is the same partition, which git keeps
+as one blob."""
 
 
 def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
@@ -338,12 +340,25 @@ def _discard_partition_blobs(root: Path, commit_sha: str, attribute: str) -> Non
     prefix = f"{_git.SERIES_DIRECTORY}/component_type=generator/attribute={attribute}"
     paths = _git.list_paths_under(root, commit_sha, prefix)
     assert paths
+    blobs = _list_blobs(root, commit_sha)
     for path in paths:
-        blob = _git._run_git(["rev-parse", f"{commit_sha}:{path}"], cwd=root).decode().strip()
+        blob = blobs[path]
+        shared = [other for other, sha in blobs.items() if sha == blob and other not in paths]
+        assert not shared, f"{path} is the same blob as {shared}, so both would go"
         loose = root / ".git" / "objects" / blob[:2] / blob[2:]
         assert loose.is_file()
         os.chmod(loose, stat.S_IWRITE)
         loose.unlink()
+
+
+def _list_blobs(root: Path, commit_sha: str) -> dict[str, str]:
+    listing = _git._run_git(["ls-tree", "-r", "-z", commit_sha], cwd=root).decode()
+    blobs = {}
+    for entry in listing.split("\0"):
+        if entry:
+            header, path = entry.split("\t", 1)
+            blobs[path] = header.split()[2]
+    return blobs
 
 
 def _read_staged_lengths(target: StoredObject, root: Path) -> dict[SeriesIdentity, int]:
