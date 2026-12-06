@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { AddCustomStatisticPlace } from "@/features/statistics/add-custom-statistic";
+import type { AddCustomStatisticPlace } from "@/features/statistics/utils";
 
 type Target = { project: string; name: string };
 

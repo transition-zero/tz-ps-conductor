@@ -1721,6 +1721,10 @@ msgstr "{outside, plural, one {# time of the file falls outside the network's ti
 msgid "{outside, plural, one {# time of the source network falls outside the network's timesteps.} other {# times of the source network fall outside the network's timesteps.}}"
 msgstr "{outside, plural, one {# time of the source network falls outside the network's timesteps.} other {# times of the source network fall outside the network's timesteps.}}"
 
+#: src/features/statistics/custom-statistic-panel.tsx
+msgid "{owner} holds an error: {message}"
+msgstr "{owner} holds an error: {message}"
+
 #: src/features/components/import-dialog.tsx
 msgid "{planRows} · {planColumns}"
 msgstr "{planRows} · {planColumns}"
@@ -9993,6 +9997,7 @@ msgstr "Try a different name."
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/networks/read-failed.tsx
 #: src/features/solve/solver-log.tsx
+#: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Try again"

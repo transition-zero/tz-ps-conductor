@@ -7,6 +7,7 @@ import type {
 	NetworkDerivedValues,
 	NetworkVersion,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getCheckNetworkDerivedValuesMockHandler,
 	getGetNetworkDerivedValueResultsMockHandler,
@@ -27,6 +28,7 @@ import { arrange, NETWORK } from "@/test/components";
 import { gridText } from "@/test/grid-text";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -85,7 +87,14 @@ const problem = (status: number, type: string, detail: string) =>
 interface SetUp {
 	solved?: boolean;
 	live?: boolean;
+	// The problems the check finds in the statistic being added.
 	check?: ConstraintCheckProblem[];
+	// The problems the check finds in a statistic the network holds, by its name.
+	held?: Record<string, ConstraintCheckProblem[]>;
+	// The statistics the network holds.
+	derived?: DerivedValue[];
+	// Answers the version's derived-values read in place of its values.
+	refuseSaved?: () => Response | undefined;
 	preview?: Pick<DerivedValueResult, "value" | "problem">;
 	refuseWrite?: () => Response | undefined;
 	unversioned?: boolean;
@@ -106,6 +115,9 @@ function setUp({
 	solved = true,
 	live = true,
 	check = [],
+	held = {},
+	derived = [WIND_SHARE],
+	refuseSaved,
 	preview = { value: figure(1250), problem: null },
 	refuseWrite,
 	unversioned = false,
@@ -118,10 +130,14 @@ function setUp({
 		versionCounts: {},
 		resultsRunId: solved ? "run-1" : null,
 		status: solved ? "succeeded" : "not_run",
-		derivedValues: [WIND_SHARE],
+		derivedValues: derived,
 		versions: [version(6), version(7)],
 	});
-	const state = { version: "v7", derived: [WIND_SHARE] };
+	const state = {
+		version: "v7",
+		derived,
+		run: solved ? "run-1" : null,
+	};
 	const calls = {
 		checks: [] as NetworkDerivedValues[],
 		previews: [] as { run: string; body: NetworkDerivedValues }[],
@@ -140,6 +156,7 @@ function setUp({
 						...network,
 						version_id: unversioned ? null : state.version,
 						derived_values: state.derived,
+						results_run_id: state.run,
 					}
 				: { ...network, version_id: asked, derived_values: [WIND_SHARE] };
 		}),
@@ -170,6 +187,8 @@ function setUp({
 		}),
 		getGetNetworkDerivedValueResultsMockHandler(async () => {
 			await savedHold;
+			const refusal = refuseSaved?.();
+			if (refusal !== undefined) throw refusal;
 			return {
 				version_id: state.version,
 				authoring_run_id: "run-1",
@@ -199,10 +218,11 @@ function setUp({
 		getCheckNetworkDerivedValuesMockHandler(async ({ request }) => {
 			const body = (await request.json()) as NetworkDerivedValues;
 			calls.checks.push(body);
+			const last = body.derived_values.length - 1;
 			return {
-				derived_values: body.derived_values.map(({ name }) => ({
+				derived_values: body.derived_values.map(({ name }, at) => ({
 					name,
-					problems: check,
+					problems: at === last ? check : (held[name] ?? []),
 				})),
 			};
 		}),
@@ -264,8 +284,9 @@ async function openOverview(location = NETWORK) {
 }
 
 async function openTab(location = `${NETWORK}/statistics`) {
-	await renderWithRouter({ initialLocation: location });
+	const rendered = await renderWithRouter({ initialLocation: location });
 	await screen.findByRole("heading", { level: 1, name: "Statistics" });
+	return rendered;
 }
 
 async function addFromCard() {
@@ -340,15 +361,24 @@ function deferred() {
 	return { held, release };
 }
 
-function noRunValues() {
+function capabilities({ history = true, runValues = true } = {}) {
 	server.use(
 		getGetCapabilitiesMockHandler({
-			network_history: { is_available: true, reason: "configured", detail: "" },
-			run_measures: {
-				is_available: false,
-				reason: "storage-keeps-no-measures",
-				detail: "This warehouse keeps no run measures.",
-			},
+			network_history: history
+				? { is_available: true, reason: "configured", detail: "" }
+				: {
+						is_available: false,
+						reason: "configured",
+						detail:
+							"This storage keeps only the current version of each network.",
+					},
+			run_measures: runValues
+				? { is_available: true, reason: "configured", detail: "" }
+				: {
+						is_available: false,
+						reason: "storage-keeps-no-measures",
+						detail: "This warehouse keeps no run measures.",
+					},
 			network_files: {
 				is_available: true,
 				reason: "configured",
@@ -358,6 +388,19 @@ function noRunValues() {
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
+}
+
+const noRunValues = () => capabilities({ runValues: false });
+
+// A Safari click leaves the focus where it was, so the drawer cannot take its trigger
+// from the focus: the Export CSV button holds it here instead.
+async function addFromCardUnfocused() {
+	const body = within(await card());
+	const elsewhere = await body.findByRole("button", { name: "Export CSV" });
+	await waitFor(() => expect(elsewhere).toBeEnabled());
+	act(() => elsewhere.focus());
+	fireEvent.click(body.getByRole("button", { name: "Add custom statistic" }));
+	return panel();
 }
 
 test("a check error keeps Save off and says what is wrong", async () => {
@@ -461,6 +504,7 @@ test("on a warehouse that keeps no versions, a saved statistic shows its value o
 
 	// Assert
 	await waitFor(() => expect(calls.writes).toHaveLength(1));
+	expect(calls.writes[0]?.ifMatch).toBeNull();
 	const list = within(
 		within(await card()).getByRole("list", { name: "Custom statistics" }),
 	);
@@ -473,8 +517,8 @@ test("on a warehouse that keeps no versions, a saved statistic shows its value o
 
 test("an unsolved network saves a checked statistic, previews nothing and says its value shows after a solve", async () => {
 	// Arrange
-	const { calls } = setUp({ solved: false });
-	await openTab();
+	const { calls, state } = setUp({ solved: false });
+	const { queryClient } = await openTab();
 	const dialog = await addFromTab();
 
 	// Act
@@ -489,11 +533,23 @@ test("an unsolved network saves a checked statistic, previews nothing and says i
 	await userEvent.click(save(dialog));
 	await waitFor(() => expect(calls.writes).toHaveLength(1));
 	expect(calls.previews).toEqual([]);
-	expect(
-		await within(
-			screen.getByRole("region", { name: "Custom statistics" }),
-		).findByRole("article", { name: "Solar output" }),
-	).toBeVisible();
+	const article = await within(
+		screen.getByRole("region", { name: "Custom statistics" }),
+	).findByRole("article", { name: "Solar output" });
+	expect(article).not.toHaveTextContent("1,250");
+	state.run = "run-1";
+	await act(async () =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+	await waitFor(() =>
+		expect(
+			within(
+				screen.getByRole("region", { name: "Custom statistics" }),
+			).getByRole("article", { name: "Solar output" }),
+		).toHaveTextContent("1,250"),
+	);
 });
 
 test("a preview problem shows but keeps Save on", async () => {
@@ -538,6 +594,7 @@ test("a network small enough to work out live previews the value as typing pause
 	expect(await value.findByText("1,250")).toBeVisible();
 	expect(value.getByText("Value from the solve of v7")).toBeVisible();
 	expect(value.getByText("Updates as you type")).toBeVisible();
+	expect(value.getByRole("status")).toHaveTextContent("1,250");
 	expect(value.queryByRole("button", { name: "Preview" })).toBeNull();
 	expect(
 		calls.previews.map(({ run, body }) => [
@@ -787,7 +844,7 @@ test("Escape with input asks before discarding, and Discard returns focus to the
 	// Arrange
 	setUp();
 	await openOverview();
-	const dialog = await addFromCard();
+	const dialog = await addFromCardUnfocused();
 	await fill(dialog, { unit: "MWh" });
 
 	// Act
@@ -830,7 +887,7 @@ test("Cancel returns focus to the card's Add", async () => {
 	// Arrange
 	setUp();
 	await openOverview();
-	const dialog = await addFromCard();
+	const dialog = await addFromCardUnfocused();
 
 	// Act
 	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -844,7 +901,7 @@ test("a save from the card returns focus to the card's Add", async () => {
 	// Arrange
 	setUp();
 	await openOverview();
-	const dialog = await addFromCard();
+	const dialog = await addFromCardUnfocused();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 
@@ -1017,4 +1074,144 @@ test("an earlier version's tab offers no Add", async () => {
 	expect(
 		screen.queryByRole("button", { name: "Add custom statistic" }),
 	).toBeNull();
+});
+
+test("a statistic the network already holds that the check refuses is named, and keeps Save off, as the save sends every one", async () => {
+	// Arrange
+	const BROKEN: DerivedValue = {
+		name: "Broken",
+		expression: "sum(Generator.p_nomm)",
+		unit: "",
+		description: "",
+	};
+	const { calls } = setUp({
+		derived: [WIND_SHARE, BROKEN],
+		held: {
+			Broken: [
+				{
+					severity: "error",
+					message: "Generator has no attribute p_nomm.",
+					position: 4,
+					end: 20,
+				},
+			],
+		},
+	});
+	await openOverview();
+	const dialog = await addFromCard();
+
+	// Act
+	await fill(dialog, { name: "Three", expression: "1 + 2" });
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"Broken holds an error: Generator has no attribute p_nomm.",
+		),
+	).toBeVisible();
+	expect(save(dialog)).toBeDisabled();
+	expect(
+		calls.checks.at(-1)?.derived_values.map(({ expression }) => expression),
+	).toEqual([WIND_SHARE.expression, BROKEN.expression, "1 + 2"]);
+});
+
+test("a server that keeps only the current version names no version in the footer", async () => {
+	// Arrange
+	setUp();
+	capabilities({ history: false });
+	await openOverview();
+
+	// Act
+	const dialog = await addFromCard();
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"Saves the network; the solve's results are kept",
+		),
+	).toBeVisible();
+});
+
+test("a Preview asked before a Reload onto another solve is not worked out for that solve until it is asked again", async () => {
+	// Arrange
+	let refuse = true;
+	const { calls, state } = setUp({
+		live: false,
+		refuseWrite: () =>
+			refuse
+				? problem(412, "/problems/precondition-failed", "Changed.")
+				: undefined,
+	});
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+	const preview = () =>
+		valueBox(dialog).getByRole("button", { name: "Preview" });
+	await userEvent.click(preview());
+	await valueBox(dialog).findByText("1,250");
+	await userEvent.click(save(dialog));
+	await within(dialog).findByText("zonal changed since you opened it.");
+	refuse = false;
+	state.version = "v9";
+	state.run = "run-2";
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	await waitFor(() => expect(preview()).toBeEnabled());
+	expect(calls.previews.map(({ run }) => run)).toEqual(["run-1"]);
+	await userEvent.click(preview());
+	await waitFor(() =>
+		expect(calls.previews.map(({ run }) => run)).toEqual(["run-1", "run-2"]),
+	);
+});
+
+test("a live value that failed can be asked again", async () => {
+	// Arrange
+	setUp({
+		live: true,
+		calculate: (_, call) =>
+			call === 0
+				? problem(503, "/problems/storage-unavailable", "The server is busy.")
+				: { value: figure(1250), problem: null },
+	});
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	expect(
+		await valueBox(dialog).findByText("The server is busy."),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		valueBox(dialog).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	expect(await valueBox(dialog).findByText("1,250")).toBeVisible();
+});
+
+test("when the saved values cannot be read, Preview is offered and works", async () => {
+	// Arrange
+	const { calls } = setUp({
+		live: true,
+		refuseSaved: () =>
+			problem(409, "/problems/results-expired", "The results expired."),
+	});
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+	const preview = await valueBox(dialog).findByRole("button", {
+		name: "Preview",
+	});
+	expect(calls.previews).toEqual([]);
+
+	// Act
+	await userEvent.click(preview);
+
+	// Assert
+	expect(await valueBox(dialog).findByText("1,250")).toBeVisible();
 });

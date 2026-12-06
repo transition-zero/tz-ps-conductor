@@ -1,16 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { useCustomStatisticPanel } from "@/features/statistics/use-custom-statistic-panel";
+import {
+	ADD_CUSTOM_STATISTIC_PLACE,
+	type AddCustomStatisticPlace,
+} from "@/features/statistics/utils";
 import { Button } from "@/ui/button";
 import { Plus } from "@/ui/icons";
-
-export type AddCustomStatisticPlace = "card" | "tab";
-
-const PLACE = "data-add-custom-statistic";
-
-export const addButton = (place: AddCustomStatisticPlace | null) =>
-	place === null
-		? null
-		: document.querySelector<HTMLElement>(`[${PLACE}="${place}"]`);
 
 export function AddCustomStatistic({
 	project,
@@ -26,7 +21,7 @@ export function AddCustomStatistic({
 	return (
 		<Button
 			size="sm"
-			{...{ [PLACE]: place }}
+			{...{ [ADD_CUSTOM_STATISTIC_PLACE]: place }}
 			onClick={() => open({ project, name }, place)}
 		>
 			<Plus data-icon="inline-start" />

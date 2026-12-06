@@ -200,3 +200,16 @@ export function tabulate({ group_by: keys, measures }: RunMeasures): {
 			})),
 	};
 }
+
+export type AddCustomStatisticPlace = "card" | "tab";
+
+export const ADD_CUSTOM_STATISTIC_PLACE = "data-add-custom-statistic";
+
+export const addCustomStatisticButton = (
+	place: AddCustomStatisticPlace | null,
+) =>
+	place === null
+		? null
+		: document.querySelector<HTMLElement>(
+				`[${ADD_CUSTOM_STATISTIC_PLACE}="${place}"]`,
+			);

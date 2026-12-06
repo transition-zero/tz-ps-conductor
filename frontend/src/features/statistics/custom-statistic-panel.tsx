@@ -5,6 +5,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type {
 	DerivedValue,
 	Network,
@@ -22,7 +23,7 @@ import {
 	getGetRunQueryKey,
 	getGetRunQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { DiscardDialog } from "@/features/component-panel/discard-dialog";
 import { ExpressionEditor } from "@/features/expressions/expression-editor";
 import { FloatingField } from "@/features/forms/floating-field";
@@ -37,11 +38,11 @@ import {
 	refusalOf,
 } from "@/features/networks/utils";
 import { RUN_POLL_MS } from "@/features/runs/constants";
-import { addButton } from "@/features/statistics/add-custom-statistic";
 import { CustomStatisticValue } from "@/features/statistics/custom-statistic-value";
 import { derivedValuesQueryOptions } from "@/features/statistics/derived-values";
 import { useCustomStatisticPanel } from "@/features/statistics/use-custom-statistic-panel";
-import { useFormulaCheck } from "@/features/visualisation/use-formula-check";
+import { useStatisticCheck } from "@/features/statistics/use-statistic-check";
+import { addCustomStatisticButton } from "@/features/statistics/utils";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
@@ -64,8 +65,6 @@ import { toast } from "@/ui/toast";
 // The calculation reads no name, so a fixed one keeps a renamed statistic from asking again.
 const PREVIEW_NAME = "statistic";
 
-const noRefusal = () => undefined;
-
 export function CustomStatisticPanel() {
 	const { t } = useLingui();
 	const target = useCustomStatisticPanel((state) => state.target);
@@ -74,11 +73,15 @@ export function CustomStatisticPanel() {
 	const [unsaved, setUnsaved] = useState(false);
 	const [asking, setAsking] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
+	// The drawer returns the focus after Discard; the question must not take it back.
+	const discarding = useRef(false);
 	const nameId = useId();
 	const requestClose = () => {
 		if (submitting) return;
-		if (unsaved) setAsking(true);
-		else close();
+		if (unsaved) {
+			discarding.current = false;
+			setAsking(true);
+		} else close();
 	};
 	return (
 		<>
@@ -89,12 +92,20 @@ export function CustomStatisticPanel() {
 					if (reason === "escape-key" && event.defaultPrevented) return;
 					if (!next) requestClose();
 				}}
+				onOpenChangeComplete={(open) => {
+					if (open) return;
+					// A save redraws the place it opened from for the new version, which can land
+					// after the drawer gave the focus back, leaving it on the page itself.
+					setTimeout(() => {
+						const active = document.activeElement;
+						if (active === null || active === document.body)
+							addCustomStatisticButton(opener)?.focus();
+					});
+				}}
 			>
 				<DrawerContent
 					initialFocus={() => document.getElementById(nameId)}
-					// A save redraws the place it opened from for the new version, so its Add is
-					// found again rather than kept.
-					finalFocus={() => addButton(opener)}
+					finalFocus={() => addCustomStatisticButton(opener)}
 				>
 					<DrawerHeader>
 						<DrawerTitle>{t`Add custom statistic`}</DrawerTitle>
@@ -123,8 +134,10 @@ export function CustomStatisticPanel() {
 			</Drawer>
 			<DiscardDialog
 				open={asking}
+				finalFocus={() => !discarding.current}
 				onKeep={() => setAsking(false)}
 				onDiscard={() => {
+					discarding.current = true;
 					setAsking(false);
 					close();
 				}}
@@ -213,9 +226,15 @@ function CustomStatisticForm({
 		request: { headers: ifMatch(base.version) },
 	});
 	const versions = useNetworkVersions(project, networkName);
-	const number = versions.data?.items.find(
-		(each) => each.version_id === base.version,
-	)?.version_number;
+	// A warehouse keeping one version gives it an id but numbers every version 1.
+	const history = useQuery(getGetCapabilitiesQueryOptions()).data
+		?.network_history.is_available;
+	const unversioned = base.version === undefined || history === false;
+	const number =
+		history === true
+			? versions.data?.items.find((each) => each.version_id === base.version)
+					?.version_number
+			: undefined;
 
 	const form = useForm({
 		defaultValues: { name: "", expression: "", unit: "", description: "" },
@@ -263,15 +282,19 @@ function CustomStatisticForm({
 		held === undefined
 			? undefined
 			: t`A custom statistic named ${held} already exists.`;
-	const { check, canApply } = useFormulaCheck(
+	const {
+		check,
+		others,
+		canSave: checked,
+	} = useStatisticCheck(
 		{ project, name: networkName, version_id: base.version },
+		base.derived,
 		values.expression,
-		noRefusal,
 	);
 	const canSave =
 		values.name.trim() !== "" &&
 		nameError === undefined &&
-		canApply &&
+		checked &&
 		!refusal?.stale &&
 		!reloading &&
 		!submitting;
@@ -288,13 +311,13 @@ function CustomStatisticForm({
 
 	let saves: string;
 	if (base.runId === undefined) {
-		if (base.version === undefined) saves = t`Saves the network`;
+		if (unversioned) saves = t`Saves the network`;
 		else
 			saves =
 				number === undefined
 					? t`Saves a new version`
 					: t`Saves v${i18n.number(number + 1)}`;
-	} else if (base.version === undefined)
+	} else if (unversioned)
 		saves = t`Saves the network; the solve's results are kept`;
 	else
 		saves =
@@ -372,6 +395,18 @@ function CustomStatisticForm({
 							/>
 						)}
 					</form.Field>
+					{others.length > 0 && (
+						<ul
+							role="alert"
+							className="-mt-3 flex flex-col gap-1 text-destructive text-xs"
+						>
+							{others.map(({ name: owner, message }) => (
+								<li key={`${owner}:${message}`}>
+									{t`${owner} holds an error: ${message}`}
+								</li>
+							))}
+						</ul>
+					)}
 					<div className="grid grid-cols-2 gap-3">
 						<form.Field name="unit">
 							{(field) => (
@@ -419,7 +454,7 @@ function CustomStatisticForm({
 						name={values.name.trim()}
 						unit={values.unit.trim()}
 						expression={values.expression}
-						checked={canApply}
+						checked={checked}
 					/>
 				</div>
 			</ScrollArea>
@@ -480,11 +515,16 @@ function CustomStatisticPreview({
 	const solveNumber = versions.data?.items.find(
 		(each) => each.version_id === solve.data?.output_version_id,
 	)?.version_number;
-	const [previewed, setPreviewed] = useState<string>();
+	const [previewed, setPreviewed] = useState<{
+		expression: string;
+		runId: string | undefined;
+	}>();
+	const isPreviewed =
+		previewed?.expression === expression && previewed.runId === runId;
 	// A failed read leaves the value to Preview.
 	const sized = saved.data !== undefined || saved.isError;
 	const live = saved.data?.is_live === true;
-	const asked = checked && sized && (live || previewed === expression);
+	const asked = checked && sized && (live || isPreviewed);
 	const calculation = useQuery({
 		queryKey: [
 			`${getGetRunQueryKey(runId ?? "")[0]}/derived-values:calculate`,
@@ -513,10 +553,24 @@ function CustomStatisticPreview({
 	else if (!asked) body = quiet("—");
 	else if (calculation.error)
 		body = (
-			<p className="text-destructive text-sm">
-				{problemOf(calculation.error)?.detail ??
-					t`Couldn't work out the value.`}
-			</p>
+			<div className="flex flex-wrap items-center gap-x-2">
+				<p className="text-destructive text-sm">
+					{problemOf(calculation.error)?.detail ??
+						t`Couldn't work out the value.`}
+				</p>
+				{live && (
+					<Button
+						type="button"
+						variant="link"
+						size="xs"
+						className="px-0"
+						disabled={calculation.isFetching}
+						onClick={() => void calculation.refetch()}
+					>
+						{t`Try again`}
+					</Button>
+				)}
+			</div>
 		);
 	else if (calculation.data === undefined || result === undefined)
 		body = quiet(t`Working out…`);
@@ -550,7 +604,7 @@ function CustomStatisticPreview({
 						: t`Value from the solve of v${i18n.number(solveNumber)}`}
 				</p>
 			)}
-			{body}
+			<div role="status">{body}</div>
 			{readable &&
 				sized &&
 				(live ? (
@@ -566,11 +620,11 @@ function CustomStatisticPreview({
 							disabled={
 								!checked ||
 								calculation.isFetching ||
-								(previewed === expression && !calculation.isError)
+								(isPreviewed && !calculation.isError)
 							}
 							onClick={() => {
-								if (previewed === expression) void calculation.refetch();
-								else setPreviewed(expression);
+								if (isPreviewed) void calculation.refetch();
+								else setPreviewed({ expression, runId });
 							}}
 						>
 							{t`Preview`}
