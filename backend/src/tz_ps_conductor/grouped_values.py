@@ -31,7 +31,7 @@ MAX_ANSWER_NUMBERS = 3_500_000
 
 This one is sized by what a caller does with the answer and not by what the read costs: a
 route turns each number into a Python float, an entry of a response model and a run of JSON
-text. ``main`` allowed 200,000, so this is 17 times that."""
+text."""
 
 MAX_READ_NUMBERS = 25_000_000
 """The numbers one read may hold, which is its groups times the timesteps it reads.
@@ -62,15 +62,21 @@ class PreCombined(NamedTuple):
     divides by the cells they counted and not by the rows. ``negative`` is the part of
     each value its cells below zero make, which ``split_by_sign`` shows apart from the
     rest; None where the query does not split.
+
+    ``timestep_count`` is the horizon, where the statement read the query's time window
+    alone and the cells therefore hold one column for each timestep of that window rather
+    than one for each timestep of the horizon. None where they hold the horizon.
     """
 
     counts: FloatGrid
     negative: FloatGrid | None
+    timestep_count: int | None = None
 
-    def build_window(self, start: int, stop: int) -> PreCombined:
+    def build_window(self, window: slice) -> PreCombined:
         return PreCombined(
-            self.counts[:, start:stop],
-            None if self.negative is None else self.negative[:, start:stop],
+            self.counts[:, window],
+            None if self.negative is None else self.negative[:, window],
+            self.timestep_count,
         )
 
     def build_rows(self, kept: npt.NDArray[np.bool_] | npt.NDArray[np.int64]) -> PreCombined:
@@ -137,11 +143,12 @@ def _calculate_column_count(columns: int, negative: FloatGrid | None) -> int:
 def validate_read_size(group_count: int, timestep_count: int) -> None:
     """Refuses a read too large for the process, before it builds anything.
 
-    ``timestep_count`` is how many timesteps the caller holds a number for: the window
-    where the query names one, 1 where the statement reduces the time axis away itself, and
-    the whole horizon otherwise. It counts one number for each row this process holds, so a
-    formula of many divisions holds more than it says, and it does not bound what the
-    statement groups inside DuckDB, which DuckDB's own memory limit bounds."""
+    ``timestep_count`` is how many timesteps the caller holds a number for, which is a
+    column of its arrays: the window where the query names one, 1 where the statement
+    reduces the time axis away itself, and the whole horizon otherwise. It counts one number
+    for each row this process holds, so a formula of many divisions holds more than it says,
+    and it does not bound what the statement groups inside DuckDB, which DuckDB's own memory
+    limit bounds."""
     numbers = max(group_count, 1) * timestep_count
     if numbers > MAX_READ_NUMBERS:
         raise QueryTooLargeError(
@@ -169,13 +176,17 @@ def build_grouped_values(
     if not cells.has_time and query.time != TimeWindow():
         raise InvalidValueQueryError("time", "the formula does not vary over time")
     values, is_held = cells.values, cells.is_held
-    time = None
+    axis = None
     if cells.has_time:
-        start, stop, starts = build_time_window(query.time, values.shape[1], by_time)
-        values, is_held = values[:, start:stop], is_held[:, start:stop]
-        pre = None if pre is None else pre.build_window(start, stop)
+        start, stop, starts = build_time_window(
+            query.time, _calculate_timestep_count(cells, pre), by_time
+        )
         reduced_by = query.over_time or (OverTime.SUM if cells.hours == 1 else OverTime.MEAN)
         time = ReducedTime(start, stop - start, reduced_by, starts if by_time else None)
+        window = _build_read_window(time, pre)
+        values, is_held = values[:, window], is_held[:, window]
+        pre = None if pre is None else pre.build_window(window)
+        axis = _build_over_time_axis(cells, time, window)
     keys = [key for key in query.group_by if key != TIME_KEY]
     codes = np.zeros((values.shape[0], len(keys)), dtype=np.int64)
     group_keys = []
@@ -183,7 +194,7 @@ def build_grouped_values(
         uniques = list(dict.fromkeys(key_values[key]))
         index = {label: position for position, label in enumerate(uniques)}
         rows = np.asarray([index[label] for label in key_values[key]], dtype=np.int64)
-        weight = _calculate_weights(values, is_held, rows, cells, time, query, pre)
+        weight = _calculate_weights(values, is_held, rows, query, pre, axis)
         codes[:, column], group_key = _build_codes(
             key, uniques, rows, weight, query.limits.get(key)
         )
@@ -198,14 +209,51 @@ def build_grouped_values(
             query,
             None if pre is None else pre.build_rows(kept),
         ),
-        cells,
-        time,
+        axis,
     )
     # After the reduction over time: with no time key the answer holds one number for each
     # group, whatever the horizon the read covered.
     validate_answer_size(combined.shape[0], _calculate_column_count(combined.shape[1], negative))
     series = _build_series(combinations, combined, held, negative, group_keys, by_time)
-    return Groups(time, tuple(group_keys), series)
+    return Groups(None if axis is None else axis.time, tuple(group_keys), series)
+
+
+class _OverTime(NamedTuple):
+    """How the answer reduces over time. Both arrays cover the timesteps the cells hold, so
+    nothing below narrows them a second time."""
+
+    time: ReducedTime
+    scale: FloatGrid
+    """What a sum over time multiplies each timestep's value by."""
+    weights: FloatGrid
+    """What a mean over time counts for each timestep that holds a cell."""
+
+
+def _calculate_timestep_count(cells: Cells, pre: PreCombined | None) -> int:
+    """The horizon a time window is named within. The cells hold one column for each of its
+    timesteps, unless a storage statement read the window alone and says so."""
+    if pre is not None and pre.timestep_count is not None:
+        return pre.timestep_count
+    return int(cells.values.shape[1])
+
+
+def _build_read_window(time: ReducedTime, pre: PreCombined | None) -> slice:
+    """The columns of the cells the answer keeps. A storage statement that read the window
+    alone answered those columns and no others, so nothing narrows them again."""
+    if pre is not None and pre.timestep_count is not None:
+        return slice(None)
+    return slice(time.offset, time.offset + time.limit)
+
+
+def _build_over_time_axis(cells: Cells, time: ReducedTime, window: slice) -> _OverTime:
+    """Raises InvalidValueQueryError where a sum over time cannot scale this value, which a
+    value that is neither a power nor an energy cannot."""
+    scale = cells.build_sum_scale()
+    if scale is None:
+        if time.reduced_by is OverTime.SUM:
+            raise InvalidValueQueryError("over_time", _NO_SUM_OVER_TIME)
+        scale = cells.build_weights()
+    return _OverTime(time, scale[window], cells.build_weights()[window])
 
 
 def build_time_window(
@@ -243,14 +291,13 @@ def _calculate_weights(
     values: FloatGrid,
     is_held: HeldGrid,
     rows: npt.NDArray[np.int64],
-    cells: Cells,
-    time: ReducedTime | None,
     query: ValueQuery,
     pre: PreCombined | None,
+    axis: _OverTime | None,
 ) -> FloatGrid:
     """Each group's sum of absolute values, combined and reduced as the answer is."""
     reduced, held, negative = _build_over_time(
-        *_build_combined(values, is_held, rows, query, pre), cells, time
+        *_build_combined(values, is_held, rows, query, pre), axis
     )
     weight = np.where(held, np.abs(reduced), 0.0).sum(axis=1)
     if negative is not None:
@@ -342,23 +389,15 @@ def _build_over_time(
     combined: FloatGrid,
     held: HeldGrid,
     negative: FloatGrid | None,
-    cells: Cells,
-    time: ReducedTime | None,
+    axis: _OverTime | None,
 ) -> tuple[FloatGrid, HeldGrid, FloatGrid | None]:
-    if time is None:
+    if axis is None:
         return combined, held, negative
-    window = slice(time.offset, time.offset + time.limit)
-    starts = (time.offset,) if time.starts is None else time.starts
-    buckets = np.asarray(starts, dtype=np.int64) - time.offset
-    weights = cells.build_weights()[window]
-    scale = cells.build_sum_scale()
-    if scale is None:
-        if time.reduced_by is OverTime.SUM:
-            raise InvalidValueQueryError("over_time", _NO_SUM_OVER_TIME)
-        scale = cells.build_weights()
-    reduced, reduced_held = _build_reduced(combined, held, buckets, scale[window], weights, time)
+    starts = (axis.time.offset,) if axis.time.starts is None else axis.time.starts
+    buckets = np.asarray(starts, dtype=np.int64) - axis.time.offset
+    reduced, reduced_held = _build_reduced(combined, held, buckets, axis)
     if negative is not None:
-        negative, _ = _build_reduced(negative, held, buckets, scale[window], weights, time)
+        negative, _ = _build_reduced(negative, held, buckets, axis)
     return reduced, reduced_held, negative
 
 
@@ -366,20 +405,18 @@ def _build_reduced(
     values: FloatGrid,
     held: HeldGrid,
     buckets: npt.NDArray[np.int64],
-    scale: FloatGrid,
-    weights: FloatGrid,
-    time: ReducedTime,
+    axis: _OverTime,
 ) -> tuple[FloatGrid, HeldGrid]:
     """As ``sum`` and ``mean`` over time reduce in the expression language."""
     if values.shape[0] == 0 or values.shape[1] == 0:
         shape = (values.shape[0], len(buckets))
         return np.zeros(shape), np.zeros(shape, dtype=np.bool_)
     with np.errstate(all="ignore"):
-        summed = np.add.reduceat(np.where(held, values * scale, 0.0), buckets, axis=1)
+        summed = np.add.reduceat(np.where(held, values * axis.scale, 0.0), buckets, axis=1)
         reduced_held = np.logical_or.reduceat(held, buckets, axis=1)
-        if time.reduced_by is OverTime.SUM:
+        if axis.time.reduced_by is OverTime.SUM:
             return summed, reduced_held
-        count = np.add.reduceat(np.where(held, weights, 0.0), buckets, axis=1)
+        count = np.add.reduceat(np.where(held, axis.weights, 0.0), buckets, axis=1)
         return summed / count, reduced_held & (count > 0)
 
 

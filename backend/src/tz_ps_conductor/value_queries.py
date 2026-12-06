@@ -190,7 +190,7 @@ def _build_unanswerable(
 ) -> ConductorError:
     """Storage is the one way a value query is answered, so a formula no plan compiles and
     a request no plan carries both fail here."""
-    plan = build_aggregate_plan(expression, _build_plan_values(expression, values))
+    plan = _build_plan(expression, values, query)
     if isinstance(plan, UnsupportedPart):
         return InvalidFormulaError(
             (ConstraintProblem(0, "expression", plan.reason, plan.position, plan.end),)
@@ -219,14 +219,43 @@ count over time counts one cell for each timestep. A mean, a maximum and a minim
 number repeated are that number, so those three read the version's own series."""
 
 
-def _build_plan_values(expression: Expression, values: VersionValues) -> VersionValues:
-    """What a plan of ``expression`` reads of the version. A plan reads what the version
-    holds, so a leaf the version stores no series for is one number for each component. A
-    formula that counts the timesteps reads the declared capability instead, because its
-    answer grows with the horizon."""
+def _build_plan(
+    expression: Expression, values: VersionValues, query: ValueQuery
+) -> AggregatePlan | UnsupportedPart:
+    """The plan this request compiles to.
+
+    A plan may read what the version holds rather than what each attribute may hold, so a
+    leaf the version stores no series for is one number for each component. That short read
+    is what makes a chart of such a value draw, because the long read crosses the one number
+    with every timestep. It is only safe where no answered number counts the timesteps, so
+    the formula is planned against the declared capability first: that plan says which
+    reduction over time the request takes, which the value's own unit can decide.
+    """
+    declared = build_aggregate_plan(expression, values)
+    if isinstance(declared, UnsupportedPart) or not declared.has_time:
+        return declared
+    if not _can_read_stored_series_only(query, declared):
+        return declared
     if _holds_a_reduction_that_counts_the_timesteps(expression, values.framework):
-        return values
-    return values.build_as_read()
+        return declared
+    return build_aggregate_plan(expression, values.build_as_read())
+
+
+def _can_read_stored_series_only(query: ValueQuery, plan: AggregatePlan) -> bool:
+    """Whether this request answers no number that counts or names the timesteps. A time key
+    answers one number for each timestep and a window names the ones it keeps, so each needs
+    the axis a short read removes. A sum over time counts the timesteps, where a mean, a
+    maximum and a minimum of one repeated number answer that number."""
+    if TIME_KEY in query.group_by or query.time != TimeWindow():
+        return False
+    return _build_reduction_over_time(query, plan) is not OverTime.SUM
+
+
+def _build_reduction_over_time(query: ValueQuery, plan: AggregatePlan) -> OverTime:
+    """How the answer reduces over time: what the query names, or what the value's unit
+    decides, which is a sum for a value already in energy and a mean for anything else.
+    ``build_grouped_values`` reads the same rule from the cells it is given."""
+    return query.over_time or (OverTime.SUM if plan.hours == 1 else OverTime.MEAN)
 
 
 def _holds_a_reduction_that_counts_the_timesteps(
@@ -270,7 +299,7 @@ def _find_aggregate_plan(
     """
     if query.group_by or query.aggregate is Aggregate.COUNT:
         return None
-    plan = build_aggregate_plan(expression, _build_plan_values(expression, values))
+    plan = _build_plan(expression, values, query)
     if isinstance(plan, UnsupportedPart) or plan.reduction is None:
         return None
     return plan
@@ -325,7 +354,7 @@ def _find_grouped_plan(
     caller that folds several rows into one group still answers the mean of their cells
     and the sign split of their values.
     """
-    plan = build_aggregate_plan(expression, _build_plan_values(expression, values))
+    plan = _build_plan(expression, values, query)
     if isinstance(plan, UnsupportedPart) or plan.reduction is not None:
         return None
     keys = _list_keys(query)
@@ -368,25 +397,31 @@ def _find_statement_reduction(plan: AggregatePlan, query: ValueQuery) -> str | N
         return None
     if query.aggregate is Aggregate.COUNT or query.time != TimeWindow():
         return None
-    if not _can_fold_reduced_rows(query):
-        return None
-    reduced = query.over_time or (OverTime.SUM if plan.hours == 1 else OverTime.MEAN)
+    reduced = _build_reduction_over_time(query, plan)
     if reduced is OverTime.SUM and plan.hours not in (0, 1, None):
         # The caller refuses a sum of a value that is neither a power nor an energy.
+        return None
+    if not _can_fold_reduced_rows(query, reduced):
         return None
     return reduced.value
 
 
-def _can_fold_reduced_rows(query: ValueQuery) -> bool:
+def _can_fold_reduced_rows(query: ValueQuery, over_time: OverTime) -> bool:
     """Whether what the caller does with the answered rows still holds once each row is one
     number rather than one number for each timestep.
 
     The caller folds rows in two places: the rank of a key's values reads the rows of every
-    other key, and a limit that keeps ``other`` adds the rest of the rows together. The sum
-    of reduced numbers is the reduction of their sum, so a sum folds the same either way.
-    The mean, the maximum and the minimum of reduced numbers are not the reduction of the
-    cells behind them, so those three fold only where no row folds at all."""
-    if query.aggregate is Aggregate.SUM:
+    other key, and a limit that keeps ``other`` adds the rest of the rows together. Both
+    folds add rows up, so a row that is a sum over the components and a sum over time folds
+    the same either way: adding two such rows adds every cell behind them once.
+
+    No other pair of reductions folds. Two groups summed over the components and averaged
+    over time hold their cells at different timesteps, so each row divides by a weighting of
+    its own: three carriers at unit weight holding ``[100, 100]``, ``[10, gap]`` and
+    ``[gap, 20]`` answer 15 as one group, where adding the two reduced rows answers 30. So
+    every other pair folds only where no row folds at all.
+    """
+    if query.aggregate is Aggregate.SUM and over_time is OverTime.SUM:
         return True
     if any(limit.other for limit in query.limits.values()):
         return False
@@ -466,11 +501,9 @@ def _read_grouped_plan(
     assert grouping is not None, "a grouped read carries its grouping"
     if grouping.aggregate == _COUNT:
         return _read_counted_plan(found, query, read_aggregate)
-    # A statement that reduced the time axis away answers one number for each group, and
-    # the cells below must not carry a time axis the caller would reduce a second time.
-    has_time = plan.has_time and grouping.over_time is None
-    width = plan.timestep_count if has_time else 1
-    answered = _read_answered(found, read_aggregate, width)
+    has_time = _holds_a_time_axis(plan, grouping)
+    read = _build_read_axis(plan, grouping)
+    answered = _read_answered(found, read_aggregate, read)
     cells = Cells(
         answered.numbers,
         answered.is_held,
@@ -478,12 +511,10 @@ def _read_grouped_plan(
         (),
         has_time,
         plan.hours if has_time else None,
-        Weighting(plan.weighting_name, np.asarray(plan.weighting, dtype=np.float64))
-        if has_time
-        else None,
+        Weighting(plan.weighting_name, read.weighting) if has_time else None,
     )
     groups = build_grouped_values(
-        cells, found.key_values, query, answered.build_pre_combined(query)
+        cells, found.key_values, query, answered.build_pre_combined(query, read)
     )
     if grouping.over_time is not None:
         groups = groups._replace(time=_build_reduced_time(plan, grouping.over_time))
@@ -497,6 +528,44 @@ def _build_reduced_time(plan: AggregatePlan, over_time: str) -> ReducedTime:
     return ReducedTime(0, plan.timestep_count, OverTime(over_time), None)
 
 
+class _ReadAxis(NamedTuple):
+    """The timesteps the answered arrays hold, and the horizon's weighting over those same
+    timesteps. A statement that reads a time window answers that window alone, so the arrays
+    hold no column for a timestep nothing read, and the request allocates what
+    ``validate_read_size`` counts.
+
+    ``offset`` is where the arrays start in the horizon, because the statement names each
+    answered timestep by its place there. ``timestep_count`` is the horizon itself, which
+    the caller needs to read the query's window against the version rather than against
+    these arrays; None where they hold every timestep or no time axis at all.
+    """
+
+    offset: int
+    width: int
+    timestep_count: int | None
+    weighting: FloatGrid
+
+
+def _build_read_axis(plan: AggregatePlan, grouping: AggregateGrouping) -> _ReadAxis:
+    weighting = np.asarray(plan.weighting, dtype=np.float64)
+    if not _holds_a_time_axis(plan, grouping):
+        return _ReadAxis(0, 1, None, weighting)
+    if grouping.window is None:
+        return _ReadAxis(0, plan.timestep_count, None, weighting)
+    start, stop = grouping.window
+    return _ReadAxis(start, stop - start, plan.timestep_count, weighting[start:stop])
+
+
+def _holds_a_time_axis(plan: AggregatePlan, grouping: AggregateGrouping) -> bool:
+    """Whether the answered arrays hold a column for each timestep. A count answers one row
+    for each group however many of its timesteps hold a cell, and a statement that reduced
+    the time axis away answers one number for each group, which the caller must not reduce a
+    second time."""
+    if grouping.aggregate == _COUNT or grouping.over_time is not None:
+        return False
+    return plan.has_time
+
+
 class _Answered(NamedTuple):
     """The grid of one number for each group and timestep that storage answered, with the
     cells behind each number and the part of it below zero."""
@@ -506,26 +575,21 @@ class _Answered(NamedTuple):
     counts: FloatGrid
     negative: FloatGrid
 
-    def build_pre_combined(self, query: ValueQuery) -> PreCombined:
-        return PreCombined(self.counts, self.negative if query.split_by_sign else None)
+    def build_pre_combined(self, query: ValueQuery, read: _ReadAxis) -> PreCombined:
+        return PreCombined(
+            self.counts, self.negative if query.split_by_sign else None, read.timestep_count
+        )
 
 
-def _read_answered(found: _GroupedRead, read_aggregate: ReadAggregate, width: int) -> _Answered:
+def _read_answered(
+    found: _GroupedRead, read_aggregate: ReadAggregate, read: _ReadAxis
+) -> _Answered:
     grouping = found.plan.grouping
     assert grouping is not None, "a grouped read carries its grouping"
-    validate_read_size(grouping.count, _calculate_read_timesteps(grouping, width))
-    answered = _build_empty_answer(grouping.count, width)
-    _write_cells(answered, _read_aggregate(found.plan, read_aggregate).cells)
+    validate_read_size(grouping.count, read.width)
+    answered = _build_empty_answer(grouping.count, read.width)
+    _write_cells(answered, _read_aggregate(found.plan, read_aggregate).cells, read.offset)
     return answered
-
-
-def _calculate_read_timesteps(grouping: AggregateGrouping, width: int) -> int:
-    """The timesteps the statement reads, which a window narrows and the arrays do not: the
-    arrays hold a column for every timestep of the horizon, and the window fills its own."""
-    if grouping.window is None:
-        return width
-    start, stop = grouping.window
-    return stop - start
 
 
 def _build_empty_answer(group_count: int, width: int) -> _Answered:
@@ -535,15 +599,17 @@ def _build_empty_answer(group_count: int, width: int) -> _Answered:
     )
 
 
-def _write_cells(answered: _Answered, cells: AggregateCells) -> None:
+def _write_cells(answered: _Answered, cells: AggregateCells, offset: int) -> None:
     """Each answered number into its own place, by index rather than one row at a time: the
-    columns arrive packed, so nothing here makes a Python object of a number."""
+    columns arrive packed, so nothing here makes a Python object of a number. ``offset``
+    takes each timestep back to its column, because the statement names a timestep by its
+    place in the horizon while the arrays hold the window alone."""
     if not len(cells):
         # A formula that keeps no component answers no row, so every cell stays a gap.
         return
     assert cells.group is not None, "a grouped plan names the group of each number"
     rows = cells.group
-    columns = np.zeros_like(rows) if cells.timestep is None else cells.timestep
+    columns = np.zeros_like(rows) if cells.timestep is None else cells.timestep - offset
     answered.numbers[rows, columns] = cells.values
     answered.is_held[rows, columns] = cells.is_held
     answered.counts[rows, columns] = cells.counts
@@ -558,7 +624,9 @@ def _read_counted_plan(
     that hold a cell, and the groups fold into the query's own by adding those counts up:
     a component holds one combination of the keys, so no component is counted twice.
     """
-    answered = _read_answered(found, read_aggregate, 1)
+    grouping = found.plan.grouping
+    assert grouping is not None, "a grouped read carries its grouping"
+    answered = _read_answered(found, read_aggregate, _build_read_axis(found.plan, grouping))
     cells = Cells(answered.numbers, answered.is_held, None, ())
     groups = build_grouped_values(cells, found.key_values, replace(query, aggregate=Aggregate.SUM))
     types = found.component_types if answered.numbers.any() else ()

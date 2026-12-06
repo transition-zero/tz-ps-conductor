@@ -222,7 +222,8 @@ runs.
 what the caller receives, because the two differ by the whole time window.
 
 - `validate_read_size` refuses a read of more than 25,000,000 numbers, which is its groups
-  times the whole horizon. `main` refused a grid of more than 25,000,000 cells, the same
+  times the timesteps it holds a number for: the window where the query names one, and the
+  whole horizon otherwise. `main` refused a grid of more than 25,000,000 cells, the same
   figure for the same quantity, wherever it counted cells at all. The one request it
   answered without counting is the measure with no time axis, which the section below
   records.
@@ -444,6 +445,16 @@ framework default crossed its fallback components with the whole time axis, whic
 **`validate_read_size` counts the window now,** because that is what the statement reads.
 Its docstring said that a window does not narrow a read, which this section makes false.
 
+**The answered arrays hold the window too.** A review found that the limit counted the
+window while the arrays still held one column for every timestep of the horizon, so the
+limit bounded nothing: the 24-step window above passed at 643,272 numbers and then asked
+for four arrays of 234,794,280 positions, about 7.5 GB. The statement names each answered
+timestep by its place in the horizon, so the arrays now start at the window's first
+timestep and each answered column moves back by that offset (`_ReadAxis` in
+`value_queries`). The caller is told the horizon beside the rows (`PreCombined`), because
+it reads the query's window against the version and not against the arrays, and it then
+narrows nothing a second time.
+
 ## 12. The answer crosses as columns, not as rows
 
 Every answered row arrived as a Python tuple of boxed values, and the reader built one
@@ -493,7 +504,7 @@ what the attribute may hold.** `VersionValues.build_as_read` answers the first, 
 `find_attribute` the second. The source is `NetworkDocument.series`, which the warehouse
 already lists, so the read costs one pass over the held series and never touches parquet.
 
-Five limits on the rule, each with a reason.
+Six limits on the rule, each with a reason.
 
 - **An input only.** That list names input series, and a solve writes a variable or a
   result, so neither may be read as static.
@@ -514,9 +525,19 @@ Five limits on the rule, each with a reason.
   repeated over the horizon is that number times the horizon's weighting, and a count over
   time counts one cell for each timestep. Each answer grows with the horizon, so neither may
   read one static number. A mean, a maximum and a minimum of one number repeated are that
-  number, so those three read what the version holds. `_build_plan_values` in
-  `value_queries` decides it, and it reads a built-in through the built-in's own formula,
-  because that is what the plan compiles.
+  number, so those three read what the version holds. `_build_plan` in `value_queries`
+  decides it, and it reads a built-in through the built-in's own formula, because that is
+  what the plan compiles.
+- **A request that neither counts nor names the timesteps only.** A review found that the
+  first draft read the formula alone and ignored what the request asks for. `over_time:
+  "sum"` counts the timesteps as a `sum` inside the formula does: on the contract fixture it
+  answered 65.0 where it answers 520.0, and grouped by carrier `[50, 10, 5]` where it
+  answers `[400, 80, 40]`. A `time` key and a time window name the timesteps, so the short
+  read took the axis they ask for away and both answered 422. Which reduction a request
+  takes over time can rest on the value's own unit, because a value already in energy adds
+  up where anything else averages, so `_build_plan` plans the formula against the declared
+  capability first, reads that plan's unit, and plans again shorter only where the short
+  read answers the same numbers.
 
 What it measures, on `Demo/elec`:
 
@@ -529,26 +550,47 @@ What it measures, on `Demo/elec`:
 So the chart lands near the static attribute's own time, as the fallback expansion is what
 it waited for.
 
-The last two limits arrived late, and the acceptance suite found both rather than a
-review. Neither the contract tests nor the captured engine answers caught either, because
-every formula they sum reads a version that stores the series.
+**The second plan costs near a fifth of a second.** `_build_plan` compiles the formula
+again where the short read is safe. On `Demo/elec` a mean of `Generator.marginal_cost` by
+carrier takes 1.91 s, and 0.402 s of that is its two plans. A mean of
+`Generator[carrier='onwind'].p_max_pu` by carrier takes 1.71 s, and 0.473 s of that is its
+two plans. A mean of `Generator.capital_cost` by carrier is static already, so it plans
+once, and that plan is 0.165 s of its 0.48 s. The extra plan is near 0.2 s of a request of
+1.7 s to 1.9 s, against the 9.74 s the long read took. A cheaper check must read the unit
+of a value no plan built yet, so the second plan stays.
+
+The fourth and the sixth limits arrived late, and the acceptance suite found both rather
+than a review. Neither the contract tests nor the captured engine answers caught either,
+because every formula they sum reads a version that stores the series.
 
 Without the fourth, five preview scenarios failed: a constraints preview of an input the
 version holds no series for answered the dimension `components` and a total for each
 component, where it answers `components, time` and a row of values.
 
-Without the fifth, `sum(Generator[carrier="gas"].p) / sum(Load.p_set)` answered 18.0 where
+Without the sixth, `sum(Generator[carrier="gas"].p) / sum(Load.p_set)` answered 18.0 where
 it answers 0.75. The wind network stores no series for `Load.p_set`, so the denominator read
 one load's 100 MW once rather than over all 24 hours.
-`test_a_reduction_that_counts_the_timesteps_reads_an_input_with_no_series_over_time` now
-pins both reductions: it writes a series of the same number at every snapshot and asserts
-that the two versions answer alike.
+`test_a_request_that_counts_the_timesteps_reads_an_input_with_no_series_over_time` now pins
+all six shapes: it writes a series of the same number at every snapshot and asserts that the
+two versions answer alike, for a formula that sums or counts over time, for a request that
+sums over time with and without a key, for a time key and for a window.
 
-**One answer changes.** `Generator.marginal_cost` grouped by time answered twelve series of
-8,760 numbers, every one of them the same, and answers 422 now: a value that does not vary
-over time on this version holds no time axis to group by. That is the answer
-`Generator.capital_cost` grouped by time has always given, so a reader sees one rule rather
-than two.
+**No answer changes.** Every request the frontend sends answers the numbers it answered
+before, which the six limits are for. The short read only removes an axis along which the
+answer repeats one number.
+
+**A reduction written over the components needed the same rule.** `sum(X, over=components)`
+leaves one value for each timestep, so the plan recorded that axis from the formula's own
+word and the statement then read a timestep column its cells do not hold, which DuckDB
+refuses with a binder error that reaches the client as a 500. A review found it on
+`optimal_capacity`, a measure a run writes one number of, and the failing test was
+`test_a_language_function_wins_over_a_measure_of_the_same_name`. A reduction over the
+components of a value with no time axis answers one number for the whole version, so
+`_find_removed_axis` records that axis from the value the reduction read and not from the
+word written, and `_build_reduced_once` reads the same axis, because the once-charged part a
+reduction carries on only exists while the time axis stays.
+`STATIC_REDUCTION_PAIRS` holds eight formulas that must answer what the same reduction with
+no `over` answers, and all eight fail without the rule.
 
 ## 14. The statement reduces over time where the answer holds no time axis
 
@@ -595,10 +637,19 @@ and neither is a time key, a window or a limit by itself:
   orders its carriers by size over all of its buses;
 - **a limit that keeps `other`**, which folds the rows the limit left out.
 
-A sum folds the same either way: the sum of reduced numbers is the reduction of their sum.
-A mean, a maximum and a minimum of reduced numbers are not the reduction of the cells
-behind them, so **`_can_fold_reduced_rows` admits those three only where no row folds at
-all**: no limit keeps `other`, and the request groups by one key or by none.
+Both folds add rows up, so **one pair of reductions folds the same either way: a sum over
+the components and a sum over time.** Adding two such rows adds every cell behind them
+once.
+
+**No other pair folds, and a review found that the first rule admitted one that does not.**
+A sum over the components that a mean reduces over time divides each row by a weighting of
+its own, which is the weighting of the timesteps that row held a cell at. Three carriers at
+unit weight holding `[100, 100]`, `[10, gap]` and `[gap, 20]`, with the top one kept and
+`other` on, answer 15 for `other` where the sum of the two reduced rows answers 30. So
+`_can_fold_reduced_rows` now admits every other pair only where no row folds at all: no
+limit keeps `other`, and the request groups by one key or by none.
+`test_a_limit_that_collapses_groups_reads_the_cells_behind_a_mean_over_time` drives that
+shape on the contract fixture, where the answer is 9.375 and the wrong fold gives 10.83.
 
 `test_a_mean_over_two_keys_ranks_each_carrier_by_the_cells_behind_it` shows what a wrong
 rule costs. Six generators of carrier wind on one bus hold cells of zero, and a seventh on

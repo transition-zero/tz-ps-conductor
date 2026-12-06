@@ -1282,6 +1282,34 @@ def test_a_statement_that_reduces_over_time_answers_what_the_caller_answers(
     _assert_same_series(in_storage, in_the_caller)
 
 
+def test_a_limit_that_collapses_groups_reads_the_cells_behind_a_mean_over_time(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``other`` holds every carrier the limit drops, and its number is the mean over time of
+    their cells added up at each snapshot, never the sum of each carrier's own mean.
+
+    The ``where`` leaves gas with no cell at the last snapshot, where solar holds one. The
+    two means therefore divide by different weightings, so adding them answers 10.83 where
+    the cells behind them answer 9.375. The statement must not reduce over time for this
+    request, and the caller must fold the snapshot rows itself.
+    """
+    # Arrange
+    body = {
+        "expression": f"where(Generator.p_max_pu > 0.3, {_AVAILABLE})",
+        "group_by": ["carrier"],
+        "limits": {"carrier": {"count": 1, "other": True}},
+    }
+
+    # Act
+    in_storage = _answer_in_storage(inputs, body, monkeypatch)
+    monkeypatch.setattr(value_queries, "_find_statement_reduction", _reduce_in_the_caller)
+    in_the_caller = _answer_in_storage(inputs, body, monkeypatch)
+
+    # Assert
+    assert _series(in_storage) == [([], pytest.approx([28.25, 9.375]))]
+    _assert_same_series(in_storage, in_the_caller)
+
+
 def _reduce_in_the_caller(plan: AggregatePlan, query: ValueQuery) -> None:
     """Leaves every request's time axis to the caller, so a test reads the answer the
     caller's own reduction gives."""
@@ -1308,24 +1336,58 @@ def _assert_same_numbers(left: Sequence[Any] | None, right: Sequence[Any] | None
     )
 
 
+_COST = "Generator.marginal_cost"
+"""Four generators costing 10, 20, 30 and 5, which the ``inputs`` version stores no series
+for, over snapshots whose weightings add to 8."""
+
+
 @pytest.mark.parametrize(
-    ("formula", "number"),
+    ("body", "series"),
     [
-        # Four generators costing 10, 20, 30 and 5, over snapshots whose weights add to 8.
-        pytest.param("sum(Generator.marginal_cost)", 65.0 * 8.0, id="a-sum"),
-        pytest.param("count(Generator.marginal_cost)", 4.0 * 8.0, id="a-count"),
+        pytest.param(
+            {"expression": f"sum({_COST})"}, [([], [520.0])], id="a-formula-that-sums-over-time"
+        ),
+        pytest.param(
+            {"expression": f"count({_COST})"},
+            [([], [32.0])],
+            id="a-formula-that-counts-over-time",
+        ),
+        pytest.param(
+            {"expression": _COST, "over_time": "sum"},
+            [([], [520.0])],
+            id="a-request-that-sums-over-time",
+        ),
+        pytest.param(
+            {"expression": _COST, "over_time": "sum", "group_by": ["carrier"]},
+            [([], [400.0, 80.0, 40.0])],
+            id="a-request-that-sums-each-carrier-over-time",
+        ),
+        pytest.param(
+            {"expression": _COST, "group_by": ["time"]},
+            [([], [65.0, 65.0, 65.0, 65.0])],
+            id="a-request-with-a-time-key",
+        ),
+        pytest.param(
+            {"expression": _COST, "time": {"offset": 1, "limit": 2}},
+            [([], [65.0])],
+            id="a-request-with-a-window",
+        ),
     ],
 )
-def test_a_reduction_that_counts_the_timesteps_reads_an_input_with_no_series_over_time(
-    inputs: TestClient, monkeypatch: pytest.MonkeyPatch, formula: str, number: float
+def test_a_request_that_counts_the_timesteps_reads_an_input_with_no_series_over_time(
+    inputs: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    body: Mapping[str, Any],
+    series: list[tuple[list[Any], list[float]]],
 ) -> None:
     """A plan reads an input the version holds no series for as one number for each
-    component, which is what makes a chart of such a value fast. A sum and a count over time
-    must not read it that way, because each answer counts the timesteps. One number repeated
-    over the horizon and a stored series of that same number must therefore answer alike.
+    component, which is what makes a chart of such a value draw. A request whose answer
+    counts or names the timesteps must not take that short read. The formula counts them
+    with a sum or a count over time; the request counts them with its own sum over time, and
+    names them with a time key or with a window. One number repeated over the horizon and a
+    stored series of that same number must therefore answer alike.
     """
     # Arrange
-    body = {"expression": formula}
     static = _answer_in_storage(inputs, body, monkeypatch)
     costs = {name: [cost] * len(_SNAPSHOTS) for name, _, _, cost, _ in _GENERATORS}
 
@@ -1334,8 +1396,10 @@ def test_a_reduction_that_counts_the_timesteps_reads_an_input_with_no_series_ove
     stored = _answer_in_storage(inputs, body, monkeypatch)
 
     # Assert
-    assert _series(static) == _series(stored)
-    assert _series(static) == [([], [number])]
+    assert _series(static) == [(groups, pytest.approx(values)) for groups, values in series]
+    assert static["varies_over_time"] == stored["varies_over_time"]
+    assert static["time"] == stored["time"]
+    _assert_same_series(static, stored)
 
 
 def test_a_mean_over_two_keys_ranks_each_carrier_by_the_cells_behind_it(
@@ -1917,19 +1981,16 @@ def test_an_input_the_version_holds_no_series_for_reads_as_one_number(
     assert flat["varies_over_time"] is False
 
 
-def test_an_input_the_version_holds_no_series_for_has_no_time_key(
-    inputs: TestClient,
-) -> None:
-    """A value that does not vary over time on this version holds no time axis to group by,
-    which is the answer a declared static value has always given."""
+def test_a_declared_static_input_has_no_time_key(inputs: TestClient) -> None:
+    """A value the framework declares static holds no time axis to group by, however the
+    version stores it. An input the framework declares over time keeps that axis, so a time
+    key reads the stored numbers over the horizon."""
     # Act
-    flat = _query(inputs, {"expression": "Generator.marginal_cost", "group_by": ["time"]})
     static = _query(inputs, {"expression": "Generator.capital_cost", "group_by": ["time"]})
 
     # Assert
-    for response in (flat, static):
-        problem = _assert_problem(response, 422, "validation-failed")
-        assert [error["location"] for error in problem["errors"]] == ["body.group_by"]
+    problem = _assert_problem(static, 422, "validation-failed")
+    assert [error["location"] for error in problem["errors"]] == ["body.group_by"]
 
 
 def test_an_answer_of_no_groups_still_counts_its_columns(
