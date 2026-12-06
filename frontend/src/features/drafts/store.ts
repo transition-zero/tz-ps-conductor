@@ -2010,8 +2010,8 @@ async function replaceOnce(
 // Moves a network's draft, both parts on the versions they were drafted on, to its
 // new name, in one transaction: the new name's check, the copy and the old name's
 // removal land together or not at all. The stored draft is the one moved, with this
-// tab's edits not yet stored replayed over it, so another tab's edit moves with it and
-// a draft another tab discarded is not brought back. A draft the new name already
+// tab's edits not yet stored replayed over it, unless another tab has written it since
+// this tab read it: those edits are then refused, and it moves as stored. A draft the new name already
 // holds is kept ("kept"), and the old name's then stays put; so does a move the browser
 // refuses, and a stored draft this build cannot read ("refused"). A draft the replay
 // empties moves nowhere and leaves the old name ("none").

@@ -1028,6 +1028,36 @@ test("a reader that follows a rename ignores a rename of another network made si
 	);
 });
 
+test("a reader that follows a rename ignores a rename of another network made since under its own old name", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	const read = readOfZonal2030Held();
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Great Britain in 20 zones.");
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	current = { ...current, name: "zonal-2030" };
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+	await read.entered;
+	const heard = heardElsewhere("gb/zonal", "unrelated");
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "unrelated" });
+	await heard;
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Act
+	await act(async () => read.answer());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2030",
+		),
+	);
+});
+
 test("a reader whose network is renamed away and back while it reads becomes the writer once the writer's tab closes", async () => {
 	// Arrange
 	let close = () => {};

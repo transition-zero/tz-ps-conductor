@@ -92,8 +92,13 @@ export function useDraftLock(
 	}, [queryClient, project, network]);
 	useEffect(() => {
 		let ended = false;
+		// One follow at a time: while it runs, its own watchers hear a rename back to this
+		// name and away again, and any other rename of the name is of another network.
+		let busy = false;
 		const following = new Set<() => void>();
 		const unsubscribe = subscribeRenamed(project, network, async (first) => {
+			if (busy) return;
+			busy = true;
 			// The names renamed away from while the follow reads. The network is at the
 			// newest rename's new name: following renames name by name loops on one
 			// renamed back to.
@@ -140,6 +145,7 @@ export function useDraftLock(
 				following.delete(stopAll);
 			}
 			// Renamed back to the name this tab is on, so no new page claims it.
+			if (to === network) busy = false;
 			if (to === network && !ended) renewDraftClaim(project, network);
 			for (const queryKey of [
 				getListAllNetworksQueryKey(),
@@ -153,6 +159,7 @@ export function useDraftLock(
 				{ to: NETWORK_OVERVIEW, params: { project, name: network } },
 				{ to: NETWORK_OVERVIEW, params: { project, name: to } },
 			);
+			busy = false;
 			for (const name of [network, ...heard]) {
 				if (name === to) continue;
 				removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);

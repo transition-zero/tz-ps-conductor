@@ -2481,6 +2481,49 @@ test("a write held with no claim answers no Take over once its lock is stolen", 
 	expect(other.heard).toEqual([]);
 });
 
+test("a claim that adopts a rename's hold while a write runs under it hands over itself", async () => {
+	// Arrange
+	await claimed("writer");
+	const reservation = await reserved();
+	await moveDraftOnRename("p", "n", "m", reservation);
+	let finish = () => {};
+	const held = holdNetwork(
+		"p",
+		"m",
+		() =>
+			new Promise<void>((resolve) => {
+				finish = resolve;
+			}),
+	);
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	onTestFinished(claimDraft("p", "m"));
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	other.post({ kind: "release", key: "p/m", id: "a" });
+	await waitFor(() =>
+		expect(other.heard).toContainEqual({
+			kind: "releasing",
+			key: "p/m",
+			id: "a",
+		}),
+	);
+	void anotherTab().locks.request(NEW_LOCK, () => new Promise<void>(() => {}));
+
+	// Act
+	finish();
+	await held;
+
+	// Assert
+	await waitFor(() =>
+		expect(other.heard).toContainEqual({
+			kind: "released",
+			key: "p/m",
+			id: "a",
+		}),
+	);
+	expect(draftAccess("p", "m")).toBe("reader");
+});
+
 test("an edit made while the writer checks that its taker still asks is stored before it lets go", async () => {
 	// Arrange
 	await claimed("writer");

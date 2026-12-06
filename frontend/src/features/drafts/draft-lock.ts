@@ -235,9 +235,10 @@ function heard(data: Message) {
 			return;
 		}
 		case "release": {
-			// A write this tab holds with no claim's grant answers before a queued claim.
+			// A write this tab holds with no claim's grant answers before a queued claim,
+			// but not once a claim has adopted the lock.
 			const asked = holding.get(data.key);
-			if (asked !== undefined) {
+			if (asked !== undefined && claim?.release === undefined) {
 				asked.push(data.id);
 				post({ kind: "releasing", key: data.key, id: data.id });
 				return;
@@ -864,7 +865,9 @@ export function claimDraft(project: string, network: string): () => void {
 					ours.promised = [];
 					return;
 				}
-				if (idle(key)) break;
+				// An editor opened since `settled` ended the last one is ended in turn.
+				const ending = ours.users > 0 && hasPopupEdit() && endPopupEdit();
+				if (idle(key) && !ending) break;
 				await settled(key);
 			}
 			const promised = ours.promised.splice(0).map(({ id }) => id);
