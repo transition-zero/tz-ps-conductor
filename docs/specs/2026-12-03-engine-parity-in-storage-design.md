@@ -414,6 +414,11 @@ takes no read window.** `Generator.p / sum(Generator.p, over=time)` must divide 
 year's total, not the window's, and the cells of such a reduction read the same leaves. The
 answer still narrows, because the weighting narrows it, and only the read stays wide.
 
+A division inside such a reduction checks its divisor over the reduction's whole horizon
+too, because the reduction reads every timestep. A review found that the check joined the
+answer's narrowed weighting, so a zero outside the window answered an infinity where the
+whole horizon refuses the formula.
+
 Two reads stay wide on purpose. The scan that names which components store a series reads
 every timestep, because a component whose series lies outside the window still stores one
 and must not fall back to its one number there. The buckets stay in this process, because
@@ -762,8 +767,10 @@ the two parts as it combines cells:
 - **A reduction over time (section 14).** The figure of each group at each timestep comes
   from the two parts, and section 14's reduction then takes the time axis away.
 - **A reduction of the whole formula (#3132).** Each part answers its sum over time, its
-  weight and its count of cells. A static cell's sum over time is its value times the
-  weighting of the whole axis, and its weight is its count times that weighting.
+  weight and its count of cells. A static cell's sum over time adds its value times each
+  timestep's weight, and its weight is its count times the weighting. The sum takes each
+  product, not the value times the total weight, because an infinity weighed by zero is a
+  NaN in the rows written out, and the total would answer an infinity.
 
 ### What it keeps
 
@@ -784,6 +791,23 @@ so `marginal_cost` stayed a stored leaf over time, the plan read two stored leav
 did not fold. **A short plan that still varies over time is now taken by every request,**
 because it answers each timestep from the same cells the declared plan writes out. Only a
 short plan with no time axis left keeps the sixth limit. `_can_take_short_plan` decides it.
+
+A review found two ways the cells can be the same and the numbers still differ, so the
+short plan must also weigh each timestep alike (`_is_alike_over_time`):
+
+- **The weighting must not change.** A static value no longer carries its weighting, so the
+  plan takes the weighting of the value left over time. In `where(Bus['VIC'].marginal_price
+  > -1000, Generator.marginal_cost)` that is the price's objective weighting, and a sum over
+  time weighed each snapshot 1 where a generator's cost weighs it 1, 3 and 2. The plan's
+  hours must not change either, which no PyPSA formula reaches today.
+- **The formula must reduce nothing inside it.** A reduction over time of one number reads
+  no weight, where a reduction of a series reads them all. Where every snapshot weighs
+  nothing, `mean(Generator.marginal_cost, over=time)` holds no value as a series and holds
+  the number as one number.
+
+A request that names or counts the timesteps builds the short plan only where some stored
+leaf keeps its time axis after the short read (`_can_keep_time`), so
+`Generator.marginal_cost` by time plans once, not twice.
 
 ### What it measures
 
@@ -859,6 +883,12 @@ these requests, so the check reduces its hourly answers over the year in Python:
   too. No solver writes that shape: each writes a component's total and then its rows over
   time. A fix needs a new problem type, which is a change to the published contract, so it
   waits for the owner.
+- **A reduction over time with one group for each component still crosses each static
+  group with every timestep.** Section 15's fold reads each static cell once, but section
+  14's reduction needs a figure for each group at each timestep, so the statement still
+  makes 18,180 × 8,760 rows for `Demo/elec`'s static generators, and section 14's last row
+  still refuses. A group that holds only static cells could reduce its one figure over the
+  weighting directly. About 40 lines in `_statement.py` and one shape in the fold test.
 - **`build_version_values` still takes a boolean flag, `is_solved`, which the rules
   refuse.** Its answer changes shape with the flag, so two functions replace it, with each
   of its callers. About 30 lines.
