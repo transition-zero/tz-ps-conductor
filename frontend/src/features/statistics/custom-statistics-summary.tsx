@@ -17,7 +17,6 @@ export interface CustomStatisticsSummaryProps {
 	network: Network;
 	// Where a statistic too big for a line is read in full.
 	link: LinkOptions;
-	// False while the version holds no solve, so there are no values to read.
 	solved: boolean;
 	earlier: boolean;
 }
@@ -68,7 +67,12 @@ function Values({
 }) {
 	const { t } = useLingui();
 	const saved = network.derived_values ?? [];
-	const { results, computing } = useDerivedValueResults(network);
+	const {
+		results,
+		computing: measuresComputing,
+		refreshing,
+	} = useDerivedValueResults(network);
+	const computing = measuresComputing || refreshing;
 	if (results.data === undefined) {
 		if (isNotSolved(results.error))
 			return (
@@ -108,7 +112,7 @@ function Values({
 		);
 	return (
 		<>
-			{results.error && !computing && results.data !== undefined && (
+			{results.error && results.data !== undefined && (
 				<ReadFailed
 					title={t`Couldn't read the custom statistics.`}
 					error={results.error}

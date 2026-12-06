@@ -43,7 +43,7 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 	const ready = built.stage === "ready" ? built : undefined;
 	const solve = useQuery({
 		...getGetRunQueryOptions(network.results_run_id ?? ""),
-		enabled: ready !== undefined && !earlier,
+		enabled: network.results_run_id != null && !earlier,
 	});
 	const versions = useNetworkVersions(project, name);
 	const readOnly = useReadOnlyVersion();
@@ -57,7 +57,7 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 	if (earlier) {
 		if (readOnly !== null)
 			subtitle = t`v${i18n.number(readOnly.version_number)} · read only`;
-	} else if (ready !== undefined && solve.data !== undefined) {
+	} else if (solve.data !== undefined) {
 		const at = solve.data.finished_at ?? solve.data.started_at;
 		const number = versions.data?.items.find(
 			(each) => each.version_id === solve.data?.output_version_id,

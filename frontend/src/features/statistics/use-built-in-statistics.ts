@@ -42,7 +42,6 @@ export type BuiltInStatistics =
 			// Another grouping is being read, the table shown being the last one's.
 			updating: boolean;
 			exportable: boolean;
-			// What the table has to say; empty when nothing.
 			notes: BuiltInNote[];
 	  };
 

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { derivedValuesQueryOptions } from "@/features/statistics/derived-values";
 import {
@@ -35,7 +35,8 @@ const hasFailed = ({ data, error, errorUpdateCount }: ProbeState) =>
  * failed, and a refused read means none is computing. A measure still being worked out
  * answers no rows, not a problem, so they are read afresh, replacing any read in flight,
  * once it says done after computing or failing, when it first answers after values read
- * without it, and on mount when the cached answer is older than the probe's.
+ * without it, and on mount when the cached answer is older than the probe's; `refreshing`
+ * is true while that read is out.
  */
 export function useDerivedValueResults(network: Network) {
 	const queryClient = useQueryClient();
@@ -80,6 +81,7 @@ export function useDerivedValueResults(network: Network) {
 	const inDoubt = useRef(false);
 	const checked = useRef(false);
 	const unprobed = useRef(false);
+	const [refreshing, setRefreshing] = useState(false);
 	useEffect(() => {
 		if (computing || probeFailed) {
 			inDoubt.current = true;
@@ -97,9 +99,11 @@ export function useDerivedValueResults(network: Network) {
 		if (probed) unprobed.current = false;
 		if (!again) return;
 		// A cancel first, as a refetch joins a read in flight that holds no data yet.
+		setRefreshing(true);
 		void queryClient
 			.cancelQueries({ queryKey, exact: true })
-			.then(() => refetch());
+			.then(() => refetch())
+			.finally(() => setRefreshing(false));
 	}, [
 		computing,
 		probeFailed,
@@ -111,5 +115,5 @@ export function useDerivedValueResults(network: Network) {
 		queryClient,
 		refetch,
 	]);
-	return { results, computing };
+	return { results, computing, refreshing };
 }
