@@ -7,6 +7,7 @@ import type {
 import { useMemo, useRef } from "react";
 import type {
 	EditScope,
+	ImportLeft,
 	WriteUndo,
 } from "@/features/components/use-edit-scope";
 import { useTypeReferences } from "@/features/components/use-type-references";
@@ -67,6 +68,11 @@ import { addWithSeries } from "@/features/series/add-with-series";
 import { toast } from "@/ui/toast";
 
 const NO_ROWS: readonly ComponentBody[] = [];
+
+// A replay over another tab's draft drops what it cannot apply without saying which.
+const NOTHING_LEFT: ImportLeft = { rows: [], names: [] };
+
+const NO_NAMES: ReadonlySet<string> = new Set();
 
 /**
  * The draft scope for one component type of a network. Undefined for an earlier
@@ -551,9 +557,10 @@ export function useTypeEditScope({
 				});
 			},
 			editCells: (writes) => ({ undo: stepUndo(writeCells(writes, []).step) }),
-			importRows: (writes, creates) => {
+			importRows: (writes, creates, stored) => {
 				const before = readDraftRecord(project, name);
 				const { step, edit } = writeCells(writes, creates);
+				stored?.(NOTHING_LEFT);
 				if (step !== undefined) return stepUndo(step);
 				const after = readDraftRecord(project, name);
 				if (after !== undefined || before === undefined) return undefined;
@@ -608,8 +615,14 @@ export function useTypeEditScope({
 				),
 			namesInUse: (key) => taken(readDraft(project, name), key),
 			nameOf: (text) => text.trim(),
-			nameProblem: (text, own) =>
-				nameProblem(text, own?.body.name ?? "", takenNow(own?.key ?? "")),
+			nameProblem: (text, own) => {
+				const held = own?.body.name ?? "";
+				return nameProblem(
+					text,
+					held,
+					text.trim() === held ? NO_NAMES : takenNow(own?.key ?? ""),
+				);
+			},
 			nameKey: (text) => text.trim(),
 			editable: () => true,
 			coloursInUse: (draft = readDraft(project, name)) =>

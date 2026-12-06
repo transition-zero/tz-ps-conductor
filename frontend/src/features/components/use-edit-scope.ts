@@ -9,6 +9,11 @@ import type { HeldSeries } from "@/features/series/add-with-series";
 // A write's outcome, or the names an add found already in use, so it added nothing.
 export type AddOutcome = WriteOutcome | { taken: readonly string[] };
 
+export interface ImportLeft {
+	rows: readonly DraftRow[];
+	names: readonly string[];
+}
+
 // Takes back one write while it is still the last. `onStale` calls its listener once
 // it no longer is, and answers the unsubscribe.
 export interface WriteUndo {
@@ -58,10 +63,13 @@ export interface EditScope {
 		writes: readonly { row: DraftRow; field: string; value: unknown }[],
 	) => CellsWritten;
 	// As `editCells`, then every create, in the same change. Its Undo outlives a draft
-	// the change empties, until anything else writes.
+	// the change empties, until anything else writes. `stored` hears, once the change is
+	// written, the rows of `writes` and the names of `creates` it left out, which may be
+	// after this answers; a scope that cannot tell leaves none out.
 	importRows: (
 		writes: readonly { row: DraftRow; field: string; value: unknown }[],
 		creates: readonly (Attributes & { name: string })[],
+		stored?: (left: ImportLeft) => void,
 	) => WriteUndo | undefined;
 	// Each cell back to the value the draft recorded before its edit, as one draft
 	// change.
