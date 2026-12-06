@@ -109,6 +109,12 @@ class AggregateFacts(ValueSource, Protocol):
     def timestep_count(self) -> int: ...
 
     @property
+    def first_timestep(self) -> int:
+        """Where the ``timestep_count`` timesteps start in the version's own time axis. A
+        window over the version moves it, and each stored row is read from there."""
+        ...
+
+    @property
     def framework(self) -> Framework:
         """Which measures and built-ins the formula's calls name."""
         ...
@@ -354,6 +360,8 @@ class AggregatePlan:
     energy as it is."""
     once: str | None = None
     """As ``ReducedLeaf.once``, for the cells of the formula itself."""
+    first_timestep: int = 0
+    """As ``AggregateFacts.first_timestep``."""
 
 
 GROUPED_AGGREGATES = frozenset({"sum", "max", "min", "count", "mean"})
@@ -547,6 +555,7 @@ def _build_plan(
         weighting_name=built.weighting,
         hours=built.hours,
         once=built.once,
+        first_timestep=facts.first_timestep,
     )
 
 

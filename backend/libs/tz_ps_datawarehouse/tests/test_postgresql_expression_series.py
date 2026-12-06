@@ -34,6 +34,8 @@ _FRAMEWORK = PyPSAFramework()
 
 
 class _Facts:
+    first_timestep = 0
+
     @property
     def timestep_count(self) -> int:
         return TIMESTEPS

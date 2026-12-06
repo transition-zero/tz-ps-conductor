@@ -43,6 +43,8 @@ _FRAMEWORK = PyPSAFramework()
 
 
 class _Facts:
+    first_timestep = 0
+
     @property
     def timestep_count(self) -> int:
         return TIMESTEPS
@@ -282,6 +284,8 @@ _THREE_TIMESTEPS = 3
 
 class _ThreeTimestepFacts(_Facts):
     """A horizon long enough to hold a gap between two rows that both sit inside it."""
+
+    first_timestep = 0
 
     @property
     def timestep_count(self) -> int:

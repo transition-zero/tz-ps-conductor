@@ -181,6 +181,8 @@ MEASURE_TOTALS: dict[tuple[str, str, str], float] = {
 class ConformanceSource:
     """``ValueSource`` and ``AggregateFacts`` over the numbers above."""
 
+    first_timestep = 0
+
     @property
     def timestep_count(self) -> int:
         return TIMESTEPS

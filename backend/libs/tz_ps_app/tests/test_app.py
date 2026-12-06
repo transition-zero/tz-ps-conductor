@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from tz_ps_app import app as app_module
 from tz_ps_app import build_app
 from tz_ps_http import build_app as build_api_app
 
@@ -130,3 +133,42 @@ def test_the_openapi_document_is_the_api_apps_alone(built_client: TestClient) ->
     paths = response.json()["paths"]
     assert response.json() == build_api_app().openapi()
     assert not [path for path in paths if path.startswith("/assets") or "{path}" in path]
+
+
+@pytest.mark.parametrize(
+    ("is_built", "serves_mcp", "mcp_own_address", "expected"),
+    [
+        (True, True, None, "<!doctype html><title>view</title>"),
+        (True, False, ("0.0.0.0", 8081), "<!doctype html><title>view</title>"),
+        (False, True, None, None),
+        (True, False, None, None),
+    ],
+)
+def test_the_chart_view_built_beside_the_frontend_reaches_an_api_that_serves_mcp(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    is_built: bool,
+    serves_mcp: bool,
+    mcp_own_address: tuple[str, int] | None,
+    expected: str | None,
+) -> None:
+    # Arrange
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    if is_built:
+        (static_dir / "mcp-chart.html").write_text(
+            "<!doctype html><title>view</title>", encoding="utf-8"
+        )
+    seen: list[str | None] = []
+
+    def capture(*, chart_view: str | None, **settings: Any) -> FastAPI:
+        seen.append(chart_view)
+        return FastAPI()
+
+    monkeypatch.setattr(app_module, "build_api_app", capture)
+
+    # Act
+    build_app(static_dir=static_dir, serves_mcp=serves_mcp, mcp_own_address=mcp_own_address)
+
+    # Assert
+    assert seen == [expected]

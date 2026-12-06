@@ -39,7 +39,12 @@ from tz_ps_calliope.component_types import (
     TECH_NODE,
     TECH_ONLY_INPUTS,
 )
-from tz_ps_calliope.conductor_attribute import import_constraints, read_kept_timesteps
+from tz_ps_calliope.conductor_attribute import (
+    import_constraints,
+    import_derived_values,
+    import_description,
+    read_kept_timesteps,
+)
 from tz_ps_calliope.read_model import ReadModel, list_dimensions
 from tz_ps_calliope.rules import GLOBAL_NAME, TRANSMISSION
 
@@ -101,6 +106,8 @@ def import_read_model(
             for key, references in _list_components(read, transmission)
         ]
     )
+    import_description(model, read.conductor)
+    import_derived_values(model, read.conductor)
     import_constraints(model, read.conductor)
     return model
 

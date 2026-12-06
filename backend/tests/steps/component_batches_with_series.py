@@ -3,11 +3,12 @@ ids a scenario names from network_versions.py's ``versions_context``."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
 
 from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import NetworkWarehouse, Warehouse
+from tz_ps_datawarehouse import NetworkWarehouse
 from tz_ps_http.routes import get_warehouse_dependency
 
 from tests.steps.api_client import network_url
@@ -181,11 +182,7 @@ def _(lifecycle_context: LifecycleContext, generator: str, project: str, network
     moved_on = _NetworksMovedOnAsASeriesChangeStarts(
         warehouse.networks, project, network, generator
     )
-    wrapped = Warehouse(
-        networks=cast(NetworkWarehouse, moved_on),
-        projects=warehouse.projects,
-        workflows=warehouse.workflows,
-    )
+    wrapped = replace(warehouse, networks=cast(NetworkWarehouse, moved_on))
     app: Any = _client(lifecycle_context).app
     app.dependency_overrides[get_warehouse_dependency] = lambda: wrapped
 
@@ -199,10 +196,6 @@ def _(lifecycle_context: LifecycleContext, generator: str, project: str, network
 def _(lifecycle_context: LifecycleContext, generator: str, project: str, network: str) -> None:
     warehouse = get_warehouse()
     moved_on = _NetworksMovedOnBeforeASeriesWrite(warehouse.networks, project, network, generator)
-    wrapped = Warehouse(
-        networks=cast(NetworkWarehouse, moved_on),
-        projects=warehouse.projects,
-        workflows=warehouse.workflows,
-    )
+    wrapped = replace(warehouse, networks=cast(NetworkWarehouse, moved_on))
     app: Any = _client(lifecycle_context).app
     app.dependency_overrides[get_warehouse_dependency] = lambda: wrapped

@@ -6,13 +6,15 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Protocol
 
-from tz_ps_models import Measure
+from tz_ps_models import Framework, Measure
 from tz_ps_models.expressions import (
+    AttributeFacts,
     AttributeKind,
     Cells,
     ExpressionLookup,
     FloatGrid,
     HeldGrid,
+    Quantity,
     Selection,
 )
 
@@ -27,6 +29,12 @@ other value by the weighting that counts energy."""
 
 class ValueSource(ExpressionLookup, Protocol):
     """What the calculation reads of one solved version."""
+
+    @property
+    def framework(self) -> Framework:
+        """The framework the version names, which declares the measures and built-ins its
+        expressions may call."""
+        ...
 
     @property
     def objective(self) -> float | None:
@@ -66,6 +74,17 @@ class ValueSource(ExpressionLookup, Protocol):
         """A row per component the selection admits, in ``list_matches`` order, or per
         component that holds the measure where there is no selection."""
         ...
+
+
+def find_attribute_facts(reference: Quantity, source: ValueSource) -> AttributeFacts | None:
+    """What the source knows of the attribute a quantity names, through the component its
+    ``step`` names where it has one."""
+    if reference.step is None:
+        return source.find_attribute(reference.component_type, reference.attribute)
+    stepped = source.find_attribute(reference.component_type, reference.step)
+    if stepped is None or stepped.references is None:
+        return None
+    return source.find_attribute(stepped.references, reference.attribute)
 
 
 def find_solved_attribute(source: ValueSource, component_type: str, attribute: str) -> str:

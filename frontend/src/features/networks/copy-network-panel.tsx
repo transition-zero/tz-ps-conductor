@@ -146,9 +146,9 @@ export function CopyNetworkPanel({
 				event.preventDefault();
 				if (ready && !isSubmitting) void form.handleSubmit();
 			}}
-			className="grid gap-4"
+			className="grid grid-cols-1 gap-4"
 		>
-			<div className="grid gap-2">
+			<div className="grid grid-cols-1 gap-2">
 				<CopyNetworkPanelSources
 					chosen={source}
 					autoFocus={autoFocus}
@@ -280,7 +280,7 @@ function CopyNetworkPanelSources({
 					<fieldset
 						aria-label={t`Network to copy`}
 						aria-busy={!loaded && !networks.error}
-						className="m-0 grid min-w-0 gap-0.5 border-0 p-0"
+						className="m-0 grid min-w-0 grid-cols-1 gap-0.5 border-0 p-0"
 					>
 						{networks.data === undefined &&
 							PLACEHOLDERS.map((key) => (

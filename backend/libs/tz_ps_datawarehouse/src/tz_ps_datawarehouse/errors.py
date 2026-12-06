@@ -137,6 +137,18 @@ class WorkflowChangedError(RuntimeError):
         self.found = found
 
 
+class ViewChangedError(RuntimeError):
+    def __init__(self, key: NetworkKey, view_id: str, expected: str, found: str) -> None:
+        super().__init__(
+            f"the view {view_id!r} of the network {key.name!r} changed after "
+            f"revision {expected!r} was read; it is now at revision {found!r}"
+        )
+        self.key = key
+        self.view_id = view_id
+        self.expected = expected
+        self.found = found
+
+
 def _build_workflow_changed_detail(key: WorkflowKey, expected: VersionId, found: VersionId) -> str:
     """``VersionId.LATEST`` names no version a caller read, so the stale-version wording
     would tell a person to reload a workflow nobody changed."""
@@ -370,6 +382,15 @@ class UnknownResultError(KeyError):
 class EmptyIdempotencyKeyError(ValueError):
     def __init__(self) -> None:
         super().__init__("idempotency_key must be non-empty; pass None for no deduplication")
+
+
+class IdempotencyKeyTooLongError(ValueError):
+    """Raised by create() for a key the index cannot hold, which no database writes."""
+
+    def __init__(self, held: int, limit: int) -> None:
+        super().__init__(f"idempotency_key holds {held} bytes, and a key holds {limit} at most")
+        self.held = held
+        self.limit = limit
 
 
 class GitNotInstalledError(RuntimeError):

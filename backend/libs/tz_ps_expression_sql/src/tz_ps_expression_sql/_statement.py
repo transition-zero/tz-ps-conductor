@@ -138,7 +138,9 @@ class AggregateStatement:
     tells that apart from a group whose answer is null.
 
     ``cell_count`` is how many held cells each number combines, which a caller that folds
-    several of these numbers into one divides a mean by. ``negative`` is the part of the
+    several of these numbers into one divides a mean by. On the one row of a plan that
+    states its own reduction it counts the cells that reduction read, so a sum of nothing
+    tells itself apart from a true zero. ``negative`` is the part of the
     number its cells below zero make, and is null where the plan does not split by sign.
     """
 
@@ -153,7 +155,7 @@ def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
     parts = [
         _build_axis(plan, parameters),
         *(_build_given(leaf, parameters) for leaf in plan.given),
-        *(_build_stored(leaf, parameters, _find_read_window(plan)) for leaf in plan.stored),
+        *(_build_stored(leaf, plan, parameters) for leaf in plan.stored),
         *(
             _build_by_timestep(leaf, parameters, _find_read_window(plan))
             for leaf in plan.by_timestep
@@ -333,9 +335,7 @@ def _build_given(leaf: GivenLeaf, parameters: list[object]) -> str:
     return f"{leaf.alias} AS (SELECT {', '.join(columns)})"
 
 
-def _build_stored(
-    leaf: StoredLeaf, parameters: list[object], window: tuple[int, int] | None = None
-) -> str:
+def _build_stored(leaf: StoredLeaf, plan: AggregatePlan, parameters: list[object]) -> str:
     """A series' gaps stay in, so a leaf that falls back can tell a series of nothing but
     gaps from a component that stores no series. That leaf takes a second part naming the
     components the version stores it for: reading its own rows again instead would make
@@ -346,15 +346,15 @@ def _build_stored(
     must not fall back to its one number there."""
     table, column = (MEASURES_TABLE, "name") if leaf.is_measure else (SERIES_TABLE, "attribute")
     step = f"{_TIMESTEP} IS NOT NULL" if leaf.is_over_time else f"{_TIMESTEP} IS NULL"
+    columns = f"{_build_component_columns(leaf)}, {_build_moved_timestep(leaf, plan, parameters)}"
     if leaf.component_type is None:
         held = f"WHERE {column} = ? AND {step}"
         parameters.append(leaf.name)
     else:
         held = f"WHERE lower({_COMPONENT_TYPE}) = lower(?) AND {column} = ? AND {step}"
         parameters.extend([leaf.component_type, leaf.name])
-    columns = f"{_build_component_columns(leaf)}, {_TIMESTEP}"
-    read = held if not leaf.is_over_time else held + _build_window_filter(window, parameters)
-    parts = [f"{leaf.alias} AS (SELECT {columns}, value FROM {table} {read})"]
+    window = _build_stored_window(leaf, plan, parameters)
+    parts = [f"{leaf.alias} AS (SELECT {columns}, value FROM {table} {held}{window})"]
     if leaf.targets is not None:
         parameters.extend([[key.name for key in leaf.components], list(leaf.targets)])
         parts.append(
@@ -366,6 +366,26 @@ def _build_stored(
         parameters.extend([leaf.component_type, leaf.name])
         parts.append(f"{_build_names(leaf)} AS ({_build_stored_names(leaf, table, held)})")
     return ", ".join(parts)
+
+
+def _build_moved_timestep(leaf: StoredLeaf, plan: AggregatePlan, parameters: list[object]) -> str:
+    """A row's timestep counted from the plan's first timestep, which the axis and the
+    weighting count from."""
+    if not leaf.is_over_time or not plan.first_timestep:
+        return _TIMESTEP
+    parameters.append(plan.first_timestep)
+    return f"{_TIMESTEP} - ? AS {_TIMESTEP}"
+
+
+def _build_stored_window(leaf: StoredLeaf, plan: AggregatePlan, parameters: list[object]) -> str:
+    """The rows a leaf over time reads, by their place in the version's own time axis."""
+    window = _find_read_window(plan)
+    if not leaf.is_over_time or (window is None and not plan.first_timestep):
+        return ""
+    start, stop = (0, plan.timestep_count) if window is None else window
+    return _build_window_filter(
+        (plan.first_timestep + start, plan.first_timestep + stop), parameters
+    )
 
 
 def _build_stored_names(leaf: StoredLeaf, table: str, held: str) -> str:
@@ -915,7 +935,7 @@ def _build_answered(plan: AggregatePlan, folded: StoredLeaf | None = None) -> st
             f"SELECT NULL::INTEGER AS {GROUP_COLUMN}, NULL::INTEGER AS {_TIMESTEP}, "
             f"{_build_reduction(plan.reduction, plan.hours, plan.once)} AS {ANSWER_COLUMN}, "
             f"{_build_held(plan.reduction)} AS {HELD_COLUMN}, "
-            f"0::BIGINT AS {COUNT_COLUMN}, NULL::DOUBLE AS {NEGATIVE_COLUMN} FROM {_CELLS}"
+            f"count({_VALUE}) AS {COUNT_COLUMN}, NULL::DOUBLE AS {NEGATIVE_COLUMN} FROM {_CELLS}"
         )
     if grouping.over_time is not None:
         stepped = (
@@ -1016,7 +1036,8 @@ def _build_folded_whole(plan: AggregatePlan, leaf: StoredLeaf) -> str:
         f"SELECT NULL::INTEGER AS {GROUP_COLUMN}, NULL::INTEGER AS {_TIMESTEP}, "
         f"{_build_whole_reduction(reduction)} AS {ANSWER_COLUMN}, "
         f"{_build_whole_held(reduction)} AS {HELD_COLUMN}, "
-        f"0::BIGINT AS {COUNT_COLUMN}, NULL::DOUBLE AS {NEGATIVE_COLUMN} "
+        f"coalesce(sum({_COUNTED}), 0)::BIGINT AS {COUNT_COLUMN}, "
+        f"NULL::DOUBLE AS {NEGATIVE_COLUMN} "
         f"FROM ({_build_whole_cell_part(plan)} UNION ALL "
         f"{_build_whole_static_part(plan, leaf)}) AS {_PARTS}"
     )

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Self, overload
 
 import numpy as np
 from pydantic import JsonValue, ValidationError
-from tz_ps_datawarehouse import DuckdbLimits, RunRequest, StorageConfig
+from tz_ps_datawarehouse import DuckdbLimits, RunRequest, StorageConfig, build_held_aggregate_reader
 from tz_ps_datawarehouse.solved_network import (
     HandoverRunValues,
     find_handover_run_values,
@@ -118,12 +118,12 @@ from tz_ps_conductor.expression_checks import (
     build_constraint_check,
     has_result_reference,
     remove_refused_constraints,
+    remove_refused_derived_values,
     validate_constraints,
     validate_derived_values,
     validate_expression_names,
 )
 from tz_ps_conductor.logging_config import NetworkFileWarningHandler, add_log_handler
-from tz_ps_conductor.network_aggregates import build_held_aggregate_reader
 from tz_ps_conductor.network_file_formats import (
     get_importable_format,
     get_network_file_reader,
@@ -314,6 +314,7 @@ class Network:
         framework = _get_registered(framework) if isinstance(framework, str) else framework
         inner_model = framework.import_network(network, name=name)
         remove_refused_constraints(inner_model)
+        remove_refused_derived_values(inner_model)
         return cls._build_around(inner_model)
 
     @classmethod

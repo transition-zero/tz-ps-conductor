@@ -7,11 +7,13 @@ from tz_ps_models import (
     ComponentModel,
     ComponentType,
     ConstraintVocabulary,
+    Figure,
     Measure,
     NetworkModel,
     RunMethod,
     SolveOptions,
     StandardType,
+    ViewPreset,
 )
 from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import ParameterType
@@ -22,11 +24,13 @@ from tz_ps_pypsa._constants import (
     SNAPSHOT_WEIGHTING_NAMES,
 )
 from tz_ps_pypsa.constraints import build_constraint_vocabulary
+from tz_ps_pypsa.figures import FIGURES
 from tz_ps_pypsa.measures import BUILT_INS, MEASURES, MONEY_UNIT
 from tz_ps_pypsa.methods import PYPSA_METHODS
 from tz_ps_pypsa.models import component_types, parse_component
 from tz_ps_pypsa.network_lookup import NetworkLookup
 from tz_ps_pypsa.parameters import list_parameter_types
+from tz_ps_pypsa.presets import VIEW_PRESETS
 from tz_ps_pypsa.solve_options import PYPSA_SOLVE_OPTIONS
 
 
@@ -55,6 +59,10 @@ class PyPSAFramework(Framework):
         return PYPSA_METHODS
 
     @property
+    def view_presets(self) -> tuple[ViewPreset, ...]:
+        return VIEW_PRESETS
+
+    @property
     def snapshot_weighting_names(self) -> tuple[str, ...]:
         return SNAPSHOT_WEIGHTING_NAMES
 
@@ -77,6 +85,10 @@ class PyPSAFramework(Framework):
     @property
     def built_ins(self) -> tuple[BuiltIn, ...]:
         return BUILT_INS
+
+    @property
+    def figures(self) -> tuple[Figure, ...]:
+        return FIGURES
 
     @property
     def money_unit(self) -> str:

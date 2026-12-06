@@ -94,7 +94,7 @@ def add_edit_tools(server: MCPServer) -> None:
         form such as ``generators``), a ``name`` free in that type, and the static
         ``attributes`` to set. A series goes through write_series once the component
         exists. A refusal of any component writes none of them. A type the UI keeps
-        under Advanced fields, such as LineType, is one to confirm with the user first
+        under Show advanced types, such as LineType, is one to confirm with the user first
         when they may have meant a field of a type it lists by default.
         """
         with raise_refusals_as_tool_errors():
@@ -127,7 +127,7 @@ def add_edit_tools(server: MCPServer) -> None:
         ``name`` among the attributes renames the component. A series goes through
         write_series. A refusal of any entry writes none of them, and a batch that changes
         nothing writes no version. When the user may mean a field of a type the UI lists
-        by default or one under Advanced fields, as list_components' ``advanced`` says,
+        by default or one under Show advanced types, as list_components' ``advanced`` says,
         ask which before writing.
         """
         with raise_refusals_as_tool_errors():

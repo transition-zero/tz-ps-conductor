@@ -8,7 +8,8 @@ over one version; here each backend is held to the same numbers.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -21,12 +22,15 @@ from tz_ps_datawarehouse import (
     RunValuesNotKeptError,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.adapters.outbound import _series_files
+from tz_ps_datawarehouse.adapters.outbound._series_files import GroupFile, find_group_file
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
 from tz_ps_expressions import (
     parse_derived_value,
 )
 from tz_ps_models import (
+    ComponentKey,
     ComponentModel,
     ComponentType,
     DivisionByZeroError,
@@ -74,6 +78,9 @@ _CONSTANTS: dict[tuple[str, str], float] = {
     ("west", "p_set"): 7.0,
 }
 
+_TIMESTAMP_ATTRIBUTE = "epoch"
+"""DuckDB reads this folder name as a timestamp, unless told to keep it as text."""
+
 INFINITE_KEY = NetworkKey(project="acme", name="infinite")
 
 INFINITE_LOAD = "far"
@@ -106,6 +113,7 @@ class _AggregatingFramework(Framework):
                 parameter_types=(
                     _parameter_type("p_set", is_output=False),
                     _parameter_type("p_nom", is_output=False),
+                    _parameter_type(_TIMESTAMP_ATTRIBUTE, is_output=False),
                 ),
             ),
         )
@@ -127,6 +135,8 @@ class _Facts:
         self._length = length
         self._names = tuple(names)
 
+    first_timestep = 0
+
     @property
     def timestep_count(self) -> int:
         return self._length
@@ -138,7 +148,7 @@ class _Facts:
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         if component_type != "Load":
             return None
-        if attribute == "p_set":
+        if attribute in ("p_set", _TIMESTAMP_ATTRIBUTE):
             return AttributeFacts(AttributeKind.INPUT, True)
         if attribute == "p_nom":
             return AttributeFacts(AttributeKind.INPUT, False)
@@ -398,3 +408,114 @@ def test_a_version_the_network_has_not_got_is_refused(
         stored.read_expression_aggregate(
             KEY, _build_plan("sum(Load.p_nom)", length), version_id=VersionId("no-such-version")
         )
+
+
+@pytest.fixture()
+def split_stored(
+    networks: NetworkWarehouse, projects: ProjectWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> NetworkWarehouse:
+    """north's and west's p_set series each fill a file, so their partition is split in
+    two, and the two names hash to different files."""
+    monkeypatch.setattr(
+        "tz_ps_datawarehouse.adapters.outbound._series_files.TARGET_FILE_BYTES", LONG * 8
+    )
+    projects.create(ProjectModel(name=KEY.project))
+    networks.add(_build_network(LONG), "create network")
+    return networks
+
+
+def test_a_formula_over_one_component_opens_no_file_of_another_group(
+    split_stored: NetworkWarehouse,
+    writes_json_records: bool,
+    keeps_every_version: bool,
+    corrupt_every_file_of_another_group: Callable[[str, str], int],
+) -> None:
+    if not writes_json_records or keeps_every_version:
+        pytest.skip("only NON_VERSIONED reads a formula from files on disk")
+    corrupted = corrupt_every_file_of_another_group("p_set", "north")
+
+    answer = split_stored.read_expression_aggregate(
+        KEY, _build_plan("sum(Load.p_set)", LONG, ("north",))
+    )
+
+    assert corrupted
+    cell = answer.cells.read_one()
+    assert cell.value == pytest.approx(LONG * (LONG + 1) / 2)
+
+
+def test_a_formula_over_one_component_extracts_the_files_of_its_group(
+    split_stored: NetworkWarehouse,
+    writes_json_records: bool,
+    keeps_every_version: bool,
+    is_in_the_group_of: Callable[[str, str], bool],
+    request: pytest.FixtureRequest,
+) -> None:
+    if not writes_json_records:
+        pytest.skip("this backend stores rows, not parquet files")
+    extracted = request.getfixturevalue("extracted")
+
+    answer = split_stored.read_expression_aggregate(
+        KEY, _build_plan("sum(Load.p_set)", LONG, ("north",))
+    )
+
+    cell = answer.cells.read_one()
+    assert cell.value == pytest.approx(LONG * (LONG + 1) / 2)
+    if not keeps_every_version:
+        assert extracted == []
+        return
+    assert extracted
+    assert all(is_in_the_group_of(name, "north") for name in extracted)
+
+
+def test_the_network_writes_its_series_partition_as_two_files(
+    split_stored: NetworkWarehouse, tmp_path: Path, writes_json_records: bool
+) -> None:
+    """The split must happen, or the tests of a formula over a split partition pass over
+    one file."""
+    if not writes_json_records:
+        pytest.skip("this backend stores rows, not parquet files")
+
+    found = {find_group_file(file.name) for file in tmp_path.rglob("attribute=p_set/*.parquet")}
+
+    assert found == {GroupFile(0, 2), GroupFile(1, 2)}
+
+
+def test_a_formula_answers_the_whole_series_where_its_group_file_holds_another(
+    split_stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The read looks for north in west's file, as it would in files no plan of this
+    document wrote."""
+    calculate = _series_files.calculate_group
+
+    def _calculate_the_next(component_name: str, group_count: int) -> int:
+        return (calculate(component_name, group_count) + 1) % group_count
+
+    monkeypatch.setattr(_series_files, "calculate_group", _calculate_the_next)
+
+    answer = split_stored.read_expression_aggregate(
+        KEY, _build_plan("sum(Load.p_set)", LONG, ("north",))
+    )
+
+    cell = answer.cells.read_one()
+    assert cell.value == pytest.approx(LONG * (LONG + 1) / 2)
+
+
+def test_a_formula_over_an_attribute_whose_name_reads_as_a_timestamp_reads_its_series(
+    networks: NetworkWarehouse, projects: ProjectWarehouse
+) -> None:
+    network = _build_network(LONG)
+    north = network.find_component(ComponentKey("north", "Load"))
+    assert north is not None
+    north.set_parameter(
+        Parameter(attribute=_TIMESTAMP_ATTRIBUTE, values=(2.0,) * LONG),
+        capable=frozenset({_TIMESTAMP_ATTRIBUTE}),
+    )
+    projects.create(ProjectModel(name=KEY.project))
+    networks.add(network, "create network")
+
+    answer = networks.read_expression_aggregate(
+        KEY, _build_plan(f"sum(Load.{_TIMESTAMP_ATTRIBUTE})", LONG, ("north",))
+    )
+
+    cell = answer.cells.read_one()
+    assert cell.value == pytest.approx(2.0 * LONG)

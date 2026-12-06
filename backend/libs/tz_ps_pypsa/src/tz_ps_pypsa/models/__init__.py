@@ -2380,7 +2380,7 @@ component_types = (
         display=ComponentTypeDisplay(
             glyph=TypeGlyph.LINK,
             rank=30,
-            visibility=TypeVisibility.WHEN_PRESENT,
+            visibility=TypeVisibility.ALWAYS,
             section=ComponentTypeSection(slug=TypeSection.BRANCHES, rank=20),
         ),
         port_families=(
@@ -5659,7 +5659,7 @@ component_types = (
         display=ComponentTypeDisplay(
             glyph=TypeGlyph.STORE,
             rank=80,
-            visibility=TypeVisibility.WHEN_PRESENT,
+            visibility=TypeVisibility.ALWAYS,
             section=ComponentTypeSection(slug=TypeSection.STORAGE, rank=40),
         ),
         parameter_types=(

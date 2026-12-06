@@ -99,7 +99,7 @@ from tz_ps_datawarehouse.warehouse import (
     SolveResult,
     TimestepsChange,
     VersionContent,
-    build_network_as_written,
+    build_whole_network_to_write,
 )
 
 
@@ -212,7 +212,7 @@ async def build_model_change(
 
 
 def _build_incoming_as_written(request: UpdateRequest, network: NetworkModel) -> IncomingModel:
-    return build_incoming_model(build_network_as_written(request.key, network, request.status))
+    return build_incoming_model(build_whole_network_to_write(request.key, network, request.status))
 
 
 async def build_change_without_outputs(

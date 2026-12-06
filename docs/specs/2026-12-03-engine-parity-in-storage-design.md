@@ -146,7 +146,7 @@ Two callers hold their values rather than storing them:
 
 **Decided: the same statement answers both, over rows the caller gives.** The caller reads
 the series and the measures the plan names into arrays and registers them as the two tables
-the statement reads (`read_rows_aggregate`, `tz_ps_datawarehouse`). The statement, the
+the statement reads (`build_held_aggregate_reader`, `tz_ps_datawarehouse`). The statement, the
 weighting and the refusals are then one implementation, so a formula gives one number
 whether its network is saved or not.
 
@@ -867,6 +867,33 @@ these requests, so the check reduces its hourly answers over the year in Python:
 - `test_a_mean_over_the_horizon_reads_a_series_of_gaps_as_no_cell` asserts that a series
   of nothing but gaps adds no cell to a carrier's mean or to the whole formula's mean.
 
+## 16. What `main` added while this part was open
+
+Three changes reached `main` that read formulas through the deleted engine or around it.
+Each now goes through the statement.
+
+**A saved headline figure is worked out by the statement.** A write stores each figure its
+framework declares, such as total emissions, in the version's metadata (#2801). `main`
+worked each one out with the engine. `tz_ps_datawarehouse.figure_metadata` now compiles the
+same plan and answers it over the rows the write holds, through section 8's reader. Each
+write passes its own DuckDB limits. The figure record and its parse stay in
+`tz_ps_expressions.stored_figures`, because a reader needs no engine. The write-time guard,
+`MAX_EXPRESSION_CELLS`, stays.
+
+A figure stores how many cells it read, so a reader can tell a sum of nothing from a true
+zero. A plan with its own reduction answered `cell_count` 0, because no caller folded it.
+It now answers the cells its reduction read. A sum of emissions over a version with no
+emitting generator then stores 0 with 0 cells, as the engine did.
+
+**A window on a formula with no time axis narrows what it reduces.** `main` gave a request
+such as `sum(Generator.p)` with a window of 2 timesteps the sum over those 2 timesteps. The
+request windows its values first, so the plan's time axis is the window and
+`AggregatePlan.first_timestep` places it in the version's axis. The statement then reduces
+over time itself, and no row for each timestep crosses to this process.
+
+**Several formulas in one request are each answered in storage.** `validate_answer_size`
+bounds the numbers they answer together, as it bounds one formula's answer.
+
 ## What this part leaves to a later one
 
 - The two wrong answers above, once the owner settles what the first one should answer.
@@ -876,10 +903,6 @@ these requests, so the check reduces its hourly answers over the year in Python:
   but not the rank of a key over the rows of another key, which needs the cells of each
   timestep. So a chart of a mean by two keys reads the grid, and `validate_read_size` bounds
   it at 2,853 groups on an hourly year.
-- **A windowed request with no time key still reads one row for each timestep of the
-  window.** The statement narrows the read to the window already (section 11), and the
-  caller refuses a window on cells that hold no time axis, so a reduction there needs the
-  window to reach `build_grouped_values` by another route. About 30 lines.
 - **A check that both reads of a request met one network.** `ExpressionAggregate` carries
   the record the statement read, so the caller can compare it with the document's record
   before it answers. Take care: the two reads build the record by different code, so a
