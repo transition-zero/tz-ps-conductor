@@ -21,11 +21,13 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.renames import find_current_key, list_name_spans
 from tz_ps_models import (
+    RESULTS_RUN_ID,
     FailureReason,
     Framework,
     Job,
     JobStatus,
     NetworkKey,
+    NetworkRecord,
     NetworkStatus,
     NetworkSummary,
     Outcome,
@@ -333,7 +335,9 @@ class Runner:
             raise UnknownResultError(run_id) from gone
 
     def get_authored_version(self, run_id: str) -> tuple[NetworkKey, VersionId]:
-        """The network, under its current name, and the version the run wrote. Raises
+        """The network, under its current name, and the version the run wrote. Where only
+        one version is kept, a save that keeps the results stores them under a fresh
+        version id, so there it is the stored version while that names the run. Raises
         RunNotFoundError, ResultNotStoredError for a run that writes no version,
         RunHasNoResultsError for a run not finished or cancelled, or whose method writes
         inputs and no results, and UnknownResultError where its version is gone."""
@@ -345,23 +349,30 @@ class Runner:
         if run.finished_at is None:
             raise self._build_no_results_error(run_id)
         key = read_current_key(self.projects, self.networks, run, network)
-        self._validate_results_written(run, key)
+        record = self._get_record_of_run(run, key)
+        if is_writing_inputs(find_run_method(run, record.framework_name)):
+            raise RunWroteNoResultsError(run.run_id, run.method)
         try:
-            version = run.output_version_id or self._find_authored_version(key, run_id)
+            version = self._find_results_version(key, run, record)
         except (NetworkNotFoundError, VersionNotFoundError) as gone:
             raise UnknownResultError(run_id) from gone
         if version is None:
             raise UnknownResultError(run_id)
         return key, version
 
-    def _validate_results_written(self, run: Run, key: NetworkKey) -> None:
+    def _get_record_of_run(self, run: Run, key: NetworkKey) -> NetworkRecord:
         version_id = run.output_version_id if self.networks.keeps_history else None
         try:
-            framework_name = self.networks.get_record(key, version_id=version_id).framework_name
+            return self.networks.get_record(key, version_id=version_id)
         except (NetworkNotFoundError, VersionNotFoundError) as gone:
             raise UnknownResultError(run.run_id) from gone
-        if is_writing_inputs(find_run_method(run, framework_name)):
-            raise RunWroteNoResultsError(run.run_id, run.method)
+
+    def _find_results_version(
+        self, key: NetworkKey, run: Run, record: NetworkRecord
+    ) -> VersionId | None:
+        if not self.networks.keeps_history and record.metadata.get(RESULTS_RUN_ID) == run.run_id:
+            return record.version.version_id
+        return run.output_version_id or self._find_authored_version(key, run.run_id)
 
     def _build_no_results_error(self, run_id: str) -> RunHasNoResultsError:
         status = self.get_status(run_id)

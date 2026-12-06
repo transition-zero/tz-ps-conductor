@@ -80,10 +80,24 @@ Feature: Calculate a network's derived values from a solve's results
       | versioned   |
       | unversioned |
 
-  Scenario: A run whose version an unversioned warehouse no longer keeps has expired results
+  Scenario Outline: A run's results stay readable after a save that keeps them on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    And the derived values of the run are calculated
+    Then the API answers 200
+    And derived value "total" is the number 80
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario: A run whose results an unversioned warehouse's later edit dropped has expired results
     Given a running API against an empty unversioned warehouse
     And a succeeded run of the two-bus network in "acme"/"baseline"
     When the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    And "generators/gas_south" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 65.0}
     And the derived values of the run are calculated
     Then the API answers 409
     And the problem is a "results-expired"
@@ -154,10 +168,24 @@ Feature: Calculate a network's derived values from a solve's results
     And derived value "per_mw" has the problem "This divides by zero." from 16 to 17
     And derived value "total" is the number 80
 
+  Scenario Outline: A draft is worked out against a run after a save that kept its results on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    And the derived values [{"name": "draft", "expression": "sum(Generator.p)"}] are drafted against the run
+    Then the API answers 200
+    And derived value "draft" is the number 80
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
   Scenario: A draft against a run whose results the warehouse no longer keeps is refused as a read is
     Given a running API against an empty unversioned warehouse
     And a succeeded run of the two-bus network in "acme"/"baseline"
     When the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    And "generators/gas_south" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 65.0}
     And the derived values [{"name": "total", "expression": "sum(Generator.p)"}] are drafted against the run
     Then the API answers 409
     And the problem is a "results-expired"

@@ -100,10 +100,24 @@ Feature: Query the measures a run computed
     Then the API answers 404
     And the problem is a "run-not-found"
 
-  Scenario: The measures of a run whose version an unversioned warehouse replaced have expired
+  Scenario Outline: A run's measures stay readable after a save that keeps its results on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    And the run's "supply" is queried by component
+    Then the API answers 200
+    And generator "gas_north" has a "supply" of 40.0
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario: The measures of a run whose results an unversioned warehouse's later edit dropped have expired
     Given a running API against an empty unversioned warehouse
     And a succeeded run of the two-bus network in "acme"/"baseline"
     When the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    And "generators/gas_south" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 65.0}
     And every measure of the run is queried
     Then the API answers 409
     And the problem is a "results-expired"
