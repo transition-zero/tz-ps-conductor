@@ -27,7 +27,14 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { useImportQueue } from "@/features/networks/use-import-queue";
 import {
 	readStoredImports,
@@ -340,6 +347,77 @@ test("the steps follow the import, and success opens the network", async () => {
 	).toBeNull();
 });
 
+test("an imported network's page opens while the read of that network is still in flight", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let release: () => void = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(() => release());
+	server.use(
+		getGetNetworkMockHandler(async ({ params }) => {
+			const name = String(params.name);
+			if (name === "scigrid-de 2") await held;
+			return getGetNetworkResponseMock({
+				project: String(params.project),
+				name,
+				description: "Saved since the import",
+			});
+		}),
+	);
+	const { router } = await startImport();
+
+	// Act
+	current = succeeded(undefined, {
+		network: getGetNetworkResponseMock({
+			project: "vn",
+			name: "scigrid-de 2",
+			description: "As the import wrote it",
+		}),
+	});
+	await poll();
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "scigrid-de 2" }),
+	).toBeVisible();
+	expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2");
+	expect(screen.getByText("As the import wrote it")).toBeVisible();
+	release();
+	expect(await screen.findByText("Saved since the import")).toBeVisible();
+});
+
+test("a failed read of the network an import opened replaces the page with the error", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const reported = vi.spyOn(console, "error").mockImplementation(() => {});
+	onTestFinished(() => reported.mockRestore());
+	const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+	onTestFinished(() => warned.mockRestore());
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			problem(500, "internal", "The stored network cannot be read."),
+		),
+	);
+	const { router } = await startImport();
+
+	// Act
+	current = succeeded(undefined, {
+		network: getGetNetworkResponseMock({
+			project: "vn",
+			name: "scigrid-de 2",
+			description: "As the import wrote it",
+		}),
+	});
+	await poll();
+
+	// Assert
+	expect(await screen.findByText(/Something went wrong/i)).toBeVisible();
+	expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2");
+	expect(screen.queryByText("As the import wrote it")).toBeNull();
+});
+
 test("a finished import forgets what was cached under its name", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -616,7 +694,7 @@ test("an import sent to the background from a missing page still toasts after le
 	);
 
 	// Act
-	await act(() => router.navigate({ to: "/" }));
+	await act(async () => router.navigate({ to: "/" }));
 	current = succeeded();
 	await trayPoll();
 
@@ -961,7 +1039,7 @@ test("Back off a missing page mid-import leaves the import to the background", a
 	await screen.findByRole("dialog", { name: "Importing scigrid-de 2" });
 
 	// Act
-	await act(() => router.navigate({ to: "/" }));
+	await act(async () => router.navigate({ to: "/" }));
 	current = succeeded();
 	await trayPoll();
 
@@ -994,7 +1072,7 @@ test("leaving a missing page before the upload is accepted leaves the import to 
 	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
 
 	// Act
-	await act(() => router.navigate({ to: "/" }));
+	await act(async () => router.navigate({ to: "/" }));
 	accept();
 	await waitFor(() =>
 		expect(useImportTray.getState().entries.map((entry) => entry.id)).toContain(
@@ -1224,7 +1302,7 @@ test("an Imported tile meant for another network does not show", async () => {
 	await importedTile();
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project/networks/$name",
 			params: { project: "vn", name: "scigrid-de" },
@@ -1432,7 +1510,7 @@ test("a failed import's toast closes on its own, since the tray keeps its reason
 	await screen.findByText("Couldn't import scigrid-de 2");
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(30_000));
+	await act(async () => vi.advanceTimersByTimeAsync(30_000));
 
 	// Assert
 	await waitFor(() =>

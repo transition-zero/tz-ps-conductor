@@ -27,8 +27,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index_syn
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_aliases_path,
+    build_network_record_path,
     encode_project_segment,
     encode_segment,
+    holds_views_alone,
     record_lock,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import project_lock
@@ -138,7 +140,7 @@ def rename(
     held = _read_record_refs(root, intent.old_key)
     if held.current is None:
         raise RuntimeError(f"git holds no network {intent.old!r} in project {intent.project!r}")
-    commit_sha = _commit_the_rename(_git.CachedReads(root), intent, held.current)
+    commit_sha = _commit_the_rename(index.reads, intent, held.current)
     starting = intent_sha is None
     written = _write_the_intent_ref(root, intent) if intent_sha is None else intent_sha
     _json_network_rename.write_intent(root, intent)
@@ -215,7 +217,11 @@ def _commit_the_rename(reads: _git.CachedReads, intent: NetworkRenameIntent, tip
     partition is extracted."""
     root = reads.root
     old_entry = f"{encode_segment(intent.old)}.json"
-    document = json.loads(reads.read_blob_at_path(tip, old_entry))
+    # The figures the filling job added live in a ref keyed by the old commit, and this
+    # makes a new one, so they go into the document the rename writes.
+    document = _git.read_document_with_added_figures(
+        root, tip, json.loads(reads.read_blob_at_path(tip, old_entry)), reader=reads.reader
+    )
     document["name"] = intent.new
     blob_sha = _git.write_object(root, (json.dumps(document, indent=2) + "\n").encode("utf-8"))
     entries = [
@@ -267,7 +273,8 @@ def _build_network_ref_updates(
     updates.append(_git.RefUpdate(f"{old}/mirror", _git.UNBORN, held.mirror))
     segments = (encode_project_segment(intent.project), encode_segment(intent.old))
     marker = _git.read_published_mirror_markers(root, [(segments, held)]).get(segments)
-    if marker is not None:
+    moved = build_network_record_path(root, intent.project, intent.new)
+    if marker is not None and not holds_views_alone(moved):
         # The mirror file kept its mtime through the move, so a marker in step with the
         # old tip is in step with the rename, and a stale one stays stale for the scans.
         in_step = marker.commit_sha == held.current

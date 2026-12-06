@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 
 from tz_ps_expression_sql import AggregatePlan
@@ -54,6 +54,7 @@ from tz_ps_models import (
     UnresolvedReference,
     VersionId,
     VersionInfo,
+    View,
     WorkflowCopiedFrom,
     WorkflowKey,
     WorkflowRecord,
@@ -75,6 +76,11 @@ from tz_ps_datawarehouse.run_store import (
     RunFilter,
     RunRequest,
     RunSubmission,
+)
+from tz_ps_datawarehouse.view_warehouse import (
+    AsyncViewWarehouse,
+    ViewGuard,
+    ViewsChange,
 )
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
@@ -231,7 +237,7 @@ class SyncNetworkWarehouse:
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return self._loop_thread.run_until_complete(
             self._networks.write_input_series(
                 key, target, version_id=version_id, selection=selection
@@ -273,7 +279,7 @@ class SyncNetworkWarehouse:
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return self._loop_thread.run_until_complete(
             self._networks.write_output_series(
                 key, target, version_id=version_id, selection=selection
@@ -358,6 +364,13 @@ class SyncNetworkWarehouse:
     ) -> None:
         self._loop_thread.run_until_complete(
             self._networks.update_run_values(key, run_values, version_id=version_id)
+        )
+
+    def write_figures(
+        self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
+    ) -> None:
+        self._loop_thread.run_until_complete(
+            self._networks.write_figures(key, figures, version_id=version_id)
         )
 
     def record_measure_failures(
@@ -623,10 +636,22 @@ class SyncWorkflowRunStore:
         self._loop_thread = loop_thread
 
     def create(
-        self, run_id: str, request: WorkflowRunRequest, *, executor_id: str
+        self,
+        run_id: str,
+        request: WorkflowRunRequest,
+        *,
+        executor_id: str,
+        idempotency_key: str | None = None,
     ) -> WorkflowRunRecord:
         return self._loop_thread.run_until_complete(
-            self._store.create(run_id, request, executor_id=executor_id)
+            self._store.create(
+                run_id, request, executor_id=executor_id, idempotency_key=idempotency_key
+            )
+        )
+
+    def find_by_idempotency_key(self, idempotency_key: str) -> WorkflowRunRecord | None:
+        return self._loop_thread.run_until_complete(
+            self._store.find_by_idempotency_key(idempotency_key)
         )
 
     def get(self, run_id: str) -> WorkflowRunRecord:
@@ -709,6 +734,27 @@ class SyncExecutorHeartbeatStore:
 
     def discard_beats_before(self, before: float) -> None:
         self._loop_thread.run_until_complete(self._store.discard_beats_before(before))
+
+
+class SyncViewWarehouse:
+    def __init__(self, views: AsyncViewWarehouse, loop_thread: EventLoopThread) -> None:
+        self._views = views
+        self._loop_thread = loop_thread
+
+    def find(self, key: NetworkKey) -> Sequence[View] | None:
+        return self._loop_thread.run_until_complete(self._views.find(key))
+
+    def save(
+        self,
+        key: NetworkKey,
+        change: ViewsChange,
+        *,
+        seed: Sequence[View],
+        guard: ViewGuard | None = None,
+    ) -> Sequence[View]:
+        return self._loop_thread.run_until_complete(
+            self._views.save(key, change, seed=seed, guard=guard)
+        )
 
 
 class SyncWorkflowWarehouse:

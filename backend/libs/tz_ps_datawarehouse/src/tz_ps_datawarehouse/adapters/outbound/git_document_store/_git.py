@@ -9,6 +9,10 @@ Two narrow exceptions read/write repository setup rather than content:
  -`git init` (create_repository_if_absent, to create the repository)
  - `git config` (to read the committer identity, and to write `_REPOSITORY_SETTINGS`).
 
+One deletes content: `git gc` (run_garbage_collection_when_due), which prunes only
+objects older than `GARBAGE_COLLECTION_PRUNE_WINDOW`, so a save still writing keeps its
+objects though no ref names them yet.
+
 Every function takes the warehouse root as `root`/`cwd`, or a `CachedReads` holding it;
 Every git invocation here is scoped to that repository.
 
@@ -29,12 +33,14 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from functools import lru_cache
+from datetime import UTC, datetime, timedelta
+from functools import lru_cache, partial
 from pathlib import Path
 from tempfile import TemporaryFile
 from typing import IO, Any, NamedTuple, NoReturn
@@ -56,14 +62,26 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesToCopy,
     StoredSeries,
     VersionToWrite,
+    build_partition_files,
+    build_partition_pair,
     build_version_to_write,
     holds_a_partition,
+    list_files_to_read,
     parse_partition_pair,
     parse_partition_pairs,
     parse_stored_network,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_files import build_document_group_plan
 from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_objects import (
+    build_commit_content,
+    is_writable_identity,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_reader import GitReader
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_writer import (
+    PACKED_REFS_TIMEOUT_SECONDS,
+    GitWriter,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_run_values_path,
     encode_project_segment,
@@ -73,6 +91,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     parse_network_segments,
     parse_project_segment,
     record_lock,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
+    write_stored_aggregates,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
     PARSED_DOCUMENT_CACHE_BYTES,
@@ -94,6 +115,10 @@ ATTEMPT_REFS_PREFIX = f"{REF_ROOT}/attempts/"
 RUN_VALUES_REFS_PREFIX = f"{REF_ROOT}/run-values/"
 """Where a version's run values live once added after its commit, keyed by the commit, so
 the version keeps its id. A ref there wins over the commit's own run values file."""
+FIGURES_REFS_PREFIX = f"{REF_ROOT}/figures/"
+"""A version's figures added after its commit (#2801): a blob of the JSON object whose
+keys are metadata keys. A commit is written once, so a figure the write could not work
+out arrives here."""
 
 
 _VERSION_NUMBER_TRAILER = "Version-Number"
@@ -130,6 +155,8 @@ _WRITTEN_AT_TRAILER = "Written-At"
 _DEFAULT_STATUS = "not_run"
 """What a commit written before the status trailer existed reports."""
 
+_DATE_VARIABLES = ("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE")
+
 _MIGRATED_VERSION_NUMBER = 1
 _GENERIC_PROJECT_TITLE = "Imported from existing warehouse"
 _RECONCILED_TITLE = "Imported an update made outside git"
@@ -152,6 +179,7 @@ def configure_git(git_path: str | None) -> None:
         launcher = os.path.abspath(launcher)
     _git_launcher = launcher
     _find_exec_path_git.cache_clear()
+    can_run_git_reader.cache_clear()
 
 
 def validate_git_installed() -> None:
@@ -161,8 +189,82 @@ def validate_git_installed() -> None:
     logger.debug("git binary found")
 
 
+_GIT_READER_VERSION = (2, 36)
+"""The first git whose ``cat-file`` takes ``--batch-command``, which the reader runs."""
+
+_GIT_VERSION = re.compile(r"git version (\d+)\.(\d+)")
+
+
+@lru_cache(maxsize=1)
+def can_run_git_reader() -> bool:
+    """False, with a warning, on a git too old for the reader or whose version cannot be
+    read, so the warehouse starts a process for each read rather than failing every one."""
+    output = _read_git_version()
+    found = _GIT_VERSION.match(output)
+    if found is not None and (int(found[1]), int(found[2])) >= _GIT_READER_VERSION:
+        return True
+    logger.warning(
+        "%s is older than git 2.36, so every warehouse read starts a git process; "
+        "a newer git reads faster",
+        output or "this git",
+    )
+    return False
+
+
+def _read_git_version() -> str:
+    try:
+        result = subprocess.run(_build_git_command(["version"]), capture_output=True)
+    except OSError:
+        return ""
+    return result.stdout.decode("utf-8", errors="replace").strip()
+
+
+def build_git_reader(root: Path) -> GitReader:
+    """It starts its process on the first read, so build it before ``root`` holds a
+    repository if need be."""
+    return GitReader(root, _build_git_command, _REPOSITORY_SELECTION_VARIABLES)
+
+
+def build_git_writer(root: Path) -> GitWriter:
+    return GitWriter(root, _build_git_command, _REPOSITORY_SELECTION_VARIABLES)
+
+
+def can_write_in_process(root: Path) -> bool:
+    """Call once ``root`` holds a repository. The writer names objects by SHA-1, which a
+    repository of another object format does not read, and writes under ``.git``, which
+    a linked worktree or a separate git directory holds as a file. It writes a commit with
+    no ``encoding`` header, which ``commit-tree`` adds under any ``i18n.commitEncoding`` but
+    UTF-8, and maps no object to a second hash, which ``extensions.compatObjectFormat``
+    keeps. It syncs and shares objects as git does by default, so any ``core.fsync``,
+    ``core.fsyncObjectFiles`` or ``core.sharedRepository`` leaves the writes to git. Its
+    ``update-ref`` runs outside the repository, where a relative ``core.hooksPath`` would
+    name no hook. The object format is asked of the repository, because a config read
+    answers a value the environment sets over the repository's own, and the config is read
+    without ``GIT_CONFIG``, which ``commit-tree`` ignores."""
+    if not (root / ".git").is_dir() or not can_run_git_reader():
+        return False
+    object_format = _run_git(
+        ["rev-parse", "--show-object-format"], cwd=root, on_error_raise=False
+    ).decode("utf-8")
+    found = _read_config_values(
+        root,
+        r"^(extensions\.compatobjectformat|i18n\.commitencoding"
+        r"|core\.(fsync|fsyncobjectfiles|sharedrepository|hookspath))$",
+        unset=("GIT_CONFIG",),
+    )
+    return (
+        object_format.strip() == "sha1"
+        and not found.keys() - {"i18n.commitencoding", "core.hookspath"}
+        and found.get("i18n.commitencoding", "utf-8").lower() in ("utf-8", "utf8")
+        and Path(found.get("core.hookspath", root)).expanduser().is_absolute()
+    )
+
+
 def create_repository_if_absent(
-    root: Path, *, before_the_scan: Callable[[Path], None] | None = None
+    root: Path,
+    *,
+    before_the_scan: Callable[[Path], None] | None = None,
+    reads: CachedReads | None = None,
 ) -> bool:
     """Make `root` a git repository when it is not one already.
 
@@ -194,14 +296,14 @@ def create_repository_if_absent(
 
     if before_the_scan is not None:
         before_the_scan(root)
-    _migrate_if_needed(root)
+    _migrate_if_needed(root, reads or CachedReads(root))
 
     return not git_existed
 
 
 _REPOSITORY_SETTINGS = {
     "core.longpaths": "true",
-    "core.packedrefstimeout": "10000",
+    "core.packedrefstimeout": str(PACKED_REFS_TIMEOUT_SECONDS * 1000),
 }
 """``core.longpaths``: a ref nests two encoded segments and a 40-character commit id,
 which passes Windows' 260-character limit on names well short of the length the models
@@ -242,6 +344,7 @@ def commit_tree(
     identity: CommitIdentity | None = None,
     authoring_import_id: str | None = None,
     authoring_step: AuthoringStep | None = None,
+    writer: GitWriter | None = None,
 ) -> str:
     return _commit_tree(
         root,
@@ -258,6 +361,7 @@ def commit_tree(
         identity=identity,
         authoring_import_id=authoring_import_id,
         authoring_step=authoring_step,
+        writer=writer,
     )
 
 
@@ -286,15 +390,31 @@ class RefSnapshot:
         return [(ref, sha) for ref, sha in self._held.items() if ref.startswith(prefix)]
 
 
-def read_refs(root: Path, *patterns: str) -> RefSnapshot:
-    """See ``list_refs`` for what a pattern may be."""
-    return RefSnapshot(list_refs(root, *patterns))
+def read_refs(root: Path, *patterns: str, reader: GitReader | None = None) -> RefSnapshot:
+    """See ``list_refs`` for what a pattern may be. With ``reader``, a whole ref name is
+    read through it, and it matches that ref alone."""
+    if reader is None:
+        return RefSnapshot(list_refs(root, *patterns))
+    prefixes = [pattern for pattern in patterns if _is_a_prefix_or_glob(pattern)]
+    held = list_refs(root, *prefixes) if prefixes else []
+    for ref in patterns:
+        if not _is_a_prefix_or_glob(ref):
+            sha = find_ref_sha(root, ref, reader=reader)
+            if sha is not None:
+                held.append((ref, sha))
+    return RefSnapshot(held)
 
 
-def find_ref_sha(root: Path, ref: str) -> str | None:
+def _is_a_prefix_or_glob(pattern: str) -> bool:
+    return pattern.endswith("/") or any(character in pattern for character in "*?[")
+
+
+def find_ref_sha(root: Path, ref: str, *, reader: GitReader | None = None) -> str | None:
     # subprocess raises ValueError on an embedded NUL; no ref can contain one.
     if "\x00" in ref:
         return None
+    if reader is not None:
+        return reader.find_object_name(ref)
     output = _run_git(["rev-parse", "--verify", "--quiet", ref], cwd=root, on_error_raise=False)
     return output.decode("utf-8").strip() or None
 
@@ -306,7 +426,7 @@ class RefUpdate(NamedTuple):
     """The sha the ref must already hold, or UNBORN for one that must not exist."""
 
 
-def update_refs(root: Path, updates: list[RefUpdate]) -> None:
+def update_refs(root: Path, updates: list[RefUpdate], *, writer: GitWriter | None = None) -> None:
     """Point every ref at its sha, or none of them.
 
     Refs that only mean something together - a version and the current
@@ -323,18 +443,68 @@ def update_refs(root: Path, updates: list[RefUpdate]) -> None:
             f"{'' if not update.expected else f' {update.expected}'}"
             for update in updates
         ],
+        writer,
     )
 
 
-def delete_refs(root: Path, refs: list[str]) -> None:
+def delete_refs(root: Path, refs: list[str], *, writer: GitWriter | None = None) -> None:
     """Delete every ref, or none of them. See update_refs()."""
-    _run_ref_transaction(root, [f"delete {ref}" for ref in refs])
+    _run_ref_transaction(root, [f"delete {ref}" for ref in refs], writer)
+
+
+def delete_ref_unless_moved(
+    root: Path, ref: str, expected: str, *, writer: GitWriter | None = None
+) -> None:
+    """Leaves ``ref`` where another writer moved or removed it since ``expected`` was
+    read."""
+    try:
+        _run_ref_transaction(root, [f"delete {ref} {expected}"], writer)
+    except GitCommandError:
+        if find_ref_sha(root, ref) == expected:
+            raise
 
 
 def write_packed_refs(root: Path) -> None:
     """A scan of loose refs opens one file for each ref, and git reads a loose ref before
     its packed copy, so a later save needs no pack of its own."""
     _run_git(["pack-refs", "--all"], cwd=root)
+
+
+GARBAGE_COLLECTION_INTERVAL = timedelta(days=1)
+GARBAGE_COLLECTION_PRUNE_WINDOW = "1.hour.ago"
+"""Longer than any save takes, so gc is safe beside a writer that holds no lock."""
+GARBAGE_COLLECTION_MARKER = "git-gc-ran"
+"""A file under the storage root's `state/` directory; its mtime is when gc last ran."""
+
+
+_REPOSITORY_SELECTION_VARIABLES = (
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+)
+
+
+def run_garbage_collection_when_due(root: Path, marker: Path) -> None:
+    """A marker dated in the future counts as due."""
+    if marker.exists():
+        age = time.time() - marker.stat().st_mtime
+        if 0 <= age <= GARBAGE_COLLECTION_INTERVAL.total_seconds():
+            return
+    logger.info("running git gc on %s", root)
+    # GIT_DIR, so a root with no repository fails rather than gc collecting a parent's.
+    # Relative to cwd: a relative root joined again would name `root/root/.git`.
+    # Unset, so a variable inherited from a git hook cannot turn gc on another repository.
+    _run_git(
+        ["gc", f"--prune={GARBAGE_COLLECTION_PRUNE_WINDOW}", "--quiet"],
+        cwd=root,
+        environment={"GIT_DIR": ".git"},
+        unset=_REPOSITORY_SELECTION_VARIABLES,
+    )
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
 
 
 class CurrentRef(NamedTuple):
@@ -379,11 +549,15 @@ def _parse_status(message: str) -> str:
     return trailers.get(_STATUS_TRAILER, _DEFAULT_STATUS)
 
 
-def read_blobs_at_paths(root: Path, entries: Sequence[tuple[str, str]]) -> list[bytes | None]:
+def read_blobs_at_paths(
+    root: Path, entries: Sequence[tuple[str, str]], *, reader: GitReader | None = None
+) -> list[bytes | None]:
     """The blob each (commit, path) names, in the order given, in one ``cat-file --batch``.
     None for an entry git cannot find."""
     if not entries:
         return []
+    if reader is not None:
+        return [_find_content(reader, f"{commit_sha}:{path}") for commit_sha, path in entries]
     payload = "".join(f"{commit_sha}:{path}\n" for commit_sha, path in entries)
     output = _run_git(["cat-file", "--batch"], cwd=root, input_bytes=payload.encode("utf-8"))
     blobs: list[bytes | None] = []
@@ -407,6 +581,7 @@ def _run_git(
     cwd: Path,
     input_bytes: bytes | None = None,
     environment: Mapping[str, str] | None = None,
+    unset: Sequence[str] = (),
     on_error_raise: bool = True,
 ) -> bytes:
     """Run `git <args>` in `cwd`, returning stdout.
@@ -417,6 +592,12 @@ def _run_git(
     and everything else a subprocess needs.
     """
     full_environment = {**os.environ, **environment} if environment is not None else None
+    if unset:
+        full_environment = {
+            name: value
+            for name, value in (full_environment or os.environ).items()
+            if name not in unset
+        }
 
     logger.debug("running git %s (cwd=%s)", " ".join(args), cwd)
     result = subprocess.run(
@@ -431,6 +612,27 @@ def _run_git(
         return b""
     _raise_when_git_failed(args, result.returncode, result.stderr)
     return result.stdout
+
+
+def _find_content(reader: GitReader, revision: str) -> bytes | None:
+    found = reader.read_object(revision)
+    return None if found is None else found.content
+
+
+def _read_object(root: Path, revision: str, reader: GitReader | None) -> bytes:
+    """As ``cat-file -p`` answers a blob or a commit, raising as it does for a name git
+    cannot find."""
+    if reader is None:
+        return _run_git(["cat-file", "-p", revision], cwd=root)
+    found = reader.read_object(revision)
+    if found is None:
+        raise_logged(
+            logger,
+            GitCommandError(
+                ["cat-file", "-p", revision], 128, f"Not a valid object name {revision}"
+            ),
+        )
+    return found.content
 
 
 def write_git_output(args: list[str], *, cwd: Path, destination: Path) -> None:
@@ -487,7 +689,7 @@ def _read_commit_identity(root: Path) -> CommitIdentity:
     fall back together.
     """
     held = _read_config_values(root, r"^user\.(name|email)$")
-    name, email = held.get("user.name"), held.get("user.email")
+    name, email = held.get("user.name", "").strip(), held.get("user.email", "").strip()
     if name and email:
         logger.debug("using configured git identity %s <%s>", name, email)
         return CommitIdentity(name, email)
@@ -509,28 +711,53 @@ def _find_config_value(root: Path, key: str) -> str | None:
     return value or None
 
 
-def _read_config_values(root: Path, pattern: str) -> dict[str, str]:
+def _read_config_values(root: Path, pattern: str, *, unset: Sequence[str] = ()) -> dict[str, str]:
     """Each key matching ``pattern`` with its last value, which is the one ``git config
     --get`` answers, in one call. Git names a key in lower case, and leaves out the
     newline when the key holds no value."""
     output = _run_git(
-        ["config", "-z", "--get-regexp", pattern], cwd=root, on_error_raise=False
+        ["config", "-z", "--get-regexp", pattern], cwd=root, on_error_raise=False, unset=unset
     ).decode("utf-8")
     values: dict[str, str] = {}
     for entry in output.split("\0"):
         if entry:
             key, _, value = entry.partition("\n")
-            values[key] = value.strip()
+            values[key] = value
     return values
 
 
-def write_object(root: Path, data: bytes) -> str:
+def write_object(root: Path, data: bytes, *, writer: GitWriter | None = None) -> str:
+    if writer is not None:
+        return writer.write_blob(data)
     return _run_git(["hash-object", "-w", "--stdin"], cwd=root, input_bytes=data).decode().strip()
 
 
-def write_objects_from_files(root: Path, paths: Sequence[Path]) -> list[str]:
+HASH_PROCESS_CAP = 4
+"""The most ``hash-object`` processes a call starts when nothing says how many.
+
+A cap is necessary because a container's ``--cpus`` is a time quota that no CPU count
+reports, so a two-core share of a 64-core host would otherwise start 64 processes."""
+
+_SMALLEST_HASH_CHUNK = 8
+"""Fewer paths than this go to one process, which starts no process the copies do not pay
+for."""
+
+
+def calculate_default_hash_process_count() -> int:
+    """``process_cpu_count`` is the one to read: it answers how many CPUs this process may
+    use, where ``cpu_count`` ignores an affinity mask and answers the machine's."""
+    return max(1, min(HASH_PROCESS_CAP, os.process_cpu_count() or 1))
+
+
+def write_objects_from_files(
+    root: Path, paths: Sequence[Path], process_count: int | None = None
+) -> list[str]:
     """One ``hash-object`` for every path, answering in the order given. ``--no-filters``
     stores each file's own bytes whatever ``core.autocrlf`` says.
+
+    The paths are shared over ``process_count`` processes by the bytes each one copies,
+    and every answer goes back to the place its path holds. A None count takes
+    ``calculate_default_hash_process_count``.
 
     Each object is stored uncompressed, loose or, above ``core.bigFileThreshold``,
     streamed into a pack: a series read extracts a whole partition, which
@@ -543,6 +770,41 @@ def write_objects_from_files(root: Path, paths: Sequence[Path]) -> list[str]:
     for path in paths:
         if not path.is_absolute() or any(character in str(path) for character in "\n\r"):
             raise ValueError(f"{path!r} cannot be passed to git on a line of its own")
+    sizes = [path.stat().st_size for path in paths]
+    chunks = _build_hash_chunks(sizes, process_count or calculate_default_hash_process_count())
+    if len(chunks) == 1:
+        return _write_objects_in_one_process(root, paths)
+    with ThreadPoolExecutor(max_workers=len(chunks)) as pool:
+        hashed = pool.map(
+            partial(_write_objects_in_one_process, root),
+            [[paths[position] for position in chunk] for chunk in chunks],
+        )
+    answers: list[str] = [""] * len(paths)
+    for chunk, shas in zip(chunks, list(hashed), strict=True):
+        for position, sha in zip(chunk, shas, strict=True):
+            answers[position] = sha
+    return answers
+
+
+def _build_hash_chunks(sizes: Sequence[int], process_count: int) -> list[list[int]]:
+    """The positions of the paths each process takes, from the byte count of each path.
+
+    Balanced by those bytes, because the files of one attribute sit together in the list
+    and are the large ones: a share by count gives one process most of the bytes. The
+    largest file goes first, and each file after it to the process holding the fewest
+    bytes so far.
+    """
+    count = min(process_count, max(1, len(sizes) // _SMALLEST_HASH_CHUNK))
+    chunks: list[list[int]] = [[] for _ in range(count)]
+    carried = [0] * count
+    for position in sorted(range(len(sizes)), key=lambda found: (-sizes[found], found)):
+        lightest = min(range(count), key=lambda chunk: carried[chunk])
+        chunks[lightest].append(position)
+        carried[lightest] += sizes[position]
+    return [sorted(chunk) for chunk in chunks]
+
+
+def _write_objects_in_one_process(root: Path, paths: Sequence[Path]) -> list[str]:
     listing = "".join(f"{path}\n" for path in paths)
     output = _run_git(
         [
@@ -571,6 +833,11 @@ def list_paths_under(root: Path, commit_sha: str, directory: str) -> list[str]:
 SERIES_DIRECTORY = "series"
 """Where a version's parquet partitions sit inside its commit tree."""
 
+AGGREGATES_FILE = "series-aggregates.parquet"
+"""Each aggregate of each series the version's partitions hold, worked out by the write
+that wrote them (#2801, decision 32). A commit that writes no such file is read from its
+partitions, so a version an earlier release wrote still answers."""
+
 
 def write_network_tree(
     root: Path,
@@ -581,11 +848,15 @@ def write_network_tree(
     kept_timesteps: tuple[int, ...] | None = None,
     sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
     run_values: Path | None = None,
+    aggregates: Path | None = None,
     carried_files: Mapping[str, str] | None = None,
+    hash_process_count: int | None = None,
+    *,
+    writer: GitWriter | None = None,
 ) -> str:
     """A version's document and every partition it names, as one tree, with its run
     values file when it has one. The partitions are written to ``dataset`` and left there
-    for the caller.
+    for the caller, and the aggregates of those partitions to ``aggregates``.
 
     ``carried_files`` names the parent's partition files this version keeps, each by its
     blob sha, under its path below ``SERIES_DIRECTORY``. The caller has narrowed
@@ -613,7 +884,9 @@ def write_network_tree(
     )
     partitions = dataset.list_files()
     entries = {
-        f"{name_segment}.json": write_object(root, _serialize_document(version_to_write.document))
+        f"{name_segment}.json": write_object(
+            root, _serialize_document(version_to_write.document), writer=writer
+        )
     }
     entries.update(
         {f"{SERIES_DIRECTORY}/{name}": blob_sha for name, blob_sha in (carried_files or {}).items()}
@@ -624,8 +897,13 @@ def write_network_tree(
     if run_values is not None:
         names.append(RUN_VALUES_FILE)
         files.append(run_values)
-    entries.update(zip(names, write_objects_from_files(root, files), strict=True))
-    return write_tree(root, entries)
+    if aggregates is not None and write_stored_aggregates(dataset, aggregates, dataset.limits):
+        names.append(AGGREGATES_FILE)
+        files.append(aggregates)
+    entries.update(
+        zip(names, write_objects_from_files(root, files, hash_process_count), strict=True)
+    )
+    return write_tree(root, entries, writer=writer)
 
 
 def _validate_no_written_file_is_carried(
@@ -654,29 +932,43 @@ def write_network_tree_over_partitions(
     partitions_from: str,
     *,
     keeps_run_values: bool = False,
+    reader: GitReader | None = None,
+    writer: GitWriter | None = None,
 ) -> str:
     """A version's document and the partitions of commit ``partitions_from`` it still
     names, each carried by its blob sha, so no partition is read or written. ``document``
     must name no partition that commit does not hold. ``keeps_run_values`` carries that
     commit's run values file the same way."""
     wanted = parse_partition_pairs(document)
-    entries = {f"{name_segment}.json": write_object(root, _serialize_document(document))}
-    for path, blob_sha in list_blobs_under(root, partitions_from, SERIES_DIRECTORY):
+    entries = {
+        f"{name_segment}.json": write_object(root, _serialize_document(document), writer=writer)
+    }
+    for path, blob_sha in list_blobs_under(root, partitions_from, SERIES_DIRECTORY, reader=reader):
         if parse_partition_pair(path[len(SERIES_DIRECTORY) + 1 :]) in wanted:
             entries[path] = blob_sha
     if keeps_run_values:
-        held = find_run_values_sha(root, partitions_from)
+        held = find_run_values_sha(root, partitions_from, reader=reader)
         if held is not None:
             entries[RUN_VALUES_FILE] = held
-    return write_tree(root, entries)
+    # The partitions are this commit's, so their aggregates are too. A row for a series
+    # this document no longer names is never read, because a read asks by the series the
+    # document holds.
+    aggregates = find_aggregates_sha(root, partitions_from, reader=reader)
+    if aggregates is not None:
+        entries[AGGREGATES_FILE] = aggregates
+    return write_tree(root, entries, writer=writer)
 
 
 def _serialize_document(document: dict[str, Any]) -> bytes:
     return (json.dumps(document, indent=2) + "\n").encode("utf-8")
 
 
-def list_blobs_under(root: Path, commit_sha: str, directory: str) -> list[tuple[str, str]]:
+def list_blobs_under(
+    root: Path, commit_sha: str, directory: str, *, reader: GitReader | None = None
+) -> list[tuple[str, str]]:
     """Each file under ``directory`` as its path and blob sha."""
+    if reader is not None:
+        return _list_blobs_in_tree(reader, f"{commit_sha}:{directory}", directory)
     found = _run_git(["ls-tree", "-r", "-z", commit_sha, "--", f"{directory}/"], cwd=root)
     blobs = []
     for entry in found.decode("utf-8").split("\0"):
@@ -686,12 +978,14 @@ def list_blobs_under(root: Path, commit_sha: str, directory: str) -> list[tuple[
     return blobs
 
 
-def write_tree(root: Path, entries: Mapping[str, str]) -> str:
+def write_tree(root: Path, entries: Mapping[str, str], *, writer: GitWriter | None = None) -> str:
     """The scratch ``GIT_INDEX_FILE`` is what keeps the repository's real index
     untouched."""
     for name in entries:
         if any(character in name for character in ("\n", "\r", "\t", "\0")):
             raise ValueError(f"{name!r} is not a valid git tree entry name")
+    if writer is not None:
+        return writer.write_tree(entries)
     listing = "".join(f"100644 {blob_sha}\t{name}\0" for name, blob_sha in sorted(entries.items()))
     with tempfile.TemporaryDirectory() as scratch:
         environment = {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
@@ -711,8 +1005,17 @@ class TreeEntry(NamedTuple):
     name: str
 
 
-def list_tree_entries(root: Path, commit_sha: str) -> list[TreeEntry]:
+def list_tree_entries(
+    root: Path, commit_sha: str, *, reader: GitReader | None = None
+) -> list[TreeEntry]:
     """The top level of the commit's tree, so a subtree is carried by its own sha."""
+    if reader is not None:
+        found = reader.read_object(f"{commit_sha}^{{tree}}")
+        if found is None:
+            raise_logged(
+                logger, GitCommandError(["ls-tree", commit_sha], 128, f"Not a tree {commit_sha}")
+            )
+        return parse_tree(found.content)
     output = _run_git(["ls-tree", commit_sha], cwd=root).decode("utf-8")
     entries = []
     for line in output.splitlines():
@@ -722,7 +1025,46 @@ def list_tree_entries(root: Path, commit_sha: str) -> list[TreeEntry]:
     return entries
 
 
-def write_tree_from_entries(root: Path, entries: list[TreeEntry]) -> str:
+_KIND_BY_MODE = {"40000": "tree", "160000": "commit"}
+
+
+def parse_tree(content: bytes) -> list[TreeEntry]:
+    """Git's own tree format, ``<mode> <name>\\0<20-byte id>`` for each entry. The mode is
+    padded to the six digits ``ls-tree`` prints."""
+    entries = []
+    position = 0
+    while position < len(content):
+        space = content.index(b" ", position)
+        end_of_name = content.index(b"\0", space)
+        mode = content[position:space].decode("ascii")
+        name = content[space + 1 : end_of_name].decode("utf-8")
+        sha = content[end_of_name + 1 : end_of_name + 21].hex()
+        entries.append(TreeEntry(mode.rjust(6, "0"), _KIND_BY_MODE.get(mode, "blob"), sha, name))
+        position = end_of_name + 21
+    return entries
+
+
+def _list_blobs_in_tree(reader: GitReader, revision: str, path: str) -> list[tuple[str, str]]:
+    """As ``ls-tree -r``: every entry that is not a tree, below ``revision``. A path that
+    names no tree holds none."""
+    found = reader.read_object(revision)
+    if found is None or found.kind != "tree":
+        return []
+    blobs = []
+    for entry in parse_tree(found.content):
+        entry_path = f"{path}/{entry.name}"
+        if entry.kind == "tree":
+            blobs.extend(_list_blobs_in_tree(reader, entry.sha, entry_path))
+        else:
+            blobs.append((entry_path, entry.sha))
+    return blobs
+
+
+def write_tree_from_entries(
+    root: Path, entries: list[TreeEntry], *, writer: GitWriter | None = None
+) -> str:
+    if writer is not None:
+        return writer.write_flat_tree([(each.mode, each.name, each.sha) for each in entries])
     listing = "".join(f"{each.mode} {each.kind} {each.sha}\t{each.name}\n" for each in entries)
     return _run_git(["mktree"], cwd=root, input_bytes=listing.encode("utf-8")).decode().strip()
 
@@ -782,6 +1124,7 @@ def _commit_tree(
     identity: CommitIdentity | None = None,
     authoring_import_id: str | None = None,
     authoring_step: AuthoringStep | None = None,
+    writer: GitWriter | None = None,
 ) -> str:
     """Create a commit. `author_date`, when given, pins both the author
     and committer timestamp (used by migration to preserve an imported
@@ -790,19 +1133,38 @@ def _commit_tree(
     config now."""
     name, email = identity or _read_commit_identity(root)
     pinned = _as_utc(author_date)
+    written_at = pinned or datetime.now(UTC)
     message = _build_message(
         title,
         description,
         version_number,
         authoring_run_id,
         status,
-        pinned or datetime.now(UTC),
+        written_at,
         authoring_attempt_id,
         copied_from,
         restored_from,
         authoring_import_id,
         authoring_step,
     )
+    # commit-tree refuses a message holding a NUL, and dates an unpinned commit from the
+    # environment when it holds a date.
+    if (
+        writer is not None
+        and is_writable_identity(name, email)
+        and "\0" not in message
+        and (pinned is not None or not any(variable in os.environ for variable in _DATE_VARIABLES))
+    ):
+        return writer.write_commit(
+            build_commit_content(
+                tree_sha,
+                parent_sha,
+                name,
+                email,
+                int(written_at.timestamp()),
+                message.encode("utf-8"),
+            )
+        )
     args = ["commit-tree", tree_sha]
     if parent_sha is not None:
         args += ["-p", parent_sha]
@@ -843,8 +1205,10 @@ class CommitMetadata:
     authoring_step: AuthoringStep | None = None
 
 
-def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
-    raw = _run_git(["cat-file", "-p", commit_sha], cwd=root).decode("utf-8")
+def read_commit_metadata(
+    root: Path, commit_sha: str, *, reader: GitReader | None = None
+) -> CommitMetadata:
+    raw = _read_object(root, commit_sha, reader).decode("utf-8")
     header, _, message = raw.partition("\n\n")
     parent_sha: str | None = None
     author_line = ""
@@ -1024,7 +1388,12 @@ def load_network_from_commit(
     reads: CachedReads, name_segment: str, commit_sha: str, limits: DuckdbLimits
 ) -> NetworkModel:
     """The segments in a ref are one-way, so names come from the stored network."""
-    document = json.loads(reads.read_blob_at_path(commit_sha, f"{name_segment}.json"))
+    document = read_document_with_added_figures(
+        reads.root,
+        commit_sha,
+        json.loads(reads.read_blob_at_path(commit_sha, f"{name_segment}.json")),
+        reader=reads.reader,
+    )
     if not holds_a_partition(document):
         return parse_stored_network(document, {})
     with tempfile.TemporaryDirectory() as scratch:
@@ -1062,6 +1431,46 @@ def extract_series(
         destinations[path] = dataset.build_path(relative)
     extract_blobs(root, commit_sha, destinations)
     return dataset
+
+
+def extract_series_holding(
+    root: Path,
+    commit_sha: str,
+    scratch: Path,
+    limits: DuckdbLimits,
+    lengths: Mapping[SeriesIdentity, int],
+) -> StoredSeries:
+    """``extract_series`` for only the files of this commit that
+    ``StoredSeries.list_files_holding`` opens for ``lengths``, among the partitions those
+    series lie in. A file outside the hive layout is not extracted, as ``extract_series``
+    given ``wanted`` extracts none."""
+    pairs = {build_partition_pair(identity) for identity in lengths}
+    partitions = build_partition_files(
+        _list_series_files_of(root, commit_sha, pairs), list(lengths)
+    )
+    dataset = StoredSeries(scratch / SERIES_DIRECTORY, limits)
+    narrowed = {name for partition in partitions.values() for name in partition.narrowed}
+    extract_blobs(root, commit_sha, _build_series_destinations(dataset, narrowed))
+    short = dataset.list_short_partitions(partitions, lengths)
+    rest = set(list_files_to_read(partitions, short)) - narrowed
+    extract_blobs(root, commit_sha, _build_series_destinations(dataset, rest))
+    return dataset
+
+
+def _list_series_files_of(
+    root: Path, commit_sha: str, pairs: Collection[tuple[str, str]]
+) -> list[str]:
+    relatives = [
+        path[len(SERIES_DIRECTORY) + 1 :]
+        for path in list_paths_under(root, commit_sha, SERIES_DIRECTORY)
+    ]
+    return [relative for relative in relatives if parse_partition_pair(relative) in pairs]
+
+
+def _build_series_destinations(dataset: StoredSeries, relatives: Iterable[str]) -> dict[str, Path]:
+    return {
+        f"{SERIES_DIRECTORY}/{relative}": dataset.build_path(relative) for relative in relatives
+    }
 
 
 def extract_blobs(root: Path, commit_sha: str, destinations: Mapping[str, Path]) -> None:
@@ -1171,8 +1580,92 @@ def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:
     return destination
 
 
+def find_aggregates_sha(
+    root: Path, commit_sha: str, *, reader: GitReader | None = None
+) -> str | None:
+    return next(
+        (
+            entry.sha
+            for entry in list_tree_entries(root, commit_sha, reader=reader)
+            if entry.kind == "blob" and entry.name == AGGREGATES_FILE
+        ),
+        None,
+    )
+
+
+def find_aggregates(root: Path, commit_sha: str, scratch: Path) -> Path | None:
+    """The version's stored aggregates, extracted into ``scratch``, or None where the
+    version holds none."""
+    blob_sha = find_aggregates_sha(root, commit_sha)
+    if blob_sha is None:
+        return None
+    destination = scratch / AGGREGATES_FILE
+    write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
+    return destination
+
+
 def build_run_values_ref(commit_sha: str) -> str:
     return f"{RUN_VALUES_REFS_PREFIX}{commit_sha}"
+
+
+def build_figures_ref(commit_sha: str) -> str:
+    return f"{FIGURES_REFS_PREFIX}{commit_sha}"
+
+
+def write_figures_ref(
+    root: Path, commit_sha: str, figures: bytes, *, expected: str, writer: GitWriter | None = None
+) -> None:
+    """Points the version's figures ref at ``figures``' bytes. Raises GitCommandError when
+    the ref no longer holds ``expected``, which the caller read before it built them."""
+    blob_sha = write_object(root, figures, writer=writer)
+    update_refs(root, [RefUpdate(build_figures_ref(commit_sha), blob_sha, expected)], writer=writer)
+
+
+def find_figures_ref_sha(root: Path, commit_sha: str, *, reader: GitReader | None = None) -> str:
+    """The blob the version's figures ref holds, or ``UNBORN`` where it holds none."""
+    return find_ref_sha(root, build_figures_ref(commit_sha), reader=reader) or UNBORN
+
+
+def read_added_figures(
+    root: Path, commit_sha: str, *, reader: GitReader | None = None
+) -> dict[str, str]:
+    """Each figure added to the version after its commit, by metadata key. Empty where it
+    holds none, or where the blob is not the object this writes."""
+    sha = find_ref_sha(root, build_figures_ref(commit_sha), reader=reader)
+    if sha is None:
+        return {}
+    try:
+        held = json.loads(read_blob(root, sha, reader=reader))
+    except (GitCommandError, ValueError):
+        logger.warning("the figures of commit %s cannot be read, so the version holds none", sha)
+        return {}
+    if not isinstance(held, dict):
+        return {}
+    return {str(key): str(value) for key, value in held.items()}
+
+
+def read_document_with_added_figures(
+    root: Path, commit_sha: str, document: dict[str, Any], *, reader: GitReader | None = None
+) -> dict[str, Any]:
+    """``document`` with the figures added to the version after its commit in its
+    metadata. Every read of a version's document goes through here, so a figure the
+    filling job worked out reads as the version's own (#2801)."""
+    added = read_added_figures(root, commit_sha, reader=reader)
+    if not added:
+        return document
+    return {**document, "metadata": {**(document.get("metadata") or {}), **added}}
+
+
+def list_figures_refs_naming(
+    refs: Iterable[tuple[str, str]], commit_shas: set[str]
+) -> list[tuple[str, str]]:
+    """As ``list_run_values_refs_naming``, for the figures added to one of ``commit_shas``."""
+    return [
+        (ref, sha)
+        for ref, sha in refs
+        if ref.startswith(FIGURES_REFS_PREFIX)
+        and ref.removeprefix(FIGURES_REFS_PREFIX) in commit_shas
+    ]
 
 
 def list_run_values_refs_naming(
@@ -1189,16 +1682,18 @@ def list_run_values_refs_naming(
     ]
 
 
-def find_run_values_sha(root: Path, commit_sha: str) -> str | None:
+def find_run_values_sha(
+    root: Path, commit_sha: str, *, reader: GitReader | None = None
+) -> str | None:
     """The blob of the version's run values: the ref's when any were added after its
     commit, otherwise the commit's own file, or None when it holds neither."""
-    added = find_ref_sha(root, build_run_values_ref(commit_sha))
+    added = find_ref_sha(root, build_run_values_ref(commit_sha), reader=reader)
     if added is not None:
         return added
     return next(
         (
             entry.sha
-            for entry in list_tree_entries(root, commit_sha)
+            for entry in list_tree_entries(root, commit_sha, reader=reader)
             if entry.kind == "blob" and entry.name == RUN_VALUES_FILE
         ),
         None,
@@ -1219,45 +1714,56 @@ def list_tree_entries_with_run_values(root: Path, commit_sha: str) -> list[TreeE
     return entries
 
 
-def find_run_values_ref_sha(root: Path, commit_sha: str) -> str:
+def find_run_values_ref_sha(root: Path, commit_sha: str, *, reader: GitReader | None = None) -> str:
     """The version's run values ref's sha, or UNBORN when none were added after its
     commit."""
-    return find_ref_sha(root, build_run_values_ref(commit_sha)) or UNBORN
+    return find_ref_sha(root, build_run_values_ref(commit_sha), reader=reader) or UNBORN
 
 
-def write_run_values_ref(root: Path, commit_sha: str, run_values: Path, *, expected: str) -> None:
+def write_run_values_ref(
+    root: Path,
+    commit_sha: str,
+    run_values: Path,
+    *,
+    expected: str,
+    writer: GitWriter | None = None,
+) -> None:
     """Points the version's run values ref at ``run_values``' bytes. Raises GitCommandError
     when the ref no longer holds ``expected``, which the caller reads before it reads the
     run values ``run_values`` was built from."""
     ref = build_run_values_ref(commit_sha)
     (blob_sha,) = write_objects_from_files(root, [run_values])
-    update_refs(root, [RefUpdate(ref, blob_sha, expected)])
+    update_refs(root, [RefUpdate(ref, blob_sha, expected)], writer=writer)
 
 
-def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:
-    return _run_git(["cat-file", "-p", f"{commit_sha}:{entry_name}"], cwd=root)
+def read_blob_at_path(
+    root: Path, commit_sha: str, entry_name: str, *, reader: GitReader | None = None
+) -> bytes:
+    return _read_object(root, f"{commit_sha}:{entry_name}", reader)
 
 
-def read_blob(root: Path, sha: str) -> bytes:
-    return _run_git(["cat-file", "-p", sha], cwd=root)
+def read_blob(root: Path, sha: str, *, reader: GitReader | None = None) -> bytes:
+    return _read_object(root, sha, reader)
 
 
-def _read_document_blob(root: Path, commit_sha: str, entry_name: str) -> bytes:
+def _read_document_blob(
+    root: Path, commit_sha: str, entry_name: str, reader: GitReader | None
+) -> bytes:
     """A version written before its network was renamed holds its document under the name
     it had then, so a missing entry reads the commit's one top-level document instead."""
     try:
-        return read_blob_at_path(root, commit_sha, entry_name)
+        return read_blob_at_path(root, commit_sha, entry_name, reader=reader)
     except GitCommandError:
         if not entry_name.endswith(".json"):
             raise
     documents = [
         entry.name
-        for entry in list_tree_entries(root, commit_sha)
+        for entry in list_tree_entries(root, commit_sha, reader=reader)
         if entry.kind == "blob" and entry.name.endswith(".json")
     ]
     if len(documents) != 1:
         raise_logged(logger, CorruptRecordError(f"{root}@{commit_sha}:{entry_name}"))
-    return read_blob_at_path(root, commit_sha, documents[0])
+    return read_blob_at_path(root, commit_sha, documents[0], reader=reader)
 
 
 _CACHED_COMMITS = 1024
@@ -1333,28 +1839,41 @@ class CachedReads:
     Never add a read that resolves a ref here: another process can move the ref, and
     the cache would go on answering the object it named before. The commit identity is
     read once, so a changed git config reaches a warehouse only when it is built again.
+
+    ``reader`` and ``writer`` belong to the warehouse that built this, which stops them
+    through ``stop``. Without a reader, every read starts a git process of its own; without
+    a writer, every write does.
     """
 
     def __init__(
-        self, root: Path, parsed_document_bytes: int = PARSED_DOCUMENT_CACHE_BYTES
+        self,
+        root: Path,
+        parsed_document_bytes: int = PARSED_DOCUMENT_CACHE_BYTES,
+        reader: GitReader | None = None,
     ) -> None:
         self.root = root
+        self.reader = reader
+        self.writer: GitWriter | None = None
         # Lambdas rather than `partial`, so each read looks its function up when it runs
         # and a test that patches one reaches a warehouse built before the patch.
         self._commit_metadata = lru_cache(maxsize=_CACHED_COMMITS)(
-            lambda commit_sha: read_commit_metadata(root, commit_sha)
+            lambda commit_sha: read_commit_metadata(root, commit_sha, reader=reader)
         )
         self._root_commits = lru_cache(maxsize=_CACHED_COMMITS)(
             lambda commit_sha: _read_root_commit(root, commit_sha)
         )
         self._blobs_at_path = _ReadCache[bytes](
-            lambda commit_sha, entry_name: _read_document_blob(root, commit_sha, entry_name),
+            lambda commit_sha, entry_name: _read_document_blob(
+                root, commit_sha, entry_name, reader
+            ),
             _CACHED_DOCUMENT_BYTES,
             _LARGEST_CACHED_DOCUMENT,
             len,
         )
         self._parsed_documents = _ReadCache[ParsedDocument](
-            lambda commit_sha, entry_name: _parse_document_blob(root, commit_sha, entry_name),
+            lambda commit_sha, entry_name: _parse_document_blob(
+                root, commit_sha, entry_name, reader
+            ),
             parsed_document_bytes,
             # A document the whole budget cannot hold is parsed on every read.
             parsed_document_bytes,
@@ -1397,6 +1916,12 @@ class CachedReads:
     def read_commit_identity(self) -> CommitIdentity:
         return self._identity()
 
+    def stop(self) -> None:
+        if self.reader is not None:
+            self.reader.stop()
+        if self.writer is not None:
+            self.writer.stop()
+
 
 class _SharedMapping(dict[str, Any]):
     """A dict that refuses the changes a caller makes by hand, so a reader cannot change
@@ -1430,8 +1955,10 @@ class _SharedMapping(dict[str, Any]):
         return {name: deepcopy(value, memo) for name, value in self.items()}
 
 
-def _parse_document_blob(root: Path, commit_sha: str, entry_name: str) -> ParsedDocument:
-    content = _read_document_blob(root, commit_sha, entry_name)
+def _parse_document_blob(
+    root: Path, commit_sha: str, entry_name: str, reader: GitReader | None
+) -> ParsedDocument:
+    content = _read_document_blob(root, commit_sha, entry_name, reader)
     # Every mapping refuses a change, because readers share this parse: a component body a
     # caller changed in place would reach every later reader of the same commit. The lists
     # stay lists, because a tuple would reach a caller where another backend answers a list.
@@ -1453,7 +1980,10 @@ UNBORN = "0" * 40
 """The object id `update-ref` reads as "this ref must not exist yet"."""
 
 
-def _run_ref_transaction(root: Path, commands: list[str]) -> None:
+def _run_ref_transaction(root: Path, commands: list[str], writer: GitWriter | None) -> None:
+    if writer is not None:
+        writer.run_ref_transaction(commands)
+        return
     if not commands:
         return
     stdin = "".join(f"{command}\n" for command in commands)
@@ -1487,17 +2017,22 @@ class MirrorPublish(NamedTuple):
     mtime_ns: int
 
 
-def record_mirror_publish(root: Path, ref: str, mtime_ns: int, commit_sha: str) -> None:
+def record_mirror_publish(
+    root: Path, ref: str, mtime_ns: int, commit_sha: str, *, writer: GitWriter | None = None
+) -> None:
     """Record that the mirror was just published at ``commit_sha`` with this mtime.
 
     A plain blob a ref points straight at, the same shape the removed completed-once
     marker used, not a commit.
     """
-    update_refs(root, [RefUpdate(ref, write_mirror_publish(root, mtime_ns, commit_sha))])
+    published = write_mirror_publish(root, mtime_ns, commit_sha, writer=writer)
+    update_refs(root, [RefUpdate(ref, published)], writer=writer)
 
 
-def write_mirror_publish(root: Path, mtime_ns: int, commit_sha: str) -> str:
-    return write_object(root, f"{commit_sha} {mtime_ns}".encode())
+def write_mirror_publish(
+    root: Path, mtime_ns: int, commit_sha: str, *, writer: GitWriter | None = None
+) -> str:
+    return write_object(root, f"{commit_sha} {mtime_ns}".encode(), writer=writer)
 
 
 def _parse_mirror_publish(recorded: str) -> MirrorPublish | None:
@@ -1510,7 +2045,9 @@ def _parse_mirror_publish(recorded: str) -> MirrorPublish | None:
     return MirrorPublish(parts[0], int(parts[1]))
 
 
-def is_mirror_unchanged_since_publish(root: Path, ref: str, mtime_ns: int) -> bool:
+def is_mirror_unchanged_since_publish(
+    root: Path, ref: str, mtime_ns: int, *, reader: GitReader | None = None
+) -> bool:
     """Whether the mirror file's current mtime is the one the last publish left -
     cheap, one ref read and one blob read, never the document itself.
 
@@ -1518,17 +2055,17 @@ def is_mirror_unchanged_since_publish(root: Path, ref: str, mtime_ns: int) -> bo
     mirror since", which is what decides whether there is an edit to import. Whether
     the publish completed for git's current tip is the reverse pass's question.
     """
-    recorded = find_mirror_publish(root, ref)
+    recorded = find_mirror_publish(root, ref, reader=reader)
     return recorded is not None and recorded.mtime_ns == mtime_ns
 
 
-def find_mirror_publish(root: Path, ref: str) -> MirrorPublish | None:
-    sha = find_ref_sha(root, ref)
+def find_mirror_publish(
+    root: Path, ref: str, *, reader: GitReader | None = None
+) -> MirrorPublish | None:
+    sha = find_ref_sha(root, ref, reader=reader)
     if sha is None:
         return None
-    return _parse_mirror_publish(
-        _run_git(["cat-file", "-p", sha], cwd=root).decode("utf-8", errors="replace")
-    )
+    return _parse_mirror_publish(_read_object(root, sha, reader).decode("utf-8", errors="replace"))
 
 
 _CURRENT_REF = "current"
@@ -1588,7 +2125,10 @@ def _build_record_refs_with(held: RecordRefs | None, kind: str, ref: str, sha: s
 
 
 def read_published_mirror_markers(
-    root: Path, records: list[tuple[tuple[str, ...], RecordRefs]] | None = None
+    root: Path,
+    records: list[tuple[tuple[str, ...], RecordRefs]] | None = None,
+    *,
+    reader: GitReader | None = None,
 ) -> dict[tuple[str, ...], MirrorPublish]:
     """What each record's last completed mirror publish recorded, keyed by the
     record's path segments - two for a network, one for a project.
@@ -1607,7 +2147,7 @@ def read_published_mirror_markers(
         if refs.current is None or refs.mirror is None:
             continue
         by_marker.setdefault(refs.mirror, []).append(segments)
-    contents = read_blobs(root, list(by_marker))
+    contents = read_blobs(root, list(by_marker), reader=reader)
     markers: dict[tuple[str, ...], MirrorPublish] = {}
     for sha, every in by_marker.items():
         recorded = contents.get(sha)
@@ -1626,12 +2166,19 @@ def _list_every_record(root: Path) -> list[tuple[tuple[str, ...], RecordRefs]]:
     ]
 
 
-def read_blobs(root: Path, shas: list[str]) -> dict[str, str]:
+def read_blobs(root: Path, shas: list[str], *, reader: GitReader | None = None) -> dict[str, str]:
     """The contents of every sha, in one ``cat-file --batch``. A sha git cannot find
     is left out rather than raising: a ref read a moment ago can name an object a
     concurrent prune has since removed."""
     if not shas:
         return {}
+    if reader is not None:
+        found = {sha: _find_content(reader, sha) for sha in shas}
+        return {
+            sha: content.decode("utf-8", errors="replace")
+            for sha, content in found.items()
+            if content is not None
+        }
     payload = "\n".join(shas) + "\n"
     output = _run_git(["cat-file", "--batch"], cwd=root, input_bytes=payload.encode("utf-8"))
     return _parse_batch(output)
@@ -1661,7 +2208,7 @@ def _parse_batch(output: bytes) -> dict[str, str]:
     return contents
 
 
-def _migrate_if_needed(root: Path) -> None:
+def _migrate_if_needed(root: Path, reads: CachedReads) -> None:
     """Import any NON_VERSIONED record git does not hold a ref for yet.
 
     Runs every time, not once: a root can move back to NON_VERSIONED and gain new
@@ -1675,12 +2222,16 @@ def _migrate_if_needed(root: Path) -> None:
         logger.debug("no pre-existing warehouse files to migrate")
         return
 
-    _migrate_all(root, network_files, project_files)
+    _migrate_all(root, network_files, project_files, reads)
 
 
-def _migrate_all(root: Path, network_files: list[Path], project_files: list[Path]) -> None:
+def _migrate_all(
+    root: Path, network_files: list[Path], project_files: list[Path], reads: CachedReads
+) -> None:
     published = read_published_mirror_markers(root)
-    imported_networks = sum(_migrate_network_file(root, path, published) for path in network_files)
+    imported_networks = sum(
+        _migrate_network_file(root, path, published, reads) for path in network_files
+    )
     imported_projects = sum(_migrate_project_file(root, path, published) for path in project_files)
     if imported_networks or imported_projects:
         logger.info(
@@ -1726,7 +2277,7 @@ def _is_unchanged_since_publish(
 
 
 def _migrate_network_file(
-    root: Path, path: Path, published: Mapping[tuple[str, ...], MirrorPublish]
+    root: Path, path: Path, published: Mapping[tuple[str, ...], MirrorPublish], reads: CachedReads
 ) -> bool:
     """Import ``path`` if git's version of this key is stale, and report whether it
     changed anything.
@@ -1801,7 +2352,7 @@ def _migrate_network_file(
         if (
             current_sha is not None
             and replaced is None
-            and _is_network_at_git_tip(root, name, current_sha, stored.network)
+            and _is_network_at_git_tip(reads, name, current_sha, stored.network)
         ):
             # record_mirror_publish is its own ref transaction, separate from the
             # write that just landed - if only that one failed, the content
@@ -1877,18 +2428,19 @@ def _list_refs_a_recreated_network_replaces(
     shas = {sha for _, sha in versions}
     attempts = [(ref, sha) for ref, sha in list_refs(root, ATTEMPT_REFS_PREFIX) if sha in shas]
     added = list_run_values_refs_naming(list_refs(root, RUN_VALUES_REFS_PREFIX), shas)
-    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts, *added]]
+    figures = list_figures_refs_naming(list_refs(root, FIGURES_REFS_PREFIX), shas)
+    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts, *added, *figures]]
 
 
 def _is_network_at_git_tip(
-    root: Path, name_segment: str, commit_sha: str, network: NetworkModel
+    reads: CachedReads, name_segment: str, commit_sha: str, network: NetworkModel
 ) -> bool:
     """Whether ``network`` (freshly loaded from the mirror) is exactly what git's
     current tip already holds - true only when a marker update failed on an
     otherwise-successful write, never a real edit made outside git.
     """
     at_tip = load_network_from_commit(
-        CachedReads(root), name_segment, commit_sha, DuckdbLimits.build_default(root)
+        reads, name_segment, commit_sha, DuckdbLimits.build_default(reads.root)
     )
     # Hashed rather than compared with ==, which ignores the status and metadata.
     return at_tip.hash_content() == network.hash_content()

@@ -635,7 +635,7 @@ test("a map read slower than the pending delay builds the map once", async () =>
 	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
-	await act(() => delay(400));
+	await act(async () => delay(400));
 
 	// Assert
 	expect(mapDouble.mounts).toBe(1);
@@ -1139,7 +1139,7 @@ test("a new version mid-visit swaps in its map without closing Full view or refi
 
 	// Act
 	version = "v3";
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -1211,8 +1211,12 @@ test("an earlier version's map is read once, however long the visit", async () =
 	vi.setSystemTime(Date.now() + 3_600_000);
 
 	// Act
-	await act(() => router.navigate({ href: `${NETWORK}/versions/v0/map` }));
-	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/versions/v0/map` }),
+	);
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/versions/v1/map` }),
+	);
 	await screen.findByTestId("map");
 
 	// Assert
@@ -1240,8 +1244,10 @@ test("the current map of a network without a version id is read again once stale
 	vi.setSystemTime(Date.now() + 3_600_000);
 
 	// Act
-	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
-	await act(() => router.navigate({ href: `${NETWORK}/map` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/versions/v1/map` }),
+	);
+	await act(async () => router.navigate({ href: `${NETWORK}/map` }));
 
 	// Assert
 	await waitFor(() =>
@@ -1271,7 +1277,9 @@ test("another network opens fitted to its own buses, not the last one's", async 
 	await screen.findByTestId("map");
 
 	// Act
-	await act(() => router.navigate({ href: "/projects/gb/networks/other/map" }));
+	await act(async () =>
+		router.navigate({ href: "/projects/gb/networks/other/map" }),
+	);
 
 	// Assert
 	await waitFor(() => expect(sourceNames("buses")).toEqual(["West", "Far"]));
@@ -1331,7 +1339,9 @@ test("each earlier version opens fitted to its own buses, cached or not", async 
 	await screen.findByTestId("map");
 
 	// Act
-	await act(() => router.navigate({ href: `${NETWORK}/versions/v0/map` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/versions/v0/map` }),
+	);
 
 	// Assert
 	await waitFor(() => expect(sourceNames("buses")).toEqual(["West", "Far"]));
@@ -1341,7 +1351,9 @@ test("each earlier version opens fitted to its own buses, cached or not", async 
 	]);
 
 	// Act
-	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/versions/v1/map` }),
+	);
 
 	// Assert
 	await waitFor(() =>
@@ -2239,7 +2251,7 @@ test("a new version drawn under a still pointer takes the tooltip away", async (
 
 	// Act
 	version = "v3";
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -2291,7 +2303,7 @@ test("a bubble or merged line still drawn from the last version shows no tooltip
 	const oldBubble = westOf("bubbles");
 	const [oldMerged] = features("merged");
 	version = "v3";
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -3006,8 +3018,8 @@ test("the toggles are not remembered: the map shows every type on the next visit
 	await userEvent.keyboard("{Escape}");
 
 	// Act
-	await act(() => router.navigate({ href: NETWORK }));
-	await act(() => router.navigate({ href: `${NETWORK}/map` }));
+	await act(async () => router.navigate({ href: NETWORK }));
+	await act(async () => router.navigate({ href: `${NETWORK}/map` }));
 	await screen.findByTestId("map");
 
 	// Assert
@@ -3374,13 +3386,17 @@ test("an earlier version's map is kept after it has gone unused past the cache's
 	});
 	await screen.findByTestId("map");
 	vi.useFakeTimers({ shouldAdvanceTime: true });
-	await act(() => router.navigate({ href: `${NETWORK}/versions/v0/map` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/versions/v0/map` }),
+	);
 	await screen.findByTestId("map");
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(10 * 60_000));
+	await act(async () => vi.advanceTimersByTimeAsync(10 * 60_000));
 	vi.useRealTimers();
-	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/versions/v1/map` }),
+	);
 	await screen.findByTestId("map");
 
 	// Assert

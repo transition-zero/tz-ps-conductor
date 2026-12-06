@@ -120,6 +120,39 @@ and one a components change rewrote.
   write splits a group into a different number of files, after which no save could carry
   any of them.
 
+## Which files a read opens
+
+Issue #3001. A read that names its series opens only the files of their groups: a series
+read, a series aggregate, and a formula aggregate over the components its plan names. Each
+file's name gives the count its partition was split into, so the read hashes the wanted
+component names under that count and needs nothing more from the document. A partition
+holding a file not named `group_{group}_of_{count}_{part}.parquet`, or files of two
+counts, is read whole. A read from disk also opens each file outside the hive layout,
+because no partition names it.
+
+A read checks the narrowed files before it trusts them. For each wanted series, they must
+hold as many rows with a value as the length the document gives, under as many indexes,
+from index 0 to that length less one, and no index that is not a whole number. Those five
+numbers prove that the narrowed files hold every index of the series. If they do not match, that partition's read goes to every
+file of the partition. The check reads the name, index and value columns of the narrowed
+files.
+
+The distinct count holds every index of every wanted series, so a small memory limit can
+refuse it where the read itself fits. A check that outgrows its memory limit sends every
+narrowed partition of that read to the whole partition, so the read answers as it does
+today and never from files it could not prove. Measured on 20 million values: the check
+runs in about 2 seconds at a limit of 128 MB, and fails at 64 MB.
+
+The check does not open the other groups' files, so it does not find a second copy of a
+series in another group's file, which no writer makes.
+
+When a formula wants most groups of a partition, the check and the read each open those
+files, so the read can cost almost two passes of the partition.
+
+The git backend narrows by file name before it extracts a version's files from a commit.
+It extracts the rest of a partition only when that check fails. It extracts no file
+outside the hive layout, as before this change.
+
 ## What this leaves out
 
 - The git store still grows by the size of each rewritten file at each save, because a
@@ -128,5 +161,3 @@ and one a components change rewrote.
 - A file is about 8 MB, not the 16 MB to 64 MB of a group, because a part bounds what a
   write holds in memory. One file for each group needs a write that does not hold the
   file's values at once.
-- A read still opens every file of a partition it needs. A read of one series could open
-  the one file that holds it. That is a further change, and this one does not make it.

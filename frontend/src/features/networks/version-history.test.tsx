@@ -169,7 +169,7 @@ test("with MCP on, a version another writer saves shows within one poll", async 
 	// Act
 	versions = upTo(4);
 	current = { ...current, version_id: "v4" };
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
 
 	// Assert
 	await waitFor(() =>

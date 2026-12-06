@@ -12,7 +12,7 @@ VOCABULARY = BACKEND / "CLAUDE.md"
 ALLOW_LIST = Path(__file__).resolve().parent / "function_verbs_allow_list.txt"
 # A name can be added to the list together with a function that passes the other checks,
 # so only this count refuses it. Lower it as the list shrinks; never raise it.
-ALLOW_LIST_LENGTH = 229
+ALLOW_LIST_LENGTH = 227
 
 # A property, a fixture, a route, an MCP tool and an override take their names from
 # elsewhere: a noun by the naming rules, the route's `operation_id` in the contract, the
@@ -142,10 +142,8 @@ def _iterate_named_functions(
         if isinstance(node, ast.ClassDef):
             yield from _iterate_named_functions(node, step_names, f"{prefix}{node.name}.")
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            # A dunder, or an enum hook such as `_missing_`: Python names it, not us.
-            is_python_hook = (
-                len(node.name) > 2 and node.name.startswith("_") and node.name.endswith("_")
-            )
+            # A dunder: Python names it, not us.
+            is_python_hook = node.name.startswith("__") and node.name.endswith("__")
             if not (
                 is_python_hook
                 or node.name.startswith(_FOREIGN_PREFIXES)

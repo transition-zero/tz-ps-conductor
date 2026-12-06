@@ -131,7 +131,7 @@ const timestepCell = (step: number) =>
 	);
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| { series?: unknown; values?: unknown }
 		| undefined;
@@ -1765,7 +1765,7 @@ test("Set selected cells opened before the page moved to another version writes 
 			return answer(url);
 		}),
 	);
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await waitFor(() => expect(moved).toBe(true));
 	await waitFor(() => expect(cell(2, "G3")).toHaveTextContent("0.6"));
 	expect(dialog).toBeInTheDocument();
@@ -1927,7 +1927,7 @@ test("a cell editor opened before the page moved to another version commits noth
 			return answer(url);
 		}),
 	);
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await waitFor(() => expect(moved).toBe(true));
 
 	// Act

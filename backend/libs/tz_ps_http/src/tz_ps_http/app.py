@@ -4,8 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
-from pathlib import Path
+from dataclasses import dataclass, field, replace
 from typing import Any, Final, Protocol, cast, override
 
 from fastapi import FastAPI, Request
@@ -30,13 +29,14 @@ from tz_ps_datawarehouse import (
     RunNotFoundError,
     RunValuesNotKeptError,
     SeriesChangeRefusedError,
-    StorageConfig,
     StorageUnwritableError,
     UnknownResultError,
     VersionConflictError,
+    ViewChangedError,
     WorkflowAlreadyExistsError,
     WorkflowChangedError,
     WorkflowNotFoundError,
+    WorkflowRunInProgressError,
     WorkflowRunNotFoundError,
 )
 from tz_ps_models import (
@@ -65,11 +65,16 @@ from tz_ps_runner import (
     RunWroteNoResultsError,
 )
 from tz_ps_workflow import (
+    DuplicateStepNameError,
+    InvalidRunValuesError,
     NetworkNotInOutputError,
     StepOutputExpiredError,
     StepOutputNotKeptError,
     StepOutputNotRecordedError,
+    StepPackageBrokenError,
     StepPreviewNotFoundError,
+    UnannouncedStepModuleError,
+    UnknownStepError,
 )
 
 from tz_ps_conductor import (
@@ -109,10 +114,15 @@ from tz_ps_conductor.errors import (
     ExportNotSucceededError,
     InvalidFormulaError,
     InvalidValueQueryError,
+    LastViewError,
     NetworkNotSolvedError,
     QueryTooLargeError,
+    TooManyViewsError,
+    ViewAlreadyExistsError,
+    ViewNotFoundError,
+    ViewOrderMismatchError,
+    ViewTooLargeError,
 )
-from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.telemetry import (
     TelemetryConfig,
@@ -138,13 +148,14 @@ from tz_ps_http.errors import (
     WorkflowRunUnreadableError,
 )
 from tz_ps_http.mcp import (
-    IMPORT_FOLDER_NAME,
-    McpConfig,
     McpEncodingMiddleware,
     McpSettings,
     build_mcp_app,
+    build_mcp_settings,
+    find_mcp_own_port,
     log_unserved_mcp,
-    validate_import_folder,
+    start_mcp_listener,
+    stop_mcp_listener,
 )
 from tz_ps_http.routes import API_PREFIX, router
 from tz_ps_http.schemas import (
@@ -400,6 +411,10 @@ def _build_refused_value_query(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump()]}
 
 
+def _build_refused_view_order(exc: Exception) -> dict[str, Any]:
+    return {"errors": [LocatedError(location="body.ids", message=str(exc)).model_dump()]}
+
+
 def _build_invalid_derived_values_detail(exc: Exception) -> str:
     return cast(InvalidDerivedValuesError, exc).summary
 
@@ -414,8 +429,10 @@ def _build_derived_value_problems(exc: Exception) -> dict[str, Any]:
 
 
 def _build_formula_problems(exc: Exception) -> dict[str, Any]:
-    problem = cast(InvalidFormulaError, exc).problems[0]
-    error = _build_constraint_error(problem).model_copy(update={"location": "body.expression"})
+    refused = cast(InvalidFormulaError, exc)
+    error = _build_constraint_error(refused.problems[0]).model_copy(
+        update={"location": f"body.{refused.field}"}
+    )
     return {"errors": [error.model_dump()]}
 
 
@@ -450,6 +467,26 @@ def _build_refused_solve_params(exc: Exception) -> dict[str, Any]:
             message=failure.message,
         )
         for failure in cast(InvalidSolveParamsError, exc).failures
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
+def _build_live_workflow_run(exc: Exception) -> dict[str, Any]:
+    return {"run_id": cast(WorkflowRunInProgressError, exc).run_id}
+
+
+def _build_refused_run_values_detail(exc: Exception) -> str:
+    count = len(cast(InvalidRunValuesError, exc).failures)
+    return f"the run values hold {count} problem{'' if count == 1 else 's'}"
+
+
+def _build_refused_run_values(exc: Exception) -> dict[str, Any]:
+    errors = [
+        LocatedError(
+            location=_build_location(("body", "values", failure.variable)),
+            message=failure.message,
+        )
+        for failure in cast(InvalidRunValuesError, exc).failures
     ]
     return {"errors": [error.model_dump() for error in errors]}
 
@@ -511,6 +548,11 @@ class Problem:
         return JSONResponse(status_code=self.status, content=body, media_type=PROBLEM_JSON)
 
 
+# Each of the four means one thing to a modeller: this server does not have the step.
+_STEP_NOT_AVAILABLE = Problem(
+    422, "step-not-available", "Step not available on this server", str, log_detail=str
+)
+
 _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     NetworkNotFoundError: Problem(404, "network-not-found", "Network not found"),
     ProjectNotFoundError: Problem(404, "project-not-found", "Project not found"),
@@ -547,6 +589,21 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         "Validation failed",
         lambda _exc: "the request is not valid",
         _build_refused_timesteps,
+    ),
+    ViewNotFoundError: Problem(404, "view-not-found", "View not found"),
+    ViewAlreadyExistsError: Problem(409, "view-exists", "View already exists"),
+    ViewChangedError: Problem(
+        412, "precondition-failed", "View changed since the revision the If-Match names"
+    ),
+    ViewTooLargeError: Problem(413, "view-too-large", "View too large"),
+    TooManyViewsError: Problem(422, "too-many-views", "Too many views"),
+    LastViewError: Problem(422, "last-view", "View is the network's only one"),
+    ViewOrderMismatchError: Problem(
+        422,
+        "validation-failed",
+        "Validation failed",
+        lambda _exc: "the request is not valid",
+        _build_refused_view_order,
     ),
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),
@@ -734,6 +791,25 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     PreconditionRequiredError: Problem(428, "precondition-required", "If-Match is required"),
     WorkflowNotFoundError: Problem(404, "workflow-not-found", "Workflow not found"),
+    WorkflowRunInProgressError: Problem(
+        409,
+        "workflow-run-in-progress",
+        "Workflow has a run in progress",
+        str,
+        _build_live_workflow_run,
+    ),
+    InvalidRunValuesError: Problem(
+        422,
+        "invalid-workflow-values",
+        "Invalid workflow values",
+        _build_refused_run_values_detail,
+        _build_refused_run_values,
+        log_detail=str,
+    ),
+    UnannouncedStepModuleError: _STEP_NOT_AVAILABLE,
+    UnknownStepError: _STEP_NOT_AVAILABLE,
+    StepPackageBrokenError: _STEP_NOT_AVAILABLE,
+    DuplicateStepNameError: _STEP_NOT_AVAILABLE,
     WorkflowAlreadyExistsError: Problem(409, "workflow-exists", "Workflow already exists"),
     UnreadableWorkflowError: Problem(
         409, "workflow-unreadable", "The server cannot read the stored code of this workflow"
@@ -890,6 +966,7 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     # Start telemetry first so invalid configuration or a provider conflict aborts
     # startup before the warehouse opens or the runner recovers jobs.
     start_telemetry(get_config(TelemetryConfig))
+    listener = None
     try:
         # Before anything opens the root, so a second process on it touches nothing.
         start_root_lock()
@@ -901,16 +978,28 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         # Logged here and not at start: get_warehouse() is what configures logging.
         log_telemetry_state(get_config(TelemetryConfig))
         log_unserved_mcp(get_config(HttpServerConfig).host)
+        own_address = _app.state.mcp_own_address
+        _app.state.mcp_own_port = find_mcp_own_port() if own_address is None else own_address[1]
         # Also what registers the frameworks: discovering a solver imports its
         # framework package, so a create-component request cannot arrive before the
         # vocabulary exists.
         await asyncio.to_thread(get_runner)
+        if _app.state.mcp_own_address is not None:
+            listener = await start_mcp_listener(
+                *_app.state.mcp_own_address, chart_view=_app.state.mcp_chart_view
+            )
         yield
     except BaseException:
+        if listener is not None:
+            await stop_mcp_listener(listener)
         await _stop_dependencies_after_a_failure()
         raise
     # Outside the try, so a failed stop here does not run the stops a second time.
-    await _stop_dependencies()
+    try:
+        if listener is not None:
+            await stop_mcp_listener(listener)
+    finally:
+        await _stop_dependencies()
 
 
 def _write_the_demo_project() -> None:
@@ -958,12 +1047,18 @@ def build_app(
     allowed_origins: Sequence[str] = (),
     serves_mcp: bool = False,
     mcp: McpSettings | None = None,
+    mcp_own_address: tuple[str, int] | None = None,
+    chart_view: str | None = None,
     cross_site: CrossSitePolicy | None = None,
 ) -> FastAPI:
     """Takes ``allowed_origins`` and ``cross_site`` rather than reading config: the
     module-level ``app`` is built at import, before ``tz-ps-conductor serve`` has put its
     flags in place. ``mcp`` when given is the endpoint's settings; ``serves_mcp`` builds
-    them from the config when ``mcp`` is absent."""
+    them from the config when ``mcp`` is absent. ``mcp_own_address`` serves MCP on a
+    listener of its own, opened by the lifespan, and leaves its routes off this app, so
+    publishing the API's port does not publish MCP. ``chart_view`` is the HTML of the view
+    show_chart binds, on either of the two; given beside ``mcp``, it takes the place of
+    those settings' own."""
     app = FastAPI(
         title="TransitionZero Open Core API",
         version=get_release().version,
@@ -998,21 +1093,18 @@ def build_app(
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected)
     _set_openapi_description(app)
-    settings = mcp if mcp is not None else (_build_mcp_settings() if serves_mcp else None)
-    app.state.serves_mcp = settings is not None
+    settings: McpSettings | None
+    if mcp is not None:
+        settings = mcp if chart_view is None else replace(mcp, chart_view=chart_view)
+    else:
+        settings = build_mcp_settings(chart_view) if serves_mcp else None
+    app.state.serves_mcp = settings is not None or mcp_own_address is not None
+    app.state.mcp_own_address = mcp_own_address
+    app.state.mcp_own_port = None
+    app.state.mcp_chart_view = chart_view
     if settings is not None:
         _add_mcp(app, settings)
     return app
-
-
-def _build_mcp_settings() -> McpSettings:
-    configured = get_config(McpConfig).import_folder
-    root = get_config(StorageConfig).resolved_root_path
-    folder = root / IMPORT_FOLDER_NAME if configured is None else Path(configured).expanduser()
-    validate_import_folder(folder, root / IMPORT_STAGING_DIRECTORY)
-    if configured is None:
-        folder.mkdir(parents=True, exist_ok=True)
-    return McpSettings(import_folder=folder)
 
 
 def _add_mcp(app: FastAPI, settings: McpSettings) -> None:

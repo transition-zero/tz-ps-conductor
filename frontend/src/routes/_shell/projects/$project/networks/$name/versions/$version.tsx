@@ -5,6 +5,7 @@ import {
 	getGetNetworkVersionQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { isApiNotFound } from "@/lib/errors";
+import { queryAgainIfCancelled } from "@/lib/query-client";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/versions/$version",
@@ -16,11 +17,11 @@ export const Route = createFileRoute(
 			[network] = await Promise.all([
 				// A fresh network: a landed run moves the current version, and a cached one
 				// would redirect away from the version asked for.
-				context.queryClient.query({
+				queryAgainIfCancelled(context.queryClient, {
 					...getGetNetworkQueryOptions(project, name),
 					staleTime: 0,
 				}),
-				context.queryClient.query({
+				queryAgainIfCancelled(context.queryClient, {
 					...getGetNetworkVersionQueryOptions(project, name, version),
 					staleTime: "static",
 				}),

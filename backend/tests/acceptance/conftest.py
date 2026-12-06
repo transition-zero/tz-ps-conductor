@@ -72,8 +72,6 @@ def dsl(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Monk
 
         return Dsl(aliases, build_drivers(protocol, start_worker_server, tmp_path))
 
-    servers: OwnServers = request.getfixturevalue("own_servers")
-
     def start_own_server(storage: Mapping[str, str]) -> Drivers:
         if protocol is AcceptanceProtocol.PYTHON:
             # The library reads its warehouse from the config, as a notebook's does, so
@@ -81,7 +79,14 @@ def dsl(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Monk
             # points it at the test's.
             monkeypatch.setenv(ENV_VAR, json.dumps({"storage": dict(storage)}))
             clear_dependencies()
-        return build_drivers(protocol, lambda: servers.start(storage).url, tmp_path)
+
+        def start() -> str:
+            # Requested only now, after every fixture the storage came from, so pytest
+            # stops the server before it drops the server's database.
+            servers: OwnServers = request.getfixturevalue("own_servers")
+            return servers.start(storage).url
+
+        return build_drivers(protocol, start, tmp_path)
 
     def restore_warehouse(kind: WarehouseFromBefore) -> Mapping[str, str]:
         url = (

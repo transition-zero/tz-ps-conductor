@@ -11,6 +11,7 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind
 from tz_ps_http.config import HttpServerConfig
+from tz_ps_http.mcp import McpConfig
 from tz_ps_testing.paths import REPOSITORY
 
 from tz_ps_conductor.logging_config import LoggingConfig
@@ -32,6 +33,9 @@ _NOT_ROOT = pytest.mark.skipif(
 # arguments, one line per call.
 _FAKE_SCRIPT = """#!/bin/sh
 echo "$$ ${0##*/} $*" >> "$FAKE_CALLS"
+if [ -n "${FAKE_CONFIG_OUT:-}" ]; then
+  printf '%s' "${TZ_PS_CONDUCTOR_CONFIG-}" > "$FAKE_CONFIG_OUT"
+fi
 """
 
 
@@ -44,7 +48,7 @@ def _read_deploy_config(database: str = "git") -> dict[str, object]:
 @pytest.mark.parametrize("database", _DATABASES)
 def test_the_image_config_names_only_keys_a_package_claims(database: str) -> None:
     # Arrange
-    claimed = {StorageConfig.key, HttpServerConfig.key, LoggingConfig.key}
+    claimed = {StorageConfig.key, HttpServerConfig.key, McpConfig.key, LoggingConfig.key}
 
     # Act
     document = _read_deploy_config(database)
@@ -250,6 +254,15 @@ def test_the_image_listens_on_every_interface_at_8080_for_its_own_origin() -> No
     assert http_server.allowed_origins == []
 
 
+@pytest.mark.parametrize("database", _DATABASES)
+def test_the_image_opens_mcp_on_every_interface_at_its_own_port(database: str) -> None:
+    # Act
+    mcp = McpConfig.model_validate(_read_deploy_config(database)["mcp"])
+
+    # Assert
+    assert (mcp.own_port, mcp.own_host) == (True, "0.0.0.0")
+
+
 def test_the_image_logs_to_the_console_and_to_a_file_on_the_volume() -> None:
     # Act
     logging = LoggingConfig.model_validate(_read_deploy_config()["logging"])
@@ -262,10 +275,13 @@ def test_the_image_logs_to_the_console_and_to_a_file_on_the_volume() -> None:
 
 
 class _EntrypointRun:
-    def __init__(self, process: subprocess.Popen[str], stderr: str, calls: Path) -> None:
+    def __init__(
+        self, process: subprocess.Popen[str], stderr: str, calls: Path, config: str
+    ) -> None:
         self.pid = process.pid
         self.returncode = process.returncode
         self.stderr = stderr
+        self.config = config
         lines = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
         self.calls = [tuple(line.rstrip().split(" ", 1)) for line in lines]
 
@@ -280,9 +296,13 @@ def _run_entrypoint(
     seed: str | None,
     mode: str | None = None,
     data_writable: bool = True,
+    desktop_config: str | None = None,
+    image_config: Path | None = None,
 ) -> _EntrypointRun:
     data = tmp_path / "data"
     data.mkdir(mode=0o755 if data_writable else 0o555)
+    if desktop_config is not None:
+        (data / "config.json").write_text(desktop_config, encoding="utf-8")
     # The script names /data, which a test host need not have, so it runs from a copy that
     # names a folder under tmp_path instead.
     original = (_DEPLOY / "entrypoint.sh").read_text(encoding="utf-8")
@@ -296,11 +316,19 @@ def _run_entrypoint(
         fake = bin_dir / program
         fake.write_text(_FAKE_SCRIPT, encoding="utf-8")
         fake.chmod(0o755)
+    # The PATH below may hold no python3 where uv installs the only Python.
+    python3 = bin_dir / "python3"
+    python3.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+    python3.chmod(0o755)
     calls = tmp_path / "calls"
+    config_out = tmp_path / "config-out"
     environment = {
         "PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
         "FAKE_CALLS": str(calls),
+        "FAKE_CONFIG_OUT": str(config_out),
     }
+    if image_config is not None:
+        environment["TZ_PS_CONDUCTOR_CONFIG"] = str(image_config)
     if seed is not None:
         environment["TZ_PS_CONDUCTOR_SEED"] = seed
     if mode is not None:
@@ -313,7 +341,8 @@ def _run_entrypoint(
     )
     _, stderr = process.communicate(timeout=30)
     data.chmod(0o755)
-    return _EntrypointRun(process, stderr, calls)
+    config = config_out.read_text(encoding="utf-8") if config_out.exists() else ""
+    return _EntrypointRun(process, stderr, calls, config)
 
 
 @_POSIX_ONLY
@@ -401,3 +430,82 @@ def test_the_entrypoint_refuses_an_unknown_mode_before_it_checks_the_data_folder
 
     # Assert
     assert run.returncode == 64
+
+
+@_POSIX_ONLY
+def test_the_entrypoint_takes_only_mcp_enabled_from_the_desktop_config(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    image_config = tmp_path / "image.json"
+    image_config.write_text(
+        json.dumps(
+            {
+                "storage": {"root_path": "/data", "warehouse_kind": "GIT"},
+                "http_server": {"host": "0.0.0.0", "port": 8080},
+                "mcp": {"own_port": True},
+                "logging": {"console_level": "INFO"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    desktop = json.dumps(
+        {
+            "http_server": {"host": "127.0.0.1"},
+            "storage": {"root_path": "/home/someone"},
+            "mcp": {"enabled": True, "import_folder": "/inbox"},
+        }
+    )
+
+    # Act
+    run = _run_entrypoint(tmp_path, seed=None, desktop_config=desktop, image_config=image_config)
+
+    # Assert
+    assert run.returncode == 0, run.stderr
+    merged = json.loads(run.config)
+    assert merged["http_server"] == {"host": "0.0.0.0", "port": 8080}
+    assert merged["storage"]["root_path"] == "/data"
+    assert merged["mcp"] == {"own_port": True, "enabled": True}
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize(
+    "desktop_config", ['{"storage": {"root_path": "/home/someone"}}', "", " \n"]
+)
+def test_the_entrypoint_leaves_the_image_config_when_the_desktop_file_sets_no_mcp(
+    tmp_path: Path, desktop_config: str
+) -> None:
+    # Arrange
+    image_config = tmp_path / "image.json"
+    image_config.write_text('{"http_server": {"host": "0.0.0.0"}}', encoding="utf-8")
+
+    # Act
+    run = _run_entrypoint(
+        tmp_path,
+        seed=None,
+        desktop_config=desktop_config,
+        image_config=image_config,
+    )
+
+    # Assert
+    assert run.returncode == 0, run.stderr
+    assert run.config == str(image_config)
+
+
+@_POSIX_ONLY
+def test_the_entrypoint_refuses_a_desktop_config_whose_mcp_section_is_not_an_object(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    image_config = tmp_path / "image.json"
+    image_config.write_text("{}", encoding="utf-8")
+
+    # Act
+    run = _run_entrypoint(
+        tmp_path, seed=None, desktop_config='{"mcp": true}', image_config=image_config
+    )
+
+    # Assert
+    assert run.returncode != 0
+    assert run.commands == []
+    assert "mcp must be a JSON object" in run.stderr

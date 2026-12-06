@@ -17,7 +17,6 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
     parse_stored_network,
 )
-from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_models import (
     ComponentKey,
@@ -106,17 +105,29 @@ def _network(*parameters: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_LONG_LENGTH = 513
+"""More values than a test can read at a glance, so a write that reorders or truncates one
+shows up."""
+
+
 def _long() -> tuple[float, ...]:
-    return tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
+    return tuple(float(index) for index in range(_LONG_LENGTH))
 
 
 def _short() -> tuple[float, ...]:
     return (0.1, 0.2, 0.3)
 
 
+_KEEPS_A_SHORT_SERIES = 512
+"""An inline limit a deployment may set. The default keeps no series in the document, so a
+test of the inline form names the limit it needs."""
+
+
 class TestSplitting:
     def test_a_short_series_keeps_its_numbers_in_the_document(self) -> None:
-        version_to_write = build_version_to_write(_network(_parameter("p_max_pu", _short())))
+        version_to_write = build_version_to_write(
+            _network(_parameter("p_max_pu", _short())), _KEEPS_A_SHORT_SERIES
+        )
 
         held = version_to_write.document["parameters"][0]
         assert held["values"] == [0.1, 0.2, 0.3]
@@ -260,7 +271,9 @@ class TestPartitions:
         ] == [by_duckdb.parent.relative_to(tmp_path / "by_duckdb").as_posix()]
 
     def test_no_partitions_when_nothing_is_long(self, dataset: StoredSeries) -> None:
-        version_to_write = build_version_to_write(_network(_parameter("p_max_pu", _short())))
+        version_to_write = build_version_to_write(
+            _network(_parameter("p_max_pu", _short())), _KEEPS_A_SHORT_SERIES
+        )
 
         dataset.write(version_to_write.series_values)
 
@@ -272,16 +285,22 @@ class TestPartitions:
         assert dataset.read() == {}
 
 
-@pytest.mark.parametrize(
-    "length", [DEFAULT_MAX_INLINE_SERIES_LENGTH, DEFAULT_MAX_INLINE_SERIES_LENGTH + 1]
-)
+@pytest.mark.parametrize("length", [_KEEPS_A_SHORT_SERIES, _KEEPS_A_SHORT_SERIES + 1])
 def test_the_threshold_is_where_the_form_changes(length: int) -> None:
     values = tuple(float(index) for index in range(length))
 
-    version_to_write = build_version_to_write(_network(_parameter("p", values)))
+    version_to_write = build_version_to_write(
+        _network(_parameter("p", values)), _KEEPS_A_SHORT_SERIES
+    )
 
-    expected = "inline" if length <= DEFAULT_MAX_INLINE_SERIES_LENGTH else "parquet"
+    expected = "inline" if length <= _KEEPS_A_SHORT_SERIES else "parquet"
     assert version_to_write.document["parameters"][0]["form"] == expected
+
+
+def test_the_default_threshold_keeps_no_series_in_the_document() -> None:
+    version_to_write = build_version_to_write(_network(_parameter("p", _short())))
+
+    assert version_to_write.document["parameters"][0]["form"] == "parquet"
 
 
 class TestTheRoundTripAnAdapterMakes:
@@ -311,8 +330,7 @@ class TestTheRoundTripAnAdapterMakes:
     def test_every_value_of_several_series_is_written_as_given(self, dataset: StoredSeries) -> None:
         # Arrange
         series_values = {
-            SeriesIdentity(*identity): np.arange(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1.0) / 7
-            - offset
+            SeriesIdentity(*identity): np.arange(float(_LONG_LENGTH)) / 7 - offset
             for offset, identity in enumerate(
                 [
                     ("Generator", "gas", "p_max_pu"),
@@ -452,10 +470,13 @@ class TestAgainstWhatANetworkActuallySerialises:
         generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
         return network
 
-    def _split(self, values: tuple[float, ...]) -> VersionToWrite:
+    def _split(
+        self, values: tuple[float, ...], max_inline_length: int | None = None
+    ) -> VersionToWrite:
         network = self._network_with(values)
         return build_version_to_write(
             network.serialize_with_series_lengths(),
+            max_inline_length,
             series_values=dict(network.iterate_series_values()),
         )
 
@@ -470,7 +491,7 @@ class TestAgainstWhatANetworkActuallySerialises:
         assert version_to_write.series_values[_GAS_P] is held[_GAS_P]
 
     def test_a_real_short_series_stays_inline(self) -> None:
-        version_to_write = self._split(_short())
+        version_to_write = self._split(_short(), _KEEPS_A_SHORT_SERIES)
 
         assert version_to_write.document["parameters"][0] == {
             "component_type": "Generator",
@@ -482,7 +503,7 @@ class TestAgainstWhatANetworkActuallySerialises:
         assert version_to_write.series_values == {}
 
     def test_a_real_short_series_spells_a_non_finite_number_as_a_string(self) -> None:
-        version_to_write = self._split((math.nan, math.inf, -math.inf))
+        version_to_write = self._split((math.nan, math.inf, -math.inf), _KEEPS_A_SHORT_SERIES)
 
         held = version_to_write.document["parameters"][0]["values"]
         assert held == ["NaN", "Infinity", "-Infinity"]
@@ -586,3 +607,170 @@ class TestADocumentThatWasAlreadySplit:
             version_to_write.series_values[SeriesIdentity("Generator", "gas", "p_set")].size == 600
         )
         assert version_to_write.series_to_copy_from_previous_version == []
+
+
+class TestTheFilesAReadOpens:
+    """``north`` lies in group 1 of a partition split into two files."""
+
+    _NORTH = SeriesIdentity("Load", "north", "p_set")
+
+    def _write_group_file(
+        self, dataset: StoredSeries, group: int, rows: str, attribute: str = "p_set"
+    ) -> Path:
+        file = (
+            dataset.location
+            / f"component_type=Load/attribute={attribute}"
+            / f"group_{group}_of_2_0.parquet"
+        )
+        file.parent.mkdir(parents=True, exist_ok=True)
+        with duckdb.connect() as connection:
+            connection.execute(
+                "COPY (SELECT * FROM (VALUES "
+                f"{rows}) AS t(component_name, timestep_index, value)) "
+                f"TO '{file.as_posix()}' (FORMAT parquet)"
+            )
+        return file
+
+    def test_a_sound_group_file_is_the_one_file_opened(self, dataset: StoredSeries) -> None:
+        held = self._write_group_file(dataset, 1, "('north', 0, 1.0), ('north', 1, 3.0)")
+        self._write_group_file(dataset, 0, "('west', 0, 5.0), ('west', 1, 7.0)")
+
+        assert dataset.list_files_holding({self._NORTH: 2}) == [held]
+
+    @pytest.mark.parametrize(
+        "damaged_row",
+        [
+            pytest.param("('north', NULL::BIGINT, 99.0)", id="no index"),
+            pytest.param("('north', 1, NULL::DOUBLE)", id="no value"),
+            pytest.param("('north', 2, 99.0)", id="past its length"),
+        ],
+    )
+    def test_a_group_file_without_every_index_of_the_series_is_not_read_alone(
+        self, dataset: StoredSeries, damaged_row: str
+    ) -> None:
+        damaged = self._write_group_file(dataset, 1, f"('north', 0, 1.0), {damaged_row}")
+        other = self._write_group_file(dataset, 0, "('north', 1, 3.0), ('west', 0, 5.0)")
+
+        assert sorted(dataset.list_files_holding({self._NORTH: 2})) == sorted([damaged, other])
+
+    @pytest.mark.parametrize(
+        ("damaged_rows", "length"),
+        [
+            pytest.param("('north', 0, 1.0), ('north', 0, 5.0), ('north', 2, 3.0)", 3, id="one"),
+            pytest.param(
+                "('north', 0, 1.0), ('north', 1, 5.0), ('north', 1, 7.0), "
+                "('north', 4, 3.0), ('north', 4, 9.0)",
+                5,
+                id="two that balance",
+            ),
+        ],
+    )
+    def test_a_group_file_that_repeats_an_index_in_place_of_another_is_not_read_alone(
+        self, dataset: StoredSeries, damaged_rows: str, length: int
+    ) -> None:
+        """The row count, the lowest index and the highest index match a whole series in
+        both files, and the second holds as many indexes below as above."""
+        damaged = self._write_group_file(dataset, 1, damaged_rows)
+        other = self._write_group_file(dataset, 0, "('north', 2, 9.0), ('west', 0, 5.0)")
+
+        assert sorted(dataset.list_files_holding({self._NORTH: length})) == sorted([damaged, other])
+
+    def test_a_group_file_whose_index_is_not_a_whole_number_is_not_read_alone(
+        self, dataset: StoredSeries
+    ) -> None:
+        """0, 0.5 and 2 count as three rows over three indexes, and the lowest and the
+        highest read as a whole series of 3 once rounded."""
+        damaged = self._write_group_file(
+            dataset, 1, "('north', 0, 1.0), ('north', 0.5, 5.0), ('north', 2, 3.0)"
+        )
+        other = self._write_group_file(dataset, 0, "('north', 1, 9.0), ('west', 0, 5.0)")
+
+        assert sorted(dataset.list_files_holding({self._NORTH: 3})) == sorted([damaged, other])
+
+    def test_a_check_that_outgrows_its_memory_reads_the_whole_partition(
+        self, dataset: StoredSeries, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        held = self._write_group_file(dataset, 1, "('north', 0, 1.0), ('north', 1, 3.0)")
+        other = self._write_group_file(dataset, 0, "('west', 0, 5.0), ('west', 1, 7.0)")
+
+        def refuse(*arguments: Any) -> dict[SeriesIdentity, Any]:
+            raise duckdb.OutOfMemoryException("the check outgrew its memory limit")
+
+        monkeypatch.setattr(StoredSeries, "_read_held_indexes", refuse)
+
+        assert sorted(dataset.list_files_holding({self._NORTH: 2})) == sorted([held, other])
+
+    def test_a_damaged_partition_leaves_another_partition_at_its_group_file(
+        self, dataset: StoredSeries
+    ) -> None:
+        damaged = self._write_group_file(dataset, 1, "('north', 0, 1.0)")
+        other = self._write_group_file(dataset, 0, "('north', 1, 3.0), ('west', 0, 5.0)")
+        sound = self._write_group_file(dataset, 1, "('north', 0, 1.0), ('north', 1, 3.0)", "q_set")
+        self._write_group_file(dataset, 0, "('west', 0, 5.0), ('west', 1, 7.0)", "q_set")
+        lengths = {self._NORTH: 2, SeriesIdentity("Load", "north", "q_set"): 2}
+
+        assert sorted(dataset.list_files_holding(lengths)) == sorted([damaged, other, sound])
+
+    def test_an_attribute_that_reads_as_a_date_is_matched_as_written(
+        self, dataset: StoredSeries
+    ) -> None:
+        """DuckDB would read the folder value ``2026-1-1`` as the date ``2026-01-01``."""
+        held = self._write_group_file(
+            dataset, 1, "('north', 0, 1.0), ('north', 1, 3.0)", "2026-1-1"
+        )
+        self._write_group_file(dataset, 0, "('west', 0, 5.0), ('west', 1, 7.0)", "2026-1-1")
+
+        found = dataset.list_files_holding({SeriesIdentity("Load", "north", "2026-1-1"): 2})
+
+        assert found == [held]
+
+    def test_a_group_file_outside_the_partition_folders_is_read(
+        self, dataset: StoredSeries
+    ) -> None:
+        """A file outside the hive layout names no partition, so a read cannot tell which
+        series it holds."""
+        flat = dataset.location / "group_0_of_2_0.parquet"
+        flat.parent.mkdir(parents=True, exist_ok=True)
+        with duckdb.connect() as connection:
+            connection.execute(
+                "COPY (SELECT 'Load' AS component_type, 'north' AS component_name, "
+                "'p_set' AS attribute, range AS timestep_index, 1.0 AS value FROM range(2)) "
+                f"TO '{flat.as_posix()}' (FORMAT parquet)"
+            )
+
+        assert dataset.list_files_holding({self._NORTH: 2}) == [flat]
+
+
+def _list_codecs(dataset: StoredSeries) -> list[str]:
+    with duckdb.connect() as connection:
+        return sorted(
+            {
+                str(row[0])
+                for file in dataset.list_files()
+                for row in connection.execute(
+                    f"SELECT DISTINCT compression FROM parquet_metadata('{file.as_posix()}')"
+                ).fetchall()
+            }
+        )
+
+
+class TestStoredSeriesCompression:
+    def test_a_written_file_is_compressed_with_zstd(self, dataset: StoredSeries) -> None:
+        # Act
+        dataset.write({_GAS_P: np.array([1.0, 2.0, 3.0])})
+
+        # Assert
+        assert _list_codecs(dataset) == ["ZSTD"]
+
+    def test_a_file_an_earlier_release_wrote_with_snappy_still_reads(
+        self, dataset: StoredSeries
+    ) -> None:
+        # Arrange
+        _write_rows(dataset, [(0, 1.0), (1, 2.0)])
+
+        # Act
+        values = dataset.read()
+
+        # Assert
+        assert _list_codecs(dataset) == ["SNAPPY"]
+        assert _list_values(values) == {_GAS_P: [1.0, 2.0]}

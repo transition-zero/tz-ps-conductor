@@ -35,6 +35,8 @@ export interface SeriesValuesSource {
 	timesteps: readonly string[] | undefined;
 	// An earlier version or an output has no draft.
 	readOnly: boolean;
+	// The solve that wrote an output; undefined while it is read, null when unknown.
+	run?: string | null;
 }
 
 const asNumber = (value: ExtendedFloat | undefined) =>
@@ -56,8 +58,12 @@ export function useSeriesValues({
 	savedSteps,
 	timesteps,
 	readOnly,
+	run,
 }: SeriesValuesSource) {
 	const component = row.key;
+	// A pending run hashes to the unknown run's key, so the values that key holds are not
+	// shown.
+	const runPending = field.is_output && run === undefined;
 	const read = useQuery({
 		...seriesQueryOptions({
 			project,
@@ -68,9 +74,11 @@ export function useSeriesValues({
 			version,
 			steps: savedSteps ?? 0,
 			output: field.is_output,
+			run,
 		}),
-		enabled: savedSteps !== undefined,
+		enabled: savedSteps !== undefined && !runPending,
 	});
+	const data = runPending ? undefined : read.data;
 	const record = useDraftRecord(project, network, !readOnly);
 	const address = useMemo(
 		(): SeriesAddress => ({ type, attribute: field.name, component }),
@@ -84,10 +92,10 @@ export function useSeriesValues({
 			? undefined
 			: { cells, values, base: part.baseVersion, axis: part.baseAxis };
 	}, [part, address]);
-	const saved = read.data?.values;
+	const saved = data?.values;
 	const fallback = fallbackOf(field, (row.saved ?? row.body)[field.name]);
 	const labels =
-		read.data?.timesteps ?? (savedSteps === undefined ? timesteps : undefined);
+		data?.timesteps ?? (savedSteps === undefined ? timesteps : undefined);
 	const base = part?.baseVersion ?? record?.baseVersion;
 	const axisChanged =
 		labels !== undefined &&

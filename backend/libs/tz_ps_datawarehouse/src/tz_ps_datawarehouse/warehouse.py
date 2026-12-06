@@ -29,6 +29,7 @@ from datetime import datetime
 from typing import Any, Protocol, TypeAlias
 
 from tz_ps_expression_sql import AggregatePlan
+from tz_ps_expressions import is_a_figure_key
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -73,6 +74,7 @@ from tz_ps_models.references import UnresolvedReference
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.view_warehouse import AsyncViewWarehouse, ViewWarehouse
 from tz_ps_datawarehouse.workflow_warehouse import AsyncWorkflowWarehouse, WorkflowWarehouse
 
 RESERVED_PROJECT = ""
@@ -139,6 +141,7 @@ class Warehouse:
     networks: NetworkWarehouse
     projects: ProjectWarehouse
     workflows: WorkflowWarehouse
+    views: ViewWarehouse
     stop: Callable[[], None] = _stop_nothing
     """Ends what the backend started for this warehouse, such as a connection pool. Never
     raises; no call to either half may follow it."""
@@ -149,6 +152,7 @@ class AsyncWarehouse:
     networks: AsyncNetworkWarehouse
     projects: AsyncProjectWarehouse
     workflows: AsyncWorkflowWarehouse
+    views: AsyncViewWarehouse
     stop: Callable[[], Awaitable[None]] = _stop_nothing_async
     """As ``Warehouse.stop``, on the event loop the warehouse was used on."""
 
@@ -323,6 +327,31 @@ def build_network_as_written(
     if status is not None and network.status is not status:
         changed["status"] = status
     return network.model_copy(update=changed) if changed else network
+
+
+def build_metadata_without_figures(metadata: Mapping[str, Any]) -> dict[str, Any]:
+    """``metadata`` less every figure a caller's copy of a model carries.
+
+    A caller that read a version, changed a value on the model and wrote the model back
+    would otherwise store the figure of the value it replaced. The digest covers the
+    definition, not the values, so the write would keep that figure rather than work it
+    out again. Every path that takes a whole model from a caller applies this.
+    """
+    return {name: value for name, value in metadata.items() if not is_a_figure_key(name)}
+
+
+def build_network_without_figures(network: NetworkModel) -> NetworkModel:
+    kept = build_metadata_without_figures(network.metadata)
+    if len(kept) == len(network.metadata):
+        return network
+    without_figures: NetworkModel = network.model_copy(update={"metadata": kept})
+    return without_figures
+
+
+def build_whole_network_to_write(
+    key: NetworkKey, network: NetworkModel, status: NetworkStatus | None
+) -> NetworkModel:
+    return build_network_without_figures(build_network_as_written(key, network, status))
 
 
 def list_selected_versions(
@@ -751,9 +780,10 @@ class NetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         """Put the input series of one stored version into ``target``, as one parquet
-        object in ``SERIES_COLUMNS``, and answer that version's record.
+        object in ``SERIES_COLUMNS``, and answer that version's record beside the series
+        it wrote.
 
         Every input series the selection keeps is written, whether the version holds it
         in its document or apart from it; an output a solve wrote is written only where
@@ -762,6 +792,11 @@ class NetworkWarehouse(Protocol):
         object, and reads the record and the series in one step, so the record names the
         version the series came from. A version holding no such series writes an object
         with no rows.
+
+        The selection's timestep window narrows what reaches ``target``: an implementer
+        writes only the rows the window names. The answered series are the ones the
+        selection keeps, sorted by identity whichever implementer answers them, each with
+        its own length, so a series the window empties is named with no row in ``target``.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.
@@ -799,8 +834,8 @@ class NetworkWarehouse(Protocol):
         of a stored number becomes a Python object, and answers the aggregates alone, never
         a value. It aggregates the series ``get_series_index`` lists, and, where the
         selection includes results, those ``get_output_series_index`` lists as well; never a
-        constant and never a curve. Each aggregate covers the series' whole length, so there
-        is no window.
+        constant and never a curve. Each aggregate covers the series' whole length, so the
+        selection's timestep window is ignored here.
 
         A series the version does not hold, or the selection does not keep, is absent from
         the answer. An aggregate that is not a finite number answers None, because a series
@@ -859,7 +894,7 @@ class NetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         """``write_input_series`` for the series a solve wrote: every output series the
         selection keeps, and no input. A series is an output exactly when
         ``write_input_series`` leaves it out as one, so the two reads never share a series.
@@ -1039,6 +1074,21 @@ class NetworkWarehouse(Protocol):
 
         Raises RunValuesNotKeptError where ``keeps_run_values`` is False; otherwise
         NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
+        """
+        ...
+
+    def write_figures(
+        self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
+    ) -> None:
+        """Store each of ``figures`` on version ``version_id``, in the metadata every read
+        of that version answers, in place of what it held under that name.
+
+        The version keeps its id and everything else it holds: this is how a figure a
+        write could not work out gains its value later (#2801, decision 5). A key is
+        ``build_figure_key(name)`` and its value the stored object of decision 12; a
+        caller that holds neither writes nothing here.
+
+        Raises NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
         """
         ...
 
@@ -1270,7 +1320,7 @@ class AsyncNetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord: ...
+    ) -> SeriesIndex: ...
 
     async def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1296,7 +1346,7 @@ class AsyncNetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord: ...
+    ) -> SeriesIndex: ...
 
     async def get_output_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1348,6 +1398,10 @@ class AsyncNetworkWarehouse(Protocol):
 
     async def update_run_values(
         self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None: ...
+
+    async def write_figures(
+        self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
     ) -> None: ...
 
     async def record_measure_failures(

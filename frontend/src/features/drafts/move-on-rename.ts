@@ -1,9 +1,5 @@
 import { t } from "@lingui/core/macro";
 import { moveDraft, moveProjectDrafts } from "@/features/drafts/store";
-import {
-	moveChartList,
-	moveProjectChartLists,
-} from "@/features/visualisation/use-chart-lists";
 import { toast } from "@/ui/toast";
 
 // After a rename the server accepted: a draft that cannot move stays under the old
@@ -13,7 +9,6 @@ export async function moveDraftOnRename(
 	from: string,
 	to: string,
 ): Promise<void> {
-	moveChartList(project, from, to);
 	const moved = await moveDraft(project, from, to);
 	if (moved === "kept") {
 		toast.add({
@@ -34,7 +29,6 @@ export async function moveProjectDraftsOnRename(
 	from: string,
 	to: string,
 ): Promise<void> {
-	moveProjectChartLists(from, to);
 	for (const { network, moved } of await moveProjectDrafts(from, to)) {
 		if (moved === "kept") {
 			toast.add({

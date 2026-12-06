@@ -18,12 +18,14 @@ from tz_ps_models.errors import (
     UnsupportedFrameworkWarning,
 )
 from tz_ps_models.expressions import ConstraintLookup, ValueLookup
+from tz_ps_models.figures import Figure
 from tz_ps_models.measures import BuiltIn, Measure
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.run_method import MethodPrecondition, RunMethod
 from tz_ps_models.solve_options import SolveOptions
 from tz_ps_models.types import NamedModel
 from tz_ps_models.values import is_series_value
+from tz_ps_models.view import ViewPreset
 
 if TYPE_CHECKING:
     from tz_ps_models.network import NetworkModel
@@ -223,6 +225,7 @@ class Framework(Protocol):
             "measures": [measure.serialize() for measure in self.measures],
             "built_ins": [built_in.serialize() for built_in in self.built_ins],
             "money_unit": self.money_unit,
+            "view_presets": [preset.model_dump(mode="json") for preset in self.view_presets],
             "standard_types": {
                 component_type.name: [
                     standard_type.model_dump(mode="json")
@@ -309,9 +312,23 @@ class Framework(Protocol):
         return ()
 
     @property
+    def figures(self) -> tuple[Figure, ...]:
+        """The headline numbers a write of this framework's networks works out and stores
+        with the version, so a reader answers one without running its expression."""
+        return ()
+
+    @property
     def money_unit(self) -> str | None:
         """The unit of ``objective()``, or None for a framework whose solves report none."""
         return None
+
+    @property
+    def view_presets(self) -> tuple[ViewPreset, ...]:
+        """The ready-made panels a view of this framework's networks may add."""
+        return ()
+
+    def find_figure(self, name: str) -> Figure | None:
+        return next((figure for figure in self.figures if figure.name == name), None)
 
     def find_measure(self, name: str) -> Measure | None:
         return next((measure for measure in self.measures if measure.name == name), None)

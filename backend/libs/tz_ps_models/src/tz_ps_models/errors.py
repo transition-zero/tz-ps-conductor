@@ -135,6 +135,9 @@ class PartialNetworkError(ModelsError):
 class InvalidComponentSelectionError(ModelsError): ...
 
 
+class InvalidTimestepWindowError(ModelsError): ...
+
+
 class UnknownAttributeError(ModelsError): ...
 
 
@@ -159,6 +162,10 @@ class StructuredTimestepsError(ModelsError):
 
 
 class GroupOrderError(ModelsError): ...
+
+
+class UndeclarableFigureError(ModelsError):
+    """A framework declares a figure this release cannot store."""
 
 
 class Inconsistency(NamedTuple):

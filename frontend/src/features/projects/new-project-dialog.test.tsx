@@ -99,7 +99,7 @@ test("the suggested name stays put when the project list changes underneath it",
 	);
 
 	// Act
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Assert
 	expect(dialog.getByLabelText("Name")).toHaveValue("Project 1");
@@ -208,7 +208,7 @@ test("typing a name and pressing Create project creates it, says so and opens it
 	expect(sent).toEqual({ name: "Vietnam", description: "Coal exit" });
 	expect(await screen.findByText("Vietnam created")).toBeVisible();
 	expect(screen.queryByRole("dialog", { name: "New project" })).toBeNull();
-	await act(() => router.history.back());
+	await act(async () => router.history.back());
 	await waitFor(() => expect(projectReads).toBeGreaterThan(readsBefore));
 });
 

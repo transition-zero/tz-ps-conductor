@@ -14,21 +14,18 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 from tz_ps_models import NetworkAlias, NetworkKey
 
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
-    SERIES_DIRECTORY,
     build_network_aliases_path,
     build_network_record_path,
     build_network_rename_intent_path,
-    build_run_values_path,
-    build_series_directory,
     list_network_rename_intent_paths,
     record_lock,
     record_lock_if_present,
+    rename_views_if_present,
     write_atomically,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
-    SERIES_KEY,
     StoredNetwork,
-    find_run_values_name,
+    rename_record_sidecars,
 )
 from tz_ps_datawarehouse.errors import CorruptRecordError
 
@@ -132,27 +129,19 @@ def validate_readable(path: Path) -> None:
 
 
 def _rename_record(root: Path, intent: NetworkRenameIntent) -> None:
-    """Call under ``build_rename_lock``. Does nothing once the old record is gone. The
+    """Call under ``build_rename_lock``. Moves nothing but the views once the old
+    record is gone: GIT renames a network whose mirror record is missing. The
     document is renamed in place and then moved in one rename, so no stop leaves the
     network under both names, where an edit to either would be lost. Keeps the document's
     mtime, as a project rename's move does, and leaves the old directory, which holds its
     lock file."""
     old_path = build_network_record_path(root, intent.project, intent.old)
+    new_path = build_network_record_path(root, intent.project, intent.new)
+    rename_views_if_present(old_path, new_path)
     if not old_path.exists():
         return
     payload = StoredNetwork.payload_in(old_path)
-    new_path = build_network_record_path(root, intent.project, intent.new)
-    series = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
-    source = build_series_directory(old_path, series)
-    new_path.parent.mkdir(parents=True, exist_ok=True)
-    if source.is_dir():
-        os.replace(source, build_series_directory(new_path, series))
-    run_values = find_run_values_name(payload)
-    if run_values is not None and build_run_values_path(old_path, run_values).is_file():
-        os.replace(
-            build_run_values_path(old_path, run_values),
-            build_run_values_path(new_path, run_values),
-        )
+    rename_record_sidecars(old_path, new_path, payload)
     held = old_path.stat()
     renamed = {**payload, "network": {**payload["network"], "name": intent.new}}
     write_atomically(old_path, json.dumps(renamed, indent=2) + "\n")
