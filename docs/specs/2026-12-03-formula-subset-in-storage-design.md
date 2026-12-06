@@ -259,6 +259,13 @@ A reduction the formula states itself but which names an axis, such as
 `mean(Generator.p, over=time)`, answers a value rather than one number, so it takes the
 grouped plan and the query reduces what is left.
 
+A window on a formula with no time axis narrows the snapshots the formula reads, so
+`sum(Generator.p, over=time)` under a window of two snapshots adds those two alone. The
+plan reads its timestep count and its weightings from a `VersionValues` narrowed to the
+window, and carries the window's first timestep. Each stored read over time keeps the
+window's rows and counts their timesteps from that first one, so the axis and the weights
+line up with them.
+
 ## Changes by package
 
 - **`tz_ps_expression_sql`**: `TimestepLeaf`, the alignment, the stepped join, the
@@ -325,3 +332,8 @@ Link.p_nom_opt` pair the generator and the link of one name.
   time.
 - **A stricter reader for a misindexed or a short series.** See decision 9.
 - **A figure worked out at a write,** which epic #2801 sizes.
+- **A built-in with no selection whose formula differs by type.** `curtailment()` has one
+  formula for generators and another for links, and a plan reads one formula, so the call
+  is refused by name. `capacity_factor()` is one formula over every type, so it answers.
+  About 100 to 150 lines in the planner and the statement, to answer each type's formula
+  and join their rows.

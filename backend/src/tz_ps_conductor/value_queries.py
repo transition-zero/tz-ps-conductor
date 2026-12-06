@@ -229,8 +229,8 @@ def _read_one_formula(
         values = values.build_without_results()
     if query.page_conditions:
         values = values.build_narrowed(page.read_kept_names)
-    # The stored aggregate and a plain measure read the whole period from storage.
-    compiled = None if is_windowed else _find_aggregate_plan(expression, values, query)
+    # A plain measure reads the whole period from storage.
+    compiled = _find_aggregate_plan(expression, values, query)
     selection = _find_selection(expression)
     measure = (
         None
