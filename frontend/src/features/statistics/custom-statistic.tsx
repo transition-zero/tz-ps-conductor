@@ -3,8 +3,12 @@ import type {
 	DerivedValue,
 	DerivedValueResult,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { useId } from "react";
 import { CustomStatisticValue } from "@/features/statistics/custom-statistic-value";
-import { statisticCsv } from "@/features/statistics/derived-values";
+import {
+	statisticCsv,
+	statisticFileName,
+} from "@/features/statistics/derived-values";
 import { saveFile } from "@/lib/save-file";
 import { Button } from "@/ui/button";
 import { Download } from "@/ui/icons";
@@ -12,9 +16,8 @@ import { Download } from "@/ui/icons";
 export interface CustomStatisticProps {
 	network: string;
 	statistic: DerivedValue;
-	// Undefined while the version's results are not read, which `unread` then explains.
+	// Undefined while the version holds no results to read.
 	outcome: Pick<DerivedValueResult, "value" | "problem"> | undefined;
-	unread?: string;
 	timesteps: readonly string[];
 }
 
@@ -22,19 +25,27 @@ export function CustomStatistic({
 	network,
 	statistic: { name, expression, unit = "", description = "" },
 	outcome,
-	unread,
 	timesteps,
 }: CustomStatisticProps) {
 	const { t } = useLingui();
+	const headingId = useId();
 	const value = outcome?.value ?? null;
+	const shown = value !== null && !outcome?.problem;
 	return (
 		<article
-			aria-label={name}
+			aria-labelledby={headingId}
 			className="flex flex-col gap-3 rounded-xl border p-4"
 		>
 			<header className="flex flex-wrap items-start gap-3">
 				<div className="flex min-w-0 flex-1 flex-col gap-1">
-					<h3 className="font-medium">{name}</h3>
+					<div className="flex items-baseline gap-2">
+						<h3 id={headingId} className="font-medium">
+							{name}
+						</h3>
+						{!shown && unit !== "" && (
+							<span className="text-foreground-secondary text-xs">{unit}</span>
+						)}
+					</div>
 					<code className="break-words font-mono text-foreground-secondary text-xs">
 						{expression}
 					</code>
@@ -49,7 +60,7 @@ export function CustomStatistic({
 						aria-label={t`Export CSV for ${name}`}
 						onClick={() =>
 							saveFile(
-								`${network}-${name}.csv`,
+								statisticFileName(network, name),
 								new Blob([statisticCsv(name, unit, value, timesteps)], {
 									type: "text/csv",
 								}),
@@ -61,9 +72,7 @@ export function CustomStatistic({
 					</Button>
 				)}
 			</header>
-			{outcome === undefined ? (
-				<p className="text-foreground-secondary text-sm">{unread}</p>
-			) : outcome.problem !== null ? (
+			{outcome?.problem ? (
 				<p className="text-destructive text-sm">{outcome.problem.message}</p>
 			) : (
 				value !== null && (

@@ -1,60 +1,23 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
-import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { type ReactNode, useId } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { CustomStatistic } from "@/features/statistics/custom-statistic";
-import { derivedValuesQueryOptions } from "@/features/statistics/derived-values";
 import { ResultsExpired } from "@/features/statistics/results-expired";
-import {
-	BY_COMPONENT_TYPE,
-	isResultsExpired,
-	measureLabel,
-	measuresComputing,
-	measuresQueryOptions,
-} from "@/features/statistics/utils";
+import { useDerivedValueResults } from "@/features/statistics/use-derived-value-results";
+import { isResultsExpired } from "@/features/statistics/utils";
 import { Skeleton } from "@/ui/skeleton";
 
 export interface CustomStatisticsProps {
 	network: Network;
-	// An earlier version, read only.
 	earlier: boolean;
 }
 
 export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
-	const { t, i18n } = useLingui();
+	const { t } = useLingui();
 	const headingId = useId();
 	const saved = network.derived_values ?? [];
-	const runId = network.results_run_id ?? undefined;
-	const reading = runId !== undefined && saved.length > 0;
-	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
-	// A version's derived values do not say whether its run's measures are still being
-	// worked out, so the run's own read does; one that calls a measure waits on it.
-	const measures = useQuery({
-		...measuresQueryOptions(runId ?? "", {
-			group_by: [BY_COMPONENT_TYPE],
-			filters: {},
-		}),
-		enabled: reading && capabilities.data?.run_measures.is_available === true,
-	});
-	const computing = measuresComputing(measures.data, measures.error);
-	const results = useQuery({
-		...derivedValuesQueryOptions(
-			network.project,
-			network.name,
-			network.version_id,
-			computing,
-		),
-		enabled: reading,
-	});
-	// The poll that sees the last measure arrive reads the values it left out.
-	const wasComputing = useRef(false);
-	const { refetch } = results;
-	useEffect(() => {
-		if (wasComputing.current && !computing) void refetch();
-		wasComputing.current = computing;
-	}, [computing, refetch]);
+	const results = useDerivedValueResults(network);
 	let body: ReactNode;
 	if (saved.length === 0)
 		body = (
@@ -62,24 +25,26 @@ export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
 				{t`No custom statistics`}
 			</p>
 		);
-	else if (runId === undefined)
+	else if (!network.results_run_id)
 		body = (
-			<List>
-				{saved.map((statistic) => (
-					<CustomStatistic
-						key={statistic.name}
-						network={network.name}
-						statistic={statistic}
-						outcome={undefined}
-						unread={
-							earlier
-								? t`No solve wrote this version's results.`
-								: t`Solve the network to see its value.`
-						}
-						timesteps={[]}
-					/>
-				))}
-			</List>
+			<>
+				<p className="text-foreground-secondary text-sm">
+					{earlier
+						? t`No solve wrote this version's results.`
+						: t`Solve the network to see its value.`}
+				</p>
+				<List>
+					{saved.map((statistic) => (
+						<CustomStatistic
+							key={statistic.name}
+							network={network.name}
+							statistic={statistic}
+							outcome={undefined}
+							timesteps={[]}
+						/>
+					))}
+				</List>
+			</>
 		);
 	else if (isResultsExpired(results.error))
 		body = <ResultsExpired error={results.error} earlier={earlier} />;
@@ -99,32 +64,17 @@ export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
 		);
 	else
 		body = (
-			<>
-				{computing && (
-					<p
-						role="status"
-						aria-label={t`Still being worked out`}
-						className="text-foreground-secondary text-sm"
-					>
-						{t`Still being worked out from the solve: ${(
-							measures.data?.measures_computing ?? []
-						)
-							.map((each) => measureLabel(i18n, each))
-							.join(", ")}`}
-					</p>
-				)}
-				<List>
-					{results.data.derived_values.map((statistic) => (
-						<CustomStatistic
-							key={statistic.name}
-							network={network.name}
-							statistic={statistic}
-							outcome={statistic}
-							timesteps={results.data.timesteps}
-						/>
-					))}
-				</List>
-			</>
+			<List>
+				{results.data.derived_values.map((statistic) => (
+					<CustomStatistic
+						key={statistic.name}
+						network={network.name}
+						statistic={statistic}
+						outcome={statistic}
+						timesteps={results.data.timesteps}
+					/>
+				))}
+			</List>
 		);
 	return (
 		<section aria-labelledby={headingId} className="flex flex-col gap-3">

@@ -5,13 +5,16 @@ import type {
 	DerivedValueResults,
 	MeasureQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkDerivedValueResultsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetNetworkDerivedValueResultsMockHandler,
+	getGetNetworkMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import { RUN_POLL_MS } from "@/features/runs/constants";
-import { arrange, NETWORK } from "@/test/components";
+import { arrange, CALLIOPE, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import { gridText } from "@/test/grid-text";
 import {
@@ -124,7 +127,7 @@ const BOTH: DerivedValueResult = {
 const FAILING: DerivedValueResult = {
 	name: "Curtailment share",
 	expression: "curtailment(Generator) / supply(Generator)",
-	unit: "",
+	unit: "%",
 	description: "",
 	value: null,
 	problem: {
@@ -132,6 +135,51 @@ const FAILING: DerivedValueResult = {
 		message: "supply(Generator) is zero everywhere.",
 		position: null,
 		end: null,
+	},
+};
+
+const MISSING_MEASURE: DerivedValueResult = {
+	...WIND_SHARE,
+	value: null,
+	problem: {
+		severity: "error",
+		message: "supply has no rows yet.",
+		position: null,
+		end: null,
+	},
+};
+
+const NO_COMPONENTS: DerivedValueResult = {
+	...BOTH,
+	name: "Unmatched dispatch",
+	value: { dimensions: ["components", "time"], rows: [] },
+};
+
+const COST: DerivedValueResult = {
+	...WIND_SHARE,
+	name: "Cost / MWh",
+	unit: "£/MWh",
+};
+
+const CALLIOPE_BOTH: DerivedValueResult = {
+	...BOTH,
+	name: "Flow",
+	value: {
+		dimensions: ["components", "time"],
+		rows: [
+			{
+				component_type: "TechNode",
+				component: "ccgt:region1",
+				total: 30,
+				values: [10, 20],
+			},
+			{
+				component_type: null,
+				component: "ccgt:region1",
+				total: 12,
+				values: [5, 7],
+			},
+		],
 	},
 };
 
@@ -159,19 +207,31 @@ const problem = (status: number, type: string, detail: string) =>
 		{ status, headers: { "content-type": "application/problem+json" } },
 	);
 
-// Each statistic is answered as the server would for its version's results.
+interface Run {
+	computing: string[];
+	// A read of the measures by component type, held until it is released.
+	probeHold?: Promise<void>;
+	// The next read of the derived values answers when this is released.
+	derivedHold?: Promise<void>;
+}
+
 function setUp(
 	statistics: DerivedValueResult[],
 	{
 		solved = true,
-		computing = { measures: [] as string[] },
+		calliope = false,
+		unversioned = false,
+		run = { computing: [] } as Run,
 		answer = (): DerivedValueResult[] | Response => statistics,
 	} = {},
 ) {
-	arrange({
+	const network = arrange({
+		...(calliope && { framework: "calliope", types: CALLIOPE }),
 		resultsRunId: solved ? "run-1" : null,
 		derivedValues: statistics.map(listed),
 	});
+	if (unversioned)
+		server.use(getGetNetworkMockHandler({ ...network, version_id: null }));
 	server.use(
 		getGetFrameworkConstraintVocabularyMockHandler({
 			quantities: [],
@@ -179,23 +239,39 @@ function setUp(
 			measure_keys: ["carrier"],
 		}),
 	);
-	const reads = { derived: [] as (string | null)[], measures: [] as string[] };
+	const reads = {
+		derived: [] as (string | null)[],
+		measures: [] as string[],
+		events: [] as string[],
+	};
 	server.use(
 		getQueryRunMeasuresMockHandler(async ({ params, request }) => {
 			const query = (await request.json()) as MeasureQuery;
 			reads.measures.push(String(params.id));
+			const isProbe = query.group_by?.join() === "component_type";
+			if (isProbe) {
+				reads.events.push("probe:asked");
+				await run.probeHold;
+				reads.events.push(
+					run.computing.length > 0 ? "probe:computing" : "probe:empty",
+				);
+			}
 			return {
 				run_id: String(params.id),
 				timesteps: [],
 				group_by: query.group_by ?? [],
 				measures: [],
-				measures_computing: computing.measures,
+				measures_computing: run.computing,
 				measures_unavailable: [],
 			};
 		}),
-		getGetNetworkDerivedValueResultsMockHandler(({ request }) => {
+		getGetNetworkDerivedValueResultsMockHandler(async ({ request }) => {
 			reads.derived.push(new URL(request.url).searchParams.get("version"));
+			reads.events.push("derived");
 			const answered = answer();
+			const hold = run.derivedHold;
+			run.derivedHold = undefined;
+			await hold;
 			if (answered instanceof Response) throw answered;
 			return {
 				version_id: "v7",
@@ -211,6 +287,17 @@ function setUp(
 	return reads;
 }
 
+function deferred() {
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	return { held, release };
+}
+
+const advance = (ms: number) =>
+	act(async () => vi.advanceTimersByTimeAsync(ms));
+
 async function open(location = `${NETWORK}/statistics`) {
 	const rendered = await renderWithRouter({ initialLocation: location });
 	await screen.findByRole("heading", { level: 1, name: "Statistics" });
@@ -220,6 +307,8 @@ async function open(location = `${NETWORK}/statistics`) {
 const section = () => screen.getByRole("region", { name: "Custom statistics" });
 const statistic = (name: string) =>
 	within(section()).getByRole("article", { name });
+const found = (name: string) =>
+	within(section()).findByRole("article", { name });
 const gridOf = async (article: HTMLElement, name: string) =>
 	gridText(await within(article).findByRole("grid", { name }));
 
@@ -271,7 +360,7 @@ test("a statistic over components and time shows the component picked over time,
 
 	// Act
 	await userEvent.click(
-		within(dispatch).getByRole("combobox", { name: "Component" }),
+		within(dispatch).getByRole("combobox", { name: "Component for Dispatch" }),
 	);
 	const offered = (await screen.findAllByRole("option")).map(
 		(option) => option.textContent,
@@ -288,7 +377,7 @@ test("a statistic over components and time shows the component picked over time,
 		]),
 	);
 	expect(
-		within(dispatch).getByRole("combobox", { name: "Component" }),
+		within(dispatch).getByRole("combobox", { name: "Component for Dispatch" }),
 	).toHaveTextContent("North (Store)");
 });
 
@@ -306,6 +395,7 @@ test("a statistic that failed shows its problem, and the others still show", asy
 	expect(
 		within(failed).getByText("supply(Generator) is zero everywhere."),
 	).toBeVisible();
+	expect(within(failed).getByText("%")).toBeVisible();
 	expect(within(failed).queryByRole("grid")).toBeNull();
 	expect(
 		within(failed).queryByRole("button", { name: /Export CSV/ }),
@@ -313,49 +403,120 @@ test("a statistic that failed shows its problem, and the others still show", asy
 	expect(within(statistic("Wind share")).getByText("42.5")).toBeVisible();
 });
 
-test("while the solve's measures are still worked out, the section says so, and a statistic that reads one fills in once it is", async () => {
+test("while the solve's measures are still worked out, the values are read again on each poll, and the section adds no notice of its own", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
-	const run = { measures: ["supply"] };
-	setUp([WIND_SHARE], {
-		computing: run,
-		answer: () => [
-			run.measures.length > 0
-				? {
-						...WIND_SHARE,
-						value: null,
-						problem: {
-							severity: "error",
-							message: "supply has no rows yet.",
-							position: null,
-							end: null,
-						},
-					}
-				: WIND_SHARE,
-		],
+	const run: Run = { computing: ["supply"] };
+	const reads = setUp([WIND_SHARE], {
+		run,
+		answer: () => [MISSING_MEASURE],
 	});
 	await open();
 	expect(
-		await within(section()).findByRole("status", {
-			name: "Still being worked out",
-		}),
-	).toHaveTextContent("Supply");
-	expect(
 		await within(section()).findByText("supply has no rows yet."),
 	).toBeVisible();
+	const before = reads.derived.length;
 
 	// Act
-	run.measures = [];
-	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await advance(RUN_POLL_MS + 1000);
 
 	// Assert
-	await waitFor(() =>
-		expect(within(statistic("Wind share")).getByText("42.5")).toBeVisible(),
-	);
+	await waitFor(() => expect(reads.derived.length).toBeGreaterThan(before));
 	expect(
 		within(section()).queryByRole("status", { name: "Still being worked out" }),
 	).toBeNull();
+});
+
+test("once the last measure is worked out, the values are read once more, after that answer, and then no more", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const probe = deferred();
+	const run: Run = { computing: ["supply"] };
+	let ready = false;
+	const reads = setUp([WIND_SHARE], {
+		run,
+		answer: () => [ready ? WIND_SHARE : MISSING_MEASURE],
+	});
+	await open();
+	await within(section()).findByText("supply has no rows yet.");
+	run.computing = [];
+	run.probeHold = probe.held;
+	const before = reads.derived.length;
+	await advance(RUN_POLL_MS + 1000);
+	await waitFor(() => {
+		expect(reads.events).toContain("probe:asked");
+		expect(reads.derived.length).toBeGreaterThan(before);
+	});
+
+	// Act
+	ready = true;
+	probe.release();
+
+	// Assert
+	expect(
+		await within(await found("Wind share")).findByText("42.5"),
+	).toBeVisible();
+	const answered = reads.events.lastIndexOf("probe:empty");
+	expect(reads.events.slice(answered + 1)).toContain("derived");
+	const settled = reads.derived.length;
+	await advance(RUN_POLL_MS * 2);
+	expect(reads.derived).toHaveLength(settled);
+});
+
+test("the final read replaces a read still in flight that holds the missing-measure answer", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const probe = deferred();
+	const poll = deferred();
+	const run: Run = { computing: ["supply"] };
+	let ready = false;
+	const reads = setUp([WIND_SHARE], {
+		run,
+		answer: () => [ready ? WIND_SHARE : MISSING_MEASURE],
+	});
+	await open();
+	await within(section()).findByText("supply has no rows yet.");
+	run.computing = [];
+	run.probeHold = probe.held;
+	run.derivedHold = poll.held;
+	const before = reads.derived.length;
+	await advance(RUN_POLL_MS + 1000);
+	await waitFor(() => {
+		expect(reads.events).toContain("probe:asked");
+		expect(reads.derived).toHaveLength(before + 1);
+	});
+
+	// Act
+	ready = true;
+	probe.release();
+
+	// Assert
+	await waitFor(() => expect(reads.derived).toHaveLength(before + 2));
+	poll.release();
+	expect(
+		await within(await found("Wind share")).findByText("42.5"),
+	).toBeVisible();
 	expect(screen.queryByText("supply has no rows yet.")).toBeNull();
+});
+
+test("the values are first read after the measures read has answered, so a read cannot start before the backfill state is known", async () => {
+	// Arrange
+	const probe = deferred();
+	const reads = setUp([WIND_SHARE], {
+		run: { computing: [], probeHold: probe.held },
+	});
+	await open();
+	await waitFor(() => expect(reads.events).toContain("probe:asked"));
+
+	// Act
+	await new Promise((done) => setTimeout(done, 100));
+
+	// Assert
+	expect(reads.derived).toEqual([]);
+	probe.release();
+	expect(
+		await within(await found("Wind share")).findByText("42.5"),
+	).toBeVisible();
 });
 
 test("Export CSV writes one statistic: a figure, by component, over time, and both with a line for every component and timestep", async () => {
@@ -424,9 +585,9 @@ test("a network with no custom statistics says so, and reads none", async () => 
 	expect(reads.derived).toEqual([]);
 });
 
-test("a version no solve wrote lists its statistics and says to solve, and reads none", async () => {
+test("a version no solve wrote lists its statistics, with their units, and says once to solve, and reads none", async () => {
 	// Arrange
-	const reads = setUp([WIND_SHARE], { solved: false });
+	const reads = setUp([WIND_SHARE, BY_COMPONENT], { solved: false });
 
 	// Act
 	await open();
@@ -436,11 +597,47 @@ test("a version no solve wrote lists its statistics and says to solve, and reads
 		name: "Wind share",
 	});
 	expect(within(share).getByText(WIND_SHARE.expression)).toBeVisible();
+	expect(within(share).getByText("%")).toBeVisible();
 	expect(
-		within(share).getByText("Solve the network to see its value."),
+		within(statistic("Capacity by component")).getByText("MW"),
 	).toBeVisible();
+	expect(
+		within(section()).getAllByText("Solve the network to see its value."),
+	).toHaveLength(1);
 	expect(reads.derived).toEqual([]);
 	expect(reads.measures).toEqual([]);
+});
+
+test("an earlier version no solve wrote says so once", async () => {
+	// Arrange
+	setUp([WIND_SHARE], { solved: false });
+
+	// Act
+	await open(`${NETWORK}/versions/v3/statistics`);
+
+	// Assert
+	expect(
+		await within(section()).findByText(
+			"No solve wrote this version's results.",
+		),
+	).toBeVisible();
+	expect(
+		within(section()).queryByText("Solve the network to see its value."),
+	).toBeNull();
+});
+
+test("the current version's statistics are read at that version", async () => {
+	// Arrange
+	const reads = setUp([WIND_SHARE]);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		await within(await found("Wind share")).findByText("42.5"),
+	).toBeVisible();
+	expect(new Set(reads.derived)).toEqual(new Set(["v7"]));
 });
 
 test("an earlier version's statistics are read at that version", async () => {
@@ -452,9 +649,74 @@ test("an earlier version's statistics are read at that version", async () => {
 
 	// Assert
 	expect(
-		await within(statistic("Wind share")).findByText("42.5"),
+		await within(await found("Wind share")).findByText("42.5"),
 	).toBeVisible();
 	expect(new Set(reads.derived)).toEqual(new Set(["v3"]));
+});
+
+test("a warehouse that keeps no versions is read with no version", async () => {
+	// Arrange
+	const reads = setUp([WIND_SHARE], { unversioned: true });
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		await within(await found("Wind share")).findByText("42.5"),
+	).toBeVisible();
+	expect(new Set(reads.derived)).toEqual(new Set([null]));
+});
+
+test("a Calliope statistic over components and time names a component by its type only when another of the same name has one", async () => {
+	// Arrange
+	setUp([CALLIOPE_BOTH], { calliope: true });
+	await open();
+	const flow = await within(section()).findByRole("article", { name: "Flow" });
+
+	// Act
+	await userEvent.click(
+		within(flow).getByRole("combobox", { name: "Component for Flow" }),
+	);
+
+	// Assert
+	expect(
+		(await screen.findAllByRole("option")).map((option) => option.textContent),
+	).toEqual(["ccgt:region1 (TechNode)", "ccgt:region1"]);
+});
+
+test("a statistic that matched no component says so, with no picker or grid", async () => {
+	// Arrange
+	setUp([NO_COMPONENTS]);
+
+	// Act
+	await open();
+
+	// Assert
+	const unmatched = await within(section()).findByRole("article", {
+		name: "Unmatched dispatch",
+	});
+	expect(within(unmatched).getByText("No component matched")).toBeVisible();
+	expect(within(unmatched).queryByRole("combobox")).toBeNull();
+	expect(within(unmatched).queryByRole("grid")).toBeNull();
+});
+
+test("Export CSV names the file for the network and statistic, with no character a file name cannot hold", async () => {
+	// Arrange
+	setUp([COST]);
+	await open();
+	await within(section()).findByRole("article", { name: "Cost / MWh" });
+
+	// Act
+	await userEvent.click(
+		within(statistic("Cost / MWh")).getByRole("button", {
+			name: "Export CSV for Cost / MWh",
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(downloads[0]?.fileName).toBe("zonal-Cost - MWh.csv");
 });
 
 test("a server that keeps no run measures still shows the statistics, and reads no measures", async () => {
@@ -483,7 +745,7 @@ test("a server that keeps no run measures still shows the statistics, and reads 
 
 	// Assert
 	expect(
-		await within(statistic("Wind share")).findByText("42.5"),
+		await within(await found("Wind share")).findByText("42.5"),
 	).toBeVisible();
 	expect(reads.measures).toEqual([]);
 });
@@ -533,6 +795,6 @@ test("a failed read says so, and Try again reads again", async () => {
 
 	// Assert
 	expect(
-		await within(statistic("Wind share")).findByText("42.5"),
+		await within(await found("Wind share")).findByText("42.5"),
 	).toBeVisible();
 });

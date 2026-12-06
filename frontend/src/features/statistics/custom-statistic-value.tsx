@@ -103,6 +103,12 @@ export function CustomStatisticValue({
 				)}
 			</p>
 		);
+	if (value.rows.length === 0)
+		return (
+			<p className="text-foreground-secondary text-sm">
+				{t`No component matched`}
+			</p>
+		);
 	const choiceLabel = ({
 		component,
 		componentType,
@@ -134,7 +140,10 @@ export function CustomStatisticValue({
 					}))}
 					onValueChange={(next) => next !== null && setPicked(next)}
 				>
-					<SelectTrigger aria-label={t`Component`} className="w-fit min-w-48">
+					<SelectTrigger
+						aria-label={t`Component for ${name}`}
+						className="w-fit min-w-48"
+					>
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>

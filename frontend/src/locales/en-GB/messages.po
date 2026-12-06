@@ -3329,6 +3329,10 @@ msgstr "Component"
 msgid "Component · timestep"
 msgstr "Component · timestep"
 
+#: src/features/statistics/custom-statistic-value.tsx
+msgid "Component for {name}"
+msgstr "Component for {name}"
+
 #: src/features/inspector/component-inspector.tsx
 msgid "Component not found"
 msgstr "Component not found"
@@ -6455,6 +6459,10 @@ msgstr "No column matches “{needle}”."
 msgid "No component gives this formula a value."
 msgstr "No component gives this formula a value."
 
+#: src/features/statistics/custom-statistic-value.tsx
+msgid "No component matched"
+msgstr "No component matched"
+
 #: src/features/networks/constraints-card.tsx
 msgid "No constraints."
 msgstr "No constraints."
@@ -8624,13 +8632,11 @@ msgstr "Status"
 msgid "Step"
 msgstr "Step"
 
-#: src/features/statistics/custom-statistics.tsx
-msgid "Still being worked out"
-msgstr "Still being worked out"
+#: src/features/statistics/statistics-tab.tsx
+#~ msgid "Still being worked out"
+#~ msgstr "Still being worked out"
 
-#. placeholder {0}: ( measures.data?.measures_computing ?? [] ) .map((each) => measureLabel(i18n, each)) .join(", ")
 #. placeholder {0}: measures.data.measures_computing .map((each) => measureLabel(i18n, each)) .join(", ")
-#: src/features/statistics/custom-statistics.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Still being worked out from the solve: {0}"
 msgstr "Still being worked out from the solve: {0}"

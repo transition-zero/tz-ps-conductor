@@ -16,11 +16,7 @@ import { shownNumber } from "@/lib/format-number";
 
 type Cell = ExtendedFloat | null | undefined;
 
-/**
- * A version's derived values, worked out from its own results, read again while
- * `computing`: whether its run's measures are still being worked out, which the read
- * does not say itself.
- */
+/** A version's derived values, worked out from its own results, polled while `computing`. */
 export function derivedValuesQueryOptions(
 	project: string,
 	name: string,
@@ -56,7 +52,6 @@ export interface ComponentChoice {
 	key: string;
 	component: string;
 	componentType: string | null;
-	// Whether a component of another type shares the name, so the type tells them apart.
 	sharedName: boolean;
 }
 
@@ -85,7 +80,7 @@ export interface StatisticRow {
 	value: Cell;
 }
 
-/** The rows a statistic's grid shows; `picked` is the component a value over both is read for. */
+/** `picked` is the component a value over components and time is read for. */
 export function statisticRows(
 	{ dimensions, rows }: DerivedValueCells,
 	timesteps: readonly string[],
@@ -102,13 +97,20 @@ export function statisticRows(
 	const row = dimensions.includes("components")
 		? rows.find((each) => componentKey(each) === picked)
 		: rows[0];
+	if (row === undefined) return [];
 	return timesteps.map((timestep, at) => ({
 		id: String(at),
 		componentType: null,
 		component: null,
 		timestep,
-		value: row?.values?.[at],
+		value: row.values?.[at],
 	}));
+}
+
+/** The CSV's file name: the free-text statistic name is kept to what any file system holds. */
+export function statisticFileName(network: string, name: string) {
+	const safe = `${network}-${name}`.replace(/[\\/:*?"<>|]/g, "-");
+	return `${safe}.csv`;
 }
 
 // A spreadsheet reads these as numbers; `guardFormula` would turn "-Infinity" to text.
