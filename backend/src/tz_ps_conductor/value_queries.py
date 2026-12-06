@@ -272,10 +272,18 @@ def _is_read_as_one_number(leaf: StoredLeaf, read: VersionValues) -> bool:
 
 def _can_take_short_plan(query: ValueQuery, declared: AggregatePlan, short: AggregatePlan) -> bool:
     """A short plan with no time axis left answers one repeated number, which only a request
-    that counts and names no timestep reads the same."""
+    that counts and names no timestep reads the same, over snapshots that weigh something."""
     if short.has_time:
         return _is_alike_over_time(declared, short)
-    return _can_read_stored_series_only(query, declared)
+    return _has_positive_weighting(declared) and _can_read_stored_series_only(query, declared)
+
+
+def _has_positive_weighting(plan: AggregatePlan) -> bool:
+    """Whether the snapshots weigh more than nothing together, for the plan and for each
+    reduction inside it. A mean over snapshots that weigh nothing holds no value, where one
+    number read with no snapshot under it holds the number."""
+    weightings = (plan.weighting, *(leaf.weighting for leaf in plan.reduced))
+    return all(sum(weighting) > 0 for weighting in weightings)
 
 
 def _is_alike_over_time(declared: AggregatePlan, short: AggregatePlan) -> bool:

@@ -49,8 +49,8 @@ def read_aggregate_columns(
     the same number in the arrays a caller scatters it into.
 
     A formula whose two values both vary over time joins them on the component and the
-    timestep, and that join is what a small memory cap stops. The caller answers such a
-    formula another way, so the refusal reaches it as an error of this package."""
+    timestep, and that join is what a small memory cap stops. The refusal reaches the caller
+    as an error of this package, so it can answer a problem rather than a 500."""
     import duckdb
 
     try:

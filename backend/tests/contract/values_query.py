@@ -1467,6 +1467,30 @@ def test_a_reduction_inside_the_formula_weighs_a_static_value_as_a_series(
     _assert_same_series(answer, expected)
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({"expression": f"mean({_COST})"}, id="a-mean-of-the-formula"),
+        pytest.param({"expression": _COST, "group_by": ["carrier"]}, id="a-mean-over-time"),
+    ],
+)
+def test_a_mean_over_snapshots_that_weigh_nothing_holds_no_value(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch, body: Mapping[str, Any]
+) -> None:
+    """A mean divides by the weight of the snapshots it reads, so where every snapshot
+    weighs nothing it holds no value. One number read once, with no snapshot under it,
+    would hold the number."""
+    # Arrange
+    _write_weightings(inputs, [0.0] * len(_SNAPSHOTS))
+    expected = _answer_on_the_declared_plan(inputs, body, monkeypatch)
+
+    # Act
+    answer = _answer_in_storage(inputs, body, monkeypatch)
+
+    # Assert
+    _assert_same_series(answer, expected)
+
+
 def test_a_static_value_under_a_condition_keeps_its_own_weighting(
     client: TestClient, solved_on_two_weightings: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

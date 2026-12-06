@@ -310,11 +310,11 @@ def parse_version_values(
         read_series,
         read_run_values,
         is_solved=is_solved,
-        stepped_inputs=list_stepped_inputs(document),
+        stepped_inputs=build_stepped_inputs(document),
     )
 
 
-def list_stepped_inputs(document: Mapping[str, Any]) -> frozenset[tuple[str, str]]:
+def build_stepped_inputs(document: Mapping[str, Any]) -> frozenset[tuple[str, str]]:
     """Each component type and input attribute the document holds a series for, with the
     type folded to lower case, as a stored row names it.
 
