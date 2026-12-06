@@ -201,10 +201,12 @@ class ReducedLeaf:
     """One value a reduction written inside the formula answers, which the statement works
     out from cells of its own and reads beside the cells around it.
 
-    ``over`` is the axis the reduction removes, as the formula writes it: ``time`` leaves
-    one value per component, ``components`` one value per timestep, and None one value for
-    the whole version. ``aliases`` is the leaves these cells read, and ``components`` the
-    axis they cover, which is wider or narrower than the axis of the formula around them.
+    ``over`` is the axis the reduction removes, as the value it reads holds that axis rather
+    than as the formula writes it: ``time`` leaves one value per component, ``components``
+    one value per timestep, and None one value for the whole version. A reduction over the
+    components of a value with no time axis therefore carries None. ``aliases`` is the
+    leaves these cells read, and ``components`` the axis they cover, which is wider or
+    narrower than the axis of the formula around them.
     """
 
     alias: str
@@ -952,20 +954,29 @@ class _Walk:
         self._validate_reduced_sum(node, built)
         reduction = _Reduction(
             node.function,
-            node.over,
+            _find_removed_axis(node.over, built),
             _build_counted(value, built.sql),
             (*conditions, *_build_counting_conditions(node, value, built.sql)),
         )
-        return self._add_reduced(reduction, inner, built, self._build_reduced_once(node, built))
+        return self._add_reduced(
+            reduction, inner, built, self._build_reduced_once(reduction, built)
+        )
 
-    def _build_reduced_once(self, node: Call, built: _Built) -> str | None:
+    def _build_reduced_once(self, reduction: _Reduction, built: _Built) -> str | None:
         """What each cell of this reduction charges once. A reduction that removes the time
         axis answers a plain number with the charge already inside it, so it reads none. A
         mean that removes the time axis splits the part out of its own answer, and a
-        reduction over the components carries a part on to the cells around it."""
+        reduction over the components carries a part on to the cells around it.
+
+        It reads the axis the reduction removes of the value it found, not the axis the
+        formula writes, because the two differ for a value with no time axis."""
         if built.once is None:
             return None
-        return built.once if _is_collapsing_mean(node) or _holds_a_once_charged_part(node) else None
+        if _is_collapsing_mean(reduction.name, reduction.over):
+            return built.once
+        if _holds_a_once_charged_part(reduction.name, reduction.over):
+            return built.once
+        return None
 
     def _add_reduced(
         self, reduction: _Reduction, inner: _Alignment, built: _Built, once: str | None = None
@@ -1008,7 +1019,9 @@ class _Walk:
         self.components = inner.components
         self.has_components = inner.has_components
         self.conditions = []
-        self.is_in_mean = was_in_mean or (node is not None and _is_collapsing_mean(node))
+        self.is_in_mean = was_in_mean or (
+            node is not None and _is_collapsing_mean(node.function, node.over)
+        )
         try:
             return self.build(value), tuple(self.conditions)
         finally:
@@ -1584,17 +1597,27 @@ def build_reduced_once_column(alias: str) -> str:
     return f"{alias}_once"
 
 
-def _holds_a_once_charged_part(node: Call) -> bool:
+def _find_removed_axis(over: str | None, built: _Built) -> str | None:
+    """The axis a reduction removes, as the value it reads holds that axis. A reduction over
+    the components of a value with no time axis answers one number for the whole version, so
+    it removes both axes however the formula writes it. A plan that kept ``components``
+    there would read a timestep column its own cells do not hold."""
+    if over == COMPONENTS and not built.has_time:
+        return None
+    return over
+
+
+def _holds_a_once_charged_part(reduction: str, over: str | None) -> bool:
     """A reduction over the components keeps the time axis, so the cells around it still
     divide by the weighting and it must answer a once-charged part of its own. A maximum,
     a minimum and a count answer none, as the engine answers none."""
-    return node.over == COMPONENTS and node.function in {"sum", _MEAN}
+    return over == COMPONENTS and reduction in {"sum", _MEAN}
 
 
-def _is_collapsing_mean(node: Call) -> bool:
+def _is_collapsing_mean(reduction: str, over: str | None) -> bool:
     """A mean that removes the time axis, which is the one reduction that reads a
     once-charged part."""
-    return node.function == _MEAN and node.over != COMPONENTS
+    return reduction == _MEAN and over != COMPONENTS
 
 
 def _build_measure_call(name: str, selection: Selection | None, node: Call) -> Call:

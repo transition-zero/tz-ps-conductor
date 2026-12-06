@@ -653,3 +653,53 @@ def test_a_reduction_inside_a_formula_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
+
+
+STATIC_REDUCTION_PAIRS = [
+    ("sum(sum(Generator.efficiency, over=components))", "sum(sum(Generator.efficiency))"),
+    ("mean(mean(Generator.capital_cost, over=components))", "mean(mean(Generator.capital_cost))"),
+    (
+        "sum(count(Generator.efficiency > 0, over=components))",
+        "sum(count(Generator.efficiency > 0))",
+    ),
+    (
+        "sum(max(optimal_capacity(Generator), over=components))",
+        "sum(max(optimal_capacity(Generator)))",
+    ),
+    (
+        "mean(sum(optimal_capacity(Generator), over=components))",
+        "mean(sum(optimal_capacity(Generator)))",
+    ),
+    (
+        "sum(Generator.p / max(optimal_capacity(Generator), over=components))",
+        "sum(Generator.p / max(optimal_capacity(Generator)))",
+    ),
+    (
+        "sum(Generator.p - min(Generator.efficiency, over=components))",
+        "sum(Generator.p - min(Generator.efficiency))",
+    ),
+    (
+        "sum(Generator.efficiency - mean(Generator.efficiency, over=components))",
+        "sum(Generator.efficiency - mean(Generator.efficiency))",
+    ),
+]
+"""Each pair reduces a value the version holds no time axis for: a static attribute, or a
+measure a run wrote one number of. ``over=components`` has no time axis to leave there, so
+it answers one number for the whole version, which is what the same reduction with no
+``over`` answers. Neither side is captured, because the pair is the contract: both answer
+the same number, and the engine answered that number under either spelling."""
+
+
+@pytest.mark.parametrize(("reduced", "plain"), STATIC_REDUCTION_PAIRS)
+def test_a_reduction_over_the_components_of_a_static_value_answers_one_number(
+    reduced: str,
+    plain: str,
+    read_statement: Callable[[str], tuple[float | None, bool]],
+) -> None:
+    # Act
+    answer, is_held = read_statement(reduced)
+    expected, expected_held = read_statement(plain)
+
+    # Assert
+    assert is_held and expected_held, "each formula of a pair answers a number"
+    assert answer == pytest.approx(expected)
