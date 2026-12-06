@@ -8,7 +8,7 @@ export function gridText(grid: HTMLElement): string[][] {
 	const headers = within(grid).getAllByRole("columnheader");
 	const columns = headers.map((each) => each.getAttribute("col-id") ?? "");
 	const rows = new Map<number, Element[]>();
-	for (const cell of within(grid).queryAllByRole("gridcell")) {
+	for (const cell of within(grid).getAllByRole("gridcell")) {
 		const row = cell.closest("[role=row]");
 		const at = Number(row?.getAttribute("aria-rowindex"));
 		rows.set(at, [...(rows.get(at) ?? []), cell]);
