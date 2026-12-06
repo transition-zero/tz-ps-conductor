@@ -36,6 +36,23 @@ export const resultFigureHints = (): Record<keyof Figures, string> => ({
 export const isExpressionField = (type: string, field: string) =>
 	EXPRESSION_FIELDS[type]?.includes(field) ?? false;
 
+const MULTILINE_FIELDS: Readonly<Record<string, readonly string[]>> = {
+	[CUSTOM_CONSTRAINTS]: ["description"],
+};
+
+/** A field whose line breaks a one-line input would drop. */
+export const isMultilineField = (type: string, field: string) =>
+	MULTILINE_FIELDS[type]?.includes(field) ?? false;
+
+/**
+ * Whether `value` is an expression over several lines, which the grid's one-line editor
+ * would rewrite, so only the form edits it.
+ */
+export const spansLines = (type: string, field: string, value: unknown) =>
+	isExpressionField(type, field) &&
+	typeof value === "string" &&
+	/[\n\r]/.test(value);
+
 const text = (
 	name: string,
 	display_name: string,

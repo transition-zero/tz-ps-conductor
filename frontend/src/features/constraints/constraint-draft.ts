@@ -293,6 +293,12 @@ export const descriptionProblem = (text: string): string | undefined =>
 		? t`A description cannot hold the NUL character`
 		: undefined;
 
+/** Why the API refuses `text` as an expression, before any check reads it. */
+export const expressionProblem = (text: string): string | undefined =>
+	text.includes("\u0000")
+		? t`An expression cannot hold the NUL character`
+		: undefined;
+
 // Python's `str.isspace`, which the API strips a name of: JavaScript's `trim` leaves
 // U+001C–U+001F and U+0085 and takes U+FEFF, which Python keeps.
 const SPACE =
@@ -301,21 +307,6 @@ const EDGES = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, "gu");
 
 /** A name as the API takes it: without the whitespace Python strips at either end. */
 export const trimName = (text: string) => text.replace(EDGES, "");
-
-/**
- * The name for a copy of `source`: its trailing number counted on, or ` 2` and up,
- * past every name in `taken`, ignoring case.
- *
- * @example copyName("gas_cap", ["gas_cap", "GAS_CAP 2"]) // "gas_cap 3"
- */
-export function copyName(source: string, taken: readonly string[]): string {
-	const numbered = /^(.*?)(\d+)$/.exec(source);
-	const [, prefix = `${source} `, digits = "1"] = numbered ?? [];
-	for (let next = BigInt(digits) + 1n; ; next++) {
-		const name = `${prefix}${String(next).padStart(digits.length, "0")}`;
-		if (constraintNameInUse(name, taken) === undefined) return name;
-	}
-}
 
 export const revertConstraintCells = (
 	part: Draft,
@@ -335,18 +326,6 @@ export const namesTaken = (
 	rows
 		.filter((row) => row !== except)
 		.flatMap((row) => [row.body.name, row.saved?.name ?? row.key]);
-
-/** Why `text` cannot name a constraint; `own` is the name it already holds. */
-export function constraintNameTaken(
-	text: string,
-	own: string | undefined,
-	taken: readonly string[],
-): string | undefined {
-	const name = trimName(text);
-	if (own !== undefined && constraintNameKey(name) === constraintNameKey(own))
-		return undefined;
-	return constraintNameInUse(name, taken);
-}
 
 /** A name as the API compares names: stripped as Python strips, then lower-cased. */
 export const constraintNameKey = (name: string) => trimName(name).toLowerCase();

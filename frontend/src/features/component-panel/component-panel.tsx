@@ -3,7 +3,7 @@ import type {
 	ComponentTypeDescription,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useEffect, useId, useRef } from "react";
 import { FormPanel } from "@/features/component-panel/form-panel";
 import { GroupedFields } from "@/features/component-panel/grouped-fields";
 import { PanelControl } from "@/features/component-panel/panel-control";
@@ -25,7 +25,13 @@ import {
 	stepsOf,
 	type TypeSeries,
 } from "@/features/components/utils";
+import {
+	isExpressionField,
+	isMultilineField,
+} from "@/features/constraints/constants";
+import { useConstraintCheckContext } from "@/features/constraints/use-constraint-check-context";
 import type { DraftRow } from "@/features/drafts/draft";
+import { ExpressionEditor } from "@/features/expressions/expression-editor";
 import { ScrollArea } from "@/ui/scroll-area";
 
 export type PanelMode =
@@ -216,9 +222,28 @@ function ViewBody({
 			),
 	);
 	const listed = panelFields(description, fields, row.body, held, shownColumns);
+	const checkSource = useConstraintCheckContext();
+	const expressionBox = useRef<HTMLTextAreaElement>(null);
+	useEffect(() => expressionBox.current?.focus(), []);
 	const renderField = ({ field }: PanelField) => {
 		const id = `${ids}-${field.name}`;
 		const value = row.body[field.name];
+		if (
+			checkSource !== undefined &&
+			isExpressionField(description.url_token, field.name)
+		)
+			return (
+				<ExpressionEditor
+					key={field.name}
+					ref={expressionBox}
+					network={checkSource.network}
+					mode="constraint"
+					label={field.name}
+					required={field.required === true}
+					value={typeof value === "string" ? value : ""}
+					readOnly
+				/>
+			);
 		const curve = typeof value === "object" && value !== null;
 		return (
 			<PanelRow
@@ -238,6 +263,7 @@ function ViewBody({
 					<PanelControl
 						id={id}
 						field={field}
+						multiline={isMultilineField(description.url_token, field.name)}
 						describedBy={changed.has(field.name) ? `${id}-drafted` : undefined}
 						text={
 							field.value_type === "bool"

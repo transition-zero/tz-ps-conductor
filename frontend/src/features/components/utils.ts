@@ -31,6 +31,7 @@ import type { EditScope } from "@/features/components/use-edit-scope";
 import {
 	CUSTOM_CONSTRAINTS,
 	GLOBAL_CONSTRAINTS,
+	spansLines,
 } from "@/features/constraints/constants";
 import {
 	type Attributes,
@@ -1202,9 +1203,10 @@ const readOnly = (name: string) => t`${name} is read-only`;
 /**
  * Plans the writes for pasted or typed cell text. A Results cell is listed as
  * read-only. A name is never written, and is listed only with `listUnwritable`. A
- * deleted row is listed once. A cell the text leaves as it is is neither written nor
- * listed, but is accepted, as every cell written is. `ruled` holds the skipped cells
- * the type's own `rules` refused.
+ * deleted row is listed once. An expression over several lines, held or written, is
+ * listed. A cell the text leaves as it is is neither written nor listed, but is
+ * accepted, as every cell written is. `ruled` holds the skipped cells the type's own
+ * `rules` refused.
  */
 export function planCells(
 	cells: readonly GridCell[],
@@ -1219,7 +1221,7 @@ export function planCells(
 		checkboxesOnly?: boolean;
 		listUnwritable?: boolean;
 		// The type's own rules, which refuse a row or a field's text.
-		rules?: Pick<EditScope, "editable" | "fieldProblem">;
+		rules?: Pick<EditScope, "type" | "editable" | "fieldProblem">;
 	} = {},
 ): {
 	writes: CellWrite[];
@@ -1286,6 +1288,12 @@ export function planCells(
 			skip(apart);
 		} else if (rules !== undefined && !rules.editable(row)) {
 			rule(readOnly(name));
+		} else if (
+			rules !== undefined &&
+			(spansLines(rules.type, name, row.body[name]) ||
+				spansLines(rules.type, name, typed))
+		) {
+			rule(t`${name} spans several lines`);
 		} else if (problem !== undefined) {
 			rule(problem);
 		} else if (
