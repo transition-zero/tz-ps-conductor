@@ -127,11 +127,6 @@ msgstr "{0, plural, one {# component refers to them. It is deleted with them.} o
 msgid "{0, plural, one {# component removed} other {# components removed}}"
 msgstr "{0, plural, one {# component removed} other {# components removed}}"
 
-#. placeholder {0}: saved.length
-#: src/features/statistics/statistics-card.tsx
-#~ msgid "{0, plural, one {# custom statistic is waiting for a solve} other {# custom statistics are waiting for a solve}}"
-#~ msgstr "{0, plural, one {# custom statistic is waiting for a solve} other {# custom statistics are waiting for a solve}}"
-
 #. placeholder {0}: fields.length
 #: src/features/drafts/draft-change-list.tsx
 msgid "{0, plural, one {# field: {listed}…} other {# fields: {listed}…}}"
@@ -2024,10 +2019,6 @@ msgstr "{value} {unit}"
 #: src/features/series/import-sheet-dialog.tsx
 msgid "{values, plural, one {# value, of the {0} one import can write.} other {# values, of the {1} one import can write.}}"
 msgstr "{values, plural, one {# value, of the {0} one import can write.} other {# values, of the {1} one import can write.}}"
-
-#: src/features/statistics/custom-statistics-summary.tsx
-#~ msgid "{values, plural, one {# value} other {# values}}"
-#~ msgstr "{values, plural, one {# value} other {# values}}"
 
 #: src/features/visualisation/utils.ts
 msgid "{what} by {x}"
@@ -6342,10 +6333,6 @@ msgstr "Narrow it with a filter."
 msgid "Navigate"
 msgstr "Navigate"
 
-#: src/features/statistics/custom-statistics-summary.tsx
-#~ msgid "Needs run values"
-#~ msgstr "Needs run values"
-
 #: src/features/components/type-list.tsx
 #: src/features/networks/blank-network-panel.tsx
 #: src/features/networks/network-card.tsx
@@ -6715,10 +6702,6 @@ msgstr "No solver found"
 #: src/features/runs/use-failure-words.ts
 msgid "No solver that can run this method was found."
 msgstr "No solver that can run this method was found."
-
-#: src/features/statistics/statistics-tab.tsx
-#~ msgid "No statistics yet"
-#~ msgstr "No statistics yet"
 
 #: src/features/series/copy-source.ts
 msgid "No time axis"
