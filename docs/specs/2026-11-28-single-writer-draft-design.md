@@ -115,7 +115,7 @@ A tab that is not on a network's pages holds no claim of it: the project's list 
 | Without Web Locks, conflicting writes are refused, not merged | Vitest, store with `navigator.locks` absent |
 | A rename in place holds the new name first, moves the draft there, and its readers follow | Vitest, lock + store: the hold, its refusals and release, an edit under each name after the move; Overview header: a refused hold sends no rename; a reader follows a rename and back, and reads no further name once it has left; a draft on the renamed version moves onto the rename's version, one behind it stays stale |
 | A write no claim governs holds the network's lock, and is refused while another tab holds it | Vitest per surface: the list's rename and delete, bulk delete, Quick look's facts, Restore from an earlier version, project rename (and an earlier-version tab blocking it); lock API: a held write answers Take over, survives a steal, waits for a leaving claim, and refuses a same-tab collision |
-| Sub-issue 4 removes about 165 lines, and changes no single-writer behaviour but the Undo notice below | The suite from sub-issues 1–3 stays green, with the cross-tab replay tests removed |
+| Sub-issue 4 removes 183 lines of `store.ts` and adds 49, against a target of about 165, and changes no single-writer behaviour but the Undo notice below | The suite from sub-issues 1–3 stays green, with the cross-tab replay tests removed |
 | Without Web Locks, an edit made before any read succeeded is kept over the first record read, and refused, with the notice, over another tab's write after that read | Vitest, store with `navigator.locks` absent |
 | An Undo queued behind this tab's own Discard is dropped without "Another tab changed the draft, so Undo was not applied."; another tab's write still shows it | Vitest, store |
 
@@ -135,6 +135,7 @@ A tab that is not on a network's pages holds no claim of it: the project's list 
 - A project's deletion does not check its networks' locks, and a network deleted from the list tells no tab: one open on an earlier version of it learns of it only when it next reads the network.
 - A rename from the list holds the new name's lock for the 10 s a claim has to adopt it, though no claim follows on the list.
 - `useRenameProject` reports a refusal it decided as a returned message, and the server's as a thrown error.
-- A rename's hold of its new name answers Take over only while a write runs under it, not in the rest of its 10 s.
+- A rename's hold of its new name answers Take over only while a write runs under it, not in the rest of its 10 s, nor while the draft moves. A Take over of the new name from a tab that opened it once the server answered, while a move takes over 5 s, steals it, and the draft stays under the old name, with the notice that says where it is.
+- A tab that opens the old name's pages while a rename from the list of networks is sent claims it as a reader, so the move is refused, and the draft stays under the old name, with the notice that says where it is.
 - A draft left behind in this browser for a network deleted elsewhere is still moved, and held, by a project rename, so a fence the browser refuses for it refuses the whole rename.
 - Bulk delete's notice names the networks it left without their project.

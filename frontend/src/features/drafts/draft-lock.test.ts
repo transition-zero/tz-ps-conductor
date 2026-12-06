@@ -2610,6 +2610,31 @@ test("a rename's hold let go before the draft moves puts back the new name's ret
 	expect(storedInIndexedDb("conductor", "meta", "retired/p/m")).toBe(true);
 });
 
+test("a rename's hold refused once the old name's lock is stolen while it fences puts back the new name's retirement mark", async () => {
+	// Arrange
+	await claimed("writer");
+	storeInIndexedDb("conductor", "meta", "retired/p/m", true);
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	const reserving = reserveDraft("p", "n", "m");
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+	void anotherTab().locks.request(
+		LOCK,
+		{ steal: true },
+		() => new Promise<void>(() => {}),
+	);
+	await waitFor(() => expect(draftAccess("p", "n")).not.toBe("writer"));
+
+	// Act
+	releaseWrites();
+
+	// Assert
+	expect(await reserving).toBe("refused");
+	await waitFor(async () => expect(await heldNow(NEW_LOCK)).toBe(false));
+	await draftsSettled();
+	expect(storedInIndexedDb("conductor", "meta", "retired/p/m")).toBe(true);
+});
+
 test("a rename's hold let go after the draft moves leaves the new name unretired", async () => {
 	// Arrange
 	await claimed("writer");

@@ -94,7 +94,8 @@ type Change = (
 export type WriteOutcome = "stored" | "refused" | "changed";
 
 // Whether this tab may write a draft, as its lock decides: "pending" while the lock is
-// asked for. A draft no lock governs has none, and every write goes ahead.
+// asked for. A draft no claim or hold governs has none: its writes go ahead only where
+// the browser has no Web Locks.
 export type DraftAccess = "pending" | "writer" | "reader";
 
 // Why a write to series applied nothing: the draft's series rest on another version or

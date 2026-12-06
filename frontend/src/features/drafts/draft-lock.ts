@@ -331,6 +331,8 @@ function hold(
 ): Promise<void> {
 	const grantedTime = Date.now();
 	return new Promise<void>((release) => {
+		claim.queued?.abort();
+		claim.queued = undefined;
 		claim.release = release;
 		claim.grantedTime = grantedTime;
 		claim.parked = false;
@@ -452,7 +454,12 @@ function watch() {
 // that tab, if it waits too.
 function queue(key: string, claim: Claim) {
 	const manager = locks();
-	if (manager === undefined || claim.queued !== undefined || claim.renamed)
+	if (
+		manager === undefined ||
+		claim.queued !== undefined ||
+		claim.release !== undefined ||
+		claim.renamed
+	)
 		return;
 	if (hidden() && claim.taking === undefined) {
 		claim.unseen = true;
@@ -916,7 +923,7 @@ export const writeRefusal = (project: string, network: string): string =>
  * Runs `work`, such as a save, once the lock has answered, only where this tab is not
  * the network's reader, and not while it lets go of the lock; the writer lets go only
  * once the work it ran settles. Resolves undefined for work it did not run, and says
- * why unless `notify` is false, for a caller that shows `handoverRefusal` itself.
+ * why unless `notify` is false, for a caller that shows `writeRefusal` itself.
  */
 export async function holdHandover<T>(
 	project: string,
@@ -1228,8 +1235,7 @@ export async function reserveDraft(
 							reserved.get(key) !== ours ||
 							draftAccess(project, from) !== "writer"
 						) {
-							ours.onLost();
-							release();
+							letGo();
 							return answered("refused");
 						}
 						// While it holds the lock, before a claim adopts it: so an edit made
