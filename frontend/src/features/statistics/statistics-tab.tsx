@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
@@ -8,6 +8,7 @@ import { type ReactNode, useRef, useState } from "react";
 import type { DataGridHandle } from "@/components/data-grid";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
+import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { BuiltInTable } from "@/features/statistics/built-in-table";
 import {
 	BY_COMPONENT_TYPE,
@@ -20,6 +21,7 @@ import {
 	type StatisticsFilters,
 } from "@/features/statistics/utils";
 import { isApiNotFound, problemOf } from "@/lib/errors";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
 	Empty,
@@ -129,16 +131,17 @@ function StatisticsTabBuiltIn({
 		...getGetFrameworkConstraintVocabularyQueryOptions(network.framework),
 		enabled: runId !== undefined && runMeasures?.is_available === true,
 	});
+	let content: ReactNode;
 	if (runId === undefined)
-		return (
-			<StatisticsTabState title={t`No statistics yet`}>
+		content = (
+			<StatisticsTabState title={t`No built-in statistics yet`}>
 				{earlier
 					? t`No solve wrote this version's results.`
 					: t`Solve the network to see its statistics.`}
 			</StatisticsTabState>
 		);
-	if (runMeasures === undefined)
-		return capabilities.error ? (
+	else if (runMeasures === undefined)
+		content = capabilities.error ? (
 			<ReadFailed
 				title={t`Couldn't read the statistics.`}
 				error={capabilities.error}
@@ -147,14 +150,14 @@ function StatisticsTabBuiltIn({
 		) : (
 			<StatisticsTabLoading />
 		);
-	if (!runMeasures.is_available)
-		return (
+	else if (!runMeasures.is_available)
+		content = (
 			<StatisticsTabState title={t`No built-in statistics here`}>
 				{runMeasures.detail}
 			</StatisticsTabState>
 		);
-	if (vocabulary.data === undefined)
-		return vocabulary.error ? (
+	else if (vocabulary.data === undefined)
+		content = vocabulary.error ? (
 			<ReadFailed
 				title={t`Couldn't read the statistics.`}
 				error={vocabulary.error}
@@ -163,15 +166,24 @@ function StatisticsTabBuiltIn({
 		) : (
 			<StatisticsTabLoading />
 		);
+	else
+		content = (
+			<StatisticsTabTable
+				network={network}
+				runId={runId}
+				earlier={earlier}
+				measureKeys={vocabulary.data.measure_keys}
+				group={group}
+				onGroupChange={onGroupChange}
+			/>
+		);
 	return (
-		<StatisticsTabTable
-			network={network}
-			runId={runId}
-			earlier={earlier}
-			measureKeys={vocabulary.data.measure_keys}
-			group={group}
-			onGroupChange={onGroupChange}
-		/>
+		<section
+			aria-label={t`Built-in statistics`}
+			className="flex flex-col gap-3"
+		>
+			{content}
+		</section>
 	);
 }
 
@@ -196,15 +208,32 @@ function StatisticsTabTable({
 	const { t, i18n } = useLingui();
 	const [filters, setFilters] = useState<StatisticsFilters>({});
 	const grid = useRef<DataGridHandle>(null);
+	const readOnly = useReadOnlyVersion();
 	const shown = grouping(measureKeys, group);
-	const measures = useQuery(
-		measuresQueryOptions(runId, { group_by: groupKeys(shown), filters }),
-	);
+	const measures = useQuery({
+		...measuresQueryOptions(runId, { group_by: groupKeys(shown), filters }),
+		placeholderData: keepPreviousData,
+	});
 	const offered = groupings(measureKeys).map((value) => ({
 		value,
 		label: keyLabel(i18n, value),
 	}));
-	const computing = measures.data?.measures_computing ?? [];
+	const updating = measures.isPlaceholderData;
+	const notes = [
+		...(updating ? [t`Updating the table…`] : []),
+		...(measures.data?.measures_computing.length
+			? [
+					t`Still being worked out from the solve: ${measures.data.measures_computing
+						.map((each) => measureLabel(i18n, each))
+						.join(", ")}`,
+				]
+			: []),
+		...(measures.data?.measures_unavailable ?? []).map(
+			({ name, detail }) => t`${measureLabel(i18n, name)}: ${detail}`,
+		),
+	];
+	const version =
+		earlier && readOnly !== null ? `-v${readOnly.version_number}` : "";
 	let body: ReactNode;
 	if (isExpired(measures.error))
 		body = (
@@ -231,31 +260,15 @@ function StatisticsTabTable({
 	else if (measures.data === undefined) body = <StatisticsTabLoading />;
 	else
 		body = (
-			<>
-				{computing.length > 0 && (
-					<p
-						role="status"
-						aria-label={t`Still being worked out`}
-						className="text-sm text-foreground-secondary"
-					>
-						{t`Still being worked out from the solve: ${computing
-							.map((each) => measureLabel(i18n, each))
-							.join(", ")}`}
-					</p>
-				)}
-				{measures.data.measures_unavailable.map(({ name, detail }) => (
-					<p key={name} className="text-sm text-destructive">
-						{t`${measureLabel(i18n, name)}: ${detail}`}
-					</p>
-				))}
+			<div
+				aria-busy={updating}
+				className={cn("transition-opacity", updating && "opacity-60")}
+			>
 				<BuiltInTable ref={grid} measures={measures.data} className="h-128" />
-			</>
+			</div>
 		);
 	return (
-		<section
-			aria-label={t`Built-in statistics`}
-			className="flex flex-col gap-3"
-		>
+		<>
 			<div className="flex flex-wrap items-end gap-3">
 				<search
 					aria-label={t`Group and filter the statistics`}
@@ -296,13 +309,11 @@ function StatisticsTabTable({
 				<Button
 					variant="outline"
 					disabled={
-						measures.data === undefined ||
-						measures.isPlaceholderData ||
-						measures.error !== null
+						measures.data === undefined || updating || measures.error !== null
 					}
 					onClick={() =>
 						grid.current?.exportCsv({
-							fileName: `${network.name}-statistics-by-${shown}`,
+							fileName: `${network.name}${version}-statistics-by-${shown}`,
 							allColumns: true,
 						})
 					}
@@ -311,8 +322,17 @@ function StatisticsTabTable({
 					{t`Export CSV`}
 				</Button>
 			</div>
+			<div
+				role="status"
+				aria-label={t`Table status`}
+				className="flex flex-col gap-1 text-sm text-foreground-secondary empty:hidden"
+			>
+				{notes.map((note) => (
+					<p key={note}>{note}</p>
+				))}
+			</div>
 			{body}
-		</section>
+		</>
 	);
 }
 
@@ -361,7 +381,27 @@ function StatisticsTabFilter({
 			),
 		]),
 	].sort((a, b) => a.localeCompare(b));
+	// A key held blank reads as the table's unset key.
+	const shownValue = (value: string) => (value === "" ? "—" : value);
 	const label = keyLabel(i18n, filterKey);
+	let note: ReactNode = null;
+	if (taken.error)
+		note = (
+			<div className="flex flex-col items-start gap-2 px-2 py-1.5 text-sm">
+				<p>{t`Couldn't read the values.`}</p>
+				<Button
+					variant="outline"
+					size="xs"
+					onClick={() => void taken.refetch()}
+				>
+					{t`Try again`}
+				</Button>
+			</div>
+		);
+	else if (taken.isPending)
+		note = <p className="px-2 py-1.5 text-sm">{t`Loading…`}</p>;
+	else if (values.length === 0)
+		note = <p className="px-2 py-1.5 text-sm">{t`No values`}</p>;
 	return (
 		<StatisticsTabField label={label}>
 			<Select
@@ -369,22 +409,27 @@ function StatisticsTabFilter({
 				value={[...chosen]}
 				open={open}
 				onOpenChange={setOpen}
-				items={values.map((value) => ({ value, label: value }))}
+				items={values.map((value) => ({ value, label: shownValue(value) }))}
 				onValueChange={(next: string[]) => onChange(next)}
 			>
 				<SelectTrigger aria-label={label} className="min-w-35">
 					<SelectValue>
 						{(picked: string[]) =>
-							picked.length === 0 ? t`Any` : picked.join(", ")
+							picked.length === 0 ? t`Any` : picked.map(shownValue).join(", ")
 						}
 					</SelectValue>
 				</SelectTrigger>
 				<SelectContent>
 					{values.map((value) => (
-						<SelectItem key={value} value={value}>
-							{value}
+						<SelectItem
+							key={value}
+							value={value}
+							aria-label={value === "" ? t`Not set` : undefined}
+						>
+							{shownValue(value)}
 						</SelectItem>
 					))}
+					{note}
 				</SelectContent>
 			</Select>
 		</StatisticsTabField>

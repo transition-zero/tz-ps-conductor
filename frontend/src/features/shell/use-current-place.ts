@@ -13,6 +13,8 @@ export function useCurrentPlace(): { tab: Tab; type?: string } {
 			return { tab: "map" };
 		case "components":
 			return { tab: "components", type };
+		case "statistics":
+			return { tab: "statistics" };
 		case "visualisation":
 			return { tab: "visualisation" };
 		case "versions":

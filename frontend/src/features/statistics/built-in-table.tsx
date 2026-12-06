@@ -34,7 +34,9 @@ export function BuiltInTable({ measures, className, ref }: BuiltInTableProps) {
 					filter: "text",
 					minWidth: 140,
 					valueGetter: ({ data }) => data?.group[at] ?? null,
-					valueFormatter: ({ value }) => (value === null ? "—" : value),
+					// A key no component holds, and one held blank, both read as unset.
+					valueFormatter: ({ value }) =>
+						value === null || value === "" ? "—" : value,
 				}),
 			),
 			...table.measures.map(

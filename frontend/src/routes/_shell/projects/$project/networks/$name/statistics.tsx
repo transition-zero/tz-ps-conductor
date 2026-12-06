@@ -15,7 +15,9 @@ export const Route = createFileRoute(
 				project={project}
 				name={name}
 				group={group}
-				onGroupChange={(next) => navigate({ search: { group: next } })}
+				onGroupChange={(next) =>
+					navigate({ search: { group: next }, resetScroll: false })
+				}
 			/>
 		);
 	},

@@ -1,6 +1,6 @@
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
-import { keepPreviousData, queryOptions } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
 import type {
 	MeasureQuery,
 	MeasureValues,
@@ -70,12 +70,10 @@ export const measuresComputing = (
 		? data.measures_computing.length > 0
 		: data.measures_computing.includes(only));
 
-/** A run's measures as `query` groups and filters them, read again while any is computed. */
 export function measuresQueryOptions(runId: string, query: MeasureQuery) {
 	return queryOptions({
 		queryKey: [...getQueryRunMeasuresMutationKey(), runId, query],
 		queryFn: ({ signal }) => queryRunMeasures(runId, query, { signal }),
-		placeholderData: keepPreviousData,
 		refetchInterval: ({ state }) =>
 			measuresComputing(state.data, state.error) ? RUN_POLL_MS : false,
 	});
@@ -166,18 +164,13 @@ function compareGroups(a: Group, b: Group): number {
 	return 0;
 }
 
-/**
- * The answer as a table: the measures that hold a row, and a row per group any of them
- * holds, sorted by its keys with an unset key first.
- */
 export function tabulate({ group_by: keys, measures }: RunMeasures): {
 	keys: string[];
 	measures: MeasureValues[];
 	rows: StatisticsRow[];
 } {
-	const shown = measures.filter(({ rows }) => rows.length > 0);
 	const groups = new Map<string, Group>();
-	const totals = shown.map((measure) => {
+	const totals = measures.map((measure) => {
 		const byGroup = new Map<string, number>();
 		for (const row of measure.rows) {
 			const group = keys.map((key) => row.group[key] ?? null);
@@ -189,7 +182,7 @@ export function tabulate({ group_by: keys, measures }: RunMeasures): {
 	});
 	return {
 		keys,
-		measures: shown,
+		measures,
 		rows: [...groups.entries()]
 			.sort(([, a], [, b]) => compareGroups(a, b))
 			.map(([id, group]) => ({
