@@ -8,7 +8,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, NETWORK } from "@/test/components";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	holdIndexedDbWrites,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
 	createEvent,
@@ -836,4 +840,35 @@ test("an import writes over an expression that spans lines, as it writes whole v
 		]),
 	);
 	expect(screen.queryByText(/spans several lines/)).toBeNull();
+});
+
+test("the toast offers no Undo for an import whose step a later write replaced before it was stored", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	const dialog = await upload(FILE);
+	const importButton = await dialog.findByRole("button", {
+		name: "Import 2 custom constraints",
+	});
+	const release = holdIndexedDbWrites();
+	await user.click(importButton);
+	await findAdded("solar_floor");
+
+	// Act
+	act(() =>
+		screen.getByTestId(gridTestId.cell("gas_cap", "expression")).focus(),
+	);
+	await user.keyboard("{Enter}");
+	fireEvent.change(
+		await screen.findByRole("textbox", { name: "Expression of gas_cap" }),
+		{ target: { value: "sum(Generator.p_nom) <= 2500" } },
+	);
+	await user.keyboard("{Enter}");
+	release();
+
+	// Assert
+	expect(
+		await screen.findByText("2 custom constraints in your draft"),
+	).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Undo import" })).toBeNull();
 });

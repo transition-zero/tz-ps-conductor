@@ -474,6 +474,8 @@ function ImportDialogContent({
 			if (total === 0) return;
 			const changed = i18n.number(changedRows);
 			const added = i18n.number(addedRows);
+			// The write settles late, and may find its step already replaced.
+			const live = undo?.current() ? undo : undefined;
 			const id: string = toast.add({
 				title: plural(total, {
 					one: `# ${one} in your draft`,
@@ -486,7 +488,7 @@ function ImportDialogContent({
 					.filter((each) => each !== "")
 					.join(" · "),
 				type: "success",
-				...(undo !== undefined && {
+				...(live !== undefined && {
 					actionProps: {
 						children: t`Undo import`,
 						onClick: () => {
@@ -494,7 +496,7 @@ function ImportDialogContent({
 							undos.get(id)?.();
 							undos.delete(id);
 							toast.close(id);
-							undo?.undo();
+							live.undo();
 						},
 					},
 					onClose: () => {
@@ -503,10 +505,10 @@ function ImportDialogContent({
 					},
 				}),
 			});
-			if (undo !== undefined) {
+			if (live !== undefined) {
 				undos.set(
 					id,
-					undo.onStale(() => {
+					live.onStale(() => {
 						undos.get(id)?.();
 						undos.delete(id);
 						toast.close(id);
