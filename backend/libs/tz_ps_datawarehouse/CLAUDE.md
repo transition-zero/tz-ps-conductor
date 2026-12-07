@@ -87,11 +87,12 @@ storage rules other packages can break.
   outside the cache's lock, so two readers that miss the same entry at once each parse, and
   the first to finish is the one that is held.
 - **What a reader of a held document owns, and what it must not change, is
-  `_read_document_at_commit`'s docstring and `_git._SharedMapping`'s.** Read both before
-  changing either: a reader owns the top level and each list in it, and a list inside a
-  component body is the cache's own. `GitSettings.parsed_document_bytes` bounds what is
-  held, counted in the JSON a held document was parsed from; a parsed document costs about
-  three times that in memory.
+  `_git.build_unshared_document`'s docstring and `_git._SharedMapping`'s.** Read both
+  before changing either: a reader owns the top level and each list in it, and a list
+  inside a component body is the cache's own. `GitSettings.parsed_document_bytes` bounds
+  what is held, counted in the JSON a held document was parsed from; a parsed document
+  costs about three times that in memory. It bounds the commit documents and the kept
+  mirror records (`MirrorRecordCache`) each on its own, so a warehouse can hold twice it.
 - **A write that holds a record's payload passes it on rather than parsing the record
   again** (`StoredNetwork.parse_created_at`, `_write_document_onto_held_partitions`). The
   mirror and the non-versioned replacement path each paid a second parse of the whole

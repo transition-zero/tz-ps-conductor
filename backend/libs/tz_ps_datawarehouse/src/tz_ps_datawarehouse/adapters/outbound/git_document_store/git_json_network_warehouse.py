@@ -153,7 +153,11 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror impor
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rename import (
     NetworkRenameIntent,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirror_record_cache import (
+    MirrorRecordCache,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
+    MirrorReads,
     find_mirrored_series,
     find_the_mirrors_answer,
     write_mirrored_handover,
@@ -597,6 +601,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.build_default(root)
         self._mirror = NetworkMirror(root, max_inline_length, self._limits)
+        self._mirror_reads = MirrorReads(
+            self._reads, self._limits, MirrorRecordCache(parsed_document_bytes)
+        )
         self.write_packed_refs()
         self._reconcile_a_missing_mirror()
         if self._index.is_new:
@@ -1740,7 +1747,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> AggregateAnswer | None:
         """The mirror's own document names the inline series, never the commit's."""
         project, name = _build_segments(key)
-        mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
+        mirrored = find_mirrored_series(self._mirror_reads, project, name, commit_sha)
         if mirrored is None:
             return None
         return find_the_mirrors_answer(
@@ -1804,7 +1811,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> AggregatesBySeries | None:
         """``select`` runs on the mirror's own document, never on the commit's."""
         project, name = _build_segments(key)
-        mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
+        mirrored = find_mirrored_series(self._mirror_reads, project, name, commit_sha)
         if mirrored is None:
             return None
         selected = select(mirrored.document)
@@ -1854,7 +1861,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> tuple[HeldSeries, ...] | None:
         """``select`` runs on the mirror's own document, never on the commit's."""
         project, name = _build_segments(key)
-        mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
+        mirrored = find_mirrored_series(self._mirror_reads, project, name, commit_sha)
         if mirrored is None:
             return None
         return write_mirrored_series(mirrored, target, select, self._limits, window)
@@ -1955,7 +1962,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         refs hold are added here, as they are to every other read of a version's
         document."""
         project, name = _build_segments(key)
-        mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
+        mirrored = find_mirrored_series(self._mirror_reads, project, name, commit_sha)
         if mirrored is None:
             return False
         document = _git.read_document_with_added_figures(self._root, commit_sha, mirrored.document)
@@ -2160,15 +2167,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
 
     def _read_document_at_commit(self, name_segment: str, commit_sha: str) -> dict[str, Any]:
         """The commit's stored network document, with no partition extracted, and the
-        figures added to the version after it (#2801).
-
-        A copy of its top level and of each list in it, because the parse is shared: a
-        caller replaces one of a document's keys, and a caller that rewrites its components
-        appends to or sorts the list under that key. Each list holds the mappings the cache
-        holds, and every one of those refuses a change. A list inside one of them, such as
-        an inline series' values, is the cache's own, and copying those would cost a pass
-        over every number a version holds.
-        """
+        figures added to the version after it (#2801). The parse is shared, so each caller
+        gets ``_git.build_unshared_document``'s copy of it."""
         try:
             held = self._reads.read_document_at_path(commit_sha, f"{name_segment}.json")
         except json.JSONDecodeError as unreadable:
@@ -2177,11 +2177,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 CorruptRecordError(f"{self._root}@{commit_sha}:{name_segment}.json"),
                 unreadable,
             )
-        copied = {
-            name: list(value) if type(value) is list else value for name, value in held.items()
-        }
         return _git.read_document_with_added_figures(
-            self._root, commit_sha, copied, reader=self._reader
+            self._root, commit_sha, _git.build_unshared_document(held), reader=self._reader
         )
 
     def list_run_value_names(

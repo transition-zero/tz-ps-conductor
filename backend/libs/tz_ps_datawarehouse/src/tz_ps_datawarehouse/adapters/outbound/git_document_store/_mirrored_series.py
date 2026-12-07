@@ -34,7 +34,8 @@ as much as a file it does: the handover copies every row of every file it finds.
 read that takes the mirror pays for the listing, a series read and an aggregate read as
 well as a handover, because each of those also reads every file of the partitions it
 opens. The listing is one ``git ls-tree`` process, so the process is the cost and not the
-tree: about 8 ms for a tree of one file, and the same for one of 2,048 files.
+tree: about 8 ms for a tree of one file, and the same for one of 2,048 files. A commit's
+tree never changes, so the warehouse's ``CachedReads`` keeps each listing.
 
 **The record is read without ``record_lock``.** Taking it would create the record's parent
 directory, which the start-up scan reads as proof that the record was deleted rather than
@@ -55,10 +56,9 @@ open, and the start-up scan settles the record either way.
 
 from __future__ import annotations
 
-import json
 import os
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -73,10 +73,17 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_partition_pair,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._git import (
+    CachedReads,
     MirrorPublish,
+    ParsedDocument,
     build_network_mirror_ref,
+    build_unshared_document,
     find_mirror_publish,
-    list_paths_under,
+    parse_shared_document,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_reader import FileStamp
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirror_record_cache import (
+    MirrorRecordCache,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     SERIES_DIRECTORY,
@@ -94,13 +101,35 @@ _Answer = TypeVar("_Answer")
 
 _NETWORK_KEY = "network"
 
-_PARQUET_SUFFIX = ".parquet"
-
 READS_THE_MIRROR = os.name != "nt"
 """Windows refuses to unlink a file another handle holds open, and a publish unlinks a
 partition its document no longer names (``StoredSeries.discard_partitions_except``). A read
 holding the mirror's own files open would fail that publish after git committed it, so on
 Windows every read takes the commit."""
+
+
+@dataclass(frozen=True)
+class MirrorReads:
+    """What one warehouse's reads of its mirror keep between requests: the commit listings
+    its ``CachedReads`` holds, and the records parsed before. The publish marker is read
+    again on every call, because a publish moves it, and ``reads``' git reader reads it
+    without starting a process."""
+
+    reads: CachedReads
+    limits: DuckdbLimits
+    records: MirrorRecordCache = field(default_factory=MirrorRecordCache)
+
+    def find_publish(self, project_segment: str, name_segment: str) -> MirrorPublish | None:
+        return find_mirror_publish(
+            self.reads.root,
+            build_network_mirror_ref(project_segment, name_segment),
+            reader=self.reads.reader,
+        )
+
+    def build_record_path(self, project_segment: str, name_segment: str) -> Path:
+        return build_network_record_path_from_segments(
+            self.reads.root, project_segment, name_segment
+        )
 
 
 @dataclass(frozen=True)
@@ -112,19 +141,17 @@ class MirroredSeries:
     document: dict[str, Any]
     stored: StoredSeries
     aggregates: Path
-    root: Path
+    source: MirrorReads
     project_segment: str
     name_segment: str
     published: MirrorPublish
     committed_files: frozenset[str]
-    """Read once, because a commit's tree never changes. A read checks the mirror before it
-    opens the files and again after, and a second tree listing would start another git."""
 
     def is_still_published(self) -> bool:
         """Whether the marker this was found by is still the mirror's, and the partitions
         still the ones it named. A publish writes a fresh directory and removes the one
         before it, so a read that started on the older one read numbers no version holds."""
-        held = _find_publish_of_the_record(self.root, self.project_segment, self.name_segment)
+        held = _find_publish_of_the_record(self.source, self.project_segment, self.name_segment)
         return held == self.published and self.can_be_read_in_place()
 
     def can_be_read_in_place(self) -> bool:
@@ -152,7 +179,7 @@ class MirroredSeries:
 
 
 def find_mirrored_series(
-    root: Path, project_segment: str, name_segment: str, commit_sha: str, limits: DuckdbLimits
+    source: MirrorReads, project_segment: str, name_segment: str, commit_sha: str
 ) -> MirroredSeries | None:
     """The mirror's document and parquet, where the mirror holds what ``commit_sha``
     published and nothing has touched them since. None sends the caller to git, as a root
@@ -160,10 +187,10 @@ def find_mirrored_series(
     deleted and a record naming a partition it holds no file for each do."""
     if not READS_THE_MIRROR:
         return None
-    published = find_mirror_publish(root, build_network_mirror_ref(project_segment, name_segment))
+    published = source.find_publish(project_segment, name_segment)
     if published is None or published.commit_sha != commit_sha:
         return None
-    return _build_mirrored_series(root, project_segment, name_segment, published, limits)
+    return _build_mirrored_series(source, project_segment, name_segment, published)
 
 
 def find_the_mirrors_answer(
@@ -245,31 +272,44 @@ def write_mirrored_handover(
 
 
 def _build_mirrored_series(
-    root: Path,
-    project_segment: str,
-    name_segment: str,
-    published: MirrorPublish,
-    limits: DuckdbLimits,
+    source: MirrorReads, project_segment: str, name_segment: str, published: MirrorPublish
 ) -> MirroredSeries | None:
-    path = build_network_record_path_from_segments(root, project_segment, name_segment)
-    payload = _find_payload(path)
-    if payload is None or _find_mtime(path) != published.mtime_ns:
-        return None
-    document = payload.get(_NETWORK_KEY)
-    if not isinstance(document, dict):
+    path = source.build_record_path(project_segment, name_segment)
+    payload = _read_the_published_record(source.records, path, published)
+    document = None if payload is None else payload.get(_NETWORK_KEY)
+    if payload is None or not isinstance(document, dict):
         return None
     series_name = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
     mirrored = MirroredSeries(
-        document,
-        StoredSeries(build_series_directory(path, series_name), limits),
+        build_unshared_document(document),
+        StoredSeries(build_series_directory(path, series_name), source.limits),
         build_aggregates_path(path, series_name),
-        root,
+        source,
         project_segment,
         name_segment,
         published,
-        _read_the_commits_files(root, published),
+        source.reads.list_series_files(published.commit_sha),
     )
     return mirrored if mirrored.can_be_read_in_place() else None
+
+
+def _read_the_published_record(
+    records: MirrorRecordCache, path: Path, published: MirrorPublish
+) -> Mapping[str, Any] | None:
+    """The record the marker names, as every reader shares it, and None where the file on
+    disk is another one. A kept parse answers only while the file is still the one it was
+    parsed from."""
+    stamp = _find_stamp(path)
+    if stamp is None or stamp.modified_ns != published.mtime_ns:
+        return None
+    kept = records.find_record(path, stamp)
+    if kept is not None:
+        return kept
+    parsed = _parse_record(path)
+    if parsed is None or _find_stamp(path) != stamp:
+        return None
+    records.set_record(path, stamp, parsed)
+    return parsed.document
 
 
 def holds_every_series_named(
@@ -307,15 +347,6 @@ def _list_partitions_held(stored: StoredSeries, files: Sequence[Path]) -> set[tu
     return {parse_partition_pair(stored.build_relative_name(file)) for file in files}
 
 
-def _read_the_commits_files(root: Path, published: MirrorPublish) -> frozenset[str]:
-    """The commit's series file names, each relative to the series directory."""
-    return frozenset(
-        name.removeprefix(f"{SERIES_DIRECTORY}/")
-        for name in list_paths_under(root, published.commit_sha, SERIES_DIRECTORY)
-        if name.endswith(_PARQUET_SUFFIX)
-    )
-
-
 def _is_written_before_the_record(files: Sequence[Path], published: MirrorPublish) -> bool:
     try:
         return all(file.stat().st_mtime_ns <= published.mtime_ns for file in files)
@@ -324,29 +355,30 @@ def _is_written_before_the_record(files: Sequence[Path], published: MirrorPublis
 
 
 def _find_publish_of_the_record(
-    root: Path, project_segment: str, name_segment: str
+    source: MirrorReads, project_segment: str, name_segment: str
 ) -> MirrorPublish | None:
     """The marker, and None where the record it names is gone or holds another mtime."""
-    published = find_mirror_publish(root, build_network_mirror_ref(project_segment, name_segment))
+    published = source.find_publish(project_segment, name_segment)
     if published is None:
         return None
-    path = build_network_record_path_from_segments(root, project_segment, name_segment)
-    return published if _find_mtime(path) == published.mtime_ns else None
+    stamp = _find_stamp(source.build_record_path(project_segment, name_segment))
+    return published if stamp is not None and stamp.modified_ns == published.mtime_ns else None
 
 
-def _find_payload(path: Path) -> dict[str, Any] | None:
+def _parse_record(path: Path) -> ParsedDocument | None:
     """The mirror record as written, and None where it cannot be read at all: a record
     another writer deleted, a tree that went, and a half-written one a publish left behind
     all send the read to git rather than raising."""
     try:
-        payload: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        content = path.read_bytes()
+        return ParsedDocument(parse_shared_document(content), len(content))
     except (OSError, ValueError):
         return None
-    return payload
 
 
-def _find_mtime(path: Path) -> int | None:
+def _find_stamp(path: Path) -> FileStamp | None:
     try:
-        return int(path.stat().st_mtime_ns)
+        found = path.stat()
     except OSError:
         return None
+    return FileStamp(found.st_size, found.st_mtime_ns, found.st_ino)

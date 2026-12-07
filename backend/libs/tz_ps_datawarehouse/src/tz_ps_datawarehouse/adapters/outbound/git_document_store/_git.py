@@ -833,6 +833,8 @@ def list_paths_under(root: Path, commit_sha: str, directory: str) -> list[str]:
 SERIES_DIRECTORY = "series"
 """Where a version's parquet partitions sit inside its commit tree."""
 
+_PARQUET_SUFFIX = ".parquet"
+
 AGGREGATES_FILE = "series-aggregates.parquet"
 """Each aggregate of each series the version's partitions hold, worked out by the write
 that wrote them (#2801, decision 32). A commit that writes no such file is read from its
@@ -976,6 +978,15 @@ def list_blobs_under(
             header, path = entry.split("\t", 1)
             blobs.append((path, header.split(" ")[2]))
     return blobs
+
+
+def list_series_file_names(root: Path, commit_sha: str, reader: GitReader | None) -> frozenset[str]:
+    """The commit's parquet files under ``SERIES_DIRECTORY``, each relative to it."""
+    return frozenset(
+        path.removeprefix(f"{SERIES_DIRECTORY}/")
+        for path, _ in list_blobs_under(root, commit_sha, SERIES_DIRECTORY, reader=reader)
+        if path.endswith(_PARQUET_SUFFIX)
+    )
 
 
 def write_tree(root: Path, entries: Mapping[str, str], *, writer: GitWriter | None = None) -> str:
@@ -1770,6 +1781,10 @@ _CACHED_COMMITS = 1024
 """Per kind of read, per warehouse. A commit's metadata is a few hundred bytes, and
 listing a network's versions reads every one."""
 
+_CACHED_SERIES_LISTINGS = 64
+"""Per warehouse. A listing holds one name for each file, and a commit can hold
+thousands."""
+
 _CACHED_DOCUMENT_BYTES = 32 * 1024 * 1024
 """Per warehouse, the total size of the documents held. A network's document holds every
 series short enough to stay inline, so a count of documents would not bound memory."""
@@ -1879,6 +1894,9 @@ class CachedReads:
             parsed_document_bytes,
             lambda parsed: parsed.source_bytes,
         )
+        self._series_listings = lru_cache(maxsize=_CACHED_SERIES_LISTINGS)(
+            lambda commit_sha: list_series_file_names(root, commit_sha, reader)
+        )
         self._identity = lru_cache(maxsize=1)(lambda: _read_commit_identity(root))
         self._roots: OrderedDict[str, str] = OrderedDict()
 
@@ -1912,6 +1930,9 @@ class CachedReads:
         ``json.JSONDecodeError`` for content that is not JSON.
         """
         return self._parsed_documents(commit_sha, entry_name).document
+
+    def list_series_files(self, commit_sha: str) -> frozenset[str]:
+        return self._series_listings(commit_sha)
 
     def read_commit_identity(self) -> CommitIdentity:
         return self._identity()
@@ -1959,11 +1980,27 @@ def _parse_document_blob(
     root: Path, commit_sha: str, entry_name: str, reader: GitReader | None
 ) -> ParsedDocument:
     content = _read_document_blob(root, commit_sha, entry_name, reader)
+    return ParsedDocument(parse_shared_document(content), len(content))
+
+
+def parse_shared_document(content: bytes) -> Mapping[str, Any]:
+    """A parse every reader may share. Raises ``ValueError`` for content that is not JSON."""
     # Every mapping refuses a change, because readers share this parse: a component body a
-    # caller changed in place would reach every later reader of the same commit. The lists
-    # stay lists, because a tuple would reach a caller where another backend answers a list.
+    # caller changed in place would reach every later reader of the same document. The
+    # lists stay lists, because a tuple would reach a caller where another backend answers
+    # a list.
     parsed: Mapping[str, Any] = json.loads(content, object_hook=_SharedMapping)
-    return ParsedDocument(parsed, len(content))
+    return parsed
+
+
+def build_unshared_document(shared: Mapping[str, Any]) -> dict[str, Any]:
+    """A copy of the top level of a shared parse and of each list in it, because a caller
+    replaces one of a document's keys, and a caller that rewrites its components appends to
+    or sorts the list under that key. Each list holds the parse's own mappings, and every
+    one of those refuses a change. A list inside one of them, such as an inline series'
+    values, is the parse's own, and copying those would cost a pass over every number a
+    version holds."""
+    return {name: list(value) if type(value) is list else value for name, value in shared.items()}
 
 
 def read_stored_project(reads: CachedReads, segment: str, commit_sha: str) -> StoredProject:
