@@ -36,7 +36,6 @@ import { typeLabel, typeNounOne, typePlural } from "@/features/networks/utils";
 import type { ChartPreset } from "@/features/visualisation/cards";
 import { ChartFilters } from "@/features/visualisation/chart-filters";
 import {
-	APPLIED_TINT,
 	HEADER_LABEL,
 	HEADER_TOGGLE,
 } from "@/features/visualisation/constants";
@@ -45,6 +44,10 @@ import {
 	unfilterable,
 } from "@/features/visualisation/filters";
 import { useFormulaCheck } from "@/features/visualisation/use-formula-check";
+import {
+	type FormulaDraft,
+	useFormulaDraft,
+} from "@/features/visualisation/use-formula-draft";
 import {
 	AGGREGATES,
 	authored,
@@ -354,47 +357,12 @@ function CustomiseOptions({
 }: CustomiseOptionsProps) {
 	const { t, i18n } = useLingui();
 	const id = useId();
-	const [writing, setWriting] = useState<string>();
-	const [naming, setNaming] = useState("");
-	// Each open starts a fresh draft, even a second Write a formula… in a row.
-	const [session, setSession] = useState(0);
-	// Leaving the formula unmounts the focused box, so focus goes back to what opened it:
-	// Edit formula, or the Value list for Write a formula… and for Apply.
-	const opener = useRef(`${id}-value`);
-	const openFormula = (expression: string, from: string, name = "") => {
-		opener.current = from;
-		setSession((count) => count + 1);
-		setWriting(expression);
-		setNaming(name);
-	};
-	const closing = useRef(false);
-	const closeFormula = () => {
-		closing.current = true;
-		setWriting(undefined);
-	};
-	useEffect(() => {
-		if (writing !== undefined || !closing.current) return;
-		closing.current = false;
-		document.getElementById(opener.current)?.focus();
-	}, [writing]);
-	// Apply tints the Value row for a moment, to show where the formula landed.
-	// A count, so a second Apply inside the tint restarts it.
-	const [applied, setApplied] = useState(0);
-	useEffect(() => {
-		if (applied === 0) return;
-		const timer = setTimeout(() => setApplied(0), APPLIED_TINT);
-		return () => clearTimeout(timer);
-	}, [applied]);
 	const groupLabels = useGroupLabels();
 	const { value, x, colour, facet } = settings;
-	// A draft belongs to the value it opened on; another component or a reset drops it.
-	const owner = `${settings.componentType}/${value?.id ?? ""}`;
-	const [draftOwner, setDraftOwner] = useState(owner);
-	if (draftOwner !== owner) {
-		setDraftOwner(owner);
-		if (writing !== undefined) closing.current = true;
-		setWriting(undefined);
-	}
+	const draft = useFormulaDraft(
+		`${id}-value`,
+		`${settings.componentType}/${value?.id ?? ""}`,
+	);
 	const tabsRef = useRef<HTMLDivElement>(null);
 	// The panel opens with focus on its first field, or on Add a filter on that tab.
 	const opening = useRef(tab);
@@ -503,31 +471,19 @@ function CustomiseOptions({
 		);
 
 	// A formula draft stays mounted, hidden, while Add a filter shows the Filters tab.
-	const formula = writing !== undefined && (
+	const formula = draft.writing !== undefined && (
 		<div className={tab === "filters" ? "hidden" : "contents"}>
-			<CustomiseFormula
-				key={session}
+			<CustomiseFormulaDraft
+				draft={draft}
 				onHide={onHide}
 				visible={tab === "chart"}
 				network={network}
-				initial={writing}
-				initialName={naming}
 				refusal={refusal}
-				onApply={
-					onApplyFormula &&
-					((expression, name) => {
-						opener.current = `${id}-value`;
-						closeFormula();
-						if (expression !== writing || name !== naming)
-							onApplyFormula(expression, name);
-						setApplied((count) => count + 1);
-					})
-				}
-				onClose={closeFormula}
+				onApply={onApplyFormula}
 			/>
 		</div>
 	);
-	if (writing !== undefined && tab === "chart") return <>{formula}</>;
+	if (draft.writing !== undefined && tab === "chart") return <>{formula}</>;
 	const chartForm = (
 		<ScrollArea className="h-full">
 			<div className="flex flex-col gap-3.5 p-4">
@@ -561,70 +517,16 @@ function CustomiseOptions({
 						})
 					}
 				/>
-				<CustomiseOption
+				<CustomiseValueField
 					id={`${id}-value`}
-					icon={<Hash />}
-					label={t`Value`}
-					className={cn(
-						"-mx-2 -my-1.5 rounded-lg px-2 py-1.5 transition-colors duration-300",
-						applied > 0 && "bg-brand-soft",
-					)}
-				>
-					<CustomiseValue
-						id={`${id}-value`}
-						choices={choices}
-						picked={picked}
-						onPick={onValue}
-						onWriteFormula={
-							onApplyFormula && (() => openFormula("", `${id}-value`))
-						}
-					>
-						{value && (
-							<>
-								{plainAttribute(value.expression) === undefined && (
-									<span className="text-primary italic">{FORMULA}</span>
-								)}
-								<span
-									className={cn(
-										"truncate",
-										!current &&
-											plainAttribute(value.expression) === undefined &&
-											"font-mono text-xs",
-									)}
-									title={
-										plainAttribute(value.expression) === undefined ||
-										authored(value)
-											? value.expression
-											: undefined
-									}
-								>
-									{current?.label ?? nameOf(i18n, value)}
-								</span>
-								{(value.unit ?? current?.formula.unit ?? answer?.unit) && (
-									<span className="shrink-0 text-muted-foreground">
-										· {value.unit ?? current?.formula.unit ?? answer?.unit}
-									</span>
-								)}
-							</>
-						)}
-					</CustomiseValue>
-					{value &&
-						(plainAttribute(value.expression) === undefined ||
-							authored(value)) && (
-							<Button
-								variant="ghost"
-								size="xs"
-								className="self-end"
-								id={`${id}-edit`}
-								onClick={() =>
-									openFormula(value.expression, `${id}-edit`, givenName(value))
-								}
-							>
-								{readOnly ? t`View formula` : t`Edit formula`}
-								<ChevronRightIcon data-icon="inline-end" />
-							</Button>
-						)}
-				</CustomiseOption>
+					value={value}
+					choices={choices}
+					picked={picked}
+					unit={answer?.unit}
+					draft={draft}
+					readOnly={!onApplyFormula}
+					onPick={onValue}
+				/>
 				{value && (
 					<>
 						<CustomiseSelect
@@ -849,6 +751,123 @@ function CustomiseOptions({
 				</div>
 			)}
 		</>
+	);
+}
+
+/** The formula `draft` holds open, which applies only what changed. */
+export function CustomiseFormulaDraft({
+	draft,
+	onApply,
+	...props
+}: {
+	draft: FormulaDraft;
+	visible: boolean;
+	network: Network;
+	refusal: (expression: string) => string | undefined;
+	// Undefined on an earlier version, whose formula is only read.
+	onApply?: (expression: string, name: string) => void;
+	onHide: () => void;
+}) {
+	const { writing = "", naming } = draft;
+	return (
+		<CustomiseFormula
+			key={draft.session}
+			{...props}
+			initial={writing}
+			initialName={naming}
+			onApply={
+				onApply &&
+				((expression, name) => {
+					draft.land();
+					if (expression !== writing || name !== naming)
+						onApply(expression, name);
+				})
+			}
+			onClose={draft.close}
+		/>
+	);
+}
+
+/** A card's Value list, with Edit formula under a value that is a formula. */
+export function CustomiseValueField({
+	id,
+	value,
+	choices,
+	picked,
+	unit,
+	draft,
+	readOnly,
+	onPick,
+}: {
+	id: string;
+	value: Formula | null;
+	choices: ValueGroup[];
+	picked: ValueChoice | undefined;
+	// The unit of the card's answer, for a formula the list does not hold.
+	unit?: string | null;
+	draft: FormulaDraft;
+	readOnly: boolean;
+	onPick: (choice: ValueChoice) => void;
+}) {
+	const { t, i18n } = useLingui();
+	// A statistic edited since the card saved it is read from the formula the card holds.
+	const current =
+		picked?.formula.expression === value?.expression ? picked : undefined;
+	const written =
+		value !== null && plainAttribute(value.expression) === undefined;
+	const shownUnit = value?.unit ?? current?.formula.unit ?? unit;
+	return (
+		<CustomiseOption
+			id={id}
+			icon={<Hash />}
+			label={t`Value`}
+			className={cn(
+				"-mx-2 -my-1.5 rounded-lg px-2 py-1.5 transition-colors duration-300",
+				draft.tinted && "bg-brand-soft",
+			)}
+		>
+			<CustomiseValue
+				id={id}
+				choices={choices}
+				picked={picked}
+				onPick={onPick}
+				onWriteFormula={readOnly ? undefined : () => draft.open("", id)}
+			>
+				{value && (
+					<>
+						{written && <span className="text-primary italic">{FORMULA}</span>}
+						<span
+							className={cn(
+								"truncate",
+								!current && written && "font-mono text-xs",
+							)}
+							title={written || authored(value) ? value.expression : undefined}
+						>
+							{current?.label ?? nameOf(i18n, value)}
+						</span>
+						{shownUnit && (
+							<span className="shrink-0 text-muted-foreground">
+								· {shownUnit}
+							</span>
+						)}
+					</>
+				)}
+			</CustomiseValue>
+			{value && (written || authored(value)) && (
+				<Button
+					variant="ghost"
+					size="xs"
+					className="self-end"
+					id={`${id}-edit`}
+					onClick={() =>
+						draft.open(value.expression, `${id}-edit`, givenName(value))
+					}
+				>
+					{readOnly ? t`View formula` : t`Edit formula`}
+					<ChevronRightIcon data-icon="inline-end" />
+				</Button>
+			)}
+		</CustomiseOption>
 	);
 }
 

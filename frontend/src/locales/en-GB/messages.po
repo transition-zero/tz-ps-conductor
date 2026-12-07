@@ -10427,7 +10427,6 @@ msgstr "V{staleOn} · Draft behind"
 #: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/statistics/custom-statistic-value.tsx
 #: src/features/visualisation/customise.tsx
-#: src/features/visualisation/metric-settings.tsx
 msgid "Value"
 msgstr "Value"
 

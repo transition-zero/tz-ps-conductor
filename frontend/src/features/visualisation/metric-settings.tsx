@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Network, RunFact } from "@tz-ps-conductor/sdk/generated/model";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import { typeLabel, typePlural } from "@/features/networks/utils";
 import {
@@ -13,19 +13,18 @@ import {
 import { ChartFilters } from "@/features/visualisation/chart-filters";
 import {
 	type CustomiseCatalogue,
-	CustomiseFormula,
+	CustomiseFormulaDraft,
 	CustomiseHeader,
-	CustomiseOption,
 	CustomiseSelect,
 	type CustomiseTab,
 	CustomiseTitle,
-	CustomiseValue,
+	CustomiseValueField,
 } from "@/features/visualisation/customise";
 import { unfilterable } from "@/features/visualisation/filters";
 import type { MetricCard } from "@/features/visualisation/model";
+import { useFormulaDraft } from "@/features/visualisation/use-formula-draft";
 import {
 	AGGREGATES,
-	nameOf,
 	readsResults,
 	shapeOf,
 	typesRead,
@@ -74,16 +73,6 @@ export function MetricSettings({
 	const { t, i18n } = useLingui();
 	const id = useId();
 	const groupLabels = useGroupLabels();
-	const [writing, setWriting] = useState(false);
-	const wrote = useRef(false);
-	// Closing the formula unmounts what held the focus, so it returns to Value.
-	useEffect(() => {
-		if (writing) wrote.current = true;
-		else if (wrote.current) {
-			wrote.current = false;
-			document.getElementById(`${id}-value`)?.focus();
-		}
-	}, [writing, id]);
 	// The label follows the source until one is typed.
 	const [typed, setTyped] = useState(
 		() => card.label !== "" && card.label !== label,
@@ -111,13 +100,16 @@ export function MetricSettings({
 			source: { ...formula, ...next },
 			...(next.value && { trend: false }),
 		});
-	if (formula && writing)
+	const draft = useFormulaDraft(
+		`${id}-value`,
+		`${formula?.component_type}/${value?.id ?? ""}`,
+	);
+	if (formula && draft.writing !== undefined)
 		return (
-			<CustomiseFormula
+			<CustomiseFormulaDraft
+				draft={draft}
 				visible
 				network={network}
-				initial=""
-				initialName=""
 				refusal={(expression) =>
 					!solved && readsResults(expression, catalogue.descriptions)
 						? t`Reads results; solve this version first.`
@@ -127,7 +119,6 @@ export function MetricSettings({
 					readOnly
 						? undefined
 						: (expression, name) => {
-								setWriting(false);
 								const [only, ...more] = typesRead(expression);
 								const moved =
 									only !== undefined &&
@@ -139,7 +130,6 @@ export function MetricSettings({
 								});
 							}
 				}
-				onClose={() => setWriting(false)}
 				onHide={onHide}
 			/>
 		);
@@ -240,25 +230,15 @@ export function MetricSettings({
 								})
 							}
 						/>
-						<CustomiseOption
+						<CustomiseValueField
 							id={`${id}-value`}
-							icon={<Hash />}
-							label={t`Value`}
-						>
-							<CustomiseValue
-								id={`${id}-value`}
-								choices={choices}
-								picked={picked}
-								onPick={(choice) => setFormula({ value: choice.formula })}
-								onWriteFormula={readOnly ? undefined : () => setWriting(true)}
-							>
-								{value && (
-									<span className="truncate">
-										{picked?.label ?? nameOf(i18n, value)}
-									</span>
-								)}
-							</CustomiseValue>
-						</CustomiseOption>
+							value={value}
+							choices={choices}
+							picked={picked}
+							draft={draft}
+							readOnly={readOnly}
+							onPick={(choice) => setFormula({ value: choice.formula })}
+						/>
 						<CustomiseSelect
 							id={`${id}-aggregate`}
 							icon={<Sigma />}

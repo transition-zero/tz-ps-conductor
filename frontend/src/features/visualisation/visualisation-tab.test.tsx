@@ -2675,6 +2675,28 @@ test("Escape from a metric's formula gives the focus back to Value", async () =>
 	);
 });
 
+test("a metric's written formula opens again from Edit formula, holding its text", async () => {
+	// Arrange
+	const panel = await writeMetricFormula();
+	await userEvent.type(
+		await within(panel).findByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom * 2",
+	);
+	const apply = within(panel).getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Act
+	await userEvent.click(
+		await within(panel).findByRole("button", { name: "Edit formula" }),
+	);
+
+	// Assert
+	expect(
+		await within(panel).findByRole("textbox", { name: "Expression" }),
+	).toHaveValue("Generator.p_nom * 2");
+});
+
 test("the Objective figure no longer sits above the cards, and the badges still do", async () => {
 	// Arrange
 	withFacts();
