@@ -10253,6 +10253,7 @@ msgstr "unit"
 
 #: src/features/forms/field-help.tsx
 #: src/features/history/compare-table.tsx
+#: src/features/visualisation/customise.tsx
 msgid "Unit"
 msgstr "Unit"
 
@@ -10725,6 +10726,10 @@ msgstr "Without a series"
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Work with an AI client"
 msgstr "Work with an AI client"
+
+#: src/features/visualisation/customise.tsx
+msgid "Worked out from the formula"
+msgstr "Worked out from the formula"
 
 #: src/features/home/recent-runs.tsx
 #: src/features/runs/run-tray-row.tsx

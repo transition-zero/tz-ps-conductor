@@ -2008,6 +2008,31 @@ test("a written formula is named by its expression and labelled with the unit th
 	expect(await within(chart).findByText("MW")).toBeTruthy();
 });
 
+test("a unit given to a written formula labels the chart over the server's, and Edit formula shows it again", async () => {
+	// Arrange
+	respond = (body) => ({ ...answer(body), unit: "MW" });
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Unit" }),
+		"kW",
+	);
+
+	// Act
+	await apply(panel, "Generator.p_nom * 1000");
+
+	// Assert
+	const chart = await card("Generator.p_nom * 1000 by carrier");
+	expect(await within(chart).findByText("kW")).toBeTruthy();
+	expect(within(chart).queryByText("MW")).toBeNull();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit formula" }),
+	);
+	expect(within(panel).getByRole("textbox", { name: "Unit" })).toHaveValue(
+		"kW",
+	);
+});
+
 test("on an earlier version the Value list offers no Write a formula…, and View formula shows it read-only with no Apply", async () => {
 	// Arrange
 	solved();
