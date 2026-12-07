@@ -6,8 +6,10 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from pydantic import JsonValue
-from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunStore
+from tz_ps_datawarehouse import IdempotencyConflictError, RunNameSpan, WorkflowRunStore
+from tz_ps_datawarehouse.renames import RenameTimeline, build_rename_timeline, list_name_spans
 from tz_ps_models import (
+    NetworkKey,
     NetworkRef,
     RecordResult,
     RequiredStep,
@@ -22,6 +24,7 @@ from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import (
     get_object_store,
     get_runner,
+    get_warehouse,
     get_workflow_run_executor,
     get_workflow_run_store,
     read_takeover_seconds,
@@ -37,6 +40,7 @@ from tz_ps_workflow._run_solve_params import SolveParamsByFramework, build_run_s
 from tz_ps_workflow._run_starts import RunStart, load_run_start
 from tz_ps_workflow._run_values import (
     build_continued_run_values,
+    build_inherited_values_as_stored,
     build_run_from_values,
     build_run_values,
     build_stored_run_values,
@@ -44,7 +48,7 @@ from tz_ps_workflow._run_values import (
 )
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow._step_previews import StepPreviews
-from tz_ps_workflow._stop_keys import validate_start_key, validate_stop_key
+from tz_ps_workflow._stop_keys import read_start_key, validate_start_key, validate_stop_key
 from tz_ps_workflow._stored_code import write_module_text
 from tz_ps_workflow._stored_runs import build_output_types, list_step_calls, load_stored_run
 from tz_ps_workflow.errors import (
@@ -78,9 +82,10 @@ class RunArguments:
 class RunFromArguments:
     """``project`` and ``workflow_version_id`` name the stored workflow the caller opened, and
     are ``None`` for a run of a builder. The project is the check that the earlier run is a
-    run of that workflow, which may be of another project's workflow of the same name; the
-    run itself runs in the earlier run's project. The version is the one the new run records,
-    and a run of a builder records the earlier run's."""
+    run of that workflow, which may be of another project's workflow of the same name, and it
+    is the project the run itself runs in; a run of a builder runs in the project of the run
+    it continues. The version is the one the new run records, and a run of a builder records
+    none, because the code that runs is the builder's."""
 
     step_key: object
     values: Mapping[str, object]
@@ -97,9 +102,25 @@ def run_workflow_from(
     *,
     idempotency_key: str | None = None,
 ) -> WorkflowRun:
+    """Answers the run a key already holds before it checks the earlier run, because a retry
+    asks for that run and not for a start: an edit that took the start key away, and a sweep
+    of the outputs the first start reused, must not refuse it."""
     store = get_workflow_run_store()
     record = _get_record(store, earlier)
-    project = _get_earlier_project(record)
+    request = record.request
+    # Read for every start: a run that names no project names no workflow either, and
+    # that refusal says so, where the workflow check would name the project instead.
+    earlier_project = _get_earlier_project(record)
+    project = arguments.project if arguments.project is not None else earlier_project
+    solve_params = (
+        request.solve_params if arguments.solve_params is None else arguments.solve_params
+    )
+    earlier_values = _build_earlier_values(graph, record)
+    held = _find_run_already_held(idempotency_key)
+    if held is not None and idempotency_key is not None:
+        retried = _build_retry_arguments(record, project, solve_params, arguments, earlier_values)
+        _validate_retry_matches(held, graph, retried, idempotency_key)
+        return _build_handle(store, held)
     _validate_same_workflow(record, graph, arguments.project)
     _validate_the_earlier_run_is_stored(record, arguments.workflow_version_id)
     _validate_the_earlier_run_ended(record)
@@ -108,24 +129,70 @@ def run_workflow_from(
     start = load_run_start(store, graph, earlier_run_id=record.run_id, step_key=step_key)
     outputs = StepOutputs(record.run_id, get_object_store(), build_output_types(graph))
     start.validate_earlier_outputs(graph, outputs)
-    request = record.request
-    solve_params = (
-        request.solve_params if arguments.solve_params is None else arguments.solve_params
-    )
     run_arguments = RunArguments(
         project,
         arguments.values,
         solve_params,
-        workflow_version_id=(
-            arguments.workflow_version_id
-            if arguments.workflow_version_id is not None
-            else request.workflow_version_id
-        ),
+        workflow_version_id=arguments.workflow_version_id,
         up_to=arguments.up_to,
         start=start,
-        earlier_values=request.values,
+        earlier_values=earlier_values,
     )
     return run_workflow(graph, run_arguments, idempotency_key=idempotency_key)
+
+
+def _build_retry_arguments(
+    record: WorkflowRunRecord,
+    project: str,
+    solve_params: SolveParamsByFramework,
+    arguments: RunFromArguments,
+    earlier_values: Mapping[str, JsonValue],
+) -> RunArguments:
+    """The request as the caller asked for it, for the comparison against the run a key
+    already holds. The start key goes in as the caller gave it, because the check that the
+    graph still holds it belongs to a start."""
+    return RunArguments(
+        project,
+        arguments.values,
+        solve_params,
+        workflow_version_id=arguments.workflow_version_id,
+        up_to=arguments.up_to,
+        start=RunStart(read_start_key(arguments.step_key), record.run_id),
+        earlier_values=earlier_values,
+    )
+
+
+def _build_earlier_values(graph: WorkflowGraph, record: WorkflowRunRecord) -> dict[str, JsonValue]:
+    """The values of the earlier run, with each network under the name it has now: a rename
+    of the project or of the network since that run leaves the record naming a network that
+    no project holds, and the run named the network that the rename moved."""
+    warehouse = get_warehouse()
+    timeline = build_rename_timeline(
+        warehouse.projects.list_aliases(), warehouse.networks.list_aliases()
+    )
+    return {
+        name: _build_network_under_its_current_name(timeline, value, record.created_at)
+        if _is_network_value(graph, name)
+        else value
+        for name, value in record.request.values.items()
+    }
+
+
+def _is_network_value(graph: WorkflowGraph, name: str) -> bool:
+    variable = graph.find_variable(name)
+    return variable is not None and variable.value_type is NetworkRef
+
+
+def _build_network_under_its_current_name(
+    timeline: RenameTimeline, value: JsonValue, as_of: datetime
+) -> JsonValue:
+    if not isinstance(value, Mapping):
+        return value
+    key = NetworkKey(project=str(value.get("project")), name=str(value.get("name")))
+    current = timeline.find_current_key(key, as_of=as_of)
+    if current is None:
+        return value
+    return {**value, "project": current.project, "name": current.name}
 
 
 def _get_earlier_project(record: WorkflowRunRecord) -> str:
@@ -147,12 +214,35 @@ def _validate_same_workflow(
     """Two projects can each hold a workflow of one name, so the name alone is not the
     workflow."""
     request = record.request
-    if request.workflow_name != graph.name or (project is not None and request.project != project):
-        raise EarlierRunOfAnotherWorkflowError(
-            f"the earlier run {record.run_id!r} is a run of the workflow "
-            f"{request.workflow_name!r} of the project {request.project!r}, and a run from a "
-            f"step reuses the outputs of a run of {graph.name!r} of {project!r}"
-        )
+    if request.workflow_name == graph.name and (
+        project is None or _is_run_of_the_project(record, project)
+    ):
+        return
+    raise EarlierRunOfAnotherWorkflowError(
+        f"the earlier run {record.run_id!r} is a run of the workflow "
+        f"{request.workflow_name!r} of the project {request.project!r}, and a run from a "
+        f"step reuses the outputs of a run of {graph.name!r} of {project!r}"
+    )
+
+
+def _is_run_of_the_project(record: WorkflowRunRecord, project: str) -> bool:
+    """A run keeps the project name it started under, and a rename writes that name again
+    nowhere, so one span of each earlier name holds the window in which its runs belong to
+    this project. A project that takes a name a rename freed gets none of those runs."""
+    warehouse = get_warehouse()
+    spans = list_name_spans(
+        warehouse.projects.list_aliases(), warehouse.networks.list_aliases(), project
+    )
+    return any(_is_run_inside(span, record) for span in spans)
+
+
+def _is_run_inside(span: RunNameSpan, record: WorkflowRunRecord) -> bool:
+    created_at = record.created_at
+    if record.request.project != span.project:
+        return False
+    if span.created_from is not None and created_at < span.created_from:
+        return False
+    return span.created_before is None or created_at < span.created_before
 
 
 def _record_the_earlier_outputs_used(store: WorkflowRunStore, run_id: str) -> None:
@@ -367,21 +457,26 @@ def _validate_retry_matches(
     stored_values = dict(held.request.values)
     differs = any(
         not _is_same_value(stored_values[name], value)
-        for name, value in _build_asked_values(arguments).items()
+        for name, value in _build_asked_values(graph, arguments).items()
         if name in stored_values
     )
     if differs or _build_retry_identity(held) != _build_asked_identity(graph, arguments):
         raise IdempotencyConflictError(idempotency_key)
 
 
-def _build_asked_values(arguments: RunArguments) -> dict[str, object]:
+def _build_asked_values(graph: WorkflowGraph, arguments: RunArguments) -> dict[str, object]:
     """Every value the request asks for, the earlier run's included: a retry that leaves out
-    what the first start gave asks to inherit another value, not for the same one."""
-    inherited = {
-        name: value
-        for name, value in arguments.earlier_values.items()
-        if name not in arguments.values
-    }
+    what the first start gave asks to inherit another value, not for the same one. An
+    inherited value is read as the first start stored it, which converted it to this
+    version's type."""
+    inherited = build_inherited_values_as_stored(
+        graph,
+        {
+            name: value
+            for name, value in arguments.earlier_values.items()
+            if name not in arguments.values
+        },
+    )
     return {**inherited, **arguments.values}
 
 

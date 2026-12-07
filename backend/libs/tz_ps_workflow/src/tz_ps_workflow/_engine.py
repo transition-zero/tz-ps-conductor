@@ -408,9 +408,9 @@ class _RunsInThisProcess:
         try:
             yield
         finally:
-            self._leave(run_id, run)
+            self._remove_the_run_that_left(run_id, run)
 
-    def _leave(self, run_id: str, run: _RunInThisProcess) -> None:
+    def _remove_the_run_that_left(self, run_id: str, run: _RunInThisProcess) -> None:
         """A run that still holds a thread stays, so a stop reads it as work of this process;
         the end of that thread takes it out."""
         with self._lock:
