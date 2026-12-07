@@ -20,7 +20,7 @@ body:
     attributes:
       label: Conductor version or commit
       description: The release you installed, or the commit you built from.
-      placeholder: v0.1.0, or a commit SHA
+      placeholder: v1.0.0-rc.3, or a commit SHA
     validations:
       required: true
   - type: dropdown
