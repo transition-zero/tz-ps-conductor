@@ -20,6 +20,10 @@ Each save sends whole series, as the Import a sheet dialog does, and changes
 ``--changed-values`` of each. Each time here is the library's, not an HTTP request's: it
 leaves out the HTTP layer. Each save is timed once, so a difference of a few hundred
 milliseconds between two targets says more about the machine's load than about the files.
+
+One MB is 1,048,576 bytes everywhere in this script, as in ``TARGET_FILE_BYTES``. A file
+the save wrote with the bytes it already held is not in the written count, because a tree
+diff sees the blob and not the write.
 """
 
 from __future__ import annotations
@@ -58,12 +62,19 @@ from tz_ps_conductor.series_patch import SeriesStagingSpace
 _FRAMEWORK = "pypsa"
 _PROJECT = "acme"
 _NETWORK = "measured"
-_URL_TOKEN = "generators"
-_ATTRIBUTE = "p_max_pu"
-_COMPONENT_TYPE = "Generator"
-_CHART_EXPRESSION = "sum(Generator.p_nom * Generator.p_max_pu)"
-"""The available energy of every generator over the year: one number storage works out
-from every file of the partition."""
+
+
+@dataclass(frozen=True)
+class Address:
+    url_token: str
+    attribute: str
+    chart_expression: str
+
+
+_GENERATORS = Address("generators", "p_max_pu", "sum(Generator.p_nom * Generator.p_max_pu)")
+_LOADS = Address("loads", "p_set", "sum(Load.p_set)")
+"""The second partition of the network, which the first save after a target change rewrites
+beside the first one."""
 _DEFAULT_TARGET_MEGABYTES = (32, 6, 4, 1)
 _DEFAULT_GENERATOR_COUNTS = (1, 5, 23, 200)
 _DEFAULT_CHANGED_VALUES = 3
@@ -71,7 +82,14 @@ _DEFAULT_READ_REPEATS = 3
 _MEGABYTE = 1024 * 1024
 _CURRENT_REFS = "refs/tz-ps-warehouse/networks/**/current"
 _PARTITION = re.compile(r"(component_type=[^/]+/attribute=[^/]+)/([^/]+\.parquet)$")
-_READ_NAMES = ("one_series", "series_index", "chart_query", "older_version")
+_READ_NAMES = (
+    "one_series",
+    "series_index",
+    "chart_query",
+    "older_version",
+    "one_load_series",
+    "load_chart_query",
+)
 
 
 @dataclass(frozen=True)
@@ -107,7 +125,7 @@ def _build_parser() -> argparse.ArgumentParser:
     report = commands.add_parser("report")
     report.add_argument("file", type=Path)
     report.add_argument(
-        "--targets", default=",".join(str(one) for one in _DEFAULT_TARGET_MEGABYTES)
+        "--targets", default=",".join(str(target) for target in _DEFAULT_TARGET_MEGABYTES)
     )
     _add_shared_arguments(report)
     run = commands.add_parser("run")
@@ -119,7 +137,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _add_shared_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "--generators", default=",".join(str(one) for one in _DEFAULT_GENERATOR_COUNTS)
+        "--generators", default=",".join(str(count) for count in _DEFAULT_GENERATOR_COUNTS)
     )
     parser.add_argument("--changed-values", type=int, default=_DEFAULT_CHANGED_VALUES)
     parser.add_argument("--read-repeats", type=int, default=_DEFAULT_READ_REPEATS)
@@ -148,11 +166,11 @@ def build_report(arguments: argparse.Namespace) -> str:
 
 
 def _parse_targets(given: str) -> tuple[float, ...]:
-    return tuple(float(one) for one in given.split(",") if one)
+    return tuple(float(target) for target in given.split(",") if target)
 
 
 def _parse_counts(given: str) -> tuple[int, ...]:
-    return tuple(int(one) for one in given.split(",") if one)
+    return tuple(int(count) for count in given.split(",") if count)
 
 
 def _spell_megabytes(count: float) -> str:
@@ -160,8 +178,6 @@ def _spell_megabytes(count: float) -> str:
 
 
 def _spell_target(found: dict[str, Any]) -> str:
-    """The import's target as well, where it differs, because the first save under a new
-    target carries nothing."""
     target = _spell_megabytes(found["target_megabytes"])
     imported = found["import_megabytes"]
     if imported == found["target_megabytes"]:
@@ -257,7 +273,6 @@ def _build_store_table(measured: dict[str, dict[str, Any]]) -> str:
 
 
 def _build_answer_table(measured: dict[str, dict[str, Any]]) -> str:
-    """Every target must answer the same numbers, or a smaller file lost a value."""
     rows = [
         "| Target | The chart's number | Values held | Series held |",
         "| --- | --- | --- | --- |",
@@ -289,23 +304,37 @@ def _measure(arguments: argparse.Namespace) -> dict[str, Any]:
         after_import = _calculate_store_bytes(root)
         imported = _list_partitions(root)
         _series_files.TARGET_FILE_BYTES = int(arguments.target_megabytes * _MEGABYTE)
-        names = _list_generator_names(project)
+        names = _list_names(project, _GENERATORS)
         saves = _measure_saves(project, root, names, counts, arguments.changed_values)
         after_saves = _calculate_store_bytes(root)
         return {
             "target_megabytes": arguments.target_megabytes,
             "import_megabytes": imported_at,
-            "generators_holding_the_series": len(names),
             "import_seconds": import_seconds,
-            "partitions_after_import": [vars(one) for one in imported],
-            "partitions_after_saves": [vars(one) for one in _list_partitions(root)],
+            "partitions_after_import": [vars(found) for found in imported],
             "store_after_import_bytes": after_import,
-            "saves": [vars(one) for one in saves],
+            "saves": [vars(save) for save in saves],
+            "partitions_after_saves": [vars(found) for found in _list_partitions(root)],
             "store_after_saves_bytes": after_saves,
-            "chart_number": _read_chart_number(project),
-            "values_held": _calculate_values_held(project),
+            **_read_answers(project, names),
             "reads": _measure_reads(project, names, arguments.read_repeats),
         }
+
+
+def _read_answers(project: Project, names: Sequence[str]) -> dict[str, Any]:
+    return {
+        "generators_holding_the_series": len(names),
+        "chart_number": _read_chart_number_or_reason(project, _GENERATORS),
+        "values_held": _calculate_values_held(project, _GENERATORS),
+    }
+
+
+def _read_chart_number_or_reason(project: Project, address: Address) -> float | str:
+    """A refusal here leaves its reason in the report, so it does not cost the whole run."""
+    try:
+        return _read_chart_number(project, address)
+    except Exception as refusal:
+        return _spell_refusal(refusal)
 
 
 def _read_import_megabytes(arguments: argparse.Namespace) -> float:
@@ -313,19 +342,22 @@ def _read_import_megabytes(arguments: argparse.Namespace) -> float:
     return float(arguments.target_megabytes if given is None else given)
 
 
-def _read_chart_number(project: Project) -> float | str:
-    """One number storage works out from every file of the partition, so two targets that
-    answer the same number hold the same values."""
-    try:
-        answered = project.read_grouped_values(_NETWORK, _build_query())
-    except Exception as refusal:
-        return _spell_refusal(refusal)
+def _read_chart_number(project: Project, address: Address) -> float:
+    """A smoke check over every file of the partition, and no proof that the values are the
+    same: a sum reads the same number for two different sets of values."""
+    answered = project.read_grouped_values(_NETWORK, _build_query(address))
     return float(answered.series[0].values[0] or 0.0)
 
 
-def _calculate_values_held(project: Project) -> int:
-    index = project.get_series_index(_NETWORK, url_tokens=(_URL_TOKEN,), attributes=(_ATTRIBUTE,))
+def _calculate_values_held(project: Project, address: Address) -> int:
+    index = _read_index(project, address)
     return sum(series.length for series in index.series)
+
+
+def _read_index(project: Project, address: Address) -> Any:
+    return project.get_series_index(
+        _NETWORK, url_tokens=(address.url_token,), attributes=(address.attribute,)
+    )
 
 
 @contextmanager
@@ -353,8 +385,8 @@ def _import_network(warehouse: Warehouse, file: Path) -> None:
     warehouse.networks.add(model, "import")
 
 
-def _list_generator_names(project: Project) -> tuple[str, ...]:
-    index = project.get_series_index(_NETWORK, url_tokens=(_URL_TOKEN,), attributes=(_ATTRIBUTE,))
+def _list_names(project: Project, address: Address) -> tuple[str, ...]:
+    index = _read_index(project, address)
     return tuple(sorted(series.identity.component_name for series in index.series))
 
 
@@ -380,18 +412,18 @@ def _build_body(
     for values in held.values():
         for index in range(min(changed_values, len(values))):
             values[index] = 0.1 + 0.01 * position + 0.001 * index
-    return json.dumps({_URL_TOKEN: {_ATTRIBUTE: held}}).encode("utf-8")
+    return json.dumps({_GENERATORS.url_token: {_GENERATORS.attribute: held}}).encode("utf-8")
 
 
 def _read_values(project: Project, names: Sequence[str]) -> dict[str, list[float]]:
     read = project.read_series(
         _NETWORK,
-        url_tokens=(_URL_TOKEN,),
-        attributes=(_ATTRIBUTE,),
+        url_tokens=(_GENERATORS.url_token,),
+        attributes=(_GENERATORS.attribute,),
         component_names=names,
     )
     body = json.loads(b"".join(read.iterate_json()))
-    series = body["series"][_URL_TOKEN][_ATTRIBUTE]
+    series = body["series"][_GENERATORS.url_token][_GENERATORS.attribute]
     return {name: list(series[name]) for name in names}
 
 
@@ -417,8 +449,6 @@ def _measure_one_save(
 
 
 def _write_sheet(project: Project, body: bytes) -> int:
-    """The count of series the save reports as changed, so the report states what the save
-    did and not what it was given."""
     summary = project.write_series(_NETWORK, [body], title="sheet")
     return len(summary.changed)
 
@@ -426,34 +456,42 @@ def _write_sheet(project: Project, body: bytes) -> int:
 def _measure_reads(
     project: Project, names: Sequence[str], repeats: int
 ) -> dict[str, dict[str, Any]]:
-    oldest = min(project.list_versions(_NETWORK), key=lambda version: version.version_number)
-    query = _build_query()
-    reads: dict[str, Callable[[], Any]] = {
-        "one_series": lambda: _read_one_series(project, names[0], None),
-        "series_index": lambda: project.get_series_index(_NETWORK),
-        "chart_query": lambda: project.read_grouped_values(_NETWORK, query),
-        "older_version": lambda: _read_one_series(project, names[0], oldest.version_id),
-    }
+    reads = _build_reads(project, names)
     return {read_name: _time_or_report(read, repeats) for read_name, read in reads.items()}
 
 
-def _read_one_series(project: Project, name: str, version_id: Any) -> int:
+def _build_reads(project: Project, names: Sequence[str]) -> dict[str, Callable[[], Any]]:
+    oldest = min(project.list_versions(_NETWORK), key=lambda version: version.version_number)
+    loads = _list_names(project, _LOADS)
+    return {
+        "one_series": lambda: _read_one_series(project, _GENERATORS, names[0], None),
+        "series_index": lambda: project.get_series_index(_NETWORK),
+        "chart_query": lambda: _read_chart_number(project, _GENERATORS),
+        "older_version": lambda: _read_one_series(
+            project, _GENERATORS, names[0], oldest.version_id
+        ),
+        "one_load_series": lambda: _read_one_series(project, _LOADS, loads[0], None),
+        "load_chart_query": lambda: _read_chart_number(project, _LOADS),
+    }
+
+
+def _read_one_series(project: Project, address: Address, name: str, version_id: Any) -> int:
     read = project.read_series(
         _NETWORK,
         version_id=version_id,
-        url_tokens=(_URL_TOKEN,),
-        attributes=(_ATTRIBUTE,),
+        url_tokens=(address.url_token,),
+        attributes=(address.attribute,),
         component_names=(name,),
     )
     return sum(len(chunk) for chunk in read.iterate_json())
 
 
-def _build_query() -> ValueQuery:
-    """The chart read that reads the most files: one number over the whole partition, which
-    storage works out from every file of it. A chart that groups by carrier instead reads
-    the same files through the engine, and on a year of hourly series for 26,803 generators
-    the engine's cell limit refuses it whatever the files hold."""
-    return ValueQuery(expression=_CHART_EXPRESSION)
+def _build_query(address: Address) -> ValueQuery:
+    """One number over the whole partition, which storage works out from every file of it.
+    A chart that groups by carrier instead reads the same files through the engine, and on a
+    year of hourly series for 26,803 generators the engine's cell limit refuses it whatever
+    the files hold."""
+    return ValueQuery(expression=address.chart_expression)
 
 
 def _time(work: Callable[[], Any]) -> float:
@@ -463,8 +501,8 @@ def _time(work: Callable[[], Any]) -> float:
 
 
 def _time_or_report(work: Callable[[], Any], repeats: int) -> dict[str, Any]:
-    """The median of ``repeats`` runs. A read that fails leaves its reason in the report, so
-    one refusal does not cost the whole run."""
+    """A read that fails leaves its reason in the report, so one refusal does not cost the
+    whole run."""
     times: list[float] = []
     for _ in range(repeats):
         started = time.perf_counter()
@@ -503,7 +541,7 @@ def _list_partitions(root: Path) -> list[Partition]:
         Partition(name, len(groups.get(name, ())), count, bytes_held[name])
         for name, count in files.items()
     ]
-    return sorted(partitions, key=lambda one: one.bytes, reverse=True)
+    return sorted(partitions, key=lambda partition: partition.bytes, reverse=True)
 
 
 def _read_blob_sizes(root: Path, commit: str) -> dict[str, int]:

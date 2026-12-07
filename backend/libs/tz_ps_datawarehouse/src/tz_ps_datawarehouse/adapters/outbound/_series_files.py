@@ -21,16 +21,17 @@ from typing import Any
 from tz_ps_models import SeriesIdentity
 
 TARGET_FILE_BYTES = 6 * 1024 * 1024
-"""The size a group is aimed at, which decides how many files a save rewrites and how many
+"""The size a group is aimed at, which decides how many groups a save rewrites and how many
 a read opens.
 
-Two constraints bound it, and both are measured in
-``docs/specs/2026-12-06-smaller-series-files-design.md``. A group of more than
-``_series_view.PART_VALUE_COUNT`` values is written as more than one file, so a target
-above ``PART_VALUE_COUNT * BYTES_PER_VALUE`` stores most groups as a full file and a small
-one. A smaller target costs a whole-version read more memory for each value, which
-``tests/test_warehouse_memory.py`` bounds. Change it only with a run of
-``backend/ci_scripts/measure_series_save.py`` and of that test."""
+A whole-version read holds more memory for each value as this falls, and
+``tests/test_warehouse_memory.py`` bounds that cost, which 4 MB breaks. A write that copies
+nothing, such as an import, writes one file for each ``_series_view.PART_VALUE_COUNT``
+values of a group, so a target above ``PART_VALUE_COUNT * BYTES_PER_VALUE`` leaves an
+imported group in two files; a save copies rows instead, where DuckDB's flushes decide the
+count. Change this only with a run of ``backend/ci_scripts/measure_series_save.py`` and of
+that test. ``docs/specs/2026-12-06-smaller-series-files-design.md`` holds the
+measurements."""
 
 BYTES_PER_VALUE = 8
 """What one stored value costs in a partition file, measured over the partitions this

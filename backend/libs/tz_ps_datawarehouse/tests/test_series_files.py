@@ -45,10 +45,9 @@ class TestHowManyFilesAPartitionIsWrittenAs:
     def test_no_partition_asks_for_more_files_than_it_holds_series(self) -> None:
         assert calculate_group_count(series_count=3, value_count=_VALUES_FOR_ONE_FILE * 40) == 3
 
-    def test_the_shipped_target_leaves_a_group_of_the_mean_size_inside_one_part(self) -> None:
-        """A group of more than ``PART_VALUE_COUNT`` values is written as more than one
-        file, so a target above this bound stores a group of the mean size as a full file
-        and a small one."""
+    def test_the_shipped_target_keeps_an_imported_group_of_the_mean_size_in_one_file(
+        self,
+    ) -> None:
         assert TARGET_FILE_BYTES <= PART_VALUE_COUNT * BYTES_PER_VALUE
 
 

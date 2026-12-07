@@ -55,11 +55,12 @@ reads the document, where a length is cheap to compare, and not the stored files
 ## The file name
 
 A group's file is `group_{group}_of_{count}_{part}.parquet`, beside the partition's other
-files. The part number is there because a write holds one part of `PART_VALUE_COUNT`
-values, which is about 8 MB, so a group larger than that is written as more than one file.
-At the 32 MB target of #2969 a group was about four files, and the group, not the file, was
-the 16 MB to 64 MB unit the owner asked for. #3082 lowered the target below one part, so a
-group of about the mean size is now one file; that document holds the measurement. The
+files. The part number is there because a write that copies nothing, such as an import,
+holds one part of `PART_VALUE_COUNT` values and writes a file for each part. At the 32 MB
+target of #2969 an import wrote a group as about four files, and the group, not the file,
+was the 16 MB to 64 MB unit the owner asked for. #3082 lowered the target below one part,
+so an import now writes a group of about the mean size as one file. A save copies the
+unchanged series of each group it rewrites, so DuckDB's flushes decide its file count. The
 group is what a save carries or writes again, whichever it is. The count is there because
 two counts give the same groups for
 different series: a file written under one count holds other rows than the same group under
@@ -161,7 +162,7 @@ outside the hive layout, as before this change.
 - The git store still grows by the size of each rewritten file at each save, because a
   partition is stored uncompressed. Part 2 makes that file small.
 - The time to read a series. #2941 covers it.
-- A group of more than `PART_VALUE_COUNT` values is more than one file, because a part
-  bounds what a write holds in memory. Under #2969's 32 MB target that made a file about
-  8 MB and a group about four files. #3082 lowered the target below one part instead of
-  changing the write.
+- An imported group of more than `PART_VALUE_COUNT` values is more than one file, because
+  a part bounds what a write holds in memory. Under #2969's 32 MB target that made a file
+  about 8 MB and a group about four files. #3082 lowered the target below one part instead
+  of changing the write.
