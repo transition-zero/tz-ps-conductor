@@ -43,6 +43,7 @@ import {
 	updateConstraints,
 	type WriteOutcome,
 } from "@/features/drafts/store";
+import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 import {
 	stepIsCurrent,
 	useDraftUndo,
@@ -58,9 +59,10 @@ const NO_ROWS: ReadonlySet<string> = new Set();
 
 /**
  * The draft scope for a network's custom constraints, written to the draft's
- * constraint part by the constraint rules. Undefined for an earlier version and before
- * the network is read. `saved` is the version's list, `base` its version. An expression
- * is refused only by the instant check against `framework`'s facts.
+ * constraint part by the constraint rules. Undefined for an earlier version, in a
+ * reader and before the network is read. `saved` is the version's list, `base` its
+ * version. An expression is refused only by the instant check against `framework`'s
+ * facts.
  */
 export function useConstraintEditScope({
 	project,
@@ -80,11 +82,17 @@ export function useConstraintEditScope({
 	fields: readonly FieldDescription[];
 }): EditScope | undefined {
 	const { t } = useLingui();
+	const reads = useDraftAccessOf({ project, name }) === "reader";
 	const instant = useInstantCheck(
 		version === undefined && base !== undefined ? framework : undefined,
 	);
 	return useMemo((): EditScope | undefined => {
-		if (version !== undefined || base === undefined || saved === undefined)
+		if (
+			version !== undefined ||
+			reads ||
+			base === undefined ||
+			saved === undefined
+		)
 			return undefined;
 		const recordKey = draftKey(project, name);
 		const part = () => constraintPart(readDraftRecord(project, name));
@@ -614,5 +622,16 @@ export function useConstraintEditScope({
 			},
 			retry: () => void write((current) => current),
 		};
-	}, [version, framework, base, saved, project, name, fields, instant, t]);
+	}, [
+		version,
+		reads,
+		framework,
+		base,
+		saved,
+		project,
+		name,
+		fields,
+		instant,
+		t,
+	]);
 }

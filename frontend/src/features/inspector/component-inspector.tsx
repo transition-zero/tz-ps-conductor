@@ -7,6 +7,7 @@ import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/gener
 import {
 	type ReactNode,
 	useCallback,
+	useEffect,
 	useId,
 	useMemo,
 	useRef,
@@ -38,6 +39,7 @@ import { seriesPart } from "@/features/drafts/record";
 import { seriesAt, seriesPartAt } from "@/features/drafts/series-draft";
 import { readDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { singular } from "@/features/drafts/utils";
@@ -293,6 +295,8 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	// The scope the form last had, kept while a refresh takes `scope` away, so the form
 	// stays mounted and keeps its input.
 	const [heldScope, setHeldScope] = useState<EditScope>();
+	const reads = useDraftAccess() === "reader";
+	if (reads && editRow !== undefined) setEditRow(undefined);
 	const panelScope = editRow === undefined ? undefined : (scope ?? heldScope);
 	if (panelScope !== heldScope) setHeldScope(panelScope);
 	const asking = useInspector((state) => state.asking !== null);
@@ -306,6 +310,15 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		withResolver: true,
 		enableBeforeUnload: false,
 	});
+	// A reader has dropped the edit this guarded, so what waited on it goes ahead; a
+	// blocked navigation wins over a queued action, as with Discard.
+	useEffect(() => {
+		if (!reads) return;
+		if (blocker.status === "blocked") {
+			useInspector.setState({ unsaved: false, asking: null });
+			blocker.proceed?.();
+		} else useInspector.getState().discard();
+	}, [reads, blocker]);
 	// An Apply that lands calls the `leave` of the render that clicked it, so `leave`
 	// reads the blocker through a ref to see Back pressed while it waited.
 	const blockerRef = useRef(blocker);

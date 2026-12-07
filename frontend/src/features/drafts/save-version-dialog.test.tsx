@@ -61,6 +61,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import { anotherTab } from "@/test/web-locks";
 import { toast } from "@/ui/toast";
 
 installMultipartFormData();
@@ -411,6 +412,29 @@ test("Save version sends one batch and clears the draft", async () => {
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
+}, 15_000);
+
+test("a save tells the network's other tabs, once the draft is cleared", async () => {
+	// Arrange
+	saves();
+	await open();
+	const dialog = await openSave();
+	const heard: unknown[] = [];
+	const other = new BroadcastChannel("conductor.drafts");
+	other.onmessage = ({ data }) => heard.push(data);
+	onTestFinished(() => other.close());
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(heard).toContainEqual({ kind: "saved", key: KEY }),
+	);
+	expect(heard.indexOf(KEY)).toBeLessThan(
+		heard.findIndex((message) => typeof message === "object"),
+	);
+	expect(heard.indexOf(KEY)).toBeGreaterThanOrEqual(0);
 }, 15_000);
 
 test("a save that deleted a component leaves none of that component's series in the draft", async () => {
@@ -4381,6 +4405,74 @@ test("⌘S opens Save a new version while a cell's editor is open", async () => 
 	expect(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
 	).toBeVisible();
+});
+
+test("⌘S in a cell's editor opens nothing once another tab takes over while the edit settled", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z1 gas", "carrier")),
+	);
+	const typed = await screen.findByRole("textbox", {
+		name: "Carrier of Z1 gas",
+	});
+	let release = () => {};
+	gate.hold = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(() => {
+		gate.hold = undefined;
+		release();
+	});
+	fireEvent.keyDown(typed, { key: "s", code: "KeyS", metaKey: true });
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("textbox", { name: "Carrier of Z1 gas" }),
+		).toBeNull(),
+	);
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		{ steal: true },
+		() => new Promise<void>(() => {}),
+	);
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	release();
+
+	// Assert
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(
+		screen.queryByRole("dialog", { name: "Save a new version" }),
+	).toBeNull();
+});
+
+test("a save whose lock another tab steals while it reads what to send sends nothing", async () => {
+	// Arrange
+	await open();
+	const dialog = await openSave();
+	let release = () => {};
+	gate.hold = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(() => {
+		gate.hold = undefined;
+		release();
+	});
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		{ steal: true },
+		() => new Promise<void>(() => {}),
+	);
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	release();
+
+	// Assert
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(batches).toHaveLength(0);
 });
 
 test("⌘S in a cell's editor opens nothing once a dialog opened while the edit settled", async () => {

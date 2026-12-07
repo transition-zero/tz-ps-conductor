@@ -138,6 +138,8 @@ save, move changes) is the part `frontend-next/` ports rather than redesigns.
   `rebase/rebase-dialog.tsx:189`, `networks/move-drafts.ts:21`), and each page gains the
   loading state the series pages have (`series-sheet.tsx:338`, `attribute-series-page.tsx:866`).
   Cross-tab sync moves from the `storage` event (`store.ts:143-166`) to a `BroadcastChannel`.
+  Only one tab now writes the draft, and the others read it: see
+  `2026-11-28-single-writer-draft-design.md`.
   A one-time migration reads both old stores into the record.
 - **Option B: two stores, one lifecycle.** Components stay in localStorage and series in
   IndexedDB, but the series part takes its base from the component draft, and one bar, Save,

@@ -40,8 +40,8 @@ import {
 } from "vitest";
 import { HOURS, setWindow, stubPlotRect } from "@/components/chart/testing";
 import { gridTestId } from "@/components/data-grid/testing";
-import { editField } from "@/features/drafts/draft";
-import { updateDraft } from "@/features/drafts/store";
+import { editField, emptyDraft } from "@/features/drafts/draft";
+import { DRAFT_STORE } from "@/features/drafts/store";
 import { blankChart, cardOf } from "@/features/visualisation/cards";
 import {
 	CARD_GAP,
@@ -73,6 +73,7 @@ import {
 	RESULT_CARDS,
 } from "@/test/dashboards";
 import { captureDownloads } from "@/test/download";
+import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
 	cleanup,
@@ -3959,17 +3960,16 @@ test("a later failed run does not hide the results the version holds", async () 
 
 test("while the draft has unsaved changes, one notice says the charts show the saved version", async () => {
 	// Arrange
-	act(() =>
-		updateDraft("gb", "zonal", "v7", (draft) =>
-			editField(
-				draft,
-				{ type: "generators", name: "g1" },
-				"p_nom",
-				20,
-				undefined,
-			),
+	storeInIndexedDb("conductor", DRAFT_STORE, "gb/zonal", {
+		...editField(
+			emptyDraft("v7"),
+			{ type: "generators", name: "g1" },
+			"p_nom",
+			20,
+			undefined,
 		),
-	);
+		series: {},
+	});
 
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
@@ -4011,17 +4011,16 @@ test("on an unsolved version a failed measures read holds up no input chart, and
 
 test("an earlier version shows no unsaved-changes notice", async () => {
 	// Arrange
-	act(() =>
-		updateDraft("gb", "zonal", "v7", (draft) =>
-			editField(
-				draft,
-				{ type: "generators", name: "g1" },
-				"p_nom",
-				20,
-				undefined,
-			),
+	storeInIndexedDb("conductor", DRAFT_STORE, "gb/zonal", {
+		...editField(
+			emptyDraft("v7"),
+			{ type: "generators", name: "g1" },
+			"p_nom",
+			20,
+			undefined,
 		),
-	);
+		series: {},
+	});
 
 	// Act
 	await renderWithRouter({
