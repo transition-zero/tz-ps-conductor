@@ -3422,25 +3422,44 @@ test("a delete whose page could not be read again says it was saved, and closes"
 	);
 });
 
-test("an edit of a statistic that holds an error is checked without its old text, so fixing it can save", async () => {
+test("an edit of a statistic that holds an error is checked with its repaired text and not the old one, so fixing it can save", async () => {
 	// Arrange
 	setUp({
 		derived: [WIND_SHARE, BROKEN],
 		held: { Broken: [BROKEN_PROBLEM] },
 	});
+	const sent: NetworkDerivedValues[] = [];
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler(async ({ request }) => {
+			const body = (await request.json()) as NetworkDerivedValues;
+			sent.push(body);
+			return {
+				derived_values: body.derived_values.map(({ name, expression }) => ({
+					name,
+					problems: expression.includes("p_nomm") ? [BROKEN_PROBLEM] : [],
+				})),
+			};
+		}),
+	);
 	await openOverview();
 	await choose("Broken", "Edit");
 	const dialog = await editor();
+	const expression = within(dialog).getByRole("textbox", {
+		name: "expression",
+	});
 
 	// Act
-	await userEvent.type(
-		within(dialog).getByRole("textbox", { name: "expression" }),
-		"+0",
-	);
+	await userEvent.clear(expression);
+	await userEvent.type(expression, "sum(Generator.p_nom)");
 
 	// Assert
 	await waitFor(() => expect(save(dialog)).toBeEnabled());
 	expect(within(dialog).queryByRole("alert")).toBeNull();
+	const last = sent.at(-1)?.derived_values ?? [];
+	expect(last.map(({ expression: text }) => text)).toEqual([
+		WIND_SHARE.expression,
+		"sum(Generator.p_nom)",
+	]);
 });
 
 test("an edit is blocked while another statistic holds an error", async () => {
@@ -3747,4 +3766,326 @@ test("a refetch that says the network is not solved leaves no outcome on the car
 	expect(
 		(await cardList()).getAllByRole("listitem")[0]?.textContent,
 	).not.toContain("42.5");
+});
+
+test("once Reload has found the statistic missing, a statistic of that name read later stays blocked", async () => {
+	// Arrange
+	const { state } = setUp({
+		derived: TWO,
+		refuseWrite: () =>
+			problem(412, "/problems/precondition-failed", "Changed."),
+	});
+	const { queryClient } = await openOverview();
+	await choose("Wind share", "Edit");
+	const dialog = await editor();
+	await userEvent.type(
+		within(dialog).getByRole("textbox", { name: "unit" }),
+		"!",
+	);
+	await checked(dialog);
+	await userEvent.click(save(dialog));
+	await within(dialog).findByText("zonal changed since you opened it.");
+	state.version = "v9";
+	state.derived = [SOLAR];
+	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await within(dialog).findByText(
+		"Wind share is no longer in this network under that name.",
+	);
+	// Someone creates another statistic under the name.
+	state.version = "v10";
+	state.derived = [{ ...WIND_SHARE, unit: "pct" }, SOLAR];
+	await act(async () =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+
+	// Act
+	await userEvent.click(
+		await within(dialog).findByRole("button", { name: "Reload" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(dialog).queryByText("zonal changed since you opened it."),
+		).toBeNull(),
+	);
+	expect(
+		within(dialog).getByText(
+			"Wind share is no longer in this network under that name.",
+		),
+	).toBeVisible();
+	await checked(dialog);
+	expect(save(dialog)).toBeDisabled();
+});
+
+test("a Reload from an editor that was closed does not send the next editor's close to Add custom statistic", async () => {
+	// Arrange
+	let gate: Promise<void> | undefined;
+	let release = () => {};
+	const { calls, state } = setUp({
+		derived: TWO,
+		holdNetwork: () => gate,
+		refuseWrite: () =>
+			problem(412, "/problems/precondition-failed", "Changed."),
+	});
+	await openOverview();
+	await choose("Wind share", "Edit");
+	const first = await editor();
+	await userEvent.type(
+		within(first).getByRole("textbox", { name: "unit" }),
+		"!",
+	);
+	await checked(first);
+	await userEvent.click(save(first));
+	await within(first).findByText("zonal changed since you opened it.");
+	state.version = "v9";
+	state.derived = [SOLAR];
+	gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await userEvent.click(within(first).getByRole("button", { name: "Reload" }));
+	await userEvent.click(within(first).getByRole("button", { name: "Cancel" }));
+	await userEvent.click(
+		within(
+			await screen.findByRole("dialog", { name: "Discard your input?" }),
+		).getByRole("button", { name: "Discard" }),
+	);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit custom statistic" }),
+		).toBeNull(),
+	);
+	await choose("Solar output", "Edit");
+	const second = await editor();
+	await waitFor(() =>
+		expect(within(second).getByRole("textbox", { name: "name" })).toHaveFocus(),
+	);
+
+	// Act
+	const readsBefore = calls.networkReads;
+	release();
+	await waitFor(() => expect(calls.networkReads).toBeGreaterThan(readsBefore));
+	await userEvent.click(within(second).getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit custom statistic" }),
+		).toBeNull(),
+	);
+	await waitFor(async () =>
+		expect(await actions("Solar output")).toHaveFocus(),
+	);
+});
+
+test("editing stored whitespace away is a change: Save is on and the text is written as typed", async () => {
+	// Arrange
+	const stored = { ...WIND_SHARE, description: "  Model notes" };
+	const { calls } = setUp({ derived: [stored, SOLAR] });
+	await openOverview();
+	await choose("Wind share", "Edit");
+	const dialog = await editor();
+	const description = within(dialog).getByRole("textbox", {
+		name: "description",
+	});
+	await userEvent.clear(description);
+	await userEvent.type(description, "Model notes");
+
+	// Act
+	await waitFor(() => expect(save(dialog)).toBeEnabled());
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(calls.writes).toHaveLength(1));
+	expect(calls.writes[0]?.body.derived_values[0]).toEqual({
+		...stored,
+		description: "Model notes",
+	});
+});
+
+test("an earlier version's tab shows no statistic while its values are first read", async () => {
+	// Arrange
+	const values = deferred();
+	setUp({ derived: TWO, savedHold: values.held });
+
+	// Act
+	await openTab(`${NETWORK}/versions/v6/statistics`);
+
+	// Assert
+	expect(
+		await tabSection().findByRole("status", {
+			name: "Loading custom statistics",
+		}),
+	).toBeVisible();
+	expect(tabSection().queryByRole("article")).toBeNull();
+	values.release();
+	await tabSection().findByRole("article", { name: "Wind share" });
+});
+
+async function backToTabAndForwardToCard() {
+	const { router } = await openTab(`${NETWORK}/statistics`, true);
+	await act(async () => router.navigate({ href: NETWORK }));
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	return router;
+}
+
+async function backAndForward(
+	router: Awaited<ReturnType<typeof openTab>>["router"],
+) {
+	await act(async () => router.history.back());
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/statistics`),
+	);
+	await act(async () => router.navigate({ href: NETWORK }));
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+}
+
+test("a delete still sending when Back closed its confirm leaves the next confirm free to dismiss", async () => {
+	// Arrange
+	const hold = deferred();
+	const { calls } = setUp({ derived: TWO, writeHold: hold.held });
+	const router = await backToTabAndForwardToCard();
+	await choose("Wind share", "Delete");
+	await userEvent.click(
+		within(await confirm()).getByRole("button", { name: "Delete" }),
+	);
+	await waitFor(() => expect(calls.writes).toHaveLength(1));
+	await backAndForward(router);
+	await choose("Solar output", "Delete");
+	await screen.findByRole("dialog", {
+		name: "Delete custom statistic Solar output?",
+	});
+
+	try {
+		// Act
+		await userEvent.keyboard("{Escape}");
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", {
+					name: "Delete custom statistic Solar output?",
+				}),
+			).toBeNull(),
+		);
+	} finally {
+		hold.release();
+	}
+});
+
+test("an older delete finishing does not unlock a newer one that is still sending", async () => {
+	// Arrange
+	const older = deferred();
+	const newer = deferred();
+	const { calls } = setUp({
+		derived: TWO,
+		writeHolds: [older.held, newer.held],
+	});
+	const router = await backToTabAndForwardToCard();
+	await choose("Wind share", "Delete");
+	await userEvent.click(
+		within(await confirm()).getByRole("button", { name: "Delete" }),
+	);
+	await waitFor(() => expect(calls.writes).toHaveLength(1));
+	await backAndForward(router);
+	await choose("Solar output", "Delete");
+	const dialog = await screen.findByRole("dialog", {
+		name: "Delete custom statistic Solar output?",
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+	await waitFor(() => expect(calls.writes).toHaveLength(2));
+
+	try {
+		// Act
+		older.release();
+		await screen.findByText("Custom statistic deleted");
+		await userEvent.keyboard("{Escape}");
+		// A dismissal takes a moment to unmount.
+		await new Promise((resolve) => setTimeout(resolve, 300));
+
+		// Assert
+		expect(
+			screen.getByRole("dialog", {
+				name: "Delete custom statistic Solar output?",
+			}),
+		).toBeVisible();
+	} finally {
+		older.release();
+		newer.release();
+	}
+});
+
+test("a delete that finishes after navigation closed its confirm does not send the next confirm's close to Add custom statistic", async () => {
+	// Arrange
+	const hold = deferred();
+	const { calls } = setUp({ derived: TWO, writeHold: hold.held });
+	const router = await backToTabAndForwardToCard();
+	await choose("Wind share", "Delete");
+	await userEvent.click(
+		within(await confirm()).getByRole("button", { name: "Delete" }),
+	);
+	await waitFor(() => expect(calls.writes).toHaveLength(1));
+	await backAndForward(router);
+	hold.release();
+	await screen.findByText("Custom statistic deleted");
+	await choose("Solar output", "Delete");
+	await screen.findByRole("dialog", {
+		name: "Delete custom statistic Solar output?",
+	});
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await actions("Solar output")).toHaveFocus(),
+	);
+});
+
+test("on a server that keeps no history but numbers its versions, an edit names the version it read and says it saves the network", async () => {
+	// Arrange
+	const { calls } = setUp({ derived: TWO });
+	capabilities({ history: false });
+	await openOverview();
+	await choose("Wind share", "Edit");
+	const dialog = await editor();
+	await userEvent.type(
+		within(dialog).getByRole("textbox", { name: "unit" }),
+		"!",
+	);
+	await waitFor(() => expect(save(dialog)).toBeEnabled());
+	expect(await within(dialog).findByText(/^Saves the network/)).toBeVisible();
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(calls.writes).toHaveLength(1));
+	expect(calls.writes[0]?.ifMatch).toBe('"v7"');
+	await waitFor(async () =>
+		expect(
+			(await cardList()).getAllByRole("listitem")[0]?.textContent,
+		).toContain("%!"),
+	);
+});
+
+test("on a server that keeps no history but numbers its versions, a delete names the version it read", async () => {
+	// Arrange
+	const { calls } = setUp({ derived: TWO });
+	capabilities({ history: false });
+	await openOverview();
+	await choose("Wind share", "Delete");
+	const dialog = await confirm();
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await waitFor(() => expect(calls.writes).toHaveLength(1));
+	expect(calls.writes[0]?.ifMatch).toBe('"v7"');
+	await waitFor(async () =>
+		expect(await (await cardList()).findAllByRole("listitem")).toHaveLength(1),
+	);
 });

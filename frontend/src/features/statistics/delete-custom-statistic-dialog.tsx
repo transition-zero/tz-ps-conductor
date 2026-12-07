@@ -38,9 +38,12 @@ export function DeleteCustomStatisticDialog() {
 	// Outlives `target` so the title and buttons do not change as the close animation plays.
 	const [shown, setShown] = useState(target);
 	if (target !== null && target !== shown) setShown(target);
-	const [submitting, setSubmitting] = useState(false);
+	// The opening whose delete is being sent; one sent before Back closed its confirm
+	// must not lock or unlock a confirm opened since.
+	const [submittingIn, setSubmittingIn] = useState<number | null>(null);
+	const submitting = submittingIn === session;
 	const removed = useRef(false);
-	const goneRef = useRef(false);
+	const goneRef = useRef({ session: 0, gone: false });
 	const reloadRef = useRef<Promise<void>>(undefined);
 	const cancel = useRef<HTMLButtonElement>(null);
 	return (
@@ -60,8 +63,9 @@ export function DeleteCustomStatisticDialog() {
 					const deleted = removed.current;
 					removed.current = false;
 					askWhenSettled(reloadRef.current, () => {
-						const missing = goneRef.current;
-						goneRef.current = false;
+						const missing =
+							goneRef.current.session === session && goneRef.current.gone;
+						goneRef.current = { session, gone: false };
 						return deleted || missing
 							? { kind: "add", project, network }
 							: { kind: "actions", project, network, statistic };
@@ -90,11 +94,18 @@ export function DeleteCustomStatisticDialog() {
 							name={shown.name}
 							statistic={shown.statistic}
 							cancel={cancel}
+							session={session}
 							goneRef={goneRef}
 							reloadRef={reloadRef}
-							onSubmittingChange={setSubmitting}
+							onSubmittingChange={(next) =>
+								setSubmittingIn((current) =>
+									next ? session : current === session ? null : current,
+								)
+							}
 							onDone={(deleted) => {
-								if (useDeleteCustomStatistic.getState().session === session)
+								// A result that arrives after its confirm closed moves no focus.
+								const now = useDeleteCustomStatistic.getState();
+								if (now.session === session && now.target !== null)
 									removed.current = deleted;
 								close(session);
 							}}
@@ -109,7 +120,8 @@ export function DeleteCustomStatisticDialog() {
 interface DeleteProps {
 	statistic: string;
 	cancel: Ref<HTMLButtonElement>;
-	goneRef: { current: boolean };
+	session: number;
+	goneRef: { current: { session: number; gone: boolean } };
 	reloadRef: { current: Promise<void> | undefined };
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: (deleted: boolean) => void;
@@ -140,6 +152,7 @@ function DeleteForm({
 	network,
 	statistic,
 	cancel,
+	session,
 	goneRef,
 	reloadRef,
 	onSubmittingChange,
@@ -170,16 +183,17 @@ function DeleteForm({
 				];
 	const changed = changes.length > 0;
 	useEffect(() => {
-		goneRef.current = gone;
-	}, [gone, goneRef]);
+		goneRef.current = { session, gone };
+	}, [gone, goneRef, session]);
 
 	const reload = () => {
 		const run = (async () => {
 			const fresh = await reloadBase();
 			if (fresh !== undefined)
-				goneRef.current = !fresh.derived.some(
-					(each) => each.name === statistic,
-				);
+				goneRef.current = {
+					session,
+					gone: !fresh.derived.some((each) => each.name === statistic),
+				};
 		})();
 		reloadRef.current = run;
 		void run.finally(() => {

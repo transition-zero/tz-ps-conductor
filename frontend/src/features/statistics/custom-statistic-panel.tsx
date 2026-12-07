@@ -101,7 +101,9 @@ export function CustomStatisticPanel() {
 	const [shown, setShown] = useState(target);
 	if (target !== null && target !== shown) setShown(target);
 	const returnTo = useRef<string>(undefined);
-	const goneRef = useRef(false);
+	// Whether the editor of `session` found its statistic gone; another editor's late
+	// Reload must not set it for this one.
+	const goneRef = useRef({ session: 0, gone: false });
 	const reloadRef = useRef<Promise<void>>(undefined);
 	const [unsaved, setUnsaved] = useState(false);
 	// Read when a navigation asks, which may come before the next render.
@@ -164,8 +166,9 @@ export function CustomStatisticPanel() {
 						const statistic = returnTo.current ?? editing;
 						returnTo.current = undefined;
 						askWhenSettled(reloadRef.current, () => {
-							const missing = goneRef.current;
-							goneRef.current = false;
+							const missing =
+								goneRef.current.session === session && goneRef.current.gone;
+							goneRef.current = { session, gone: false };
 							return editing === undefined || statistic === undefined || missing
 								? { kind: "add", project, network }
 								: { kind: "actions", project, network, statistic };
@@ -209,6 +212,7 @@ export function CustomStatisticPanel() {
 								name={shown.name}
 								editing={shown.editing}
 								nameId={nameId}
+								session={session}
 								goneRef={goneRef}
 								reloadRef={reloadRef}
 								onUnsavedChange={reportUnsaved}
@@ -251,7 +255,8 @@ export function CustomStatisticPanel() {
 
 interface FormProps {
 	nameId: string;
-	goneRef: { current: boolean };
+	session: number;
+	goneRef: { current: { session: number; gone: boolean } };
 	reloadRef: { current: Promise<void> | undefined };
 	onUnsavedChange: (unsaved: boolean) => void;
 	onSubmittingChange: (submitting: boolean) => void;
@@ -291,6 +296,7 @@ function CustomStatisticForm({
 	network,
 	editing,
 	nameId,
+	session,
 	goneRef,
 	reloadRef,
 	onUnsavedChange,
@@ -322,7 +328,9 @@ function CustomStatisticForm({
 		editing === undefined
 			? base.derived.length
 			: base.derived.findIndex((each) => each.name === editing);
-	const gone = index === -1;
+	// Once Reload has found the statistic missing, one of that name read later is another's.
+	const [missed, setMissed] = useState(false);
+	const gone = index === -1 || missed;
 	const [opened] = useState(() => fieldsOf(base.derived[index]));
 	const [initial, setInitial] = useState(opened);
 	const [changedElsewhere, setChangedElsewhere] = useState(false);
@@ -340,7 +348,7 @@ function CustomStatisticForm({
 			const edited = (key: (typeof keys)[number]) =>
 				editing === undefined ||
 				stored === undefined ||
-				value[key].trim() !== initial[key].trim();
+				value[key] !== initial[key];
 			// An edit keeps a field the person left alone exactly as it was stored.
 			const statistic: DerivedValue = {
 				name: edited("name") ? value.name.trim() : (stored?.name ?? ""),
@@ -371,8 +379,12 @@ function CustomStatisticForm({
 	});
 	const values = useStore(form.store, (state) => state.values);
 	const submitting = useStore(form.store, (state) => state.isSubmitting);
-	const unsaved = keys.some(
-		(key) => values[key].trim() !== initial[key].trim(),
+	// Stored whitespace is part of the text, so an edit compares exactly; an Add holds
+	// input only when a field holds something other than whitespace.
+	const unsaved = keys.some((key) =>
+		editing === undefined
+			? values[key].trim() !== initial[key].trim()
+			: values[key] !== initial[key],
 	);
 	useEffect(() => onUnsavedChange(unsaved), [unsaved, onUnsavedChange]);
 	useEffect(() => () => onUnsavedChange(false), [onUnsavedChange]);
@@ -393,31 +405,30 @@ function CustomStatisticForm({
 	}, [nameId, editing]);
 
 	useEffect(() => {
-		goneRef.current = gone;
-	}, [gone, goneRef]);
+		goneRef.current = { session, gone };
+	}, [gone, goneRef, session]);
 
 	const mergeFresh = async () => {
 		const fresh = await reload();
 		if (fresh === undefined) return;
 		setChangedElsewhere(false);
 		const held = fresh.derived.find((each) => each.name === editing);
-		goneRef.current = editing !== undefined && held === undefined;
-		if (held === undefined) {
+		const missing = editing !== undefined && (held === undefined || missed);
+		goneRef.current = { session, gone: missing };
+		if (missing) setMissed(true);
+		if (held === undefined || missed) {
 			setSavedNow(undefined);
 			setClashes({});
 			return;
 		}
 		const saved = fieldsOf(held);
 		setSavedNow(saved);
-		if (!keys.some((key) => saved[key].trim() !== initial[key].trim())) return;
+		if (!keys.some((key) => saved[key] !== initial[key])) return;
 		const clashing = { ...clashes };
 		for (const key of keys) {
-			const own = form.getFieldValue(key).trim();
-			if (own === initial[key].trim()) form.setFieldValue(key, saved[key]);
-			else if (
-				saved[key].trim() !== initial[key].trim() &&
-				own !== saved[key].trim()
-			)
+			const own = form.getFieldValue(key);
+			if (own === initial[key]) form.setFieldValue(key, saved[key]);
+			else if (saved[key] !== initial[key] && own !== saved[key])
 				clashing[key] = true;
 		}
 		setClashes(clashing);
@@ -526,7 +537,7 @@ function CustomStatisticForm({
 						if (
 							savedNow === undefined ||
 							!clashes[key] ||
-							values[key].trim() === savedNow[key].trim()
+							values[key] === savedNow[key]
 						)
 							return null;
 						const shownValue = savedNow[key] === "" ? "—" : savedNow[key];

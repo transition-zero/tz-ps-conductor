@@ -80,11 +80,18 @@ export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
 				<Skeleton className="h-4 w-48 bg-foreground/8" />
 			</div>
 		);
+	// An earlier version has no actions to keep in place, so it shows nothing until read.
+	const loadingEarlier =
+		earlier && !noSolve && results.data === undefined && !results.error;
 	const body: ReactNode =
 		saved.length === 0 ? (
 			<p className="text-foreground-secondary text-sm">
 				{t`No custom statistics`}
 			</p>
+		) : loadingEarlier ? (
+			<div role="status" aria-label={t`Loading custom statistics`}>
+				<Skeleton className="h-32 w-full rounded-xl bg-foreground/8" />
+			</div>
 		) : (
 			<>
 				{notice}
