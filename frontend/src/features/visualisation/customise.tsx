@@ -753,7 +753,7 @@ function CustomiseOptions({
 	);
 }
 
-/** Applies only what changed. */
+/** Calls `onApply` only when the expression or the name changed. */
 export function CustomiseFormulaDraft({
 	draft,
 	onApply,
@@ -763,7 +763,7 @@ export function CustomiseFormulaDraft({
 	visible: boolean;
 	network: Network;
 	refusal: (expression: string) => string | undefined;
-	// Undefined on an earlier version, whose formula is only read.
+	// Undefined where the formula is only read.
 	onApply?: (expression: string, name: string) => void;
 	onHide: () => void;
 }) {
