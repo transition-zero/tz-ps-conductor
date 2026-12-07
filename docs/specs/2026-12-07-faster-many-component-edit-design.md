@@ -141,6 +141,12 @@ figure step goes.
 
 ## What this leaves undone
 
+- **The apply phase now costs about three component copies for each edit.** A profile of
+  8,000 edits shows no step that grows with the batch and no single step above a fifteenth
+  of the phase. The work is `pydantic.main.model_construct`, called three times for each
+  edit, and the change mark each copy builds. To cut it, a component must be copied and
+  marked another way, which is a change to `ComponentModel` and a decision for the owner.
+  About 60 lines in `tz_ps_models.component` and the edit run, plus a test for each mark.
 - **A narrowed parse for the figures that are outstanding.** The figure step could parse
   only the component types the outstanding figures read. On `elec` a parse of the
   Generators alone measured 0.56 s against 0.99 s for the whole document, so it would save
