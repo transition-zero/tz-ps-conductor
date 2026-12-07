@@ -136,7 +136,15 @@ figure is worked out again, for every figure whose inputs a set of types cannot 
   figure step refuses a `RecursionError` too, under `RuntimeError`, and a figure it refuses
   must never fail the write that carries nothing for it;
 - a framework whose own rules read the whole network, which can answer a figure from
-  components its expression names nowhere. Calliope is such a framework.
+  components its expression names nowhere. Calliope is such a framework;
+- a framework that answers no value lookup for its own name, or that refuses to build one.
+
+A framework's own guarantee carries the rest, and no code here can check it: a figure's
+rows, their values and their group keys come from the stored attributes of the types the
+expression names, and from nothing else the version holds. A components change may replace
+the network's custom constraints beside its components, so a figure that read those would
+keep a stale number. The `Figure` docstring in `tz_ps_models` states the guarantee and
+names what a framework overrides to refuse every figure of its own.
 
 A grouped figure needs no further answer. The group a row falls in is the reading
 component's own value for the `group_by` attribute, such as the `carrier` the Generator

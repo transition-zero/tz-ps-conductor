@@ -27,6 +27,26 @@ def _build_figure(expression: str, *, is_result_figure: bool = False) -> Figure:
     return Figure(name="held", expression=expression, unit="MW", is_result_figure=is_result_figure)
 
 
+def test_a_framework_that_refuses_a_value_lookup_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The figure step guards the build of its own lookup and stores no figure, so a
+    framework that refuses one must lose its figure here rather than fail the write.
+    """
+
+    # Arrange
+    def refuse(self: PyPSAFramework, network: object) -> object:
+        raise ValueError("this framework answers no value lookup")
+
+    monkeypatch.setattr(PyPSAFramework, "find_value_lookup", refuse)
+
+    # Act
+    found = find_figure_inputs(CAPACITY_BY_CARRIER, "pypsa")
+
+    # Assert
+    assert found is None
+
+
 def test_a_figure_whose_tree_is_too_deep_to_walk_is_refused() -> None:
     """A flat sum of two thousand terms parses, and the walk over the tree it builds does
     not fit the stack. The figure step refuses a RecursionError as well, so this answer

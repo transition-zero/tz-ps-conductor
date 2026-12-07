@@ -39,6 +39,8 @@ storage rules other packages can break.
 
 ## Figures
 
+Design: `docs/specs/2026-12-07-faster-many-component-edit-design.md`.
+
 - **Every adapter reads one `ChangedInputs`, from `build_changed_inputs`.** Two adapters
   that each read the change their own way can name different types for one change, and one
   that names fewer types than the change wrote stores a stale number.

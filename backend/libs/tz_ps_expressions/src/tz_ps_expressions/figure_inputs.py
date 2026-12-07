@@ -70,13 +70,16 @@ def find_figure_inputs(figure: Figure, framework_name: str) -> FigureInputs | No
     slower, while a wrongly bounded figure serves a wrong number for ever.
     """
     framework = get_framework_or_fallback(framework_name)
-    lookup = framework.find_value_lookup(None)
-    if figure.is_result_figure or framework.has_whole_network_rules or lookup is None:
+    if figure.is_result_figure or framework.has_whole_network_rules:
         return None
     try:
-        # The walk is inside the refusal as well as the parse: a tree the parser builds can
-        # still be too deep to walk, and a figure the figure step refuses must not fail the
-        # write that carries nothing for it.
+        # One guard over every call the framework and the parser make: the figure step
+        # guards the build of its own lookup and the parse, and a tree the parser builds can
+        # still be too deep to walk. A figure that step refuses must not fail the write that
+        # carries nothing for it.
+        lookup = framework.find_value_lookup(None)
+        if lookup is None:
+            return None
         types = _find_read_types(parse_derived_value(figure.expression), figure, lookup)
     except REFUSALS:
         return None
@@ -145,4 +148,4 @@ def _normalise_component_type(name: str) -> str:
         return name
 
 
-__all__ = ["ChangedInputs", "FigureInputs", "find_figure_inputs"]
+__all__ = ["REFUSALS", "ChangedInputs", "FigureInputs", "find_figure_inputs"]

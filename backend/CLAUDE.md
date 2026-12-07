@@ -35,8 +35,8 @@ A rule that only a change inside one package can break lives in that package's
 stays here.
 
 - `libs/tz_ps_datawarehouse/CLAUDE.md`: root exports, a folder per database kind, the
-  wrappers, the locks and their order, the one read of a change's inputs, git, the JSON
-  mirror, PostgreSQL rows, guarded SQL writes, the log `seq`.
+  wrappers, the locks and their order, the figures a write carries, git, the JSON mirror,
+  PostgreSQL rows, guarded SQL writes, the log `seq`.
 - `libs/tz_ps_runner/CLAUDE.md`: the solve process's pipe and parent watch, the worker's
   record read, no handover for a failed solve, `memory_limit` on a Mac.
 - `libs/tz_ps_http/CLAUDE.md`: problem documents and `build_problem_responses`.
@@ -45,7 +45,7 @@ stays here.
 - `libs/tz_ps_local_objectstore/CLAUDE.md`: discarding an absent key.
 - `libs/tz_ps_solver_support/CLAUDE.md`: no `PIVOT` in `read_wide_frames`.
 - `src/CLAUDE.md` (`tz_ps_conductor`): the component handle's dry run, the by-name
-  `Project`/`Network` shape, the edit run's own index.
+  `Project`/`Network` shape.
 
 ## Commands
 
@@ -702,10 +702,6 @@ Design: `docs/specs/2026-11-11-network-file-export-design.md`.
 - **A run keeps the project name it was solved under.** Code that reads a run's network
   resolves the key with `tz_ps_runner.worker.read_current_key`, since the project may
   have been renamed since.
-
-### Figures
-
-Design: `docs/specs/2026-12-07-faster-many-component-edit-design.md`.
 
 ### Handover & object store
 

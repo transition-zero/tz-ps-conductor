@@ -16,13 +16,16 @@ class Figure:
     """A headline number a framework declares, worked out when a version is written and
     stored with it, so a reader answers one without running its expression.
 
-    A framework that declares an input figure must select the rows it reads from the
-    component types the expression names and from no other type. A write that changes none
-    of those types keeps the parent's answer whole
-    (``tz_ps_expressions.find_figure_inputs``), so a lookup that read another type would
-    serve a number no edit of that type moves again. A framework that cannot keep this
-    declares whole-network rules, which refuses every figure of it and also sends every
-    edit batch of that framework through a read of the whole network."""
+    A framework that declares an input figure must take the rows it reads, their values and
+    their group keys from the stored attributes of the component types the expression names,
+    and from nothing else the version holds: not another component type, not the network's
+    custom constraints, not its derived values, and not its timesteps. A write that changes
+    none of those types keeps the parent's answer whole
+    (``tz_ps_expressions.find_figure_inputs``), so a figure that read anything else would
+    serve a number no later edit moves again. A framework that cannot keep this overrides
+    ``Framework.list_network_problems``, which ``has_whole_network_rules`` reads: that
+    refuses every figure of the framework, and it also sends every edit batch of that
+    framework through a read of the whole network."""
 
     name: str
     """Names the stored value and reaches a client, so it is a contract: a change to it

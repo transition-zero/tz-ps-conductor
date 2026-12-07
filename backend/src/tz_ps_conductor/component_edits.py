@@ -544,7 +544,7 @@ class _ValuesSetByComponent:
                 self._by_component.setdefault(key, []).append(value_set)
 
     def list_every_value_set(self) -> list[_ValueSet]:
-        return self._every
+        return list(self._every)
 
     def list_values_set_of(self, component_type: str, component_name: str) -> list[_ValueSet]:
         return list(self._by_component.get((component_type, component_name), ()))
