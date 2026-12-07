@@ -72,6 +72,22 @@ _PARTITION_FLUSH_ROWS = 122_880
 """DuckDB's own parquet row group size. The default, 524,288 rows, holds four times as many
 rows of each partition in each thread before it writes them."""
 
+
+def _calculate_files_to_write(group_plan: GroupPlan, identities: Collection[SeriesIdentity]) -> int:
+    """How many files this ``COPY`` writes, which is how many writers it must hold open.
+
+    DuckDB closes an idle writer once a ``COPY`` holds ``partitioned_write_max_open_files``
+    of them, 100 by default, and writes another file for that group when rows of it arrive
+    again, which no later save joins back (#3155).
+    """
+    return len(
+        {
+            (identity.component_type, identity.attribute, group_plan.find_group(identity))
+            for identity in identities
+        }
+    )
+
+
 _IDENTITY_COLUMNS = ("component_type", "component_name", "attribute")
 
 _SPLIT_KEYS = (_VALUES, _FORM, _LENGTH)
@@ -436,6 +452,9 @@ class StoredSeries:
                 rows_to_write = _build_grouped_rows_query(rows_to_write)
                 partition_by.append(SERIES_GROUP_COLUMN)
             connection.execute(f"SET partitioned_write_flush_threshold = {_PARTITION_FLUSH_ROWS}")
+            if group_plan:
+                files = _calculate_files_to_write(group_plan, [*series_values, *copied])
+                connection.execute(f"SET partitioned_write_max_open_files = {files}")
             connection.execute(
                 f"COPY ({rows_to_write}) "
                 f"TO {encode_sql_literal(self.location.as_posix())} "

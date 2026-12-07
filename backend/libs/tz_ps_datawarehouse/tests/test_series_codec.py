@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -9,14 +10,18 @@ from typing import Any
 import duckdb
 import numpy as np
 import pytest
+from tz_ps_datawarehouse.adapters.outbound import _series_codec
 from tz_ps_datawarehouse.adapters.outbound._series_arrays import MisindexedSeriesError
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     IncompleteSeriesError,
+    SeriesToCopy,
     StoredSeries,
     VersionToWrite,
+    _calculate_files_to_write,
     build_version_to_write,
     parse_stored_network,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_files import GroupPlan
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_models import (
     ComponentKey,
@@ -774,3 +779,139 @@ class TestStoredSeriesCompression:
         # Assert
         assert _list_codecs(dataset) == ["SNAPPY"]
         assert _list_values(values) == {_GAS_P: [1.0, 2.0]}
+
+
+class TestTheOpenFilesOfASave:
+    """DuckDB closes an idle writer once a partitioned ``COPY`` holds
+    ``partitioned_write_max_open_files`` files open, 100 by default, and writes a second
+    file for a group whose rows arrive again. On the PyPSA-Eur network a save over 143
+    groups wrote them as 1,242 files, which no later save joins back (#3155).
+
+    No test here reproduces that split: it takes tens of millions of rows.
+    ``backend/ci_scripts/measure_series_save.py`` measures it, and
+    ``docs/specs/2026-12-06-smaller-series-files-design.md`` holds both counts.
+    """
+
+    def test_a_save_lets_duckdb_hold_every_file_of_its_plan_open(
+        self, dataset: StoredSeries, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        statements = _record_the_statements(monkeypatch)
+        parent, plan, series_values = _build_parent_over_many_groups(tmp_path)
+        changed, *carried = series_values
+
+        # Act
+        dataset.write(
+            {changed: np.arange(_VALUES_FOR_EACH_SERIES, dtype=np.float64)},
+            copy_from_previous_version=SeriesToCopy(parquet=parent, series=carried),
+            group_plan=plan,
+        )
+
+        # Assert
+        assert f"SET partitioned_write_max_open_files = {_MANY_GROUPS}" in statements
+
+    def test_a_save_with_no_plan_leaves_the_limit_alone(
+        self, dataset: StoredSeries, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Without a plan every series of a partition goes in one file, so the ``COPY``
+        opens one writer for each partition and the default limit of 100 is above it."""
+        # Arrange
+        statements = _record_the_statements(monkeypatch)
+        parent, _, series_values = _build_parent_over_many_groups(tmp_path)
+        changed, *carried = series_values
+
+        # Act
+        dataset.write(
+            {changed: np.arange(_VALUES_FOR_EACH_SERIES, dtype=np.float64)},
+            copy_from_previous_version=SeriesToCopy(parquet=parent, series=carried),
+        )
+
+        # Assert
+        assert [one for one in statements if one.startswith("COPY")]
+        assert not [one for one in statements if "partitioned_write_max_open_files" in one]
+
+
+class TestTheFileCountOfAPlan:
+    def test_each_group_of_each_partition_is_one_file(self) -> None:
+        plan = GroupPlan(
+            groups={
+                SeriesIdentity("Generator", "gas", "p"): 0,
+                SeriesIdentity("Generator", "wind", "p"): 1,
+                SeriesIdentity("Generator", "solar", "p"): 1,
+                SeriesIdentity("Load", "town", "p_set"): 0,
+            },
+            counts={("Generator", "p"): 2, ("Load", "p_set"): 1},
+        )
+
+        assert _calculate_files_to_write(plan, list(plan.groups)) == 3
+
+    def test_a_plan_that_holds_none_of_the_series_counts_one_file(self) -> None:
+        """A series the plan does not name goes in its partition's one file."""
+        plan = GroupPlan(groups={}, counts={})
+
+        assert _calculate_files_to_write(plan, [_GAS_P]) == 1
+
+
+def _record_the_statements(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every statement the write runs, in order, taken by wrapping the connection it
+    opens."""
+    statements: list[str] = []
+    for name in ("open_series_connection", "_open_connection"):
+        monkeypatch.setattr(
+            f"tz_ps_datawarehouse.adapters.outbound._series_codec.{name}",
+            _build_recording_opener(
+                getattr(_series_codec, name),
+                statements,  # noqa: B023
+            ),
+        )
+    return statements
+
+
+def _build_recording_opener(opener: Any, statements: list[str]) -> Callable[..., Any]:
+    @contextmanager
+    def open_and_record(*arguments: Any, **keywords: Any) -> Iterator[Any]:
+        with opener(*arguments, **keywords) as connection:
+            yield _RecordingConnection(connection, statements)
+
+    return open_and_record
+
+
+class _RecordingConnection:
+    def __init__(self, connection: Any, statements: list[str]) -> None:
+        self._connection = connection
+        self._statements = statements
+
+    def execute(self, statement: str, *arguments: Any) -> Any:
+        self._statements.append(statement)
+        return self._connection.execute(statement, *arguments)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._connection, name)
+
+
+_MANY_GROUPS = 101
+"""One more group than DuckDB holds open by default."""
+
+_SERIES_FOR_EACH_GROUP = 3
+
+_VALUES_FOR_EACH_SERIES = 50
+
+
+def _build_parent_over_many_groups(
+    tmp_path: Path,
+) -> tuple[StoredSeries, GroupPlan, list[SeriesIdentity]]:
+    """A parent stored in one file, as a partition stored under a larger target is, and a
+    plan that asks for more groups than DuckDB holds open."""
+    series_values = {
+        SeriesIdentity("Generator", f"generator_{number}", "p"): np.arange(
+            _VALUES_FOR_EACH_SERIES, dtype=np.float64
+        )
+        for number in range(_MANY_GROUPS * _SERIES_FOR_EACH_GROUP)
+    }
+    plan = GroupPlan(
+        groups={identity: number % _MANY_GROUPS for number, identity in enumerate(series_values)},
+        counts={("Generator", "p"): _MANY_GROUPS},
+    )
+    parent = StoredSeries(tmp_path / "parent", DuckdbLimits.build_default(tmp_path))
+    parent.write(series_values)
+    return parent, plan, list(series_values)
