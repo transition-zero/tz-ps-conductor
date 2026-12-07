@@ -13,8 +13,12 @@ license = "Apache-2.0"
 # numpy: a write gives DuckDB the model's own float64 arrays, in parts.
 # tz-ps-expressions: every write works each headline figure out through the expression
 # engine (owner, 2026-12-01), so the engine is on the write path and not an extra.
+# opentelemetry-api: a formula query's phases are timed under the spans phases.py names,
+# which the benchmark of #3136 reads. The API alone, never the SDK: only
+# tz_ps_conductor.telemetry configures a provider (owner, 2026-12-07).
 dependencies = [
     "duckdb>=1.1,<2",
+    "opentelemetry-api>=1.45.1,<1.46",
     "filelock>=3.13",
     "numpy>=2",
     "pydantic>=2.12",

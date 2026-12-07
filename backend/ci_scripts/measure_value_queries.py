@@ -1,0 +1,353 @@
+"""Time every formula query of the shared catalogue against one stored network.
+
+Usage: ``uv run python ci_scripts/measure_value_queries.py --root PATH [--project NAME]
+[--network NAME] [--json PATH] [--repeats R] [--only CASE_ID ...]``
+
+``--root`` is a storage root ``build_elec_scale_fixture.py`` wrote. The script runs each
+case twice over: the first read pays for whatever the warehouse must extract and parse,
+and the repeat read pays for what a warm cache does not. Both are reported, because a
+regression in either one is a regression a user feels.
+
+The cases are ``tz_ps_testing.expression_catalogue.list_cases``, which is the same
+catalogue the correctness suite of #3135 answers, plus the chart reads #3136 names: a
+whole-year carrier mean of ``Generator.p_max_pu``, the scalar ``mean(Generator.p_max_pu)``,
+and the hourly availability chart over a day, a week and the whole year.
+
+A refusal is a result, not a failure. A read past ``MAX_EXPRESSION_CELLS`` answers
+``QueryTooLargeError``, and the table records the refusal and its type: a case that starts
+to refuse, or stops refusing, is a change in what a user can ask for.
+
+**This script installs an OpenTelemetry tracer provider**, so the three spans
+``tz_ps_datawarehouse.phases`` names can be read. A provider cannot be replaced once it is
+installed, so no test process may import this module; the test of it runs the script in a
+child process.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import statistics
+import time
+from collections.abc import Iterator, Sequence
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from tz_ps_datawarehouse import (
+    ANSWER_SQL_SPAN,
+    BYTE_COUNT_ATTRIBUTE,
+    ENTRY_COUNT_ATTRIBUTE,
+    GIT_EXTRACTION_SPAN,
+    SERIES_VALIDATION_SPAN,
+)
+from tz_ps_testing.expression_catalogue import Request, list_cases
+
+if TYPE_CHECKING:
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+PROJECT = "Demo"
+
+NETWORK = "elec"
+
+GIT_MEMORY_LIMIT_BYTES = 1024**3
+"""The limit the git baseline reads under, which the benchmark records beside each
+timing: a timing read under another limit is not comparable with it."""
+
+_PHASE_SPANS = (GIT_EXTRACTION_SPAN, SERIES_VALIDATION_SPAN, ANSWER_SQL_SPAN)
+
+_SPAN_ATTRIBUTES = (ENTRY_COUNT_ATTRIBUTE, BYTE_COUNT_ATTRIBUTE)
+
+_AVAILABILITY = "Generator.p_max_pu"
+
+_CHART_CASES = (
+    ("chart-carrier-mean-year", _AVAILABILITY, Request(group_by=("carrier",), over_time="mean")),
+    ("chart-scalar-mean-year", f"mean({_AVAILABILITY})", Request()),
+    ("chart-hourly-day", _AVAILABILITY, Request(group_by=("time",), limit=24)),
+    ("chart-hourly-week", _AVAILABILITY, Request(group_by=("time",), limit=168)),
+    ("chart-hourly-year", _AVAILABILITY, Request(group_by=("time",))),
+)
+"""The reads #3136 names by hand, which no catalogue case covers: each is a chart a user
+draws, and the whole-year ones are where the cost of an expanded default shows."""
+
+
+@dataclass(frozen=True)
+class Phase:
+    span: str
+    seconds: float
+    attributes: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Reading:
+    seconds: float
+    outcome: str
+    rows: int | None
+    phases: list[Phase]
+
+    @property
+    def is_answered(self) -> bool:
+        return self.outcome == "answered"
+
+
+@dataclass(frozen=True)
+class CaseTiming:
+    case_id: str
+    expression: str
+    first: Reading
+    repeats: list[Reading]
+
+    @property
+    def repeat_seconds(self) -> float | None:
+        answered = [held.seconds for held in self.repeats if held.is_answered]
+        return statistics.median(answered) if answered else None
+
+
+@dataclass(frozen=True)
+class Run:
+    revision: str
+    runner: dict[str, Any]
+    settings: dict[str, Any]
+    storage: dict[str, Any]
+    timings: list[CaseTiming]
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    arguments = _parse_arguments(argv)
+    root = Path(arguments.root).resolve()
+    _configure_storage(root, arguments.memory_limit_bytes)
+    exporter = _install_tracing()
+    run = Run(
+        revision=_read_revision(),
+        runner=_read_runner(),
+        settings=_read_settings(arguments),
+        storage=_read_storage_facts(root),
+        timings=_measure_cases(arguments, exporter),
+    )
+    print(_build_table(run))
+    if arguments.json:
+        Path(arguments.json).write_text(json.dumps(_build_document(run), indent=2))
+        print(f"\nwrote {Path(arguments.json).resolve()}")
+    return 0
+
+
+def _parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", required=True, help="a storage root the builder wrote")
+    parser.add_argument("--project", default=PROJECT)
+    parser.add_argument("--network", default=NETWORK)
+    parser.add_argument("--json", default=None, help="where to write the whole run")
+    parser.add_argument("--repeats", type=int, default=2)
+    parser.add_argument("--memory-limit-bytes", type=int, default=GIT_MEMORY_LIMIT_BYTES)
+    parser.add_argument("--only", nargs="*", default=None, help="run these case ids alone")
+    return parser.parse_args(argv)
+
+
+def _configure_storage(root: Path, memory_limit_bytes: int) -> None:
+    os.environ["TZ_PS_CONDUCTOR_CONFIG"] = json.dumps(
+        {
+            "storage": {
+                "root_path": str(root),
+                "warehouse_kind": "GIT",
+                "duckdb_memory_limit_bytes": memory_limit_bytes,
+            }
+        }
+    )
+
+
+def _install_tracing() -> InMemorySpanExporter:
+    """A provider cannot be replaced once a tracer resolves it, so this runs before the
+    first warehouse read and never in a test process."""
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    trace.set_tracer_provider(provider)
+    return exporter
+
+
+def _measure_cases(
+    arguments: argparse.Namespace, exporter: InMemorySpanExporter
+) -> list[CaseTiming]:
+    timings = []
+    for case_id, expression, request in _iterate_requests(arguments.only):
+        query = request.build_query(expression)
+        readings = [
+            _read_once(arguments, query, exporter) for _ in range(1 + max(arguments.repeats, 0))
+        ]
+        timings.append(CaseTiming(case_id, expression, readings[0], readings[1:]))
+        print(f"  {case_id}: {readings[0].outcome} in {readings[0].seconds:.3f}s")
+    return timings
+
+
+def _iterate_requests(only: Sequence[str] | None) -> Iterator[tuple[str, str, Request]]:
+    kept = None if only is None else frozenset(only)
+    for case in list_cases():
+        if kept is None or case.case_id in kept:
+            yield case.case_id, case.expression, case.request
+    for case_id, expression, request in _CHART_CASES:
+        if kept is None or case_id in kept:
+            yield case_id, expression, request
+
+
+def _read_once(
+    arguments: argparse.Namespace, query: Any, exporter: InMemorySpanExporter
+) -> Reading:
+    from tz_ps_conductor.project import Project
+
+    exporter.clear()
+    started = time.perf_counter()
+    try:
+        answered = Project.get(arguments.project).read_grouped_values(arguments.network, query)
+        outcome, rows = "answered", _count_rows(answered)
+    except Exception as refusal:
+        outcome, rows = type(refusal).__name__, None
+    seconds = time.perf_counter() - started
+    return Reading(seconds, outcome, rows, _list_phases(exporter))
+
+
+def _count_rows(answered: Any) -> int:
+    return sum(len(held.values) for held in answered.series)
+
+
+def _list_phases(exporter: InMemorySpanExporter) -> list[Phase]:
+    phases = []
+    for span in exporter.get_finished_spans():
+        if span.name not in _PHASE_SPANS or span.end_time is None or span.start_time is None:
+            continue
+        held = span.attributes or {}
+        phases.append(
+            Phase(
+                span.name,
+                (span.end_time - span.start_time) / 1e9,
+                {name: int(held[name]) for name in _SPAN_ATTRIBUTES if name in held},
+            )
+        )
+    return phases
+
+
+def _read_revision() -> str:
+    import subprocess
+
+    try:
+        found = subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return os.environ.get("GITHUB_SHA", "unknown")
+    return found.stdout.strip()
+
+
+def _read_runner() -> dict[str, Any]:
+    return {
+        "name": os.environ.get("RUNNER_NAME", platform.node()),
+        "class": os.environ.get("RUNNER_ENVIRONMENT", "local"),
+        "os": platform.platform(),
+        "machine": platform.machine(),
+        "cpus": os.cpu_count(),
+        "memory_bytes": _read_memory_bytes(),
+    }
+
+
+def _read_memory_bytes() -> int | None:
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def _read_settings(arguments: argparse.Namespace) -> dict[str, Any]:
+    import duckdb
+
+    return {
+        "backend": "GIT",
+        "duckdb_version": duckdb.__version__,
+        "duckdb_memory_limit_bytes": arguments.memory_limit_bytes,
+        "duckdb_threads": _read_duckdb_threads(),
+        "repeats": arguments.repeats,
+    }
+
+
+def _read_duckdb_threads() -> int | None:
+    """What DuckDB decides for itself. The warehouse has no thread setting, so a timing
+    taken on a machine of another core count is not comparable."""
+    import duckdb
+
+    with duckdb.connect() as connection:
+        found = connection.execute("SELECT current_setting('threads')").fetchone()
+    return None if found is None else int(found[0])
+
+
+def _read_storage_facts(root: Path) -> dict[str, Any]:
+    """What the read has to get through: how many parquet files the root holds, how many
+    row groups they hold between them, and how many bytes they take."""
+    files = sorted(root.rglob("*.parquet"))
+    facts: dict[str, Any] = {
+        "parquet_files": len(files),
+        "parquet_bytes": sum(held.stat().st_size for held in files),
+    }
+    facts["parquet_row_groups"] = _count_row_groups(files)
+    return facts
+
+
+def _count_row_groups(files: Sequence[Path]) -> int | None:
+    import duckdb
+
+    if not files:
+        return 0
+    try:
+        with duckdb.connect() as connection:
+            found = connection.execute(
+                "SELECT sum(num_row_groups) FROM parquet_file_metadata(?)",
+                [[str(held) for held in files]],
+            ).fetchone()
+    except duckdb.Error:
+        return None
+    return None if found is None or found[0] is None else int(found[0])
+
+
+def _build_table(run: Run) -> str:
+    header = (
+        "| case | first read | repeat read | outcome | rows | git extract | validate | answer |"
+    )
+    rule = "| --- | --- | --- | --- | --- | --- | --- | --- |"
+    return "\n".join([header, rule, *(_build_row(held) for held in run.timings)])
+
+
+def _build_row(timing: CaseTiming) -> str:
+    repeat = timing.repeat_seconds
+    cells = [
+        timing.case_id,
+        f"{timing.first.seconds:.3f}s",
+        "n/a" if repeat is None else f"{repeat:.3f}s",
+        timing.first.outcome,
+        "n/a" if timing.first.rows is None else f"{timing.first.rows:,}",
+        *(_build_phase_cell(timing.first, span) for span in _PHASE_SPANS),
+    ]
+    return f"| {' | '.join(cells)} |"
+
+
+def _build_phase_cell(reading: Reading, span: str) -> str:
+    held = [phase.seconds for phase in reading.phases if phase.span == span]
+    return "-" if not held else f"{sum(held):.3f}s"
+
+
+def _build_document(run: Run) -> dict[str, Any]:
+    return {
+        "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "revision": run.revision,
+        "runner": run.runner,
+        "settings": run.settings,
+        "storage": run.storage,
+        "cases": [asdict(held) for held in run.timings],
+    }
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

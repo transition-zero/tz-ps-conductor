@@ -1,0 +1,361 @@
+"""Every catalogue case answered through ``values:query`` and compared with a reference
+calculated by hand (#3135).
+
+The two production paths, the compiled aggregate and the Python engine, are compared with
+each other elsewhere. Agreement between them says nothing about a fault they share, such
+as a mean that divides by the snapshot count or a component that stores no series being
+left out. The expected answers here come from ``tz_ps_testing.expression_reference``,
+which reads the fixture's declared numbers and imports neither path.
+
+Each case runs twice: once with ``MAX_EXPRESSION_CELLS`` forced to 1, so only the compiled
+path can answer, and once unforced, where the engine answers a small grid.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import ExitStack
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from tz_ps_datawarehouse import SolveResult
+from tz_ps_expression_sql import UnsupportedPart, find_unsupported_part
+from tz_ps_expressions import parse_derived_value
+from tz_ps_models import (
+    TIME_KEY,
+    NetworkKey,
+    ObjectKey,
+    RunAttempt,
+    RunValueKind,
+    SeriesIdentity,
+)
+from tz_ps_ports import NetworkHandover
+from tz_ps_pypsa import PyPSAFramework
+from tz_ps_testing.expression_cases import (
+    CARRIER_OF,
+    SMALL_INPUTS_EMISSIONS,
+    SMALL_INPUTS_GENERATORS,
+    SMALL_INPUTS_TIMESTEPS,
+    SMALL_INPUTS_WEIGHTS,
+    SMALL_SOLVED_GENERATORS,
+    SMALL_SOLVED_OBJECTIVE,
+    SMALL_SOLVED_TIMESTEPS,
+    SMALL_SOLVED_WEIGHTS,
+    read_supply,
+)
+from tz_ps_testing.expression_catalogue import ExpressionCase, Fixture, list_correctness_cases
+from tz_ps_testing.expression_reference import (
+    Reduction,
+    Window,
+    build_grid,
+    build_groups,
+    calculate_scalar,
+    calculate_series,
+)
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.series_parquet import write_series_parquet
+
+from tests.steps.api_client import (
+    NETWORK,
+    PROJECT,
+    add_components,
+    build_client,
+    create_network,
+    create_project,
+    network_url,
+    patch,
+    put,
+    use_storage,
+)
+from tz_ps_conductor import value_queries
+from tz_ps_conductor.dependencies import get_warehouse
+
+_FRAMEWORK = PyPSAFramework()
+
+_GAP = "NaN"
+
+_OBJECTIVE_KEY = "objective"
+
+_CARRIER = "carrier"
+
+
+@pytest.fixture
+def in_process(
+    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
+) -> Iterator[TestClient]:
+    """The app in this process, because forcing the compiled path sets a module global
+    between two requests."""
+    use_storage(monkeypatch, default_storage)
+    with ExitStack() as stack:
+        yield build_client(stack)
+
+
+@pytest.fixture
+def small_inputs(in_process: TestClient) -> TestClient:
+    """Six generators over four snapshots of unequal weight: three store an availability,
+    one stores none, one stores a series with a gap, and one stores nothing but gaps."""
+    _expect_ok(create_project(in_process))
+    _expect_ok(create_network(in_process, timesteps=SMALL_INPUTS_TIMESTEPS))
+    buses = ({"component_type": "Bus", "name": name} for name in ("b1", "b2"))
+    carriers = (
+        {"component_type": "Carrier", "name": name, "co2_emissions": emissions}
+        for name, emissions in SMALL_INPUTS_EMISSIONS.items()
+    )
+    generators = (
+        {
+            "component_type": "Generator",
+            "name": held.name,
+            "carrier": held.carrier,
+            "bus": held.bus,
+            "marginal_cost": held.cost,
+            "p_nom": held.cost,
+            "capital_cost": held.cost,
+        }
+        for held in SMALL_INPUTS_GENERATORS
+    )
+    for response in add_components(in_process, (*buses, *carriers, *generators)):
+        _expect_ok(response)
+    stored = {
+        held.name: [_GAP if value is None else value for value in held.availability]
+        for held in SMALL_INPUTS_GENERATORS
+        if held.availability is not None
+    }
+    _expect_ok(patch(in_process, f"{network_url()}/series", {"generators": {"p_max_pu": stored}}))
+    _write_weightings(in_process, SMALL_INPUTS_WEIGHTS)
+    return in_process
+
+
+@pytest.fixture
+def small_solved(in_process: TestClient) -> TestClient:
+    """Three generators whose outputs and measure rows are declared, not solved, so a
+    reference can state the expected answer of a formula that reads a result."""
+    _expect_ok(create_project(in_process))
+    _expect_ok(create_network(in_process, timesteps=SMALL_SOLVED_TIMESTEPS))
+    buses = ({"component_type": "Bus", "name": name} for name in ("VIC", "SA"))
+    carriers = (
+        {"component_type": "Carrier", "name": name}
+        for name in {held.carrier for held in SMALL_SOLVED_GENERATORS}
+    )
+    generators = (
+        {
+            "component_type": "Generator",
+            "name": held.name,
+            "carrier": held.carrier,
+            "bus": held.bus,
+            "p_nom": held.capacity,
+        }
+        for held in SMALL_SOLVED_GENERATORS
+    )
+    for response in add_components(in_process, (*buses, *carriers, *generators)):
+        _expect_ok(response)
+    _write_weightings(in_process, SMALL_SOLVED_WEIGHTS)
+    _write_declared_results()
+    return in_process
+
+
+def _write_weightings(client: TestClient, weights: Sequence[float]) -> None:
+    body = {"weightings": {name: list(weights) for name in ("objective", "generators", "stores")}}
+    _expect_ok(put(client, f"{network_url()}/snapshot-weightings", body))
+
+
+def _write_declared_results() -> None:
+    """The outputs and the measure rows a solve would have written, authored straight
+    through the warehouse so no solver runs and every number stays declared."""
+    import pandas as pd
+    from tz_ps_models import RUN_VALUES_COLUMNS
+    from tz_ps_solver_support import write_run_values
+    from tz_ps_testing.solved_handover import write_solved_handover
+
+    key = NetworkKey(project=PROJECT, name=NETWORK)
+    networks = get_warehouse().networks
+    handover = NetworkHandover(
+        InMemoryObjectStore(),
+        topology=ObjectKey("handover/declared/0/output/topology.json"),
+        series=ObjectKey("handover/declared/0/output/series.parquet"),
+        run_values=ObjectKey("handover/declared/0/output/run-values.parquet"),
+    )
+    write_solved_handover(
+        handover,
+        timesteps=SMALL_SOLVED_TIMESTEPS,
+        metadata={_OBJECTIVE_KEY: SMALL_SOLVED_OBJECTIVE},
+        statics=[
+            _build_optimal_capacity(held.name, held.optimal_capacity)
+            for held in SMALL_SOLVED_GENERATORS
+        ],
+        framework_name=_FRAMEWORK.name,
+    )
+    write_series_parquet(
+        handover.series,
+        {
+            SeriesIdentity("Generator", held.name, attribute): list(values)
+            for held in SMALL_SOLVED_GENERATORS
+            for attribute, values in (("p", held.dispatch), ("q", held.reactive))
+        },
+    )
+    rows = [
+        (
+            RunValueKind.MEASURE.value,
+            "supply",
+            "Generator",
+            held.name,
+            None,
+            step,
+            read_supply(held.name, step),
+        )
+        for held in SMALL_SOLVED_GENERATORS
+        for step in range(len(SMALL_SOLVED_TIMESTEPS))
+    ]
+    write_run_values(
+        handover, pd.DataFrame(rows, columns=list(RUN_VALUES_COLUMNS)), ["supply"], None
+    )
+    networks.update(
+        key,
+        SolveResult(RunAttempt(run_id="run-declared", attempt_id="job-declared"), handover),
+        "declared results",
+        parent_version_id=networks.get_record(key).version.version_id,
+    )
+
+
+def _build_optimal_capacity(component_name: str, value: float) -> dict[str, Any]:
+    """``p_nom_opt`` as the one static a solve writes. Only an output of the framework
+    reaches the stored version, so an input written here would be dropped."""
+    from tz_ps_models import Parameter, ValueKind
+
+    held = Parameter(attribute="p_nom_opt", values=(value,), value_kind=ValueKind.CONSTANT)
+    return {
+        "component_type": "Generator",
+        "component_name": component_name,
+        **held.model_dump(mode="json"),
+    }
+
+
+def _expect_ok(response: Any) -> None:
+    assert response.is_success, f"{response.request.url} answered {response.text}"
+
+
+def _query(client: TestClient, body: Mapping[str, Any]) -> Any:
+    return client.post(f"{network_url()}/values:query", json=body)
+
+
+def _is_compiled_only(case: ExpressionCase) -> bool:
+    """Whether one streaming aggregate can answer the case's formula at all."""
+    return find_unsupported_part(parse_derived_value(case.expression), _FRAMEWORK) is None
+
+
+def _calculate_expected(case: ExpressionCase) -> dict[tuple[str | None, ...], list[float | None]]:
+    """The case's expected answer, by group label."""
+    reference = case.reference
+    assert reference is not None
+    has_time = reference.counts_hours is not None
+    fixture_weights = (
+        SMALL_SOLVED_WEIGHTS if case.fixture is Fixture.SMALL_SOLVED else SMALL_INPUTS_WEIGHTS
+    )
+    weights = tuple(fixture_weights) if has_time else (1.0,)
+    step_count = len(weights)
+    counts_hours = 1 if reference.counts_hours is None else reference.counts_hours
+    if _CARRIER in case.request.group_by:
+        grouped = build_groups(reference.components, CARRIER_OF)
+        return {
+            (label,): calculate_series(
+                build_grid(reference.cell, names, step_count),
+                weights,
+                Reduction(case.request.aggregate, case.request.over_time, counts_hours),
+                _build_window(case),
+                by_time=_is_by_time(case),
+            )
+            for label, names in grouped.items()
+        }
+    grid = build_grid(reference.cell, reference.components, step_count)
+    if reference.reduction is not None:
+        return {(): [calculate_scalar(grid, weights, reference.reduction, counts_hours)]}
+    return {
+        (): calculate_series(
+            grid,
+            weights,
+            Reduction(case.request.aggregate, case.request.over_time, counts_hours),
+            _build_window(case),
+            by_time=_is_by_time(case),
+        )
+    }
+
+
+def _is_by_time(case: ExpressionCase) -> bool:
+    return TIME_KEY in case.request.group_by
+
+
+def _build_window(case: ExpressionCase) -> Window:
+    return Window(case.request.offset, case.request.limit, case.request.bucket_starts)
+
+
+def _read_answer(answer: Mapping[str, Any]) -> dict[tuple[str | None, ...], list[float | None]]:
+    """The answer by group label, whichever shape the keys give it."""
+    keys = answer["keys"]
+    series = answer["series"]
+    if not keys:
+        return {(): list(series[0]["values"])}
+    labels = keys[0]["values"]
+    if answer["time"] is not None and answer["time"]["starts"] is not None:
+        return {
+            (labels[held["groups"][0]],): list(held["values"]) for held in series if held["groups"]
+        }
+    return {(label,): [series[0]["values"][position]] for position, label in enumerate(labels)}
+
+
+def _assert_matches(
+    expected: Mapping[tuple[str | None, ...], Sequence[float | None]],
+    found: Mapping[tuple[str | None, ...], Sequence[float | None]],
+    case_id: str,
+) -> None:
+    assert set(found) == set(expected), (
+        f"{case_id}: the answer holds the groups {sorted(map(str, found))} and the "
+        f"reference {sorted(map(str, expected))}"
+    )
+    for label, values in expected.items():
+        assert found[label] == pytest.approx(list(values)), f"{case_id} at group {label}"
+
+
+_CASES = list_correctness_cases()
+
+
+def _expect_the_reference(client: TestClient, case: ExpressionCase) -> None:
+    response = _query(client, case.request.build_body(case.expression))
+
+    assert response.status_code == 200, f"{case.case_id}: {response.text}"
+    _assert_matches(_calculate_expected(case), _read_answer(response.json()), case.case_id)
+
+
+@pytest.mark.parametrize("case", _CASES, ids=[case.case_id for case in _CASES])
+def test_a_catalogue_case_answers_the_reference(
+    request: pytest.FixtureRequest, case: ExpressionCase
+) -> None:
+    # Arrange
+    client = request.getfixturevalue(case.fixture.value)
+
+    # Act and assert
+    _expect_the_reference(client, case)
+
+
+@pytest.mark.parametrize("case", _CASES, ids=[case.case_id for case in _CASES])
+def test_a_catalogue_case_answers_the_reference_with_every_plan_refused(
+    request: pytest.FixtureRequest, case: ExpressionCase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The engine answers each case, including the scalar formulas storage would compile."""
+    # Arrange
+    client = request.getfixturevalue(case.fixture.value)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", _refuse_every_plan)
+
+    # Act and assert
+    _expect_the_reference(client, case)
+
+
+def _refuse_every_plan(*_: object) -> UnsupportedPart:
+    return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+
+
+def test_the_compiled_aggregate_answers_the_scalar_cases() -> None:
+    """A case the shape gate refuses never reaches the compiled aggregate, so this keeps
+    the share that does from falling away unnoticed."""
+    compiled = [case.case_id for case in _CASES if _is_compiled_only(case)]
+
+    assert len(compiled) > len(_CASES) // 2, f"only {len(compiled)} of {len(_CASES)} compile"

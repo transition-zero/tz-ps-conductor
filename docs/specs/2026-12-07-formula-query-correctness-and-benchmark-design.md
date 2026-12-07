@@ -1,0 +1,376 @@
+# One catalogue for formula query correctness and the elec-scale benchmark
+
+Issues #3135 and #3136. One branch and one pull request, because the two issues share the
+expression catalogue and the coverage inventory.
+
+## Problem
+
+A value query is the request `POST /api/projects/{p}/networks/{n}/values:query`. It takes a
+formula text such as `mean(Generator.p_max_pu)`, a list of keys to group by, and a time
+window. Two production paths answer it. The warehouse compiles the formula into one
+streaming SQL aggregate (`tz_ps_expression_sql`, then `read_expression_aggregate` in each
+adapter), or the Python engine reads the cells and works the formula out
+(`tz_ps_expressions.calculate_derived_value`). `MAX_EXPRESSION_CELLS` decides which path
+answers.
+
+Two gaps follow from that.
+
+**No independent answer exists.** Today's tests compare the two paths against each other,
+or against numbers captured from the old engine. A fault both paths share answers the same
+wrong number twice, and the suite passes. The faults of #3131 and #3132 were of exactly
+this kind: a component that stores no series was left out of a mean, and a weighted mean
+divided by the count of cells instead of their weight. Both answer a number that looks
+like an availability.
+
+**No repeatable timing run exists.** The release tracker (discussion 2826) names the
+benchmark networks and gives manual instructions to read a time in browser developer
+tools. Nothing in the repository records a time, splits it by phase, or compares it with
+an earlier revision.
+
+## Decisions
+
+1. **The catalogue lives in `tz_ps_testing`** (owner, 1A). `backend/CLAUDE.md` says a
+   fixture more than one workspace member needs goes in `libs/tz_ps_testing`. The
+   correctness suite is a pytest module under `backend/tests/contract/` and the benchmark
+   is a script under `backend/ci_scripts/`, and a script cannot import `tests/`, which is
+   not a package.
+2. **The inventory comes from the libraries, not from the grammar files** (revised). The
+   first proposal read `contracts/grammar/functions.json` and `Expression.g4`. That is the
+   wrong source. The vocabulary is already four closed `StrEnum`s and three registry
+   reads, which the parsed tree and the frameworks use, so a new atom cannot reach a
+   formula without joining one of them.
+3. **The reference calculates one cell at a time, and one shared reducer applies the rest**
+   (3A). A general evaluator for every formula would become a second engine, as large as
+   the thing it tests.
+4. **Three OpenTelemetry spans go into `tz_ps_datawarehouse`** (owner, 4A). This adds
+   `opentelemetry-api` as a runtime dependency of that package, which the owner approved
+   with this ruling. `backend/CLAUDE.md` already states the pattern: a package below the
+   conductor takes its tracer from `opentelemetry-api` and declares it in its own
+   `pyproject.toml`.
+5. **The benchmark network is generated, not downloaded** (owner). No copy of the 898 MB
+   `elec.nc` file is needed, and no Google Cloud credentials reach a workflow. A script
+   builds a network of the same shape, writes made-up solve results, and the normal
+   measures backfill turns those into measure rows.
+6. **The timings live in workflow artifacts, and there are three references** (owner). Not
+   a committed file and not the Actions cache. The nightly compares each case with last
+   week, with last month and with the last release tag. A sliding window alone cannot
+   catch a creep that stays below the threshold across the whole window, and a fixed
+   reference alone goes stale, so both are needed.
+7. **One pytest test runs the benchmark script over a small fixture** (7A). The full run
+   stays out of the pull request gate.
+8. **A measure is one correctness entry and one benchmark case for each measure** (owner).
+   A hand reference for 13 measures over a solved network is more than a reviewer can
+   check, and the timing side costs nothing for each added case.
+9. **`tz_ps_expressions` exports `list_functions` and `find_function`.** Both sit in the
+   private `_functions.py` today. The package already re-exports `list_run_level_built_ins`
+   from that module, so this follows the pattern rather than setting one. The catalogue
+   then imports no private module across a package boundary.
+
+## The inventory
+
+The inventory lists every supported atom and every supported combination type. It is
+derived, never hand-kept, so a newly supported atom becomes a required case with no second
+step.
+
+| Group | Entries | Source |
+| --- | --- | --- |
+| function | 9 | `list_functions` over the function table |
+| arithmetic | 5 | `Operator`, plus the `Negation` node for a leading minus |
+| comparison | 6 | `Comparator` |
+| logical | 3 | `LogicalOperator`, plus the `LogicalNot` node |
+| filter | 9 | `FilterOperator` |
+| leaf value | 10 | `Framework.component_types`, classified below |
+| measure call | 1 | `Framework.measures` |
+| built-in call | 1 | `Framework.built_ins` |
+
+That is 44 required correctness entries. The benchmark inventory is the same, except that
+each of the 13 measures and the one built-in is a case of its own, which makes 56.
+
+**The leaf entries are kinds of leaf, not attributes.** Four fields of `ParameterType`
+classify each of the 60 attributes a `Generator` declares: `kind`, which is `input`,
+`variable` or `result`; `series_support`, which says whether the attribute holds one number
+for each component or one for each timestep; `default`, the static value a read substitutes
+when a component stores nothing; and `references`, which says the value names another
+component. The ten entries are the number literal, the reference step, and the eight
+combinations of kind and series support that a framework declares. A case covers an entry
+by reading any one attribute of that kind.
+
+**The exclusion map names each entry that needs no case, with its reason.** A function only
+a constraint may use is the expected kind of entry. Every key of the map must also be in
+the derived set, so an exclusion for an atom the language dropped fails the gate rather
+than hiding.
+
+### The pull request gate
+
+One pytest test compares the derived inventory with the catalogue, and fails when a
+required entry has no case. It names the missing atoms or combination types; it does not
+report a count alone. There are two checks, as the issues ask:
+
+- every required entry has at least one correctness case;
+- every expression text in the correctness catalogue has a benchmark case.
+
+Both run in the ordinary test job, which is the one required check.
+
+## The catalogue
+
+`libs/tz_ps_testing/src/tz_ps_testing/expression_catalogue.py` holds one frozen dataclass
+for each case:
+
+- the case ID, which is stable and is what a report and a stored timing are keyed by;
+- the expression text, written once and read by both suites;
+- the request shape: the group keys, the reduction over time and the window;
+- the inventory entries the case covers;
+- the fixture it runs on;
+- the reference function, for a correctness case.
+
+The catalogue does not record whether the compiled path can answer a case. The suite asks
+`tz_ps_expression_sql._subset.find_unsupported_part`, which already decides that, so the
+two cannot disagree. Where the compiled path refuses a case, such as a `where` with its own
+`otherwise` value, the suite asserts the refusal on that path and the expected number on
+the engine path.
+
+## The correctness suite
+
+The module goes under `backend/tests/contract/`, which `pytest_collect_file` in
+`tests/contract/conftest.py` collects. The `--versioned-warehouse=postgresql` option
+already switches the versioned backend, so the same module runs on Git and on PostgreSQL
+with no new wiring. Each case runs twice on each backend: once with `MAX_EXPRESSION_CELLS`
+forced to 1, so only the compiled path can answer, and once unforced.
+
+### How a reference answer is built
+
+A case carries one short function that answers the value of one cell, for one component at
+one timestep, from the fixture's declared numbers. One reducer, written once, applies the
+selection, the group keys, the time window, the snapshot weights and the reduction. A
+weighted mean divides the weighted sum by the weight of the cells it counted, never by
+their count. Adding a case is then one expression text and one short function.
+
+The reducer imports nothing from `tz_ps_expression_sql` and nothing from the planner, so a
+fault in either cannot reach the expected answer.
+
+### The fixtures
+
+**`small_inputs`** extends the four-generator fixture `tests/contract/values_query.py`
+already holds: four snapshots, weights 1, 2, 3 and 2, and three of the four generators
+storing an availability series. It adds what #3135 names and that fixture lacks: a series
+with a gap, a stored series that is nothing but gaps, and a carrier whose group holds no
+value, so an empty group has a case.
+
+**`small_solved`** is the three-node solved network from `tz_ps_testing.three_node`, which
+the suite needs for the `variable` and `result` leaf entries, the measure call, the
+built-in call and `objective()`. An unsolved network holds no `Generator.p`.
+
+Worked examples on `small_inputs`, each with the wrong answer a real fault gives:
+
+| Expression | Expected | A fault answers |
+| --- | --- | --- |
+| `mean(Generator.p_max_pu)` | 0.675 | 0.567, dropping the generator with no series; 0.663, dividing by the snapshot count |
+| `Generator.p_max_pu` by time and carrier | solar 1.0 | an empty solar group |
+| `sum(Generator.marginal_cost * Generator.p_max_pu)` over two snapshots | 178 | 313, the whole year |
+| `mean(where(Generator.p_max_pu > 0.4, Generator.marginal_cost / Generator.p_max_pu))` | 17.917 | 13.4375, dividing by every cell |
+| `mean(Generator.p_max_pu > 0.4)` | 0.75 | the share of components, not of hours |
+
+## The benchmark network
+
+`ci_scripts/build_elec_scale_fixture.py` writes a storage root holding one network of the
+published `elec.nc` shape: 5,392 buses, 26,803 generators, 3,000 loads and 8,760 hourly
+snapshots. Nothing is committed, and the script takes the destination as an argument.
+
+**The series come from `ci_scripts/synthetic_inputs.py`,** which already gives `solar`,
+`wind` and `load` as deterministic functions of a time index and a seed. Its docstring
+states the property the benchmark needs: the same arguments give the same values, so the
+script writes the same network each time.
+
+**Only the renewable carriers store an availability series.** The generators on `onwind`,
+`offwind`, `solar` and `ror` store an hourly `p_max_pu`; those on `CCGT`, `OCGT`, `coal`,
+`lignite`, `nuclear`, `oil` and `biomass` store none, so each read of their availability
+substitutes the registry's static default of 1.0. This matters because #3131 and #3132 are
+about not expanding those defaults into cells, and a fixture where every generator stores
+a series would not show that fault. The script's constants set the split.
+
+**The made-up solve results go in through the production path.** The script writes the
+outputs with `tz_ps_testing.solved_handover.write_solved_handover`, which writes the
+handover a solver leaves behind without running one, and the warehouse then authors the
+version from it. `Generator.p` never exceeds `p_nom_opt` times the availability of the
+same cell, so a measure cannot read an impossible network. The script then calls
+`dependencies.run_measures_backfill`, so the measure rows the `MEASURES_TABLE` reads are
+what production writes, not invented rows.
+
+## The benchmark run
+
+`ci_scripts/measure_value_queries.py`, in the style of `ci_scripts/measure_git_reader.py`:
+a module docstring giving the usage, argparse, and one Markdown table on standard output.
+It also writes the results as JSON, which the nightly comparison reads.
+
+It runs every case of the catalogue through the normal query path, and the cases #3136
+names by hand: the full-year carrier mean of `Generator.p_max_pu`, the scalar
+`mean(Generator.p_max_pu)`, and the 24-hour, one-week and full-year hourly availability
+charts.
+
+For each case it records the revision, the backend, the DuckDB version, the thread count
+and the memory limit, with the default 1 GiB DuckDB limit for the Git baseline. It records
+the end-to-end time, whether the request answered or was refused, and the refusal. It runs
+each case twice and reports the two times apart, so a first read and a repeat read are
+never averaged together. It records the runner identity and class, the OS, the CPU and the
+memory.
+
+### The three phase timings
+
+No code emits a timing today. Three spans go in, on the Git path:
+
+| Phase | Where | What it covers |
+| --- | --- | --- |
+| Git extraction | `_git.extract_series` | copying the parquet blobs out of git onto disk |
+| Series validation | `_expression_aggregates._validate_series_shape` | the shape checks before the aggregate |
+| Answer SQL | the `connection.execute` of the built statement | DuckDB answering the aggregate |
+
+The benchmark installs its own tracer provider at start and reads the spans in its own
+process. It also reads DuckDB's memory and spill metrics, and the Parquet files and row
+groups scanned and bytes extracted where the path reports them.
+
+The pytest test that runs the script (decision 7) runs it in a child process. The test
+process must never install or replace an OpenTelemetry global provider, which
+`backend/CLAUDE.md` states, because `ProxyTracer` caches the first real tracer it resolves.
+
+## The stored timings and the nightly comparison
+
+Every timing lives in a workflow artifact, never in the Actions cache and never in a
+committed file. There are two artifacts and three comparisons.
+
+### The history artifact
+
+Each nightly writes one artifact holding the last 30 measurements for each case and runner
+class, with today's appended and the oldest dropped. The next nightly reads it and compares
+today's measurement with two points in it:
+
+- the median of the newest 7 entries, which catches a step regression with little noise;
+- the median of the oldest 7 entries, about a month back, which catches a creep.
+
+The window is the whole history the nightly needs, so losing an older artifact loses
+nothing. The artifact takes `retention-days: 90`, because 30 daily entries must outlive the
+14 days the workflows that set retention use.
+
+### The release artifact
+
+A second artifact holds the measurement taken on the last release tag. The nightly writes a
+new one when it first sees a tag it has not measured, and compares against it every other
+night. The reference does not move between releases, so no creep escapes it, however slow.
+A release is already a reviewed moment, so this adds no step a person must remember.
+
+The release reference exists because the sliding window alone has a gap. A creep slow
+enough to stay below the threshold across the whole window never warns: at 2 percent each
+night the ratio against the month-old median sits at about 1.8 for ever. At 5 percent each
+night it reaches 2 within a fortnight and does warn.
+
+### How the nightly finds an earlier artifact
+
+`mutation-tests.yml` already carries state from one run to the next, and this copies its
+step. It asks `gh api repos/{repo}/actions/artifacts` for the newest unexpired artifact of
+one name, prefers this branch and falls back to the default branch, and downloads it with
+the pinned `actions/download-artifact` using `run-id` and the repository token. No
+third-party action, no branch push, and no cache entry to expire.
+
+### The thresholds
+
+Each of the three comparisons warns at a ratio of 2 or more and below 10, and fails the
+nightly at 10 or more. The report gives, for each case, the reference time, the measured
+time, the ratio and the runner context, for all three references. Where no comparable
+timing exists on a comparable runner, it warns and does not fail.
+
+## What runs where
+
+- **The pull request gate** runs the correctness suite on Git and on PostgreSQL, the two
+  inventory checks, and the one test of the benchmark script over a small fixture. It
+  builds no large network.
+- **The nightly** builds the elec-scale network, runs the full benchmark and compares each
+  timing with the three references. It runs on the self-hosted macOS ARM64 runner, which
+  `backend-tests.yml` already reaches through its `os` input, because the comparison needs
+  a stable machine and a hosted runner's variance would make a 2 times warning noise. The
+  generated root stays on that runner under a key digesting the script's constants and its
+  revision, and is built again when that key changes.
+- **On demand**, a `workflow_dispatch` runs the same nightly legs, and the documented
+  command runs both scripts on a developer's machine.
+
+## Left to a later part
+
+- The spans cover the Git path. The PostgreSQL path answers through
+  `postgresql._crossings`, and its phases differ, so its per-phase timings are their own
+  ticket.
+- The benchmark reports DuckDB's metrics as DuckDB gives them. No alert reads them.
+- The large-model correctness run stays out, as #3135 asks. The elec-scale network is for
+  timing only, and no expected answer is calculated over it.
+
+## What the build changed
+
+The design above is what was approved. These are the points the implementation had to
+settle differently, with the reason for each.
+
+**The leaf entries are 8, not 10, so the counts are 41 and 53.** The framework declares 6
+combinations of `kind` and `series_support`, not the 8 the inventory table assumes: a
+`result` attribute that holds one number for each component, and a `variable` attribute
+with no time axis, are combinations no `ParameterType` carries. With the number literal and
+the reference step that is 8 leaf entries, so the inventory derives 41 required correctness
+entries and 53 benchmark entries. The catalogue holds 42 and 54, because `count` is
+excluded with its reason and one atom is covered twice. The gate compares the derived set
+with the catalogue, so these numbers are never typed in again.
+
+**The worked example of `mean(Generator.p_max_pu)` is 0.675 on the fixture of four
+generators the earlier draft had, not on the `small_inputs` of six.** The reference
+functions in `tz_ps_testing.expression_cases` calculate every expected answer from the
+fixture's declared numbers, so no number in a document is the authority.
+
+**The git extraction span sits on `extract_blobs`, not on `extract_series`.** A value
+query reaches the blobs through `extract_series_holding`, which `extract_series` does not
+call, and both call `extract_blobs`. A span on `extract_series` would have timed nothing a
+value query does.
+
+**`small_solved` is a network of declared results, not a solve of `three_node`.** The
+suite writes a handover holding the dispatch, the reactive power, the optimal capacity and
+one measure, then publishes it as a run's version. A real solve would make the expected
+answers depend on the solver's own numbers, which is what the independent reference exists
+to avoid.
+
+**`tz_ps_testing.solved_handover.write_solved_handover` gained `framework_name`.** The
+warehouse asks a solved document's framework which of its statics is an output, so a
+document naming no framework silently keeps none. Without the new argument no static
+output could reach a version through the shared helper, and `sum(Generator.p_nom_opt)`
+answered 0.
+
+**The benchmark fixture records a succeeded run, because the backfill lists the runs.**
+`run_measures_backfill` works out the measures of each succeeded run the run store holds,
+so the builder submits a run, marks it running and records its success around the version
+write. Without the run record the backfill finds nothing and every measure read answers
+nothing.
+
+**Four of the 13 measures refuse on this network, and the benchmark records the refusal.**
+`optimal_energy_capacity`, `installed_energy_capacity`, `congestion_rent` and
+`load_weighted_price` need a component type or a result the network holds none of. A
+refusal is a result the table reports, as the design says for a read past the cell limit.
+
+**The release leg measures the tag's libraries with today's scripts.** A tag older than
+this work holds no benchmark script, so the leg checks out the tag and then restores
+`ci_scripts` and `libs/tz_ps_testing` from the run's own revision. The instrument must not
+change with the subject, or two tags are not measured the same way.
+
+**The runner keeps two generated roots, not one.** The release leg reads the tag's lock
+file, so it keys a root of its own, and a sweep down to one root would make each leg build
+again every time the other ran.
+
+**The correctness suite runs on git alone in this part, not on PostgreSQL.** The design's
+"What runs where" says both. The PostgreSQL leg runs `tests/test_features.py` and
+`tests/acceptance` and reaches no module under `tests/contract/`, so adding the suite there
+is a change to that leg, and the PostgreSQL warehouse keeps no run values yet, so every
+measure case and every solved case would be a line of
+`tests/postgresql_expected_failures.txt`. That list cannot be written without a measured
+run, and a line for a test that then passes fails the leg as surely as a missing one. The
+work is about 60 lines in that file and one line in the leg's pytest arguments, and it
+belongs with the part that gives the PostgreSQL warehouse its run values.
+
+**DuckDB's own memory and spill metrics are not read.** The query runs on a connection the
+warehouse opens and closes inside the call, so the benchmark holds no connection to ask,
+and a metric read after the call answers for a connection that no longer exists. What is
+recorded instead is the memory limit the query ran under, DuckDB's version, the thread
+count DuckDB chose, the parquet files, row groups and bytes the root holds, and the bytes
+the git extraction span reports for each read. Reading the metrics of the warehouse's own
+connection needs a seam in the warehouse, which is about 40 lines there and is its own
+ticket.

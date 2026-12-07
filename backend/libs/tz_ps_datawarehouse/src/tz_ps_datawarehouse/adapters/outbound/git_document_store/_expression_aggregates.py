@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from opentelemetry import trace
 from tz_ps_expression_sql import (
     MEASURES_TABLE,
     SERIES_TABLE,
@@ -50,9 +51,12 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
 from tz_ps_datawarehouse.adapters.outbound._series_files import read_parquet_series_lengths
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import MisindexedMeasureError
+from tz_ps_datawarehouse.phases import ANSWER_SQL_SPAN, SERIES_VALIDATION_SPAN
 
 if TYPE_CHECKING:
     import duckdb
+
+_tracer = trace.get_tracer(__name__)
 
 _PARAMETERS = "parameters"
 
@@ -95,12 +99,14 @@ def read_expression_aggregate(
     with _open_connection(limits) as connection:
         _create_series_view(connection, plan, document, stored)
         _create_series_keys(connection, plan)
-        _validate_series_shape(connection, plan)
+        with _tracer.start_as_current_span(SERIES_VALIDATION_SPAN):
+            _validate_series_shape(connection, plan)
         _create_measure_keys(connection, plan)
         shape = _read_measure_shape(connection, plan, run_values)
         _validate_measure_shape(plan, shape)
         _create_measures_view(connection, plan, run_values, shape)
-        found = connection.execute(statement.sql, list(statement.parameters)).fetchall()
+        with _tracer.start_as_current_span(ANSWER_SQL_SPAN):
+            found = connection.execute(statement.sql, list(statement.parameters)).fetchall()
     return build_aggregate_answer(statement, found)
 
 

@@ -1,0 +1,20 @@
+"""The names of the spans a formula query's phases are timed under.
+
+A caller that reads them, such as the benchmark of #3136, matches on these names, so each
+one is a contract: renaming it leaves that caller with no timing for the phase.
+"""
+
+from __future__ import annotations
+
+GIT_EXTRACTION_SPAN = "datawarehouse.git_extraction"
+"""Copying blobs out of a git commit onto the disk. It carries ``entries`` and ``bytes``."""
+
+SERIES_VALIDATION_SPAN = "datawarehouse.series_validation"
+"""The shape checks over the series a plan reads, before the aggregate runs."""
+
+ANSWER_SQL_SPAN = "datawarehouse.answer_sql"
+"""DuckDB answering the compiled aggregate."""
+
+ENTRY_COUNT_ATTRIBUTE = "entries"
+
+BYTE_COUNT_ATTRIBUTE = "bytes"

@@ -45,6 +45,7 @@ from pathlib import Path
 from tempfile import TemporaryFile
 from typing import IO, Any, NamedTuple, NoReturn
 
+from opentelemetry import trace
 from pydantic import ValidationError
 from tz_ps_models import (
     AuthoringStep,
@@ -107,8 +108,15 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import CorruptRecordError, GitCommandError, GitNotInstalledError
 from tz_ps_datawarehouse.git_installed import is_git_installed
+from tz_ps_datawarehouse.phases import (
+    BYTE_COUNT_ATTRIBUTE,
+    ENTRY_COUNT_ATTRIBUTE,
+    GIT_EXTRACTION_SPAN,
+)
 
 logger = logging.getLogger(__name__)
+
+_tracer = trace.get_tracer(__name__)
 
 REF_ROOT = "refs/tz-ps-warehouse"
 ATTEMPT_REFS_PREFIX = f"{REF_ROOT}/attempts/"
@@ -1482,6 +1490,19 @@ def extract_blobs(root: Path, commit_sha: str, destinations: Mapping[str, Path])
     """
     if not destinations:
         return
+    with _tracer.start_as_current_span(GIT_EXTRACTION_SPAN) as span:
+        _extract_blobs_into(root, commit_sha, destinations)
+        span.set_attribute(ENTRY_COUNT_ATTRIBUTE, len(destinations))
+        span.set_attribute(BYTE_COUNT_ATTRIBUTE, _calculate_extracted_bytes(destinations))
+
+
+def _calculate_extracted_bytes(destinations: Mapping[str, Path]) -> int:
+    return sum(
+        destination.stat().st_size for destination in destinations.values() if destination.exists()
+    )
+
+
+def _extract_blobs_into(root: Path, commit_sha: str, destinations: Mapping[str, Path]) -> None:
     for destination in destinations.values():
         destination.parent.mkdir(parents=True, exist_ok=True)
     names = list(destinations)

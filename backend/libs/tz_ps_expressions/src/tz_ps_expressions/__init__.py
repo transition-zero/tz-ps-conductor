@@ -16,7 +16,12 @@ from tz_ps_expressions._checks import (
     validate_derived_measures,
 )
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
-from tz_ps_expressions._functions import list_run_level_built_ins
+from tz_ps_expressions._functions import (
+    FunctionSignature,
+    find_function,
+    list_functions,
+    list_run_level_built_ins,
+)
 from tz_ps_expressions._parser import parse_constraint, parse_derived_value
 from tz_ps_expressions._tree import (
     Call,
@@ -91,6 +96,9 @@ __all__ = [
     "PRICE",
     "SOLVED_SUFFIX",
     "list_run_level_built_ins",
+    "list_functions",
+    "find_function",
+    "FunctionSignature",
     "is_measure",
     "iterate_built_in_expansions",
     "list_built_in_expansions",

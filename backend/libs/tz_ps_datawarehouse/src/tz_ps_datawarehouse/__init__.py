@@ -72,6 +72,13 @@ from tz_ps_datawarehouse.heartbeat_store import AsyncExecutorHeartbeatStore, Exe
 from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
 from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.persistence import Persistence
+from tz_ps_datawarehouse.phases import (
+    ANSWER_SQL_SPAN,
+    BYTE_COUNT_ATTRIBUTE,
+    ENTRY_COUNT_ATTRIBUTE,
+    GIT_EXTRACTION_SPAN,
+    SERIES_VALIDATION_SPAN,
+)
 from tz_ps_datawarehouse.postgresql_limits import PostgresqlLimits
 from tz_ps_datawarehouse.run_store import (
     AsyncDurableRunStore,
@@ -173,6 +180,11 @@ __all__ = [
     "ExpressionAggregate",
     "InputsChange",
     "PutComponent",
+    "ANSWER_SQL_SPAN",
+    "BYTE_COUNT_ATTRIBUTE",
+    "ENTRY_COUNT_ATTRIBUTE",
+    "GIT_EXTRACTION_SPAN",
+    "SERIES_VALIDATION_SPAN",
     "SolveResult",
     "Persistence",
     "StepSave",
