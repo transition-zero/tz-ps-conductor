@@ -25,6 +25,7 @@ import { PanelControl } from "@/features/component-panel/panel-control";
 import {
 	namesCarrier,
 	type PanelField,
+	panelFieldId,
 	panelFields,
 } from "@/features/component-panel/panel-fields";
 import { PanelHeader } from "@/features/component-panel/panel-header";
@@ -958,7 +959,7 @@ export function FormPanel({
 		editRow !== undefined && heldSeries.includes(field) ? (
 			<PanelRow
 				key={field.name}
-				id={`add-panel-${field.name}`}
+				id={panelFieldId(field.name)}
 				label={field.display_name}
 				attribute={field.name}
 				description={field.description}
@@ -990,7 +991,7 @@ export function FormPanel({
 				}}
 			>
 				{(input) => {
-					const id = `add-panel-${field.name}`;
+					const id = panelFieldId(field.name);
 					const display = field.display_name;
 					const cells = values.separate[keyOf(field.name)];
 					const held = pending[field.name];

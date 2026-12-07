@@ -33,7 +33,10 @@ import {
 	type PanelMode,
 } from "@/features/component-panel/component-panel";
 import { DiscardDialog } from "@/features/component-panel/discard-dialog";
-import { namesCarrier } from "@/features/component-panel/panel-fields";
+import {
+	namesCarrier,
+	panelFieldId,
+} from "@/features/component-panel/panel-fields";
 import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
 import { AddMenu } from "@/features/components/add-menu";
 import { AddRow } from "@/features/components/add-row";
@@ -1184,6 +1187,16 @@ export function ComponentsPageCard({
 	const requestPanel = (next: PanelRequest | undefined) => {
 		if (samePanel(next)) {
 			if (next?.series !== undefined) seriesCard.current?.focus();
+			if (next?.source !== undefined) {
+				const field = next.source.field;
+				const control =
+					field === undefined
+						? null
+						: formCard.current?.querySelector<HTMLElement>(
+								`#${CSS.escape(panelFieldId(field))}`,
+							);
+				(control ?? formCard.current)?.focus();
+			}
 			if (next?.cells !== undefined) {
 				cellsCard.current?.focus();
 				if (next.cellsFrom !== panel?.cellsFrom)
@@ -1891,6 +1904,7 @@ export function ComponentsPageCard({
 							loaded && (
 								<Card
 									ref={formCard}
+									tabIndex={-1}
 									aria-labelledby={
 										panelMode.kind === "view" ? panelHeading : undefined
 									}

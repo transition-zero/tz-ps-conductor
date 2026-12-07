@@ -45,6 +45,10 @@ export const breaksInCell = (type: string, field: string, value: unknown) =>
 	typeof value === "string" &&
 	/[\n\r]/.test(value);
 
+/** `breaksInCell` for clipboard text, whose trailing break a copied cell carries. */
+export const breaksInPaste = (type: string, field: string, text: string) =>
+	breaksInCell(type, field, text.replace(/[\r\n]+$/, ""));
+
 const text = (
 	name: string,
 	display_name: string,

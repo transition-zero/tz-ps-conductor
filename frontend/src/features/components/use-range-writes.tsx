@@ -42,7 +42,7 @@ import {
 	tickId,
 } from "@/features/components/utils";
 import {
-	breaksInCell,
+	breaksInPaste,
 	isExpressionField,
 	isMultilineField,
 } from "@/features/constraints/constraint-fields";
@@ -243,7 +243,7 @@ export function useRangeWrites({
 			: {
 					...found,
 					pasteCheck: (text: string) =>
-						breaksInCell(type, name, text)
+						breaksInPaste(type, name, text)
 							? t`${name} spans several lines`
 							: undefined,
 				};
