@@ -2,7 +2,7 @@ from collections.abc import Iterator
 from contextlib import ExitStack
 from pathlib import Path
 
-import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
@@ -34,7 +34,7 @@ def pytest_collect_file(file_path: Path, parent: pytest.Collector) -> pytest.Mod
 
 
 @pytest.fixture
-def client(conductor_server: ConductorServer) -> Iterator[httpx.Client]:
+def client(conductor_server: ConductorServer) -> Iterator[httpx2.Client]:
     with build_server_client(f"{conductor_server.url}api") as client:
         yield client
 

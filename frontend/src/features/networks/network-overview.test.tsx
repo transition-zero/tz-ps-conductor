@@ -2362,23 +2362,6 @@ test("a delete answered 503 says it could not delete, and Home lists the network
 	expect(screen.queryByText("Deleted zonal")).toBeNull();
 });
 
-test("Move to project… is disabled until it exists", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: NETWORK });
-
-	// Act
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Network menu" }),
-	);
-
-	// Assert
-	const item = await screen.findByRole("menuitem", {
-		name: /^Move to project…/,
-	});
-	expect(item).toHaveAttribute("aria-disabled", "true");
-	expect(within(item).getByText("Coming soon")).toBeVisible();
-});
-
 async function tabBarMakeACopy() {
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Network menu" }),
@@ -2559,7 +2542,7 @@ test("with nothing to export, the ⋯ menu draws no empty group", async () => {
 	await waitFor(() => expect(menuLayout(menu)).toEqual(["Make a copy…"]));
 });
 
-test("with formats to export, the export starts its own group after Move to project…", async () => {
+test("with formats to export, the export starts its own group after Make a copy…", async () => {
 	// Arrange
 	exportsFiles();
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -2569,10 +2552,9 @@ test("with formats to export, the export starts its own group after Move to proj
 	await items.findByRole("menuitem", { name: /^Export as/ });
 
 	// Assert
-	expect(menuLayout(screen.getByRole("menu")).slice(0, 5)).toEqual([
+	expect(menuLayout(screen.getByRole("menu")).slice(0, 4)).toEqual([
 		"Rename…",
 		"Make a copy…",
-		"Move to project…Coming soon",
 		"—",
 		"Export as PyPSA NetCDF.nc",
 	]);

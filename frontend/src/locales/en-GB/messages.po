@@ -549,15 +549,10 @@ msgid "{0} unchanged"
 msgstr "{0} unchanged"
 
 #. placeholder {0}: widthName(i18n, sizing.cols as ChartCardCols)
-#: src/features/visualisation/card-frame.tsx
-msgid "{0} wide"
-msgstr "{0} wide"
-
-#. placeholder {0}: widthName(i18n, sizing.cols as ChartCardCols)
 #. placeholder {1}: sizing.rows
 #: src/features/visualisation/card-frame.tsx
-msgid "{0} wide · {1} rows"
-msgstr "{0} wide · {1} rows"
+msgid "{0} wide · {1, plural, one {# row} other {# rows}}"
+msgstr "{0} wide · {1, plural, one {# row} other {# rows}}"
 
 #. placeholder {0}: measureLabel(i18n, name)
 #: src/features/statistics/use-built-in-statistics.ts
@@ -3357,10 +3352,6 @@ msgstr "Columns: {name}"
 msgid "Combines each component's ratio, not the ratio of the totals."
 msgstr "Combines each component's ratio, not the ratio of the totals."
 
-#: src/features/shell/network-menu.tsx
-msgid "Coming soon"
-msgstr "Coming soon"
-
 #: src/ui/command.tsx
 msgid "Command palette"
 msgstr "Command palette"
@@ -5250,14 +5241,10 @@ msgstr "Full"
 msgid "Full view"
 msgstr "Full view"
 
-#: src/features/visualisation/card-frame.tsx
-msgid "Full width"
-msgstr "Full width"
-
 #. placeholder {0}: sizing.rows
 #: src/features/visualisation/card-frame.tsx
-msgid "Full width · {0} rows"
-msgstr "Full width · {0} rows"
+msgid "Full width · {0, plural, one {# row} other {# rows}}"
+msgstr "Full width · {0, plural, one {# row} other {# rows}}"
 
 #: src/features/expressions/expression-editor.tsx
 msgctxt "a completion's kind"
@@ -6340,10 +6327,6 @@ msgstr "Move them to the latest version, or discard them."
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Move to {on}"
 msgstr "Move to {on}"
-
-#: src/features/shell/network-menu.tsx
-msgid "Move to project…"
-msgstr "Move to project…"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Move your changes to {on}"
