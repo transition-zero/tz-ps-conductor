@@ -20,6 +20,7 @@ import {
 } from "@/components/data-grid";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { holdProject } from "@/features/drafts/draft-lock";
 import { forgetProjectOnDelete } from "@/features/drafts/forget-on-delete";
 import { track } from "@/features/product-tips/track";
 import { DeleteProjectsDialog } from "@/features/projects/delete-projects-dialog";
@@ -131,20 +132,29 @@ export function ProjectsTable({
 			chosen.some((project) => project.name === item.name),
 		);
 		const results = await Promise.allSettled(
-			chosen.map((project) =>
-				deleteProject
-					.mutateAsync({
-						project: project.name,
-						params: project.network_count > 0 ? { cascade: true } : undefined,
-					})
-					.then(
-						() => true,
-						(error: unknown) => {
-							if (!isApiNotFound(error)) throw error;
-							return false;
-						},
-					),
-			),
+			chosen.map(async ({ name: project, network_count }) => {
+				const held = await holdProject(project, () =>
+					deleteProject
+						.mutateAsync({
+							project,
+							params: network_count > 0 ? { cascade: true } : undefined,
+						})
+						.then(
+							() => true,
+							(error: unknown) => {
+								if (!isApiNotFound(error)) throw error;
+								return false;
+							},
+						),
+				);
+				if (held.ran) return held.value;
+				const detail = held.why;
+				toast.add({
+					title: t`Could not delete ${project}: ${detail}`,
+					type: "error",
+				});
+				return false;
+			}),
 		);
 		const count = results.filter(
 			(r) => r.status === "fulfilled" && r.value,

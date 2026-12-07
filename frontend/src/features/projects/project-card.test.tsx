@@ -95,13 +95,13 @@ test("deleting a project that holds networks needs its exact name typed, and tak
 	await userEvent.click(confirm);
 
 	// Assert
+	expect(await screen.findByText(`Deleted ${NAME}`)).toBeVisible();
 	await waitFor(() =>
 		expect(
 			screen.queryByRole("link", { name: new RegExp(`^${NAME}`) }),
 		).toBeNull(),
 	);
 	expect(cascade).toBe("true");
-	expect(screen.getByText(`Deleted ${NAME}`)).toBeVisible();
 	expect(router.history.location.pathname).toBe("/");
 });
 
@@ -462,6 +462,31 @@ test("a refused rename sends no project_renamed", async () => {
 	// Assert
 	await dialog.findByRole("alert");
 	expect(track).not.toHaveBeenCalled();
+});
+
+test("a delete while another tab has one of the project's networks open is not sent, and says so", async () => {
+	// Arrange
+	let sent = 0;
+	server.use(
+		getDeleteProjectMockHandler(() => {
+			sent += 1;
+		}),
+	);
+	holdElsewhere(`conductor.draft/${NAME}/zonal`);
+	await openItem("Delete project…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: `Delete ${NAME}?` }),
+	);
+	await userEvent.type(dialog.getByLabelText(`Type ${NAME} to confirm`), NAME);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(`Another tab has a network of ${NAME} open.`),
+	).toBeVisible();
+	expect(sent).toBe(0);
 });
 
 test("deleting a project sends projects_deleted with a count of one", async () => {
