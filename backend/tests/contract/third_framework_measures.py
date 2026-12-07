@@ -19,6 +19,7 @@ from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import (
     RUN_VALUES_COLUMNS,
     BuiltIn,
+    ComponentType,
     Measure,
     NetworkKey,
     NetworkModel,
@@ -113,7 +114,7 @@ class _StandInLookup:
     def __init__(self, network: NetworkModel | None) -> None:
         self._network = network
 
-    def find_attribute(self, component_type: str, attribute: str) -> None:
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         return None
 
     def has_network(self) -> bool:
@@ -155,6 +156,28 @@ class _StandInFramework(StubFramework):
 
     def find_value_lookup(self, network: NetworkModel | None) -> _StandInLookup:
         return _StandInLookup(network)
+
+
+class _InheritingLookup(_StandInLookup):
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
+        return AttributeFacts(AttributeKind.INPUT, False) if attribute == "zone" else None
+
+    def read_value(self, component_type: str, name: str, attribute: str) -> object:
+        return "north"
+
+
+class _InheritingFramework(_StandInFramework):
+    """Its Generator reads the ``zone`` of another component."""
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return tuple(
+            held.model_copy(update={"has_resolved_attributes": held.name == "Generator"})
+            for held in super().component_types
+        )
+
+    def find_value_lookup(self, network: NetworkModel | None) -> _InheritingLookup:
+        return _InheritingLookup(network)
 
 
 class _WritingSolver:
@@ -365,6 +388,24 @@ def test_a_third_framework_network_answers_a_values_query_of_its_own_measure(
 
     # Assert
     assert (answer["unit"], [held["values"] for held in answer["series"]]) == ("h", [[7.5]])
+
+
+@pytest.mark.parametrize("expression", ["sunshine_hours(Generator)", "sunshine_hours()"])
+def test_a_third_framework_groups_a_measure_by_an_attribute_its_components_inherit(
+    client: TestClient, stand_in_run: str, monkeypatch: pytest.MonkeyPatch, expression: str
+) -> None:
+    # Arrange
+    monkeypatch.setitem(framework_registry._frameworks, _STAND_IN, _InheritingFramework())
+    body = {"expression": expression, "group_by": ["zone"]}
+
+    # Act
+    answer = _expect_ok(
+        post(client, f"{network_url(network='stand-in-net')}/values:query", body)
+    ).json()
+
+    # Assert
+    assert answer["keys"][0]["values"] == ["north"]
+    assert [held["values"] for held in answer["series"]] == [[7.5]]
 
 
 def test_a_third_framework_run_refuses_a_measure_only_pypsa_declares(

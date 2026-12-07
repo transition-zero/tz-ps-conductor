@@ -1245,6 +1245,13 @@ class ComponentType(NamedModel):
         default=_UNDESCRIBED_DISPLAY, description="How a client draws and lists the type"
     )
 
+    has_resolved_attributes: bool = Field(
+        default=False,
+        description="Whether an attribute can read otherwise than as the component holds it, "
+        "else as its declared default: one inherited from another component does. Only the "
+        "framework's ``ValueLookup`` then answers it, and storage does not",
+    )
+
     @model_validator(mode="after")
     def _validate_paired_inputs(self) -> ComponentType:
         inputs = {pt.name: pt for pt in self.parameter_types if not pt.is_output_field}
