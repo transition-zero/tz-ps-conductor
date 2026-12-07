@@ -468,6 +468,20 @@ def _build_network_with_a_carrier_for_each_generator(count: int) -> Network:
     return network
 
 
+def test_a_stored_text_too_deep_for_the_decoder_answers_no_figure() -> None:
+    """A write reads a parent's stored text to decide what it carries, so a text no
+    release of this code wrote must answer nothing rather than fail that write.
+    """
+    # Arrange
+    nested = "[" * 20000 + "]" * 20000
+
+    # Act
+    stored = find_stored_figure(nested)
+
+    # Assert
+    assert stored is None
+
+
 def test_a_version_with_no_solve_must_hide_its_results_before_a_figure_is_read() -> None:
     """A capacity is a variable, so the engine reads ``p_nom_opt`` where the version holds
     a result. Read without the hide step, an unsolved version answers 0 with the cell

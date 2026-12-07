@@ -104,7 +104,9 @@ def find_stored_figure(text: str, *, is_grouped: bool = False) -> StoredFigure |
     """
     try:
         held = json.loads(text)
-    except (TypeError, ValueError):
+    except (TypeError, *REFUSALS):
+        # RecursionError, under RuntimeError, is what the decoder raises for a text of
+        # deeply nested lists. A write reads this answer, so no stored text may fail it.
         return None
     if not isinstance(held, Mapping) or not isinstance(held.get("hash"), str):
         return None

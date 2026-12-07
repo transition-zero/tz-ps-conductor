@@ -396,8 +396,10 @@ class _ComponentEditRun:
 
     def _holds_the_value_set(self, identity: SeriesIdentity) -> bool:
         key = (identity.component_type, identity.component_name)
+        if key in self._put_keys:
+            return False
         identities = {named.identity for named in self._values_set.list_values_set_of(*key)}
-        if key in self._put_keys or identity not in identities:
+        if identity not in identities:
             return False
         held = self._network.find_component(*key)
         return held is not None and identity.attribute in held.list_held_attributes()
