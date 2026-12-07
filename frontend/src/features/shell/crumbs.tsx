@@ -27,6 +27,7 @@ import { changeCount } from "@/features/drafts/utils";
 import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
 import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { useNameBeingSaved } from "@/features/networks/use-rename-network";
 import { pollListsWhileMcpServed } from "@/features/projects/list-poll";
 import { VERSION_CHIP_ID } from "@/features/shell/constants";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
@@ -316,7 +317,7 @@ function NetworkList({
 
 export function NetworkCrumb({
 	project,
-	name,
+	name: inUrl,
 	container,
 }: {
 	project: string;
@@ -325,6 +326,9 @@ export function NetworkCrumb({
 }) {
 	const { t } = useLingui();
 	const [query, setQuery] = useState("");
+	// The URL keeps the old name until the rename lands, while the title the page draws
+	// already reads the new one.
+	const name = useNameBeingSaved(project, inUrl) ?? inUrl;
 	return (
 		<>
 			<Switcher

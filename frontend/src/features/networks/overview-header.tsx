@@ -1,8 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	type QueryClient,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
-import type { Network } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	Network,
+	NetworkSummary,
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
 	getListAllNetworksQueryKey,
@@ -27,7 +34,7 @@ import {
 import { useRenameNetwork } from "@/features/networks/use-rename-network";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { useFollowRename } from "@/lib/follow-rename";
-import { removePath } from "@/lib/query-client";
+import { removePath, updateListItems } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	Editable,
@@ -36,6 +43,31 @@ import {
 	EditableTextarea,
 } from "@/ui/editable";
 import { toast } from "@/ui/toast";
+
+/**
+ * Names the renamed network in every cached listing, so each one reads the new name
+ * before its own read answers again.
+ */
+async function nameTheRenamedInLists(
+	queryClient: QueryClient,
+	{ project, from, to }: { project: string; from: string; to: string },
+) {
+	const paths = [
+		getListAllNetworksQueryKey()[0],
+		getListNetworksQueryKey(project)[0],
+	];
+	// A read in flight answers the old name, and holds it, because the entry it lands
+	// in is no longer stale.
+	await Promise.all(
+		paths.map((path) => queryClient.cancelQueries({ queryKey: [path] })),
+	);
+	for (const path of paths)
+		updateListItems<NetworkSummary>(queryClient, path, (item) =>
+			item.project === project && item.name === from
+				? { ...item, name: to }
+				: item,
+		);
+}
 
 export function OverviewHeader({
 	network,
@@ -95,33 +127,46 @@ export function OverviewHeader({
 			setTyped(to);
 			throw new Error(refused);
 		}
-		const renamed = await title.save({ name: to }, (error) =>
-			refusalOf(error, t`Could not rename the network. Try again.`, to),
-		);
-		description.follow(renamed);
-		queryClient.setQueryData(
-			getGetNetworkQueryKey(project, renamed.name),
-			renamed,
-		);
-		setTyped(undefined);
-		await moveDraftOnRename(project, name, renamed.name);
-		const overview = "/projects/$project/networks/$name" as const;
-		await followRename(
-			{ to: overview, params: { project, name } },
-			{ to: overview, params: { project, name: renamed.name } },
-			() => onRenamed?.(renamed.name),
-		);
-		removePath(queryClient, networkPath);
-		queryClient.removeQueries({
-			queryKey: getListRunsQueryKey({ project, network: name }),
-		});
-		toast.add({ title: t`Network renamed`, type: "success" });
-		for (const queryKey of [
-			getListAllNetworksQueryKey(),
-			getListNetworksQueryKey(project),
-			getListRunsQueryKey({ project, network: renamed.name }),
-		])
-			void queryClient.invalidateQueries({ queryKey });
+		const { beginSave, endSave } = useRenameNetwork.getState();
+		beginSave({ project, from: name, to });
+		// The crumb reads the saved name until this clears, so it clears after the
+		// navigation, once the URL carries the new name itself.
+		try {
+			const renamed = await title.save({ name: to }, (error) =>
+				refusalOf(error, t`Could not rename the network. Try again.`, to),
+			);
+			description.follow(renamed);
+			queryClient.setQueryData(
+				getGetNetworkQueryKey(project, renamed.name),
+				renamed,
+			);
+			setTyped(undefined);
+			await nameTheRenamedInLists(queryClient, {
+				project,
+				from: name,
+				to: renamed.name,
+			});
+			await moveDraftOnRename(project, name, renamed.name);
+			const overview = "/projects/$project/networks/$name" as const;
+			await followRename(
+				{ to: overview, params: { project, name } },
+				{ to: overview, params: { project, name: renamed.name } },
+				() => onRenamed?.(renamed.name),
+			);
+			removePath(queryClient, networkPath);
+			queryClient.removeQueries({
+				queryKey: getListRunsQueryKey({ project, network: name }),
+			});
+			toast.add({ title: t`Network renamed`, type: "success" });
+			for (const queryKey of [
+				getListAllNetworksQueryKey(),
+				getListNetworksQueryKey(project),
+				getListRunsQueryKey({ project, network: renamed.name }),
+			])
+				void queryClient.invalidateQueries({ queryKey });
+		} finally {
+			endSave();
+		}
 	};
 
 	const describe = async (text: string) => {

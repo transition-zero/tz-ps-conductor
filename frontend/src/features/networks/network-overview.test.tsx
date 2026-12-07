@@ -316,6 +316,155 @@ test("renaming in place lands on the new name's URL", async () => {
 	expect(screen.getByText("Network renamed")).toBeVisible();
 });
 
+// A rename answers the new summary, as the server does, so a list that reads again
+// names the network as it is now.
+function renameSucceeds() {
+	const sent: Sent[] = [];
+	server.use(
+		getUpdateNetworkMockHandler(async ({ request, params }) => {
+			const was = String(params.name);
+			const data = await request.json();
+			sent.push({
+				ifMatch: request.headers.get("If-Match"),
+				name: was,
+				data,
+			});
+			current = { ...current, ...data, version_id: `v${sent.length + 2}` };
+			summaries = summaries.map((item) =>
+				item.name === was ? { ...item, name: current.name } : item,
+			);
+			return current;
+		}),
+	);
+	return sent;
+}
+
+// Both network listings stop answering, so only what the rename wrote into the cache
+// can name the network.
+function listsStopAnswering() {
+	server.use(
+		http.get("*/projects/:project/networks", () => delay("infinite")),
+		http.get("*/networks", () => delay("infinite")),
+	);
+}
+
+async function openTheNetworkSwitcher(name: string) {
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: `Network ${name}, switch network`,
+		}),
+	);
+	return within(await screen.findByRole("menu"));
+}
+
+test("a rename names the network under its new name in the switch-network list", async () => {
+	// Arrange
+	renameSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	listsStopAnswering();
+
+	// Act
+	await renameTo("zonal-2030");
+	await screen.findByText("Network renamed");
+
+	// Assert
+	const list = await openTheNetworkSwitcher("zonal-2030");
+	expect(list.getByText("zonal-2030")).toBeVisible();
+	expect(list.queryByText("zonal")).toBeNull();
+});
+
+test("a rename names the network under its new name in Home's Networks list", async () => {
+	// Arrange
+	renameSucceeds();
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	expect(await screen.findByRole("link", { name: "zonal" })).toBeVisible();
+	await act(async () => {
+		await router.navigate({ href: NETWORK });
+	});
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	listsStopAnswering();
+
+	// Act
+	await renameTo("zonal-2030");
+	await screen.findByText("Network renamed");
+	await act(async () => {
+		await router.navigate({ href: "/" });
+	});
+
+	// Assert
+	expect(await screen.findByRole("link", { name: "zonal-2030" })).toBeVisible();
+	expect(screen.queryByRole("link", { name: "zonal" })).toBeNull();
+});
+
+test("a list read in flight when a rename lands does not name the network as it was", async () => {
+	// Arrange
+	renameSucceeds();
+	let answer = () => {};
+	const held = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getListNetworksMockHandler(async () => {
+			const asRead = page(summaries);
+			await held;
+			return asRead;
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+
+	// Act
+	await renameTo("zonal-2030");
+	await screen.findByText("Network renamed");
+	await act(async () => {
+		answer();
+		await held;
+	});
+
+	// Assert
+	const list = await openTheNetworkSwitcher("zonal-2030");
+	expect(list.getByText("zonal-2030")).toBeVisible();
+	expect(list.queryByText("zonal")).toBeNull();
+});
+
+test("the network crumb names the new name while the rename is saved", async () => {
+	// Arrange
+	server.use(http.patch(`*${NETWORK}`, () => delay("infinite")));
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(
+		await screen.findByRole("button", {
+			name: "Network zonal-2030, switch network",
+		}),
+	).toBeVisible();
+});
+
+test("a refused rename names the network as it is in the network crumb", async () => {
+	// Arrange
+	updateRefused(409, "/problems/network-exists", "That name is taken.");
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"A network named zonal-2030 already exists in this project.",
+		),
+	).toBeVisible();
+	expect(
+		screen.getByRole("button", { name: "Network zonal, switch network" }),
+	).toBeVisible();
+});
+
 const DRAFTED = {
 	baseVersion: "v2",
 	entries: [
