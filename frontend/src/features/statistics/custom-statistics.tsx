@@ -35,7 +35,10 @@ export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
 		(results.data?.derived_values ?? []).map((each) => [each.name, each]),
 	);
 	// A save that leaves the results key as it was leaves the old outcome under the new text.
+	// A refetch that says the network is not solved leaves the old data in place.
+	const noSolve = !network.results_run_id || isNotSolved(results.error);
 	const outcomeOf = ({ name, expression }: DerivedValue) => {
+		if (noSolve) return undefined;
 		const outcome = outcomes.get(name);
 		return outcome?.expression === expression ? outcome : undefined;
 	};
@@ -43,7 +46,7 @@ export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
 		results.isFetching &&
 		saved.some((each) => outcomes.has(each.name) && !outcomeOf(each));
 	let notice: ReactNode = null;
-	if (!network.results_run_id || isNotSolved(results.error))
+	if (noSolve)
 		notice = (
 			<p className="text-foreground-secondary text-sm">
 				{earlier

@@ -65,9 +65,11 @@ export function askWhenSettled(
 // The closing overlay can still hold the page inert on the first try, so focus is
 // retried for a few frames. The request stays after it lands, so a button the page
 // replaces afterwards takes focus too, until the person does something else.
-export function takeReturnFocus(element: HTMLElement | null) {
+export function takeReturnFocus(element: HTMLElement | null, request: Request) {
 	let tries = 0;
 	const attempt = () => {
+		// A key or click since has cancelled the request, so a queued attempt does nothing.
+		if (useReturnFocus.getState().request !== request) return;
 		element?.focus();
 		if (
 			document.activeElement !== element &&

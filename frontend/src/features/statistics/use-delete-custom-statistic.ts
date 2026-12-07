@@ -1,6 +1,12 @@
 import { create } from "zustand";
 
-type Target = { project: string; name: string; statistic: string };
+// `path` is the page it was opened from; leaving it dismisses the confirm.
+type Target = {
+	project: string;
+	name: string;
+	statistic: string;
+	path: string;
+};
 
 export const useDeleteCustomStatistic = create<{
 	target: Target | null;

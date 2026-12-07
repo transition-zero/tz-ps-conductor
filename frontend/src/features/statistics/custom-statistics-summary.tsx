@@ -154,17 +154,18 @@ function Values({
 	let notice: ReactNode = null;
 	// No values to show beside the rows.
 	let withheld = false;
-	if (results.data === undefined) {
-		if (isNotSolved(results.error)) {
-			withheld = true;
-			notice = (
-				<p className="text-foreground-secondary text-sm">
-					{earlier
-						? t`No solve wrote this version's results.`
-						: t`Solve the network to see its value.`}
-				</p>
-			);
-		} else if (results.error) {
+	// A refetch that says the network is not solved leaves the old data in place.
+	if (isNotSolved(results.error)) {
+		withheld = true;
+		notice = (
+			<p className="text-foreground-secondary text-sm">
+				{earlier
+					? t`No solve wrote this version's results.`
+					: t`Solve the network to see its value.`}
+			</p>
+		);
+	} else if (results.data === undefined) {
+		if (results.error) {
 			withheld = true;
 			notice = failed;
 		} else if (!computing) {

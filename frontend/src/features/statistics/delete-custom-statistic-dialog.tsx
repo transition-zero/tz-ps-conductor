@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { notFound } from "@tanstack/react-router";
+import { notFound, useRouterState } from "@tanstack/react-router";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { type Ref, useEffect, useRef, useState } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -26,6 +26,15 @@ export function DeleteCustomStatisticDialog() {
 	const target = useDeleteCustomStatistic((state) => state.target);
 	const close = useDeleteCustomStatistic((state) => state.close);
 	const session = useDeleteCustomStatistic((state) => state.session);
+	const pathname = useRouterState({
+		select: (state) => state.location.pathname,
+	});
+	// A confirm opened on one page must not delete from another, which a browser Back
+	// can reach while it is open.
+	const left = target !== null && target.path !== pathname;
+	useEffect(() => {
+		if (left) close(session);
+	}, [left, close, session]);
 	// Outlives `target` so the title and buttons do not change as the close animation plays.
 	const [shown, setShown] = useState(target);
 	if (target !== null && target !== shown) setShown(target);
@@ -36,7 +45,7 @@ export function DeleteCustomStatisticDialog() {
 	const cancel = useRef<HTMLButtonElement>(null);
 	return (
 		<Dialog
-			open={target !== null}
+			open={target !== null && !left}
 			onOpenChange={(next) => {
 				if (!next && !submitting) close();
 			}}

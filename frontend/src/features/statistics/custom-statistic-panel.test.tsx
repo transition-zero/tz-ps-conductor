@@ -7,7 +7,10 @@ import type {
 	NetworkDerivedValues,
 	NetworkVersion,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	getGetNetworkDerivedValueResultsQueryKey,
+	getGetNetworkQueryKey,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getCheckNetworkDerivedValuesMockHandler,
 	getGetNetworkDerivedValueResultsMockHandler,
@@ -3172,11 +3175,14 @@ test("a statistic whose saved name holds a line break deletes with a one-line ve
 
 test("an edit saved while the first read of the values is still going gets a fresh read that follows it", async () => {
 	// Arrange
-	let release = () => {};
-	const gate = new Promise<void>((resolve) => {
-		release = resolve;
+	const first = deferred();
+	const second = deferred();
+	let reads = 0;
+	setUp({
+		unversioned: true,
+		derived: TWO,
+		holdResults: () => (++reads === 1 ? first.held : second.held),
 	});
-	setUp({ unversioned: true, derived: TWO, holdResults: () => gate });
 	await openOverview();
 	await choose("Wind share", "Edit");
 	const dialog = await editor();
@@ -3185,17 +3191,32 @@ test("an edit saved while the first read of the values is still going gets a fre
 		"+0",
 	);
 	await waitFor(() => expect(save(dialog)).toBeEnabled());
+	const firstRow = () =>
+		screen
+			.getByRole("list", { name: "Custom statistics", hidden: true })
+			.querySelectorAll("li")[0]?.textContent;
 
-	// Act
-	await userEvent.click(save(dialog));
-	release();
+	try {
+		// Act
+		await userEvent.click(save(dialog));
+		// The refresh asks for its own read; only then does the first answer come.
+		await waitFor(() => expect(reads).toBeGreaterThan(1));
+		first.release();
 
-	// Assert
-	await waitFor(async () =>
-		expect(
-			(await cardList()).getAllByRole("listitem")[0]?.textContent,
-		).toContain("42.5"),
-	);
+		// Assert
+		await waitFor(() => expect(firstRow()).toContain("+0"));
+		expect(firstRow()).not.toContain("42.5");
+		second.release();
+		await waitFor(async () =>
+			expect(
+				(await cardList()).getAllByRole("listitem")[0]?.textContent,
+			).toContain("42.5"),
+		);
+	} finally {
+		// A failed assertion must not leave the held reads, and the save behind them, hanging.
+		first.release();
+		second.release();
+	}
 });
 
 async function reloadWithUnitClash(refuseAgain: boolean) {
@@ -3513,9 +3534,12 @@ test("a delete that ends after its confirm was replaced leaves the newer confirm
 	const dialog = await confirm();
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 	await act(async () =>
-		useDeleteCustomStatistic
-			.getState()
-			.open({ project: "gb", name: "zonal", statistic: "Solar output" }),
+		useDeleteCustomStatistic.getState().open({
+			project: "gb",
+			name: "zonal",
+			statistic: "Solar output",
+			path: NETWORK,
+		}),
 	);
 	await screen.findByRole("dialog", {
 		name: "Delete custom statistic Solar output?",
@@ -3535,32 +3559,33 @@ test("a delete that ends after its confirm was replaced leaves the newer confirm
 	).toBeVisible();
 });
 
-test("a network deleted while the delete confirm is open leaves the app usable: the next page closes it and says so", async () => {
+test("a network deleted while the delete confirm is open closes it and says so", async () => {
 	// Arrange
-	setUp({ derived: TWO });
-	const { router, queryClient } = await openOverview();
+	setUp({
+		derived: TWO,
+		refuseWrite: () =>
+			problem(412, "/problems/precondition-failed", "Changed."),
+	});
+	await openOverview();
 	await choose("Wind share", "Delete");
-	await confirm();
-	const gone = () =>
-		problem(404, "/problems/network-not-found", "No network zonal.");
+	const dialog = await confirm();
+	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+	await within(dialog).findByText("zonal changed since you opened it.");
+	// Only Reload's read finds it gone; the page behind keeps its own.
 	server.use(
-		getGetNetworkMockHandler(() => {
-			throw gone();
-		}),
-		getListNetworkVersionsMockHandler(() => {
-			throw gone();
-		}),
+		getGetNetworkMockHandler(
+			() => {
+				throw problem(404, "/problems/network-not-found", "No network zonal.");
+			},
+			{ once: true },
+		),
 	);
-	await act(async () => queryClient.invalidateQueries());
-	expect(await screen.findByText("Page not found")).toBeVisible();
 
 	// Act
-	await act(async () => router.navigate({ href: "/projects" }));
+	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
 
 	// Assert
 	expect(await screen.findByText("zonal no longer exists.")).toBeVisible();
-	await waitFor(() => expect(screen.queryByText("Page not found")).toBeNull());
-	expect(router.state.location.pathname).toBe("/projects");
 	await waitFor(() =>
 		expect(
 			screen.queryByRole("dialog", {
@@ -3568,4 +3593,158 @@ test("a network deleted while the delete confirm is open leaves the app usable: 
 			}),
 		).toBeNull(),
 	);
+});
+
+test("browser Back from the page a delete confirm opened on dismisses it without deleting", async () => {
+	// Arrange
+	const { calls } = setUp({ derived: TWO });
+	const { router } = await openTab(`${NETWORK}/statistics`, true);
+	await act(async () => router.navigate({ href: NETWORK }));
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	await choose("Wind share", "Delete");
+	await confirm();
+
+	// Act
+	await act(async () => router.history.back());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/statistics`),
+	);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", {
+				name: "Delete custom statistic Wind share?",
+			}),
+		).toBeNull(),
+	);
+	expect(calls.writes).toEqual([]);
+});
+
+test("an edit of the unit alone saves the untouched fields as they were stored", async () => {
+	// Arrange
+	const stored = { ...WIND_SHARE, description: "  Model notes" };
+	const { calls } = setUp({ derived: [stored, SOLAR] });
+	await openOverview();
+	await choose("Wind share", "Edit");
+	const dialog = await editor();
+	await userEvent.type(
+		within(dialog).getByRole("textbox", { name: "unit" }),
+		"!",
+	);
+	await waitFor(() => expect(save(dialog)).toBeEnabled());
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(calls.writes).toHaveLength(1));
+	expect(calls.writes[0]?.body.derived_values[0]).toEqual({
+		...stored,
+		unit: "%!",
+	});
+});
+
+test("a clash notice stays when a later Reload reads the value the panel opened with", async () => {
+	// Arrange
+	const { state } = setUp({
+		derived: TWO,
+		refuseWrite: () =>
+			problem(412, "/problems/precondition-failed", "Changed."),
+	});
+	await openOverview();
+	await choose("Wind share", "Edit");
+	const dialog = await editor();
+	await userEvent.type(
+		within(dialog).getByRole("textbox", { name: "unit" }),
+		"!",
+	);
+	await checked(dialog);
+	await userEvent.click(save(dialog));
+	await within(dialog).findByText("zonal changed since you opened it.");
+	state.version = "v9";
+	state.derived = [{ ...WIND_SHARE, unit: "pct" }, SOLAR];
+	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await within(dialog).findByText("Saved unit is now: pct");
+	await waitFor(() => expect(save(dialog)).toBeEnabled());
+	await userEvent.click(save(dialog));
+	await within(dialog).findByText("zonal changed since you opened it.");
+	state.version = "v10";
+	state.derived = [WIND_SHARE, SOLAR];
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	expect(await within(dialog).findByText("Saved unit is now: %")).toBeVisible();
+});
+
+test("a refetch that says the network is not solved leaves no outcome on the tab", async () => {
+	// Arrange
+	let unsolved = false;
+	setUp({
+		derived: TWO,
+		refuseSaved: () =>
+			unsolved
+				? problem(409, "/problems/network-not-solved", "Not solved.")
+				: undefined,
+	});
+	const { queryClient } = await openTab();
+	await waitFor(() =>
+		expect(
+			tabSection().getByRole("article", { name: "Wind share" }),
+		).toHaveTextContent("42.5"),
+	);
+	unsolved = true;
+
+	// Act
+	await act(async () =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkDerivedValueResultsQueryKey("gb", "zonal"),
+		}),
+	);
+
+	// Assert
+	expect(
+		await tabSection().findByText("Solve the network to see its value."),
+	).toBeVisible();
+	expect(
+		tabSection().getByRole("article", { name: "Wind share" }),
+	).not.toHaveTextContent("42.5");
+});
+
+test("a refetch that says the network is not solved leaves no outcome on the card", async () => {
+	// Arrange
+	let unsolved = false;
+	setUp({
+		derived: TWO,
+		refuseSaved: () =>
+			unsolved
+				? problem(409, "/problems/network-not-solved", "Not solved.")
+				: undefined,
+	});
+	const { queryClient } = await openOverview();
+	await waitFor(async () =>
+		expect(
+			(await cardList()).getAllByRole("listitem")[0]?.textContent,
+		).toContain("42.5"),
+	);
+	unsolved = true;
+
+	// Act
+	await act(async () =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkDerivedValueResultsQueryKey("gb", "zonal"),
+		}),
+	);
+
+	// Assert
+	expect(
+		await within(await card()).findByText(
+			"Solve the network to see its value.",
+		),
+	).toBeVisible();
+	expect(
+		(await cardList()).getAllByRole("listitem")[0]?.textContent,
+	).not.toContain("42.5");
 });

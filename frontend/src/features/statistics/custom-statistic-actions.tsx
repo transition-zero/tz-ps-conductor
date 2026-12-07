@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { useRouterState } from "@tanstack/react-router";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useRef } from "react";
 import { useCustomStatisticPanel } from "@/features/statistics/use-custom-statistic-panel";
@@ -30,6 +31,9 @@ export function CustomStatisticActions({
 	const { t } = useLingui();
 	const edit = useCustomStatisticPanel((state) => state.open);
 	const remove = useDeleteCustomStatistic((state) => state.open);
+	const pathname = useRouterState({
+		select: (state) => state.location.pathname,
+	});
 	const trigger = useRef<HTMLButtonElement>(null);
 	const request = useReturnFocus((state) => state.request);
 	useEffect(() => {
@@ -40,7 +44,7 @@ export function CustomStatisticActions({
 			request.statistic !== statistic
 		)
 			return;
-		takeReturnFocus(trigger.current);
+		takeReturnFocus(trigger.current, request);
 	}, [request, project, name, statistic]);
 	return (
 		<DropdownMenu>
@@ -66,7 +70,7 @@ export function CustomStatisticActions({
 				<DropdownMenuSeparator />
 				<DropdownMenuItem
 					variant="destructive"
-					onClick={() => remove({ project, name, statistic })}
+					onClick={() => remove({ project, name, statistic, path: pathname })}
 				>
 					<Trash2Icon />
 					{t`Delete`}

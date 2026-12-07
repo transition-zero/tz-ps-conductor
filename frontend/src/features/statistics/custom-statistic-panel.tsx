@@ -327,15 +327,30 @@ function CustomStatisticForm({
 	const [initial, setInitial] = useState(opened);
 	const [changedElsewhere, setChangedElsewhere] = useState(false);
 	const [savedNow, setSavedNow] = useState<ReturnType<typeof fieldsOf>>();
+	// The fields a Reload found changed while the person's own edit stood; each stays
+	// until their field matches the saved one.
+	const [clashes, setClashes] = useState<
+		Partial<Record<(typeof keys)[number], true>>
+	>({});
 
 	const form = useForm({
 		defaultValues: opened,
 		onSubmit: async ({ value }) => {
+			const stored = base.derived[index];
+			const edited = (key: (typeof keys)[number]) =>
+				editing === undefined ||
+				stored === undefined ||
+				value[key].trim() !== initial[key].trim();
+			// An edit keeps a field the person left alone exactly as it was stored.
 			const statistic: DerivedValue = {
-				name: value.name.trim(),
-				expression: value.expression,
-				unit: value.unit.trim(),
-				description: value.description.trim(),
+				name: edited("name") ? value.name.trim() : (stored?.name ?? ""),
+				expression: edited("expression")
+					? value.expression
+					: (stored?.expression ?? ""),
+				unit: edited("unit") ? value.unit.trim() : stored?.unit,
+				description: edited("description")
+					? value.description.trim()
+					: stored?.description,
 			};
 			onSubmittingChange(true);
 			try {
@@ -389,14 +404,23 @@ function CustomStatisticForm({
 		goneRef.current = editing !== undefined && held === undefined;
 		if (held === undefined) {
 			setSavedNow(undefined);
+			setClashes({});
 			return;
 		}
 		const saved = fieldsOf(held);
 		setSavedNow(saved);
 		if (!keys.some((key) => saved[key].trim() !== initial[key].trim())) return;
-		for (const key of keys)
-			if (form.getFieldValue(key).trim() === initial[key].trim())
-				form.setFieldValue(key, saved[key]);
+		const clashing = { ...clashes };
+		for (const key of keys) {
+			const own = form.getFieldValue(key).trim();
+			if (own === initial[key].trim()) form.setFieldValue(key, saved[key]);
+			else if (
+				saved[key].trim() !== initial[key].trim() &&
+				own !== saved[key].trim()
+			)
+				clashing[key] = true;
+		}
+		setClashes(clashing);
 		setInitial(saved);
 		setChangedElsewhere(true);
 	};
@@ -501,7 +525,7 @@ function CustomStatisticForm({
 					{clashKeys.map((key) => {
 						if (
 							savedNow === undefined ||
-							savedNow[key].trim() === opened[key].trim() ||
+							!clashes[key] ||
 							values[key].trim() === savedNow[key].trim()
 						)
 							return null;

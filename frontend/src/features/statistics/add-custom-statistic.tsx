@@ -32,7 +32,7 @@ export function AddCustomStatistic({
 			request.network !== name
 		)
 			return;
-		takeReturnFocus(button.current);
+		takeReturnFocus(button.current, request);
 	}, [request, project, name]);
 	return (
 		<Button
