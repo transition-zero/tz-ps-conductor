@@ -3004,9 +3004,8 @@ test("a read begun as this tab takes a draft's lock is not kept once the store r
 	expect(readDraftRecord("p", "n")).toBeUndefined();
 });
 
-test("updateConstraints tells `committed` straight after the run its write stores, over another tab's record", async () => {
+test("updateConstraints tells `committed` straight after the run its write stores, over a record another tab stored", async () => {
 	// Arrange
-	await loadDraft("p", "n");
 	const theirs = [
 		{
 			op: "update",
@@ -3023,6 +3022,7 @@ test("updateConstraints tells `committed` straight after the run its write store
 		series: {},
 		stamp: "another-tab",
 	});
+	await loadDraft("p", "n");
 	const runs: unknown[] = [];
 	let committed: unknown;
 
