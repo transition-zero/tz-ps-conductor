@@ -6,6 +6,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useCallback, useState } from "react";
 import { tickId } from "@/features/components/utils";
+import { asText } from "@/features/constraints/constraint-draft";
 import type { ConstraintCheckSource } from "@/features/constraints/use-constraint-check-context";
 import type { DraftRow } from "@/features/drafts/draft";
 import { constraintCheckQueryOptions } from "@/features/expressions/use-constraint-check";
@@ -21,8 +22,6 @@ interface Answered {
 	sent: readonly Constraint[];
 	answer: ConstraintCheck;
 }
-
-const asText = (value: unknown) => (typeof value === "string" ? value : "");
 
 // A draft is checked on its own base, which a newer saved version leaves as it was.
 const checkedOn = (source: ConstraintCheckSource) =>

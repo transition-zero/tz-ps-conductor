@@ -44,11 +44,11 @@ import {
 	requiredMessage,
 	tickId,
 } from "@/features/components/utils";
-import { customConstraintsType } from "@/features/constraints/constants";
 import {
 	constraintRows,
 	constraintsAfter,
 } from "@/features/constraints/constraint-draft";
+import { customConstraintsType } from "@/features/constraints/constraint-fields";
 import {
 	type CreateEntry,
 	type Draft,

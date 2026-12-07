@@ -8,10 +8,8 @@ import {
 	type DataGridColumn,
 	OUTPUT_CELL_CLASS,
 } from "@/components/data-grid";
-import {
-	RESULT_FIGURES,
-	resultFigureHints,
-} from "@/features/constraints/constants";
+import { RESULT_FIGURES } from "@/features/constraints/constants";
+import { resultFigureHints } from "@/features/constraints/constraint-fields";
 import { ConstraintResultFigure } from "@/features/constraints/constraint-result-figure";
 import {
 	type Figures,

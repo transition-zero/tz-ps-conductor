@@ -978,6 +978,59 @@ describe("a multi-line expression", () => {
 		expect(await stored()).toBeUndefined();
 	});
 
+	test("a one-line paste ending in a line break is taken by an open cell editor", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		arrangeWith([WIND, GAS]);
+		await open();
+		act(() => cell("gas_cap", "expression").focus());
+		await user.keyboard("{Enter}");
+		const box = await screen.findByRole("textbox", {
+			name: "Expression of gas_cap",
+		});
+		await user.clear(box);
+
+		// Act
+		await user.paste("sum(Generator.p_nom) <= 1\r\n");
+		await user.keyboard("{Enter}");
+
+		// Assert
+		expect((await stored())?.constraints).toEqual([
+			update(
+				"gas_cap",
+				{ expression: "sum(Generator.p_nom) <= 1" },
+				{ expression: GAS.expression },
+			),
+		]);
+	});
+
+	test("a one-line paste ending in a line break is taken by Set selected cells", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		arrangeWith([WIND, GAS]);
+		await open();
+		await user.click(cell("gas_cap", "expression"));
+		await user.pointer({
+			keys: "[MouseRight]",
+			target: cell("gas_cap", "expression"),
+		});
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Set selected cells…" }),
+		);
+		const dialog = within(
+			await screen.findByRole("dialog", { name: "Set selected cells" }),
+		);
+		const box = dialog.getByRole("textbox", { name: "Expression" });
+		await user.click(box);
+
+		// Act
+		await user.paste("sum(Generator.p_nom) <= 1\r\n");
+
+		// Assert
+		expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
+		expect(box).toHaveValue("sum(Generator.p_nom) <= 1");
+	});
+
 	test("saved from the form in another tab takes no write planned against its one line", async () => {
 		// Arrange
 		const user = userEvent.setup();
@@ -1059,6 +1112,27 @@ describe("a multi-line description", () => {
 
 		// Assert
 		const opened = await screen.findByRole("form", { name: "Edit noted" });
+		await waitFor(() =>
+			expect(within(opened).getByLabelText("description")).toHaveFocus(),
+		);
+	});
+
+	test("Enter on it moves focus into the description of the form already open on its row", async () => {
+		// Arrange
+		await open();
+		act(() => cell("noted", "description").focus());
+		await userEvent.keyboard("{Enter}");
+		const opened = await screen.findByRole("form", { name: "Edit noted" });
+		await waitFor(() =>
+			expect(within(opened).getByLabelText("description")).toHaveFocus(),
+		);
+		await userEvent.click(cell("wind_share", "name"));
+		act(() => cell("noted", "description").focus());
+
+		// Act
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
 		await waitFor(() =>
 			expect(within(opened).getByLabelText("description")).toHaveFocus(),
 		);

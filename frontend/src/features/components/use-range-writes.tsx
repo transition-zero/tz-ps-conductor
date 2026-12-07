@@ -42,10 +42,10 @@ import {
 	tickId,
 } from "@/features/components/utils";
 import {
-	breaksInCell,
+	breaksInPaste,
 	isExpressionField,
 	isMultilineField,
-} from "@/features/constraints/constants";
+} from "@/features/constraints/constraint-fields";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
 	axisFingerprint,
@@ -243,7 +243,7 @@ export function useRangeWrites({
 			: {
 					...found,
 					pasteCheck: (text: string) =>
-						breaksInCell(type, name, text)
+						breaksInPaste(type, name, text)
 							? t`${name} spans several lines`
 							: undefined,
 				};
