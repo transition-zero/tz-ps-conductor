@@ -21,11 +21,13 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.renames import find_current_key, list_name_spans
 from tz_ps_models import (
+    RESULTS_RUN_ID,
     FailureReason,
     Framework,
     Job,
     JobStatus,
     NetworkKey,
+    NetworkRecord,
     NetworkStatus,
     NetworkSummary,
     Outcome,
@@ -333,7 +335,9 @@ class Runner:
             raise UnknownResultError(run_id) from gone
 
     def get_authored_version(self, run_id: str) -> tuple[NetworkKey, VersionId]:
-        """The network, under its current name, and the version the run wrote. Raises
+        """The network, under its current name, and the version that holds the run's
+        results: the version it wrote, or, where only one version is kept, the stored
+        version while that still holds the run's values. Raises
         RunNotFoundError, ResultNotStoredError for a run that writes no version,
         RunHasNoResultsError for a run not finished or cancelled, or whose method writes
         inputs and no results, and UnknownResultError where its version is gone."""
@@ -345,23 +349,50 @@ class Runner:
         if run.finished_at is None:
             raise self._build_no_results_error(run_id)
         key = read_current_key(self.projects, self.networks, run, network)
-        self._validate_results_written(run, key)
+        record = self._get_record_of_run(run, key)
+        if is_writing_inputs(find_run_method(run, record.framework_name)):
+            raise RunWroteNoResultsError(run.run_id, run.method)
         try:
-            version = run.output_version_id or self._find_authored_version(key, run_id)
-        except (NetworkNotFoundError, VersionNotFoundError) as gone:
+            version = self._find_results_version(key, run, record)
+        except VersionNotFoundError:
+            version = self._find_results_version_again(key, run)
+        except NetworkNotFoundError as gone:
             raise UnknownResultError(run_id) from gone
         if version is None:
             raise UnknownResultError(run_id)
         return key, version
 
-    def _validate_results_written(self, run: Run, key: NetworkKey) -> None:
-        version_id = run.output_version_id if self.networks.keeps_history else None
+    def _find_results_version_again(self, key: NetworkKey, run: Run) -> VersionId | None:
+        """Where only one version is kept, a save between the record's read and the read of
+        its run values moves the record to a fresh version id."""
         try:
-            framework_name = self.networks.get_record(key, version_id=version_id).framework_name
+            return self._find_results_version(key, run, self._get_record_of_run(run, key))
         except (NetworkNotFoundError, VersionNotFoundError) as gone:
             raise UnknownResultError(run.run_id) from gone
-        if is_writing_inputs(find_run_method(run, framework_name)):
-            raise RunWroteNoResultsError(run.run_id, run.method)
+
+    def _get_record_of_run(self, run: Run, key: NetworkKey) -> NetworkRecord:
+        version_id = run.output_version_id if self.networks.keeps_history else None
+        try:
+            return self.networks.get_record(key, version_id=version_id)
+        except (NetworkNotFoundError, VersionNotFoundError) as gone:
+            raise UnknownResultError(run.run_id) from gone
+
+    def _find_results_version(
+        self, key: NetworkKey, run: Run, record: NetworkRecord
+    ) -> VersionId | None:
+        if self._holds_values_of_run(key, run, record):
+            return record.version.version_id
+        return run.output_version_id or self._find_authored_version(key, run.run_id)
+
+    def _holds_values_of_run(self, key: NetworkKey, run: Run, record: NetworkRecord) -> bool:
+        if self.networks.keeps_history or record.metadata.get(RESULTS_RUN_ID) != run.run_id:
+            return False
+        stored = record.version.version_id
+        if stored == run.output_version_id:
+            return True
+        # A whole-network save keeps the results, and the run id with them, but not the
+        # run values.
+        return bool(self.networks.list_run_value_names(key, version_id=stored))
 
     def _build_no_results_error(self, run_id: str) -> RunHasNoResultsError:
         status = self.get_status(run_id)

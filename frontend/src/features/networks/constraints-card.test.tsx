@@ -4,9 +4,11 @@ import type {
 	ComponentBody,
 	ComponentTypeSummary,
 	Constraint,
+	ConstraintCheckRequest,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	getCheckNetworkConstraintsMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSnapshotWeightingsMockHandler,
@@ -19,6 +21,7 @@ import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/proje
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
@@ -27,6 +30,7 @@ import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	renderWithRouter,
 	screen,
@@ -98,6 +102,7 @@ function typeSummary(url_token: string): ComponentTypeSummary {
 }
 
 beforeEach(() => {
+	overviewReads();
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -452,6 +457,23 @@ test("a custom constraint's row opens Components › Custom constraints focused 
 		custom("Scottish export limit", "Link.p[Z1_4-Z1_2] <= 6000"),
 		custom("Minimum wind share", "Generator.p >= 0.4 * Load.p"),
 	];
+	server.use(
+		getGetFrameworkConstraintVocabularyMockHandler({
+			quantities: [],
+			filter_keys: [],
+			measure_keys: [],
+		}),
+		getCheckNetworkConstraintsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as ConstraintCheckRequest;
+			return {
+				constraints: body.constraints.map(({ name }) => ({
+					name,
+					problems: [],
+					quantities: [],
+				})),
+			};
+		}),
+	);
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	const row = (await section("Custom")).getByRole("link", {
 		name: "Minimum wind share",

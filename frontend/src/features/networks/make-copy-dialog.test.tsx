@@ -18,6 +18,7 @@ import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { allProjectsQueryOptions } from "@/features/projects/utils";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -67,6 +68,7 @@ function home(source: string, projects: string[]) {
 }
 
 beforeEach(() => {
+	overviewReads();
 	sent = undefined;
 	home("gb", ["gb", "vn", "za"]);
 	server.use(

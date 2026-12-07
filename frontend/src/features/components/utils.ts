@@ -27,10 +27,12 @@ import type {
 	DataGridHandle,
 	KeptEdit,
 } from "@/components/data-grid";
+import type { EditScope } from "@/features/components/use-edit-scope";
 import {
 	CUSTOM_CONSTRAINTS,
 	GLOBAL_CONSTRAINTS,
 } from "@/features/constraints/constants";
+import { spansLines } from "@/features/constraints/constraint-fields";
 import {
 	type Attributes,
 	type Draft,
@@ -1201,25 +1203,37 @@ const readOnly = (name: string) => t`${name} is read-only`;
 /**
  * Plans the writes for pasted or typed cell text. A Results cell is listed as
  * read-only. A name is never written, and is listed only with `listUnwritable`. A
- * deleted row is listed once. A cell the text leaves as it is is neither written nor
- * listed, but is accepted, as every cell written is.
+ * deleted row is listed once. An expression over several lines, held or written, is
+ * listed. A cell the text leaves as it is is neither written nor listed, but is
+ * accepted, as every cell written is. `ruled` holds the skipped cells the type's own
+ * `rules` refused.
  */
 export function planCells(
 	cells: readonly GridCell[],
 	rows: readonly DraftRow[],
 	fields: readonly FieldDescription[],
 	series: TypeSeries,
-	checkboxesOnly = false,
-	listUnwritable = false,
+	{
+		checkboxesOnly = false,
+		listUnwritable = false,
+		rules,
+	}: {
+		checkboxesOnly?: boolean;
+		listUnwritable?: boolean;
+		// The type's own rules, which refuse a row or a field's text.
+		rules?: Pick<EditScope, "type" | "editable" | "fieldProblem">;
+	} = {},
 ): {
 	writes: CellWrite[];
 	skipped: SkippedCells[];
+	ruled: SkippedCells[];
 	accepted: { rowId: string; colId: string }[];
 } {
 	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
 	const writes: CellWrite[] = [];
 	const skipped: SkippedCells[] = [];
+	const ruled: SkippedCells[] = [];
 	const accepted: { rowId: string; colId: string }[] = [];
 	const deleted = new Map<string, SkippedCells>();
 	for (const cell of cells) {
@@ -1228,6 +1242,10 @@ export function planCells(
 		if (row === undefined) continue;
 		const skip = (reason: string) =>
 			skipped.push({ key: row.key, name: row.body.name, reason, cells: 1 });
+		const rule = (reason: string) => {
+			skip(reason);
+			ruled.push({ key: row.key, name: row.body.name, reason, cells: 1 });
+		};
 		const listDeleted = () => {
 			const listed = deleted.get(row.key);
 			if (listed === undefined) {
@@ -1252,6 +1270,14 @@ export function planCells(
 		}
 		const name = field.name;
 		const apart = heldApart(row, field, series);
+		const typed =
+			"text" in cell
+				? cell.text
+				: typeof cell.value === "string"
+					? cell.value
+					: undefined;
+		const problem =
+			typed === undefined ? undefined : rules?.fieldProblem?.(name, typed);
 		if (field.is_output) {
 			skip(readOnly(name));
 		} else if (row.status === "deleted") {
@@ -1260,6 +1286,16 @@ export function planCells(
 			skip(t`${name} is not a checkbox`);
 		} else if (apart !== undefined) {
 			skip(apart);
+		} else if (rules !== undefined && !rules.editable(row)) {
+			rule(readOnly(name));
+		} else if (
+			rules !== undefined &&
+			(spansLines(rules.type, name, row.body[name]) ||
+				spansLines(rules.type, name, typed))
+		) {
+			rule(t`${name} spans several lines`);
+		} else if (problem !== undefined) {
+			rule(problem);
 		} else if (
 			field.required === true &&
 			blank("text" in cell ? cell.text : cell.value)
@@ -1281,7 +1317,7 @@ export function planCells(
 			}
 		}
 	}
-	return { writes, skipped, accepted };
+	return { writes, skipped, ruled, accepted };
 }
 
 /**
@@ -1403,13 +1439,14 @@ export function tickedCells(
 	);
 }
 
-// Each cell of the range the draft changes, but a name: only its own Revert and Undo
-// put a rename back, which takes the references to it back too, and a held typed
-// reference at its saved text, which a Revert would only hold again.
+// Each cell of the range the draft changes, but a name, unless `names`: only its own
+// Revert and Undo put a rename back, which takes the references to it back too, and a
+// held typed reference at its saved text, which a Revert would only hold again.
 export function revertedCells(
 	{ rowIds, colIds }: CellRange,
 	rows: readonly DraftRow[],
 	revertible: (row: DraftRow, field: string) => boolean,
+	names = false,
 ): { row: DraftRow; field: string }[] {
 	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 	return rowIds.flatMap((rowId) => {
@@ -1418,7 +1455,9 @@ export function revertedCells(
 		return row.changed
 			.filter(
 				(field) =>
-					field !== "name" && colIds.includes(field) && revertible(row, field),
+					(names || field !== "name") &&
+					colIds.includes(field) &&
+					revertible(row, field),
 			)
 			.map((field) => ({ row, field }));
 	});
@@ -1611,83 +1650,21 @@ export function defaultOutputs(
 // A created row keeps its id through a rename, which changes its key.
 export const tickId = (row: DraftRow) => row.id ?? row.key;
 
-// The prefixes the old app gave a statistic column, so a column choice carries over.
+// The prefixes the old app gave a statistic column. No grid shows one now, and a stored
+// choice that names one drops it.
 const MEASURE = "measure:";
 const CUSTOM = "statistic:";
 
-export type StatisticKind = "measure" | "custom";
-
-export function statisticKind(name: string): StatisticKind | undefined {
-	if (name.startsWith(MEASURE)) return "measure";
-	if (name.startsWith(CUSTOM)) return "custom";
-	return undefined;
-}
-
 export const isStatisticName = (name: string) =>
-	statisticKind(name) !== undefined;
+	name.startsWith(MEASURE) || name.startsWith(CUSTOM);
 
-/** Whether `name` is an output of the type, a member of an output family among them, or a statistic. */
+/** Whether `name` is an output of the type, or a member of an output family. */
 export const isResultColumn = (
 	description: ComponentTypeDescription,
 	name: string,
 ) =>
-	isStatisticName(name) ||
 	description.fields.some((each) => each.is_output && each.name === name) ||
 	outputFamilyOf(description, name) !== undefined;
-
-export const measureColumn = (measure: string) => MEASURE + measure;
-
-export const customColumn = (statistic: string) => CUSTOM + statistic;
-
-// The measure or custom statistic a statistic column reads.
-export const statisticOf = (column: string) =>
-	column.slice(column.indexOf(":") + 1);
-
-export function statisticField(
-	name: string,
-	displayName: string,
-	unit: string,
-	description: string,
-): FieldDescription {
-	return {
-		name,
-		display_name: displayName,
-		...(description !== "" && { description }),
-		value_type: "float",
-		unit: unit === "" ? null : unit,
-		default: null,
-		required: null,
-		series_support: "none",
-		is_output: true,
-		kind: "result",
-		curve: null,
-		references: null,
-		default_rank: null,
-		group: null,
-		paired_input: null,
-	};
-}
-
-// `base` with each of `statistics` over it. `skip` keeps a component's statistics out,
-// not its values in `base`, which the caller leaves out itself.
-export function withStatistics(
-	base: OutputValues,
-	skip: ReadonlySet<string>,
-	...statistics: OutputValues[]
-): OutputValues {
-	const values: Record<
-		string,
-		Readonly<Record<string, number>>
-	> = Object.assign(Object.create(null), base);
-	for (const held of statistics) {
-		for (const [component, byColumn] of Object.entries(held)) {
-			if (!skip.has(component)) {
-				values[component] = { ...values[component], ...byColumn };
-			}
-		}
-	}
-	return values;
-}
 
 // What tells one failed read from another, for telling each once.
 export const signatureOf = (error: unknown) => {

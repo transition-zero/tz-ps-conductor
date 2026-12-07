@@ -2,7 +2,6 @@ import { useLingui } from "@lingui/react/macro";
 import type { DataGridEditorProps } from "@/components/data-grid";
 import { TextCellEditor } from "@/features/components/text-cell-editor";
 import { useEditScope } from "@/features/components/use-edit-scope";
-import { nameProblem } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 
 export function NameEditor({
@@ -12,7 +11,7 @@ export function NameEditor({
 	typed,
 }: DataGridEditorProps<DraftRow>) {
 	const { t } = useLingui();
-	const { rename, namesInUse, retry } = useEditScope();
+	const { rename, nameOf, nameProblem, retry } = useEditScope();
 	const own = row.body.name;
 	return (
 		<TextCellEditor<string>
@@ -21,8 +20,9 @@ export function NameEditor({
 			typed={typed}
 			cell={cell}
 			check={(text) => {
-				const error = nameProblem(text, own, namesInUse(row.key));
-				return error === undefined ? { value: text.trim() } : { error };
+				const name = nameOf(text);
+				const error = nameProblem(name, row);
+				return error === undefined ? { value: name } : { error };
 			}}
 			onCommit={(name) => {
 				if (name === own) {

@@ -219,14 +219,17 @@ export interface DataGridProps<TRow> {
 	// top-left or the focused cell, and how many fell past the grid's edge.
 	// Returns the cells it took, which the grid then selects, and whether any value
 	// changed, which is when a model update follows. A write still in flight answers
-	// with a promise; the grid selects once it settles, unless the range has moved on.
+	// with a promise, which may name the cells the write kept in place of `cells`; the
+	// grid selects once it settles, unless the range or focus has moved on.
 	onPaste?: (
 		cells: PastedCell[],
 		dropped: number,
 	) =>
 		| {
 				cells: readonly { rowId: string; colId: string }[];
-				wrote: boolean | Promise<boolean>;
+				wrote:
+					| boolean
+					| Promise<boolean | readonly { rowId: string; colId: string }[]>;
 		  }
 		| undefined;
 	// A paste on one cell, by key or menu, with no block selected, that the page takes
@@ -404,6 +407,8 @@ export function DataGrid<TRow>({
 	useLayoutEffect(() => {
 		latestTakePaste.current = takePaste;
 	});
+	// Counts the pastes, so one whose write settles after a later paste's selects nothing.
+	const pastes = useRef(0);
 	// A menu Paste takes its target when the menu opens and lays out its cells once
 	// the clipboard is read, by when a sort, filter or hidden column may have moved them.
 	const paste =
@@ -425,6 +430,7 @@ export function DataGrid<TRow>({
 			}
 			const written = onPaste(cells, dropped);
 			if (written === undefined) return;
+			const pasted = ++pastes.current;
 			const { wrote } = written;
 			if (typeof wrote === "boolean") {
 				range.select(written.cells, wrote);
@@ -432,8 +438,14 @@ export function DataGrid<TRow>({
 			}
 			const before = JSON.stringify(range.current());
 			void wrote.then((landed) => {
-				if (JSON.stringify(range.current()) === before)
-					range.select(written.cells, landed);
+				if (
+					pasted !== pastes.current ||
+					JSON.stringify(range.current()) !== before ||
+					root.current?.contains(document.activeElement) !== true
+				)
+					return;
+				if (typeof landed === "boolean") range.select(written.cells, landed);
+				else range.select(landed, landed.length > 0);
 			});
 		});
 	const editorContext = useMemo(
@@ -664,7 +676,10 @@ export function DataGrid<TRow>({
 					? 0
 					: EMPTY_BODY
 				: count * api.getSizesForCurrentTheme().rowHeight;
-		const below = pinned * api.getSizesForCurrentTheme().rowHeight;
+		const below =
+			root.current?.querySelector<HTMLElement>(
+				".ag-grid-pinned-bottom-rows-container",
+			)?.offsetHeight ?? 0;
 		setRowsHeight(header.offsetHeight + body + below + scrollbar);
 	};
 	const latestFit = useRef(fitToRows);

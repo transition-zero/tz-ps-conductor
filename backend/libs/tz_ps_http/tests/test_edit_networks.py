@@ -75,7 +75,7 @@ def test_three_changes_in_one_call_make_one_version(
     assert saved["created"] is True
     assert _version_numbers(held_network) == [1, 2]
     listed = _content(call_tool("list_versions", _NETWORK))
-    first, second = (version["version_id"] for version in listed["versions"])
+    second, first = (version["version_id"] for version in listed["versions"])
     assert second == saved["version_id"]
     difference = _content(
         call_tool(
@@ -83,12 +83,13 @@ def test_three_changes_in_one_call_make_one_version(
             {**_NETWORK, "from_version_id": first, "to_version_id": second},
         )
     )
-    changed = {
-        (token, component["name"])
-        for token, compared in difference["components"].items()
-        for component in compared["changed"]
-    }
-    assert changed == {("generators", "solar"), ("generators", "wind"), ("buses", "lisbon")}
+    assert [
+        (change["group"], change["change"], change["name"]) for change in difference["changes"]
+    ] == [
+        ("buses", "changed", "lisbon"),
+        ("generators", "changed", "solar"),
+        ("generators", "changed", "wind"),
+    ]
 
 
 def test_a_stale_expected_version_is_refused_naming_the_current_version(
@@ -791,3 +792,219 @@ def test_copy_component_values_refuses_an_attribute_the_target_type_does_not_dec
     assert result.is_error
     assert "p_max_pux" in _text(result)
     assert _version_numbers(held_network) == [1]
+
+
+def _save_three_edits(call_tool: CallTool) -> dict[str, Any]:
+    """Three more versions of the held network, and the arguments that compare its first
+    version with its last: two buses added, a generator removed, a generator changed and
+    a series added."""
+    first = Project.get("iberia").get_network_record("zonal").version.version_id
+    _content(
+        _edit(
+            call_tool,
+            "add_components",
+            {
+                **_NETWORK,
+                "components": [{"type": "Bus", "name": "porto"}, {"type": "Bus", "name": "faro"}],
+            },
+        )
+    )
+    _content(
+        _edit(
+            call_tool,
+            "remove_components",
+            {**_NETWORK, "components": [{"type": "Generator", "name": "wind"}]},
+        )
+    )
+    _content(
+        _edit(
+            call_tool,
+            "update_components",
+            {
+                **_NETWORK,
+                "components": [
+                    {"type": "Generator", "name": "solar", "attributes": {"p_nom": 120.0}}
+                ],
+            },
+        )
+    )
+    _write_series(call_tool, "Load", "p_set", "demand", [1.0, 2.0, 3.0])
+    last = Project.get("iberia").get_network_record("zonal").version.version_id
+    return {**_NETWORK, "from_version_id": str(first), "to_version_id": str(last)}
+
+
+_BUSES_ADDED = [
+    {"group": "buses", "change": "added", "name": "faro"},
+    {"group": "buses", "change": "added", "name": "porto"},
+]
+_GENERATOR_REMOVED = {"group": "generators", "change": "removed", "name": "wind"}
+_GENERATOR_CHANGED = {
+    "group": "generators",
+    "change": "changed",
+    "name": "solar",
+    "fields": [{"field": "p_nom", "from_value": 100.0, "to_value": 120.0}],
+}
+_SERIES_ADDED = {
+    "group": "series",
+    "change": "added",
+    "type": "loads",
+    "attribute": "p_set",
+    "component": "demand",
+}
+
+
+def test_list_versions_answers_the_newest_version_first(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    _save_three_edits(call_tool)
+
+    # Act
+    listed = _content(call_tool("list_versions", _NETWORK))
+
+    # Assert
+    assert (listed["project"], listed["name"]) == ("iberia", "zonal")
+    assert [version["version_number"] for version in listed["versions"]] == [5, 4, 3, 2, 1]
+    assert (listed["total"], listed["offset"], listed["next_offset"]) == (5, 0, None)
+
+
+def test_list_versions_answers_the_page_that_limit_and_offset_name(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    _save_three_edits(call_tool)
+
+    # Act
+    listed = _content(call_tool("list_versions", {**_NETWORK, "limit": 2, "offset": 1}))
+
+    # Assert
+    assert [version["version_number"] for version in listed["versions"]] == [4, 3]
+    assert (listed["total"], listed["offset"], listed["next_offset"]) == (5, 1, 3)
+
+
+def test_list_versions_answers_only_the_versions_whose_page_fits_the_byte_cap(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    _save_three_edits(call_tool)
+    whole = _content(call_tool("list_versions", _NETWORK))
+    cap = tool_support.calculate_response_bytes(whole) - 1
+
+    # Act
+    capped = _content(call_tool("list_versions", _NETWORK, max_response_bytes=cap))
+
+    # Assert
+    assert capped["versions"] == whole["versions"][:4]
+    assert (capped["next_offset"], capped["total"]) == (4, 5)
+
+
+def test_compare_versions_answers_each_change_as_a_row_and_counts_them_by_group(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    arguments = _save_three_edits(call_tool)
+
+    # Act
+    difference = _content(call_tool("compare_versions", arguments))
+
+    # Assert
+    assert difference["changes"] == [
+        *_BUSES_ADDED,
+        _GENERATOR_REMOVED,
+        _GENERATOR_CHANGED,
+        _SERIES_ADDED,
+    ]
+    assert difference["counts"] == {
+        "buses": {"added": 2},
+        "generators": {"removed": 1, "changed": 1},
+        "series": {"added": 1},
+    }
+    assert (difference["total"], difference["offset"], difference["next_offset"]) == (5, 0, None)
+
+
+def test_compare_versions_lists_a_constraint_by_name_in_its_own_group(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    first = held_network.get_network_record("zonal").version.version_id
+    constraint = {"name": "solar_cap", "expression": "sum(Generator.p_nom) <= 500"}
+    saved = _content(
+        _edit(call_tool, "update_constraints", {**_NETWORK, "constraints": [constraint]})
+    )
+
+    # Act
+    difference = _content(
+        call_tool(
+            "compare_versions",
+            {**_NETWORK, "from_version_id": str(first), "to_version_id": saved["version_id"]},
+        )
+    )
+
+    # Assert
+    assert difference["changes"] == [
+        {"group": "custom_constraints", "change": "added", "name": "solar_cap"}
+    ]
+    assert difference["counts"] == {"custom_constraints": {"added": 1}}
+
+
+def test_compare_versions_keeps_the_changes_of_the_group_it_is_given(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    arguments = _save_three_edits(call_tool)
+
+    # Act
+    difference = _content(call_tool("compare_versions", {**arguments, "group": "Generator"}))
+
+    # Assert
+    assert difference["changes"] == [_GENERATOR_REMOVED, _GENERATOR_CHANGED]
+    assert difference["total"] == 2
+    assert set(difference["counts"]) == {"buses", "generators", "series"}
+
+
+def test_compare_versions_refuses_an_unknown_group_and_names_the_groups_it_takes(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    arguments = _save_three_edits(call_tool)
+
+    # Act
+    result = call_tool("compare_versions", {**arguments, "group": "constraints"})
+
+    # Assert
+    assert result.is_error
+    assert _text(result).endswith(
+        "'constraints' is not a group of changes; send a component type, or 'series' or "
+        "'custom_constraints'"
+    )
+
+
+def test_compare_versions_answers_the_page_that_limit_and_offset_name(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    arguments = _save_three_edits(call_tool)
+
+    # Act
+    difference = _content(call_tool("compare_versions", {**arguments, "limit": 2, "offset": 1}))
+
+    # Assert
+    assert difference["changes"] == [_BUSES_ADDED[1], _GENERATOR_REMOVED]
+    assert (difference["total"], difference["offset"], difference["next_offset"]) == (5, 1, 3)
+
+
+def test_compare_versions_answers_only_the_changes_whose_page_fits_the_byte_cap(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    arguments = _save_three_edits(call_tool)
+    whole = _content(call_tool("compare_versions", arguments))
+    cap = tool_support.calculate_response_bytes(whole) - 1
+
+    # Act
+    capped = _content(call_tool("compare_versions", arguments, max_response_bytes=cap))
+
+    # Assert
+    assert capped["changes"] == [*_BUSES_ADDED, _GENERATOR_REMOVED, _GENERATOR_CHANGED]
+    assert (capped["next_offset"], capped["total"]) == (4, 5)
+    assert capped["counts"] == whole["counts"]

@@ -23,6 +23,7 @@ import {
 } from "@/features/components/range-column";
 import { SkippedList } from "@/features/components/skipped-list";
 import type {
+	CellsSettled,
 	EditScope,
 	WriteUndo,
 } from "@/features/components/use-edit-scope";
@@ -40,6 +41,11 @@ import {
 	tickedCells,
 	tickId,
 } from "@/features/components/utils";
+import {
+	breaksInPaste,
+	isExpressionField,
+	isMultilineField,
+} from "@/features/constraints/constraint-fields";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
 	axisFingerprint,
@@ -55,6 +61,9 @@ interface Written {
 	count: number;
 	undo: WriteUndo | undefined;
 	skipped: SkippedCells[];
+	// Of `skipped`, the cells the type's own rules refused, as a replay can.
+	ruled: SkippedCells[];
+	settled?: Promise<CellsSettled>;
 }
 
 type SetCells = (range: CellRange, text: string) => void;
@@ -96,7 +105,12 @@ export interface RangeWrites {
 		cells: PastedCell[],
 		dropped: number,
 	) =>
-		| { cells: { rowId: string; colId: string }[]; wrote: boolean }
+		| {
+				cells: { rowId: string; colId: string }[];
+				wrote:
+					| boolean
+					| Promise<boolean | readonly { rowId: string; colId: string }[]>;
+		  }
 		| undefined;
 	space: (range: CellRange) => boolean;
 	menuItems: (range: CellRange) => DataGridMenuItem[][];
@@ -175,12 +189,14 @@ export function useRangeWrites({
 			generation,
 		};
 	});
-	useLayoutEffect(
-		() => () => {
+	const left = useRef(false);
+	useLayoutEffect(() => {
+		left.current = false;
+		return () => {
+			left.current = true;
 			shown.current = { ...shown.current, editing: undefined };
-		},
-		[],
-	);
+		};
+	}, []);
 	// Each toast whose Undo still works, to its watch's unsubscribe. A closed toast
 	// stays mounted through its exit, so its Undo checks it is still here.
 	const undos = useRef(new Map<string, () => void>());
@@ -215,10 +231,23 @@ export function useRangeWrites({
 		[referenced],
 	);
 	const names = useReferenceNames(editing, read).get(referenced?.name ?? "");
-	const column = useMemo(
-		() => rangeColumn(columns, fields, tokens, i18n, names),
-		[columns, fields, tokens, i18n, names],
-	);
+	const type = editing?.type ?? "";
+	const column = useMemo(() => {
+		const found = rangeColumn(columns, fields, tokens, i18n, names);
+		const [name] = columns.filter(
+			(colId) =>
+				isExpressionField(type, colId) || isMultilineField(type, colId),
+		);
+		return found?.kind !== "text" || name === undefined
+			? found
+			: {
+					...found,
+					pasteCheck: (text: string) =>
+						breaksInPaste(type, name, text)
+							? t`${name} spans several lines`
+							: undefined,
+				};
+	}, [columns, fields, tokens, i18n, names, type, t]);
 	const target = useMemo(
 		() =>
 			setting === undefined || column === undefined
@@ -235,22 +264,24 @@ export function useRangeWrites({
 		listUnwritable = false,
 	): Written => {
 		const now = shown.current;
-		const { writes, skipped, accepted } = planCells(
+		const { writes, skipped, ruled, accepted } = planCells(
 			cells,
 			now.rows,
 			now.fields,
 			now.series,
-			checkboxesOnly,
-			listUnwritable,
+			{ checkboxesOnly, listUnwritable, rules: now.editing ?? editing },
 		);
+		const result =
+			writes.length > 0
+				? (now.editing ?? editing).editCells(writes)
+				: undefined;
 		return {
 			written: accepted,
 			count: writes.length,
-			undo:
-				writes.length > 0
-					? (now.editing ?? editing).editCells(writes)
-					: undefined,
+			undo: result?.undo,
 			skipped: [...fromSource, ...skipped],
+			ruled,
+			settled: result?.settled,
 		};
 	};
 	const warn = (
@@ -278,10 +309,13 @@ export function useRangeWrites({
 	// empties it.
 	const announce = (
 		title: string,
-		{ count, undo, skipped }: Written,
+		{ count, undo: held, skipped }: Written,
 		note?: string,
 	) => {
-		if (count === 0) {
+		// A write that settles late can find its step already replaced, or its page gone,
+		// where only what it left out is still worth saying.
+		const undo = held?.current() ? held : undefined;
+		if (count === 0 || left.current) {
 			warn(skipped, note);
 			return;
 		}
@@ -321,6 +355,22 @@ export function useRangeWrites({
 			);
 		}
 	};
+	// The write as it settled, the cells it refused listed with those it skipped.
+	const once = (written: Written, then: (settled: Written) => void) => {
+		if (written.settled === undefined) {
+			then(written);
+			return;
+		}
+		void written.settled.then(({ count, refused }) => {
+			then({
+				...written,
+				count,
+				undo: count === 0 ? undefined : written.undo,
+				skipped: [...written.skipped, ...refused],
+				ruled: [...written.ruled, ...refused],
+			});
+		});
+	};
 	const allCells = ({ rowIds, colIds }: CellRange, text: string) =>
 		rowIds.flatMap((rowId) => colIds.map((colId) => ({ rowId, colId, text })));
 	const holdsTrueFalse = (range: CellRange) =>
@@ -332,8 +382,9 @@ export function useRangeWrites({
 		);
 	const tick = (range: CellRange, mode: boolean | "toggle") => {
 		const cells = tickedCells(range, rows, fields, series, mode);
-		const written = write(cells, [], true, true);
-		warn(written.skipped, undefined, written.count > 0);
+		once(write(cells, [], true, true), ({ skipped, count }) =>
+			warn(skipped, undefined, count > 0),
+		);
 	};
 
 	const seriesCells = ({ rowIds, colIds }: CellRange) => {
@@ -423,9 +474,12 @@ export function useRangeWrites({
 		});
 	};
 
+	// Text set into a range says nothing of a cell that does not take it, once any
+	// does, but lists a cell the type's own rules refused.
 	const set: SetCells = (range, text) => {
-		const written = write(allCells(range, text));
-		if (written.count === 0) warn(written.skipped);
+		once(write(allCells(range, text)), ({ skipped, ruled, count }) =>
+			warn(count === 0 ? skipped : ruled, undefined, count > 0),
+		);
 	};
 
 	return {
@@ -449,20 +503,23 @@ export function useRangeWrites({
 				),
 			);
 			if (!marks && removed.length > 0) removeSeriesCells(removed);
-			warn(written.skipped, undefined, written.count > 0);
+			once(written, ({ skipped, count }) =>
+				warn(skipped, undefined, count > 0),
+			);
 		},
 		set,
 		fillDown: (range) => {
 			const filled = filledCells(range, rows, fields, series);
-			const written = write(filled.cells, filled.skipped);
-			const { count } = written;
-			announce(
-				plural(count, {
-					one: "Filled # cell",
-					other: "Filled # cells",
-				}),
-				written,
-			);
+			once(write(filled.cells, filled.skipped), (written) => {
+				const { count } = written;
+				announce(
+					plural(count, {
+						one: "Filled # cell",
+						other: "Filled # cells",
+					}),
+					written,
+				);
+			});
 		},
 		paste: (cells, dropped) => {
 			if (
@@ -477,21 +534,33 @@ export function useRangeWrites({
 				false,
 				true,
 			);
-			const { count } = written;
-			announce(
-				plural(count, {
-					one: "Pasted into # cell",
-					other: "Pasted into # cells",
-				}),
-				written,
-				dropped > 0
-					? plural(dropped, {
-							one: "# pasted cell past the grid's edge left out.",
-							other: "# pasted cells past the grid's edge left out.",
-						})
-					: undefined,
-			);
-			return { cells: written.written, wrote: count > 0 };
+			once(written, (settled) => {
+				const { count } = settled;
+				announce(
+					plural(count, {
+						one: "Pasted into # cell",
+						other: "Pasted into # cells",
+					}),
+					settled,
+					dropped > 0
+						? plural(dropped, {
+								one: "# pasted cell past the grid's edge left out.",
+								other: "# pasted cells past the grid's edge left out.",
+							})
+						: undefined,
+				);
+			});
+			return {
+				cells: written.written,
+				wrote:
+					written.settled?.then(({ count, refused }) =>
+						count === 0
+							? []
+							: written.written.filter(
+									({ rowId }) => !refused.some(({ key }) => key === rowId),
+								),
+					) ?? written.count > 0,
+			};
 		},
 		space: (range) => {
 			if (!holdsTrueFalse(range)) return false;
@@ -499,7 +568,12 @@ export function useRangeWrites({
 			return true;
 		},
 		menuItems: (range) => {
-			const reverted = revertedCells(range, rows, editing.revertible);
+			const reverted = revertedCells(
+				range,
+				rows,
+				editing.revertible,
+				editing.revertsNames,
+			);
 			const ticks = holdsTrueFalse(range);
 			const spaced = !ticks || spaceTicks(range, rows, fields, series);
 			const space = t`Space`;

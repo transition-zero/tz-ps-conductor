@@ -23,6 +23,7 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -31,6 +32,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
+
 import { figureHash, server, figures as serverFigures } from "@/test/server";
 
 const NETWORK = "/projects/gb/networks/zonal";
@@ -125,6 +127,7 @@ function carrier(
 }
 
 beforeEach(() => {
+	overviewReads();
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",

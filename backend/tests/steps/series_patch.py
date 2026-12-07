@@ -251,6 +251,12 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert _fetch_network(lifecycle_context)["version_id"] == lifecycle_context.version_id
 
 
+@then("the network is no longer at the version that was remembered")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.version_id, "no version was remembered"
+    assert _fetch_network(lifecycle_context)["version_id"] != lifecycle_context.version_id
+
+
 @then(parsers.parse('the {kind} body for "{name}" carries a {attribute} of {value:g}'))
 def _(
     lifecycle_context: LifecycleContext, kind: str, name: str, attribute: str, value: float

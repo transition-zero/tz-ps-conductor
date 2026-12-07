@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
 
+export interface ChartReading {
+	title: string;
+	value: number | undefined;
+}
+
 export type ChartType =
 	| "column"
 	| "stacked-column"
@@ -104,6 +109,11 @@ export interface ChartProps extends PanelProps {
 	maxHeight?: number;
 	/** The position under the pointer or chosen by key, as an index into `positions`. */
 	onHover?: (position: number | null) => void;
+	/**
+	 * Set, the chart draws no readout of its own and hands the compact one's reading here
+	 * instead, for a host to show beside the chart; null once nothing is hovered.
+	 */
+	onReading?: (reading: ChartReading | null) => void;
 	/**
 	 * False leaves out the chart's own time window control, for a caller that places
 	 * `ChartTimeWindow` beside the chart under one `ChartStoreContext`.
