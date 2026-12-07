@@ -3,20 +3,15 @@ import {
 	getNetworkOutputSeriesCsv,
 	getNetworkSeriesCsv,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { track } from "@/features/product-tips/track";
 import { seriesTable } from "@/features/series/utils";
 import { problemOf } from "@/lib/errors";
 import { saveFile } from "@/lib/save-file";
 import { Button } from "@/ui/button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu";
-import { ChevronDown, Download } from "@/ui/icons";
+import { Download } from "@/ui/icons";
 import { toast } from "@/ui/toast";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 export interface SeriesPageDownloadProps {
 	project: string;
@@ -47,9 +42,9 @@ export function SeriesPageDownload({
 	unsaved,
 	ready,
 }: SeriesPageDownloadProps) {
-	const { t, i18n } = useLingui();
+	const { t } = useLingui();
+	const id = useId();
 	const [busy, setBusy] = useState(false);
-	const count = i18n.number(components.length);
 	const download = async () => {
 		setBusy(true);
 		try {
@@ -75,28 +70,36 @@ export function SeriesPageDownload({
 			setBusy(false);
 		}
 	};
+	const reason = unsaved ? t`Save the draft before downloading.` : undefined;
 	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger
-				render={<Button variant="outline" disabled={busy} />}
-			>
-				<Download />
-				{t`Download`}
-				<ChevronDown className="text-muted-foreground" />
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end">
-				<DropdownMenuItem
-					disabled={!ready || unsaved || components.length === 0}
-					onClick={() => void download()}
+		<>
+			{reason !== undefined && (
+				<span id={`${id}-reason`} hidden>
+					{reason}
+				</span>
+			)}
+			<Tooltip disabled={reason === undefined}>
+				<TooltipTrigger
+					render={
+						// A native disabled button takes no pointer, so its reason could not
+						// be shown.
+						<Button
+							variant="outline"
+							disabled={busy || !ready || unsaved || components.length === 0}
+							focusableWhenDisabled
+							aria-describedby={
+								reason === undefined ? undefined : `${id}-reason`
+							}
+							className="border-primary text-primary hover:text-primary aria-disabled:opacity-50"
+							onClick={() => void download()}
+						/>
+					}
 				>
-					{t`CSV of the ${count} matched`}
-				</DropdownMenuItem>
-				{unsaved && (
-					<p className="max-w-60 px-2 py-1.5 text-foreground-secondary text-xs">
-						{t`Save the draft before downloading.`}
-					</p>
-				)}
-			</DropdownMenuContent>
-		</DropdownMenu>
+					<Download />
+					{t`Download CSV`}
+				</TooltipTrigger>
+				<TooltipContent>{reason}</TooltipContent>
+			</Tooltip>
+		</>
 	);
 }

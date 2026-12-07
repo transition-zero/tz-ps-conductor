@@ -315,7 +315,7 @@ test("choosing another attribute shows its series from the first page", async ()
 	// Act
 	await user.click(screen.getByRole("combobox", { name: "Attribute" }));
 	await user.click(
-		await screen.findByRole("option", { name: "marginal_cost · none" }),
+		await screen.findByRole("option", { name: "marginal_cost" }),
 	);
 
 	// Assert
@@ -337,7 +337,37 @@ test("without an attribute, the page shows the first holding a series", async ()
 
 	// Assert
 	expect(screen.getByRole("combobox", { name: "Attribute" })).toHaveTextContent(
-		"p_max_pu · 3 series",
+		/^p_max_pu\W*$/,
+	);
+	expect(screen.getByText("3 series")).toBeVisible();
+});
+
+test("the attribute's list names each attribute, with no counts", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrangeSolved();
+	countReads();
+	await open(`${PAGE}?attribute=p_max_pu`);
+
+	// Act
+	await user.click(screen.getByRole("combobox", { name: "Attribute" }));
+
+	// Assert
+	expect(
+		(await screen.findAllByRole("option")).map((each) => each.textContent),
+	).toEqual(["p_max_pu", "marginal_cost", "p"]);
+});
+
+test("Import a sheet is the primary action", async () => {
+	// Arrange
+	countReads();
+
+	// Act
+	await open();
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Import a sheet" })).toHaveClass(
+		"bg-primary",
 	);
 });
 
@@ -602,7 +632,7 @@ test("an output is read from the solve's results, read-only and without the seri
 	expect(await screen.findByText(/^Output of run /)).toBeVisible();
 	expect(screen.queryByRole("combobox", { name: "Series" })).toBeNull();
 	expect(screen.getByRole("combobox", { name: "Attribute" })).toHaveTextContent(
-		"p · output",
+		/^p\W*$/,
 	);
 	expect(screen.getByText("Generators 1 to 5 of 5")).toBeVisible();
 });
@@ -626,10 +656,7 @@ test("Download writes the CSV of every matched component at the shown version", 
 	expect(screen.getByText("Page 1 of 2")).toBeVisible();
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
-	await user.click(
-		await screen.findByRole("menuitem", { name: "CSV of the 10 matched" }),
-	);
+	await user.click(screen.getByRole("button", { name: "Download CSV" }));
 
 	// Assert
 	await waitFor(() => expect(downloads).toHaveLength(1));
@@ -661,10 +688,7 @@ test("Download sends results_exported once the file is saved, and nothing when t
 	await open(`${PAGE}?attribute=p_max_pu`);
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
-	await user.click(
-		await screen.findByRole("menuitem", { name: /^CSV of the \d+ matched$/ }),
-	);
+	await user.click(screen.getByRole("button", { name: "Download CSV" }));
 
 	// Assert
 	expect(
@@ -679,10 +703,7 @@ test("Download sends results_exported once the file is saved, and nothing when t
 				}) as never,
 		),
 	);
-	await user.click(screen.getByRole("button", { name: "Download" }));
-	await user.click(
-		await screen.findByRole("menuitem", { name: /^CSV of the \d+ matched$/ }),
-	);
+	await user.click(screen.getByRole("button", { name: "Download CSV" }));
 	await waitFor(() => expect(downloads).toHaveLength(1));
 	expect(track.mock.calls).toEqual([
 		["results_exported", { what: "series", table: "generator.p_max_pu" }],
@@ -731,10 +752,7 @@ test("an output named with dimensions is tabled under its base name", async () =
 	await open(`${PAGE}?attribute=${encodeURIComponent(attribute)}&${Z1}`);
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
-	await user.click(
-		await screen.findByRole("menuitem", { name: /^CSV of the \d+ matched$/ }),
-	);
+	await user.click(screen.getByRole("button", { name: "Download CSV" }));
 
 	// Assert
 	await waitFor(() => expect(downloads).toHaveLength(1));
@@ -759,10 +777,7 @@ test("an output's Download writes the solve's CSV", async () => {
 	await open(`${PAGE}?attribute=p&${Z1}`);
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
-	await user.click(
-		await screen.findByRole("menuitem", { name: "CSV of the 5 matched" }),
-	);
+	await user.click(screen.getByRole("button", { name: "Download CSV" }));
 
 	// Assert
 	await waitFor(() => expect(downloads).toHaveLength(1));
@@ -786,12 +801,17 @@ test("the draft's edits show on the page, and its Download waits for them to be 
 	// Assert
 	await waitFor(() => expect(cell("1", "G02")).toHaveTextContent("0.9"));
 	expect(cell("0", "G02")).toHaveTextContent("0.2");
-	await user.click(screen.getByRole("button", { name: "Download" }));
-	const item = await screen.findByRole("menuitem", {
-		name: "CSV of the 10 matched",
-	});
-	expect(item).toHaveAttribute("aria-disabled", "true");
-	expect(screen.getByText("Save the draft before downloading.")).toBeVisible();
+	const download = screen.getByRole("button", { name: "Download CSV" });
+	expect(download).toHaveAttribute("aria-disabled", "true");
+	expect(download).toHaveAccessibleDescription(
+		"Save the draft before downloading.",
+	);
+	await user.hover(download);
+	await waitFor(() =>
+		expect(
+			screen.getAllByText("Save the draft before downloading."),
+		).toHaveLength(2),
+	);
 });
 
 test("axe finds nothing on the page", async () => {
@@ -948,8 +968,9 @@ test("a series the draft removes is unset: not counted, not read, and blank", as
 	await waitFor(() => expect(reads).toHaveLength(1));
 	expect(reads[0]?.searchParams.getAll("component")).toEqual(["G05"]);
 	expect(screen.getByRole("combobox", { name: "Attribute" })).toHaveTextContent(
-		"p_max_pu · 2 series",
+		/^p_max_pu\W*$/,
 	);
+	expect(screen.getByText("2 series")).toBeVisible();
 	expect(cell("0", "G02")).toHaveTextContent("");
 	expect(
 		screen.getByText("Generators 1 to 8 of 9 · 2 hold a series"),
@@ -982,7 +1003,6 @@ test("a static value the draft edits shows as edited", async () => {
 
 test("a component the draft renames keeps Download off until saved", async () => {
 	// Arrange
-	const user = userEvent.setup();
 	countReads();
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 		baseVersion: "v7",
@@ -997,15 +1017,15 @@ test("a component the draft renames keeps Download off until saved", async () =>
 		],
 		series: {},
 	});
-	await open(`${PAGE}?attribute=p_max_pu&name=G06`);
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
+	await open(`${PAGE}?attribute=p_max_pu&name=G06`);
 
 	// Assert
-	expect(
-		await screen.findByRole("menuitem", { name: "CSV of the 1 matched" }),
-	).toHaveAttribute("aria-disabled", "true");
+	expect(screen.getByRole("button", { name: "Download CSV" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 });
 
 test("an output that is a single value has no page, whatever its results hold", async () => {
@@ -1075,8 +1095,9 @@ test("a port-family member's series has its page", async () => {
 	await waitFor(() => expect(reads).toHaveLength(1));
 	expect(reads[0]?.searchParams.get("attribute")).toBe("efficiency2");
 	expect(screen.getByRole("combobox", { name: "Attribute" })).toHaveTextContent(
-		"efficiency2 · 1 series",
+		/^efficiency2\W*$/,
 	);
+	expect(screen.getByText("1 series")).toBeVisible();
 });
 
 const YEAR = Array.from({ length: 8760 }, (_, index) =>
@@ -1170,7 +1191,6 @@ test("a timestep with zero seconds reads in the app's form", async () => {
 
 test("Download waits for the series index the matches depend on", async () => {
 	// Arrange
-	const user = userEvent.setup();
 	countReads();
 	server.use(
 		getGetNetworkSeriesIndexMockHandler(async () => {
@@ -1178,23 +1198,22 @@ test("Download waits for the series index the matches depend on", async () => {
 			return { version_id: "v7", series: {} };
 		}),
 	);
+
+	// Act
 	await renderWithRouter({
 		initialLocation: `${PAGE}?attribute=p_max_pu&series=without`,
 	});
 	await screen.findByRole("combobox", { name: "Attribute" });
 
-	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
-
 	// Assert
-	expect(
-		await screen.findByRole("menuitem", { name: /^CSV of the/ }),
-	).toHaveAttribute("aria-disabled", "true");
+	expect(screen.getByRole("button", { name: "Download CSV" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 });
 
 test("Download stays off when the series index cannot be read", async () => {
 	// Arrange
-	const user = userEvent.setup();
 	countReads();
 	server.use(
 		getGetNetworkSeriesIndexMockHandler(() => {
@@ -1207,18 +1226,18 @@ test("Download stays off when the series index cannot be read", async () => {
 			);
 		}),
 	);
+
+	// Act
 	await renderWithRouter({
 		initialLocation: `${PAGE}?attribute=p_max_pu&series=without`,
 	});
 	await screen.findByRole("alert");
 
-	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
-
 	// Assert
-	expect(
-		await screen.findByRole("menuitem", { name: /^CSV of the/ }),
-	).toHaveAttribute("aria-disabled", "true");
+	expect(screen.getByRole("button", { name: "Download CSV" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 });
 
 test("components named constructor and __proto__ keep their own values", async () => {
@@ -1292,7 +1311,7 @@ test("a port-family member the index holds is offered and chosen by default", as
 	expect(reads[0]?.searchParams.get("attribute")).toBe("efficiency2");
 	await userEvent.click(screen.getByRole("combobox", { name: "Attribute" }));
 	expect(
-		await screen.findByRole("option", { name: "efficiency2 · 1 series" }),
+		await screen.findByRole("option", { name: "efficiency2" }),
 	).toBeVisible();
 });
 
@@ -1321,8 +1340,9 @@ test("an attribute whose every series the draft removes is not the default", asy
 	await waitFor(() =>
 		expect(
 			screen.getByRole("combobox", { name: "Attribute" }),
-		).toHaveTextContent("marginal_cost · 1 series"),
+		).toHaveTextContent(/^marginal_cost\W*$/),
 	);
+	expect(screen.getByText("1 series")).toBeVisible();
 });
 
 test("a label that starts with a date but is no timestep is shown as it is", async () => {
@@ -1416,7 +1436,7 @@ test("an output whose results go after a solve falls back to the default attribu
 		`${PAGE}?attribute=p&page=2`,
 	);
 	expect(screen.getByRole("combobox", { name: "Attribute" })).toHaveTextContent(
-		"p · output",
+		/^p\W*$/,
 	);
 	arrange({
 		fields: { generators: FIELDS },
@@ -1433,7 +1453,7 @@ test("an output whose results go after a solve falls back to the default attribu
 	await waitFor(() =>
 		expect(
 			screen.getByRole("combobox", { name: "Attribute" }),
-		).toHaveTextContent("p_max_pu · 3 series"),
+		).toHaveTextContent(/^p_max_pu\W*$/),
 	);
 	await waitFor(() => expect(searchOf(router).has("attribute")).toBe(false));
 	expect(searchOf(router).has("page")).toBe(false);
@@ -1544,20 +1564,28 @@ test("an output's Download counts only the matched components that hold it", asy
 		timesteps: LABELS,
 	});
 	countReads(getGetNetworkOutputSeriesMockHandler);
+	const asked: SeriesCsvSelection[] = [];
+	server.use(
+		getGetNetworkOutputSeriesCsvMockHandler(async ({ request }) => {
+			asked.push((await request.json()) as SeriesCsvSelection);
+			return new HttpResponse("timestep,G01\n", {
+				headers: { "content-type": "text/csv" },
+			}) as never;
+		}),
+	);
 	await open(`${PAGE}?attribute=p&name=G0`);
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
+	await user.click(screen.getByRole("button", { name: "Download CSV" }));
 
 	// Assert
-	expect(
-		await screen.findByRole("menuitem", { name: "CSV of the 2 matched" }),
-	).not.toHaveAttribute("aria-disabled", "true");
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(asked[0]?.components).toEqual(["G01", "G03"]);
+	expect(screen.getByText("2 series")).toBeVisible();
 });
 
 test("an output's Download is off when no matched component holds it", async () => {
 	// Arrange
-	const user = userEvent.setup();
 	arrange({
 		fields: { generators: FIELDS },
 		rows: { generators: GENERATORS },
@@ -1568,15 +1596,15 @@ test("an output's Download is off when no matched component holds it", async () 
 		timesteps: LABELS,
 	});
 	countReads(getGetNetworkOutputSeriesMockHandler);
-	await open(`${PAGE}?attribute=p&name=G1`);
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
+	await open(`${PAGE}?attribute=p&name=G1`);
 
 	// Assert
-	expect(
-		await screen.findByRole("menuitem", { name: "CSV of the 0 matched" }),
-	).toHaveAttribute("aria-disabled", "true");
+	expect(screen.getByRole("button", { name: "Download CSV" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 });
 
 test("a component the draft deletes counts toward no attribute", async () => {
@@ -1611,12 +1639,13 @@ test("a component the draft deletes counts toward no attribute", async () => {
 	await waitFor(() =>
 		expect(
 			screen.getByRole("combobox", { name: "Attribute" }),
-		).toHaveTextContent("marginal_cost · 1 series"),
+		).toHaveTextContent(/^marginal_cost\W*$/),
 	);
 	await userEvent.click(screen.getByRole("combobox", { name: "Attribute" }));
-	expect(
-		await screen.findByRole("option", { name: "p_max_pu · none" }),
-	).toBeVisible();
+	await userEvent.click(
+		await screen.findByRole("option", { name: "p_max_pu" }),
+	);
+	expect(await screen.findByText("0 series")).toBeVisible();
 });
 
 test("one series' key in the grid is the chart line's colour", async () => {
@@ -1679,7 +1708,7 @@ test("a page step that first finds the output gone shows the default attribute, 
 	await waitFor(() =>
 		expect(
 			screen.getByRole("combobox", { name: "Attribute" }),
-		).toHaveTextContent("p_max_pu · 3 series"),
+		).toHaveTextContent(/^p_max_pu\W*$/),
 	);
 	expect(searchOf(router).has("attribute")).toBe(false);
 	expect(searchOf(router).has("page")).toBe(false);
@@ -1688,7 +1717,6 @@ test("a page step that first finds the output gone shows the default attribute, 
 
 test("a filter on a value no component holds any more matches none, and stays shown to clear", async () => {
 	// Arrange
-	const user = userEvent.setup();
 	countReads();
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 		baseVersion: "v7",
@@ -1710,10 +1738,10 @@ test("a filter on a value no component holds any more matches none, and stays sh
 	// Assert
 	expect(await screen.findByText("No generators match.")).toBeVisible();
 	expect(screen.getByRole("combobox", { name: "bus" })).toHaveTextContent("Z1");
-	await user.click(screen.getByRole("button", { name: "Download" }));
-	expect(
-		await screen.findByRole("menuitem", { name: "CSV of the 0 matched" }),
-	).toHaveAttribute("aria-disabled", "true");
+	expect(screen.getByRole("button", { name: "Download CSV" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 });
 
 test("a label with a timestep's start and more after it is shown as it is", async () => {
@@ -1913,7 +1941,6 @@ test("a label that is no real date is shown as it is", async () => {
 
 test("a component the draft moves into the matches keeps Download off until saved", async () => {
 	// Arrange
-	const user = userEvent.setup();
 	countReads();
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 		baseVersion: "v7",
@@ -1928,17 +1955,17 @@ test("a component the draft moves into the matches keeps Download off until save
 		],
 		series: {},
 	});
+
+	// Act
 	await open(
 		`${PAGE}?attribute=p_max_pu&filter=${encodeURIComponent('{"bus":["Z2"]}')}`,
 	);
 
-	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
-
 	// Assert
-	expect(
-		await screen.findByRole("menuitem", { name: "CSV of the 6 matched" }),
-	).toHaveAttribute("aria-disabled", "true");
+	expect(screen.getByRole("button", { name: "Download CSV" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 });
 
 test("a reference's filter names a component the draft renames by its new name", async () => {
@@ -2046,7 +2073,6 @@ test("the time window holds as Next page steps to the next components", async ()
 
 test("a cascade from another type that takes matched components keeps Download off until saved", async () => {
 	// Arrange
-	const user = userEvent.setup();
 	countReads();
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 		baseVersion: "v7",
@@ -2064,15 +2090,15 @@ test("a cascade from another type that takes matched components keeps Download o
 		],
 		series: {},
 	});
-	await open(`${PAGE}?attribute=p_max_pu`);
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
+	await open(`${PAGE}?attribute=p_max_pu`);
 
 	// Assert
-	expect(
-		await screen.findByRole("menuitem", { name: /^CSV of the/ }),
-	).toHaveAttribute("aria-disabled", "true");
+	expect(screen.getByRole("button", { name: "Download CSV" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 });
 
 test("an output is read again after another solve of the same version", async () => {

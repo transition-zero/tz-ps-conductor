@@ -321,20 +321,10 @@ msgstr "{0} · {1} avg"
 msgid "{0} · {1} kV"
 msgstr "{0} · {1} kV"
 
-#. placeholder {0}: field.name
-#: src/features/series/series-page.tsx
-msgid "{0} · {held}"
-msgstr "{0} · {held}"
-
 #. placeholder {0}: source.name
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
 msgstr "{0} · copy"
-
-#. placeholder {0}: field.name
-#: src/features/series/series-page.tsx
-msgid "{0} · output"
-msgstr "{0} · output"
 
 #. placeholder {0}: i18n.number(statistics.nan)
 #. placeholder {1}: i18n.number(statistics.infinite)
@@ -525,8 +515,8 @@ msgstr "{0} removed"
 msgid "{0} replaced"
 msgstr "{0} replaced"
 
-#. placeholder {0}: i18n.number(count)
 #. placeholder {0}: i18n.number(counted)
+#. placeholder {0}: i18n.number(seriesCount)
 #: src/features/components/component-grid.tsx
 #: src/features/series/series-page.tsx
 msgid "{0} series"
@@ -3982,10 +3972,6 @@ msgstr "CSV (all columns)"
 msgid "CSV (shown columns)"
 msgstr "CSV (shown columns)"
 
-#: src/features/series/series-page-download.tsx
-msgid "CSV of the {count} matched"
-msgstr "CSV of the {count} matched"
-
 #: src/features/runs/run-controls.tsx
 msgid "Ctrl+S"
 msgstr "Ctrl+S"
@@ -4392,10 +4378,10 @@ msgid "Done"
 msgstr "Done"
 
 #: src/features/networks/export-tray-row.tsx
-#: src/features/series/series-page-download.tsx
 msgid "Download"
 msgstr "Download"
 
+#: src/features/series/series-page-download.tsx
 #: src/features/series/series-panel.tsx
 #: src/features/visualisation/chart-card-export.tsx
 msgid "Download CSV"
@@ -6821,7 +6807,6 @@ msgid "Nodes"
 msgstr "Nodes"
 
 #: src/features/component-panel/panel-control.tsx
-#: src/features/series/series-page.tsx
 msgid "none"
 msgstr "none"
 

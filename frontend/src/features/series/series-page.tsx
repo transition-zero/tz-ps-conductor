@@ -151,7 +151,7 @@ export function SeriesPage({
 	search,
 	onSearch,
 }: SeriesPageProps) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	useShownSeriesPage();
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const framework = network.data?.framework ?? "";
@@ -378,6 +378,10 @@ export function SeriesPage({
 			stepsOf(held, attribute, row.key) !== undefined,
 		[held, attribute],
 	);
+	const seriesCount =
+		attribute === undefined
+			? 0
+			: Object.keys(own(held, attribute) ?? {}).length;
 	const filters = useMemo(
 		() =>
 			description.data === undefined
@@ -567,19 +571,19 @@ export function SeriesPage({
 						{typeLabel(type)}
 					</Link>
 					<ChevronRight aria-hidden="true" className="size-3.5" />
-					<span aria-current="page" className="font-semibold text-foreground">
-						{t`Series`}
-					</span>
+					{field === undefined ? (
+						<span aria-current="page" className="font-semibold text-foreground">
+							{t`Series`}
+						</span>
+					) : (
+						<SeriesPageAttribute
+							inputs={pickable}
+							outputs={outputs}
+							chosen={field.name}
+							onChoose={(next) => refine({ attribute: next })}
+						/>
+					)}
 				</nav>
-				{field !== undefined && (
-					<SeriesPageAttribute
-						inputs={pickable}
-						outputs={outputs}
-						inputSeries={inputSeries}
-						chosen={field.name}
-						onChoose={(next) => refine({ attribute: next })}
-					/>
-				)}
 				{readOnly && rows.data !== undefined && (
 					<SeriesPageShown
 						project={project}
@@ -589,13 +593,17 @@ export function SeriesPage({
 					/>
 				)}
 				<span className="flex-1" />
+				{loaded && attribute !== undefined && (
+					<span className="text-foreground-secondary text-sm">
+						{t`${i18n.number(seriesCount)} series`}
+					</span>
+				)}
 				{!earlier &&
 					!output &&
 					field !== undefined &&
 					rows.data !== undefined && (
 						<>
 							<Button
-								variant="outline"
 								disabled={behind || !loaded || importSteps.length === 0}
 								onClick={() => setImporting(true)}
 							>
@@ -775,32 +783,19 @@ function seriesUnsaved(record: DraftRecord | undefined, type: string): boolean {
 function SeriesPageAttribute({
 	inputs,
 	outputs,
-	inputSeries,
 	chosen,
 	onChoose,
 }: {
 	inputs: readonly FieldDescription[];
 	outputs: readonly FieldDescription[];
-	inputSeries: TypeSeries;
 	chosen: string;
 	onChoose: (attribute: string) => void;
 }) {
-	const { t, i18n } = useLingui();
-	const items = [
-		...inputs.map((field) => {
-			const count = Object.keys(
-				Object.hasOwn(inputSeries, field.name)
-					? (inputSeries[field.name] ?? {})
-					: {},
-			).length;
-			const held = count === 0 ? t`none` : t`${i18n.number(count)} series`;
-			return { value: field.name, label: t`${field.name} · ${held}` };
-		}),
-		...outputs.map((field) => ({
-			value: field.name,
-			label: t`${field.name} · output`,
-		})),
-	];
+	const { t } = useLingui();
+	const items = [...inputs, ...outputs].map((field) => ({
+		value: field.name,
+		label: field.name,
+	}));
 	return (
 		<Select
 			value={chosen}
@@ -809,7 +804,10 @@ function SeriesPageAttribute({
 				if (next !== null && next !== chosen) onChoose(next);
 			}}
 		>
-			<SelectTrigger aria-label={t`Attribute`} className="min-w-55">
+			<SelectTrigger
+				aria-label={t`Attribute`}
+				className="h-7 border-transparent bg-transparent px-1.5 font-semibold text-foreground hover:border-border hover:bg-card"
+			>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>
