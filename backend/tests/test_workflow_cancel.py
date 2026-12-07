@@ -28,6 +28,7 @@ from tz_ps_workflow import Output, Var, Workflow
 from tz_ps_workflow.errors import StepOutputNotRecordedError
 from tz_ps_workflow.steps import load, save, solve
 
+from tests.support.waits import wait_until
 from tz_ps_conductor import dependencies
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
@@ -40,15 +41,19 @@ class _GatedSolver(PyPSASolver):
         super().__init__(solver_dependencies)
         self.started = threading.Event()
         self.released = threading.Event()
+        self.left = threading.Event()
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
-        self.started.set()
-        self.released.wait(timeout=RUN_SECONDS)
-        # Without this the gate opens at the teardown of the fixture, and this solver then
-        # starts a real solve while the test clears the dependencies it reads.
-        if request.cancellation.is_cancelled():
-            raise SolveCancelledError("the gated solve stopped because its run was cancelled")
-        return super().solve(request)
+        try:
+            self.started.set()
+            wait_until(self.released.is_set, "the test to open the solver's gate")
+            # Without this the gate opens at the teardown of the fixture, and this solver then
+            # starts a real solve while the test clears the dependencies it reads.
+            if request.cancellation.is_cancelled():
+                raise SolveCancelledError("the gated solve stopped because its run was cancelled")
+            return super().solve(request)
+        finally:
+            self.left.set()
 
 
 @pytest.fixture
@@ -66,6 +71,10 @@ def gated_solver(monkeypatch: pytest.MonkeyPatch) -> Iterator[_GatedSolver]:
     dependencies.get_runner()
     yield gates[0]
     gates[0].released.set()
+    # The read of the cancel answers False once the store has closed, so a solver still in
+    # the gate would start a real solve while the autouse teardown clears what it reads.
+    if gates[0].started.is_set():
+        wait_until(gates[0].left.is_set, "the gated solver to leave its gate")
 
 
 def _save_enough_supply() -> NetworkRef:
@@ -93,7 +102,7 @@ def test_a_cancel_during_a_solve_stops_the_solve_and_runs_no_later_step(
         .add_step("save", save, Output("solve").network, as_new_version_of=Var("base"))
     )
     run = workflow.run(project=RUN_PROJECT, base=base)
-    assert gated_solver.started.wait(timeout=RUN_SECONDS)
+    wait_until(gated_solver.started.is_set, "the gated solver to start")
 
     # Act
     # The gate stays shut, and the fixture opens it: a solver let go here can begin to write

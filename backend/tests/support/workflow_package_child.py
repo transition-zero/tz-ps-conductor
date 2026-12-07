@@ -26,18 +26,18 @@ _HOLD_SECONDS = 600
 _RUN_SECONDS = 120.0
 
 _STEPS = f"""\
+import asyncio
 import os
-import time
 from pathlib import Path
 
 from tz_ps_workflow import step
 
 
 @step(name="held.hold", version=1)
-def hold(value: float, sentinel: str) -> float:
+async def hold(value: float, sentinel: str) -> float:
     if os.environ.get("{HOLD_VARIABLE}") == "1":
         Path(sentinel).write_text("holding", encoding="utf-8")
-        time.sleep({_HOLD_SECONDS})
+        await asyncio.sleep({_HOLD_SECONDS})
     return value + 1.0
 """
 
@@ -76,14 +76,13 @@ def _start(state_dir: Path) -> None:
 
 
 def _stop_cleanly(state_dir: Path) -> None:
-    """Leaves through ``os._exit``, because the held step holds a worker thread that the stop
-    does not end, and a normal exit waits for that thread."""
+    """The stop cancels the wait of the held step, so nothing of the run outlives it and
+    this process leaves without ``os._exit``."""
     from tz_ps_conductor.dependencies import stop_runner
 
     _start_the_held_run(state_dir)
     _wait_for_the_step(state_dir)
     stop_runner()
-    os._exit(0)
 
 
 def _wait_for_the_step(state_dir: Path) -> None:
@@ -105,10 +104,13 @@ def _continue(run_id: str) -> None:
     asyncio.run(asyncio.wait_for(wait(), timeout=_RUN_SECONDS))
 
 
+_HOLD_THE_STEP_BY_MODE = {"start": _start, "stop-cleanly": _stop_cleanly}
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "continue":
         _continue(sys.argv[3])
     else:
         os.environ[HOLD_VARIABLE] = "1"
-        _hold_the_step = _start if sys.argv[1] == "start" else _stop_cleanly
-        _hold_the_step(Path(sys.argv[2]))
+        # A mode this mapping does not name raises KeyError, rather than holding a step.
+        _HOLD_THE_STEP_BY_MODE[sys.argv[1]](Path(sys.argv[2]))

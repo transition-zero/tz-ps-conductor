@@ -112,7 +112,11 @@ class WorkflowRunStore(Protocol):
     def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
         """Adds each step that the store does not hold, and replaces each step that it holds
         as running, keeping its first ``started_at``. A step that ended is never replaced,
-        so a replay of the run writes again only what the store does not hold as ended."""
+        so a replay of the run writes again only what the store does not hold as ended.
+
+        A write for a run that ended writes nothing: a process that stalled past its beat
+        reaches the store after a cancel ended its run, and a step added then would stay
+        running for ever, because no take-over of an ended run ends it."""
         ...
 
     def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
