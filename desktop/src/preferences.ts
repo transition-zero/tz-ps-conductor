@@ -1,11 +1,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import type { Rectangle } from "electron";
 import {
 	channelOf,
 	isUpdateChannel,
 	type UpdateChannel,
 } from "./release-channels.ts";
-import type { SavedWindow } from "./window-bounds.ts";
 
 const REFUSED_KEPT = 10;
 
@@ -15,7 +15,7 @@ interface Stored {
 	productTipsNoticeShown?: boolean;
 	welcomeShown?: boolean;
 	refusedUpdates?: string[];
-	mainWindow?: SavedWindow;
+	mainWindow?: Rectangle;
 }
 
 /** What the user chose in the app, in a JSON file under Electron's `userData`. A file
@@ -74,11 +74,11 @@ export class Preferences {
 		this.#write({ welcomeShown });
 	}
 
-	get mainWindow(): SavedWindow | undefined {
+	get mainWindow(): Rectangle | undefined {
 		return this.#stored.mainWindow;
 	}
 
-	set mainWindow(mainWindow: SavedWindow) {
+	set mainWindow(mainWindow: Rectangle) {
 		this.#write({ mainWindow });
 	}
 
@@ -127,19 +127,11 @@ function read(file: string): Stored {
 	) {
 		stored.refusedUpdates = value.refusedUpdates;
 	}
-	if (isSavedWindow(value.mainWindow)) {
-		stored.mainWindow = value.mainWindow;
+	const window = value.mainWindow as Record<string, unknown> | undefined;
+	if (
+		["x", "y", "width", "height"].every((key) => Number.isFinite(window?.[key]))
+	) {
+		stored.mainWindow = window as unknown as Rectangle;
 	}
 	return stored;
-}
-
-function isSavedWindow(value: unknown): value is SavedWindow {
-	if (typeof value !== "object" || value === null) {
-		return false;
-	}
-	const saved = value as Record<string, unknown>;
-	return (
-		["x", "y", "width", "height"].every((key) => Number.isFinite(saved[key])) &&
-		typeof saved.fullScreen === "boolean"
-	);
 }

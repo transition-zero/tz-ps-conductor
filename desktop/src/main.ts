@@ -64,7 +64,6 @@ import {
 } from "./updates.ts";
 import { USER_DATA_FOLDER } from "./user-data.ts";
 import { Welcome } from "./welcome.ts";
-import { MINIMUM_SIZE, windowBounds } from "./window-bounds.ts";
 
 const PRODUCT_NAME = "Conductor";
 const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
@@ -1061,29 +1060,29 @@ function run(): void {
 
 	function createWindow(): BrowserWindow {
 		const saved = preferences.mainWindow;
+		// Off every display, e.g. on a monitor since unplugged; macOS moves it back, Windows does not.
+		const onScreen = screen
+			.getAllDisplays()
+			.some(
+				({ workArea: area }) =>
+					saved !== undefined &&
+					saved.x < area.x + area.width &&
+					area.x < saved.x + saved.width &&
+					saved.y < area.y + area.height &&
+					area.y < saved.y + saved.height,
+			);
 		const created = new BrowserWindow({
 			title: PRODUCT_NAME,
-			...windowBounds(
-				saved,
-				screen.getAllDisplays().map((display) => display.workArea),
-				screen.getPrimaryDisplay().workArea,
-			),
-			minWidth: MINIMUM_SIZE.width,
-			minHeight: MINIMUM_SIZE.height,
+			...(onScreen ? saved : { width: 1440, height: 900 }),
+			minWidth: 960,
+			minHeight: 600,
 			...(app.isPackaged ? {} : { icon: DEV_ICON }),
 			webPreferences,
 		});
-		if (saved?.fullScreen) {
-			created.setFullScreen(true);
-		}
 		void created.loadURL(statusPage("Starting Conductor…"));
-		// Every quit, an update's too, closes the windows first, so this covers them all.
 		created.on("close", () => {
 			try {
-				preferences.mainWindow = {
-					...created.getNormalBounds(),
-					fullScreen: created.isFullScreen(),
-				};
+				preferences.mainWindow = created.getNormalBounds();
 			} catch (error) {
 				logError(
 					`The window's bounds were not saved: ${(error as Error).message}`,

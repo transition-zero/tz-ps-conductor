@@ -202,13 +202,12 @@ test("keeps the main window's bounds across launches", () => {
 		y: 40,
 		width: 1200,
 		height: 800,
-		fullScreen: true,
 	};
 
 	// Assert
 	expect([before, new Preferences(file, "1.2.0").mainWindow]).toEqual([
 		undefined,
-		{ x: 10, y: 40, width: 1200, height: 800, fullScreen: true },
+		{ x: 10, y: 40, width: 1200, height: 800 },
 	]);
 });
 
@@ -223,7 +222,6 @@ test("ignores saved window bounds that are not numbers", () => {
 				y: 40,
 				width: 1200,
 				height: 800,
-				fullScreen: false,
 			},
 		}),
 	);
