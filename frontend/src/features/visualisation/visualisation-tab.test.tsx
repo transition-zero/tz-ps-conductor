@@ -2700,7 +2700,7 @@ test("a metric's written formula opens again from Edit formula, holding its text
 	).toHaveValue("Generator.p_nom * 2");
 });
 
-test("renaming a metric's formula keeps its unit and its trend", async () => {
+test("renaming a metric's statistic makes it the card's own formula, keeping its unit and its trend", async () => {
 	// Arrange
 	const expression = "Generator.p_nom * 2";
 	serve([
@@ -2710,7 +2710,7 @@ test("renaming a metric's formula keeps its unit and its trend", async () => {
 			source: {
 				...FILTERED_METRIC.source,
 				value: {
-					id: `formula:${expression}`,
+					id: "calculated:doubled",
 					name: expression,
 					expression,
 					unit: "%",
@@ -2745,8 +2745,57 @@ test("renaming a metric's formula keeps its unit and its trend", async () => {
 	await pastSavePause();
 	expect(savedCard("capacity")).toMatchObject({
 		trend: true,
-		source: { value: { name: "Doubled", expression, unit: "%" } },
+		source: {
+			value: {
+				id: `formula:${expression}`,
+				name: "Doubled",
+				expression,
+				unit: "%",
+			},
+		},
 	});
+});
+
+test("on an earlier version a metric's formula opens as View formula, with no Apply", async () => {
+	// Arrange
+	const expression = "Generator.p_nom * 2";
+	serve([
+		{
+			...FILTERED_METRIC,
+			source: {
+				...FILTERED_METRIC.source,
+				value: {
+					id: `formula:${expression}`,
+					name: expression,
+					expression,
+					unit: null,
+				},
+			},
+		} as Card,
+	]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({
+		initialLocation: "/projects/gb/networks/zonal/versions/v6/visualisation",
+	});
+	await screen.findByRole("figure", { name: "Capacity" });
+	await userEvent.click(
+		screen.getByRole("button", { name: "Capacity actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Customise" }),
+	);
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+
+	// Act
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "View formula" }),
+	);
+
+	// Assert
+	expect(
+		await within(panel).findByRole("textbox", { name: "Expression" }),
+	).toHaveAttribute("readonly");
+	expect(within(panel).queryByRole("button", { name: "Apply" })).toBeNull();
 });
 
 test("the Objective figure no longer sits above the cards, and the badges still do", async () => {

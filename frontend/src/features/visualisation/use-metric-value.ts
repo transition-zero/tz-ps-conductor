@@ -8,7 +8,6 @@ import {
 	valuesQueryOptions,
 } from "@/features/visualisation/values-query";
 
-/** The query for a metric's figure, under the page filter. */
 export function useMetricValue(
 	network: Network,
 	card: MetricCard,

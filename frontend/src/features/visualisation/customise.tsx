@@ -787,7 +787,6 @@ export function CustomiseFormulaDraft({
 	);
 }
 
-/** A card's Value list, with Edit formula under a value that is a formula. */
 export function CustomiseValueField({
 	id,
 	value,

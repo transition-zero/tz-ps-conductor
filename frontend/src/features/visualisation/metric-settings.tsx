@@ -126,8 +126,8 @@ export function MetricSettings({
 										source: {
 											...formula,
 											value: {
-												...formula.value,
-												name: writtenFormula(expression, name).name,
+												...writtenFormula(expression, name),
+												unit: formula.value.unit,
 											},
 										},
 									});
