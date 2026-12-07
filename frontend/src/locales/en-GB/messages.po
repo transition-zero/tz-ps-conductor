@@ -2632,6 +2632,10 @@ msgstr "Another tab changed this draft, so your change was not stored."
 msgid "Another tab changed which components hold a series, so the change was not made."
 msgstr "Another tab changed which components hold a series, so the change was not made."
 
+#: src/features/series/series-page-values.tsx
+msgid "Another tab cleared the static value this change started from, so it was not made."
+msgstr "Another tab cleared the static value this change started from, so it was not made."
+
 #: src/features/drafts/draft-lock.ts
 msgid "Another tab has {network} open."
 msgstr "Another tab has {network} open."

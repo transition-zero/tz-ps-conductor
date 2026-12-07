@@ -71,22 +71,16 @@ export function SeriesPageFilters({
 	for (const filter of filters) known.current.set(filter.field.name, filter);
 	const series = seriesFilter ? search.series : undefined;
 	const held = (key: string) => (chosen[key]?.length ?? 0) > 0;
+	// In the fields' order, so a chip keeps its place while its picker empties and refills.
+	const shownKey = (key: string) => held(key) || open === key;
 	const keyChips = [
-		...Object.keys(chosen).flatMap((key) => {
-			const filter =
-				filters.find(({ field }) => field.name === key) ??
-				(open === key ? known.current.get(key) : undefined);
-			return filter !== undefined && (held(key) || open === key)
-				? [filter]
-				: [];
-		}),
-		...[
-			filters.find(({ field }) => field.name === open) ??
-				(open === undefined ? undefined : known.current.get(open)),
-		].flatMap((filter) =>
-			filter !== undefined && !Object.hasOwn(chosen, filter.field.name)
-				? [filter]
-				: [],
+		...filters.filter(({ field }) => shownKey(field.name)),
+		...[open === undefined ? undefined : known.current.get(open)].flatMap(
+			(filter) =>
+				filter !== undefined &&
+				!filters.some(({ field }) => field.name === filter.field.name)
+					? [filter]
+					: [],
 		),
 	];
 	const seriesChip = seriesFilter && (series !== undefined || open === SERIES);
@@ -325,7 +319,11 @@ function SeriesPageFiltersName({
 					value={typed}
 					onChange={(event) => setTyped(event.target.value)}
 					onKeyDown={(event) => {
-						if (event.key === "Enter" && !event.nativeEvent.isComposing)
+						if (
+							event.key === "Enter" &&
+							!event.nativeEvent.isComposing &&
+							event.keyCode !== 229
+						)
 							close();
 					}}
 				/>

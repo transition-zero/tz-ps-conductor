@@ -407,7 +407,9 @@ export function SeriesPageValues({
 							? t`A component the change wrote to has gone from the draft, so it was not made.`
 							: outcome === "series"
 								? t`Another tab changed which components hold a series, so the change was not made.`
-								: undefined;
+								: outcome === "static"
+									? t`Another tab cleared the static value this change started from, so it was not made.`
+									: undefined;
 			if (title !== undefined) toast.add({ title, type: "warning" });
 		};
 		// One draft change over every column it touches, each bound to its own component,
@@ -434,7 +436,7 @@ export function SeriesPageValues({
 					draft: SeriesDraft,
 					ats: readonly SeriesAddress[],
 					record: DraftRecord | undefined,
-				) => boolean;
+				) => boolean | SeriesRefusal;
 				settle?: (outcome: SeriesPageOutcome) => void;
 			} = {},
 		) => {
@@ -589,15 +591,23 @@ export function SeriesPageValues({
 						draft: SeriesDraft,
 						ats: readonly SeriesAddress[],
 						record: DraftRecord | undefined,
-					) =>
-						ats.some((at, index) => {
+					) => {
+						const refusals = ats.map((at, index) => {
 							const key = keys[index] ?? "";
-							if (stands(draft, at, frozen.versionHolds[key] === true)) {
-								return false;
-							}
+							if (stands(draft, at, frozen.versionHolds[key] === true))
+								return undefined;
 							const from = own(frozen.starts, key);
-							return !from || staticIn(record, from) === undefined;
-						}),
+							if (!from) return "series";
+							return staticIn(record, from) === undefined
+								? "static"
+								: undefined;
+						});
+						return refusals.includes("series")
+							? "series"
+							: refusals.includes("static")
+								? "static"
+								: false;
+					},
 					settle,
 				},
 			);

@@ -418,9 +418,7 @@ test("typing into a static component's column gives it a series of its static va
 	});
 	await waitFor(() => expect(cell(1, "G1")).toHaveTextContent("0.42"));
 	expect(cell(0, "G1")).toHaveTextContent("0.5");
-	await waitFor(() =>
-		expect(within(cell(0, "G1")).queryByTitle(/^Type or paste/)).toBeNull(),
-	);
+	await waitFor(() => expect(cell(0, "G1")).not.toHaveAttribute("title"));
 	expect(screen.queryByRole("button", { name: /^Add series/ })).toBeNull();
 
 	// Act
@@ -1394,7 +1392,7 @@ test.each([true, false])(
 		expect(
 			await screen.findByText(
 				broadcast
-					? "Another tab changed which components hold a series, so the change was not made."
+					? "Another tab cleared the static value this change started from, so it was not made."
 					: "Another tab changed this draft, so your change was not stored.",
 			),
 		).toBeVisible();
@@ -1432,7 +1430,7 @@ test("Set selected cells writes nothing once another tab clears a static value a
 	// Assert
 	expect(
 		await screen.findByText(
-			"Another tab changed which components hold a series, so the change was not made.",
+			"Another tab cleared the static value this change started from, so it was not made.",
 		),
 	).toBeVisible();
 	expect(((await stored()) as { series?: unknown }).series).toEqual({});

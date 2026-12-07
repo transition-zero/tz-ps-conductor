@@ -57,8 +57,8 @@ Mockups: option B on the design canvas `https://claude.ai/artifact/TvnXjge91B48f
   cleared since the editor or Set opened.
 - A column whose series the draft removed shows blank cells until a first write starts its
   replacement.
-- A component with no static value keeps a read-only column, as Add series is disabled for
-  it today (the builder's call, recorded here: the owner left this open).
+- A component with no static value keeps a read-only column, as Add series was disabled for
+  it (the owner's decision, 2026-12-07).
 
 ## Approaches considered
 

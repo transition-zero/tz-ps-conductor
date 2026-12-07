@@ -129,7 +129,11 @@ export interface SeriesPageProps {
 	version?: string;
 	type: string;
 	search: SeriesSetSearch;
-	onSearch: (search: SeriesSetSearch, replace?: boolean) => void;
+	// Applied to the latest search, so two changes in one render both land.
+	onSearch: (
+		update: (search: SeriesSetSearch) => SeriesSetSearch,
+		replace?: boolean,
+	) => void;
 }
 
 // The grid sits beside the chart while it is narrow enough: one component on board One,
@@ -285,9 +289,11 @@ export function SeriesPage({
 	forget.current = onSearch;
 	useEffect(() => {
 		if (!vanished) return;
-		const { attribute: _attribute, page: _page, ...rest } = search;
-		forget.current(dropEmpty(rest), true);
-	}, [vanished, search]);
+		forget.current(
+			({ attribute: _attribute, page: _page, ...rest }) => dropEmpty(rest),
+			true,
+		);
+	}, [vanished]);
 	const defaultName = defaultAttribute(inputs, (each) =>
 		Object.hasOwn(inputSeries, each),
 	);
@@ -411,12 +417,12 @@ export function SeriesPage({
 	);
 	const page = pageOf(matched, search.page);
 	const noun = typeNoun(type);
-	const go = (next: SeriesSetSearch, replace = false) =>
-		onSearch(dropEmpty(next), replace);
-	const refine = (change: Partial<SeriesSetSearch>, replace = false) => {
-		const { page: _page, ...kept } = search;
-		go({ ...kept, ...change }, replace);
-	};
+	const go = (
+		update: (search: SeriesSetSearch) => SeriesSetSearch,
+		replace = false,
+	) => onSearch((latest) => dropEmpty(update(latest)), replace);
+	const refine = (change: Partial<SeriesSetSearch>, replace = false) =>
+		go(({ page: _page, ...kept }) => ({ ...kept, ...change }), replace);
 	const [importing, setImporting] = useState(false);
 	// A slow read of an earlier drop must not replace a later drop.
 	const lastDrop = useRef<File>(undefined);
@@ -735,7 +741,7 @@ export function SeriesPage({
 						page={page}
 						matched={matched.length}
 						onPage={(next) =>
-							go({ ...search, page: next > 1 ? next : undefined })
+							go((latest) => ({ ...latest, page: next > 1 ? next : undefined }))
 						}
 					/>
 				)}

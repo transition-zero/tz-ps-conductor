@@ -258,6 +258,28 @@ test("a component with no series reads as its static value, and its line is dash
 	);
 });
 
+test("a name typed just before Next page is clicked still applies", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	const { router } = await open();
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(
+		await screen.findByRole("menuitem", { name: "Name contains" }),
+	);
+	await user.type(
+		await screen.findByRole("textbox", { name: "Name contains" }),
+		"G1",
+	);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Next page" }));
+
+	// Assert
+	await waitFor(() => expect(searchOf(router).get("name")).toBe("G1"));
+	await waitFor(() => expect(headers()).toEqual(["timestep", "G10"]));
+});
+
 test("Name contains narrows the page by part of a name, and Clear brings every one back", async () => {
 	// Arrange
 	const user = userEvent.setup();
