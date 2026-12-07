@@ -147,3 +147,46 @@ test("keeps every choice when one changes", () => {
 		productTipsNoticeShown: true,
 	});
 });
+
+test("has not shown the welcome until it is marked shown, and remembers it", () => {
+	// Arrange
+	const first = new Preferences(file, "1.2.0");
+	const before = first.welcomeShown;
+
+	// Act
+	first.welcomeShown = true;
+
+	// Assert
+	expect([before, new Preferences(file, "1.2.0").welcomeShown]).toEqual([
+		false,
+		true,
+	]);
+});
+
+test("keeps every update macOS refused across launches, a second refusal keeping the first", () => {
+	// Arrange
+	const first = new Preferences(file, "1.2.0");
+	first.refuseUpdate("1.3.0");
+	first.refuseUpdate("1.4.0-nightly.20261201");
+
+	// Act
+	const reopened = new Preferences(file, "1.2.0");
+
+	// Assert
+	expect(reopened.refusedUpdates).toEqual(["1.3.0", "1.4.0-nightly.20261201"]);
+});
+
+test("keeps only the latest ten refused updates", () => {
+	// Arrange
+	const preferences = new Preferences(file, "1.2.0");
+
+	// Act
+	for (let patch = 0; patch < 12; patch += 1) {
+		preferences.refuseUpdate(`1.3.${patch}`);
+	}
+
+	// Assert
+	expect(new Preferences(file, "1.2.0").refusedUpdates).toEqual(
+		Array.from({ length: 10 }, (_, index) => `1.3.${index + 2}`),
+	);
+});

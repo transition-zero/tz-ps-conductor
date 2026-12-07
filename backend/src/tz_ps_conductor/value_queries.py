@@ -92,6 +92,7 @@ from tz_ps_conductor.grouped_values import (
     Groups,
     build_grouped_values,
     build_shared_groups,
+    build_window,
     validate_cell_count,
     validate_value_query,
 )
@@ -175,9 +176,7 @@ def _read_one_of_several(
     """One after another, so the evaluation lock holds one formula's grid at a time."""
     alone = replace(query, expression=query.expressions[position], expressions=())
     try:
-        return _read_one_formula(
-            stored, values, alone, evaluation_lock, read_aggregate, is_one_of_several=True
-        )
+        return _read_one_formula(stored, values, alone, evaluation_lock, read_aggregate)
     except InvalidFormulaError as refusal:
         raise InvalidFormulaError(refusal.problems, f"expressions.{position}") from refusal
 
@@ -188,8 +187,6 @@ def _read_one_formula(
     query: ValueQuery,
     evaluation_lock: AbstractContextManager[object],
     read_aggregate: ReadAggregate,
-    *,
-    is_one_of_several: bool = False,
 ) -> GroupedValues:
     record = stored.record
     framework = record.framework_name
@@ -204,8 +201,11 @@ def _read_one_formula(
         )
         return replace(counted, ignored_page_keys=tuple(sorted(ignored)))
     expression, shape = _parse_checked(query.expression, values)
-    if is_one_of_several and not shape.has_time:
-        # The window is the page's, and a table may hold a column that holds no time.
+    # A window over an answer with no time axis narrows the snapshots the formula reads.
+    is_windowed = not shape.has_time and query.time != TimeWindow()
+    if is_windowed:
+        start, stop, _ = build_window(query.time, values.timestep_count, by_time=False)
+        values = values.build_windowed(start, stop)
         query = replace(query, time=TimeWindow())
     if query.filter is not None:
         kept = _read_kept_names(query.filter, values, framework)
@@ -224,11 +224,12 @@ def _read_one_formula(
         values = values.build_without_results()
     if query.page_conditions:
         values = values.build_narrowed(page.read_kept_names)
-    compiled = _find_aggregate_plan(expression, values, query)
+    # The stored aggregate and a plain measure read the whole period from storage.
+    compiled = None if is_windowed else _find_aggregate_plan(expression, values, query)
     selection = _find_selection(expression)
     measure = (
         None
-        if compiled is not None
+        if compiled is not None or is_windowed
         else _find_plain_measure(expression, query, selection, record, shape, values.framework)
     )
     if measure is None and compiled is None:

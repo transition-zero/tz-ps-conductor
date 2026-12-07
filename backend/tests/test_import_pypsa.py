@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 from types import SimpleNamespace
 from typing import Any
@@ -11,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 import pytest
-from tz_ps_models import ComponentModel
+from tz_ps_models import ComponentModel, NetworkFileWarning
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
@@ -403,3 +404,34 @@ class TestPypsaIsUnaffectedByValueKinds:
                 np.testing.assert_array_equal(
                     getattr(component, parameter.attribute), parameter.values
                 )
+
+
+def _list_file_warnings(caplog: pytest.LogCaptureFixture) -> list[NetworkFileWarning]:
+    found = (NetworkFileWarning.find_in_log_record(record) for record in caplog.records)
+    return [warning for warning in found if warning is not None]
+
+
+def test_a_derived_value_the_pypsa_network_refuses_is_reported_and_left_out(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    network = pypsa.Network()
+    network.add("Bus", "zone")
+    network.add("Generator", "gas", bus="zone", p_nom=100.0)
+    network.meta = {
+        "conductor": {
+            "derived_values": [
+                {"name": "capacity", "expression": "sum(Generator.p_nom)"},
+                {"name": "broken", "expression": "Nope.p_nom"},
+            ]
+        }
+    }
+
+    # Act
+    with caplog.at_level(logging.WARNING):
+        imported = Network.import_network(FRAMEWORK_NAME, network)
+
+    # Assert
+    [warning] = _list_file_warnings(caplog)
+    assert warning.location == "derived_values.broken.expression"
+    assert [value.name for value in imported.derived_values] == ["capacity"]

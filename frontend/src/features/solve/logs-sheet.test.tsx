@@ -224,7 +224,7 @@ test("Escape in a dialog opened over the sheet closes the dialog, not the sheet"
 	await userEvent.click(await pill());
 	const sheet = await screen.findByRole("region", { name: "Solver logs" });
 	runs = [run("running", { id: "r2" }), run("succeeded")];
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Cancel solve" }),
 	);
@@ -330,7 +330,7 @@ test("closing the sheet after a solve started returns focus to the pill", async 
 	await userEvent.click(await pill());
 	const sheet = await screen.findByRole("region", { name: "Solver logs" });
 	runs = [run("running", { id: "r2" }), run("succeeded")];
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	const live = await screen.findByRole("link", { name: /^Running/ });
 
 	// Act
@@ -353,7 +353,7 @@ test("the sheet keeps its run while ten newer runs push it off the recent list, 
 	);
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	const newest = await pill();
@@ -379,7 +379,7 @@ test.each([
 		await userEvent.click(await pill());
 		await screen.findByRole("region", { name: "Solver logs" });
 		runs = [newer, run("succeeded")];
-		await act(() => queryClient.invalidateQueries());
+		await act(async () => queryClient.invalidateQueries());
 		const moved = await screen.findByRole(role, {
 			name: newer.status === "running" ? /^Running/ : "Succeeded",
 		});

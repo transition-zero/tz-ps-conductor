@@ -158,7 +158,7 @@ test("a poll that answers late, still running, does not take back a cancel", asy
 	current = anExport({ started_at: new Date(0).toISOString() });
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	await act(async () => vi.advanceTimersByTimeAsync(1_000));
 
 	// Assert
 	expect(reads).toBe(2);
@@ -248,7 +248,7 @@ test("an export this tab started is saved here even when another tab stored its 
 	);
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	await act(async () => vi.advanceTimersByTimeAsync(1_000));
 
 	// Assert
 	expect(await screen.findByText("Exported zonal.nc")).toBeVisible();
@@ -370,7 +370,7 @@ test("an export whose poll keeps failing says it cannot check, and Stop followin
 
 	// Act
 	for (let i = 0; i < 3; i++)
-		await act(() => vi.advanceTimersByTimeAsync(1_000));
+		await act(async () => vi.advanceTimersByTimeAsync(1_000));
 
 	// Assert
 	const tray = await openTray("Activity: 1 running");
@@ -400,13 +400,13 @@ test("a poll that answers again after failures clears Can't check on an export",
 	);
 	await showTray(anExport());
 	for (let i = 0; i < 3; i++)
-		await act(() => vi.advanceTimersByTimeAsync(1_000));
+		await act(async () => vi.advanceTimersByTimeAsync(1_000));
 	const tray = await openTray("Activity: 1 running");
 	await tray.findByText("Can't check on this export. Trying again.");
 
 	// Act
 	failing = false;
-	await act(() => vi.advanceTimersByTimeAsync(30_000));
+	await act(async () => vi.advanceTimersByTimeAsync(30_000));
 
 	// Assert
 	expect(await tray.findByText(/^Exporting ·/)).toBeVisible();
@@ -434,12 +434,12 @@ test("a poll that answers with the same body after failures clears Can't check o
 	await tray.findByText(/^Exporting ·/);
 	failing = true;
 	for (let i = 0; i < 3; i++)
-		await act(() => vi.advanceTimersByTimeAsync(1_000));
+		await act(async () => vi.advanceTimersByTimeAsync(1_000));
 	await tray.findByText("Can't check on this export. Trying again.");
 
 	// Act
 	failing = false;
-	await act(() => vi.advanceTimersByTimeAsync(30_000));
+	await act(async () => vi.advanceTimersByTimeAsync(30_000));
 
 	// Assert
 	await waitFor(() =>
@@ -464,17 +464,17 @@ test("an export that cannot be checked is polled at the lost interval, not every
 	);
 	await showTray(anExport());
 	for (let i = 0; i < 3; i++)
-		await act(() => vi.advanceTimersByTimeAsync(1_000));
+		await act(async () => vi.advanceTimersByTimeAsync(1_000));
 	const tray = await openTray("Activity: 1 running");
 	await tray.findByText("Can't check on this export. Trying again.");
 	const lostAt = reads;
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	expect(reads).toBe(lostAt);
-	await act(() => vi.advanceTimersByTimeAsync(25_000));
+	await act(async () => vi.advanceTimersByTimeAsync(25_000));
 	await waitFor(() => expect(reads).toBe(lostAt + 1));
 });
 
@@ -688,7 +688,7 @@ test("an export this tab started is saved straight away while the window is hidd
 	current = finished({ status: "succeeded", has_file: true });
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	await act(async () => vi.advanceTimersByTimeAsync(1_000));
 
 	// Assert
 	await waitFor(() =>

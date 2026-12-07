@@ -579,13 +579,26 @@ export function useTypeEditScope({
 					typed,
 				),
 			namesInUse: (key) => taken(readDraft(project, name), key),
+			coloursInUse: (draft = readDraft(project, name)) =>
+				new Set(
+					overlayRows(draft, type, componentType, items)
+						.filter((each) => each.status !== "deleted")
+						.flatMap((each) =>
+							typeof each.body.color === "string"
+								? [each.body.color.trim().toLowerCase()]
+								: [],
+						),
+				),
 			// The store applies an edit to the draft it shows before writing it, so the
 			// name is known, and the row drawn, at once.
-			addRow: (base) => {
+			addRow: (base, start) => {
 				let added: string | undefined;
 				void write((record) => {
 					const name = nextFreeName(base, taken(record, ""));
-					const next = createComponent(record, type, { name });
+					const next = createComponent(record, type, {
+						...start?.(name, record),
+						name,
+					});
 					added = next === record ? undefined : name;
 					return next;
 				});

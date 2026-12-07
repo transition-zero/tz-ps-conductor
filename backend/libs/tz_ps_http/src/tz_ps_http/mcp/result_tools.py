@@ -472,15 +472,13 @@ def _build_component_group(
                     outputs[key.name][parameter.attribute] = serialize_json_number(
                         float(parameter.values[0])
                     )
-        single_values = owner.read_single_value_outputs_as_stored(
-            network, version_id=version_id, url_tokens=(token,), component_names=names
-        )
-        for attribute, by_component in single_values.get(token, {}).items():
-            for component, value in by_component.items():
-                outputs[component][attribute] = value
         index = owner.get_output_series_index(
             network, version_id=version_id, url_tokens=(token,), component_names=names
         )
+        single_values = owner.read_single_value_outputs_as_stored(index)
+        for attribute, by_component in single_values.get(token, {}).items():
+            for component, value in by_component.items():
+                outputs[component][attribute] = value
         for held in index.series:
             if held.length > 1:
                 lengths[held.identity.component_name][held.identity.attribute] = held.length

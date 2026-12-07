@@ -48,10 +48,11 @@ export function FloatingField({
 			)}
 		</>
 	);
-	// Coloured while the control has focus, not while `end`'s ⓘ does.
+	// Coloured while the control has focus, not while `end`'s ⓘ does. Disabled, the
+	// text fades rather than the label: a faded notch lets the outline show through.
 	const start = cn(
 		NOTCH,
-		"min-w-10 gap-0.5 text-xs font-normal text-muted-foreground group-has-[:is(input:focus,textarea:focus,[role=switch]:focus,[role=combobox]:focus)]/float:text-brand",
+		"min-w-10 gap-0.5 text-xs font-normal text-muted-foreground group-has-[:is(input:focus,textarea:focus,[role=switch]:focus,[role=combobox]:focus)]/float:text-brand group-data-[disabled=true]/field:text-foreground-faint group-data-[disabled=true]/field:opacity-100",
 	);
 	const labelElement = plain ? (
 		<span id={labelId} className={start}>

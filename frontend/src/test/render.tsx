@@ -91,7 +91,10 @@ export async function renderWithRouter({
 		</Providers>,
 		{ onCaughtError },
 	);
-	await act(() => router.load());
+	// Not inside act: a test that holds a read starts this without awaiting it, and
+	// React warns of every update while an act is open over a findBy or waitFor.
+	await router.load();
+	await act(async () => {});
 
 	return { queryClient, router, ...result };
 }

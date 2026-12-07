@@ -1,10 +1,15 @@
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import {
+	isCancelledError,
+	QueryClient,
+	QueryObserver,
+} from "@tanstack/react-query";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import { expect, test } from "vitest";
 import { waitFor } from "@/test/render";
 import {
 	createQueryClient,
 	invalidatePath,
+	queryAgainIfCancelled,
 	removeListItems,
 	resetPath,
 } from "./query-client";
@@ -104,4 +109,77 @@ test("a reset reads again a mounted read that never goes stale", async () => {
 	// Assert
 	expect(observer.getCurrentResult().data).toBe("new network's");
 	unsubscribe();
+});
+
+test("a read a reset cancels is asked again, and answers", async () => {
+	// Arrange
+	const queryClient = createQueryClient();
+	let served = "deleted network's";
+	let asked = 0;
+	const read = queryAgainIfCancelled(queryClient, {
+		queryKey: ["/projects/gb/networks/x"],
+		queryFn: () => {
+			asked += 1;
+			return new Promise((resolve) => setTimeout(() => resolve(served), 1));
+		},
+		staleTime: "static",
+	});
+
+	// Act
+	await resetPath(queryClient, "/projects/gb/networks/x");
+	served = "new network's";
+
+	// Assert
+	expect(await read).toBe("new network's");
+	expect(asked).toBe(2);
+});
+
+test("a read cancelled twice gives up, and the error reaches the caller", async () => {
+	// Arrange
+	const queryClient = createQueryClient();
+	let asked = 0;
+	let announce: () => void = () => {};
+	const nextAttempt = () =>
+		new Promise<void>((resolve) => {
+			announce = resolve;
+		});
+	const firstAttempt = nextAttempt();
+	const read = queryAgainIfCancelled(queryClient, {
+		queryKey: ["/projects/gb/networks/x"],
+		queryFn: () => {
+			asked += 1;
+			announce();
+			return new Promise((resolve) => setTimeout(() => resolve("read"), 20));
+		},
+		staleTime: "static",
+	});
+	await firstAttempt;
+	const secondAttempt = nextAttempt();
+
+	// Act
+	await resetPath(queryClient, "/projects/gb/networks/x");
+	await secondAttempt;
+	await resetPath(queryClient, "/projects/gb/networks/x");
+
+	// Assert
+	await expect(read).rejects.toSatisfy(isCancelledError);
+	expect(asked).toBe(2);
+});
+
+test("a read that fails for another reason is not asked again", async () => {
+	// Arrange
+	const queryClient = createQueryClient();
+	let asked = 0;
+	const read = queryAgainIfCancelled(queryClient, {
+		queryKey: ["/projects/gb/networks/x"],
+		queryFn: () => {
+			asked += 1;
+			return Promise.reject(new ApiError(500, null));
+		},
+		retry: false,
+	});
+
+	// Assert
+	await expect(read).rejects.toBeInstanceOf(ApiError);
+	expect(asked).toBe(1);
 });

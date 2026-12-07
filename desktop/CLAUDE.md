@@ -9,12 +9,9 @@
   `make smoke`. That environment holds Calliope, which the payload leaves out, so a run
   from source cannot check that the packaged app offers PyPSA alone; only a packaged one
   does.
-- **Until TZ-HiGHS is public, `make payload` needs `GH_TOKEN` with read access to
-  `transition-zero/TZ-HiGHS-prep`:** `GH_TOKEN=$(gh auth token) make -C desktop payload`.
-  CI reads it from the `TZ_HIGHS_TOKEN` secret.
-- **`supervisor.ts`, `settings.ts`, `updates.ts` and `gurobi.ts` import nothing from
-  Electron,** so the `node` project's tests run them in plain Node. `main.ts` passes in
-  what they need, such as the `PathCache`.
+- **`supervisor.ts`, `settings.ts`, `updates.ts`, `gurobi.ts` and `desktop-log.ts` import
+  nothing from Electron,** so the `node` project's tests run them in plain Node. `main.ts`
+  passes in what they need, such as the `PathCache`.
 - **`productName` in `package.json` is repeated in `electron-builder.yml`.** Change both
   together. `main.ts` pins the `userData` folder apart from it, so a rename moves nothing;
   never change `USER_DATA_FOLDER`, or every user loses their preferences, port and
@@ -30,6 +27,13 @@
   cannot reach them.
 - **On macOS the backend gets the login shell's PATH.** A test that needs a PATH without
   git must set `SHELL` to a stand-in that prints that PATH, as `app.spec.ts` does.
+
+## Conventions
+
+- **The main process logs through `main.ts`'s `log` and `logError`, and the updater
+  through `updaterLogger`,** which reach `desktop.log` in the folder **Open Logs** opens.
+  A plain `console` call reaches stdout only. Never log a token, a password or the
+  updater's proxy path: a backend failure goes to the file as `describeFailure`.
 
 ## Dependencies
 

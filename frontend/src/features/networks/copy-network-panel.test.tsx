@@ -341,7 +341,7 @@ test("a failed refetch of the versions keeps the version shown", async () => {
 	);
 
 	// Act
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Assert
 	expect(

@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactNode, Ref } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { XIcon } from "@/ui/icons";
@@ -8,10 +8,14 @@ import { Separator } from "@/ui/separator";
 export function SelectionBar({
 	count,
 	onClear,
+	className,
+	ref,
 	children,
 }: {
 	count: number;
 	onClear: () => void;
+	className?: string;
+	ref?: Ref<HTMLDivElement>;
 	children: ReactNode;
 }) {
 	const { t, i18n } = useLingui();
@@ -19,6 +23,7 @@ export function SelectionBar({
 	const selected = i18n.number(count);
 	return (
 		<div
+			ref={ref}
 			role="toolbar"
 			data-slot="selection-bar"
 			aria-label={t`Selected`}
@@ -27,7 +32,10 @@ export function SelectionBar({
 				event.preventDefault();
 				onClear();
 			}}
-			className="dark fixed inset-x-0 bottom-8 z-30 mx-auto flex w-fit animate-in items-center gap-1 rounded-xl bg-popover p-1 ps-2 text-foreground shadow-float ring-1 ring-border-strong fade-in slide-in-from-bottom-2 motion-reduce:animate-none"
+			className={cn(
+				"dark fixed inset-x-0 bottom-8 z-30 mx-auto flex w-fit animate-in items-center gap-1 rounded-xl bg-popover p-1 ps-2 text-foreground shadow-float ring-1 ring-border-strong fade-in slide-in-from-bottom-2 motion-reduce:animate-none",
+				className,
+			)}
 		>
 			<span className="me-1 flex h-9 items-center rounded-lg bg-secondary px-3 text-sm font-medium tabular-nums">
 				{t`${selected} selected`}

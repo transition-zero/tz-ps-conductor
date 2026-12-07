@@ -1,4 +1,5 @@
 import { plural, t } from "@lingui/core/macro";
+import type { QueryClient } from "@tanstack/react-query";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import type {
 	ComponentBody,
@@ -12,15 +13,43 @@ import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkExport } from "@tz-ps-conductor/sdk/generated/model/networkExport";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
-import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	getGetNetworkQueryKey,
+	getGetNetworkQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { nameInUse, nextNewName } from "@/features/forms/names";
-import { NETWORKS_PAGE_SIZE } from "@/features/networks/constants";
+import { NETWORKS_PAGE_SIZE, SEEDED_AT } from "@/features/networks/constants";
 import { HOUR, labelInstant } from "@/features/networks/time-axis/timesteps";
 import type { QueuedFile } from "@/features/networks/use-import-queue";
 import { pageNumber, searchText } from "@/features/projects/utils";
 import { i18n } from "@/i18n";
 import { isApiNotFound, problemOf } from "@/lib/errors";
+import { resetPath } from "@/lib/query-client";
 import { toast } from "@/ui/toast";
+
+export function resetNetworkPath(
+	queryClient: QueryClient,
+	address: { project: string; name: string },
+) {
+	void resetPath(
+		queryClient,
+		getGetNetworkQueryKey(address.project, address.name)[0],
+	);
+}
+
+/**
+ * Answers the read the page that opens next makes, so that page waits on nothing.
+ * `resetNetworkPath` drops this seed, so call that first. The seed is stale, so the
+ * page reads the network again behind what it draws: an import carries the version it
+ * wrote, which a save in another tab leaves behind.
+ */
+export function seedCachedNetwork(queryClient: QueryClient, network: Network) {
+	queryClient.setQueryData(
+		getGetNetworkQueryKey(network.project, network.name),
+		network,
+		{ updatedAt: SEEDED_AT },
+	);
+}
 
 export function networkOverviewQueryOptions(
 	project: string,

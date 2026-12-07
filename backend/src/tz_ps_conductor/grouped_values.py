@@ -127,7 +127,7 @@ def build_grouped_values(
     values, is_held = cells.values, cells.is_held
     time = None
     if cells.has_time:
-        start, stop, starts = _build_window(query.time, values.shape[1], by_time)
+        start, stop, starts = build_window(query.time, values.shape[1], by_time)
         values, is_held = values[:, start:stop], is_held[:, start:stop]
         reduced_by = query.over_time or (OverTime.SUM if cells.hours == 1 else OverTime.MEAN)
         time = ReducedTime(start, stop - start, reduced_by, starts if by_time else None)
@@ -199,9 +199,7 @@ def _build_series_over(
     )
 
 
-def _build_window(
-    window: TimeWindow, count: int, by_time: bool
-) -> tuple[int, int, tuple[int, ...]]:
+def build_window(window: TimeWindow, count: int, by_time: bool) -> tuple[int, int, tuple[int, ...]]:
     start = window.offset
     if start < 0 or (start >= count and window != TimeWindow()):
         raise InvalidValueQueryError("time.offset", f"the period has {count} snapshots")
