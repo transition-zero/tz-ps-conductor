@@ -350,7 +350,7 @@ async def _solve_unless_cancelled(run: SolveRun, current: CurrentStep) -> None:
             if solving.done():
                 await solving
                 return
-            if await asyncio.to_thread(current.is_cancel_requested):
+            if await asyncio.to_thread(_is_cancel_requested, current):
                 # Raises when the run takes the cancel, and returns when it refuses it and
                 # keeps its result.
                 await _cancel_the_solve(solving, run, current.step_key)
@@ -359,6 +359,21 @@ async def _solve_unless_cancelled(run: SolveRun, current: CurrentStep) -> None:
         # ``asyncio.wait`` does not stop the task it watches, so a cancel of this step from
         # outside, such as a take-over, would leave the solve task polling the runner.
         solving.cancel()
+
+
+def _is_cancel_requested(current: CurrentStep) -> bool:
+    """The read reaches the workflow run store, so a failed read answers False: a store that
+    cannot answer must not fail a step whose solve still runs, because the solve would then
+    run on with nothing to take its result. The next poll reads the cancel again."""
+    try:
+        return current.is_cancel_requested()
+    except Exception:
+        logger.warning(
+            "could not read whether the run of the step %r is cancelled",
+            current.step_key,
+            exc_info=True,
+        )
+        return False
 
 
 async def _cancel_the_solve(solving: Awaitable[SolveRun], run: SolveRun, step_key: str) -> None:

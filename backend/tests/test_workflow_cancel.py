@@ -28,6 +28,7 @@ from tz_ps_workflow import Output, Var, Workflow
 from tz_ps_workflow.errors import StepOutputNotRecordedError
 from tz_ps_workflow.steps import load, save, solve
 
+from tests.support.waits import wait_until
 from tz_ps_conductor import dependencies
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
@@ -73,7 +74,7 @@ def gated_solver(monkeypatch: pytest.MonkeyPatch) -> Iterator[_GatedSolver]:
     # The read of the cancel answers False once the store has closed, so a solver still in
     # the gate would start a real solve while the autouse teardown clears what it reads.
     if gates[0].started.is_set():
-        gates[0].left.wait(timeout=RUN_SECONDS)
+        wait_until(gates[0].left.is_set, "the gated solver to leave its gate")
 
 
 def _save_enough_supply() -> NetworkRef:
@@ -101,7 +102,7 @@ def test_a_cancel_during_a_solve_stops_the_solve_and_runs_no_later_step(
         .add_step("save", save, Output("solve").network, as_new_version_of=Var("base"))
     )
     run = workflow.run(project=RUN_PROJECT, base=base)
-    assert gated_solver.started.wait(timeout=RUN_SECONDS)
+    wait_until(gated_solver.started.is_set, "the gated solver to start")
 
     # Act
     # The gate stays shut, and the fixture opens it: a solver let go here can begin to write
