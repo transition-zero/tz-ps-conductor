@@ -84,8 +84,6 @@ export function useDraftLock(
 			void invalidatePath(queryClient, getListAllNetworksQueryKey()[0]);
 		};
 		const unsubscribe = subscribeSaved(project, network, reread);
-		// A save announced while the route read the network, before this subscribed.
-		void reread();
 		return () => {
 			left = true;
 			unsubscribe();
