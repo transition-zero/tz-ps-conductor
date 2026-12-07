@@ -495,8 +495,6 @@ function VisualisationTabCharts({
 	// showing, Add chart takes it.
 	const [focus, setFocus] = useState<readonly string[]>();
 	const addRef = useRef<HTMLButtonElement>(null);
-	// The rows each card as tall as its content needs, as measured.
-	const [heights, setHeights] = useState<Record<string, number>>({});
 	// A card picked up with the keyboard, and the layout while it moves.
 	const [held, setHeld] = useState<{ id: string; layout: LayoutItem[] }>();
 	const [resizing, setResizing] = useState<{
@@ -806,7 +804,7 @@ function VisualisationTabCharts({
 		listed.map((card) => ({
 			i: card.id,
 			w: card.cols,
-			h: (fitsContent(card) && heights[card.id]) || card.rows,
+			h: card.rows,
 			...cellOf.get(card.id),
 		})),
 	);
@@ -837,15 +835,11 @@ function VisualisationTabCharts({
 	).map((item): LayoutItem => {
 		const card = byId.get(item.i);
 		if (!card) return item;
-		// A card as tall as its content is resized across only.
-		const sized = fitsContent(card);
 		return {
 			...item,
 			minW: leastColsOf(card),
-			...(sized ? { minH: item.h, maxH: item.h } : { minH: leastRowsOf(card) }),
-			resizeHandles: sized
-				? CARD_EDGES.filter((edge) => edge !== "n" && edge !== "s")
-				: CARD_EDGES,
+			minH: leastRowsOf(card),
+			resizeHandles: CARD_EDGES,
 		};
 	});
 	const words = {
@@ -1235,27 +1229,20 @@ function VisualisationTabCharts({
 	const frame = (card: Card | ChartSettings) => ({
 		id: card.id,
 		cols: card.cols,
-		rows: card.rows,
 		fits,
 		sizing: resizing?.id === card.id ? resizing : undefined,
-		onRows: (rows: number) =>
-			setHeights((now) =>
-				now[card.id] === rows ? now : { ...now, [card.id]: rows },
-			),
 	});
 	const sizing = (card: Card | ChartSettings, least: number) => ({
 		cols: card.cols,
 		onWidth: (cols: ChartCardCols) => size(card.id, () => ({ cols })),
-		...(!fitsContent(card) && {
-			onTaller: () => size(card.id, (held) => ({ rows: held.rows + 1 })),
-			onShorter:
-				card.rows > least
-					? () =>
-							size(card.id, (held) => ({
-								rows: Math.max(least, held.rows - 1),
-							}))
-					: undefined,
-		}),
+		onTaller: () => size(card.id, (held) => ({ rows: held.rows + 1 })),
+		onShorter:
+			card.rows > least
+				? () =>
+						size(card.id, (held) => ({
+							rows: Math.max(least, held.rows - 1),
+						}))
+				: undefined,
 	});
 	return page(
 		<>
@@ -1359,7 +1346,7 @@ function VisualisationTabCharts({
 							const card = item && byId.get(item.i);
 							if (!item || !card) return;
 							const cols = item.w as ChartCardCols;
-							const rows = fitsContent(card) ? card.rows : item.h;
+							const rows = item.h;
 							if (cols !== card.cols || rows !== card.rows)
 								size(item.i, () => ({ cols, rows }));
 							place(next, begun.current);
@@ -1404,7 +1391,7 @@ function VisualisationTabCharts({
 								const title = titled(card);
 								return (
 									<div key={id} {...cellProps(card)}>
-										<CardFrame {...frame(card)} fitHeight={fitsContent(card)}>
+										<CardFrame {...frame(card)}>
 											{() => {
 												if (editing !== undefined) return null;
 												const grip = gripOf(card, title);
@@ -1582,10 +1569,6 @@ const KINDS: readonly CardContent["kind"][] = [
 	"metric",
 	"markdown",
 ];
-
-// A Markdown card is as tall as its text; the rows it stores are not read.
-const fitsContent = (card: Card | ChartSettings) =>
-	"kind" in card && card.kind === "markdown";
 
 const MarkdownCard = lazy(() =>
 	import("@/features/visualisation/markdown-card").then(({ MarkdownCard }) => ({
