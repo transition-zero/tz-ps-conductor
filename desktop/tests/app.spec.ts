@@ -938,16 +938,46 @@ test("opens the main window where it was closed", async () => {
 	expect(reopened).toEqual(moved);
 });
 
+test("opens the main window at its saved size when its title bar was under a bar at the top of the display", async () => {
+	// Arrange
+	const probe = await launch();
+	const { bounds, workArea } = await probe.app.evaluate(({ screen }) =>
+		screen.getPrimaryDisplay(),
+	);
+	await probe.app.close();
+	test.skip(
+		workArea.y === bounds.y,
+		"The primary display has no menu bar or taskbar at its top",
+	);
+	const mainWindow = {
+		x: workArea.x + 20,
+		y: bounds.y + Math.floor((workArea.y - bounds.y) / 2),
+		width: 1000,
+		height: 700,
+	};
+
+	// Act
+	const reopened = await launch({}, { preferences: { mainWindow } });
+	const opened = await reopened.app.evaluate(({ BrowserWindow }) =>
+		BrowserWindow.getAllWindows()[0]?.getBounds(),
+	);
+	await reopened.app.close();
+
+	// Assert
+	expect(opened?.width).toBe(mainWindow.width);
+});
+
 test("opens the main window at the default size when its title bar was off every display", async () => {
 	// Arrange
 	const probe = await launch();
-	const area = await probe.app.evaluate(
-		({ screen }) => screen.getPrimaryDisplay().workArea,
-	);
+	const { area, top } = await probe.app.evaluate(({ screen }) => ({
+		area: screen.getPrimaryDisplay().workArea,
+		top: Math.min(...screen.getAllDisplays().map(({ bounds }) => bounds.y)),
+	}));
 	await probe.app.close();
 	const mainWindow = {
 		x: area.x + 20,
-		y: area.y - 300,
+		y: top - 300,
 		width: 1000,
 		height: 700,
 	};

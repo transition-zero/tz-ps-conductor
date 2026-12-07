@@ -1067,11 +1067,11 @@ function run(): void {
 		const onScreen = screen
 			.getAllDisplays()
 			.some(
-				({ workArea: area }) =>
+				({ bounds, workArea: area }) =>
 					saved !== undefined &&
 					saved.x + GRAB_MARGIN < area.x + area.width &&
 					area.x + GRAB_MARGIN < saved.x + saved.width &&
-					area.y <= saved.y &&
+					bounds.y <= saved.y &&
 					saved.y < area.y + area.height - GRAB_MARGIN,
 			);
 		const created = new BrowserWindow({
