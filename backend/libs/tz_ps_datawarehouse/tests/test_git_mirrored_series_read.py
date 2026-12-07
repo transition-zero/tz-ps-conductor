@@ -22,8 +22,10 @@ import pytest
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import write_both_objects
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _mirrored_series
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_reader import GitReader
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
     MirroredSeries,
+    MirrorReads,
     find_mirrored_series,
     find_the_mirrors_answer,
     run_the_mirrors_write,
@@ -353,10 +355,14 @@ def _find_the_mirror(warehouse: GitJsonNetworkWarehouse, root: Path) -> Mirrored
     commit_sha = str(warehouse.get_record(KEY).version.version_id)
     project_segment, name_segment = _build_segments(KEY)
     mirrored = find_mirrored_series(
-        root, project_segment, name_segment, commit_sha, DuckdbLimits.build_default(root)
+        _build_mirror_reads(warehouse, root), project_segment, name_segment, commit_sha
     )
     assert mirrored is not None
     return mirrored
+
+
+def _build_mirror_reads(warehouse: GitJsonNetworkWarehouse, root: Path) -> MirrorReads:
+    return MirrorReads(warehouse.reads, DuckdbLimits.build_default(root))
 
 
 @_NEEDS_THE_MIRROR
@@ -444,7 +450,7 @@ def test_a_save_over_a_mirror_holding_the_series_inline_writes_the_partition(
     # Assert
     project, name = _build_segments(KEY)
     found = find_mirrored_series(
-        tmp_path, project, name, info.version_id, DuckdbLimits.build_default(tmp_path)
+        _build_mirror_reads(warehouse, tmp_path), project, name, info.version_id
     )
     assert found is not None, "the mirror still names a partition it holds no file for"
     assert _list_the_mirrors_partitions(tmp_path)
@@ -796,14 +802,14 @@ def _hold_the_file_back_from_the_record(root: Path, file: Path) -> None:
 
 def _record_every_tree_listing(patch: pytest.MonkeyPatch) -> list[str]:
     """Each commit whose tree a listing reads, in the order the listings ran."""
-    listed = _git.list_paths_under
+    listed = _git.list_series_file_names
     read: list[str] = []
 
-    def _record(root: Path, commit_sha: str, directory: str) -> list[str]:
+    def _record(root: Path, commit_sha: str, reader: GitReader | None) -> frozenset[str]:
         read.append(commit_sha)
-        return listed(root, commit_sha, directory)
+        return listed(root, commit_sha, reader)
 
-    patch.setattr(_mirrored_series, "list_paths_under", _record)
+    patch.setattr(_git, "list_series_file_names", _record)
     return read
 
 
@@ -834,14 +840,13 @@ def _say_the_commit_holds_a_second_part(patch: pytest.MonkeyPatch) -> None:
     """The commit's listing with one more part in its partition, as a partition whose
     values do not fit one file carries. The fixture's own partition is one file, and a
     second needs four million values."""
-    listed = _git.list_paths_under
+    listed = _git.list_series_file_names
 
-    def _list_with_a_second_part(*arguments: Any) -> list[str]:
+    def _list_with_a_second_part(*arguments: Any) -> frozenset[str]:
         names = listed(*arguments)
-        partition = next(name for name in names if name.endswith(".parquet"))
-        return [*names, _name_the_second_part(partition)]
+        return names | {_name_the_second_part(next(iter(names)))}
 
-    patch.setattr(_mirrored_series, "list_paths_under", _list_with_a_second_part)
+    patch.setattr(_git, "list_series_file_names", _list_with_a_second_part)
 
 
 def test_a_handover_whose_mirror_lost_one_part_of_a_partition_extracts_it_from_git(

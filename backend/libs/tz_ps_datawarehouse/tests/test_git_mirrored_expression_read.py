@@ -1,7 +1,8 @@
-"""Which of the two places a git formula read takes its series from.
+"""Which of the two places a git formula read takes its series from, and what a read of
+the mirror keeps for the next one.
 
-Each test here refuses every git extract, so a read that answers took the mirror and a read
-that raises took git.
+Each test of the place refuses every git extract, so a read that answers took the mirror
+and a read that raises took git.
 """
 
 from __future__ import annotations
@@ -15,16 +16,23 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _mirrored_series
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
+    MirroredSeries,
+    MirrorReads,
+    find_mirrored_series,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
+    _build_segments,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
 from tz_ps_expressions import parse_derived_value
 from tz_ps_models import (
@@ -60,6 +68,8 @@ the publish left."""
 _FRAMEWORK = PyPSAFramework()
 
 _GAS: dict[str, Any] = {"name": "gas", "component_type": "Generator", "bus": "north"}
+
+_ADDED_BUS = "south"
 
 
 class _ExtractRefused(Exception):
@@ -238,3 +248,137 @@ def test_a_formula_whose_mirror_was_edited_still_answers_the_commits_series(
 
     # Assert
     assert found == pytest.approx(sum(_VALUES))
+
+
+def _count_the_record_parses(patch: pytest.MonkeyPatch) -> list[int]:
+    parse = _git.parse_shared_document
+    parsed: list[int] = []
+
+    def _count(content: bytes) -> Any:
+        parsed.append(len(content))
+        return parse(content)
+
+    patch.setattr(_mirrored_series, "parse_shared_document", _count)
+    return parsed
+
+
+def _count_the_tree_listings(patch: pytest.MonkeyPatch) -> list[str]:
+    listed = _git.list_series_file_names
+    read: list[str] = []
+
+    def _count(*arguments: Any) -> frozenset[str]:
+        read.append(arguments[1])
+        return listed(*arguments)
+
+    patch.setattr(_git, "list_series_file_names", _count)
+    return read
+
+
+def _find_the_mirror(source: MirrorReads, commit_sha: str) -> MirroredSeries:
+    project, name = _build_segments(KEY)
+    mirrored = find_mirrored_series(source, project, name, commit_sha)
+    assert mirrored is not None, "the mirror did not hold the version"
+    return mirrored
+
+
+def _build_mirror_reads(warehouse: GitJsonNetworkWarehouse, root: Path) -> MirrorReads:
+    return MirrorReads(warehouse.reads, DuckdbLimits.build_default(root))
+
+
+def _build_network_with_a_second_bus() -> NetworkModel:
+    network = _build_network()
+    network.add_or_replace(ComponentModel(name=_ADDED_BUS, component_type="Bus"))
+    return network
+
+
+def _list_component_names(mirrored: MirroredSeries) -> set[str]:
+    return {str(component.get("name")) for component in mirrored.document["components"]}
+
+
+@_NEEDS_THE_MIRROR
+def test_a_second_formula_read_of_one_version_parses_the_mirror_record_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse = _build_warehouse(tmp_path)
+    parsed = _count_the_record_parses(monkeypatch)
+    _read_sum(warehouse)
+
+    # Act
+    found = _read_sum(warehouse)
+
+    # Assert
+    assert found == pytest.approx(sum(_VALUES))
+    assert len(parsed) == 1, f"the mirror record was parsed {len(parsed)} times"
+
+
+@_NEEDS_THE_MIRROR
+def test_a_second_formula_read_of_one_version_lists_the_commits_tree_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse = _build_warehouse(tmp_path)
+    listed = _count_the_tree_listings(monkeypatch)
+    _read_sum(warehouse)
+
+    # Act
+    _read_sum(warehouse)
+
+    # Assert
+    assert len(listed) == 1, f"the commit's tree was listed {len(listed)} times"
+
+
+@_NEEDS_THE_MIRROR
+def test_a_formula_read_of_the_mirror_starts_no_git_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The warehouse's long-running reader reads the publish marker, before the read and
+    after it."""
+    # Arrange
+    warehouse = _build_warehouse(tmp_path)
+    _read_sum(warehouse)
+
+    def _refuse(*arguments: Any, **keywords: Any) -> NoReturn:
+        raise AssertionError(f"a git process started: {arguments[0]}")
+
+    monkeypatch.setattr(_git, "_run_git", _refuse)
+
+    # Act
+    found = _read_sum(warehouse)
+
+    # Assert
+    assert found == pytest.approx(sum(_VALUES))
+
+
+@_NEEDS_THE_MIRROR
+def test_a_lookup_after_a_publish_answers_the_published_document(tmp_path: Path) -> None:
+    """The publish renames a fresh record into place, so the parse kept from the record
+    before it no longer answers."""
+    # Arrange
+    warehouse = _build_warehouse(tmp_path)
+    source = _build_mirror_reads(warehouse, tmp_path)
+    _find_the_mirror(source, str(warehouse.get_record(KEY).version.version_id))
+    published = warehouse.update(KEY, _build_network_with_a_second_bus(), "add a bus")
+
+    # Act
+    mirrored = _find_the_mirror(source, str(published.version_id))
+
+    # Assert
+    assert _ADDED_BUS in _list_component_names(mirrored)
+
+
+@_NEEDS_THE_MIRROR
+def test_a_change_to_one_lookups_document_does_not_reach_the_next(tmp_path: Path) -> None:
+    """Every lookup of one record shares its parse, so each one gets its own lists."""
+    # Arrange
+    warehouse = _build_warehouse(tmp_path)
+    source = _build_mirror_reads(warehouse, tmp_path)
+    commit_sha = str(warehouse.get_record(KEY).version.version_id)
+    changed = _find_the_mirror(source, commit_sha)
+    changed.document["components"].append({"name": _ADDED_BUS, "component_type": "Bus"})
+
+    # Act
+    mirrored = _find_the_mirror(source, commit_sha)
+
+    # Assert
+    assert _ADDED_BUS not in _list_component_names(mirrored)
