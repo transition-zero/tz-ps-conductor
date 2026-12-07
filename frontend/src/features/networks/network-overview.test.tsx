@@ -673,7 +673,7 @@ test("the switch-network list keeps the old name until the draft has moved", asy
 	await userEvent.keyboard("{Escape}");
 	release();
 	const list = await openTheNetworkSwitcher("zonal-2030");
-	expect(list.getByText("zonal-2030")).toBeVisible();
+	expect(await list.findByText("zonal-2030")).toBeVisible();
 });
 
 test("a rename names the network in the copy panel's paged read", async () => {
