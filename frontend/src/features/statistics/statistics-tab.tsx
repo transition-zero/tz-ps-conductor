@@ -351,10 +351,13 @@ function StatisticsTabTable({
 		view.kind === "table" &&
 		!updating &&
 		resolved === undefined &&
-		!view.measures.measures_computing.includes(series.measure);
+		(askedGroup !== shown ||
+			!view.measures.measures_computing.includes(series.measure));
 	const latestChange = useRef(onSeriesChange);
+	const latestFocusLost = useRef(onFocusLost);
 	useLayoutEffect(() => {
 		latestChange.current = onSeriesChange;
+		latestFocusLost.current = onFocusLost;
 	});
 	useEffect(() => {
 		if (settledWithout) latestChange.current(undefined, true);
@@ -368,25 +371,38 @@ function StatisticsTabTable({
 		rowId: string;
 		colId: string;
 	}>();
-	const close = () => {
-		if (series !== undefined) {
-			const rowId = JSON.stringify(series.row);
-			if (grid.current?.isShown(rowId) === true)
-				setFocusCell({ rowId, colId: measureColumnId(series.measure) });
-			else if (grid.current?.hasShownRows() === true) grid.current.focus();
-			else onFocusLost();
-		}
-		onSeriesChange(undefined);
-	};
+	const close = () => onSeriesChange(undefined);
 	const panelCard = useRef<HTMLElement>(null);
 	const panelHeading = useId();
 	const openedKey =
 		opened === undefined || series === undefined
 			? undefined
 			: JSON.stringify([keys, series]);
+	const lastShown = useRef<StatisticsSeriesSearch>(undefined);
+	// However the panel goes, by its close, Escape or Back, focus it held goes back to
+	// the series' cell; focus a filter took stays there.
 	useEffect(() => {
-		if (openedKey !== undefined) panelCard.current?.focus();
-	}, [openedKey]);
+		if (openedKey !== undefined) {
+			lastShown.current = (
+				JSON.parse(openedKey) as [string[], StatisticsSeriesSearch]
+			)[1];
+			panelCard.current?.focus();
+			return;
+		}
+		const last = lastShown.current;
+		lastShown.current = undefined;
+		if (
+			last === undefined ||
+			(document.activeElement !== null &&
+				document.activeElement !== document.body)
+		)
+			return;
+		const rowId = JSON.stringify(last.row);
+		if (grid.current?.isShown(rowId) === true)
+			setFocusCell({ rowId, colId: measureColumnId(last.measure) });
+		else if (grid.current?.hasShownRows() === true) grid.current.focus();
+		else latestFocusLost.current();
+	}, [openedKey, grid]);
 	let body: ReactNode;
 	if (view.kind === "expired")
 		body = <ResultsExpired error={view.error} earlier={earlier} />;

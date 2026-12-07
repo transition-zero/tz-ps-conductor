@@ -97,7 +97,7 @@ export function MeasureSeriesPanel({
 				title={name}
 				subtitle={[measure, ...(unit === "" ? [] : [unit])].join(" · ")}
 				subtitleEnd={
-					values === undefined
+					values === undefined || busy
 						? undefined
 						: plural(values.length, { one: "# step", other: "# steps" })
 				}
@@ -105,7 +105,8 @@ export function MeasureSeriesPanel({
 				onClose={onClose}
 				actions={
 					shown &&
-					!busy && (
+					!busy &&
+					!read.isError && (
 						<TooltipButton
 							type="button"
 							variant="ghost"

@@ -1365,6 +1365,29 @@ test("Escape in the series panel closes it and takes focus back to the series' c
 	);
 });
 
+test("Back from an open series closes its panel and takes focus back to the series' cell", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads(OVER_TIME);
+	const { router } = await open(`${NETWORK}/statistics?group=carrier`);
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Supply of wind over time" }),
+	);
+	const panel = await screen.findByRole("region", { name: "wind" });
+	await waitFor(() => expect(panel).toHaveFocus());
+
+	// Act
+	await act(async () => router.history.back());
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "wind" })).toBeNull(),
+	);
+	await waitFor(() =>
+		expect(screen.getByRole("gridcell", { name: /^5,500/ })).toHaveFocus(),
+	);
+});
+
 test("a filter that leaves out the open series' row closes its panel", async () => {
 	// Arrange
 	setUpPypsa();
@@ -1431,6 +1454,25 @@ test("an address naming a series under a grouping the framework does not offer o
 		expect(router.state.location.search).toEqual({ group: "carrier" }),
 	);
 	expect(screen.queryByRole("region", { name: "wind" })).toBeNull();
+});
+
+test("an address naming a series under a grouping the framework does not offer drops it at once, though its measure is still worked out", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads((query) => answer(PYPSA_RUN, query, { computing: ["supply"] }));
+	const series = encodeURIComponent(
+		JSON.stringify({ measure: "supply", row: ["wind"] }),
+	);
+
+	// Act
+	const { router } = await open(
+		`${NETWORK}/statistics?group=bus0&series=${series}`,
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ group: "carrier" }),
+	);
 });
 
 test("while the table is read again under new filters, the open series offers no download, whose values would be the last filters'", async () => {
