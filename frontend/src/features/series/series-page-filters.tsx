@@ -65,7 +65,7 @@ export function SeriesPageFilters({
 		}
 	});
 	const chosen = search.filter ?? {};
-	// A picker stays open until dismissed even after unticking its last value drops the
+	// A picker stays open until dismissed even after unticking its last value can drop the
 	// field from `filters`.
 	const known = useRef(new Map<string, FilterField>());
 	for (const filter of filters) known.current.set(filter.field.name, filter);
@@ -104,7 +104,12 @@ export function SeriesPageFilters({
 		search.name !== undefined ||
 		search.component !== undefined ||
 		series !== undefined ||
-		Object.keys(chosen).some(held);
+		Object.keys(chosen).some(
+			(key) =>
+				held(key) &&
+				(filters.some(({ field }) => field.name === key) ||
+					known.current.has(key)),
+		);
 	const setKeys = (key: string, next: string[]) => {
 		const { [key]: _left, ...others } = chosen;
 		onChange({
@@ -320,7 +325,8 @@ function SeriesPageFiltersName({
 					value={typed}
 					onChange={(event) => setTyped(event.target.value)}
 					onKeyDown={(event) => {
-						if (event.key === "Enter") close();
+						if (event.key === "Enter" && !event.nativeEvent.isComposing)
+							close();
 					}}
 				/>
 			</div>
@@ -471,7 +477,12 @@ function SeriesPageFiltersKeys({
 	const [offered, setOffered] = useState<string[]>();
 	if (open && offered === undefined) setOffered(keys);
 	if (!open && offered !== undefined) setOffered(undefined);
-	const offer = offered ?? keys;
+	// The opening list first, so a value no component holds stays put; then any key
+	// that arrived since, which includes every value ticked now.
+	const offer =
+		offered === undefined
+			? keys
+			: [...offered, ...keys.filter((key) => !offered.includes(key))];
 	const matches = needle
 		? offer.filter((key) => keyLabel(key).toLocaleLowerCase().includes(needle))
 		: offer;

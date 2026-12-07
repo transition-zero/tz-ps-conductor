@@ -29,6 +29,7 @@ import { captureDownloads } from "@/test/download";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -599,6 +600,74 @@ test("a value no component holds stays in its open picker while another value is
 	expect(screen.getByRole("checkbox", { name: "coal" })).not.toBeChecked();
 	await user.click(screen.getByRole("checkbox", { name: "coal" }));
 	expect(screen.getByRole("checkbox", { name: "coal" })).toBeChecked();
+});
+
+test("a value the URL brings back while its picker is open stays ticked when another is ticked", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	const { router } = await open();
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(await screen.findByRole("menuitem", { name: "carrier" }));
+	await screen.findByRole("checkbox", { name: "wind" });
+	await act(async () => {
+		await router.navigate({
+			to: "/projects/$project/networks/$name/components/$type/series",
+			params: { project: "gb", name: "zonal", type: "generators" },
+			search: { attribute: "p_max_pu", filter: { carrier: ["coal"] } },
+		});
+	});
+	await waitFor(() =>
+		expect(screen.getByRole("checkbox", { name: "coal" })).toBeChecked(),
+	);
+
+	// Act
+	await user.click(screen.getByRole("checkbox", { name: "wind" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("checkbox", { name: "wind" })).toBeChecked(),
+	);
+	expect(screen.getByRole("checkbox", { name: "coal" })).toBeChecked();
+});
+
+test("Enter that accepts an input method's text leaves a name picker open", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(
+		await screen.findByRole("menuitem", { name: "Name contains" }),
+	);
+	const input = await screen.findByRole("textbox", { name: "Name contains" });
+	await user.type(input, "G0");
+
+	// Act
+	fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Name contains G0" }),
+	).toBeVisible();
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+	expect(
+		screen.getByRole("textbox", { name: "Name contains" }),
+	).toBeInTheDocument();
+});
+
+test("a filter on a field the page does not offer shows no Clear", async () => {
+	// Arrange
+	countReads();
+
+	// Act
+	await open(
+		`${PAGE}?attribute=p_max_pu&filter=${encodeURIComponent('{"old_field":["x"]}')}`,
+	);
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Add filter" })).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
 });
 
 test("Clear waits for a value when a new filter's picker is open", async () => {
@@ -1413,6 +1482,9 @@ test("a series the draft removes is unset: not counted, not read, and blank", as
 		"title",
 		"Type or paste to give G02 a series.",
 	);
+	const shown = cell("0", "G02").cloneNode(true) as HTMLElement;
+	for (const hidden of shown.querySelectorAll("[hidden]")) hidden.remove();
+	expect(shown).toHaveTextContent(/^$/);
 	expect(screen.getByText("1–8 of 9")).toBeVisible();
 });
 
