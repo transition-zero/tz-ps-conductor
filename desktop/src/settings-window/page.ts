@@ -535,29 +535,23 @@ function renderAiClients(): void {
 	const unsaved = element("mcp-unsaved");
 	unsaved.hidden = view.mcpServed === true && shownAiClients;
 	unsaved.textContent = shownAiClients
-		? "Clients can connect once the saved settings apply."
-		: "Save and apply to let clients connect.";
+		? "Agents can connect once the saved settings apply."
+		: "Save and apply to let agents connect.";
 	if (url === undefined) {
 		return;
 	}
 	element("mcp-url").textContent = url;
-	element("claude-code-snippet").textContent =
-		`claude mcp add --scope user --transport http conductor ${url}`;
-	element("cursor-snippet").textContent = JSON.stringify(
-		{ mcpServers: { conductor: { url } } },
-		null,
-		2,
-	);
-	element("claude-desktop-snippet").textContent = JSON.stringify(
-		{
-			mcpServers: {
-				conductor: { command: "npx", args: ["-y", "mcp-remote", url] },
-			},
-		},
-		null,
-		2,
-	);
-	element("codex-snippet").textContent = `codex mcp add conductor --url ${url}`;
+	element("mcp-prompt").textContent =
+		`Add an MCP server named \`conductor\` that uses the Streamable HTTP transport at ${url}, then list my Conductor projects.`;
+}
+
+async function copyPrompt(): Promise<void> {
+	const button = element("copy-prompt");
+	await navigator.clipboard.writeText(element("mcp-prompt").textContent ?? "");
+	button.textContent = "Copied";
+	setTimeout(() => {
+		button.textContent = "Copy";
+	}, 1500);
 }
 
 async function load(): Promise<void> {
@@ -849,6 +843,7 @@ element("use-no-limit").addEventListener("click", () =>
 );
 element("open-file").addEventListener("click", () => void bridge.openFile());
 element("open-logs").addEventListener("click", () => void bridge.openLogs());
+element("copy-prompt").addEventListener("click", () => void copyPrompt());
 logLevel.addEventListener("change", () => void recheck());
 productTips.addEventListener("change", render);
 for (const box of [logFile, usage, aiClients]) {

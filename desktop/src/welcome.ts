@@ -329,7 +329,7 @@ export class Welcome {
 		}
 		if (aiClients !== undefined && aiClients !== settings["mcp.enabled"]) {
 			changed["mcp.enabled"] = aiClients;
-			labels.push(`AI clients: ${aiClients ? "on" : "off"}`);
+			labels.push(`AI agents: ${aiClients ? "on" : "off"}`);
 		}
 		return { settings: changed as Partial<OwnedSettings>, labels };
 	}

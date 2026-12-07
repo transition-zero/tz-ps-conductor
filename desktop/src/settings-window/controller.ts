@@ -93,7 +93,7 @@ const SETTING_NAMES: Record<OwnedKey, string> = {
 	"logging.file.level": "Log file detail",
 	"telemetry.enabled": "Send telemetry",
 	"telemetry.endpoint": "Telemetry endpoint",
-	"mcp.enabled": "Let AI clients connect",
+	"mcp.enabled": "Let AI agents connect",
 	"durable.max_attempts": "Tries",
 	"durable.backoff_seconds": "First wait",
 	"durable.backoff_rate": "Multiply each wait by",

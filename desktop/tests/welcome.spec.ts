@@ -256,7 +256,7 @@ test("stages a chosen folder until the default is chosen again, and keeps it whe
 	});
 });
 
-test("stages AI clients, ignores what is not a yes or no, and drops a choice set back to the saved one", async () => {
+test("stages AI agents, ignores what is not a yes or no, and drops a choice set back to the saved one", async () => {
 	// Arrange
 	const { call } = setUp();
 
@@ -272,7 +272,7 @@ test("stages AI clients, ignores what is not a yes or no, and drops a choice set
 	expect(staged).toMatchObject({
 		aiClients: true,
 		aiClientsSaved: false,
-		changes: ["AI clients: on"],
+		changes: ["AI agents: on"],
 	});
 	expect(back).toMatchObject({ aiClients: false, changes: [] });
 });
@@ -290,7 +290,7 @@ test("asks before it applies, listing every change, and applies nothing when can
 	expect(asked).toMatchObject([
 		{
 			message: "Restart Conductor to use these settings?",
-			detail: "AI clients: on",
+			detail: "AI agents: on",
 			buttons: ["Cancel", "Restart"],
 		},
 	]);
@@ -298,7 +298,7 @@ test("asks before it applies, listing every change, and applies nothing when can
 	expect(restarts).toEqual([]);
 	expect(preferences.welcomeShown).toBe(false);
 	expect(await call("view")).toMatchObject({
-		changes: ["AI clients: on"],
+		changes: ["AI agents: on"],
 	});
 });
 
@@ -401,7 +401,7 @@ test("says natively when the server refuses the new settings, and leaves the wel
 		message: "Conductor could not apply the settings",
 	});
 	expect(preferences.welcomeShown).toBe(false);
-	expect(await call("view")).toMatchObject({ changes: ["AI clients: on"] });
+	expect(await call("view")).toMatchObject({ changes: ["AI agents: on"] });
 });
 
 test("answers only view once the welcome has been shown", async () => {

@@ -15,7 +15,7 @@ of turning MCP on.
 
 | | Desktop app | `make dev` (a checkout) | `tz-ps-conductor serve` | Docker image |
 |---|---|---|---|---|
-| **Turn MCP on** | Settings → AI clients | `TZ_PS_CONDUCTOR_CONFIG` with `mcp.enabled` | `mcp.enabled` in `~/tz-ps-conductor/config.json` | `mcp.enabled` in `/data/config.json` |
+| **Turn MCP on** | Settings → AI Agents | `TZ_PS_CONDUCTOR_CONFIG` with `mcp.enabled` | `mcp.enabled` in `~/tz-ps-conductor/config.json` | `mcp.enabled` in `/data/config.json` |
 | **MCP address** | `http://127.0.0.1:<port>/api/mcp`, the app's own port | `http://127.0.0.1:8080/api/mcp` | `http://127.0.0.1:8080/api/mcp` | `http://127.0.0.1:8081/api/mcp` |
 | **Data folder** | `~/tz-ps-conductor` | `<checkout>/.context/tz_ps_composer` | `~/tz-ps-conductor` | the folder you mount at `/data` |
 | **Import folder** | `~/tz-ps-conductor/mcp-imports` | `<checkout>/.context/tz_ps_composer/mcp-imports` | `~/tz-ps-conductor/mcp-imports` | `<mounted folder>/mcp-imports` |
@@ -31,12 +31,12 @@ Only one Conductor can use a data folder at a time. The desktop app and `serve` 
 
 ### Desktop app
 
-1. Open **Settings…**, then the **AI clients** tab.
-2. Tick **Let AI clients connect**, then **Save and apply**. Conductor restarts its server.
+1. Open **Settings…**, then the **AI Agents** tab.
+2. Tick **Let AI agents connect**, then **Save and apply**. Conductor restarts its server.
 
 This writes `"mcp": {"enabled": true}` to `~/tz-ps-conductor/config.json`.
 
-The tab then shows the address and a ready snippet for each client below; copy them from
+The tab then shows the address and a setup prompt to paste into your agent; copy it from
 there. MCP shares the port of the app's own server. The app picks that port at its first
 start and keeps it from one start to the next, unless another program has taken it. It
 is also saved in `backend.json` in the app's settings folder:

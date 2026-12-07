@@ -389,11 +389,6 @@ footer {
 	color: var(--muted-foreground);
 }
 
-#mcp-connect figcaption strong {
-	margin-right: 6px;
-	color: var(--foreground);
-}
-
 #mcp-connect pre,
 #mcp-url {
 	user-select: text;
@@ -405,10 +400,15 @@ footer {
 #mcp-connect pre {
 	margin: 0;
 	padding: 8px 10px;
-	overflow-x: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 	background: var(--muted);
+}
+
+#copy-prompt {
+	margin-top: 8px;
 }
 
 #gurobi-status {

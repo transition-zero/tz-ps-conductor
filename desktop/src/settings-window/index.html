@@ -16,7 +16,7 @@
 			<button type="button" role="tab" id="tab-solving" aria-controls="panel-solving" aria-selected="false" tabindex="-1">Solving</button>
 			<button type="button" role="tab" id="tab-diagnostics" aria-controls="panel-diagnostics" aria-selected="false" tabindex="-1">Diagnostics</button>
 			<button type="button" role="tab" id="tab-advanced" aria-controls="panel-advanced" aria-selected="false" tabindex="-1">Advanced</button>
-			<button type="button" role="tab" id="tab-ai" aria-controls="panel-ai" aria-selected="false" tabindex="-1">AI clients</button>
+			<button type="button" role="tab" id="tab-ai" aria-controls="panel-ai" aria-selected="false" tabindex="-1">AI Agents</button>
 		</div>
 		<main>
 			<div id="read-only" role="note" class="banner" hidden>
@@ -168,7 +168,7 @@
 			</section>
 			<section role="tabpanel" id="panel-ai" aria-labelledby="tab-ai" hidden>
 				<div class="row">
-					<label for="ai-clients">Let AI clients connect</label>
+					<label for="ai-clients">Let AI agents connect</label>
 					<div class="control" id="ai-clients-control">
 						<input id="ai-clients" type="checkbox" />
 					</div>
@@ -178,23 +178,12 @@
 						<span class="label">Address</span>
 						<code id="mcp-url"></code>
 					</div>
-					<p id="mcp-url-hint" class="hint">Conductor keeps this port from one start to the next, unless another program takes it. If a client stops connecting, check the address here.</p>
-					<p id="mcp-unsaved" class="hint" hidden>Save and apply to let clients connect.</p>
+					<p id="mcp-url-hint" class="hint">Conductor keeps this port from one start to the next, unless another program takes it. If an agent stops connecting, check the address here.</p>
+					<p id="mcp-unsaved" class="hint" hidden>Save and apply to let agents connect.</p>
 					<figure>
-						<figcaption><strong>Claude Code</strong> Run in a terminal:</figcaption>
-						<pre id="claude-code-snippet"></pre>
-					</figure>
-					<figure>
-						<figcaption><strong>Cursor</strong> Add to <code>~/.cursor/mcp.json</code>:</figcaption>
-						<pre id="cursor-snippet"></pre>
-					</figure>
-					<figure>
-						<figcaption><strong>Claude Desktop</strong> Add to <code>claude_desktop_config.json</code> (Settings → Developer → Edit Config). It needs Node.js for <code>npx</code>:</figcaption>
-						<pre id="claude-desktop-snippet"></pre>
-					</figure>
-					<figure>
-						<figcaption><strong>Codex</strong> Run in a terminal. The CLI, the IDE extension and the ChatGPT desktop app share it:</figcaption>
-						<pre id="codex-snippet"></pre>
+						<figcaption>Paste into your AI agent:</figcaption>
+						<pre id="mcp-prompt"></pre>
+						<button type="button" id="copy-prompt">Copy</button>
 					</figure>
 				</div>
 				<p id="mcp-down" class="hint" hidden>The address shows once Conductor's server is running.</p>

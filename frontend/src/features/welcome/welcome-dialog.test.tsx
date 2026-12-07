@@ -86,7 +86,7 @@ function inDesktopApp(
 		},
 		set: vi.fn(async ({ aiClients }) => {
 			if (aiClients !== undefined) {
-				change({ aiClients }, `AI clients: ${aiClients ? "on" : "off"}`);
+				change({ aiClients }, `AI agents: ${aiClients ? "on" : "off"}`);
 			}
 		}),
 		apply: vi.fn(() => Promise.resolve(apply)),
@@ -174,17 +174,17 @@ test("holds Continue until a choice has been staged, so the summary is never sta
 			}),
 	);
 	await openWelcome();
-	const user = await goToStep("Connect an AI client");
+	const user = await goToStep("Work with an AI agent");
 
 	// Act
 	await user.click(
-		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+		screen.getByRole("switch", { name: /Let AI agents connect/ }),
 	);
 	const held = screen.getByRole("button", { name: "Continue" });
 	const heldWhileStaging =
 		held.hasAttribute("disabled") &&
 		screen
-			.getByRole("switch", { name: /Let AI clients connect/ })
+			.getByRole("switch", { name: /Let AI agents connect/ })
 			.hasAttribute("data-disabled");
 	await act(async () => release());
 
@@ -241,11 +241,11 @@ test("stages choices while the computer is offline", async () => {
 	await openWelcome();
 	onlineManager.setOnline(false);
 	onTestFinished(() => onlineManager.setOnline(true));
-	const user = await goToStep("Connect an AI client");
+	const user = await goToStep("Work with an AI agent");
 
 	// Act
 	await user.click(
-		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+		screen.getByRole("switch", { name: /Let AI agents connect/ }),
 	);
 
 	// Assert
@@ -282,28 +282,27 @@ test("the summary shows each choice, and Change goes back to its step", async ()
 	// Act
 	const rows = screen.getAllByRole("row").map((row) => row.textContent);
 	await user.click(
-		within(screen.getByRole("row", { name: /AI clients/ })).getByRole(
-			"button",
-			{ name: "Change" },
-		),
+		within(screen.getByRole("row", { name: /AI agents/ })).getByRole("button", {
+			name: "Change",
+		}),
 	);
 
 	// Assert
 	expect(rows).toEqual([
 		"SolversTZ-HiGHS, GurobiChange",
 		"Data folder~/tz-ps-conductorChange",
-		"AI clientsOffChange",
+		"AI agentsOffChange",
 	]);
-	await screen.findByRole("heading", { name: "Connect an AI client" });
+	await screen.findByRole("heading", { name: "Work with an AI agent" });
 });
 
 test("with a change, asks the app to restart, and stays on the summary when the restart is cancelled", async () => {
 	// Arrange
 	const { welcome } = inDesktopApp({}, { apply: { outcome: "cancelled" } });
 	await openWelcome();
-	const user = await goToStep("Connect an AI client");
+	const user = await goToStep("Work with an AI agent");
 	await user.click(
-		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+		screen.getByRole("switch", { name: /Let AI agents connect/ }),
 	);
 	await goToStep("You're set up", user);
 
@@ -322,9 +321,9 @@ test("closes once the restart is applied", async () => {
 	// Arrange
 	const { welcome } = inDesktopApp();
 	await openWelcome();
-	const user = await goToStep("Connect an AI client");
+	const user = await goToStep("Work with an AI agent");
 	await user.click(
-		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+		screen.getByRole("switch", { name: /Let AI agents connect/ }),
 	);
 	await goToStep("You're set up", user);
 
@@ -346,9 +345,9 @@ test("cannot be closed while the restart is being applied", async () => {
 		() => new Promise<WelcomeApply>((resolve) => (settle = resolve)),
 	);
 	await openWelcome();
-	const user = await goToStep("Connect an AI client");
+	const user = await goToStep("Work with an AI agent");
 	await user.click(
-		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+		screen.getByRole("switch", { name: /Let AI agents connect/ }),
 	);
 	await goToStep("You're set up", user);
 	await user.click(
@@ -423,68 +422,44 @@ test("shows the message of a save that did not restart, such as one the config f
 	).toBeVisible();
 });
 
-test("turning AI clients on shows the address and the Settings window's snippet for each client", async () => {
+test("turning AI agents on shows the address and one setup prompt, and copies it", async () => {
 	// Arrange
 	const { welcome } = inDesktopApp();
 	await openWelcome();
-	const user = await goToStep("Connect an AI client");
+	const user = await goToStep("Work with an AI agent");
+	const writeText = vi.spyOn(navigator.clipboard, "writeText");
+	const prompt =
+		"Add an MCP server named `conductor` that uses the Streamable HTTP transport at http://127.0.0.1:8080/api/mcp, then list my Conductor projects.";
 
 	// Act
 	await user.click(
-		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+		screen.getByRole("switch", { name: /Let AI agents connect/ }),
 	);
-	const claudeCode = (
-		await screen.findByRole("tabpanel", { name: "Claude Code" })
-	).querySelector("pre")?.textContent;
-	await user.click(screen.getByRole("tab", { name: "Claude Desktop" }));
-	const claudeDesktop = (
-		await screen.findByRole("tabpanel", { name: "Claude Desktop" })
-	).querySelector("pre")?.textContent;
-	await user.click(screen.getByRole("tab", { name: "Codex" }));
-	const codex = (
-		await screen.findByRole("tabpanel", { name: "Codex" })
-	).querySelector("pre")?.textContent;
+	await user.click(await screen.findByRole("button", { name: "Copy prompt" }));
 
 	// Assert
 	expect(welcome.set).toHaveBeenCalledWith({ aiClients: true });
-	expect(claudeCode).toBe(
-		"claude mcp add --scope user --transport http conductor http://127.0.0.1:8080/api/mcp",
-	);
-	expect(codex).toBe(
-		"codex mcp add conductor --url http://127.0.0.1:8080/api/mcp",
-	);
+	expect(screen.getByText(prompt)).toBeVisible();
+	expect(writeText).toHaveBeenCalledWith(prompt);
+	expect(screen.queryByText(/Claude|Cursor|Codex/)).toBeNull();
 	expect(
 		screen.getByText(
-			"Clients can connect once Conductor restarts its server, when you finish setup.",
+			"Agents can connect once Conductor restarts its server, when you finish setup.",
 		),
 	).toBeVisible();
-	expect(claudeDesktop).toBe(
-		JSON.stringify(
-			{
-				mcpServers: {
-					conductor: {
-						command: "npx",
-						args: ["-y", "mcp-remote", "http://127.0.0.1:8080/api/mcp"],
-					},
-				},
-			},
-			null,
-			2,
-		),
-	);
 });
 
-test("has no restart note for AI clients that were already on", async () => {
+test("has no restart note for AI agents that were already on", async () => {
 	// Arrange
 	inDesktopApp({ aiClients: true, aiClientsSaved: true });
 	await openWelcome();
 
 	// Act
-	await goToStep("Connect an AI client");
+	await goToStep("Work with an AI agent");
 
 	// Assert
 	expect(screen.getByText("http://127.0.0.1:8080/api/mcp")).toBeVisible();
-	expect(screen.queryByText(/Clients can connect once/)).toBeNull();
+	expect(screen.queryByText(/Agents can connect once/)).toBeNull();
 });
 
 test("a changed folder offers the default back and says the server restarts at the end", async () => {

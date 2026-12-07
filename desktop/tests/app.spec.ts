@@ -1685,7 +1685,7 @@ async function openSettings(
 		| "Solving"
 		| "Diagnostics"
 		| "Advanced"
-		| "AI clients" = "Storage",
+		| "AI Agents" = "Storage",
 ): Promise<Page> {
 	const known = new Set(app.windows());
 	await app.evaluate(({ Menu }) =>
@@ -1786,7 +1786,7 @@ test("Settings… opens one settings window, and opening it again focuses that w
 		"Solving",
 		"Diagnostics",
 		"Advanced",
-		"AI clients",
+		"AI Agents",
 	]);
 	await expect(settings.getByRole("tab", { name: "Storage" })).toHaveAttribute(
 		"aria-selected",
@@ -2938,12 +2938,12 @@ test("a folder other than the default says where the settings are kept, and Show
 	await app.close();
 });
 
-test("Let AI clients connect writes mcp.enabled, and turning it off removes the key", async () => {
+test("Let AI agents connect writes mcp.enabled, and turning it off removes the key", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({});
-	const settings = await openSettings(app, "AI clients");
+	const settings = await openSettings(app, "AI Agents");
 	const clients = settings.getByRole("checkbox", {
-		name: "Let AI clients connect",
+		name: "Let AI agents connect",
 	});
 
 	// Act
@@ -2954,9 +2954,9 @@ test("Let AI clients connect writes mcp.enabled, and turning it off removes the 
 	expect(readSettingsFile()).toEqual({ mcp: { enabled: true } });
 
 	// Act
-	const again = await openSettings(app, "AI clients");
+	const again = await openSettings(app, "AI Agents");
 	await again
-		.getByRole("checkbox", { name: "Let AI clients connect" })
+		.getByRole("checkbox", { name: "Let AI agents connect" })
 		.uncheck();
 	await saveSettings(app, again);
 
@@ -2965,51 +2965,45 @@ test("Let AI clients connect writes mcp.enabled, and turning it off removes the 
 	await app.close();
 });
 
-test("AI clients shows the running backend's MCP address in each client's snippet", async () => {
+test("AI Agents shows the running backend's MCP address in one setup prompt, and copies it", async () => {
 	// Arrange
 	const { app, page } = await launchOnFakeBackend({ mcp: { enabled: true } });
 	const url = `${new URL(page.url()).origin}/api/mcp`;
+	const prompt = `Add an MCP server named \`conductor\` that uses the Streamable HTTP transport at ${url}, then list my Conductor projects.`;
 
 	// Act
-	const settings = await openSettings(app, "AI clients");
+	const settings = await openSettings(app, "AI Agents");
 
 	// Assert
 	await expect(settings.locator("#mcp-url")).toHaveText(url);
-	await expect(settings.locator("#claude-code-snippet")).toHaveText(
-		`claude mcp add --scope user --transport http conductor ${url}`,
-	);
-	expect(
-		JSON.parse((await settings.locator("#cursor-snippet").textContent()) ?? ""),
-	).toEqual({
-		mcpServers: { conductor: { url } },
-	});
-	expect(
-		JSON.parse(
-			(await settings.locator("#claude-desktop-snippet").textContent()) ?? "",
-		),
-	).toEqual({
-		mcpServers: {
-			conductor: { command: "npx", args: ["-y", "mcp-remote", url] },
-		},
-	});
-	await expect(settings.locator("#codex-snippet")).toHaveText(
-		`codex mcp add conductor --url ${url}`,
-	);
+	await expect(settings.locator("#mcp-prompt")).toHaveText(prompt);
+	for (const host of ["Claude", "Cursor", "Codex"]) {
+		await expect(settings.locator("#panel-ai")).not.toContainText(host);
+	}
 	await expect(
-		settings.getByText("Save and apply to let clients connect."),
+		settings.getByText("Save and apply to let agents connect."),
 	).toBeHidden();
+
+	// Act
+	await settings.getByRole("button", { name: "Copy" }).click();
+
+	// Assert
+	await expect(settings.getByRole("button", { name: "Copied" })).toBeVisible();
+	expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(
+		prompt,
+	);
 	await app.close();
 });
 
-test("AI clients says the address waits for a deferred restart, and drops the hint once MCP is served", async () => {
+test("AI Agents says the address waits for a deferred restart, and drops the hint once MCP is served", async () => {
 	// Arrange
 	const { app, backendPids } = await launchOnFakeBackend(
 		{},
 		{ FAKE_BACKEND_RUNS: "running" },
 	);
-	const settings = await openSettings(app, "AI clients");
+	const settings = await openSettings(app, "AI Agents");
 	await settings
-		.getByRole("checkbox", { name: "Let AI clients connect" })
+		.getByRole("checkbox", { name: "Let AI agents connect" })
 		.check();
 	await settings.getByRole("button", { name: "Save and apply" }).click();
 	await settings
@@ -3020,18 +3014,18 @@ test("AI clients says the address waits for a deferred restart, and drops the hi
 	await settings.close();
 
 	// Act
-	const waiting = await openSettings(app, "AI clients");
+	const waiting = await openSettings(app, "AI Agents");
 
 	// Assert
 	await expect(
-		waiting.getByText("Clients can connect once the saved settings apply."),
+		waiting.getByText("Agents can connect once the saved settings apply."),
 	).toBeVisible();
 
 	// Act
 	writeFileSync(path.join(scratch, "fake-backend-state", "runs"), "succeeded");
 	await expect.poll(() => backendPids().length).toBe(2);
 	await waiting.close();
-	const applied = await openSettings(app, "AI clients");
+	const applied = await openSettings(app, "AI Agents");
 
 	// Assert
 	await expect(applied.locator("#mcp-url")).toBeVisible();
