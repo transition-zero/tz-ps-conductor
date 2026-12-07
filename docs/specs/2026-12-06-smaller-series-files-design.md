@@ -299,7 +299,10 @@ because that search runs once.
 below come from one command, so they share this machine and one procedure. A command takes
 its targets one after another in a child process each, so nothing holds the machine's load
 equal between the two sides, and the layouts differ by the file counts this change is
-about.
+about. A command also runs its targets in the order it is given, so the first target always
+reads a colder page cache and a cooler machine. No run alternates that order, and no figure
+here measures what the order is worth. An alternating or random order needs a new loop in
+the script, about 40 lines, and a new run of every measurement above.
 
 - The Visualisation tab's grouped chart, read on the layout the import leaves, takes
   2.729 s at 32 MB against 2.822 s at 6 MB. That is the 93 ms. Its three runs on each side
