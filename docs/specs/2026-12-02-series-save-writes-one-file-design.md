@@ -62,10 +62,9 @@ was the 16 MB to 64 MB unit the owner asked for. #3082 lowered the target below 
 so an import now writes a group of about the mean size as one file. A save copies the
 unchanged series of each group it rewrites, so DuckDB's flushes decide its file count. The
 group is what a save carries or writes again, whichever it is. The count is there because
-two counts give the same groups for
-different series: a file written under one count holds other rows than the same group under
-another count, so a save reads the count from the name and carries no file of another
-count.
+two counts give the same groups for different series: a file written under one count holds
+other rows than the same group under another count, so a save reads the count from the name
+and carries no file of another count.
 
 The name is new. An older file is `data_{part}.parquet`, and a partition holding one is
 read exactly as before, because every reader takes `{partition}/**/*.parquet` and reads

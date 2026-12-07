@@ -4,9 +4,17 @@ Issue #3082. The owner's recommendation in that issue is option A of decision 1,
 document records what it means in the code. Option D, which answers a save before the
 write to storage finishes, is #3083 and is not part of this change.
 
-Every figure below comes from a run of `backend/ci_scripts/measure_series_save.py` or of
-`libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` on one machine, a Mac. One MB is
-1,048,576 bytes, as in `TARGET_FILE_BYTES`.
+Every figure below comes from one of four runs on one machine, an Apple M-series Mac with
+other work on it. Each command below is `uv run python ci_scripts/measure_series_save.py
+report elec.nc` with the options named.
+
+- The save, import and store figures, and the first read table: `--targets 32,8,6,4,1`.
+- The paired read table: `--targets 32,6 --read-repeats 9`.
+- The first save after the target changes: `--targets 6 --import-megabytes 32`.
+- The memory figures: `test_warehouse_memory.py`, by the steps under **The measurement**
+  below.
+
+One MB is 1,048,576 bytes, as in `TARGET_FILE_BYTES`.
 
 ## What is wrong today
 
@@ -43,12 +51,17 @@ That first save is expensive, and **The first save after the upgrade** below mea
 ## Why 6 MB
 
 Decision 2 of #3082 says the number must come from a measurement, and names 4 MB and 1 MB
-as the candidates. The measurement rules both out.
+as the candidates. The measurement rules out 4 MB on the memory a read holds, and 1 MB on
+the time a read takes.
 
 **The bound that decides the number is the memory a whole-version read holds.**
-`libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` limits that cost, and 4 MB breaks
-it. 6 MB is the smallest target measured that keeps the limit, and it keeps it with margin:
-19.2 bytes for each value against the 24 the test allows, where 4 MB holds 27.4.
+`libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` limits that cost. Every target
+from 32 MB down to 5 MB keeps the limit and 4 MB breaks it, so the passing range ends
+between those two. Inside the range a smaller target writes fewer bytes for each save, and
+6 MB is the smallest target this change takes: it holds 19.2 bytes for each value against
+the 24 the test allows, and it sits one measured step above the 27.4 of 4 MB. 5 MB passes
+too, at 19.5 bytes, and nothing here measures what its saves write. Taking it would put the
+shipped number next to a jump of 8 bytes that nothing explains.
 
 **A second bound is the import's own layout, and it holds only for a write that copies
 nothing.** Such a write, which an import is, gives DuckDB `PART_VALUE_COUNT` values at a
@@ -65,7 +78,7 @@ Each save sends whole series, as the sheet dialog does, and changes three values
 Each save is timed once, so a difference of a few hundred milliseconds says more about the
 machine's load than about the files.
 
-| Target | Generators in the sheet | Time | Groups written | Bytes written | Store growth |
+| Target | Generators in the sheet | Time | Files written | Bytes written | Store growth |
 | --- | --- | --- | --- | --- | --- |
 | 32 MB | 1 | 2.38 s | 1 | 19.9 MB | 21.2 MB |
 | 32 MB | 5 | 3.23 s | 4 | 73.8 MB | 75.2 MB |
@@ -88,9 +101,11 @@ machine's load than about the files.
 | 1 MB | 23 | 2.69 s | 21 | 14.2 MB | 15.5 MB |
 | 1 MB | 200 | 4.46 s | 344 | 120.9 MB | 122.3 MB |
 
-The column of groups is the count of partition files the save added or changed. A file the
+The column of files is the count of partition files the save added or changed. A file the
 save rewrote with the bytes it already held is not in it, because a tree diff sees the blob
-and not the write.
+and not the write. A save writes one file for each group it rewrites, until it rewrites
+more than about 100 of them; **A save over more than 100 groups** below says what happens
+then, and that is why the 4 MB and 1 MB rows at 200 generators hold more files than groups.
 
 The import and the whole store:
 
@@ -141,28 +156,39 @@ On ten million values, a whole-version read holds, for each value:
 | 16 MB | 18.1 | 18.0 |
 | 8 MB | 18.4 | 18.2 |
 | 6 MB | 19.2 | 19.0 |
+| 5 MB | 19.5 | 19.4 |
 | 4 MB | 27.4 | 27.3 |
 
-The limit is 24 bytes on macOS and 16 on Linux, and it is there to catch a read that holds
-every value at once. The cost does not fall as the target falls. Nothing here measures why
-it rises again at 4 MB, and these figures are the result, not the explanation.
+The limit is 24 bytes on macOS and 16 on every other system, and it is there to catch a
+read that holds every value at once. The cost does not move with the target in one
+direction: it falls from 32 MB to 16 MB, stays between 18 and 20 bytes from 16 MB down to
+5 MB, and then jumps by 8 bytes at 4 MB. 5 MB is measured for that reason, so the jump is
+known to sit between 5 MB and 4 MB and not just below 6 MB. Nothing here measures why it
+jumps, and these figures are the result, not the explanation.
 
-Two limits of this evidence.
+Three limits of this evidence.
 
-1. These are macOS figures from one machine. No Linux figure exists at any of these
-   targets. The last pair measured together, before the split into groups, was 18.8 on
-   macOS and 13.5 on Linux, so macOS sat 5.3 bytes above Linux. If that difference holds,
-   6 MB costs about 13.9 bytes on Linux against the limit of 16. That is an inference from
-   two old figures, not a measurement.
-2. The memory tests run nightly and not on a pull request (owner, 2026-11-05).
+1. These are macOS figures from one machine. No figure exists at any of these targets for
+   Linux or for Windows, which take the limit of 16 and which the nightly runs. The last
+   pair measured together, before the split into groups, was 18.8 on macOS and 13.5 on
+   Linux, so macOS sat 5.3 bytes above Linux. If that difference held, 6 MB would cost
+   about 13.9 bytes on Linux. The jump at 4 MB shows the cost does not move the same way at
+   every target, so take that as a weak inference from two old figures and not as a
+   measurement.
+2. The test imports and then reads, so these figures are for the layout an import leaves.
+   No figure covers the fragmented layout of the section below.
+3. The memory tests run nightly and not on a pull request (owner, 2026-11-05).
    `backend-tests.yml` runs them only for a caller that passes `memory: true`, which the
-   nightly does. This branch's CI therefore does not prove them, and the nightly is what
-   will.
+   nightly does, on Linux, Windows and macOS. This branch's CI therefore does not prove any
+   of these figures, and those three nightly jobs are the first that will.
 
 ### What each read costs
 
-Each read is the median of three runs. The differences are inside the noise of a loaded
-machine, so 6 MB leaves each read where 32 MB had it:
+Each read below is the median of three runs. The chart read is not the grouped chart of the
+Visualisation tab: on a year of hourly series for 8,623 generators the engine's cell limit
+refuses that one whatever the files hold, so the script sends one number over the whole
+partition, which storage works out from every file of it. It stands in for the tab's chart
+and reads the same files.
 
 | Read | 32 MB | 8 MB | 6 MB | 4 MB | 1 MB |
 | --- | --- | --- | --- | --- | --- |
@@ -172,6 +198,28 @@ machine, so 6 MB leaves each read where 32 MB had it:
 | One generator's `p_max_pu` at the oldest version | 0.16 s | 0.16 s | 0.16 s | 0.16 s | 0.16 s |
 | One load's `p_set` | 0.26 s | 0.26 s | 0.27 s | 0.28 s | 0.32 s |
 | A chart over the whole load partition | 1.33 s | 1.33 s | 1.35 s | 1.34 s | 1.41 s |
+
+**A read is a few percent slower at 6 MB, and the acceptance of #3082 asks for no
+slowdown.** Three runs cannot separate that from the machine's load, so 32 MB and 6 MB were
+measured again with nine runs of each read:
+
+| Read | 32 MB median | 32 MB range | 6 MB median | 6 MB range | Change |
+| --- | --- | --- | --- | --- | --- |
+| One generator's `p_max_pu` | 0.253 s | 0.247 to 0.256 | 0.269 s | 0.261 to 0.284 | 6 percent |
+| `GET .../series:index` | 0.017 s | 0.017 to 0.092 | 0.016 s | 0.016 to 0.018 | none |
+| A chart over the generator partition | 2.821 s | 2.739 to 2.971 | 2.859 s | 2.846 to 3.015 | 1 percent |
+| One generator's `p_max_pu`, oldest version | 0.164 s | 0.161 to 0.249 | 0.163 s | 0.157 to 0.249 | none |
+| One load's `p_set` | 0.258 s | 0.255 to 0.332 | 0.281 s | 0.271 to 0.341 | 9 percent |
+| A chart over the load partition | 1.355 s | 1.307 to 1.414 | 1.412 s | 1.379 to 1.508 | 4 percent |
+
+The two single-series reads are slower by more than the run-to-run spread: 16 ms on one
+generator's series, where the two ranges do not meet at all, and 23 ms on one load's. In
+cost for the user that is 0.27 s against 0.25 s. The likely reason, which nothing here
+measures, is that the read lists the partition's file names before it narrows to the group
+it wants, and the generator partition holds 97 names rather than 19.
+
+The owner therefore has a trade to weigh, not a free win: a sheet of 23 generators writes
+77.5 MB rather than 258.6 MB, and a read of one series costs about 6 percent more.
 
 ### Why not 8 MB, 4 MB or 1 MB
 
@@ -183,9 +231,11 @@ machine, so 6 MB leaves each read where 32 MB had it:
 - **4 MB** writes 56.4 MB for the same sheet, and breaks the read's memory limit at 27.4
   bytes for each value. It needs that limit raised from 24 to at least 28 on macOS, with a
   new Linux measurement. The tables above are what that choice would buy.
-- **1 MB** writes 14.2 MB for the same sheet and keeps the memory limit untested: nothing
-  here measures it. Its import takes 12.6 s against 8.1 s at 32 MB, its chart read 3.13 s
-  against 2.84 s, and it stores the generator partition as 577 groups.
+- **1 MB** writes 14.2 MB for the same sheet, and the time its reads take rules it out.
+  One series takes 0.33 s against 0.26 s at 32 MB, which is a quarter more where 6 MB costs
+  a few percent, and its chart read takes 3.13 s against 2.84 s. Its import takes 12.6 s
+  against 8.1 s, and it stores the generator partition as 577 groups, over the 100 groups
+  a save can write as one file each. Nothing here measures the memory it holds.
 
 ### Every target answers the same series
 
@@ -198,35 +248,64 @@ of values, and it runs on the git backend alone. What proves that a read answers
 series is the warehouse contract suite, which runs the series reads on every backend, and
 `test_series_codec.py`, which pins the file names and the values a write leaves.
 
-## The first save after the upgrade
+## The first save after the target changes
 
 A save carries a parent's file only when the parent's stored group count is the count the
-new target asks for (`_series_carry.build_carry_plan`). A partition small enough to be one
-group under both targets therefore carries as before. Every larger partition does not, so
-the first series save on a network stored under the old target rewrites those partitions
+new target asks for (`_series_carry.build_carry_plan`). `calculate_group_count` caps the
+count at the partition's series count, so a partition of few long series keeps its count
+and carries as before, however large it is. Every partition whose count changes does not,
+so the first series save on a network stored under the old target rewrites each of those
 whole, once.
 
 Measured by importing `elec.nc` under the old 32 MB target and saving under the new 6 MB
-one (`--import-megabytes 32 --targets 6`): a sheet of one generator took 9.66 s, wrote
-1,251 files and 647.7 MB, and grew the git store by 649.4 MB. Every later save costs what
-the tables above give.
+one: a sheet of one generator took 9.66 s, wrote 1,251 files and 647.7 MB, and grew the git
+store by 649.4 MB. The three later saves of that run took 2.90 s, 3.67 s and 6.27 s, where
+the same saves on a network imported at 6 MB took 2.44 s, 3.27 s and 6.18 s.
 
-That one save also leaves two partitions fragmented. `Load/p_set` becomes 1,098 files for
-34 groups and `StorageUnit/inflow` 51 files for 12, where an import under the same target
-writes one file for each group. The save writes the version's partitions in one partitioned
-`COPY` over 143 partition values, and DuckDB writes a file at each flush of its 122,880-row
-threshold. Each partition heals at its next save, which rewrites the groups it changes.
+## A save over more than 100 groups splits them
 
-Until then, a read of the fragmented partition costs about 40 percent more: one load's
-`p_set` takes 0.37 s against 0.27 s, and the chart over that whole partition 1.91 s against
-1.35 s.
+DuckDB holds at most `partitioned_write_max_open_files` files open in one partitioned
+`COPY`, and that is 100 by default in the pinned DuckDB 1.5.6. Nothing in the repository
+sets it. A save writes every group it rewrites in one such `COPY`, so a save over more than
+about 100 groups writes several files for some of them. At 200 generators:
 
-This change does not fix that, and the fix is not a tuning of this constant. One `COPY` for
-each group, rather than one for the version, would write one file for each group, and that
-is about 20 lines in `StoredSeries.write` plus a test. It trades the write's parallelism for
-the read, and `backend/CLAUDE.md` fixes the flush threshold at 122,880 rows on a memory
-measurement, so the change needs a new run of the memory tests and of this script. It is
-the owner's call, and it is a ticket of its own.
+| Target | Groups the hash reaches | Files the save wrote |
+| --- | --- | --- |
+| 32 MB | 19.0 | 19 |
+| 8 MB | 68.4 | 71 |
+| 6 MB | 84.8 | 84 |
+| 4 MB | 108.7 | 143 |
+| 1 MB | 169.1 | 344 |
+
+The reached count is `g * (1 - (1 - 1/g)^k)` for `k` changed components over `g` groups. Up
+to about 100 groups the save writes one file for each; past it the file count runs away. The
+first save after the target changes is the same effect at its worst: it rewrote all 143
+groups of the network and wrote 1,251 files.
+
+**This change makes that case reachable where it was not.** At 32 MB `elec.nc` holds 29
+groups in all, so no save could pass 100. At 6 MB it holds 143. A sheet over generators and
+loads together, or a save that rewrites a whole partition of more than 100 groups, now can.
+
+**A split group stays split.** A save carries a group as it is stored, several files and
+all (`is_laid_out_in_groups` accepts them), and only a save that changes one of that group's
+series writes it again as one file. A partition nobody edits therefore keeps its split files
+for good. After the save measured above, `Load/p_set` holds 1,098 files for 34 groups and
+`StorageUnit/inflow` 51 for 12.
+
+A read of such a partition costs about 40 percent more: one load's `p_set` takes 0.37 s
+against 0.27 s, and the chart over that partition 1.91 s against 1.35 s.
+
+This change fixes neither case, because neither is a tuning of this constant. Two fixes
+exist.
+
+- Set `partitioned_write_max_open_files` above the largest group count a save can reach.
+  That is one line beside the flush threshold in `_series_codec.py`, and it costs write
+  memory, which `backend/CLAUDE.md` pins on a measurement.
+- Write one `COPY` for each group rather than one for the version. That is about 20 lines in
+  `StoredSeries.write` plus a test, and it trades the write's parallelism.
+
+Each needs a new run of the memory tests and of this script. Which one to take is the
+owner's call, and it is a ticket of its own.
 
 ## The measurement
 
@@ -258,10 +337,12 @@ lives. To measure a target again:
 ## What this leaves out
 
 - The 2.1 s every series save pays whatever it changes. #3083 covers the wait.
-- A save that reaches every group of a partition. At 200 generators every target rewrites
-  nearly the whole partition.
-- The fragmentation the first save after the upgrade leaves, which the section above
-  measures and sizes.
+- A save that reaches most groups of a partition. At 200 generators the save writes 99
+  percent of the generator partition's bytes at 32 MB, 88 percent at 6 MB and 31 percent at
+  1 MB.
+- The split files a save over more than 100 groups leaves, which the section above measures
+  and sizes.
+- A read that is a few percent slower, which **What each read costs** measures.
 - The git store still grows by the size of every rewritten file, because a partition is
   stored uncompressed.
 - No upper bound on how many groups one partition is split into. The count is bounded only

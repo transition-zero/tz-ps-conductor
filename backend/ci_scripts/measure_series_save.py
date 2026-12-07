@@ -2,11 +2,11 @@
 
 Usage:
 
-- ``measure_series_save.py report <file> [--targets 32,6,4,1] [--generators 1,5,23,200]``
+- ``measure_series_save.py report <file> [--targets 32,8,6,4,1] [--generators 1,5,23,200]``
   runs ``run`` for each target in a child process of its own, and prints one Markdown
   report.
 - ``measure_series_save.py run <file> --target-megabytes M`` imports the file, saves each
-  sheet, reads the four reads, and prints one JSON object.
+  sheet, reads the six reads, and prints one JSON object.
 
 The target is ``_series_files.TARGET_FILE_BYTES``, the size a group is aimed at, which
 decides how many groups a partition is split into and so how much a save rewrites. A
@@ -39,7 +39,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -51,7 +51,7 @@ from tz_ps_datawarehouse import (
     build_persistence,
 )
 from tz_ps_datawarehouse.adapters.outbound import _series_files
-from tz_ps_models import ProjectModel, ValueQuery
+from tz_ps_models import ProjectModel, SeriesIndex, ValueQuery
 
 from tz_ps_conductor.dependencies import build_object_store, get_network_file_formats
 from tz_ps_conductor.network import Network
@@ -65,17 +65,15 @@ _NETWORK = "measured"
 
 
 @dataclass(frozen=True)
-class Address:
+class SeriesSelection:
     url_token: str
     attribute: str
     chart_expression: str
 
 
-_GENERATORS = Address("generators", "p_max_pu", "sum(Generator.p_nom * Generator.p_max_pu)")
-_LOADS = Address("loads", "p_set", "sum(Load.p_set)")
-"""The second partition of the network, which the first save after a target change rewrites
-beside the first one."""
-_DEFAULT_TARGET_MEGABYTES = (32, 6, 4, 1)
+_GENERATORS = SeriesSelection("generators", "p_max_pu", "sum(Generator.p_nom * Generator.p_max_pu)")
+_LOADS = SeriesSelection("loads", "p_set", "sum(Load.p_set)")
+_DEFAULT_TARGET_MEGABYTES = (32, 8, 6, 4, 1)
 _DEFAULT_GENERATOR_COUNTS = (1, 5, 23, 200)
 _DEFAULT_CHANGED_VALUES = 3
 _DEFAULT_READ_REPEATS = 3
@@ -95,7 +93,7 @@ _READ_NAMES = (
 @dataclass(frozen=True)
 class Save:
     generators: int
-    changed_values: int
+    values_asked_to_change: int
     series_written: int
     seconds: float
     store_growth_bytes: int
@@ -230,14 +228,14 @@ def _build_partition_table(measured: dict[str, dict[str, Any]], key: str, title:
 
 def _build_save_table(measured: dict[str, dict[str, Any]]) -> str:
     rows = [
-        "| Target | Generators | Changed values | Series written | Time "
+        "| Target | Generators | Values asked to change | Series written | Time "
         "| Partition files written | Bytes written | Store growth |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for label, found in measured.items():
         for save in found["saves"]:
             rows.append(
-                f"| {label} | {save['generators']} | {save['changed_values']} "
+                f"| {label} | {save['generators']} | {save['values_asked_to_change']} "
                 f"| {save['series_written']} "
                 f"| {save['seconds']:.2f} s | {save['parquet_files_rewritten']} "
                 f"| {_spell_bytes(save['parquet_bytes_rewritten'])} "
@@ -252,7 +250,7 @@ def _build_read_table(measured: dict[str, dict[str, Any]]) -> str:
     for name in _READ_NAMES:
         cells = " | ".join(_spell_read(found["reads"][name]) for found in measured.values())
         rows.append(f"| {name} | {cells} |")
-    return "## The four reads\n\n" + "\n".join(rows)
+    return "## The six reads\n\n" + "\n".join(rows)
 
 
 def _build_store_table(measured: dict[str, dict[str, Any]]) -> str:
@@ -299,26 +297,32 @@ def _measure(arguments: argparse.Namespace) -> dict[str, Any]:
     imported_at = _read_import_megabytes(arguments)
     counts = _parse_counts(arguments.generators)
     with _open_project() as (project, warehouse, root):
-        _series_files.TARGET_FILE_BYTES = int(imported_at * _MEGABYTE)
-        import_seconds = _time(lambda: _import_network(warehouse, arguments.file))
-        after_import = _calculate_store_bytes(root)
-        imported = _list_partitions(root)
+        imported = _measure_import(warehouse, root, arguments.file, imported_at)
         _series_files.TARGET_FILE_BYTES = int(arguments.target_megabytes * _MEGABYTE)
         names = _list_names(project, _GENERATORS)
         saves = _measure_saves(project, root, names, counts, arguments.changed_values)
-        after_saves = _calculate_store_bytes(root)
         return {
             "target_megabytes": arguments.target_megabytes,
             "import_megabytes": imported_at,
-            "import_seconds": import_seconds,
-            "partitions_after_import": [vars(found) for found in imported],
-            "store_after_import_bytes": after_import,
+            **imported,
             "saves": [vars(save) for save in saves],
             "partitions_after_saves": [vars(found) for found in _list_partitions(root)],
-            "store_after_saves_bytes": after_saves,
+            "store_after_saves_bytes": _calculate_store_bytes(root),
             **_read_answers(project, names),
             "reads": _measure_reads(project, names, arguments.read_repeats),
         }
+
+
+def _measure_import(
+    warehouse: Warehouse, root: Path, file: Path, megabytes: float
+) -> dict[str, Any]:
+    _series_files.TARGET_FILE_BYTES = int(megabytes * _MEGABYTE)
+    seconds = _time(lambda: _import_network(warehouse, file))
+    return {
+        "import_seconds": seconds,
+        "store_after_import_bytes": _calculate_store_bytes(root),
+        "partitions_after_import": [vars(found) for found in _list_partitions(root)],
+    }
 
 
 def _read_answers(project: Project, names: Sequence[str]) -> dict[str, Any]:
@@ -329,7 +333,7 @@ def _read_answers(project: Project, names: Sequence[str]) -> dict[str, Any]:
     }
 
 
-def _read_chart_number_or_reason(project: Project, address: Address) -> float | str:
+def _read_chart_number_or_reason(project: Project, address: SeriesSelection) -> float | str:
     """A refusal here leaves its reason in the report, so it does not cost the whole run."""
     try:
         return _read_chart_number(project, address)
@@ -342,19 +346,19 @@ def _read_import_megabytes(arguments: argparse.Namespace) -> float:
     return float(arguments.target_megabytes if given is None else given)
 
 
-def _read_chart_number(project: Project, address: Address) -> float:
+def _read_chart_number(project: Project, address: SeriesSelection) -> float:
     """A smoke check over every file of the partition, and no proof that the values are the
     same: a sum reads the same number for two different sets of values."""
     answered = project.read_grouped_values(_NETWORK, _build_query(address))
     return float(answered.series[0].values[0] or 0.0)
 
 
-def _calculate_values_held(project: Project, address: Address) -> int:
+def _calculate_values_held(project: Project, address: SeriesSelection) -> int:
     index = _read_index(project, address)
     return sum(series.length for series in index.series)
 
 
-def _read_index(project: Project, address: Address) -> Any:
+def _read_index(project: Project, address: SeriesSelection) -> SeriesIndex:
     return project.get_series_index(
         _NETWORK, url_tokens=(address.url_token,), attributes=(address.attribute,)
     )
@@ -385,7 +389,7 @@ def _import_network(warehouse: Warehouse, file: Path) -> None:
     warehouse.networks.add(model, "import")
 
 
-def _list_names(project: Project, address: Address) -> tuple[str, ...]:
+def _list_names(project: Project, address: SeriesSelection) -> tuple[str, ...]:
     index = _read_index(project, address)
     return tuple(sorted(series.identity.component_name for series in index.series))
 
@@ -439,7 +443,7 @@ def _measure_one_save(
     sizes = _read_blob_sizes(root, after_commit)
     return Save(
         generators=count,
-        changed_values=count * changed_values,
+        values_asked_to_change=count * changed_values,
         series_written=written[0],
         seconds=seconds,
         store_growth_bytes=_calculate_store_bytes(root) - before_bytes,
@@ -475,7 +479,7 @@ def _build_reads(project: Project, names: Sequence[str]) -> dict[str, Callable[[
     }
 
 
-def _read_one_series(project: Project, address: Address, name: str, version_id: Any) -> int:
+def _read_one_series(project: Project, address: SeriesSelection, name: str, version_id: Any) -> int:
     read = project.read_series(
         _NETWORK,
         version_id=version_id,
@@ -486,11 +490,10 @@ def _read_one_series(project: Project, address: Address, name: str, version_id: 
     return sum(len(chunk) for chunk in read.iterate_json())
 
 
-def _build_query(address: Address) -> ValueQuery:
-    """One number over the whole partition, which storage works out from every file of it.
-    A chart that groups by carrier instead reads the same files through the engine, and on a
-    year of hourly series for 26,803 generators the engine's cell limit refuses it whatever
-    the files hold."""
+def _build_query(address: SeriesSelection) -> ValueQuery:
+    """A chart that groups by carrier reads the same files through the engine, where the
+    cell limit refuses a year of hourly series for 8,623 generators whatever the files
+    hold."""
     return ValueQuery(expression=address.chart_expression)
 
 
@@ -523,25 +526,30 @@ def _spell_refusal(refusal: Exception) -> str:
 
 
 def _list_partitions(root: Path) -> list[Partition]:
-    sizes = _read_blob_sizes(root, _read_current_commit(root))
-    files: dict[str, int] = {}
-    bytes_held: dict[str, int] = {}
-    groups: dict[str, set[int]] = {}
-    for path, size in sizes.items():
+    held: dict[str, _Held] = {}
+    for path, size in _read_blob_sizes(root, _read_current_commit(root)).items():
         matched = _PARTITION.search(path)
-        if matched is None:
-            continue
-        name = matched.group(1)
-        files[name] = files.get(name, 0) + 1
-        bytes_held[name] = bytes_held.get(name, 0) + size
-        found = _series_files.find_group_file(matched.group(2))
-        if found is not None:
-            groups.setdefault(name, set()).add(found.group)
-    partitions = [
-        Partition(name, len(groups.get(name, ())), count, bytes_held[name])
-        for name, count in files.items()
-    ]
+        if matched is not None:
+            held.setdefault(matched.group(1), _Held()).add(size, matched.group(2))
+    partitions = [found.build(name) for name, found in held.items()]
     return sorted(partitions, key=lambda partition: partition.bytes, reverse=True)
+
+
+@dataclass
+class _Held:
+    files: int = 0
+    bytes: int = 0
+    groups: set[int] = field(default_factory=set)
+
+    def add(self, size: int, file_name: str) -> None:
+        self.files += 1
+        self.bytes += size
+        found = _series_files.find_group_file(file_name)
+        if found is not None:
+            self.groups.add(found.group)
+
+    def build(self, name: str) -> Partition:
+        return Partition(name, len(self.groups), self.files, self.bytes)
 
 
 def _read_blob_sizes(root: Path, commit: str) -> dict[str, int]:
