@@ -17,7 +17,8 @@ const overrides = createPart({
 .ag-cell-label-container:has(.column-header-end) :is(.ag-header-cell-label, .ag-header-cell-text, .ag-react-container, .column-header-end) { display: contents; }
 .column-header-name { order: 0; flex: 1 1 auto; min-width: 0; }
 .ag-right-aligned-header .column-header-name { text-align: right; }
-.column-header-badge { order: 1; display: flex; flex: none; margin-inline-start: 6px; }
+.column-header-badge { order: 1; display: flex; flex: none; margin-inline: 6px auto; }
+.ag-cell-label-container:has(.column-header-badge) .column-header-name { flex: 0 1 auto; }
 .column-header-help { order: 3; display: flex; flex: none; margin-inline-start: 6px; }
 .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button { order: 4; margin-inline: 6px 0; }
 .ag-cell-label-container:has(.column-header-end) .ag-sort-indicator-container { order: 5; }
