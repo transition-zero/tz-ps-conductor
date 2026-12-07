@@ -46,6 +46,7 @@ from synthetic_inputs import load, solar, wind
 if TYPE_CHECKING:
     from duckdb import DuckDBPyConnection
     from tz_ps_models import NetworkKey
+    from tz_ps_ports import MeasuresWritten
 
 ELEC_BUSES = 5_392
 
@@ -100,6 +101,23 @@ _MARGINAL_COST = {
     "oil": 90.0,
     "biomass": 40.0,
 }
+
+_CAPITAL_COST = {
+    "onwind": 12.0,
+    "offwind": 24.0,
+    "solar": 8.0,
+    "ror": 18.0,
+    "CCGT": 26.0,
+    "OCGT": 20.0,
+    "coal": 35.0,
+    "lignite": 30.0,
+    "nuclear": 60.0,
+    "oil": 22.0,
+    "biomass": 28.0,
+}
+"""The values straddle 20, 25 and 30, the thresholds the catalogue's four cost filters
+compare against, so each of those cases selects part of the generators and not all or
+none."""
 
 _CAPACITY = {
     "onwind": 120.0,
@@ -272,7 +290,7 @@ def write_fixture(shape: Shape) -> FixtureReport:
         input_values = _insert_input_series(connection, shape)
         _write_input_series(connection, key)
         version_id = _write_made_up_results(connection, key, shape)
-    written = {held.run_id: tuple(held.measures) for held in run_measures_backfill()}
+    written = _read_written_measures(run_measures_backfill())
     return FixtureReport(
         version_id,
         input_values,
@@ -280,6 +298,18 @@ def write_fixture(shape: Shape) -> FixtureReport:
         written,
         time.monotonic() - started,
     )
+
+
+def _read_written_measures(backfilled: Sequence[MeasuresWritten]) -> dict[str, tuple[str, ...]]:
+    """A failed backfill leaves the measure rows a measure case reads absent, and every
+    such case then refuses rather than answering, so the build fails here instead."""
+    failures = [f"{held.run_id}: {held.failure}" for held in backfilled if held.failure]
+    if failures:
+        raise RuntimeError("the measures backfill failed: " + "; ".join(failures))
+    written = {held.run_id: tuple(held.measures) for held in backfilled}
+    if not any(written.values()):
+        raise RuntimeError("the measures backfill wrote no measure, so no measure case can answer")
+    return written
 
 
 def _create_network(key: NetworkKey, shape: Shape) -> None:
@@ -326,6 +356,7 @@ def _build_generator(index: int, buses: int) -> Any:
             "carrier": carrier,
             "p_nom": _CAPACITY[carrier],
             "marginal_cost": _MARGINAL_COST[carrier],
+            "capital_cost": _CAPITAL_COST[carrier],
         },
     )
 

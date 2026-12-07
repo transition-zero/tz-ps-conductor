@@ -352,9 +352,33 @@ this work holds no benchmark script, so the leg checks out the tag and then rest
 `ci_scripts` and `libs/tz_ps_testing` from the run's own revision. The instrument must not
 change with the subject, or two tags are not measured the same way.
 
-**The runner keeps two generated roots, not one.** The release leg reads the tag's lock
-file, so it keys a root of its own, and a sweep down to one root would make each leg build
+**No tag that exists today can be measured, so the release reference starts empty.** The
+catalogue imports names the older libraries do not hold, `list_functions` and the three span
+names, so the import fails whatever the leg restores. The three measuring steps therefore do
+not fail the job: the leg records nothing, the nightly warns for want of a release reference,
+and the first tag cut from this work is the first one measured. Without that the leg would
+fail every night and alert Slack for a state the design expects.
+
+**The last release tag excludes the nightly tags.** The nightly release tags main every
+night as `v0.0.1-nightly.YYYYMMDD`, so a plain `git describe --tags --abbrev=0` answers last
+night's tag. The reference would then move every night, which is the one thing it exists not
+to do, and the leg would measure a new tag every night for up to 300 runner minutes.
+
+**The runner keeps two generated roots, not one.** The release leg reads the tag's own
+source, so it keys a root of its own, and a sweep down to one root would make each leg build
 again every time the other ran.
+
+**The root's key digests the source of each package that writes it, not the lock file
+alone.** The workspace packages are installed as editable at a fixed version, so a change to
+the warehouse write path, to `tz_ps_testing.solved_handover` or to the series script leaves
+the lock file untouched. A key of the builder and the lock file alone would read back a root
+written by code that no longer exists.
+
+**A case the reference timed and tonight did not answer fails the comparison.** A refusal
+and a case that was not run both carry no time, so a comparison over tonight's answered
+cases alone reported "fail: 0" for a run that answered nothing at all. The comparison now
+reads the union of tonight's cases and the reference's, and a run with no answered case, or
+with no comparison to make, fails.
 
 **The correctness suite runs on git alone in this part, not on PostgreSQL.** The design's
 "What runs where" says both. The PostgreSQL leg runs `tests/test_features.py` and

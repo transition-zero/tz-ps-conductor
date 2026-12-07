@@ -199,6 +199,9 @@ def _iterate_requests(only: Sequence[str] | None) -> Iterator[tuple[str, str, Re
 def _read_once(
     arguments: argparse.Namespace, query: Any, exporter: InMemorySpanExporter
 ) -> Reading:
+    from tz_ps_models.errors import ModelsError
+
+    from tz_ps_conductor.errors import ConductorError
     from tz_ps_conductor.project import Project
 
     exporter.clear()
@@ -206,7 +209,8 @@ def _read_once(
     try:
         answered = Project.get(arguments.project).read_grouped_values(arguments.network, query)
         outcome, rows = "answered", _count_rows(answered)
-    except Exception as refusal:
+    except (ConductorError, ModelsError) as refusal:
+        # Only a typed refusal is a result; any other error is a fault and fails the step.
         outcome, rows = type(refusal).__name__, None
     seconds = time.perf_counter() - started
     return Reading(seconds, outcome, rows, _list_phases(exporter))

@@ -7,14 +7,15 @@ as a mean that divides by the snapshot count or a component that stores no serie
 left out. The expected answers here come from ``tz_ps_testing.expression_reference``,
 which reads the fixture's declared numbers and imports neither path.
 
-Each case runs twice: once with ``MAX_EXPRESSION_CELLS`` forced to 1, so only the compiled
-path can answer, and once unforced, where the engine answers a small grid.
+Each case runs twice: once as the route decides the path, and once with every compiled plan
+refused, so the engine answers it. A third test sends the cases the route answers in storage
+and asserts that the compiled aggregate ran, because the suite would otherwise pass with
+every case on the engine.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
-from contextlib import ExitStack
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import pytest
@@ -24,6 +25,7 @@ from tz_ps_expression_sql import UnsupportedPart, find_unsupported_part
 from tz_ps_expressions import parse_derived_value
 from tz_ps_models import (
     TIME_KEY,
+    Aggregate,
     NetworkKey,
     ObjectKey,
     RunAttempt,
@@ -60,13 +62,11 @@ from tests.steps.api_client import (
     NETWORK,
     PROJECT,
     add_components,
-    build_client,
     create_network,
     create_project,
     network_url,
     patch,
     put,
-    use_storage,
 )
 from tz_ps_conductor import value_queries
 from tz_ps_conductor.dependencies import get_warehouse
@@ -79,24 +79,18 @@ _OBJECTIVE_KEY = "objective"
 
 _CARRIER = "carrier"
 
-
-@pytest.fixture
-def in_process(
-    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
-) -> Iterator[TestClient]:
-    """The app in this process, because forcing the compiled path sets a module global
-    between two requests."""
-    use_storage(monkeypatch, default_storage)
-    with ExitStack() as stack:
-        yield build_client(stack)
+_COMPILED_FLOOR = 30
+"""How many catalogue cases the compiled aggregate must answer. It is a floor, not the
+count, which is 35 of 42 today: one case moving to the engine is free, and a batch of them
+moving unnoticed is what this stops."""
 
 
 @pytest.fixture
-def small_inputs(in_process: TestClient) -> TestClient:
+def small_inputs(in_process_client: TestClient) -> TestClient:
     """Six generators over four snapshots of unequal weight: three store an availability,
     one stores none, one stores a series with a gap, and one stores nothing but gaps."""
-    _expect_ok(create_project(in_process))
-    _expect_ok(create_network(in_process, timesteps=SMALL_INPUTS_TIMESTEPS))
+    _expect_ok(create_project(in_process_client))
+    _expect_ok(create_network(in_process_client, timesteps=SMALL_INPUTS_TIMESTEPS))
     buses = ({"component_type": "Bus", "name": name} for name in ("b1", "b2"))
     carriers = (
         {"component_type": "Carrier", "name": name, "co2_emissions": emissions}
@@ -114,24 +108,26 @@ def small_inputs(in_process: TestClient) -> TestClient:
         }
         for held in SMALL_INPUTS_GENERATORS
     )
-    for response in add_components(in_process, (*buses, *carriers, *generators)):
+    for response in add_components(in_process_client, (*buses, *carriers, *generators)):
         _expect_ok(response)
     stored = {
         held.name: [_GAP if value is None else value for value in held.availability]
         for held in SMALL_INPUTS_GENERATORS
         if held.availability is not None
     }
-    _expect_ok(patch(in_process, f"{network_url()}/series", {"generators": {"p_max_pu": stored}}))
-    _write_weightings(in_process, SMALL_INPUTS_WEIGHTS)
-    return in_process
+    _expect_ok(
+        patch(in_process_client, f"{network_url()}/series", {"generators": {"p_max_pu": stored}})
+    )
+    _write_weightings(in_process_client, SMALL_INPUTS_WEIGHTS)
+    return in_process_client
 
 
 @pytest.fixture
-def small_solved(in_process: TestClient) -> TestClient:
+def small_solved(in_process_client: TestClient) -> TestClient:
     """Three generators whose outputs and measure rows are declared, not solved, so a
     reference can state the expected answer of a formula that reads a result."""
-    _expect_ok(create_project(in_process))
-    _expect_ok(create_network(in_process, timesteps=SMALL_SOLVED_TIMESTEPS))
+    _expect_ok(create_project(in_process_client))
+    _expect_ok(create_network(in_process_client, timesteps=SMALL_SOLVED_TIMESTEPS))
     buses = ({"component_type": "Bus", "name": name} for name in ("VIC", "SA"))
     carriers = (
         {"component_type": "Carrier", "name": name}
@@ -147,11 +143,11 @@ def small_solved(in_process: TestClient) -> TestClient:
         }
         for held in SMALL_SOLVED_GENERATORS
     )
-    for response in add_components(in_process, (*buses, *carriers, *generators)):
+    for response in add_components(in_process_client, (*buses, *carriers, *generators)):
         _expect_ok(response)
-    _write_weightings(in_process, SMALL_SOLVED_WEIGHTS)
+    _write_weightings(in_process_client, SMALL_SOLVED_WEIGHTS)
     _write_declared_results()
-    return in_process
+    return in_process_client
 
 
 def _write_weightings(client: TestClient, weights: Sequence[float]) -> None:
@@ -353,9 +349,56 @@ def _refuse_every_plan(*_: object) -> UnsupportedPart:
     return UnsupportedPart("this test sends the formula to the engine", 0, 0)
 
 
-def test_the_compiled_aggregate_answers_the_scalar_cases() -> None:
-    """A case the shape gate refuses never reaches the compiled aggregate, so this keeps
-    the share that does from falling away unnoticed."""
-    compiled = [case.case_id for case in _CASES if _is_compiled_only(case)]
+def _is_answered_in_storage(case: ExpressionCase) -> bool:
+    """Whether the route answers this case with one streaming aggregate. These are the
+    route's own conditions: the formula states its own reduction, and the request neither
+    groups, windows nor counts."""
+    request = case.request
+    return (
+        _is_compiled_only(case)
+        and not request.group_by
+        and request.aggregate != Aggregate.COUNT.value
+        and request.over_time is None
+        and _build_window(case) == Window(0, None, None)
+    )
 
-    assert len(compiled) > len(_CASES) // 2, f"only {len(compiled)} of {len(_CASES)} compile"
+
+_COMPILED_CASES = [case for case in _CASES if _is_answered_in_storage(case)]
+
+
+def test_the_catalogue_holds_a_case_the_compiled_aggregate_answers() -> None:
+    """The test below is parametrized over these cases, so an empty list would leave the
+    compiled path with no test at all and nothing would say so."""
+    assert len(_COMPILED_CASES) >= _COMPILED_FLOOR, (
+        f"only {len(_COMPILED_CASES)} of {len(_CASES)} cases reach the compiled aggregate"
+    )
+
+
+@pytest.mark.parametrize("case", _COMPILED_CASES, ids=[case.case_id for case in _COMPILED_CASES])
+def test_a_scalar_case_is_answered_by_the_compiled_aggregate(
+    request: pytest.FixtureRequest, case: ExpressionCase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The answer alone does not say which path produced it, so this counts the reads the
+    compiled aggregate did."""
+    # Arrange
+    client = request.getfixturevalue(case.fixture.value)
+    count_reads = _count_the_compiled_reads(monkeypatch)
+
+    # Act
+    _expect_the_reference(client, case)
+
+    # Assert
+    assert count_reads() == 1, f"{case.case_id} was answered by the engine"
+
+
+def _count_the_compiled_reads(monkeypatch: pytest.MonkeyPatch) -> Callable[[], int]:
+    reads = 0
+    answer_from_storage = value_queries._read_aggregate_groups
+
+    def count_and_read(*arguments: Any) -> Any:
+        nonlocal reads
+        reads += 1
+        return answer_from_storage(*arguments)
+
+    monkeypatch.setattr(value_queries, "_read_aggregate_groups", count_and_read)
+    return lambda: reads

@@ -3,19 +3,38 @@
 #
 # Usage: build_benchmark_root.sh <roots directory>
 #
-# The key digests build_elec_scale_fixture.py and the lock file, so a change to the shape,
-# to a series, or to a package that writes the network makes a new root, and a night that
-# changes neither reads the root the last night built. Building takes far longer than the
-# benchmark, so this is what makes a nightly comparison affordable.
+# The key digests every file that decides the bytes in the root: the two builder scripts,
+# the lock file for the third-party versions, and the source of each package that writes
+# the network. The workspace packages are installed as editable, so their code changes
+# without the lock file changing: a key of the lock file alone would read back a root built
+# by a write path that no longer exists. A night that changes none of them reads the root
+# the last night built, and building takes far longer than the benchmark, so this is what
+# makes a nightly comparison affordable.
 #
-# Two roots are kept, not one: the leg that measures a release tag reads the tag's lock
-# file and so a key of its own, and a sweep down to one root would make each leg build
+# The files are digested, not `git rev-parse HEAD:<path>`: the release-tag leg restores
+# today's scripts over a tag's checkout, which the tag's trees do not show.
+#
+# Two roots are kept, not one: the leg that measures a release tag reads the tag's own
+# source and so a key of its own, and a sweep down to one root would make each leg build
 # again every time the other ran. The root is answered as the step output `root`.
 set -euo pipefail
 
 roots="$1"
 kept=2
-key=$(cat ci_scripts/build_elec_scale_fixture.py uv.lock | shasum -a 256 | cut -c1-16)
+writers=(
+  src
+  libs/tz_ps_testing/src
+  libs/tz_ps_datawarehouse/src
+  libs/tz_ps_models/src
+)
+key=$(
+  {
+    cat ci_scripts/build_elec_scale_fixture.py ci_scripts/synthetic_inputs.py uv.lock
+    find "${writers[@]}" -type f -name '*.py' -print0 |
+      sort --zero-terminated |
+      xargs -0 shasum -a 256
+  } | shasum -a 256 | cut -c1-16
+)
 root="$roots/$key"
 
 mkdir -p "$roots"

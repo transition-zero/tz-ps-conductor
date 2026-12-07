@@ -195,21 +195,15 @@ jobs:
           name: mutation-coverage
           path: mutation-results/coverage
 
-      # The newest unexpired one from this branch, else from the default branch.
+      # The newest unexpired one from this branch, else from the default branch. The
+      # formula query benchmark reads its own artifacts the same way, so the lookup is one
+      # script both workflows call.
       - name: Find the package's mutants from an earlier run
         id: earlier
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          default_branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
-          run_id=$(
-            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$MUTANTS_ARTIFACT&per_page=100" \
-              --jq '.artifacts[] | select(.expired | not)' |
-            jq --raw-output --slurp --arg branch "$GITHUB_REF_NAME" --arg default "$default_branch" '
-              def newest($name): map(select(.workflow_run.head_branch == $name)) | max_by(.created_at) | .workflow_run.id;
-              newest($branch) // newest($default) // empty'
-          )
-          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "run-id=$(ci_scripts/find_newest_artifact.sh "$MUTANTS_ARTIFACT")" >> "$GITHUB_OUTPUT"
 
       - name: Download the package's mutants and results
         if: steps.earlier.outputs.run-id != ''

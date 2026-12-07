@@ -162,9 +162,14 @@ jobs:
           # The tags, and the history behind them, so the tag can be checked out.
           fetch-depth: 0
 
+      # The nightly release tags every night as v0.0.1-nightly.YYYYMMDD, and those tags are
+      # on main, so a plain `git describe` would answer last night's tag: the reference
+      # would move every night, which is the one thing this reference must not do.
       - name: Read the last release tag
         id: tag
-        run: echo "tag=$(git describe --tags --abbrev=0 || true)" >> "$GITHUB_OUTPUT"
+        run: |
+          tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*nightly*' || true)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Find the timing of the last release tag
         id: release
@@ -195,10 +200,15 @@ jobs:
           fi
 
       # The tag's libraries are the subject and today's scripts and catalogue are the
-      # instrument, so the instrument does not change with the subject: a tag measured
-      # before these scripts existed is measurable, and two tags are measured the same
-      # way. A tag whose libraries today's catalogue cannot read fails this leg, which
-      # records nothing, and the comparison then warns for want of a reference.
+      # instrument, so the instrument does not change with the subject: two tags are
+      # measured the same way.
+      #
+      # A tag older than the catalogue cannot be measured at all: the catalogue imports
+      # names its libraries do not have yet (`list_functions`, the three span names), so
+      # the import fails. Every tag that exists today is such a tag. Those three steps
+      # therefore do not fail the job; the upload is skipped, and the nightly comparison
+      # warns for want of a release reference until a tag is cut from this work. Keep
+      # `continue-on-error` until then, or this leg alerts Slack every night.
       - name: Check out ${{ steps.tag.outputs.tag }}, keeping today's benchmark scripts
         if: steps.decide.outputs.measure == 'yes'
         run: |
@@ -232,25 +242,39 @@ jobs:
       - name: Build the elec-scale network for the tag
         id: root
         if: steps.decide.outputs.measure == 'yes'
+        continue-on-error: true
         run: ci_scripts/build_benchmark_root.sh "$ROOTS"
 
       - name: Time every catalogue case on the tag
-        if: steps.decide.outputs.measure == 'yes'
+        if: steps.decide.outputs.measure == 'yes' && steps.root.outcome == 'success'
+        continue-on-error: true
         run: >-
           uv run --no-sync python ci_scripts/measure_value_queries.py
           --root "${{ steps.root.outputs.root }}"
           --json "$RUNNER_TEMP/tag-timings.json"
 
       - name: Record the tag beside the timings
-        if: steps.decide.outputs.measure == 'yes'
+        if: steps.decide.outputs.measure == 'yes' && steps.root.outcome == 'success'
+        continue-on-error: true
         run: >-
           uv run --no-sync python ci_scripts/compare_value_query_timings.py
           --current "$RUNNER_TEMP/tag-timings.json"
           --write-release "$RUNNER_TEMP/release.json"
           --tag "${{ steps.tag.outputs.tag }}"
 
-      - name: Keep the timing of the release tag
+      - name: Say whether the tag was measured
+        id: measured
         if: steps.decide.outputs.measure == 'yes'
+        run: |
+          if [ -f "$RUNNER_TEMP/release.json" ]; then
+            echo "held=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::${{ steps.tag.outputs.tag }} cannot be measured with today's catalogue, so no release reference was recorded"
+            echo "held=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Keep the timing of the release tag
+        if: steps.measured.outputs.held == 'yes'
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v6.0.0
         with:
           name: ${{ env.RELEASE_ARTIFACT }}

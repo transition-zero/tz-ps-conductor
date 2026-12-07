@@ -55,14 +55,6 @@ class InventoryEntry:
 class Fixture(StrEnum):
     SMALL_INPUTS = "small_inputs"
     SMALL_SOLVED = "small_solved"
-    ELEC_SCALE = "elec_scale"
-
-
-class Weighting(StrEnum):
-    """Which snapshot weighting a value over time is reduced by."""
-
-    GENERATORS = "generators"
-    OBJECTIVE = "objective"
 
 
 @dataclass(frozen=True)
@@ -119,7 +111,6 @@ class Reference:
     """The rows the formula reads, in the fixture's order."""
     counts_hours: int | None = 0
     """``Cells.hours``: 0 for a power, 1 for an energy, None where there is no time axis."""
-    weighting: Weighting = Weighting.GENERATORS
     reduction: str | None = None
     """The reduction the formula states itself, or None where the request reduces it."""
 
@@ -137,8 +128,6 @@ class ExpressionCase:
     fixture: Fixture = Fixture.SMALL_INPUTS
     request: Request = field(default_factory=Request)
     reference: Reference | None = None
-    refuses: str | None = None
-    """The problem slug the request answers, or None where it answers a number."""
 
 
 def build_function(name: str) -> InventoryEntry:
@@ -248,7 +237,7 @@ def list_required_entries(
     )
 
 
-def find_unexcluded_names(framework: Framework) -> frozenset[str]:
+def list_stale_exclusions(framework: Framework) -> frozenset[str]:
     """Each key of ``EXCLUDED_ENTRIES`` that the derived inventory does not hold."""
     held = {str(entry) for entry in list_inventory(framework, measures_apart=True)}
     return frozenset(name for name in EXCLUDED_ENTRIES if name not in held)

@@ -12,9 +12,11 @@ with nothing.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Sequence
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -22,11 +24,9 @@ import pytest
 from tz_ps_datawarehouse import ANSWER_SQL_SPAN, GIT_EXTRACTION_SPAN, SERIES_VALIDATION_SPAN
 from tz_ps_testing.paths import BACKEND
 
+from tests.support.waits import TIMEOUT_SECONDS
+
 _SCRIPTS = BACKEND / "ci_scripts"
-
-_BUILD_SECONDS = 600
-
-_MEASURE_SECONDS = 600
 
 _SHAPE = ("--buses", "4", "--generators", "11", "--loads", "2", "--snapshots", "24")
 """Twenty-four snapshots, because the day-long chart case asks for a window of 24 and a
@@ -38,13 +38,13 @@ and the three phase spans are opened. An engine case opens none."""
 
 _ENGINE_CASE = "chart-hourly-day"
 
+_TAG = "v9.9.9"
+
 
 @pytest.fixture(scope="module")
 def measured(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     work = tmp_path_factory.mktemp("value-query-benchmark")
-    _run_script(
-        "build_elec_scale_fixture.py", ["--root", str(work / "root"), *_SHAPE], _BUILD_SECONDS
-    )
+    _run_script("build_elec_scale_fixture.py", ["--root", str(work / "root"), *_SHAPE])
     timings = work / "timings.json"
     _run_script(
         "measure_value_queries.py",
@@ -59,22 +59,25 @@ def measured(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
             _COMPILED_CASE,
             _ENGINE_CASE,
         ],
-        _MEASURE_SECONDS,
     )
     held: dict[str, Any] = json.loads(timings.read_text())
     return held
 
 
-def _run_script(name: str, arguments: Sequence[str], seconds: int) -> str:
-    completed = subprocess.run(
+def _run_script(name: str, arguments: Sequence[str]) -> str:
+    completed = _run_comparison(name, arguments)
+    assert completed.returncode == 0, f"{name} failed:\n{completed.stdout}\n{completed.stderr}"
+    return completed.stdout
+
+
+def _run_comparison(name: str, arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         [sys.executable, str(_SCRIPTS / name), *arguments],
         capture_output=True,
         text=True,
-        timeout=seconds,
+        timeout=TIMEOUT_SECONDS,
         cwd=BACKEND,
     )
-    assert completed.returncode == 0, f"{name} failed:\n{completed.stdout}\n{completed.stderr}"
-    return completed.stdout
 
 
 def _find_case(measured: dict[str, Any], case_id: str) -> dict[str, Any]:
@@ -83,6 +86,29 @@ def _find_case(measured: dict[str, Any], case_id: str) -> dict[str, Any]:
     found: list[dict[str, Any]] = [case for case in cases if case["case_id"] == case_id]
     assert found, f"{case_id} is not in the measured cases"
     return found[0]
+
+
+def _read_counts(report: str) -> dict[str, int]:
+    """The counts line of the report, as a number for each verdict. A substring test
+    against the report cannot fail: the line names every verdict whatever the outcome."""
+    counts = {
+        verdict: int(found.group(1))
+        for verdict in ("fail", "warn", "no reference", "not answered", "ok")
+        if (found := re.search(rf"{verdict}: (\d+)", report))
+    }
+    assert len(counts) == 5, f"the report holds no counts line:\n{report}"
+    return counts
+
+
+def _build_history_from(measured: dict[str, Any], tmp_path: Path) -> Path:
+    current = tmp_path / "reference-timings.json"
+    current.write_text(json.dumps(measured))
+    history = tmp_path / "history.json"
+    _run_script(
+        "compare_value_query_timings.py",
+        ["--current", str(current), "--write-history", str(history)],
+    )
+    return history
 
 
 def test_the_benchmark_answers_every_case_it_was_given(measured: dict[str, Any]) -> None:
@@ -121,12 +147,12 @@ def test_a_comparison_with_no_reference_warns_and_does_not_fail(
     report = _run_script(
         "compare_value_query_timings.py",
         ["--current", str(current), "--write-history", str(tmp_path / "history.json")],
-        60,
     )
 
     # Assert
-    assert "fail: 0" in report
-    assert "no reference" in report
+    counts = _read_counts(report)
+    assert counts["fail"] == 0
+    assert counts["no reference"] > 0
 
 
 def test_a_comparison_fails_a_timing_ten_times_the_reference(
@@ -135,33 +161,85 @@ def test_a_comparison_fails_a_timing_ten_times_the_reference(
     # Arrange
     current = tmp_path / "timings.json"
     current.write_text(json.dumps(measured))
-    history = tmp_path / "history.json"
-    _run_script(
-        "compare_value_query_timings.py",
-        ["--current", str(current), "--write-history", str(history)],
-        60,
-    )
+    history = _build_history_from(measured, tmp_path)
     history.write_text(json.dumps(_build_faster_history(json.loads(history.read_text()))))
 
     # Act
-    completed = subprocess.run(
-        [
-            sys.executable,
-            str(_SCRIPTS / "compare_value_query_timings.py"),
-            "--current",
-            str(current),
-            "--history",
-            str(history),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        cwd=BACKEND,
+    completed = _run_comparison(
+        "compare_value_query_timings.py",
+        ["--current", str(current), "--history", str(history)],
     )
 
     # Assert
     assert completed.returncode == 1, completed.stdout
-    assert "fail" in completed.stdout
+    assert _read_counts(completed.stdout)["fail"] > 0
+
+
+def test_a_comparison_fails_a_case_the_reference_timed_and_this_run_refused(
+    measured: dict[str, Any], tmp_path: Path
+) -> None:
+    # Arrange
+    history = _build_history_from(measured, tmp_path)
+    refused = deepcopy(measured)
+    _find_case(refused, _COMPILED_CASE)["first"]["outcome"] = "QueryTooLargeError"
+    _find_case(refused, _COMPILED_CASE)["repeats"] = []
+    current = tmp_path / "timings.json"
+    current.write_text(json.dumps(refused))
+
+    # Act
+    completed = _run_comparison(
+        "compare_value_query_timings.py",
+        ["--current", str(current), "--history", str(history)],
+    )
+
+    # Assert
+    assert completed.returncode == 1, completed.stdout
+    assert _read_counts(completed.stdout)["fail"] > 0
+    assert _COMPILED_CASE in completed.stdout
+
+
+def test_a_comparison_fails_a_run_that_answered_no_case(
+    measured: dict[str, Any], tmp_path: Path
+) -> None:
+    # Arrange
+    refused = deepcopy(measured)
+    for case in refused["cases"]:
+        case["first"]["outcome"] = "QueryTooLargeError"
+        case["repeats"] = []
+    current = tmp_path / "timings.json"
+    current.write_text(json.dumps(refused))
+
+    # Act
+    completed = _run_comparison("compare_value_query_timings.py", ["--current", str(current)])
+
+    # Assert
+    assert completed.returncode == 1, completed.stdout
+    assert "answered" in completed.stdout
+
+
+def test_a_release_reference_is_written_with_its_tag_and_read_back(
+    measured: dict[str, Any], tmp_path: Path
+) -> None:
+    # Arrange
+    current = tmp_path / "timings.json"
+    current.write_text(json.dumps(measured))
+    release = tmp_path / "release.json"
+    without_release = _run_script(
+        "compare_value_query_timings.py",
+        ["--current", str(current), "--write-release", str(release), "--tag", _TAG],
+    )
+
+    # Act
+    with_release = _run_script(
+        "compare_value_query_timings.py", ["--current", str(current), "--release", str(release)]
+    )
+
+    # Assert
+    assert json.loads(release.read_text())["tag"] == _TAG
+    assert (
+        _read_counts(with_release)["no reference"] < _read_counts(without_release)["no reference"]
+    )
+    assert _read_counts(with_release)["fail"] == 0
 
 
 def _build_faster_history(held: dict[str, Any]) -> dict[str, Any]:

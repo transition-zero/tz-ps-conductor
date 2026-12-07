@@ -1,5 +1,5 @@
 """The pull request gate of #3135 and #3136: every supported atom and combination type
-has a case, and every correctness formula is also timed."""
+has a case, and every case is one the suite and the benchmark can send."""
 
 from __future__ import annotations
 
@@ -8,13 +8,19 @@ from collections import Counter
 import pytest
 from tz_ps_models import Framework
 from tz_ps_pypsa import PyPSAFramework
+from tz_ps_testing.expression_cases import (
+    RUN_LEVEL_ROW,
+    SMALL_INPUTS_GENERATORS,
+    SMALL_SOLVED_GENERATORS,
+)
 from tz_ps_testing.expression_catalogue import (
     EXCLUDED_ENTRIES,
-    find_unexcluded_names,
+    Fixture,
     list_cases,
     list_correctness_cases,
     list_inventory,
     list_required_entries,
+    list_stale_exclusions,
     list_uncovered_entries,
 )
 
@@ -50,17 +56,20 @@ def test_every_supported_atom_has_a_benchmark_case(framework: Framework) -> None
     )
 
 
-def test_every_correctness_formula_is_also_a_benchmark_case() -> None:
-    timed = {case.expression for case in list_cases()}
+def test_every_case_request_builds_a_value_query() -> None:
+    """The benchmark sends each case in process rather than over HTTP, so it builds a
+    ``ValueQuery`` from the same request. An aggregate or an over-time name no enum holds
+    fails here rather than in the nightly."""
+    for case in list_cases():
+        query = case.request.build_query(case.expression)
 
-    missing = {case.expression for case in list_correctness_cases()} - timed
-
-    assert not missing, f"these formulas are checked but never timed: {sorted(missing)}"
+        assert query.expression == case.expression, case.case_id
+        assert query.aggregate.value == case.request.aggregate, case.case_id
 
 
 def test_each_exclusion_names_an_atom_the_language_still_holds(framework: Framework) -> None:
     """An exclusion for an atom the language dropped would hide, so it fails instead."""
-    stale = find_unexcluded_names(framework)
+    stale = list_stale_exclusions(framework)
 
     assert not stale, (
         f"EXCLUDED_ENTRIES names {sorted(stale)}, which the expression language no longer "
@@ -94,9 +103,18 @@ def test_each_case_covers_an_entry_the_inventory_holds(framework: Framework) -> 
     )
 
 
-def test_a_reference_reads_only_the_components_its_case_names() -> None:
-    """A reference that reads a component the formula leaves out would answer the wrong
-    number for every filter case."""
+def test_a_reference_names_only_components_its_fixture_declares() -> None:
+    """A reference that names a component its fixture does not hold answers a number for a
+    row the query never returns, and the case would still pass on a wrong filter."""
+    run_level = set(RUN_LEVEL_ROW)
+    declared = {
+        Fixture.SMALL_INPUTS: {held.name for held in SMALL_INPUTS_GENERATORS} | run_level,
+        Fixture.SMALL_SOLVED: {held.name for held in SMALL_SOLVED_GENERATORS} | run_level,
+    }
     for case in list_correctness_cases():
         assert case.reference is not None
         assert case.reference.components, case.case_id
+
+        unknown = set(case.reference.components) - declared[case.fixture]
+
+        assert not unknown, f"{case.case_id} names {sorted(unknown)}"

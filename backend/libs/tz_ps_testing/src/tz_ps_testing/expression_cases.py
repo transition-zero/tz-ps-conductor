@@ -236,6 +236,9 @@ _SOLVED_BY_NAME = {held.name: held for held in SMALL_SOLVED_GENERATORS}
 
 EVERY_SOLVED_GENERATOR = tuple(held.name for held in SMALL_SOLVED_GENERATORS)
 
+RUN_LEVEL_ROW = ("",)
+"""The one row of a run-level read, which names no component."""
+
 
 def read_dispatch(name: str, step: int) -> float | None:
     return _SOLVED_BY_NAME[name].dispatch[step]
@@ -429,7 +432,7 @@ CASES: tuple[ExpressionCase, ...] = (
     ),
     ExpressionCase(
         case_id="filter-carrier-like",
-        expression="sum(Generator[carrier like 'w*'].p_max_pu)",
+        expression="sum(Generator[carrier like '*wind*'].p_max_pu)",
         covers=(build_filter("like"),),
         reference=Reference(_build_availability_of(_WIND), _WIND, reduction="sum"),
     ),
@@ -489,7 +492,7 @@ CASES: tuple[ExpressionCase, ...] = (
         case_id="total-timestep-weight",
         expression="total_timestep_weight()",
         covers=(build_function("total_timestep_weight"),),
-        reference=Reference(_read_total_hours, ("",), counts_hours=None),
+        reference=Reference(_read_total_hours, RUN_LEVEL_ROW, counts_hours=None),
     ),
     ExpressionCase(
         case_id="availability-by-carrier",
@@ -558,7 +561,7 @@ CASES: tuple[ExpressionCase, ...] = (
         expression="objective()",
         covers=(build_function("objective"),),
         fixture=Fixture.SMALL_SOLVED,
-        reference=Reference(_read_objective, ("",), counts_hours=None),
+        reference=Reference(_read_objective, RUN_LEVEL_ROW, counts_hours=None),
     ),
     ExpressionCase(
         case_id="measure-supply",

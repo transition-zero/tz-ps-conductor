@@ -59,7 +59,11 @@ class Reduction:
     counts_hours: int | None = _POWER
     """0 for a power, 1 for an energy, None where there is no time axis."""
 
-    def find_over_time(self) -> str:
+    @property
+    def reduction_over_time(self) -> str:
+        """The request's own over-time reduction, or the one the cells imply: ``sum`` for
+        an energy and ``mean`` for a power. It never answers None, so it is neither a
+        ``find_`` nor a ``get_``."""
         if self.over_time is not None:
             return self.over_time
         return SUM if self.counts_hours == 1 else MEAN
@@ -144,7 +148,7 @@ def _calculate_over_time(
     total = math.fsum(
         (combined[step] or 0.0) * (scale if scale is not None else weights[step]) for step in steps
     )
-    if reduction.find_over_time() == SUM:
+    if reduction.reduction_over_time == SUM:
         return total
     return total / math.fsum(weights[step] for step in steps)
 
