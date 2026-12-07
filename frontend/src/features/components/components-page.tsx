@@ -161,6 +161,8 @@ import { toast } from "@/ui/toast";
 
 const NO_ROWS: ComponentBody[] = [];
 const NO_CONSTRAINTS: Constraint[] = [];
+// The selection bar keeps this many pixels clear of the window edge, on each side.
+const BAR_MARGIN = 16;
 const NO_HELD = {};
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: string[] = [];
@@ -419,6 +421,8 @@ export function ComponentsPageCard({
 	const loaded = description.data !== undefined && current !== undefined;
 	const showsGrid = !error && loaded;
 	const items = current?.items ?? NO_ROWS;
+	const itemsNow = useRef(items);
+	itemsNow.current = items;
 	const record = useDraftRecord(project, name, version === undefined);
 	const recordKey = draftKey(project, name);
 	const held = useSaveVersion(
@@ -1073,48 +1077,84 @@ export function ComponentsPageCard({
 		else grid.current?.focus();
 	};
 	const requested = useRef(0);
+	const [addingSeries, setAddingSeries] = useState(false);
 	const startSeries = (next: PanelRequest, token: number) => {
-		// The form the switch replaces is gone at once, whatever follows, so nothing typed
-		// into it is lost when a write settles or the request ends early.
-		panelUnsaved.current = false;
-		setPanel(undefined);
-		focusPastPanel();
 		const target = next.series;
 		const latest =
 			target && draftRows.find((each) => tickId(each) === tickId(target.row));
-		if (
+		const gone =
 			target === undefined ||
 			latest === undefined ||
 			latest.status === "deleted" ||
-			current === undefined
-		)
-			return;
-		const reveal = () => {
-			if (requested.current === token)
-				showPanel({ series: { row: latest, field: target.field } }, false);
-		};
-		const held = stepsOf(series, target.field.name, latest.key) !== undefined;
-		if (held) {
-			if (opensSeries(latest, target.field)) reveal();
+			current === undefined;
+		const held =
+			!gone && stepsOf(series, target.field.name, latest.key) !== undefined;
+		const value = gone
+			? undefined
+			: fallbackOf(target.field, latest.body[target.field.name]);
+		const refusal = gone
+			? current === undefined
+				? t`The network is still loading.`
+				: t`The component is no longer available.`
+			: held
+				? opensSeries(latest, target.field)
+					? undefined
+					: t`The component can no longer open this series.`
+				: editing === undefined
+					? t`This tab cannot edit the network right now.`
+					: value === undefined
+						? t`The field no longer has a value in the draft.`
+						: !canStartSeries(target.field, latest)
+							? t`The component can no longer take a series.`
+							: axis === undefined
+								? t`The network is still loading.`
+								: axis.length === 0
+									? t`The network has no time axis.`
+									: undefined;
+		// The form stays, with the reason, when it asked for a series the row cannot take.
+		if (next.back !== undefined && refusal !== undefined) {
+			toast.add({
+				title: t`The series was not added`,
+				description: refusal,
+				type: "warning",
+			});
 			return;
 		}
-		const value = fallbackOf(target.field, latest.body[target.field.name]);
-		if (
-			editing === undefined ||
-			value === undefined ||
-			!canStartSeries(target.field, latest) ||
-			axis === undefined ||
-			axis.length === 0
-		)
+		// The other entry points close the panel for a row that is gone and leave it for
+		// one that cannot take a series.
+		if (!gone && refusal !== undefined) return;
+		// An add from the form leaves it, with what was typed, until the add lands.
+		if (next.back === undefined) {
+			panelUnsaved.current = false;
+			setPanel(undefined);
+			focusPastPanel();
+		}
+		if (gone) return;
+		if (next.back !== undefined && !held) setAddingSeries(true);
+		const reveal = () => {
+			if (requested.current === token)
+				showPanel(
+					{
+						series: { row: latest, field: target.field },
+						back: next.back,
+					},
+					false,
+				);
+		};
+		if (held) {
+			reveal();
 			return;
+		}
+		// The refusal above leaves a series not yet held with a value and an axis.
 		addSeries(
 			project,
 			name,
 			current.version,
 			{ type, attribute: target.field.name, component: latest.key },
-			axis,
-			value,
+			axis as string[],
+			value as NonNullable<typeof value>,
 			(outcome, skipped, reason, lost) => {
+				setAddingSeries(false);
 				const record = readDraftRecord(project, name);
 				const at = {
 					type,
@@ -1258,7 +1298,12 @@ export function ComponentsPageCard({
 					constraintPart(readDraftRecord(project, name)),
 					savedConstraints,
 				)
-			: overlayRows(readDraft(project, name), type, componentType, items);
+			: overlayRows(
+					readDraft(project, name),
+					type,
+					componentType,
+					itemsNow.current,
+				);
 	// Settled as the panel opens, so a form whose row the draft deletes meanwhile keeps
 	// its input, and Apply says the row is gone.
 	const [readOnlyAt, setReadOnlyAt] = useState<{
@@ -1481,6 +1526,35 @@ export function ComponentsPageCard({
 	const addsRows = writes && editing !== undefined;
 	const barUp = showsGrid && version === undefined && liveTicked.length > 0;
 	const [bar, setBar] = useState<HTMLDivElement | null>(null);
+	// Centred on the grid's card rather than the window, at its own width. It floats
+	// above the panels' footers, so a panel needs no room for it.
+	const [gridCard, setGridCard] = useState<HTMLElement | null>(null);
+	const [barPlace, setBarPlace] = useState<{ centre: number; max: number }>();
+	useLayoutEffect(() => {
+		if (!barUp || gridCard === null) return;
+		const place = () => {
+			const at = gridCard.getBoundingClientRect();
+			const room = document.documentElement.clientWidth;
+			const half = (bar?.offsetWidth ?? 0) / 2;
+			const centre = at.left + at.width / 2;
+			setBarPlace({
+				centre: Math.max(
+					half + BAR_MARGIN,
+					Math.min(centre, room - half - BAR_MARGIN),
+				),
+				max: room - 2 * BAR_MARGIN,
+			});
+		};
+		place();
+		const observer = new ResizeObserver(place);
+		observer.observe(gridCard);
+		if (bar) observer.observe(bar);
+		window.addEventListener("resize", place);
+		return () => {
+			observer.disconnect();
+			window.removeEventListener("resize", place);
+		};
+	}, [barUp, gridCard, bar]);
 	// Captured ahead of the grid, whose own Delete and Backspace clear the selected cells.
 	const deleteTicked = (event: ReactKeyboardEvent<HTMLDivElement>) => {
 		const target = event.target as HTMLElement;
@@ -1543,6 +1617,7 @@ export function ComponentsPageCard({
 					}
 					grid={
 						<TypeCard
+							ref={setGridCard}
 							aria-labelledby={title}
 							aria-busy={!error && !loaded}
 							onKeyDownCapture={deleteTicked}
@@ -1788,6 +1863,16 @@ export function ComponentsPageCard({
 									ref={setBar}
 									// Above the grid's foot and scrollbar, which stay put while it is up.
 									className="bottom-18"
+									style={
+										barPlace === undefined
+											? undefined
+											: {
+													left: barPlace.centre,
+													right: "auto",
+													translate: "-50% 0",
+													maxWidth: barPlace.max,
+												}
+									}
 									count={liveTicked.length}
 									onClear={() => {
 										setTicked(NO_TICKS);
@@ -1828,7 +1913,7 @@ export function ComponentsPageCard({
 										onClick={exportTicked}
 									>
 										<DownloadIcon />
-										{t`Export selected`}
+										{t`Export`}
 									</SelectionBarAction>
 									{writes && (
 										<SelectionBarAction
@@ -1874,7 +1959,7 @@ export function ComponentsPageCard({
 									}}
 									className={cn(
 										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
-										barUp && "pb-28",
+										barUp && "max-md:pb-28",
 									)}
 								>
 									<SeriesPanel
@@ -1928,7 +2013,7 @@ export function ComponentsPageCard({
 									aria-labelledby={panelHeading}
 									className={cn(
 										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
-										barUp && "pb-28",
+										barUp && "max-md:pb-28",
 									)}
 									onKeyDown={(event) => {
 										if (
@@ -1965,7 +2050,7 @@ export function ComponentsPageCard({
 									}
 									className={cn(
 										"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none",
-										barUp && "pb-28",
+										barUp && "max-md:pb-28",
 									)}
 									onKeyDown={(event) => {
 										if (
@@ -2000,6 +2085,19 @@ export function ComponentsPageCard({
 													back: { mode: "edit", row },
 												})
 											}
+											onAddSeries={
+												editing === undefined ||
+												current === undefined ||
+												!axis?.length
+													? undefined
+													: (row, field) =>
+															requestPanel({
+																series: { row, field },
+																add: true,
+																back: { mode: "edit", row },
+															})
+											}
+											addingSeries={addingSeries}
 											writable={editing !== undefined}
 											noun={noun}
 											add={

@@ -87,6 +87,10 @@ export interface ComponentPanelProps {
 	axisError?: unknown;
 	onAxisRetry?: () => void;
 	onOpenSeries?: (row: DraftRow, field: FieldDescription) => void;
+	// Offered on an existing component's empty field that takes a series.
+	onAddSeries?: (row: DraftRow, field: FieldDescription) => void;
+	// An Add series from the form is being stored; the form takes no input meanwhile.
+	addingSeries?: boolean;
 	// False while `editing` is held from before a refresh; Add and Apply wait for it.
 	writable?: boolean;
 	noun?: TypeNoun;

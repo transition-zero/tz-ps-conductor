@@ -1903,10 +1903,6 @@ msgstr "{steps, plural, one {# value} other {# values}}"
 msgid "{steps, plural, one {Series · # step} other {Series · # steps}}"
 msgstr "{steps, plural, one {Series · # step} other {Series · # steps}}"
 
-#: src/features/component-panel/series-field.tsx
-msgid "{steps, plural, one {Time series · # step} other {Time series · # steps}}"
-msgstr "{steps, plural, one {Time series · # step} other {Time series · # steps}}"
-
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{taken} is taken in {on}"
 msgstr "{taken} is taken in {on}"
@@ -2420,12 +2416,15 @@ msgstr "Add licence…"
 msgid "Add option"
 msgstr "Add option"
 
+#: src/features/component-panel/form-panel.tsx
 #: src/features/components/component-grid.tsx
 msgid "Add series"
 msgstr "Add series"
 
 #. placeholder {0}: field.name
 #. placeholder {1}: data.body.name
+#. placeholder {1}: editRow.body.name
+#: src/features/component-panel/form-panel.tsx
 #: src/features/components/component-grid.tsx
 msgid "Add series for {0} of {1}"
 msgstr "Add series for {0} of {1}"
@@ -4976,10 +4975,6 @@ msgstr "Export CSV"
 msgid "Export CSV for {name}"
 msgstr "Export CSV for {name}"
 
-#: src/features/components/components-page.tsx
-msgid "Export selected"
-msgstr "Export selected"
-
 #: src/features/networks/export-tray-row.tsx
 msgid "Exported"
 msgstr "Exported"
@@ -7114,7 +7109,6 @@ msgstr "Only a formula that varies over time has a trend."
 msgid "Only apps on this computer can connect. Install your AI client before you turn this on."
 msgstr "Only apps on this computer can connect. Install your AI client before you turn this on."
 
-#: src/features/component-panel/series-field.tsx
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-tray-row.tsx
 #: src/features/networks/quick-look.tsx
@@ -7125,8 +7119,8 @@ msgid "Open"
 msgstr "Open"
 
 #: src/features/component-panel/series-field.tsx
-msgid "Open {label}"
-msgstr "Open {label}"
+msgid "Open {label}, {stepsText}"
+msgstr "Open {label}, {stepsText}"
 
 #: src/features/history/compare-versions.tsx
 msgid "Open {name} {number}"
@@ -9153,6 +9147,20 @@ msgstr "The chart readout covers {value} to {last}"
 msgid "The comparison could not be read."
 msgstr "The comparison could not be read."
 
+#: src/features/components/components-page.tsx
+msgid "The component can no longer open this series."
+msgstr "The component can no longer open this series."
+
+#: src/features/components/components-page.tsx
+#: src/features/inspector/component-inspector.tsx
+msgid "The component can no longer take a series."
+msgstr "The component can no longer take a series."
+
+#: src/features/components/components-page.tsx
+#: src/features/inspector/component-inspector.tsx
+msgid "The component is no longer available."
+msgstr "The component is no longer available."
+
 #: src/features/history/compare-versions.tsx
 msgid "The component types could not be read."
 msgstr "The component types could not be read."
@@ -9361,6 +9369,10 @@ msgstr "The export is no longer on the server."
 msgid "The export ran out of memory."
 msgstr "The export ran out of memory."
 
+#: src/features/components/components-page.tsx
+msgid "The field no longer has a value in the draft."
+msgstr "The field no longer has a value in the draft."
+
 #: src/features/drafts/save-version-dialog.tsx
 msgid "The fields of the components the draft adds could not be read."
 msgstr "The fields of the components the draft adds could not be read."
@@ -9469,6 +9481,14 @@ msgstr "The map didn't refresh"
 msgid "The network cannot be solved as it stands."
 msgstr "The network cannot be solved as it stands."
 
+#: src/features/components/components-page.tsx
+msgid "The network has no time axis."
+msgstr "The network has no time axis."
+
+#: src/features/components/components-page.tsx
+msgid "The network is still loading."
+msgstr "The network is still loading."
+
 #: src/features/series/load-series-dialog.tsx
 #: src/features/series/series-page.tsx
 msgid "The network moved to another version or time axis, so the file was cleared. Choose it again."
@@ -9551,6 +9571,7 @@ msgid "The series does not run along this network's time axis."
 msgstr "The series does not run along this network's time axis."
 
 #: src/features/components/components-page.tsx
+#: src/features/inspector/component-inspector.tsx
 msgid "The series was not added"
 msgstr "The series was not added"
 
@@ -9875,6 +9896,10 @@ msgstr "This solve's results are no longer kept"
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
 
+#: src/features/components/components-page.tsx
+msgid "This tab cannot edit the network right now."
+msgstr "This tab cannot edit the network right now."
+
 #: src/features/drafts/reader-banner.tsx
 msgid "This tab could not start editing"
 msgstr "This tab could not start editing"
@@ -9951,7 +9976,6 @@ msgid "Time resolution"
 msgstr "Time resolution"
 
 #: src/features/component-panel/panel-control.tsx
-#: src/features/component-panel/series-field.tsx
 msgid "Time series"
 msgstr "Time series"
 
