@@ -146,6 +146,10 @@ async function open(location = `${PAGE}?attribute=p_max_pu`) {
 	return shown;
 }
 
+// The pager also holds a hidden twin of its widest label, which a full page repeats.
+const pagerLabel = (text: string) =>
+	screen.getAllByText(text).filter((each) => !each.closest("[aria-hidden]"))[0];
+
 const values = () => screen.getByRole("grid", { name: "Values" });
 
 const headers = () =>
@@ -212,22 +216,21 @@ test("Next page shows the last 2 and reads only their series", async () => {
 	expect(screen.getByRole("button", { name: "Previous page" })).toBeEnabled();
 });
 
-test("the pager's label keeps its width from the first page to the last", async () => {
+test("the pager reserves the width of its widest label with a hidden twin", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	countReads();
 	await open();
-	const first = screen.getByText("1–8 of 10");
 
 	// Act
-	const before = first.style.minWidth;
+	const twin = screen.getByText("10–10 of 10");
 	await user.click(screen.getByRole("button", { name: "Next page" }));
-	const last = await screen.findByText("9–10 of 10");
+	await screen.findByText("9–10 of 10");
 
 	// Assert
-	expect(before).toBe("11ch");
-	expect(last.style.minWidth).toBe(before);
-	expect(last).toHaveClass("tabular-nums");
+	expect(twin).toBeInTheDocument();
+	expect(twin).toHaveAttribute("aria-hidden", "true");
+	expect(twin).toHaveClass("invisible");
 });
 
 test("a component with no series reads as its static value, and its line is dashed", async () => {
@@ -282,7 +285,7 @@ test("Name contains narrows the page by part of a name, and Clear brings every o
 	expect(
 		screen.getByRole("button", { name: "Name contains G1" }),
 	).toBeVisible();
-	expect(screen.getByText("1–1 of 1")).toBeVisible();
+	expect(pagerLabel("1–1 of 1")).toBeVisible();
 	await user.click(screen.getByRole("button", { name: "Clear" }));
 	await waitFor(() => expect(headers()).toHaveLength(9));
 	expect(searchOf(router).has("name")).toBe(false);
@@ -391,7 +394,7 @@ test("the series filter keeps those with or without a series", async () => {
 	await waitFor(() =>
 		expect(headers()).toEqual(["timestep", "G02", "G05", "G09"]),
 	);
-	expect(screen.getByText("1–3 of 3")).toBeVisible();
+	expect(pagerLabel("1–3 of 3")).toBeVisible();
 });
 
 test("a reference's filter keeps the components naming a chosen value", async () => {
@@ -999,7 +1002,7 @@ test("an output is read from the solve's results, read-only and without the seri
 	expect(screen.getByRole("combobox", { name: "Attribute" })).toHaveTextContent(
 		/^p\W*$/,
 	);
-	expect(screen.getByText("1–5 of 5")).toBeVisible();
+	expect(pagerLabel("1–5 of 5")).toBeVisible();
 });
 
 test("Download writes the CSV of every matched component at the shown version", async () => {
@@ -1335,7 +1338,7 @@ test("a series the draft removes is unset: not counted, not read, and blank", as
 		/^p_max_pu\W*$/,
 	);
 	expect(screen.getByText("2 series")).toBeVisible();
-	expect(cell("0", "G02")).toHaveTextContent("");
+	expect(cell("0", "G02").querySelector("[title]")).toBeEmptyDOMElement();
 	expect(screen.getByText("1–8 of 9")).toBeVisible();
 });
 
@@ -1633,7 +1636,7 @@ test("components named constructor and __proto__ keep their own values", async (
 	// Assert
 	await waitFor(() => expect(cell("1", "__proto__")).toHaveTextContent("0.12"));
 	expect(cell("1", "constructor")).toHaveTextContent("0.5");
-	expect(screen.getByText("1–2 of 2")).toBeVisible();
+	expect(pagerLabel("1–2 of 2")).toBeVisible();
 });
 
 test("a port-family member the index holds is offered and chosen by default", async () => {
