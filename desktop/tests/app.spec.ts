@@ -1141,7 +1141,7 @@ test("a second launch focuses the first window", async () => {
 	await app.close();
 });
 
-test("the Dock icon and Window › Conductor open the main window again on the backend after it closes while Settings stays open", async () => {
+test("the Dock icon opens the main window again after it closes while Settings stays open", async () => {
 	test.skip(
 		process.platform !== "darwin",
 		"Only macOS keeps the app running with no main window",
@@ -1161,32 +1161,9 @@ test("the Dock icon and Window › Conductor open the main window again on the b
 
 	// Act
 	await app.evaluate(({ app }) => app.emit("activate"));
-	const fromDock = await expect
-		.poll(mainUrls)
-		.toEqual([home])
-		.then(
-			() => true,
-			() => false,
-		);
-	await app.evaluate(({ BrowserWindow }) =>
-		BrowserWindow.getAllWindows()
-			.find((shown) => !shown.webContents.getURL().startsWith("file:"))
-			?.close(),
-	);
-	await expect.poll(mainUrls).toEqual([]);
-	await app.evaluate(({ Menu }) =>
-		Menu.getApplicationMenu()?.getMenuItemById("show-main-window")?.click(),
-	);
-	const fromMenu = await expect
-		.poll(mainUrls)
-		.toEqual([home])
-		.then(
-			() => true,
-			() => false,
-		);
 
 	// Assert
-	expect({ fromDock, fromMenu }).toEqual({ fromDock: true, fromMenu: true });
+	await expect.poll(mainUrls).toEqual([home]);
 	await app.close();
 });
 

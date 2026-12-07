@@ -749,23 +749,7 @@ function run(): void {
 				...appAndFileMenus,
 				{ role: "editMenu" },
 				{ role: "viewMenu" },
-				process.platform === "darwin"
-					? {
-							role: "windowMenu",
-							submenu: [
-								{ role: "minimize" },
-								{ role: "zoom" },
-								{ type: "separator" },
-								{
-									id: "show-main-window",
-									label: "Conductor",
-									click: () => showWindow(),
-								},
-								{ type: "separator" },
-								{ role: "front" },
-							],
-						}
-					: { role: "windowMenu" },
+				{ role: "windowMenu" },
 				{ role: "help", submenu: updateItems },
 			]),
 		);
