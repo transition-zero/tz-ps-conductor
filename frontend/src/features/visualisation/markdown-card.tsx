@@ -146,6 +146,8 @@ export function MarkdownCard({
 		>
 			<EditorContent
 				editor={editor}
+				// Safari does not focus a scroller on its own; without this, keyboard users cannot scroll long text.
+				tabIndex={0}
 				className={cn(PROSE, "size-full overflow-auto px-5 py-4")}
 			/>
 			{actions && (
