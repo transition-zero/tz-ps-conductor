@@ -1053,6 +1053,23 @@ def test_a_cancel_of_an_unheld_run_ends_its_running_steps(
     assert [step.status for step in store.list_steps(_RUN)] == [StepStatus.CANCELLED]
 
 
+def test_the_store_writes_no_step_of_a_run_that_ended(
+    store: WorkflowRunStore,
+) -> None:
+    """A process that stalled past its beat writes its steps after a cancel ended its run.
+    The cancel ends the steps the store holds, so a step added after it would be the one
+    step left running, and no take-over of an ended run would end it."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_cancel(_RUN, _SINCE)
+
+    # Act
+    store.record_steps(_RUN, [_build_running("solve")])
+
+    # Assert
+    assert store.list_steps(_RUN) == []
+
+
 def test_a_cancel_of_an_unheld_run_frees_its_workflow(
     store: WorkflowRunStore,
 ) -> None:

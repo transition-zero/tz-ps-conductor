@@ -187,7 +187,10 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
 
     def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
         with self._engine.begin() as connection:
-            _get_run(connection, run_id)
+            # One writer orders this read against a cancel, where PostgreSQL locks the row.
+            if _get_run(connection, run_id).status.is_terminal:
+                logger.info("workflow run %r ended, so its late steps are not written", run_id)
+                return
             for chunk in batched(steps, _STEPS_PER_STATEMENT, strict=False):
                 connection.execute(STATEMENTS.build_step_upsert(run_id, chunk))
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
