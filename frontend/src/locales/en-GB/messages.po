@@ -2411,7 +2411,6 @@ msgid "Add option"
 msgstr "Add option"
 
 #: src/features/components/component-grid.tsx
-#: src/features/series/series-page-values.tsx
 msgid "Add series"
 msgstr "Add series"
 
@@ -2420,11 +2419,6 @@ msgstr "Add series"
 #: src/features/components/component-grid.tsx
 msgid "Add series for {0} of {1}"
 msgstr "Add series for {0} of {1}"
-
-#. placeholder {0}: row.body.name
-#: src/features/series/series-page-values.tsx
-msgid "Add series for {attribute} of {0}"
-msgstr "Add series for {attribute} of {0}"
 
 #: src/features/visualisation/card-editor.tsx
 msgid "Add to {dashboardName}"
@@ -10067,6 +10061,10 @@ msgstr "Type {typed} to confirm"
 #: src/features/visualisation/markdown-card.tsx
 msgid "Type # and a space for a heading, or - and a space for a list"
 msgstr "Type # and a space for a heading, or - and a space for a list"
+
+#: src/features/series/series-page-values.tsx
+msgid "Type or paste to give {name} a series."
+msgstr "Type or paste to give {name} a series."
 
 #: src/ui/command.tsx
 msgid "Type to search."

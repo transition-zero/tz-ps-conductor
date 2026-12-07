@@ -76,8 +76,7 @@ import { i18n } from "@/i18n";
 import { type CsvTable, parseCsv } from "@/lib/csv";
 import { shownNumber } from "@/lib/format-number";
 import { unguardFormula } from "@/lib/formula-guard";
-import { Button } from "@/ui/button";
-import { PlusIcon } from "@/ui/icons";
+import { own } from "@/lib/own";
 import { toast } from "@/ui/toast";
 
 /** One component's column: what it shows, its draft's typed cells and its static value. */
@@ -88,7 +87,8 @@ export interface SeriesPageColumn {
 	shown: readonly (ExtendedFloat | undefined)[];
 	cells: SeriesCells | undefined;
 	fallback: ExtendedFloat | undefined;
-	// The component's static value, which Add series starts from, a removal's included.
+	// The component's static value, which a first write's series starts from, a
+	// removal's included.
 	staticValue: ExtendedFloat | undefined;
 	// The version's saved series, and the whole series the draft puts in its place.
 	saved: readonly ExtendedFloat[] | undefined;
@@ -114,12 +114,16 @@ type Typed = Record<string, Record<string, string>>;
 // holds them from its opening.
 type Creates = Readonly<Record<string, CreateBinding>>;
 
-// The components a write takes, as it opened: those holding a series then. It writes
-// all of them or, once any one's series no longer stands, none.
+// The components a write takes, as it opened: those holding a series then, and those
+// with a static value to start one from. It writes all of them or, once any one's
+// series that stood no longer stands, none.
 interface Frozen {
 	keys: readonly string[];
 	creates: Creates;
 	versionHolds: Readonly<Record<string, boolean>>;
+	// The static value of each that held no series as it opened, which a series starts
+	// from where the draft still holds none as the write lands.
+	starts: Readonly<Record<string, ExtendedFloat>>;
 	// The version and axis it opened on: a write once the page shows another refuses.
 	version: string;
 	axis: AxisFingerprint;
@@ -159,6 +163,8 @@ interface Editing {
 	attribute: string;
 	nameOf: (key: string) => string;
 	writable: (key: string) => boolean;
+	// Holds no series yet, and takes one from its static value on its first write.
+	startable: (key: string) => boolean;
 	createsOf: (keys: readonly string[]) => Creates;
 	freeze: (keys: readonly string[]) => Frozen;
 	// Answers how many cells it writes, and how the draft took them once it settles.
@@ -170,8 +176,6 @@ interface Editing {
 	revert: (ids: Readonly<Record<string, readonly string[]>>) => void;
 	retry: () => void;
 	textOf: (key: string, id: string) => string;
-	// Starts a static component's series from its static value.
-	start: (column: SeriesPageColumn) => void;
 }
 
 const SeriesPageValuesContext = createContext<Editing | undefined>(undefined);
@@ -348,7 +352,12 @@ export function SeriesPageValues({
 		if (!editable) return undefined;
 		const byKey = (key: string) =>
 			current.current.find((column) => column.row.key === key);
-		const writable = (key: string) => byKey(key)?.held === true;
+		const startable = (key: string) => {
+			const column = byKey(key);
+			return column?.held === false && column.staticValue !== undefined;
+		};
+		const writable = (key: string) =>
+			byKey(key)?.held === true || startable(key);
 		const textOf = (key: string, id: string) => {
 			const column = byKey(key);
 			const typed = column?.cells?.[id];
@@ -469,6 +478,12 @@ export function SeriesPageValues({
 				versionHolds: Object.fromEntries(
 					held.map((key) => [key, byKey(key)?.versionHolds === true]),
 				),
+				starts: Object.fromEntries(
+					held.flatMap((key) => {
+						const value = byKey(key)?.staticValue;
+						return startable(key) && value !== undefined ? [[key, value]] : [];
+					}),
+				),
 				version,
 				axis,
 			};
@@ -507,7 +522,11 @@ export function SeriesPageValues({
 				for (const [id, text] of Object.entries(cells)) {
 					const next = cellText(text);
 					count += 1;
-					if (column !== undefined && textOf(key, id) === next) {
+					if (
+						column !== undefined &&
+						!Object.hasOwn(frozen.starts, key) &&
+						textOf(key, id) === next
+					) {
 						columnsAt[key] = column;
 						const into = unless[key] ?? Object.create(null);
 						unless[key] = into;
@@ -543,20 +562,30 @@ export function SeriesPageValues({
 							},
 						),
 					);
-					return withWrite(draft, at, changed[key] ?? {}, under, axis);
+					const start = own(frozen.starts, key);
+					const begun =
+						start === undefined ||
+						stands(draft, at, frozen.versionHolds[key] === true)
+							? draft
+							: withValues(
+									draft,
+									at,
+									new Float64Array(labels.length).fill(Number(start)),
+									axis,
+								);
+					return withWrite(begun, at, changed[key] ?? {}, under, axis);
 				},
 				{
 					creates: frozen.creates,
 					conditional: Object.keys(unless).length > 0,
 					refuse: (draft: SeriesDraft, ats: readonly SeriesAddress[]) =>
-						ats.some(
-							(at, index) =>
-								!stands(
-									draft,
-									at,
-									frozen.versionHolds[keys[index] ?? ""] === true,
-								),
-						),
+						ats.some((at, index) => {
+							const key = keys[index] ?? "";
+							return (
+								!Object.hasOwn(frozen.starts, key) &&
+								!stands(draft, at, frozen.versionHolds[key] === true)
+							);
+						}),
 					settle,
 				},
 			);
@@ -566,6 +595,7 @@ export function SeriesPageValues({
 			attribute,
 			nameOf: (key) => byKey(key)?.row.body.name ?? key,
 			writable,
+			startable,
 			createsOf,
 			freeze,
 			write,
@@ -613,25 +643,6 @@ export function SeriesPageValues({
 					);
 			},
 			textOf,
-			start: (column) => {
-				if (column.staticValue === undefined) return;
-				const value = Number(column.staticValue);
-				change(
-					[column.row.key],
-					(draft, at) =>
-						withValues(
-							draft,
-							at,
-							new Float64Array(labels.length).fill(value),
-							axis,
-						),
-					{
-						// A series another tab gave it or brought back first is kept.
-						refuse: (draft, [at]) =>
-							at !== undefined && stands(draft, at, column.versionHolds),
-					},
-				);
-			},
 		};
 	}, [
 		editable,
@@ -653,6 +664,10 @@ export function SeriesPageValues({
 			: range.colIds
 					.flatMap((colId) => keyOf(colId) ?? [])
 					.filter(editing.writable);
+	// Those that already hold one: Clear and Fill down would give a static column a
+	// series of its own static value.
+	const heldIn = (range: CellRange) =>
+		stepsOf(range).filter((key) => editing?.startable(key) === false);
 	const fallbackOf = (key: string) =>
 		columns.find((column) => column.row.key === key)?.fallback;
 	// Each selected component's steps that Revert changes.
@@ -721,22 +736,6 @@ export function SeriesPageValues({
 							/>
 						),
 					}),
-					...(!held &&
-						editing !== undefined && {
-							headerEnd: (
-								<Button
-									variant="outline"
-									size="xs"
-									aria-label={t`Add series for ${attribute} of ${row.body.name}`}
-									// A component with no static value has nothing to start from.
-									disabled={column.staticValue === undefined}
-									onClick={() => editing.start(column)}
-								>
-									<PlusIcon />
-									{t`Add series`}
-								</Button>
-							),
-						}),
 					valueGetter: ({ data }) => {
 						const typed = data?.typed[key];
 						return stateOf(typed) === "invalid" ? typed : data?.values[key];
@@ -767,16 +766,16 @@ export function SeriesPageValues({
 					sortable: false,
 					filter: false,
 					flex: 1,
-					minWidth: held || !editable ? 110 : 190,
+					minWidth: 110,
 					...(editable &&
-						held && {
+						(held || column.staticValue !== undefined) && {
 							editable: true,
 							editor: SeriesPageValueEditor,
 						}),
 				};
 			}),
 		],
-		[columns, editable, editing, output, attribute, t, i18n],
+		[columns, editable, output, t, i18n],
 	);
 	const bucket = useMemo(
 		() =>
@@ -826,9 +825,7 @@ export function SeriesPageValues({
 									disabled:
 										own.clear.disabled ||
 										range === undefined ||
-										!stepsOf(range).some(
-											(key) => fallbackOf(key) !== undefined,
-										),
+										!heldIn(range).some((key) => fallbackOf(key) !== undefined),
 								},
 							]),
 					...(count === 0
@@ -992,7 +989,7 @@ export function SeriesPageValues({
 							onCellRangeClear: (range: CellRange) =>
 								void editing.write(
 									Object.fromEntries(
-										stepsOf(range).flatMap((key) => {
+										heldIn(range).flatMap((key) => {
 											const fallback = fallbackOf(key);
 											return fallback === undefined
 												? []
@@ -1016,7 +1013,7 @@ export function SeriesPageValues({
 								// A blank top cell has nothing to fill down, unless the draft typed it so.
 								void editing.write(
 									Object.fromEntries(
-										stepsOf(range).flatMap((key) => {
+										heldIn(range).flatMap((key) => {
 											const text = editing.textOf(key, top);
 											return text === "" &&
 												columns.find((column) => column.row.key === key)
@@ -1146,9 +1143,21 @@ function SeriesPageValueCell({
 	valueFormatted,
 }: DataGridCellProps<ValueRow>) {
 	const { t } = useLingui();
+	const editing = use(SeriesPageValuesContext);
 	if (data === undefined) return null;
 	const key = keyOf(colDef?.colId ?? "") ?? "";
 	const state = stateOf(data.typed[key], data.edited[key]);
+	if (editing?.startable(key) === true) {
+		const name = editing.nameOf(key);
+		return (
+			<span
+				title={t`Type or paste to give ${name} a series.`}
+				className="block"
+			>
+				{valueFormatted}
+			</span>
+		);
+	}
 	return (
 		<>
 			{state === "invalid" && (
