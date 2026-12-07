@@ -1047,7 +1047,7 @@ test("a refused delete on the last page keeps the page it is on", async () => {
 	release();
 
 	// Assert
-	await waitFor(() => expect(screen.getByText("49–49 of 49")).toBeVisible());
+	expect(await screen.findByText("49–49 of 49")).toBeVisible();
 	expect(router.state.location.search).toEqual({ page: 2 });
 });
 

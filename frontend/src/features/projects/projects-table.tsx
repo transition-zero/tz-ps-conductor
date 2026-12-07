@@ -1,9 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ListProjectsSort } from "@tz-ps-conductor/sdk/generated/model/listProjectsSort";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
+	getDeleteProjectMutationKey,
 	getGetProjectQueryKey,
 	getListProjectsQueryKey,
 	useDeleteProject,
@@ -121,6 +122,27 @@ export function ProjectsTable({
 		},
 	});
 
+	// Under the delete's key from the start, so the page counts a delete held for the
+	// project's lock as under way.
+	const deleteHeld = useMutation({
+		mutationKey: getDeleteProjectMutationKey(),
+		mutationFn: ({ name: project, network_count }: Project) =>
+			holdProject(project, () =>
+				deleteProject
+					.mutateAsync({
+						project,
+						params: network_count > 0 ? { cascade: true } : undefined,
+					})
+					.then(
+						() => true,
+						(error: unknown) => {
+							if (!isApiNotFound(error)) throw error;
+							return false;
+						},
+					),
+			),
+	});
+
 	const clear = () => grid.current?.deselectAll();
 
 	const remove = async (chosen: Project[]) => {
@@ -128,29 +150,14 @@ export function ProjectsTable({
 		grid.current?.deselectAll();
 		const path = getListProjectsQueryKey()[0];
 		await queryClient.cancelQueries({ queryKey: [path] });
+		removeListItems<Project>(queryClient, path, (item) =>
+			chosen.some((project) => project.name === item.name),
+		);
 		const results = await Promise.allSettled(
-			chosen.map(async ({ name: project, network_count }) => {
-				// Off the list only once its delete is sent: a project the lock keeps stays,
-				// and the page counts the delete as under way.
-				const held = await holdProject(project, () => {
-					const sent = deleteProject.mutateAsync({
-						project,
-						params: network_count > 0 ? { cascade: true } : undefined,
-					});
-					removeListItems<Project>(
-						queryClient,
-						path,
-						(item) => item.name === project,
-					);
-					return sent.then(
-						() => true,
-						(error: unknown) => {
-							if (!isApiNotFound(error)) throw error;
-							return false;
-						},
-					);
-				});
+			chosen.map(async (chosenProject) => {
+				const held = await deleteHeld.mutateAsync(chosenProject);
 				if (held.ran) return held.value;
+				const project = chosenProject.name;
 				const detail = held.why;
 				toast.add({
 					title: t`Could not delete ${project}: ${detail}`,
