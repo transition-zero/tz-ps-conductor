@@ -11,11 +11,7 @@ import type {
 	WriteUndo,
 } from "@/features/components/use-edit-scope";
 import { type SkippedCells, tickId } from "@/features/components/utils";
-import {
-	CUSTOM_CONSTRAINTS,
-	isExpressionField,
-	spansLines,
-} from "@/features/constraints/constants";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import {
 	addConstraint,
 	asText,
@@ -35,6 +31,10 @@ import {
 	takenBesides,
 	trimName,
 } from "@/features/constraints/constraint-draft";
+import {
+	isExpressionField,
+	spansLines,
+} from "@/features/constraints/constraint-fields";
 import { type Draft, type DraftRow, sameValue } from "@/features/drafts/draft";
 import { constraintPart } from "@/features/drafts/record";
 import {
@@ -213,8 +213,6 @@ export function useConstraintEditScope({
 			const named = asText(row.body.name);
 			return (why: string) => refuse(t`${named} was not changed: ${why}`);
 		};
-		// An expression another tab has since written over several lines takes only the
-		// form's edit.
 		// The rows whose expression `part` holds over several lines, read only for a write
 		// of an expression.
 		const spreadIn = (
