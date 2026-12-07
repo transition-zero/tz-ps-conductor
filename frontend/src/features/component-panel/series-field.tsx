@@ -43,7 +43,7 @@ export function SeriesField({
 					<Button
 						type="button"
 						variant="outline"
-						size="sm"
+						size="xs"
 						aria-label={t`Open ${label}`}
 						onClick={onOpen}
 					>
@@ -54,7 +54,7 @@ export function SeriesField({
 					<Button
 						type="button"
 						variant="ghost"
-						size="icon-sm"
+						size="icon-xs"
 						aria-label={t`Remove the ${label} series`}
 						onClick={onRemove}
 					>
