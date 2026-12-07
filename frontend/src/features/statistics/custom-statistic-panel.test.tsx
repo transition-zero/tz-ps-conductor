@@ -1481,6 +1481,27 @@ test("a successful Edit shows no notice that the network changed", async () => {
 	expect(alerts.appeared()).toBe(false);
 });
 
+test("an edit that only adds trailing space to a field leaves Save off, and leaving still asks first", async () => {
+	// Arrange
+	setUp({ derived: TWO });
+	await openOverview();
+	await choose("Wind share", "Edit");
+	const dialog = await editor();
+
+	// Act
+	await userEvent.type(
+		within(dialog).getByRole("textbox", { name: "unit" }),
+		" ",
+	);
+
+	// Assert
+	expect(save(dialog)).toBeDisabled();
+	await userEvent.keyboard("{Escape}");
+	expect(
+		await screen.findByRole("dialog", { name: "Discard your input?" }),
+	).toBeVisible();
+});
+
 test("a save keeps the card's grouping", async () => {
 	// Arrange
 	setUp();

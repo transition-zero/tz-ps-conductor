@@ -343,25 +343,29 @@ function CustomStatisticForm({
 		Partial<Record<(typeof keys)[number], true>>
 	>({});
 
+	// An edit keeps a field the person left alone exactly as it was stored.
+	const outgoing = (value: typeof opened): DerivedValue => {
+		const stored = base.derived[index];
+		const edited = (key: (typeof keys)[number]) =>
+			editing === undefined ||
+			stored === undefined ||
+			value[key] !== initial[key];
+		return {
+			name: edited("name") ? value.name.trim() : (stored?.name ?? ""),
+			expression: edited("expression")
+				? value.expression
+				: (stored?.expression ?? ""),
+			unit: edited("unit") ? value.unit.trim() : stored?.unit,
+			description: edited("description")
+				? value.description.trim()
+				: stored?.description,
+		};
+	};
+
 	const form = useForm({
 		defaultValues: opened,
 		onSubmit: async ({ value }) => {
-			const stored = base.derived[index];
-			const edited = (key: (typeof keys)[number]) =>
-				editing === undefined ||
-				stored === undefined ||
-				value[key] !== initial[key];
-			// An edit keeps a field the person left alone exactly as it was stored.
-			const statistic: DerivedValue = {
-				name: edited("name") ? value.name.trim() : (stored?.name ?? ""),
-				expression: edited("expression")
-					? value.expression
-					: (stored?.expression ?? ""),
-				unit: edited("unit") ? value.unit.trim() : stored?.unit,
-				description: edited("description")
-					? value.description.trim()
-					: stored?.description,
-			};
+			const statistic = outgoing(value);
 			onSubmittingChange(true);
 			try {
 				const saved = await save(
@@ -484,13 +488,18 @@ function CustomStatisticForm({
 		base.version !== undefined &&
 		network.version_id != null &&
 		network.version_id !== base.version;
+	const stored = base.derived[index];
+	const sent = outgoing(values);
+	const differs =
+		stored === undefined ||
+		keys.some((key) => (sent[key] ?? "") !== (stored[key] ?? ""));
 	const shownRefusal: DialogRefusal | undefined =
 		refusal ?? (moved ? { stale: true } : undefined);
 	const canSave =
 		values.name.trim() !== "" &&
 		nameError === undefined &&
 		!gone &&
-		(editing === undefined || unsaved) &&
+		(editing === undefined || differs) &&
 		checked &&
 		!shownRefusal?.stale &&
 		!reloading &&
