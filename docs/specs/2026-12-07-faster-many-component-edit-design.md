@@ -59,8 +59,14 @@ answer. Two casings of one type are one index, because a listing of either answe
 
 Each edit then keeps the index true with no rebuild. A create adds its key, because a
 created component is the last of its type. A delete takes its keys out, so a create under
-that name again takes its own place. Only a rename reads its type again, because it keeps
-the component's place among its type and a name cannot answer that place.
+that name again takes its own place. A rename moves the key to the new name while that
+leaves the component's place among its type beyond doubt, which is one key under the name
+it held and none under the name it takes. Any other rename reads the type again, because a
+name alone cannot say which of two keys the listing answers first.
+
+A delete that removes what depends on the component reads the components the batch has
+already taken out, so that a repeat of the same delete does nothing. That read is by key
+as well.
 
 ### 2. An index for the values the edits set
 
@@ -71,9 +77,12 @@ to the new name, and a delete leaves them naming no component.
 
 ### 3. The figure step reads what is outstanding before it builds the values
 
-`build_figure_metadata` now lists the figures that are not already answered under the same
-definition hash, and answers an empty mapping before it builds any value. Building those
-values is what parses the document, so a save with nothing outstanding parses nothing.
+`list_outstanding_figures` answers the figures that are not already answered under the
+same definition hash, and `build_figure_metadata` answers an empty mapping before it builds
+any value. Building those values is what parses the document, so a save with nothing
+outstanding parses nothing. The PostgreSQL warehouse reads the same answer before it reads
+the rows of the version it wrote, which is what it builds a document from, so a save with
+nothing outstanding reads none of them.
 
 ### 4. A components change carries the answer for a figure it cannot have moved
 
@@ -84,7 +93,7 @@ the child document carries. `document_without_results` still clears the metadata
 outputs, and the carry puts those entries back.
 
 The PostgreSQL warehouse puts those entries in the new version's metadata, which its own
-figure step then keeps.
+figure step then keeps and reads no row for.
 
 ### Why a type and not one type's attributes
 
@@ -177,6 +186,19 @@ the work, not sixteen times.
 
 ## What this leaves undone
 
+- **A figure's number depends on which side of the write worked it out, where two
+  components of one type under two casings share a name.** A figure is worked out from the
+  model a caller holds, where it holds one, and from the stored document otherwise. The
+  framework reads each type's components by name, and the model holds them in the order the
+  caller added them while the document holds them in the order of their keys, so the two
+  sides keep a different one of the two components. Two saves of one content therefore
+  store two numbers, which this change does not add. It does make the number that is
+  stored last longer: a carried answer stands until an edit of a type the figure reads,
+  where every edit worked it out again before. No write path makes such a document, because
+  a framework refuses a component of a type it does not declare, and a load keeps one. To
+  close it, the framework's lookup must answer both components of the name or refuse the
+  network, which is about 20 lines in `tz_ps_pypsa.network_lookup` and a test for each
+  side.
 - **A carried answer now outlives a fix to the code that works a figure out.** The carry
   keeps an entry under the hash of the figure's own definition, which covers its text and
   neither the registry's defaults nor the engine. Before this change every edit worked

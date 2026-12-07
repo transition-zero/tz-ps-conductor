@@ -11,7 +11,7 @@ from typing import Any, NamedTuple, Protocol
 
 from sqlalchemy import Row, Table, insert, update
 from sqlalchemy.ext.asyncio import AsyncConnection
-from tz_ps_expressions import build_figure_metadata
+from tz_ps_expressions import build_figure_metadata, list_outstanding_figures
 from tz_ps_models import (
     AuthoringStep,
     ComponentKey,
@@ -258,6 +258,10 @@ async def create_version(
     return await write_figures(connection, key, parent, row)
 
 
+def _is_a_succeeded_version(row: Row[Any]) -> bool:
+    return bool(row.status == NetworkStatus.SUCCEEDED.value)
+
+
 def _build_figures_of_version(
     key: NetworkKey, row: Row[Any], components: Sequence[Row[Any]], values: Sequence[Row[Any]]
 ) -> dict[str, str]:
@@ -265,7 +269,7 @@ def _build_figures_of_version(
         build_document_without_series(key, row, components, values),
         read_series=None,
         read_run_values=None,
-        fills_results=row.status == NetworkStatus.SUCCEEDED.value,
+        fills_results=_is_a_succeeded_version(row),
     )
 
 
@@ -278,7 +282,15 @@ async def write_figures(
     after the write and inside its transaction. A figure that reads a series or a measure
     is stored as not worked out, for the filling job: this warehouse keeps no run values,
     and reading a series back here would read every number the save has just written.
+
+    A write whose metadata answers every figure, such as a components change that carries
+    each one from its parent, reads no row: the rows are only what a figure is worked out
+    from.
     """
+    if not list_outstanding_figures(
+        row.metadata or {}, row.framework_name, fills_results=_is_a_succeeded_version(row)
+    ):
+        return row
     lineage = build_child_lineage(parent.lineage, row)
     components = (await connection.execute(build_rows_in_version_query(COMPONENTS, lineage))).all()
     values = (await connection.execute(build_values_in_version_without_series_query(lineage))).all()

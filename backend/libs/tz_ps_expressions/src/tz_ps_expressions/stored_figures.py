@@ -306,18 +306,10 @@ def build_figure_metadata(
     none stores "not worked out" for the filling job to answer.
     """
     framework = str(document.get(_FRAMEWORK_NAME) or "")
-    wanted = list_framework_figures(framework)
-    if not wanted:
-        return {}
-    # Decision 24 of #2801: the document this write stores already answers these figures
-    # under the same hash, so nothing is worked out and nothing replaces them. Read before
-    # the values, because building those parses the whole document.
-    outstanding = [
-        figure
-        for figure in wanted
-        if fills_results or not figure.is_result_figure
-        if not _holds_figure(document, figure)
-    ]
+    # Read before the values, because building those parses the whole document.
+    outstanding = list_outstanding_figures(
+        document.get(_METADATA) or {}, framework, fills_results=fills_results
+    )
     if not outstanding:
         return {}
     values = _find_version_values(document, read_series, read_run_values, fills_results, network)
@@ -348,6 +340,24 @@ def build_figure_metadata(
     return built
 
 
+def list_outstanding_figures(
+    metadata: Mapping[str, Any], framework_name: str, *, fills_results: bool
+) -> list[Figure]:
+    """Each figure of the framework that this write must work out.
+
+    Decision 24 of #2801: an entry the metadata already holds under the same definition
+    hash answers its figure, so nothing is worked out and nothing replaces it. A caller
+    reads this before it reads the version's values, because a write with nothing
+    outstanding must read none of them.
+    """
+    return [
+        figure
+        for figure in list_framework_figures(framework_name)
+        if fills_results or not figure.is_result_figure
+        if not _holds_figure_answer(metadata, figure)
+    ]
+
+
 def build_carried_figures(
     parent_metadata: Mapping[str, Any], framework_name: str, changed: ChangedInputs
 ) -> dict[str, str]:
@@ -367,10 +377,6 @@ def build_carried_figures(
         key = build_figure_key(figure.name)
         carried[key] = str(parent_metadata[key])
     return carried
-
-
-def _holds_figure(document: Mapping[str, Any], figure: Figure) -> bool:
-    return _holds_figure_answer(document.get(_METADATA) or {}, figure)
 
 
 def _holds_figure_answer(metadata: Mapping[str, Any], figure: Figure) -> bool:
@@ -657,4 +663,5 @@ __all__ = [
     "build_figure_key",
     "build_figure_metadata",
     "find_stored_figure",
+    "list_outstanding_figures",
 ]

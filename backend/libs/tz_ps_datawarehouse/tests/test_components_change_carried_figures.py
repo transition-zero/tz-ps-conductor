@@ -14,8 +14,7 @@ import pytest
 import tz_ps_pypsa  # noqa: F401
 from tz_ps_datawarehouse import ComponentsChange, PutComponent
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
-    build_document_with_carried_figures,
-    build_document_with_components,
+    build_document_of_a_components_change,
 )
 from tz_ps_expressions import (
     build_document_with_figures,
@@ -33,8 +32,9 @@ GAS = ComponentKey(name="gas", component_type="Generator")
 
 
 def _build_component(**held: Any) -> ComponentModel:
-    """A PyPSA component holds its bus and its carrier as extra fields, which the model
-    takes from a body rather than as arguments."""
+    """A PyPSA component holds its bus, its carrier and its capacity as extra fields. The
+    model declares none of them, so a type checker refuses each as an argument and the body
+    goes in as a mapping."""
     body: dict[str, Any] = dict(held)
     return ComponentModel(**body)
 
@@ -62,10 +62,9 @@ def _build_parent() -> dict[str, Any]:
 
 
 def _build_written_document(parent: Mapping[str, Any], change: ComponentsChange) -> dict[str, Any]:
-    """The document a write whose whole content is ``change`` stores, which is the two
-    calls each JSON adapter makes for one."""
-    built = build_document_with_components(parent, change)
-    return build_document_with_carried_figures(built, parent, change)
+    """The document a write whose whole content is ``change`` stores, which is the call
+    each JSON adapter makes for one."""
+    return build_document_of_a_components_change(parent, change, change)
 
 
 def _build_put(**held: Any) -> ComponentsChange:
@@ -183,7 +182,7 @@ def test_a_change_to_the_attribute_a_figure_groups_by_drops_that_answer(
 ) -> None:
     # Arrange
     parent["components"].append(
-        _build_component(name="sun", component_type="Carrier").serialize_stored_body("json")
+        ComponentModel(name="sun", component_type="Carrier").serialize_stored_body("json")
     )
     change = _build_put(name="gas", component_type="Generator", bus="b0", carrier="sun", p_nom=4.0)
 

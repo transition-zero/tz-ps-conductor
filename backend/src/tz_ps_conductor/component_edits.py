@@ -260,6 +260,7 @@ class _ComponentEditRun:
         self._read_version_id = get_read_version_id(network)
         self._deleted: list[tuple[int, str, str]] = []
         self._removed: list[ComponentModel] = []
+        self._removed_keys: set[tuple[str, str]] = set()
         self.components: list[Mapping[str, Any] | None] = []
         self.removed: list[ComponentKey] = []
         self.written_by: dict[tuple[str, str], int] = {}
@@ -473,7 +474,7 @@ class _ComponentEditRun:
                 component_type, held_name, set=changed, clear=cleared
             )
         if updated.name != held_name:
-            self._names.clear_the_names_of(component_type)
+            self._names.set_the_component_name(component_type, held_name, updated.name)
         self._values_set.set_the_component_name(component_type, held_name, updated.name)
         set_here = dict.fromkeys(
             [*named, *(attribute for attribute in changed if attribute != "name")]
@@ -493,11 +494,7 @@ class _ComponentEditRun:
 
     def _is_removed(self, component_type: str, component_name: str) -> bool:
         """Whether an earlier edit's cascade in the batch took the component out."""
-        return any(
-            gone.name == component_name
-            and gone.component_type.casefold() == component_type.casefold()
-            for gone in self._removed
-        )
+        return (_normalise_component_type(component_type), component_name) in self._removed_keys
 
     def _delete(self, index: int, edit: ComponentEdit) -> None:
         if edit.removes_dependents and self._is_removed(edit.component_type, edit.name):
@@ -508,6 +505,10 @@ class _ComponentEditRun:
         else:
             removed = [self._network.remove_component(held.component_type, held.name)]
         self._removed.extend(removed)
+        self._removed_keys.update(
+            (_normalise_component_type(component.component_type), component.name)
+            for component in removed
+        )
         for component in removed:
             self._names.remove_the_name(component.component_key)
             self._set_the_mark_as_read(component.component_type, component.name, component)
@@ -669,12 +670,6 @@ def _iterate_capacity_warnings(
     )
 
 
-def get_component(network: Network, component_type: str, component_name: str) -> ComponentModel:
-    """Matched among the type's components rather than by key, so a component stored under
-    another casing of the type is found, as the listing finds it."""
-    return _ComponentsByName(network).get_component(component_type, component_name)
-
-
 class _ComponentsByName:
     """Each type's component keys by name, built from one listing of that type and read by
     name after.
@@ -715,9 +710,21 @@ class _ComponentsByName:
                 key for key in keys[component_key.name] if key != component_key
             ]
 
+    def set_the_component_name(self, component_type: str, held_name: str, new_name: str) -> None:
+        """A renamed component keeps its place among its type, so the key moves to the new
+        name only while that place cannot be in doubt: one key under the name it held, and
+        none under the name it takes. Any other rename reads the type again."""
+        keys = self._keys_by_type.get(_normalise_component_type(component_type))
+        if keys is None:
+            return
+        held = keys.get(held_name) or []
+        if len(held) != 1 or keys.get(new_name):
+            self.clear_the_names_of(component_type)
+            return
+        keys.pop(held_name)
+        keys[new_name] = [ComponentKey(name=new_name, component_type=held[0].component_type)]
+
     def clear_the_names_of(self, component_type: str) -> None:
-        """A rename keeps the component's place among its type, which this index cannot
-        answer from the name alone, so the type is read again."""
         self._keys_by_type.pop(_normalise_component_type(component_type), None)
 
     def _read_keys_of(self, component_type: str) -> Mapping[str, list[ComponentKey]]:

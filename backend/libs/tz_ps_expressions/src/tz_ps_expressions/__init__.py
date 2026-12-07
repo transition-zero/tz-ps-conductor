@@ -82,6 +82,7 @@ from tz_ps_expressions.stored_figures import (
     build_figure_metadata,
     find_stored_figure,
     is_a_figure_key,
+    list_outstanding_figures,
 )
 from tz_ps_expressions.version_values import (
     RunValuesReader,
@@ -136,6 +137,7 @@ __all__ = [
     "build_document_with_figures",
     "build_figure_key",
     "is_a_figure_key",
+    "list_outstanding_figures",
     "build_figure_metadata",
     "build_version_values",
     "calculate_cell_count",

@@ -14,7 +14,14 @@ document, so the row count must be bounded."""
 @dataclass(frozen=True, kw_only=True)
 class Figure:
     """A headline number a framework declares, worked out when a version is written and
-    stored with it, so a reader answers one without running its expression."""
+    stored with it, so a reader answers one without running its expression.
+
+    A framework that declares an input figure must select the rows it reads from the
+    component types the expression names and from no other type. A write that changes none
+    of those types keeps the parent's answer whole
+    (``tz_ps_expressions.find_figure_inputs``), so a lookup that read another type would
+    serve a number no edit of that type moves again. A framework that cannot keep this
+    declares whole-network rules, which refuses every figure of it."""
 
     name: str
     """Names the stored value and reaches a client, so it is a contract: a change to it

@@ -707,21 +707,12 @@ Design: `docs/specs/2026-11-11-network-file-export-design.md`.
 
 Design: `docs/specs/2026-12-07-faster-many-component-edit-design.md`.
 
-- **A components change keeps the parent's answer for a figure the change cannot have
-  moved.** `find_figure_inputs` (`tz_ps_expressions.figure_inputs`) answers the component
-  types one figure reads, and `build_carried_figures` answers the entries the child
-  document carries.
-- **Only a write whose whole content is the components change carries a figure.** A write
-  that writes series with it writes values that change is silent about, so it must carry
-  nothing.
 - **Every adapter reads one `ChangedInputs`, from `build_changed_inputs`.** Two adapters
   that each read the change their own way can name different types for one change, and one
   that names fewer types than the change wrote stores a stale number.
-- **A figure's inputs are component types and never one type's attributes.** A framework
-  chooses the rows a figure reads by attributes its expression never names, such as PyPSA's
-  `active`, and reads an alias under the name it stores. Err towards the refusal in
-  `find_figure_inputs`: a refused figure is worked out again, which is correct and slower,
-  while a wrongly bounded figure serves a wrong number for ever.
+- **Err towards the refusal in `find_figure_inputs`.** A refused figure is worked out
+  again, which is correct and slower, while a wrongly bounded figure serves a wrong number
+  for ever.
 
 ### Handover & object store
 

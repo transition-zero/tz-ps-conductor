@@ -61,6 +61,9 @@ def find_figure_inputs(figure: Figure, framework_name: str) -> FigureInputs | No
     a change.
 
     The design document lists each shape this refuses and why.
+
+    ``list_figure_component_types`` is not this answer: it names the types a client draws
+    a tile from, which a figure refused here still has.
     """
     framework = get_framework_or_fallback(framework_name)
     lookup = framework.find_value_lookup(None)

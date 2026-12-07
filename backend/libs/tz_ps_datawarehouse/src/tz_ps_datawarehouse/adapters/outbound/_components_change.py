@@ -23,7 +23,12 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_partition_pairs,
 )
 from tz_ps_datawarehouse.errors import ComponentsChangeRefusedError
-from tz_ps_datawarehouse.warehouse import ComponentsChange, PutComponent
+from tz_ps_datawarehouse.warehouse import (
+    ComponentsChange,
+    PutComponent,
+    SeriesChange,
+    VersionContent,
+)
 
 _PARQUET = "parquet"
 _METADATA = "metadata"
@@ -93,7 +98,7 @@ def _build_label(key: ComponentKey) -> str:
     return f"{key.component_type} {key.name!r}"
 
 
-def build_document_with_components(
+def _build_document_with_components(
     document: Mapping[str, Any], change: ComponentsChange
 ) -> dict[str, Any]:
     """``document`` is the parent's stored document. The answer holds no output, and a kept
@@ -128,15 +133,26 @@ def build_document_with_components(
     return document_without_results(edited)
 
 
-def build_document_with_carried_figures(
+def build_document_of_a_components_change(
+    parent: Mapping[str, Any], change: ComponentsChange, content: VersionContent | SeriesChange
+) -> dict[str, Any]:
+    """The document a write of ``change`` onto ``parent`` stores.
+
+    It carries the parent's figure answers only where ``content`` is ``change`` itself: a
+    write that also writes series writes values the change is silent about, so it carries
+    nothing.
+    """
+    built = _build_document_with_components(parent, change)
+    if not isinstance(content, ComponentsChange):
+        return built
+    return _build_document_with_carried_figures(built, parent, change)
+
+
+def _build_document_with_carried_figures(
     built: dict[str, Any], parent: Mapping[str, Any], change: ComponentsChange
 ) -> dict[str, Any]:
     """``built`` with each figure answer of ``parent`` that ``change`` cannot have moved,
-    which ``document_without_results`` took out with the outputs.
-
-    Only a write whose whole content is ``change`` calls this: a write that also writes
-    series writes values the change is silent about, so it carries nothing.
-    """
+    which ``document_without_results`` took out with the outputs."""
     carried = build_carried_figures(
         parent.get(_METADATA) or {},
         str(parent.get(_FRAMEWORK_NAME) or ""),

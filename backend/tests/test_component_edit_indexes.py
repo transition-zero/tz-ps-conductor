@@ -172,20 +172,93 @@ def test_a_name_no_component_is_left_under_is_refused() -> None:
         names.get_component("Bus", "other")
 
 
-def test_a_rename_reads_the_type_again() -> None:
-    """A rename keeps the component's place among its type, which the index cannot answer
-    from the name alone."""
+def test_a_rename_moves_the_key_and_reads_no_listing() -> None:
+    """One key under the name it held and none under the name it takes, so the index says
+    where the renamed component falls and a batch of renames lists its type once."""
     # Arrange
     network = _build_network_of_two_casings()
     names = _ComponentsByName(network)
     names.get_component("Bus", "other")
+    listed = _count_the_listings(network)
 
     # Act
     network.update_component_name("Bus", "other", "renamed")
-    names.clear_the_names_of("Bus")
+    names.set_the_component_name("Bus", "other", "renamed")
 
     # Assert
     assert names.get_component("Bus", "renamed").model_dump()["v_nom"] == 3.0
+    assert listed == []
+
+
+def test_a_rename_of_a_shared_name_reads_the_type_again() -> None:
+    """Two components of one type hold the name, so the index cannot say which of them the
+    rename moved, and it reads the type again rather than answer the other one."""
+    # Arrange
+    network = _build_network_of_two_casings()
+    names = _ComponentsByName(network)
+    assert names.get_component("Bus", "same").model_dump()["v_nom"] == 1.0
+
+    # Act
+    network.update_component_name("Bus", "same", "renamed")
+    names.set_the_component_name("Bus", "same", "renamed")
+
+    # Assert
+    assert names.get_component("Bus", "renamed").model_dump()["v_nom"] == 1.0
+    assert names.get_component("Bus", "same").model_dump()["v_nom"] == 2.0
+
+
+def test_a_rename_onto_a_name_another_casing_holds_answers_what_a_listing_answers() -> None:
+    """Another casing of the type holds the name the rename takes, so the index cannot say
+    which of the two a listing would answer first, and it reads the type again. A listing
+    answers the component that held the name, not the renamed one."""
+    # Arrange
+    network = _build_network_of_two_casings()
+    names = _ComponentsByName(network)
+    names.get_component("Bus", "other")
+    network.remove_component("Bus", "same")
+
+    # Act
+    network.update_component_name("Bus", "other", "same")
+    names.set_the_component_name("Bus", "other", "same")
+
+    # Assert
+    assert names.get_component("Bus", "same").model_dump()["v_nom"] == 2.0
+    assert [component.model_dump()["v_nom"] for component in network.list_components("Bus")] == [
+        2.0,
+        3.0,
+    ]
+
+
+def test_a_run_of_renames_lists_a_type_once() -> None:
+    # Arrange
+    network = _build_run_network()
+    network.add_component("Bus", "a", v_nom=1.0)
+    network.add_component("Bus", "b", v_nom=2.0)
+    listed: list[str] = []
+    original = network.list_components
+
+    def record(component_type: Any) -> Any:
+        listed.append(str(component_type))
+        return original(component_type)
+
+    network.list_components = record  # type: ignore[method-assign]
+
+    # Act
+    run_component_edits(
+        network,
+        [
+            ComponentEdit(
+                kind=ComponentEditKind.UPDATE, component_type="Bus", name="a", new_name="a2"
+            ),
+            ComponentEdit(
+                kind=ComponentEditKind.UPDATE, component_type="Bus", name="b", new_name="b2"
+            ),
+        ],
+    )
+
+    # Assert
+    assert listed.count("Bus") == 1
+    assert {component.name for component in network.components} >= {"a2", "b2"}
 
 
 def _build_run_network() -> NetworkWithoutSeriesValues:
