@@ -5,6 +5,7 @@ import {
 	isUpdateChannel,
 	type UpdateChannel,
 } from "./release-channels.ts";
+import type { SavedWindow } from "./window-bounds.ts";
 
 const REFUSED_KEPT = 10;
 
@@ -14,6 +15,7 @@ interface Stored {
 	productTipsNoticeShown?: boolean;
 	welcomeShown?: boolean;
 	refusedUpdates?: string[];
+	mainWindow?: SavedWindow;
 }
 
 /** What the user chose in the app, in a JSON file under Electron's `userData`. A file
@@ -72,6 +74,14 @@ export class Preferences {
 		this.#write({ welcomeShown });
 	}
 
+	get mainWindow(): SavedWindow | undefined {
+		return this.#stored.mainWindow;
+	}
+
+	set mainWindow(mainWindow: SavedWindow) {
+		this.#write({ mainWindow });
+	}
+
 	get refusedUpdates(): readonly string[] {
 		return this.#stored.refusedUpdates ?? [];
 	}
@@ -117,5 +127,19 @@ function read(file: string): Stored {
 	) {
 		stored.refusedUpdates = value.refusedUpdates;
 	}
+	if (isSavedWindow(value.mainWindow)) {
+		stored.mainWindow = value.mainWindow;
+	}
 	return stored;
+}
+
+function isSavedWindow(value: unknown): value is SavedWindow {
+	if (typeof value !== "object" || value === null) {
+		return false;
+	}
+	const saved = value as Record<string, unknown>;
+	return (
+		["x", "y", "width", "height"].every((key) => Number.isFinite(saved[key])) &&
+		typeof saved.fullScreen === "boolean"
+	);
 }

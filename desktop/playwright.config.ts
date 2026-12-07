@@ -33,6 +33,7 @@ export default defineConfig({
 				"welcome.spec.ts",
 				"signed-build.spec.ts",
 				"status-page.spec.ts",
+				"window-bounds.spec.ts",
 			],
 			fullyParallel: true,
 			timeout: 30_000,
