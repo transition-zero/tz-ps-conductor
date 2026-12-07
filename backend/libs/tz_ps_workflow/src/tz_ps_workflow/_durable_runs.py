@@ -13,6 +13,7 @@ from tz_ps_workflow._engine import (
     EngineRun,
     run_to_end,
     set_run_in_this_process,
+    start_runs_in_this_process,
     stop_runs_in_this_process,
 )
 from tz_ps_workflow._registry import discover_steps
@@ -64,6 +65,9 @@ class WorkflowEngine:
 
     def stop_runs(self, timeout_seconds: float) -> list[str]:
         return stop_runs_in_this_process(timeout_seconds)
+
+    def start_runs(self) -> None:
+        start_runs_in_this_process()
 
     def discard_unused_outputs(self, unused_since: datetime) -> list[str]:
         """Each run this sweep marked deleted, one whose objects it could not list or

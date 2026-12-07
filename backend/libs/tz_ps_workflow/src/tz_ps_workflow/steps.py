@@ -33,7 +33,12 @@ from tz_ps_workflow._constraints import (
     get_bound,
     get_constraint_index,
 )
-from tz_ps_workflow._engine import CurrentStep, RunCancelledError, get_current_step
+from tz_ps_workflow._engine import (
+    CurrentStep,
+    RunCancelledError,
+    get_current_step,
+    run_in_a_thread,
+)
 from tz_ps_workflow._expressions import OneNumberOver, calculate_one_number
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_solve_params import build_step_solve_params
@@ -250,21 +255,33 @@ async def solve(
     unchosen takes the run's solve params for the network's framework."""
     current = get_current_step()
     handovers = build_solve_handovers(current)
-    solve_params = await asyncio.to_thread(
-        build_step_solve_params, current.solve_params, net.framework_name, params or {}
+    solve_params = await run_in_a_thread(
+        current.workflow_run_id,
+        functools.partial(
+            build_step_solve_params, current.solve_params, net.framework_name, params or {}
+        ),
     )
     run_id, outcome = await _run_solve(net, handovers, solve_params, current)
     try:
-        result = await asyncio.to_thread(
-            _build_solve_result, run_id, outcome, handovers.target, on_infeasible
+        result = await run_in_a_thread(
+            current.workflow_run_id,
+            functools.partial(
+                _build_solve_result, run_id, outcome, handovers.target, on_infeasible
+            ),
         )
     except SolveFailedError:
         # Only a failed solve: a replay of any other error reads the target of a solve that ran.
-        await asyncio.to_thread(discard_solve_handover, handovers.target, current.object_store)
+        await run_in_a_thread(
+            current.workflow_run_id,
+            functools.partial(discard_solve_handover, handovers.target, current.object_store),
+        )
         raise
     finally:
         # A replay gets the same solve run through the idempotency key, so it needs no input.
-        await asyncio.to_thread(discard_solve_handover, handovers.input, current.object_store)
+        await run_in_a_thread(
+            current.workflow_run_id,
+            functools.partial(discard_solve_handover, handovers.input, current.object_store),
+        )
     return result
 
 
@@ -278,17 +295,25 @@ async def _run_solve(
         idempotency_key=handovers.idempotency_key,
     )
     try:
-        run = await asyncio.to_thread(submit, target=handovers.target)
+        run = await run_in_a_thread(
+            current.workflow_run_id, functools.partial(submit, target=handovers.target)
+        )
     except IdempotencyConflictError:
         # A process from before a solve's target named run values submitted this step's run.
-        run = await asyncio.to_thread(submit, target=handovers.target_without_run_values)
+        run = await run_in_a_thread(
+            current.workflow_run_id,
+            functools.partial(submit, target=handovers.target_without_run_values),
+        )
     try:
         await _solve_unless_cancelled(run, current)
     except RunCancelledError:
         # Frees the input now rather than at the step output sweep, as the path that
         # answers does: the runner's own cancel frees the objects under `handover/` alone,
         # and a cancelled job's publish writes no target.
-        await asyncio.to_thread(discard_solve_handover, handovers.input, current.object_store)
+        await run_in_a_thread(
+            current.workflow_run_id,
+            functools.partial(discard_solve_handover, handovers.input, current.object_store),
+        )
         raise
     outcome = run.find_outcome()
     # Awaiting a run returns once it has an outcome.
@@ -350,11 +375,13 @@ async def _solve_unless_cancelled(run: SolveRun, current: CurrentStep) -> None:
             if solving.done():
                 await solving
                 return
-            if not await asyncio.to_thread(_is_cancel_requested, current):
+            if not await run_in_a_thread(
+                current.workflow_run_id, functools.partial(_is_cancel_requested, current)
+            ):
                 continue
             # Raises when the run takes the cancel, and answers True when it refuses it and
             # keeps its result.
-            if await _cancel_the_solve(solving, run, current.step_key):
+            if await _cancel_the_solve(solving, run, current):
                 return
     finally:
         # ``asyncio.wait`` does not stop the task it watches, so a cancel of this step from
@@ -377,7 +404,9 @@ def _is_cancel_requested(current: CurrentStep) -> bool:
         return False
 
 
-async def _cancel_the_solve(solving: Awaitable[SolveRun], run: SolveRun, step_key: str) -> bool:
+async def _cancel_the_solve(
+    solving: Awaitable[SolveRun], run: SolveRun, current: CurrentStep
+) -> bool:
     """Cancels the network run and raises, so the step reads cancelled and the run ends
     cancelled. A run that refuses the cancel runs to its end and keeps its result, and the
     run stops before the next step (decision 6 of #1439). A run refuses when it began to
@@ -388,8 +417,9 @@ async def _cancel_the_solve(solving: Awaitable[SolveRun], run: SolveRun, step_ke
     that cannot answer would end the step, and the run, as failed while the solve kept
     running. The step keeps the solve, and the next poll asks again, which is safe because
     a run already cancelled is left as it is."""
+    step_key = current.step_key
     try:
-        await asyncio.to_thread(run.cancel)
+        await run_in_a_thread(current.workflow_run_id, run.cancel)
     except (RunWritingResultsError, RunFinishedError) as refusal:
         logger.info("the run refused the cancel, so its result stands: %s", refusal)
         await solving
