@@ -311,8 +311,7 @@ def build_figure_metadata(
         return {}
     # Decision 24 of #2801: the document this write stores already answers these figures
     # under the same hash, so nothing is worked out and nothing replaces them. Read before
-    # the values, because building those parses the whole document: on a network of 43,788
-    # components that parse measured 1.68 s of a 3.22 s save.
+    # the values, because building those parses the whole document.
     outstanding = [
         figure
         for figure in wanted
@@ -363,30 +362,45 @@ def build_carried_figures(
         inputs = find_figure_inputs(figure, framework_name)
         if inputs is None or inputs.is_moved_by(changed):
             continue
-        if not _answers_figure(parent_metadata, figure):
-            continue
         key = build_figure_key(figure.name)
+        if not _holds_figure_value(parent_metadata, figure):
+            continue
         carried[key] = str(parent_metadata[key])
     return carried
 
 
 def _holds_figure(document: Mapping[str, Any], figure: Figure) -> bool:
-    return _answers_figure(document.get(_METADATA) or {}, figure)
+    return _holds_figure_answer(document.get(_METADATA) or {}, figure)
 
 
-def _answers_figure(metadata: Mapping[str, Any], figure: Figure) -> bool:
+def _holds_figure_answer(metadata: Mapping[str, Any], figure: Figure) -> bool:
     """Whether the metadata already answers the figure, so this write keeps its entry.
 
     A marker left by a write that could not read the figure's inputs is not an answer: a
     write that can read them works it out instead of carrying the marker forward.
     """
+    return _find_held_figure(metadata, figure) is not None
+
+
+def _holds_figure_value(metadata: Mapping[str, Any], figure: Figure) -> bool:
+    """Whether the metadata holds a number for the figure, which a child may carry.
+
+    An entry that holds no number is a refusal of the version that wrote it, such as a
+    reference naming nothing. The child may hold what that version refused, so it works
+    the figure out rather than keeping the refusal for ever.
+    """
+    stored = _find_held_figure(metadata, figure)
+    return stored is not None and stored.value is not None
+
+
+def _find_held_figure(metadata: Mapping[str, Any], figure: Figure) -> StoredFigure | None:
     held = metadata.get(build_figure_key(figure.name))
     if not isinstance(held, str):
-        return False
+        return None
     stored = find_stored_figure(held, is_grouped=figure.is_grouped)
     if stored is None or stored.is_fillable:
-        return False
-    return stored.definition_hash == figure.hash_definition()
+        return None
+    return stored if stored.definition_hash == figure.hash_definition() else None
 
 
 def _read_no_series(selection: SeriesSelection) -> dict[SeriesIdentity, FloatArray]:

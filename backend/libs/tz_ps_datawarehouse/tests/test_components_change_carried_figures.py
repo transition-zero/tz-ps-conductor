@@ -3,6 +3,7 @@ figure step neither works that figure out again nor parses the document to do it
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Any
 from unittest.mock import patch
@@ -63,6 +64,16 @@ def _build_put(**held: Any) -> ComponentsChange:
     return ComponentsChange(put_components=(PutComponent(_build_component(**held)),))
 
 
+def _calculate_figure_value(document: Mapping[str, Any], key: str) -> float | None:
+    """What the figure step answers for the document the change built, which is the number
+    a reader sees where the change carried nothing."""
+    filled = build_figure_metadata(
+        document, read_series=None, read_run_values=None, fills_results=False
+    )
+    value = json.loads(filled[key])["value"]
+    return None if value is None else float(value)
+
+
 def _read_figures(document: Mapping[str, Any]) -> dict[str, str]:
     return {
         key: value for key, value in (document.get("metadata") or {}).items() if "figure" in key
@@ -89,19 +100,63 @@ def test_a_change_to_a_type_no_figure_reads_keeps_both_answers(parent: dict[str,
     assert _read_figures(built) == _read_figures(parent)
 
 
-def test_a_change_to_an_attribute_no_figure_reads_keeps_both_answers(
+def test_a_change_to_another_attribute_of_a_type_a_figure_reads_drops_that_answer(
     parent: dict[str, Any],
 ) -> None:
+    """PyPSA counts the components whose `active` is not False, so a figure over a
+    generator's capacity follows an attribute its own expression never names."""
     # Arrange
     change = _build_put(
-        name="gas", component_type="Generator", bus="b0", carrier="wind", p_nom=4.0, efficiency=0.4
+        name="gas",
+        component_type="Generator",
+        bus="b0",
+        carrier="wind",
+        p_nom=4.0,
+        active=False,
     )
 
     # Act
     built = build_document_with_components(parent, change)
 
     # Assert
-    assert _read_figures(built) == _read_figures(parent)
+    assert sorted(_read_figures(built)) == [STORAGE_FIGURE]
+    assert _calculate_figure_value(built, GENERATOR_FIGURE) == 0.0
+
+
+def test_a_change_to_a_type_a_figure_reads_under_another_casing_drops_that_answer(
+    parent: dict[str, Any],
+) -> None:
+    """A network answers a component under any casing of its type, so the figure reads
+    this one whatever the change spells."""
+    # Arrange
+    change = _build_put(name="gas", component_type="generator", bus="b0", carrier="wind", p_nom=9.0)
+
+    # Act
+    built = build_document_with_components(parent, change)
+
+    # Assert
+    assert sorted(_read_figures(built)) == [STORAGE_FIGURE]
+
+
+def test_an_answer_the_parent_holds_no_number_for_is_not_carried(
+    parent: dict[str, Any],
+) -> None:
+    """The parent refused the figure on the values it held. The child may hold what that
+    version refused, so it works the figure out rather than keeping the refusal for ever.
+    """
+    # Arrange
+    refused = json.loads(parent["metadata"][GENERATOR_FIGURE])
+    refused["value"] = None
+    refused["rows"] = None
+    parent["metadata"][GENERATOR_FIGURE] = json.dumps(refused)
+    change = _build_put(name="town", component_type="Load", bus="b0", p_set=3.0)
+
+    # Act
+    built = build_document_with_components(parent, change)
+
+    # Assert
+    assert sorted(_read_figures(built)) == [STORAGE_FIGURE]
+    assert _calculate_figure_value(built, GENERATOR_FIGURE) == 4.0
 
 
 def test_a_change_to_the_value_a_figure_sums_drops_that_answer(parent: dict[str, Any]) -> None:

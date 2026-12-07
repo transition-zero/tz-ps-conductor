@@ -709,17 +709,17 @@ Design: `docs/specs/2026-12-07-faster-many-component-edit-design.md`.
 
 - **A components change keeps the parent's answer for a figure the change cannot have
   moved.** `find_figure_inputs` (`tz_ps_expressions.figure_inputs`) answers the component
-  type and attribute pairs one figure reads, or None for a figure whose inputs those pairs
-  cannot bound. Each warehouse adapter builds a `ChangedInputs` from its own form of the
-  change, and `build_carried_figures` answers the entries the child document carries. A
-  child that carries every entry parses no document at all.
-- **A new adapter that writes a components change builds that `ChangedInputs` itself.** An
-  adapter that names less than the change wrote stores a stale number.
-- **Put nothing in `find_figure_inputs` that the pairs cannot bound.** It refuses a figure
-  whose value follows a series, a measure, the timestep set, another component through a
-  reference, or a framework rule over the whole network. Err towards the refusal: a refused
-  figure is worked out again, which is correct and slower, while a wrongly bounded figure
-  serves a wrong number for ever.
+  types one figure reads, `build_carried_figures` answers the entries the child document
+  carries, and each warehouse adapter builds the `ChangedInputs` from its own form of the
+  change.
+- **Every adapter reads one `ChangedInputs`, from `build_changed_inputs`.** Two adapters
+  that each read the change their own way can name different types for one change, and one
+  that names fewer types than the change wrote stores a stale number.
+- **A figure's inputs are component types and never one type's attributes.** A framework
+  chooses the rows a figure reads by attributes its expression never names, such as PyPSA's
+  `active`, and reads an alias under the name it stores. Err towards the refusal in
+  `find_figure_inputs`: a refused figure is worked out again, which is correct and slower,
+  while a wrongly bounded figure serves a wrong number for ever.
 
 ### Handover & object store
 

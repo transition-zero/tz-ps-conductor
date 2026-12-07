@@ -435,7 +435,7 @@ class _ComponentEditRun:
             created = _add_component_from_values(
                 self._network, edit.component_type, edit.name, dict(edit.attributes)
             )
-        self._names.clear_the_names()
+        self._names.add_the_name(created.component_key)
         self._values_set.add_every_value_set(
             _ValueSet(index, created.component_type, created.name, created.name, attribute)
             for attribute in edit.attributes
@@ -472,7 +472,7 @@ class _ComponentEditRun:
                 component_type, held_name, set=changed, clear=cleared
             )
         if updated.name != held_name:
-            self._names.clear_the_names()
+            self._names.clear_the_names_of(component_type)
         self._values_set.set_the_component_name(component_type, held_name, updated.name)
         set_here = dict.fromkeys(
             [*named, *(attribute for attribute in changed if attribute != "name")]
@@ -548,6 +548,8 @@ class _ValuesSetByComponent:
     ) -> None:
         """The name every value set of this component now follows, or None once an edit
         deletes it, when the value and the series go with it."""
+        if new_name == component_name:
+            return
         moved = self._by_component.pop((component_type, component_name), [])
         for value_set in moved:
             value_set.component_name = new_name
@@ -672,44 +674,58 @@ def get_component(network: Network, component_type: str, component_name: str) ->
 
 
 class _ComponentsByName:
-    """Each type's components by name, built from one listing of that type and read by key
-    after.
+    """Each type's component keys by name, built from one listing of that type and read by
+    name after.
 
     A run of n edits would otherwise scan the network n times, which costs the square of
-    the batch size: at 8,000 edits of one network the scans measured 16.1 s of a 19.9 s
-    apply phase.
+    the batch size.
 
-    The name answers a key and the network answers the component, so an update of a
-    component a delete removed is still refused. A create or a rename gives a name the
-    listing does not hold, so each clears what was built.
+    A name answers every key the listing held under it, in the listing's order, and the
+    network answers which of them it still holds. A delete therefore needs no rebuild: the
+    name falls through to the next key, as a scan of a fresh listing would, and a name no
+    key is left under is refused.
     """
 
     def __init__(self, network: Network) -> None:
         self._network = network
-        self._keys_by_type: dict[str, dict[str, ComponentKey]] = {}
+        self._keys_by_type: dict[str, dict[str, list[ComponentKey]]] = {}
 
     def get_component(self, component_type: str, component_name: str) -> ComponentModel:
-        key = self._read_keys_of(component_type).get(component_name)
-        held = None if key is None else self._network.find_component(key.component_type, key.name)
-        if held is None:
-            raise ComponentNotFoundError(
-                f"network {self._network.name!r} holds no {component_type} {component_name!r}"
-            )
-        return held
+        for key in self._read_keys_of(component_type).get(component_name, ()):
+            held = self._network.find_component(key.component_type, key.name)
+            if held is not None:
+                return held
+        raise ComponentNotFoundError(
+            f"network {self._network.name!r} holds no {component_type} {component_name!r}"
+        )
 
-    def clear_the_names(self) -> None:
-        self._keys_by_type.clear()
+    def add_the_name(self, component_key: ComponentKey) -> None:
+        """A created component is the last of its type, so a listing made now would answer
+        it last under its name."""
+        keys = self._keys_by_type.get(_normalise_component_type(component_key.component_type))
+        if keys is not None:
+            keys.setdefault(component_key.name, []).append(component_key)
 
-    def _read_keys_of(self, component_type: str) -> Mapping[str, ComponentKey]:
-        keys = self._keys_by_type.get(component_type)
+    def clear_the_names_of(self, component_type: str) -> None:
+        """A rename keeps the component's place among its type, which this index cannot
+        answer from the name alone, so the type is read again."""
+        self._keys_by_type.pop(_normalise_component_type(component_type), None)
+
+    def _read_keys_of(self, component_type: str) -> Mapping[str, list[ComponentKey]]:
+        normalised = _normalise_component_type(component_type)
+        keys = self._keys_by_type.get(normalised)
         if keys is None:
             keys = {}
-            # The listing's own order decides, as a scan of it would: the first component
-            # under a name is the one it answers.
             for component in self._network.list_components(component_type):
-                keys.setdefault(component.name, component.component_key)
-            self._keys_by_type[component_type] = keys
+                keys.setdefault(component.name, []).append(component.component_key)
+            self._keys_by_type[normalised] = keys
         return keys
+
+
+def _normalise_component_type(component_type: str) -> str:
+    """One index for every casing of a type, because a listing of either answers both. The
+    rule is ``NamedModel.normalise_name``'s, which is what the listing matches on."""
+    return component_type.strip().lower()
 
 
 def _validate_no_identity_among_the_attributes(

@@ -63,6 +63,13 @@ the component each one now names. The order is what a refusal is reported in. Th
 what a run reads to find the values of one component. A rename moves a component's entries
 to the new name, and a delete leaves them naming no component.
 
+A name in `_ComponentsByName` answers every key the listing held under it, in the listing's
+order, and the network answers which of them it still holds. A delete therefore needs no
+rebuild: the name falls through to the next key, as a scan of a fresh listing would. A
+create adds its key, because a created component is the last of its type. Only a rename
+reads a type again, because it keeps the component's place among its type and this index
+cannot answer that place from a name.
+
 ### 3. The figure step reads what is outstanding before it builds the values
 
 `build_figure_metadata` now lists the figures that are not already answered under the same
@@ -71,65 +78,95 @@ values is what parses the document, so a save with nothing outstanding parses no
 
 ### 4. A components change carries the answer for a figure it cannot have moved
 
-`find_figure_inputs` answers the component type and attribute pairs one figure reads. Each
-warehouse adapter builds a `ChangedInputs` from its own form of the change: every attribute
-the change writes another value to, and every component type it adds a component to or
-takes one from. `build_carried_figures` then answers the entries the child document carries,
-and `document_without_results` no longer loses them.
+`find_figure_inputs` answers the component types one figure reads. `build_changed_inputs`
+answers every component type a change writes a component of, from the `ComponentsChange`
+itself, so every adapter reads one answer. `build_carried_figures` then answers the entries
+the child document carries, and `document_without_results` no longer loses them.
 
-The PostgreSQL warehouse builds the same `ChangedInputs` from its value rows and puts the
-carried entries in the new version's metadata, which its own figure step then keeps.
+The PostgreSQL warehouse puts those entries in the new version's metadata, which its own
+figure step then keeps.
+
+### Why a type and not one type's attributes
+
+The first form of this answer was the component type and attribute pairs the expression
+names, plus the `group_by` attribute. A review found that such a pair cannot bound a
+figure, because a framework reads more of a component than the expression names:
+
+- PyPSA counts the components whose `active` attribute is not False
+  (`NetworkLookup.iterate_active`). A put that switches a generator off writes `active` and
+  no other attribute, so a bound over `p_nom` and `carrier` carried 4 MW of capacity for a
+  generator that no longer runs.
+- PyPSA reads a written attribute name as the attribute it stores. A Link's `bus` is its
+  `bus0` (`build_filter_attributes`), so a change to `bus0` moved no pair named `bus`.
+
+Both read an attribute of a type the figure already reads, so the type bounds them and
+nothing else has to be declared, in this package or in a framework. The cost is that a
+change to any attribute of a read type works that figure out again. For the two input
+figures PyPSA declares today, `Generator.p_nom` and `StorageUnit.p_nom`, that costs none
+of the result below: a `Bus.v_nom` save still touches neither type.
 
 ## What `find_figure_inputs` refuses, and why
 
 A wrongly bounded figure serves a wrong number for ever, so the answer is None, and the
-figure is worked out again, for every figure whose inputs a set of pairs cannot bound:
+figure is worked out again, for every figure whose inputs a set of types cannot bound:
 
 - a result figure, whose value a solve reports rather than the document;
 - a call, which reaches a measure, a built-in or a reduction over the timesteps, so a
   change to the timestep set or to a run's values moves the figure;
 - a step through a reference, as `Generator.carrier.co2_emissions` reads the Carrier, which
   a change to that Carrier moves with no change to any Generator;
-- a filter, which matches on an attribute no pair names;
+- a group key that steps through a reference, which reads a type of its own;
+- a filter, which can match on a type the answer does not name;
 - an attribute the framework declares nowhere, as a derived value's name is;
 - an attribute the framework may hold over time, whose numbers live beside the document;
 - an attribute a solve alone reports;
+- an expression the parser refuses, which the figure step answers as a refusal rather than
+  failing the write;
 - a framework whose own rules read the whole network, which can answer a figure from
   components its expression names nowhere. Calliope is such a framework.
 
-A grouped figure reads its `group_by` attribute as well. The group a row falls in is the
-reading component's own value for that attribute, such as the `carrier` the Generator
-names, so a change that moves a row between groups changes that attribute of that
-component. A rename of the Carrier itself moves no row: the Generator still names the old
-text, and a rename that cascades arrives as a put of each Generator.
+A grouped figure needs no further answer. The group a row falls in is the reading
+component's own value for the `group_by` attribute, such as the `carrier` the Generator
+names, so a change that moves a row between groups writes an attribute of a type the figure
+reads. A rename of the Carrier itself moves no row: the Generator still names the old text,
+and a rename that cascades arrives as a put of each Generator.
 
-One shape is refused in a comment rather than handled: a stored document that holds a
-static attribute apart from the component body, as a constant or a curve. The comparison
-reads the body alone, so such a document hides a change. The framework's own capability
-check refuses that document at the write that would store it.
+A parent entry that holds no number is not carried. Such an entry is a refusal of the
+version that wrote it, such as a reference naming nothing, and the child may hold what that
+version refused. Carrying it would keep the refusal for as long as the network is edited.
+
+Two component types that differ only in casing are one type here, because a network answers
+a component under any casing of its type.
 
 ## The result
 
 Every pair below ran on the same code over its own clone of the store, at a load average
-between 3.4 and 5.3. The before run of an edit batch puts the two scans back in place of
-the indexes, and the before run of a save makes `build_carried_figures` answer nothing, so
-each pair differs in one step alone.
+between 4.7 and 6.7, and each number comes from a run with no profiler. The before run of
+an edit batch puts the two scans back in place of the indexes, and the before run of a save
+makes `build_carried_figures` answer nothing, so each pair differs in one step alone. Each
+run writes a value the store cannot already hold, because a save that writes the number it
+already holds measures a save that changes nothing.
 
 | `elec`, one `PATCH` of `Generator.p_nom` edits | before | after |
 | --- | --- | --- |
-| 1,000 edits, whole call | 2.58 s | 2.42 s |
-| 4,000 edits, whole call | 6.50 s | 3.98 s |
-| 8,000 edits, whole call | 18.87 s | 6.43 s |
-| 1,000 edits, apply the edits | 0.34 s | 0.20 s |
-| 4,000 edits, apply the edits | 3.20 s | 0.74 s |
-| 8,000 edits, apply the edits | 14.14 s | 1.62 s |
+| 1,000 edits, whole call | 2.74 s | 2.60 s |
+| 4,000 edits, whole call | 7.44 s | 3.67 s |
+| 8,000 edits, whole call | 15.94 s | 5.98 s |
+| 1,000 edits, apply the edits | 0.37 s | 0.22 s |
+| 4,000 edits, apply the edits | 4.28 s | 0.85 s |
+| 8,000 edits, apply the edits | 11.37 s | 1.42 s |
 
 | `elec`, one save of one value | before | after |
 | --- | --- | --- |
-| `Generator.p_nom`, whole save | 2.33 s | 2.00 s |
-| `Generator.p_nom`, the figure step | 1.50 s | 1.19 s |
-| `Bus.v_nom`, whole save | 2.32 s | 0.80 s |
-| `Bus.v_nom`, the figure step | 1.50 s | 0.00 s |
+| `Generator.p_nom`, whole save | 2.19 s | 1.96 s |
+| `Generator.p_nom`, the figure step | 1.44 s | 1.20 s |
+| `Bus.v_nom`, whole save | 2.17 s | 0.73 s |
+| `Bus.v_nom`, the figure step | 1.43 s | 0.00 s |
+
+A batch of `Generator.p_nom` edits moves the figure over `Generator.p_nom`, so its figure
+step still parses the document. The carry saves the other input figure's work. A
+`Bus.v_nom` save moves neither input figure, so it loses its whole figure step, the parse
+with it.
 
 The apply phase now grows about as fast as the batch: four times the edits cost four times
 the work, not sixteen times.
@@ -150,7 +187,7 @@ figure step goes.
 - **A narrowed parse for the figures that are outstanding.** The figure step could parse
   only the component types the outstanding figures read. On `elec` a parse of the
   Generators alone measured 0.56 s against 0.99 s for the whole document, so it would save
-  about 0.4 s of a 2.0 s `Generator.p_nom` save. It needs every type a figure reads to be
+  about 0.4 s of a 1.96 s `Generator.p_nom` save. It needs every type a figure reads to be
   known exactly, including the types a built-in formula names, and a figure bounded wrongly
   then serves a wrong number rather than a slow one. About 80 lines in
   `tz_ps_expressions`, plus a fallback to the whole parse for a narrowed parse the
