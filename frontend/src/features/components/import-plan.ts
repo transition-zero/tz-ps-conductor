@@ -16,7 +16,7 @@ import {
 	type TypeSeries,
 	takesNonFinite,
 } from "@/features/components/utils";
-import { isExpressionField } from "@/features/constraints/constants";
+import { isExpressionField } from "@/features/constraints/constraint-fields";
 import { type DraftRow, sameValue } from "@/features/drafts/draft";
 import { parseCsv, readValue } from "@/lib/csv";
 import { unguardFormula } from "@/lib/formula-guard";

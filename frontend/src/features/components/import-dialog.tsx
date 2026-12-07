@@ -42,10 +42,8 @@ import {
 	stepsOf,
 	type TypeSeries,
 } from "@/features/components/utils";
-import {
-	CUSTOM_CONSTRAINTS,
-	isExpressionField,
-} from "@/features/constraints/constants";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
+import { isExpressionField } from "@/features/constraints/constraint-fields";
 import type { ConstraintCheckSource } from "@/features/constraints/use-constraint-check-context";
 import { useImportExpressionCheck } from "@/features/constraints/use-import-expression-check";
 import { currentName, type DraftRow } from "@/features/drafts/draft";

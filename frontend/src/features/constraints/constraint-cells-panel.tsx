@@ -8,10 +8,8 @@ import {
 } from "@/components/data-grid";
 import { TooltipButton } from "@/components/tooltip-button";
 import { PanelHeader } from "@/features/component-panel/panel-header";
-import {
-	RESULT_FIGURES,
-	resultFigureHints,
-} from "@/features/constraints/constants";
+import { RESULT_FIGURES } from "@/features/constraints/constants";
+import { resultFigureHints } from "@/features/constraints/constraint-fields";
 import {
 	cellsCsv,
 	type ResultCell,

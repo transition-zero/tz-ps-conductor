@@ -6,10 +6,8 @@ import {
 	incomingFields,
 	typeTokens,
 } from "@/features/components/utils";
-import {
-	CUSTOM_CONSTRAINTS,
-	customConstraintsType,
-} from "@/features/constraints/constants";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
+import { customConstraintsType } from "@/features/constraints/constraint-fields";
 
 /**
  * The framework's types and one type's description, with what names a component of
