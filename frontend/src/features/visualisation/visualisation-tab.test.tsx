@@ -2458,6 +2458,29 @@ test("a Markdown card's corner changes its width and height", async () => {
 	);
 });
 
+test("a card resized to one row reads 1 row", async () => {
+	// Arrange
+	stubResizable(0);
+	serve([
+		{
+			kind: "markdown",
+			id: "context",
+			cols: 6,
+			rows: 4,
+			markdown: "# Context\n\nOne line.",
+		},
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const slot = frameOf(await card("Context")) as HTMLElement;
+	const corner = slot.querySelector('[data-resize="se"]') as HTMLElement;
+
+	// Act
+	pull(corner, [612, 404], [612, 224], false);
+
+	// Assert
+	expect(screen.getByText("1/2 wide · 1 row")).toBeVisible();
+});
+
 test("an Add a card box follows the last card, and a card added from it goes at the end", async () => {
 	// Arrange
 	serve([presetCard("installed-capacity"), presetCard("marginal-cost")]);

@@ -49,6 +49,7 @@ import {
 import { Input } from "@/ui/input";
 import { Kbd } from "@/ui/kbd";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
+import { ScrollArea } from "@/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 const MARKDOWN_LENGTH = 10_000;
@@ -144,12 +145,9 @@ export function MarkdownCard({
 			aria-label={name}
 			className="relative size-full min-w-0 rounded-lg border bg-card"
 		>
-			<EditorContent
-				editor={editor}
-				// Safari does not focus a scroller on its own; without this, keyboard users cannot scroll long text.
-				tabIndex={0}
-				className={cn(PROSE, "size-full overflow-auto px-5 py-4")}
-			/>
+			<ScrollArea className="size-full" viewportClassName="px-5 py-4">
+				<EditorContent editor={editor} className={PROSE} />
+			</ScrollArea>
 			{actions && (
 				<div className="absolute end-2 top-2 flex gap-0.5 opacity-0 transition-opacity group-focus-within/frame:opacity-100 group-hover/frame:opacity-100">
 					{actions}

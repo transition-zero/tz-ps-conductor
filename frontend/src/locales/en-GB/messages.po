@@ -561,8 +561,8 @@ msgstr "{0} unchanged"
 #. placeholder {0}: widthName(i18n, sizing.cols as ChartCardCols)
 #. placeholder {1}: sizing.rows
 #: src/features/visualisation/card-frame.tsx
-msgid "{0} wide · {1} rows"
-msgstr "{0} wide · {1} rows"
+msgid "{0} wide · {1, plural, one {# row} other {# rows}}"
+msgstr "{0} wide · {1, plural, one {# row} other {# rows}}"
 
 #. placeholder {0}: measureLabel(i18n, name)
 #: src/features/statistics/use-built-in-statistics.ts
@@ -5267,8 +5267,8 @@ msgstr "Full view"
 
 #. placeholder {0}: sizing.rows
 #: src/features/visualisation/card-frame.tsx
-msgid "Full width · {0} rows"
-msgstr "Full width · {0} rows"
+msgid "Full width · {0, plural, one {# row} other {# rows}}"
+msgstr "Full width · {0, plural, one {# row} other {# rows}}"
 
 #: src/features/expressions/expression-editor.tsx
 msgctxt "a completion's kind"

@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import {
 	type ComponentProps,
@@ -141,8 +142,8 @@ export function CardFrame({
 					className="pointer-events-none absolute end-2 bottom-2 z-30 rounded-md bg-foreground px-2 py-1 font-medium text-background text-xs"
 				>
 					{sizing.cols === 12
-						? t`Full width · ${sizing.rows} rows`
-						: t`${widthName(i18n, sizing.cols as ChartCardCols)} wide · ${sizing.rows} rows`}
+						? t`Full width · ${plural(sizing.rows, { one: "# row", other: "# rows" })}`
+						: t`${widthName(i18n, sizing.cols as ChartCardCols)} wide · ${plural(sizing.rows, { one: "# row", other: "# rows" })}`}
 				</div>
 			)}
 		</div>
