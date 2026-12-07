@@ -1371,7 +1371,11 @@ export function updateSeriesAt(
 		createIds?: readonly CreateBinding[];
 		conditional?: boolean;
 		reports?: boolean;
-		refuse?: (series: SeriesDraft, ats: readonly SeriesAddress[]) => boolean;
+		refuse?: (
+			series: SeriesDraft,
+			ats: readonly SeriesAddress[],
+			record: DraftRecord | undefined,
+		) => boolean;
 		axis?: AxisFingerprint;
 	} = {},
 ): number | undefined {
@@ -1446,7 +1450,7 @@ export function updateSeriesAt(
 					? "axis"
 					: ats === undefined
 						? "gone"
-						: refuse?.(prev, ats)
+						: refuse?.(prev, ats, held.record)
 							? "series"
 							: undefined;
 		if (why !== undefined || ats === undefined) {
@@ -1482,7 +1486,7 @@ export function updateSeriesAt(
 						? "axis"
 						: resolved === undefined
 							? "gone"
-							: refuse?.(part, resolved)
+							: refuse?.(part, resolved, current)
 								? "series"
 								: undefined;
 			if (refusal !== undefined || resolved === undefined) return current;

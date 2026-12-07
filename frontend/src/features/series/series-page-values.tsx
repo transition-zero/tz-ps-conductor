@@ -430,7 +430,11 @@ export function SeriesPageValues({
 				creates?: Creates;
 				keepEmptied?: boolean;
 				conditional?: boolean;
-				refuse?: (draft: SeriesDraft, ats: readonly SeriesAddress[]) => boolean;
+				refuse?: (
+					draft: SeriesDraft,
+					ats: readonly SeriesAddress[],
+					record: DraftRecord | undefined,
+				) => boolean;
 				settle?: (outcome: SeriesPageOutcome) => void;
 			} = {},
 		) => {
@@ -564,8 +568,9 @@ export function SeriesPageValues({
 					);
 					const shownNow = byKey(key);
 					const start = Object.hasOwn(frozen.starts, key)
-						? ((shownNow && staticIn(record, shownNow)) ??
-							own(frozen.starts, key))
+						? shownNow === undefined
+							? own(frozen.starts, key)
+							: staticIn(record, shownNow)
 						: undefined;
 					const begun =
 						start === undefined ||
@@ -582,12 +587,21 @@ export function SeriesPageValues({
 				{
 					creates: frozen.creates,
 					conditional: Object.keys(unless).length > 0,
-					refuse: (draft: SeriesDraft, ats: readonly SeriesAddress[]) =>
+					refuse: (
+						draft: SeriesDraft,
+						ats: readonly SeriesAddress[],
+						record: DraftRecord | undefined,
+					) =>
 						ats.some((at, index) => {
 							const key = keys[index] ?? "";
+							if (stands(draft, at, frozen.versionHolds[key] === true)) {
+								return false;
+							}
+							if (!Object.hasOwn(frozen.starts, key)) return true;
+							const shownNow = byKey(key);
 							return (
-								!Object.hasOwn(frozen.starts, key) &&
-								!stands(draft, at, frozen.versionHolds[key] === true)
+								shownNow !== undefined &&
+								staticIn(record, shownNow) === undefined
 							);
 						}),
 					settle,
@@ -817,9 +831,19 @@ export function SeriesPageValues({
 				},
 			};
 			return [
-				[own.copy, own.copyWithHeaders, own.paste, set, own.fillDown].filter(
-					(item) => item !== undefined,
-				),
+				[
+					own.copy,
+					own.copyWithHeaders,
+					own.paste,
+					set,
+					own.fillDown && {
+						...own.fillDown,
+						disabled:
+							own.fillDown.disabled ||
+							range === undefined ||
+							heldIn(range).length === 0,
+					},
+				].filter((item) => item !== undefined),
 				[
 					...(own.clear === undefined
 						? []
@@ -1146,21 +1170,32 @@ function SeriesPageValueCell({
 	data,
 	colDef,
 	valueFormatted,
+	eGridCell,
 }: DataGridCellProps<ValueRow>) {
 	const { t } = useLingui();
 	const editing = use(SeriesPageValuesContext);
-	if (data === undefined) return null;
+	const described = useId();
 	const key = keyOf(colDef?.colId ?? "") ?? "";
+	const startable = data !== undefined && editing?.startable(key) === true;
+	useLayoutEffect(() => {
+		if (!startable) return;
+		eGridCell.setAttribute("aria-describedby", described);
+		return () => eGridCell.removeAttribute("aria-describedby");
+	}, [eGridCell, startable, described]);
+	if (data === undefined) return null;
 	const state = stateOf(data.typed[key], data.edited[key]);
-	if (editing?.startable(key) === true) {
+	if (startable) {
 		const name = editing.nameOf(key);
+		const hint = t`Type or paste to give ${name} a series.`;
 		return (
-			<span
-				title={t`Type or paste to give ${name} a series.`}
-				className="block"
-			>
-				{valueFormatted}
-			</span>
+			<>
+				<span title={hint} className="block">
+					{valueFormatted}
+				</span>
+				<span id={described} hidden>
+					{hint}
+				</span>
+			</>
 		);
 	}
 	return (

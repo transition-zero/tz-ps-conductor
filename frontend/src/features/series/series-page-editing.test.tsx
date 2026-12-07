@@ -441,6 +441,9 @@ test("a static component's faded cell says typing or pasting gives it a series",
 
 	// Assert
 	expect(shown.getByTitle("Type or paste to give G1 a series.")).toBeVisible();
+	expect(cell(0, "G1")).toHaveAccessibleDescription(
+		"Type or paste to give G1 a series.",
+	);
 	expect(within(cell(0, "G2")).queryByTitle(/^Type or paste/)).toBeNull();
 });
 
@@ -453,9 +456,10 @@ test("an earlier version's cells take no edit and offer no series by typing", as
 
 	// Act
 	await user.dblClick(cell(1, "G2"));
+	await user.dblClick(cell(1, "G1"));
 
 	// Assert
-	expect(screen.queryByRole("textbox", { name: /^p_max_pu of G2/ })).toBeNull();
+	expect(screen.queryByRole("textbox", { name: /^p_max_pu of/ })).toBeNull();
 	expect(screen.queryAllByTitle(/^Type or paste/)).toEqual([]);
 });
 
@@ -627,6 +631,13 @@ test("Clear and Fill down over a range with a static column leave that column al
 
 	// Act
 	await user.keyboard("{Control>}d{/Control}");
+
+	// Assert
+	expect(await storedCells()).toEqual({
+		generators: { p_max_pu: { G2: { "1": "0.2", "2": "0.2" } } },
+	});
+
+	// Act
 	await user.keyboard("{Delete}");
 
 	// Assert
@@ -664,7 +675,7 @@ test("Set over a range with a static column gives that column a series, as one U
 	expect(await stored()).toBeUndefined();
 });
 
-const arrangeNoStatic = () =>
+const arrangeNoStatic = (g1: Record<string, unknown> = {}) =>
 	arrange({
 		fields: {
 			generators: [
@@ -679,7 +690,7 @@ const arrangeNoStatic = () =>
 		},
 		rows: {
 			generators: [
-				generator("G1", { bus: "Z1" }),
+				generator("G1", { bus: "Z1", ...g1 }),
 				generator("G2", { bus: "Z1" }),
 			],
 		},
@@ -687,8 +698,8 @@ const arrangeNoStatic = () =>
 		timesteps: LABELS,
 	});
 
-async function openNoStatic() {
-	arrangeNoStatic();
+async function openNoStatic(g1: Record<string, unknown> = {}) {
+	arrangeNoStatic(g1);
 	await renderWithRouter({ initialLocation: PAGE });
 	await waitFor(() => expect(cell(2, "G2")).toHaveTextContent("0.8"));
 }
@@ -884,6 +895,21 @@ test("Clear skips a column with no static value, and is off when none has one", 
 	// Assert
 	expect(
 		within(menu).getByRole("menuitem", { name: /^Clear to the static value/ }),
+	).toHaveAttribute("aria-disabled", "true");
+});
+
+test("Fill down is off over a range of static columns alone", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await select(user, [0, "G1"], [1, "G1"]);
+
+	// Act
+	const menu = await rangeMenu(user, 1, "G1");
+
+	// Assert
+	expect(
+		within(menu).getByRole("menuitem", { name: /^Fill down/ }),
 	).toHaveAttribute("aria-disabled", "true");
 });
 
@@ -1290,6 +1316,39 @@ test("Set selected cells writes onto a series another tab gave a static componen
 	expect(after.series).toEqual({
 		generators: { p_max_pu: { G1: { "1": "0.7" }, G2: { "1": "0.7" } } },
 	});
+});
+
+test("Set selected cells writes nothing once another tab clears the static value it was opened over", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await openNoStatic({ p_max_pu: 0.5 });
+	const dialog = await openSet(user, [1, "G1"], [1, "G2"]);
+	storeElsewhere(
+		{
+			entries: [
+				{
+					op: "update",
+					type: "generators",
+					name: "G1",
+					patch: { p_max_pu: null },
+					before: { p_max_pu: 0.5 },
+				},
+			],
+		},
+		true,
+	);
+	await waitFor(() => expect(cell(1, "G1")).toHaveTextContent(/^$/));
+
+	// Act
+	await setTo(user, dialog, "0.7");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Another tab changed which components hold a series, so the change was not made.",
+		),
+	).toBeVisible();
+	expect(((await stored()) as { series?: unknown }).series).toEqual({});
 });
 
 test("Set selected cells writes nothing once another tab removes a series it was opened on", async () => {
