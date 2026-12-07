@@ -9,7 +9,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import type { ChartReading } from "@/components/chart";
+import { type ChartReading, formatValue } from "@/components/chart";
 import { PopupContainer } from "@/components/popup-container";
 import type { DraftRow } from "@/features/drafts/draft";
 import { SeriesChart } from "@/features/series/series-chart";
@@ -261,7 +261,11 @@ function SeriesCard({
 					{reading !== null ? (
 						<p className="m-0 mt-0.5 flex items-center gap-3 text-xs">
 							<span className="text-foreground-secondary">{reading.title}</span>
-							<span className="tabular-nums">{figure(reading.value)}</span>
+							<span className="tabular-nums">
+								{reading.value === undefined
+									? "—"
+									: formatValue(i18n, reading.value)}
+							</span>
 						</p>
 					) : (
 						<dl className="m-0 mt-0.5 flex items-center gap-3 text-xs">

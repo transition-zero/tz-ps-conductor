@@ -259,6 +259,7 @@ function ChartLayout({
 	const readingValue = reading?.value;
 	const latestOnReading = useRef(onReading);
 	latestOnReading.current = onReading;
+	useEffect(() => () => latestOnReading.current?.(null), []);
 	useEffect(() => {
 		latestOnReading.current?.(
 			readingTitle === undefined
