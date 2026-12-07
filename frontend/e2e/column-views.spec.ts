@@ -161,7 +161,7 @@ async function saveAs(page: Page, name: string) {
 	).toBeVisible();
 }
 
-test("the View menu shows each built-in view's columns, and holds Results and Statistics back until a solve", async ({
+test("the View menu shows each built-in view's columns, and holds Results back until a solve, and offers no Statistics", async ({
 	page,
 	request,
 }) => {
@@ -177,11 +177,12 @@ test("the View menu shows each built-in view's columns, and holds Results and St
 	const unsolved = await menu(page);
 
 	// Assert
-	for (const view of ["Results", "Statistics"]) {
-		const item = unsolved.getByRole("menuitemcheckbox", { name: view });
-		await expect(item).toBeDisabled();
-		await expect(item).toHaveAccessibleDescription(solveFirst);
-	}
+	const results = unsolved.getByRole("menuitemcheckbox", { name: "Results" });
+	await expect(results).toBeDisabled();
+	await expect(results).toHaveAccessibleDescription(solveFirst);
+	await expect(
+		unsolved.getByRole("menuitemcheckbox", { name: /^Statistics/ }),
+	).toHaveCount(0);
 	await page.keyboard.press("Escape");
 
 	// Act
@@ -229,10 +230,12 @@ test("the View menu shows each built-in view's columns, and holds Results and St
 
 	// Assert
 	const solved = await menu(page);
-	for (const view of ["Results", "Statistics"])
-		await expect(
-			solved.getByRole("menuitemcheckbox", { name: new RegExp(`^${view}, `) }),
-		).toBeEnabled();
+	await expect(
+		solved.getByRole("menuitemcheckbox", { name: /^Results, / }),
+	).toBeEnabled();
+	await expect(
+		solved.getByRole("menuitemcheckbox", { name: /^Statistics/ }),
+	).toHaveCount(0);
 	await page.keyboard.press("Escape");
 
 	// Act
@@ -261,14 +264,15 @@ test("the View menu shows each built-in view's columns, and holds Results and St
 	expect(dispatch).toContain("active");
 
 	// Act
-	await pick(page, /^Statistics, /);
+	const chooser = await openColumns(page);
 
 	// Assert
-	await expect(trigger(page)).toHaveAccessibleName("Columns: Statistics");
-	await shows(
-		page,
-		["name", "bus", "measure:optimal_capacity", "measure:supply"],
-		["p_nom", "marginal_cost", "p_nom_opt", "p"],
+	await expect(
+		chooser.getByRole("checkbox", { name: "Show Name (required)" }),
+	).toBeVisible();
+	await expect(chooser.getByText("Statistics", { exact: true })).toHaveCount(0);
+	await expect(chooser.getByText("Your measures", { exact: true })).toHaveCount(
+		0,
 	);
 });
 

@@ -49,7 +49,6 @@ import {
 	hasNoValue,
 	headerWidth,
 	isSet,
-	isStatisticName,
 	isTrueFalse,
 	type OutputValues,
 	requiredEmpty,
@@ -526,11 +525,6 @@ function exportValue(
 	return null;
 }
 
-// A statistic is headed by its display name; its prefixed column name heads its CSV
-// column, which the import then knows to ignore.
-const headerOf = (field: FieldDescription) =>
-	isStatisticName(field.name) ? field.display_name : field.name;
-
 // The ⓘ, and the series badge: 40px of icon, padding and border around a "1,234 series"
 // label.
 const besideName = (field: FieldDescription, counted: number) =>
@@ -950,7 +944,7 @@ export function ComponentGrid({
 			const isBool = isTrueFalse(field);
 			return {
 				colId: field.name,
-				headerName: headerOf(field),
+				headerName: field.name,
 				headerHint: field.display_name,
 				exportHeader: field.name,
 				...(counted > 0 && {
@@ -976,7 +970,7 @@ export function ComponentGrid({
 					headerEnd: (
 						<FieldHelp
 							label={field.display_name}
-							attribute={isStatisticName(field.name) ? undefined : field.name}
+							attribute={field.name}
 							unit={field.unit}
 							description={field.description}
 						/>
@@ -1133,8 +1127,8 @@ export function ComponentGrid({
 				numeric: isNumeric(field),
 				nameAtStart: true,
 				hide: !visible.has(field.name),
-				initialWidth: columnWidth(headerOf(field), besideName(field, counted)),
-				minWidth: headerWidth(headerOf(field), besideName(field, counted)),
+				initialWidth: columnWidth(field.name, besideName(field, counted)),
+				minWidth: headerWidth(field.name, besideName(field, counted)),
 				...(field.is_output && {
 					cellClass: `${OUTPUT_CELL_CLASS} text-foreground-secondary`,
 				}),
@@ -1170,8 +1164,7 @@ export function ComponentGrid({
 		};
 		const groups: DataGridColumnGroup<DraftRow>[] = [];
 		for (const field of shownFields) {
-			const statistic = isStatisticName(field.name);
-			const key = statistic ? "statistics" : (field.group ?? "other");
+			const key = field.group ?? "other";
 			const own = [
 				fieldColumn(field),
 				...(beside?.[field.name] ?? []).map((column) => ({
@@ -1184,9 +1177,7 @@ export function ComponentGrid({
 			else {
 				groups.push({
 					groupId: key,
-					headerName: statistic
-						? t`Statistics`
-						: labels[field.group ?? "other"],
+					headerName: labels[field.group ?? "other"],
 					band: (field.group && GROUP_BANDS[field.group]) ?? GREY_BAND,
 					children: own,
 				});

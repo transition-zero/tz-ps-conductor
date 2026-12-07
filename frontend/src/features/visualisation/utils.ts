@@ -35,12 +35,9 @@ import {
 	type Resolution,
 	STACKED,
 } from "@/components/chart";
-import {
-	isOffered,
-	measureLabel,
-} from "@/features/components/use-statistic-fields";
 import { familyMember } from "@/features/components/utils";
 import { calmColour, cssColour } from "@/features/networks/utils";
+import { isOffered, measureLabel } from "@/features/statistics/utils";
 import type { ChartPreset } from "@/features/visualisation/cards";
 import { FACET_LIMIT, X_LIMIT } from "@/features/visualisation/constants";
 import {

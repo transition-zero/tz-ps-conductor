@@ -51,6 +51,7 @@ import {
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -108,6 +109,7 @@ function problem(status: number, type: string, detail: string) {
 }
 
 beforeEach(() => {
+	overviewReads();
 	// The set of exports this tab started lives in the module, past the store's reset.
 	takeStarted("exp-1");
 	current = getGetNetworkResponseMock({

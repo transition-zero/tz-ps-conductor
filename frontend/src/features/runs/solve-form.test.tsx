@@ -23,6 +23,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -147,6 +148,7 @@ let opened: QueryClient;
 let route: Awaited<ReturnType<typeof renderWithRouter>>["router"];
 
 beforeEach(() => {
+	overviewReads();
 	versionId = "id5";
 	resultsRunId = null;
 	sent = [];

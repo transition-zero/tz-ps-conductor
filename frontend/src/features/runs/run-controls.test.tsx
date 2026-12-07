@@ -31,6 +31,7 @@ import {
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { isActivityRead } from "@/test/activity";
 import { storeInIndexedDb } from "@/test/indexed-db";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -98,6 +99,7 @@ function run(
 }
 
 beforeEach(() => {
+	overviewReads();
 	vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
 	runs = [];
 	currentVersion = 5;

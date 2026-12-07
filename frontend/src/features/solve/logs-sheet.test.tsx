@@ -16,6 +16,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { beforeEach, expect, test } from "vitest";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -58,6 +59,7 @@ function run(status: Run["status"], extra: Partial<Run> = {}): Run {
 }
 
 beforeEach(() => {
+	overviewReads();
 	runs = [run("succeeded")];
 	server.use(
 		getGetNetworkMockHandler(
