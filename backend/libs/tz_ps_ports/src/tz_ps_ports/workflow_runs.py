@@ -28,7 +28,18 @@ class WorkflowRuns(Protocol):
         another process continues the run from the records it has. It must not report a run
         as stopped while work of that run still runs in a thread: a cancel of the wait on a
         thread does not end the thread, so such a run is answered unless its thread ends
-        inside the limit. It raises nothing, because the caller stops a process.
+        inside the limit. It must also refuse every run that reaches it after this call,
+        until ``start_runs``. It raises nothing, because the caller stops a process.
+        """
+        ...
+
+    def start_runs(self) -> None:
+        """Lets this process run workflow runs again, after a ``stop_runs`` of this process.
+
+        A caller calls it before it starts a durable runtime, because ``stop_runs`` refuses
+        every run that reaches the implementer after it: a run that reached the implementer
+        between the stop and the end of the process would run while another process takes it
+        over. It raises nothing, and a call without a stop before it changes nothing.
         """
         ...
 

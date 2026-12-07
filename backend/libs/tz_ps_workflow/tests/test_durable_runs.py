@@ -811,6 +811,26 @@ def test_a_clean_stop_leaves_no_beat() -> None:
     assert heartbeats.list_live_executor_ids(since=0.0) == []
 
 
+def test_a_run_that_starts_after_a_stop_and_a_start_runs_in_this_process(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    """A stop refuses every run that reaches the engine after it, so the start of the runtime
+    that a deploy makes in the same process must let runs in again."""
+    # Arrange
+    get_runner()
+    stop_runner()
+
+    # Act
+    get_runner()
+    run = _build_counted(counted).run(
+        project=RUN_PROJECT, start=1.0, path=str(tmp_path / "calls.txt")
+    )
+
+    # Assert
+    ended = get_finished_run(run, seconds=_WAIT_SECONDS)
+    assert ended.get_status().status is WorkflowRunStatus.SUCCEEDED, ended.list_step_statuses()
+
+
 def test_a_stop_that_cannot_remove_its_beat_still_stops(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -887,9 +907,10 @@ def test_a_clean_stop_keeps_its_beat_while_a_step_runs_in_a_thread(
 def test_a_run_whose_step_ends_after_the_stop_records_no_end(
     counted: types.ModuleType, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A cancel does not end the step's thread, so the step comes back and the run reaches
-    its end. The recorder here still works, as DBOS's does not, so only the engine's own
-    guard keeps the run resumable."""
+    """A cancel does not end the step's thread, so the step comes back after the stop. Its
+    next write of the run is refused there, so the run records no end and no outcome for that
+    step, and another process continues it. The recorder here still works, as DBOS's does
+    not, so only the engine's own guard keeps the run resumable."""
     # Arrange
     calls = tmp_path / "calls.txt"
     workflow = Workflow("counted").add_variable("start", float).add_variable("path", str)
@@ -909,5 +930,6 @@ def test_a_run_whose_step_ends_after_the_stop_records_no_end(
 
     # Assert
     assert stopped == [run_id]
-    assert "ended after the stop" in caplog.text
+    assert "stopped with this process" in caplog.text
     assert not get_workflow_run_store().get(run_id).status.is_terminal
+    assert list_step_keys_and_statuses(get_workflow_run(run_id)) == [("wait", StepStatus.RUNNING)]

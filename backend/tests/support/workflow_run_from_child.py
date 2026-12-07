@@ -2,8 +2,8 @@
 end, then run it from ``years/8`` after the design's change to the load of 2032, and block in
 the solve of 2033, so the parent can kill this process there.
 
-Run: python workflow_run_from_child.py <state_dir> <seconds>, where ``seconds`` is the
-parent's ``TIMEOUT_SECONDS``, as this script cannot import ``tests``.
+Run from backend/: python -m tests.support.workflow_run_from_child <state_dir> <seconds>,
+where ``seconds`` is the parent's ``TIMEOUT_SECONDS``.
 
 The composition root's solvers are replaced before the runtime starts, so each solve runs in
 this process and notes the year that it solves.
