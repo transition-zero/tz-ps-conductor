@@ -308,6 +308,7 @@ function setUp({
 				derived_values: body.derived_values.map(({ name }, at) => ({
 					name,
 					problems: at === last ? state.check : (state.held[name] ?? []),
+					unit: null,
 				})),
 			};
 		}),
@@ -3543,6 +3544,7 @@ test("an edit of a statistic that holds an error is checked with its repaired te
 				derived_values: body.derived_values.map(({ name, expression }) => ({
 					name,
 					problems: expression.includes("p_nomm") ? [BROKEN_PROBLEM] : [],
+					unit: null,
 				})),
 			};
 		}),

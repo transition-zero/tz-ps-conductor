@@ -1024,7 +1024,9 @@ def check_network_derived_values(
     projects: ProjectsDep,
 ) -> schemas.DerivedValueCheck:
     sent = [DerivedValue.model_validate(held.model_dump()) for held in body.derived_values]
-    problems = projects.get(project).list_derived_value_problems(name, sent)
+    held_project = projects.get(project)
+    problems = held_project.list_derived_value_problems(name, sent)
+    units = held_project.list_derived_value_units(name, sent)
     return schemas.DerivedValueCheck(
         derived_values=[
             schemas.CheckedDerivedValue(
@@ -1039,6 +1041,7 @@ def check_network_derived_values(
                     for problem in problems
                     if problem.index == index
                 ],
+                unit=units[index],
             )
             for index, held in enumerate(sent)
         ]

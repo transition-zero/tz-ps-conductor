@@ -6804,6 +6804,10 @@ msgstr "No time column, so values were read in timestep order."
 msgid "No timestep needs filling."
 msgstr "No timestep needs filling."
 
+#: src/features/visualisation/customise.tsx
+msgid "No unit"
+msgstr "No unit"
+
 #: src/features/series/copy-series-dialog.tsx
 msgid "No unit into {unit}"
 msgstr "No unit into {unit}"
@@ -10726,10 +10730,6 @@ msgstr "Without a series"
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Work with an AI client"
 msgstr "Work with an AI client"
-
-#: src/features/visualisation/customise.tsx
-msgid "Worked out from the formula"
-msgstr "Worked out from the formula"
 
 #: src/features/home/recent-runs.tsx
 #: src/features/runs/run-tray-row.tsx

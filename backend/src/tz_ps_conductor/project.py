@@ -143,7 +143,7 @@ from tz_ps_conductor.series_patch import (
 )
 from tz_ps_conductor.series_read import NetworkSeriesRead, build_selection
 from tz_ps_conductor.timestep_slices import build_kept_indices
-from tz_ps_conductor.value_queries import read_grouped_values
+from tz_ps_conductor.value_queries import find_formula_unit, read_grouped_values
 from tz_ps_conductor.version_comparison import VersionComparison, build_version_comparison
 from tz_ps_conductor.views import NetworkViews, copy_views
 
@@ -1776,6 +1776,20 @@ class Project:
         networks, as a save would, warnings included, and write nothing. No series is read."""
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
         return list_derived_value_problems(_build_model_for_check(stored), derived_values)
+
+    def list_derived_value_units(
+        self, name: str, derived_values: Sequence[DerivedValue]
+    ) -> list[str | None]:
+        """The unit a values query of each derived value's expression answers on the current
+        version of one of this project's networks, in the order given; None where none can be
+        worked out. No series is read."""
+        stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
+        values = self._build_version_values(stored)
+        framework = stored.record.framework_name
+        return [
+            None if values is None else find_formula_unit(held.expression, values, framework)
+            for held in derived_values
+        ]
 
     def slice_timesteps(
         self,

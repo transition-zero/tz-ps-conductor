@@ -552,7 +552,7 @@ beforeEach(() => {
 			}),
 		),
 		getCheckNetworkDerivedValuesMockHandler({
-			derived_values: [{ name: "formula", problems: [] }],
+			derived_values: [{ name: "formula", problems: [], unit: null }],
 		}),
 		getQueryNetworkValuesMockHandler(async ({ request }) => {
 			const body = (await request.clone().json()) as ValueQuery;

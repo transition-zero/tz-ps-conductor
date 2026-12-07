@@ -1183,6 +1183,31 @@ def test_a_sum_over_components_keeps_the_unit_of_a_series(inputs: TestClient) ->
     assert answer["unit"] == "per unit"
 
 
+@pytest.mark.parametrize(
+    ("expression", "unit"),
+    [
+        ("sum(Generator.capital_cost)", "currency/MW"),
+        ("sum(supply(Generator))", "MWh"),
+        ("sum(Generator.p_max_pu)", None),
+        ("Generator.p_max_pu * 2", None),
+        ("sum(Generator.", None),
+    ],
+)
+def test_the_check_answers_the_unit_a_values_query_would(
+    inputs: TestClient, expression: str, unit: str | None
+) -> None:
+    # Arrange
+    body = {"derived_values": [{"name": "x", "expression": expression}]}
+
+    # Act
+    response = post(inputs, f"{network_url()}/derived-values:check", body)
+
+    # Assert
+    assert response.status_code == 200, response.text
+    (checked,) = response.json()["derived_values"]
+    assert checked["unit"] == unit
+
+
 def test_a_sum_over_time_answers_no_unit(inputs: TestClient) -> None:
     # Act
     answer = _answer(inputs, {"expression": "sum(Generator.p_max_pu)"})

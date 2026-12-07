@@ -466,7 +466,7 @@ beforeEach(() => {
 			}),
 		),
 		getCheckNetworkDerivedValuesMockHandler({
-			derived_values: [{ name: "formula", problems: [] }],
+			derived_values: [{ name: "formula", problems: [], unit: null }],
 		}),
 		getQueryNetworkValuesMockHandler(async ({ request }) => {
 			const body = (await request.clone().json()) as ValueQuery;
@@ -2033,6 +2033,48 @@ test("a unit given to a written formula labels the chart over the server's, and 
 	);
 });
 
+test("the Unit field's placeholder is the unit the check works out, and No unit where it works out none", async () => {
+	// Arrange
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler(async ({ request }) => {
+			const { derived_values } = (await request.json()) as {
+				derived_values: { expression: string }[];
+			};
+			const reads = derived_values[0]?.expression ?? "";
+			return {
+				derived_values: [
+					{
+						name: "formula",
+						problems: [],
+						unit: reads.endsWith(")") ? "MW" : null,
+					},
+				],
+			};
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+	const unit = within(panel).getByRole("textbox", { name: "Unit" });
+
+	// Act
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Expression" }),
+		"sum(Generator.p_nom)",
+	);
+
+	// Assert
+	await waitFor(() => expect(unit).toHaveAttribute("placeholder", "MW"));
+
+	// Act
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Expression" }),
+		" * 2",
+	);
+
+	// Assert
+	await waitFor(() => expect(unit).toHaveAttribute("placeholder", "No unit"));
+});
+
 test("on an earlier version the Value list offers no Write a formula…, and View formula shows it read-only with no Apply", async () => {
 	// Arrange
 	solved();
@@ -2281,6 +2323,7 @@ test("a formula the server's check finds an error in keeps Apply off and says wh
 							end: 16,
 						},
 					],
+					unit: null,
 				},
 			],
 		}),
@@ -2316,6 +2359,7 @@ test("a formula the check only warns about can be applied", async () => {
 							end: null,
 						},
 					],
+					unit: null,
 				},
 			],
 		}),

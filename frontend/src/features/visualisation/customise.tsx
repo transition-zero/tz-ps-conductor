@@ -991,7 +991,11 @@ function CustomiseFormulaWrite({
 	});
 	const expression = useStore(form.store, (state) => state.values.expression);
 	const preview = useMemo(() => networkPreview(network, "derived"), [network]);
-	const { check, canApply } = useFormulaCheck(network, expression, refusal);
+	const { check, canApply, unit } = useFormulaCheck(
+		network,
+		expression,
+		refusal,
+	);
 	// An unchanged formula keeps the value it opened on, with its name and unit,
 	// unless the place it is written refuses it.
 	const unchanged =
@@ -1049,7 +1053,7 @@ function CustomiseFormulaWrite({
 									id={`${id}-unit`}
 									className="h-11.5 rounded-lg px-3"
 									autoComplete="off"
-									placeholder={t`Worked out from the formula`}
+									placeholder={unit ?? (unit === null ? t`No unit` : "")}
 									value={field.state.value}
 									onBlur={field.handleBlur}
 									onChange={(event) => field.handleChange(event.target.value)}

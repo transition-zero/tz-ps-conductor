@@ -31,6 +31,7 @@ from tz_ps_expressions import (
     calculate_cell_count,
     calculate_derived_value,
     find_declared,
+    find_derived_hours,
     is_one_name,
     iterate_calls,
     iterate_references,
@@ -930,6 +931,16 @@ def _get_group_key(key: str, component_type: str, values: VersionValues, framewo
     return found
 
 
+def find_formula_unit(text: str, values: VersionValues, framework: str) -> str | None:
+    """The unit a values query of ``text`` answers; None for a formula the language refuses.
+    Reads no series."""
+    try:
+        expression, _ = _parse_checked(text, values)
+    except InvalidFormulaError:
+        return None
+    return _find_unit(expression, values, framework)
+
+
 def _find_unit(expression: Expression, values: VersionValues, framework: str) -> str | None:
     measure = _find_measure_call(expression, values.framework, with_built_ins=True)
     if measure is not None:
@@ -938,11 +949,11 @@ def _find_unit(expression: Expression, values: VersionValues, framework: str) ->
         return _find_unit(expression.operand, values, framework)
     if isinstance(expression, Call) and expression.function in _UNIT_KEEPING:
         argument = expression.arguments[0]
-        # A sum over timesteps weights each by its hours, so MW becomes energy.
+        # A sum over timesteps weights each by its hours, so a power becomes an energy.
         if (
             expression.function == "sum"
             and expression.over != COMPONENTS
-            and build_derived_shape(argument, values, values.framework).has_time
+            and find_derived_hours(argument, values, values.framework) not in (None, 1)
         ):
             return None
         return _find_unit(argument, values, framework)
