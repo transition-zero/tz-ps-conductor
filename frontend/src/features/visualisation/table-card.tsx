@@ -44,6 +44,7 @@ import {
 } from "@/features/visualisation/cards";
 import { ChartCardExport } from "@/features/visualisation/chart-card-export";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
+import { dataCsv } from "@/features/visualisation/csv";
 import {
 	CustomiseButton,
 	type CustomiseCatalogue,
@@ -57,7 +58,6 @@ import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import { usePageFilter } from "@/features/visualisation/use-page-filter";
 import {
 	answeredNumber,
-	dataCsv,
 	divides,
 	groupingsOf,
 	groupLabels,
@@ -360,6 +360,7 @@ export function TableCard({
 				problem.detail?.includes(expression),
 			)
 		: undefined;
+	const refused = problem?.errors?.[0]?.message;
 	const typeNoun = typePlural(catalogue.framework, card.component_type);
 	const ignored =
 		page.conditions.length > 0 ? (answer?.ignored_page_keys ?? []) : [];
@@ -380,6 +381,12 @@ export function TableCard({
 				}
 			>
 				{problem.detail}
+			</ChartCardState>
+		);
+	else if (problem?.type === "/problems/validation-failed" && refused)
+		content = (
+			<ChartCardState title={t`This table could not be worked out`}>
+				{refused}
 			</ChartCardState>
 		);
 	else if (query.error)

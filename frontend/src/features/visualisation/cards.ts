@@ -7,6 +7,7 @@ import type {
 	ValueQuery,
 	ViewPreset,
 } from "@tz-ps-conductor/sdk/generated/model";
+import type { ChartWindow } from "@/components/chart";
 import type {
 	DataGridColumnFilter,
 	DataGridFilters,
@@ -124,7 +125,7 @@ const changed = (
 		if (card.id !== id || card.kind !== "chart") return card;
 		const settings = settingsOf(card);
 		const next = change(settings);
-		return next === settings ? card : cardOf(next);
+		return next === settings ? card : { ...cardOf(next), cell: card.cell };
 	});
 
 /**
@@ -254,26 +255,6 @@ export function duplicateCard(cards: readonly Card[], id: string): Card[] {
 	);
 }
 
-/** Puts `id` where `to` is among the `shown` cards; a card the version hides keeps its slot. */
-export function moveCard(
-	cards: readonly Card[],
-	id: string,
-	to: string,
-	shown: readonly string[],
-): Card[] {
-	const index = shown.indexOf(to);
-	if (!shown.includes(id) || index < 0) return [...cards];
-	const order = shown.filter((each) => each !== id);
-	order.splice(index, 0, id);
-	const byId = new Map(cards.map((card) => [card.id, card]));
-	const slots = order.values();
-	return cards.map((card) =>
-		shown.includes(card.id)
-			? (byId.get(slots.next().value ?? "") ?? card)
-			: card,
-	);
-}
-
 const VIEWS = new WeakMap<MetricCard | TableCard, ChartSettings>();
 
 /**
@@ -381,7 +362,7 @@ export function metricQuery(
 export function tableQuery(
 	card: TableCard,
 	framework: string,
-	page: { conditions: readonly FilterCondition[] },
+	page: { conditions: readonly FilterCondition[]; window: ChartWindow | null },
 ): ValueQuery | undefined {
 	const [first, ...more] = card.columns;
 	if (first === undefined || card.group_by === "") return undefined;
@@ -391,6 +372,9 @@ export function tableQuery(
 		...(more.length === 0
 			? { expression: first.expression }
 			: { expressions: card.columns.map(({ expression }) => expression) }),
+		...(page.window && {
+			time: { offset: page.window.offset, limit: page.window.length },
+		}),
 		group_by: [card.group_by],
 		...(card.aggregate && { aggregate: card.aggregate }),
 		...(filtered && { filter: filtered }),

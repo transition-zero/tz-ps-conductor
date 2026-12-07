@@ -10,7 +10,7 @@ import { getListNetworkViewsQueryKey } from "@tz-ps-conductor/sdk/generated/view
 import { getWriteNetworkViewMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
 import { HttpResponse } from "msw";
 
-import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import { SAVE_PAUSE } from "@/features/visualisation/constants";
 import {
 	type DashboardList,
@@ -25,6 +25,7 @@ import { readPanel } from "@/features/visualisation/views";
 
 import {
 	dashboardsServer,
+	holdSavePauses,
 	INPUT_CARDS,
 	OVERVIEW_CARDS,
 } from "@/test/dashboards";
@@ -94,41 +95,6 @@ async function addMarkdown(heading: string) {
 async function addTwoCards() {
 	await addMarkdown("First");
 	await addMarkdown("Second");
-}
-
-/**
- * Holds every save pause until the returned call ends them, however long the test takes.
- * A faked clock would also stop the timers the testing library waits on.
- */
-function holdSavePauses() {
-	const { setTimeout: set, clearTimeout: clear } = globalThis;
-	const pending = new Map<unknown, () => void>();
-	const setSpy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
-		run: () => void,
-		ms?: number,
-	) => {
-		if (ms !== SAVE_PAUSE) return set(run, ms);
-		const handle = set(() => {}, 2 ** 30);
-		pending.set(handle, run);
-		return handle;
-	}) as typeof setTimeout);
-	const clearSpy = vi
-		.spyOn(globalThis, "clearTimeout")
-		.mockImplementation((handle) => {
-			pending.delete(handle);
-			clear(handle);
-		});
-	const end = () => {
-		setSpy.mockRestore();
-		clearSpy.mockRestore();
-		for (const [handle, run] of pending) {
-			clear(handle as ReturnType<typeof setTimeout>);
-			run();
-		}
-		pending.clear();
-	};
-	onTestFinished(end);
-	return end;
 }
 
 test("changes made together are saved once, on the revision last read, and the bar says so", async () => {
@@ -226,13 +192,16 @@ test("a save refused for another reason keeps the change on screen and offers Re
 		}),
 	);
 	await renderWithRouter({ initialLocation: PAGE });
+	// A save of the first card alone would be refused with a toast of its own.
+	const endPauses = holdSavePauses();
 
 	// Act
 	await addTwoCards();
+	endPauses();
 
 	// Assert
 	expect(await screen.findByText("The dashboard was not saved")).toBeVisible();
-	expect(screen.getByText("Not saved")).toBeVisible();
+	expect(await screen.findByText("Not saved")).toBeVisible();
 	server.use(...dashboards.handlers);
 	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
 	await waitFor(() =>

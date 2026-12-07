@@ -67,6 +67,7 @@ import {
 } from "@/features/drafts/utils";
 import { FieldHelp } from "@/features/forms/field-help";
 import { hasFieldHelp } from "@/features/forms/utils";
+import { cssColour } from "@/features/networks/utils";
 import {
 	type SeriesCardContext,
 	SeriesHoverCard,
@@ -86,6 +87,7 @@ export interface ComponentGridProps
 		| "compact"
 		| "rowClasses"
 		| "foot"
+		| "clearOf"
 	> {
 	label: string;
 	fields: readonly FieldDescription[];
@@ -94,6 +96,10 @@ export interface ComponentGridProps
 	series: TypeSeries;
 	// The series of `series` that only the draft holds, drawn as draft edits.
 	draftSeries?: TypeSeries;
+	// The time axis shown; a series removal made over a draft on another one is refused,
+	// as is one made while the axis could not be read.
+	timesteps?: readonly string[];
+	timestepsFailed?: boolean;
 	outputs?: OutputValues;
 	quickFilter?: string;
 	rowFilter?: (row: DraftRow) => boolean;
@@ -480,7 +486,7 @@ function DraftedCell({
 		<span
 			title={saved}
 			className={cn(
-				"group/cell flex w-full items-center gap-1",
+				"group/cell flex h-full w-full items-center gap-1",
 				numeric && "justify-end",
 			)}
 		>
@@ -580,6 +586,8 @@ export function ComponentGrid({
 	rows,
 	series,
 	draftSeries = NO_SERIES,
+	timesteps,
+	timestepsFailed = false,
 	outputs = NO_OUTPUTS,
 	quickFilter,
 	rowFilter,
@@ -649,6 +657,9 @@ export function ComponentGrid({
 		rows,
 		fields: rangeFields,
 		series,
+		draftSeries,
+		timesteps,
+		timestepsFailed,
 		ticked,
 		shownTicked,
 		noun,
@@ -952,16 +963,13 @@ export function ComponentGrid({
 								)}
 							</span>
 						) : (
-							<span
-								className={cn(
-									"min-w-0 truncate",
-									// An italic glyph overhangs its box; the margin keeps it in line with numbers.
-									cell.kind === "default" &&
-										"-me-0.5 pe-0.5 text-foreground-faint italic",
-								)}
-							>
-								{cell.text}
-							</span>
+							<CellText
+								text={cell.text}
+								fallback={cell.kind === "default"}
+								swatch={
+									field.name === "color" ? cssColour(cell.text) : undefined
+								}
+							/>
 						);
 					const startable =
 						addsSeries && cell.kind !== "series" && canStartSeries(field, data);
@@ -1189,5 +1197,38 @@ export function ComponentGrid({
 				</SeriesOpensContext>
 			</SeriesCardSource>
 		</DeletedReferenceContext>
+	);
+}
+
+function CellText({
+	text,
+	fallback,
+	swatch,
+}: {
+	text: string;
+	fallback: boolean;
+	swatch: string | undefined;
+}) {
+	const shown = (
+		<span
+			className={cn(
+				"min-w-0 truncate",
+				// An italic glyph overhangs its box; the margin keeps it in line with numbers.
+				fallback && "-me-0.5 pe-0.5 text-foreground-faint italic",
+			)}
+		>
+			{text}
+		</span>
+	);
+	if (swatch === undefined) return shown;
+	return (
+		<span className="flex min-w-0 items-center gap-1.5">
+			<span
+				aria-hidden
+				className="size-3 shrink-0 rounded-sm border border-border-strong"
+				style={{ backgroundColor: swatch }}
+			/>
+			{shown}
+		</span>
 	);
 }

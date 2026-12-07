@@ -27,7 +27,6 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
 )
-from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -48,7 +47,12 @@ _READ_BACK = ["nan", "nan", "nan", "inf", "inf", "-inf", "-inf", "1.5"]
 
 _WRITTEN_AGAIN = ["NaN", "NaN", "NaN", "Infinity", "Infinity", "-Infinity", "-Infinity", 1.5]
 
-_TIMESTEP_COUNT = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+_TIMESTEP_COUNT = 513
+"""More values than a test can read at a glance."""
+
+_KEEPS_A_SHORT_SERIES = 512
+"""The inline limit these warehouses take. A version stored before the strings kept a short
+series in its document, and the default keeps none, so the layout under test needs it."""
 
 _LONG_VALUES = (math.nan, math.inf, *(float(index) for index in range(_TIMESTEP_COUNT - 2)))
 
@@ -70,7 +74,7 @@ def _build_network() -> NetworkModel:
 
 
 def _store_with_older_spellings(root: Path) -> None:
-    networks = JsonNetworkWarehouse(root)
+    networks = JsonNetworkWarehouse(root, _KEEPS_A_SHORT_SERIES)
     JsonProjectWarehouse(root, networks).create(ProjectModel(name=KEY.project))
     networks.add(_build_network(), "create network")
     path = build_network_record_path(root, KEY.project, KEY.name)
@@ -104,7 +108,7 @@ def _find_stored_values(networks: NetworkWarehouse, name: str) -> list[object]:
 
 
 def _build_git_networks(root: Path) -> GitJsonNetworkWarehouse:
-    networks = GitJsonNetworkWarehouse(root)
+    networks = GitJsonNetworkWarehouse(root, _KEEPS_A_SHORT_SERIES)
     GitJsonProjectWarehouse(root, networks)
     return networks
 
@@ -113,7 +117,10 @@ class TestAVersionStoredBeforeTheStrings:
     def test_the_json_warehouse_reads_each_spelling(self, tmp_path: Path) -> None:
         _store_with_older_spellings(tmp_path)
 
-        assert _spell_values(JsonNetworkWarehouse(tmp_path), "short") == _READ_BACK
+        assert (
+            _spell_values(JsonNetworkWarehouse(tmp_path, _KEEPS_A_SHORT_SERIES), "short")
+            == _READ_BACK
+        )
 
     def test_the_git_warehouse_imports_each_spelling(self, tmp_path: Path) -> None:
         _store_with_older_spellings(tmp_path)
@@ -123,7 +130,7 @@ class TestAVersionStoredBeforeTheStrings:
     def test_its_long_series_still_reads_back(self, tmp_path: Path) -> None:
         _store_with_older_spellings(tmp_path)
 
-        held = _spell_values(JsonNetworkWarehouse(tmp_path), "long")
+        held = _spell_values(JsonNetworkWarehouse(tmp_path, _KEEPS_A_SHORT_SERIES), "long")
 
         assert held == [repr(value) for value in _LONG_VALUES]
 
@@ -132,7 +139,7 @@ class TestAVersionStoredBeforeTheStrings:
     ) -> None:
         # Arrange
         _store_with_older_spellings(tmp_path)
-        networks = JsonNetworkWarehouse(tmp_path)
+        networks = JsonNetworkWarehouse(tmp_path, _KEEPS_A_SHORT_SERIES)
 
         # Act
         networks.update(KEY, None, "mark failed", status=NetworkStatus.FAILED)
@@ -140,7 +147,21 @@ class TestAVersionStoredBeforeTheStrings:
         # Assert
         assert _find_stored_values(networks, "short") == _WRITTEN_AGAIN
 
-    def test_the_version_the_git_warehouse_imports_writes_the_strings(self, tmp_path: Path) -> None:
+    def test_the_version_the_git_warehouse_imports_holds_the_numbers(self, tmp_path: Path) -> None:
+        """The import splits a series by the default limit rather than by this warehouse's
+        own, so it sends even a short series to parquet, where no spelling applies. The
+        numbers themselves must still survive the import."""
+        # Arrange
         _store_with_older_spellings(tmp_path)
 
-        assert _find_stored_values(_build_git_networks(tmp_path), "short") == _WRITTEN_AGAIN
+        # Act
+        networks = _build_git_networks(tmp_path)
+
+        # Assert
+        (short,) = (
+            parameter
+            for parameter in networks.get_document(KEY).document["parameters"]
+            if parameter["component_name"] == "short"
+        )
+        assert short["form"] == "parquet"
+        assert _spell_values(networks, "short") == _READ_BACK

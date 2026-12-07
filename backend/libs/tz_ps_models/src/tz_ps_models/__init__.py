@@ -38,6 +38,7 @@ from tz_ps_models.derived_values import (
     ExpressionMode,
     ReferencePreview,
     build_document_with_derived_values,
+    build_kept_derived_values,
 )
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
@@ -57,6 +58,7 @@ from tz_ps_models.errors import (
     InvalidObjectKeyError,
     InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
+    InvalidTimestepWindowError,
     MalformedParameterError,
     MalformedPreviewError,
     MethodNotApplicableError,
@@ -162,6 +164,7 @@ from tz_ps_models.network_import import (
     LocatedMessage,
     NetworkFileWarning,
     NetworkImport,
+    build_refusal_detail,
 )
 from tz_ps_models.network_no_series import NetworkNoSeries, parse_network_no_series
 from tz_ps_models.object_key import ObjectKey
@@ -263,6 +266,7 @@ from tz_ps_models.run_warning import RunWarning, RunWarningType, build_run_warni
 from tz_ps_models.saved_step_output import SavedStepOutput
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
+    WHOLE_AXIS,
     HeldSeries,
     SeriesAggregate,
     SeriesAggregates,
@@ -271,6 +275,7 @@ from tz_ps_models.series_table import (
     SeriesSelection,
     SeriesSummary,
     SolvedSeriesFile,
+    TimestepWindow,
 )
 from tz_ps_models.snapshot_weightings import PartYearInvestment
 from tz_ps_models.solve_options import (
@@ -360,6 +365,8 @@ __all__ = [
     "normalise_timesteps",
     "build_document_with_constraints",
     "build_document_with_derived_values",
+    "build_refusal_detail",
+    "build_kept_derived_values",
     "build_column_document",
     "build_component_page_document",
     "build_results_only_document",
@@ -420,6 +427,7 @@ __all__ = [
     "UndeclarableFigureError",
     "Inconsistency",
     "InvalidComponentSelectionError",
+    "InvalidTimestepWindowError",
     "InvalidConstraintsError",
     "InvalidDerivedValuesError",
     "InvalidSnapshotWeightingsError",
@@ -566,6 +574,8 @@ __all__ = [
     "SeriesSelection",
     "SeriesSummary",
     "SolvedSeriesFile",
+    "TimestepWindow",
+    "WHOLE_AXIS",
     "ObjectKey",
     "Outcome",
     "Job",

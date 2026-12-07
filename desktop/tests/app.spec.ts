@@ -176,20 +176,25 @@ function environment(
 	return { ...env, ...extra };
 }
 
-/** `userData: null` leaves the app to pin its own folder. Otherwise a packaged app is
- * given a `preferences.json` there that dismisses its first-run notice. */
+/** `userData: null` leaves the app to pin its own folder. Otherwise the app is given a
+ * `preferences.json` there that dismisses the welcome dialog, unless `welcomeShown` is
+ * false, and, when packaged, its first-run notice. */
 async function launch(
 	extra: NodeJS.ProcessEnv = {},
 	{
 		userData = path.join(scratch, "user-data"),
-	}: { userData?: string | null } = {},
+		welcomeShown = true,
+	}: { userData?: string | null; welcomeShown?: boolean } = {},
 ): Promise<Launched> {
 	const root = path.join(scratch, "root");
-	if (packaged !== undefined && userData !== null) {
+	if (userData !== null) {
 		mkdirSync(userData, { recursive: true });
 		writeFileSync(
 			path.join(userData, "preferences.json"),
-			JSON.stringify({ productTipsNoticeShown: true }),
+			JSON.stringify({
+				...(welcomeShown ? { welcomeShown } : {}),
+				...(packaged === undefined ? {} : { productTipsNoticeShown: true }),
+			}),
 		);
 	}
 	const { executablePath, args } = commandLine(userData ?? undefined);
@@ -691,6 +696,60 @@ test("a backend page still loading when a quit starts is stopped on a status pag
 	});
 });
 
+test("a quit moves a window on a status page to the quitting page, and puts its status page back when the quit is called off", async () => {
+	// Arrange
+	const { app, output } = await launchOnFakeBackend({});
+	const other = createHttpServer((_request, response) =>
+		response.end("<p>other</p>"),
+	);
+	servers.add(other);
+	await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+	const port = (other.address() as AddressInfo).port;
+	const keeperOpened = app.waitForEvent("window");
+	await app.evaluate(
+		({ BrowserWindow }, address) => void new BrowserWindow().loadURL(address),
+		`http://127.0.0.1:${port}/`,
+	);
+	const keeper = await keeperOpened;
+	await keeper.waitForLoadState();
+	await keepUntilReleased(keeper);
+	// A page with no user gesture cannot keep itself.
+	await keeper.mouse.click(1, 1);
+	const starting = "data:text/html,<p>Starting</p>";
+	const statusOpened = app.waitForEvent("window");
+	await app.evaluate(
+		({ BrowserWindow }, address) => void new BrowserWindow().loadURL(address),
+		starting,
+	);
+	const status = await statusOpened;
+	await expect.poll(() => status.url()).toBe(starting);
+
+	// Act
+	await app.evaluate(({ app }) => app.quit());
+	const quitting = await expect
+		.poll(() => decodeURIComponent(status.url()))
+		.toContain('<body class="quit">')
+		.then(
+			() => true,
+			() => false,
+		);
+	await release(app, 1);
+	await expect
+		.poll(output)
+		.toContain("A page is still saving, so Conductor did not quit");
+	const restored = await expect
+		.poll(() => status.url())
+		.toBe(starting)
+		.then(
+			() => true,
+			() => false,
+		);
+	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
+
+	// Assert
+	expect({ quitting, restored }).toEqual({ quitting: true, restored: true });
+});
+
 test("a page whose load back onto the backend fails when the backend restarts is loaded again at the next ready", async () => {
 	// Arrange
 	const { app, page, backendPids, output } = await launchOnFakeBackend({});
@@ -890,6 +949,58 @@ test("a packaged app keeps its projects in the PostgreSQL database its config na
 		)
 		.toBe("succeeded");
 	expect(existsSync(path.join(home, ".duckdb"))).toBe(false);
+	await app.close();
+});
+
+test("a first launch shows the welcome over Home, and Skip setup keeps it closed", async () => {
+	// Arrange
+	const { app, page, userData } = await launch({}, { welcomeShown: false });
+	const welcome = page.getByRole("dialog", { name: "Welcome to Conductor" });
+
+	// Act
+	await welcome.getByRole("button", { name: "Skip setup" }).click();
+
+	// Assert
+	await expect(welcome).toBeHidden();
+	await expect
+		.poll(() =>
+			JSON.parse(readFileSync(path.join(userData, "preferences.json"), "utf8")),
+		)
+		.toMatchObject({ welcomeShown: true });
+	await app.close();
+});
+
+test("answers the welcome only in the main window, not in a window the page opens on the same server", async () => {
+	// Arrange
+	const { app, page } = await launch({}, { welcomeShown: false });
+	await expect(
+		page.getByRole("dialog", { name: "Welcome to Conductor" }),
+	).toBeVisible();
+	const opened = app.waitForEvent("window");
+	await page.evaluate(() => {
+		window.open(window.location.origin, "_blank");
+	});
+	const popup = await opened;
+	await popup.waitForLoadState("domcontentloaded");
+	const view = (target: typeof page) =>
+		target.evaluate(() =>
+			(
+				window as { desktop?: { welcome?: { view(): Promise<unknown> } } }
+			).desktop?.welcome
+				?.view()
+				.then(
+					() => "answered",
+					(error: Error) => error.message,
+				),
+		);
+
+	// Act
+	const inPopup = await view(popup);
+	const inMain = await view(page);
+
+	// Assert
+	expect(inPopup).toContain("Only Conductor's main window may use the welcome");
+	expect(inMain).toBe("answered");
 	await app.close();
 });
 
@@ -1407,7 +1518,7 @@ test("an unsigned Mac reports a newer release, opens its download, and offers th
 		});
 	expect(
 		JSON.parse(readFileSync(path.join(userData, "preferences.json"), "utf8")),
-	).toEqual({ updateChannel: "nightly" });
+	).toEqual({ updateChannel: "nightly", welcomeShown: true });
 	await app.close();
 });
 
@@ -2881,6 +2992,9 @@ test("AI clients shows the running backend's MCP address in each client's snippe
 			conductor: { command: "npx", args: ["-y", "mcp-remote", url] },
 		},
 	});
+	await expect(settings.locator("#codex-snippet")).toHaveText(
+		`codex mcp add conductor --url ${url}`,
+	);
 	await expect(
 		settings.getByText("Save and apply to let clients connect."),
 	).toBeHidden();

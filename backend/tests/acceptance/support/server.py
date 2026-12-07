@@ -23,6 +23,7 @@ _CONFIG_VARIABLE = "TZ_PS_CONDUCTOR_CONFIG"
 _CHECK_RELEASES_VARIABLE = "TZ_PS_CONDUCTOR_CHECK_RELEASES"
 _LISTENING = "listening"
 _OUTPUT_LINES_KEPT = 200
+_OUTPUT_END_SECONDS = 1.0
 
 _OUTPUT_BY_ORIGIN: dict[str, _Output] = {}
 
@@ -51,6 +52,11 @@ class _Output:
     @property
     def text(self) -> str:
         return "".join(self._lines)
+
+    def wait_for_end(self) -> None:
+        """Waits for the reader to reach the end of the stream, so the tail holds the
+        lines still in the pipe and a last line that carries no newline."""
+        self._thread.join(_OUTPUT_END_SECONDS)
 
     def _read(self, stream: IO[str]) -> None:
         for line in stream:
@@ -101,7 +107,7 @@ def start_server(storage: Mapping[str, str]) -> Iterator[ConductorServer]:
     finally:
         if output.url is not None:
             _OUTPUT_BY_ORIGIN.pop(_build_origin(httpx2.URL(output.url)), None)
-        _stop(process)
+        _stop(process, output)
     # After the finally, so it never hides an error the scenario raised. A stop that
     # overran its deadline exits non-zero and would otherwise pass as a clean stop.
     if process.returncode != 0:
@@ -122,7 +128,8 @@ class _ServerClient(httpx2.Client):
         try:
             return super().send(request, **arguments)
         except httpx2.TimeoutException as error:
-            error.add_note(_build_output_note(error.request.url))
+            url = error.request.url
+            error.add_note(_build_request_timeout_note(_find_output(url), url))
             raise
 
 
@@ -130,10 +137,17 @@ def _build_origin(url: httpx2.URL) -> str:
     return str(url.join("/"))
 
 
-def _build_output_note(url: httpx2.URL) -> str:
-    output = _OUTPUT_BY_ORIGIN.get(_build_origin(url))
+def _build_request_timeout_note(output: _Output | None, url: httpx2.URL) -> str:
     if output is None:
         return f"no server started by start_server answers {url}"
+    return _build_output_note(output)
+
+
+def _find_output(url: httpx2.URL) -> _Output | None:
+    return _OUTPUT_BY_ORIGIN.get(_build_origin(url))
+
+
+def _build_output_note(output: _Output) -> str:
     return f"the server's last {_OUTPUT_LINES_KEPT} lines of output:\n{output.text}"
 
 
@@ -176,15 +190,26 @@ def _build_coverage_environment() -> dict[str, str]:
     }
 
 
-def _stop(process: subprocess.Popen[str]) -> None:
+def _stop(process: subprocess.Popen[str], output: _Output) -> None:
     if process.stdin is not None:
         process.stdin.close()
     try:
         wait_until(lambda: process.poll() is not None, "tz-ps-conductor serve to stop")
+    except AssertionError as error:
+        # The kill ends the stream, so the reader can reach the output's last line.
+        _kill_if_running(process)
+        output.wait_for_end()
+        # Nothing else prints the server's output when it does not stop.
+        error.add_note(_build_output_note(output))
+        raise
     finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait()
+        _kill_if_running(process)
+
+
+def _kill_if_running(process: subprocess.Popen[str]) -> None:
+    if process.poll() is None:
+        process.kill()
+        process.wait()
 
 
 class OwnServers:

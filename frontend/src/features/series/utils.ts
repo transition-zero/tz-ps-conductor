@@ -13,6 +13,7 @@ import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import { SINGLE_SERIES_COLOUR } from "@/features/series/constants";
 import { seriesField } from "@/features/series/series-set";
 import { isApiNotFound } from "@/lib/errors";
+import { queryAgainIfCancelled } from "@/lib/query-client";
 
 interface SeriesPageAddress {
 	project: string;
@@ -55,7 +56,7 @@ export async function loadSeriesPage(
 	)
 		throw notFound();
 	try {
-		const description = await queryClient.query({
+		const description = await queryAgainIfCancelled(queryClient, {
 			...componentTypeQueryOptions(network.framework, type),
 			staleTime: "static",
 		});
@@ -64,7 +65,8 @@ export async function loadSeriesPage(
 		if (field === undefined) throw notFound();
 		if (!field.is_output) return undefined;
 		// Not "static": a save or a solve since can change the current version's results.
-		const { outputs } = await queryClient.fetchQuery(
+		const { outputs } = await queryAgainIfCancelled(
+			queryClient,
 			componentRowsQueryOptions(project, name, type, version),
 		);
 		if (

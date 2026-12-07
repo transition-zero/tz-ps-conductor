@@ -595,6 +595,41 @@ class NetworkModel(NamedModel):
         awaiting.add_series_values(series_values)
         return awaiting.build_network()
 
+    def has_a_generic_component_its_framework_declares(self) -> bool:
+        """Whether a component is a plain ``ComponentModel`` of a type the framework
+        declares.
+
+        Such a component holds each value as the caller gave it, where a parse of this
+        network's document builds the framework's own model and takes the value through
+        that model's validation, so the two disagree about a value such as the text
+        ``"false"``. A caller that must answer the same as a parse asks this first.
+        """
+        from tz_ps_models.framework import get_framework_or_fallback
+
+        framework = get_framework_or_fallback(self.framework_name)
+        return any(
+            type(component) is ComponentModel
+            and framework.find_component_type(component.component_type) is not None
+            for component in self._components.values()
+        )
+
+    def build_without_series(self) -> NetworkModel:
+        """This network with every per-timestep series dropped.
+
+        It must answer what ``parse_network_without_series`` answers for the document this
+        network serializes to: a caller that holds the model takes this rather than
+        parsing that document again. That holds while
+        ``has_a_generic_component_its_framework_declares`` is False.
+        """
+        built: NetworkModel = self.model_copy()
+        built._components = {}
+        built._install_components(
+            [_build_component_without_series(held) for held in self._components.values()]
+        )
+        if built.status is NetworkStatus.NOT_RUN and not built.metadata:
+            built._drop_every_output()
+        return built
+
     def iterate_series_values(self) -> Iterator[tuple[SeriesIdentity, FloatArray]]:
         """The array each series holds, with no copy."""
         for key, component in self._components_by_key():
@@ -1332,6 +1367,16 @@ _LENGTH = "length"
 STORAGE_TAGS = ("form", _LENGTH)
 """What a warehouse adds to a parameter it stores (``NetworkDocument.document``), which a
 ``Parameter`` refuses as an extra field."""
+
+
+def _build_component_without_series(component: ComponentModel) -> ComponentModel:
+    # ``ComponentModel``'s own copy, never the subclass's: a PyPSA ``Link`` checks its
+    # extra attributes on a copy and refuses a series the framework declares nowhere,
+    # which the loop below is about to remove. A parse drops the series first too.
+    copied: ComponentModel = ComponentModel.model_copy(component)
+    for attribute in component.list_series_attributes():
+        copied.remove_parameter(attribute)
+    return copied
 
 
 def parse_network_without_series(document: Mapping[str, Any]) -> NetworkModel:

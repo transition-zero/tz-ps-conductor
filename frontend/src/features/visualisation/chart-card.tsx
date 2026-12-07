@@ -30,6 +30,7 @@ import {
 	formatWindow,
 	HEIGHT,
 	openingWindow,
+	sameWindow,
 	timeQuery,
 } from "@/components/chart";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
@@ -296,7 +297,7 @@ export function ChartCard({
 	const panels = fullHeight === undefined ? FACET_LIMIT : FULL_PANELS;
 	const inGrid = fullHeight === undefined;
 	const groups = inGrid ? GROUPS_KEPT[settings.cols] : X_LIMIT;
-	const { conditions } = usePageFilter();
+	const { conditions, window: pageWindow } = usePageFilter();
 	const expression = settings.value?.expression;
 	const formulaShape = useMemo(
 		() =>
@@ -315,11 +316,17 @@ export function ChartCard({
 			catalogue.builtIns,
 		],
 	);
+	// A chart by a category reads the page's window, reduced.
+	const reducedWindow =
+		!overTime && pageWindow
+			? { offset: pageWindow.offset, limit: pageWindow.length }
+			: undefined;
 	// A resolution steps down only once the server refuses it: the series an answer
 	// holds are known only to the server, and differ by window.
 	const shape = JSON.stringify([
-		valueQuery(settings, network.framework, undefined, panels, groups),
+		valueQuery(settings, network.framework, reducedWindow, panels, groups),
 		conditions,
+		pageWindow,
 	]);
 	// The chart whose first week held no values, which opens on the whole period instead.
 	const [emptyWeek, setEmptyWeek] = useState<string>();
@@ -330,25 +337,46 @@ export function ChartCard({
 				: null,
 		[overTime, settings.resolution, period],
 	);
-	const opening = emptyWeek === shape ? null : firstWeek;
+	const opening =
+		overTime && pageWindow
+			? pageWindow
+			: emptyWeek === shape
+				? null
+				: firstWeek;
+	const home = overTime ? pageWindow : null;
 	const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
+	// A new page window replaces the card's own zoom.
+	const pageKey = JSON.stringify(pageWindow);
+	const [zoomPageKey, setZoomPageKey] = useState(pageKey);
+	if (zoomPageKey !== pageKey) {
+		setZoomPageKey(pageKey);
+		setAsked(undefined);
+		setShown(undefined);
+	}
 	// A change from outside the card asks for a zoom the answer held had covered.
 	const [askedShape, setAskedShape] = useState(shape);
 	if (askedShape !== shape) {
 		setAskedShape(shape);
-		if (askedZoom === undefined && shownZoom !== undefined) setAsked(shownZoom);
+		if (
+			zoomPageKey === pageKey &&
+			askedZoom === undefined &&
+			shownZoom !== undefined
+		)
+			setAsked(shownZoom);
 	}
-	const asked = askedZoom === undefined ? opening : askedZoom;
-	const shown = shownZoom === undefined ? opening : shownZoom;
+	const asked =
+		askedZoom === undefined || zoomPageKey !== pageKey ? opening : askedZoom;
+	const shown =
+		shownZoom === undefined || zoomPageKey !== pageKey ? opening : shownZoom;
 	// The chart reads its window only when it mounts, so each mount gets a store of its own.
-	const chartKey = `${resets}:${opening?.length}`;
+	const chartKey = `${resets}:${overTime ? pageKey : ""}:${opening?.offset}:${opening?.length}`;
 	const [mounted, setMounted] = useState(() => ({
 		key: chartKey,
-		store: createChartStore(shown),
+		store: createChartStore(shown, home),
 	}));
 	let store = mounted.store;
 	if (mounted.key !== chartKey) {
-		store = createChartStore(shown);
+		store = createChartStore(shown, home);
 		setMounted({ key: chartKey, store });
 	}
 	const [caps, setCaps] = useState<{
@@ -374,7 +402,7 @@ export function ChartCard({
 			network.framework,
 			overTime
 				? timeQuery(period, settings.resolution, window, capOf(window))
-				: undefined,
+				: reducedWindow,
 			panels,
 			groups,
 		),
@@ -422,6 +450,11 @@ export function ChartCard({
 		held.current = committed;
 	}, [committed]);
 	useEffect(() => () => clearTimeout(pause.current), []);
+	// A zoom paused under an earlier page window is dropped when its timer fires.
+	const committedPageKey = useRef(pageKey);
+	useEffect(() => {
+		committedPageKey.current = pageKey;
+	}, [pageKey]);
 	// A change of options starts the chart over, on its opening window with no hidden entries.
 	const startOver = () => {
 		clearTimeout(pause.current);
@@ -441,7 +474,9 @@ export function ChartCard({
 	const onWindowChange = useCallback((window: ChartWindow | null) => {
 		setShown(window);
 		clearTimeout(pause.current);
+		const key = committedPageKey.current;
 		pause.current = setTimeout(() => {
+			if (key !== committedPageKey.current) return;
 			if (window === null || !covers(held.current, window)) setAsked(window);
 		}, ZOOM_PAUSE);
 	}, []);
@@ -456,10 +491,12 @@ export function ChartCard({
 	);
 	const refreshing = useRefreshRetired(project, name, current, query.error);
 	const error = refreshing ? null : query.error;
+	// A page's window is kept even where it holds no values: the card says so.
 	if (
 		askedZoom === undefined &&
 		shownZoom === undefined &&
 		opening !== null &&
+		opening !== pageWindow &&
 		emptyWeek !== shape &&
 		!query.isPlaceholderData &&
 		view?.empty &&
@@ -480,7 +517,9 @@ export function ChartCard({
 		};
 	const kept =
 		drawn ??
-		(asked !== null && last.current?.chart === identity
+		(asked !== null &&
+		!sameWindow(asked, pageWindow) &&
+		last.current?.chart === identity
 			? last.current.view
 			: undefined);
 	// A window beyond the slice held draws from the whole period until its own slice lands.
@@ -575,7 +614,9 @@ export function ChartCard({
 	else if (view?.empty && error === null && !query.isPlaceholderData)
 		state = (
 			<ChartCardState title={t`Nothing to chart`}>
-				{t`No component gives this formula a value.`}
+				{reducedWindow || (asked !== null && sameWindow(asked, pageWindow))
+					? t`Nothing to show for this period.`
+					: t`No component gives this formula a value.`}
 			</ChartCardState>
 		);
 	else if (problem?.type === "/problems/query-too-large")
@@ -752,7 +793,9 @@ export function ChartCard({
 	const dataDisabled = settings.value === null || noSnapshots || unsolved;
 	const tableRequest = beyond
 		? wholeDrawn
-		: last.current?.chart === identity
+		: overTime &&
+				!sameWindow(asked, pageWindow) &&
+				last.current?.chart === identity
 			? last.current.request
 			: asking;
 	const queryClient = useQueryClient();
@@ -764,7 +807,11 @@ export function ChartCard({
 				.filter(Boolean)
 				.join(" · "),
 			(overTime || answered?.varies_over_time) &&
-				formatWindow(i18n, period, overTime ? shown : null),
+				formatWindow(
+					i18n,
+					period,
+					overTime ? shown : reducedWindow ? pageWindow : null,
+				),
 		].filter((line): line is string => typeof line === "string" && line !== ""),
 		notes: [limitLine, ...keyLimits].filter((line) => line !== undefined),
 		csv: async () =>

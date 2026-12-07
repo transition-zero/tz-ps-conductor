@@ -56,6 +56,7 @@ import type { UsageEvents } from "@/features/product-tips/events";
 import { track } from "@/features/product-tips/track";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { unboundedAsNumber } from "@/lib/format-number";
+import { queryAgainIfCancelled } from "@/lib/query-client";
 import { toast } from "@/ui/toast";
 
 export function componentRowsQueryOptions(
@@ -270,11 +271,11 @@ export async function loadComponentTypes(
 	version?: string,
 ): Promise<{ network: Network; types: ComponentTypeSummary[] }> {
 	try {
-		const network = await queryClient.query({
+		const network = await queryAgainIfCancelled(queryClient, {
 			...networkOverviewQueryOptions(project, name, version),
 			staleTime: "static",
 		});
-		const { items } = await queryClient.query({
+		const { items } = await queryAgainIfCancelled(queryClient, {
 			...getListFrameworkComponentTypesQueryOptions(network.framework),
 			staleTime: "static",
 		});
@@ -339,7 +340,7 @@ export async function hasTypePage(
 ): Promise<boolean> {
 	if (type !== CUSTOM_CONSTRAINTS)
 		return types.some(({ url_token }) => url_token === type);
-	const { supports_constraints } = await queryClient.query({
+	const { supports_constraints } = await queryAgainIfCancelled(queryClient, {
 		...getGetFrameworkQueryOptions(framework),
 		staleTime: "static",
 	});
@@ -821,6 +822,22 @@ export function withoutRemoved(
 	return kept;
 }
 
+// From the table's own series, so a removal that does not apply to the version shown
+// is not counted.
+export function seriesChangedNames(
+	saved: TypeSeries,
+	draft: TypeSeries,
+	shown: TypeSeries,
+): Set<string> {
+	const names = new Set<string>();
+	for (const attribute of Object.keys(draft))
+		for (const name of Object.keys(draft[attribute] ?? {})) names.add(name);
+	for (const attribute of Object.keys(saved))
+		for (const name of Object.keys(saved[attribute] ?? {}))
+			if (!Object.hasOwn(shown[attribute] ?? {}, name)) names.add(name);
+	return names;
+}
+
 // `fields` as the contract lists the type's attributes, a family member after its base.
 export function inDeclaredOrder(
 	description: ComponentTypeDescription,
@@ -1118,6 +1135,25 @@ export function referenceTargets(
 		const token = tokens.get(componentType);
 		return token === undefined ? [] : [{ componentType, token }];
 	});
+}
+
+/**
+ * The one component type an input's required reference names, where it names one and
+ * no catalogue: a new component may take the name when that type holds one component.
+ */
+export function loneReferenceTarget(
+	field: FieldDescription,
+	tokens: ReadonlyMap<string, string>,
+): { componentType: string; token: string } | undefined {
+	if (
+		field.is_output ||
+		field.required !== true ||
+		field.references?.strength !== "required" ||
+		field.references.also_catalogue === true
+	)
+		return undefined;
+	if (field.references.component_types.length !== 1) return undefined;
+	return referenceTargets(field.references, tokens)[0];
 }
 
 // `text` is parsed as a person typed it; `value` is written as it is.

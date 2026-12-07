@@ -13,6 +13,8 @@ import {
 	getWriteNetworkViewMockHandler,
 } from "@tz-ps-conductor/sdk/generated/views/views.msw";
 import { HttpResponse } from "msw";
+import { onTestFinished, vi } from "vitest";
+import { SAVE_PAUSE } from "@/features/visualisation/constants";
 import type {
 	Card,
 	CardContent,
@@ -907,4 +909,41 @@ export function dashboardsServer(
 		}),
 	];
 	return { state, handlers, hold, refuse };
+}
+
+/**
+ * Holds every save pause until the returned call ends them, however long the test takes.
+ * A faked clock would also stop the timers the testing library waits on.
+ */
+export function holdSavePauses() {
+	const { setTimeout: set, clearTimeout: clear } = globalThis;
+	const pending = new Map<unknown, () => void>();
+	const setSpy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+		run: (...args: unknown[]) => void,
+		ms?: number,
+		...args: unknown[]
+	) => {
+		// Node's own timers, such as undici's, pass their state as these arguments.
+		if (ms !== SAVE_PAUSE) return set(run, ms, ...args);
+		const handle = set(() => {}, 2 ** 30);
+		pending.set(handle, () => run(...args));
+		return handle;
+	}) as typeof setTimeout);
+	const clearSpy = vi
+		.spyOn(globalThis, "clearTimeout")
+		.mockImplementation((handle) => {
+			pending.delete(handle);
+			clear(handle);
+		});
+	const end = () => {
+		setSpy.mockRestore();
+		clearSpy.mockRestore();
+		for (const [handle, run] of pending) {
+			clear(handle as ReturnType<typeof setTimeout>);
+			run();
+		}
+		pending.clear();
+	};
+	onTestFinished(end);
+	return end;
 }

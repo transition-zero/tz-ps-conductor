@@ -54,6 +54,7 @@ export interface SeriesChartProps {
 	/** The hovered bucket's first timestep and the one after its last, as indexes into `labels`. */
 	onHover?: (timestep: number | null, end?: number) => void;
 	timeWindowControl?: boolean;
+	compactReadout?: boolean;
 }
 
 const EDITED = "var(--warning)";
@@ -78,6 +79,7 @@ export function SeriesChart({
 	onWindowChange,
 	onHover,
 	timeWindowControl,
+	compactReadout,
 }: SeriesChartProps) {
 	const { t } = useLingui();
 	// The window is read from the store the chart uses, so a chart mounted under a store
@@ -287,6 +289,7 @@ export function SeriesChart({
 						width={width}
 						height={height}
 						onWindowChange={onWindowChange}
+						compactReadout={compactReadout}
 						zeroRows
 					/>
 				</ChartStoreContext>

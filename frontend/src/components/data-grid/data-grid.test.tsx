@@ -2606,7 +2606,7 @@ describe("a sheet", () => {
 		// Act
 		render(<ReportingHost onReport={() => reports++} />);
 		await screen.findByText("Tarifa");
-		await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
 
 		// Assert
 		expect(reports).toBeLessThan(5);
@@ -3466,3 +3466,41 @@ test("a filter a person sets is handed back as the grid's whole model, with only
 	).not.toMatch(/Less than|Contains/);
 	await waitFor(() => expect(screen.queryByText("Alqueva")).toBeNull());
 });
+
+// jsdom has no layout: the viewport is placed by `placeViewport`, and this places what
+// floats over it.
+function floatingAt(rect: DOMRect) {
+	const element = document.createElement("div");
+	element.getBoundingClientRect = () => rect;
+	return element;
+}
+
+const viewportPadding = () =>
+	document.querySelector<HTMLElement>(".ag-grid-viewport")?.style.paddingBottom;
+
+test.each([
+	["rows reaching under it get room to scroll clear", 260, 0, "56px"],
+	["rows ending above it get none", 320, 0, ""],
+	["rows beside it get none", 260, 500, ""],
+])(
+	"a grid clear of something floating over it: %s",
+	async (_, top, left, padding) => {
+		// Arrange
+		placeViewport();
+
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={COLUMNS}
+				rows={PLANTS}
+				clearOf={floatingAt(new DOMRect(left, top, 200, 44))}
+			/>,
+		);
+		await screen.findByTestId(gridTestId.cell("p3", "name"));
+
+		// Assert
+		await waitFor(() => expect(viewportPadding()).toBe(padding));
+	},
+);

@@ -290,10 +290,10 @@ test("a search whose wait ends while another page opens leaves the person going 
 	});
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(400));
+	await act(async () => vi.advanceTimersByTimeAsync(400));
 	vi.useRealTimers();
 	releaseProjects();
-	await act(() => going);
+	await act(async () => going);
 
 	// Assert
 	await waitFor(() => expect(router.state.location.pathname).toBe("/projects"));
@@ -501,7 +501,7 @@ test("deleting a network forgets its draft, and an untouched neighbour keeps its
 
 	// Assert
 	await screen.findByText("Deleted 1 network");
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "n001")),
 	).toBeUndefined();
@@ -531,7 +531,7 @@ test("a network already gone counts as deleted, with no error, and its draft goe
 	expect(await screen.findByText("Deleted 2 networks")).toBeVisible();
 	expect(screen.queryByText(/Could not delete/)).toBeNull();
 	await waitFor(() => expect(rowNames()).not.toContain("gb/n003"));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "n003")),
 	).toBeUndefined();

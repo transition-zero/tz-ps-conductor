@@ -117,6 +117,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesReader,
     StoredSeries,
     build_document_with_kept_timesteps,
+    build_window,
     parse_partition_pairs,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
@@ -277,6 +278,14 @@ class _NewVersion:
         if isinstance(self.content, NetworkModel):
             return self.content
         return None
+
+    def find_network_as_written(self) -> NetworkModel | None:
+        """The model this write stores, for a write that holds a whole network, and None
+        for every other form. The document of such a write is this model serialized."""
+        network = self.whole_network
+        if network is None:
+            return None
+        return build_whole_network_to_write(self.key, network, self.status)
 
     @property
     def series_values(self) -> dict[SeriesIdentity, FloatArray]:
@@ -790,6 +799,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 run_values=None,
                 fills_results=False,
                 reads_series=False,
+                network=new.find_network_as_written(),
             )
             self._write_document_onto_held_partitions(
                 path,
@@ -812,6 +822,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 ),
                 run_values=new.run_values,
                 fills_results=_holds_results(document),
+                network=new.find_network_as_written(),
             )
             self._write_document(
                 path,
@@ -862,9 +873,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     ) -> dict[str, Any]:
         """What the new version holds. Only a whole model builds a NetworkModel; the
         other forms read the parent document and never make one."""
-        network = new.whole_network
-        if network is not None:
-            written = build_whole_network_to_write(new.key, network, new.status)
+        written = new.find_network_as_written()
+        if written is not None:
             return written.serialize_with_series_lengths()
         parent = self._build_document(payload, path)
         content = new.content
@@ -964,12 +974,12 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
-        record = self._write_selected_series(
-            key, target, version_id, partial(build_selected_inputs, selection=selection)
+    ) -> SeriesIndex:
+        index = self._write_selected_series(
+            key, target, version_id, partial(build_selected_inputs, selection=selection), selection
         )
         logger.debug("wrote the input series of network %r (project %r)", key.name, key.project)
-        return record
+        return index
 
     def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1038,12 +1048,16 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
-        record = self._write_selected_series(
-            key, target, version_id, partial(build_selected_outputs, selection=selection)
+    ) -> SeriesIndex:
+        index = self._write_selected_series(
+            key,
+            target,
+            version_id,
+            partial(build_selected_outputs, selection=selection),
+            selection,
         )
         logger.debug("wrote the output series of network %r (project %r)", key.name, key.project)
-        return record
+        return index
 
     def get_output_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1058,19 +1072,22 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         target: StoredObject,
         version_id: VersionId | None,
         select: Callable[[dict[str, Any]], dict[str, Any]],
-    ) -> NetworkRecord:
+        selection: SeriesSelection | None,
+    ) -> SeriesIndex:
         with self._hold_existing_record(key) as path:
             record = self._read_record(path)
             if version_id is not None and version_id != record.version.version_id:
                 raise_logged(logger, VersionNotFoundError(key, version_id))
             payload = StoredNetwork.payload_in(path)
-            write_selected_series(
+            written = write_selected_series(
                 target,
                 select(self._build_document(payload, path)),
                 self._build_stored_series(payload, path),
                 self._limits,
+                build_window(selection),
             )
-        return record if record.key == key else record.model_copy(update={"key": key})
+        at_key = record if record.key == key else record.model_copy(update={"key": key})
+        return SeriesIndex(at_key, written)
 
     def get_document(
         self,
@@ -1118,6 +1135,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             read_series=series.read,
             read_run_values=None,
             fills_results=network.status is NetworkStatus.SUCCEEDED,
+            network=network,
         )
         if not figures:
             return network
@@ -1133,9 +1151,13 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         run_values: StoredObject | Path | None,
         fills_results: bool,
         reads_series: bool = True,
+        network: NetworkModel | None = None,
     ) -> dict[str, Any]:
         """``series.document`` with each figure this write can fill in its metadata. The
-        run values are copied out first, because a measure is read from a file."""
+        run values are copied out first, because a measure is read from a file.
+
+        ``network`` is the model ``series.document`` was serialized from, where this write
+        had one."""
         with ExitStack() as stack:
             copied = self._find_staged_run_values(stack, run_values)
             return build_document_with_figures(
@@ -1148,6 +1170,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 ),
                 fills_results=fills_results,
                 computed_measures=read_computed_measures(copied, self._limits),
+                network=network,
             )
 
     @staticmethod

@@ -10,9 +10,9 @@ import {
 	shell,
 } from "electron";
 import type { OwnedSettings } from "../config-document.ts";
-import type { InstallProgress, InstallResult } from "../gurobi.ts";
+import type { InstallProgress } from "../gurobi.ts";
 import type { ProductTips } from "../product-tips.ts";
-import type { GurobiInstall, Pending, SaveResult } from "./bridge.ts";
+import type { Pending, SaveResult } from "./bridge.ts";
 import type { SettingsController } from "./controller.ts";
 
 const PAGE = path.join(import.meta.dirname, "index.html");
@@ -33,7 +33,8 @@ export function isSettingsPage(url: string): boolean {
 export class SettingsWindow {
 	readonly #icon: string | undefined;
 	#window: BrowserWindow | undefined;
-	#installing: AbortController | undefined;
+	/** Replaced on Cancel, so it stops only this window's downloads. */
+	#abort = new AbortController();
 
 	constructor(
 		controller: SettingsController,
@@ -112,21 +113,34 @@ export class SettingsWindow {
 		);
 		ipcMain.handle(
 			"settings:add-gurobi",
-			fromPage(() => this.#addGurobi(controller)),
+			fromPage(() => {
+				const shown = this.#window;
+				return controller.addGurobi(
+					{
+						ask: (options) => this.#ask(options),
+						chooseLicence: async () => {
+							const chosen = await this.#choose(["openFile"], undefined);
+							return shown?.isDestroyed() ? undefined : chosen;
+						},
+						onProgress: (progress) => sendProgress(shown, progress),
+					},
+					this.#abort.signal,
+				);
+			}),
 		);
 		ipcMain.handle(
 			"settings:update-gurobi",
-			fromPage(() =>
-				this.#installGurobi((progress, signal) =>
-					controller.updateGurobi(progress, signal),
-				),
-			),
+			fromPage(() => {
+				const shown = this.#window;
+				return controller.updateGurobi(
+					(progress) => sendProgress(shown, progress),
+					this.#abort.signal,
+				);
+			}),
 		);
 		ipcMain.handle(
 			"settings:cancel-gurobi",
-			fromPage(() => {
-				this.#installing?.abort();
-			}),
+			fromPage(() => this.#cancelGurobi()),
 		);
 		ipcMain.handle(
 			"settings:open-logs",
@@ -162,68 +176,18 @@ export class SettingsWindow {
 		return canceled ? undefined : filePaths[0];
 	}
 
-	async #addGurobi(controller: SettingsController): Promise<GurobiInstall> {
-		const terms = controller.gurobiTerms();
-		if (terms === undefined) {
-			return {
-				outcome: "refused",
-				message: "Gurobi cannot be added on this computer",
-			};
-		}
-		const options: MessageBoxOptions = {
-			type: "question",
-			message: "Add Gurobi?",
-			detail: terms,
-			buttons: ["Cancel", "Choose licence file…"],
-			defaultId: 1,
-			cancelId: 0,
-		};
+	#cancelGurobi(): void {
+		this.#abort.abort();
+		this.#abort = new AbortController();
+	}
+
+	async #ask(options: MessageBoxOptions): Promise<number> {
 		const shown = this.#window;
 		const { response } =
 			shown === undefined
 				? await dialog.showMessageBox(options)
 				: await dialog.showMessageBox(shown, options);
-		if (response !== 1) {
-			return { outcome: "cancelled" };
-		}
-		const licenceFile = await this.#choose(["openFile"], undefined);
-		if (licenceFile === undefined || shown?.isDestroyed()) {
-			return { outcome: "cancelled" };
-		}
-		const refusal = controller.gurobiLicenceError(licenceFile);
-		if (refusal !== undefined) {
-			return { outcome: "refused", message: refusal };
-		}
-		const result = await this.#installGurobi((progress, signal) =>
-			controller.installGurobi(progress, signal),
-		);
-		return result.outcome === "installed" ? { ...result, licenceFile } : result;
-	}
-
-	async #installGurobi(
-		run: (
-			onProgress: (progress: InstallProgress) => void,
-			signal: AbortSignal,
-		) => Promise<InstallResult>,
-	): Promise<GurobiInstall> {
-		if (this.#installing !== undefined) {
-			return {
-				outcome: "refused",
-				message: "Gurobi is already being installed",
-			};
-		}
-		const abort = new AbortController();
-		this.#installing = abort;
-		const target = this.#window;
-		try {
-			return await run((progress) => {
-				if (target !== undefined && !target.isDestroyed()) {
-					target.webContents.send("settings:gurobi-progress", progress);
-				}
-			}, abort.signal);
-		} finally {
-			this.#installing = undefined;
-		}
+		return response;
 	}
 
 	/** False when the window is not open. */
@@ -266,9 +230,18 @@ export class SettingsWindow {
 		created.once("ready-to-show", () => created.show());
 		created.on("closed", () => {
 			this.#window = undefined;
-			this.#installing?.abort();
+			this.#cancelGurobi();
 		});
 		this.#window = created;
 		void created.loadFile(PAGE);
+	}
+}
+
+function sendProgress(
+	shown: BrowserWindow | undefined,
+	progress: InstallProgress,
+): void {
+	if (shown !== undefined && !shown.isDestroyed()) {
+		shown.webContents.send("settings:gurobi-progress", progress);
 	}
 }

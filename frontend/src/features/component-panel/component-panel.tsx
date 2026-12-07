@@ -16,7 +16,6 @@ import { PanelHeader } from "@/features/component-panel/panel-header";
 import { PanelNotes } from "@/features/component-panel/panel-notes";
 import { PanelRow } from "@/features/component-panel/panel-row";
 import { useShownValue } from "@/features/component-panel/use-shown-value";
-import { useTypeName } from "@/features/component-panel/use-type-name";
 import { DraftMark } from "@/features/components/draft-mark";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
@@ -118,10 +117,6 @@ export function ComponentPanel(props: ComponentPanelProps) {
 		allGroups,
 		onAllGroupsChange,
 	} = props;
-	const typeName = useTypeName(
-		mode.kind === "status" ? mode.type : (description?.url_token ?? ""),
-		description?.component_type,
-	);
 	if (mode.kind === "add" || mode.kind === "edit") {
 		const { editing, noun, add } = props;
 		if (
@@ -140,7 +135,6 @@ export function ComponentPanel(props: ComponentPanelProps) {
 				noun={noun}
 				add={add}
 				shownColumns={shownColumns}
-				typeName={typeName}
 			/>
 		);
 	}
@@ -167,7 +161,6 @@ export function ComponentPanel(props: ComponentPanelProps) {
 				glyph={description?.display.glyph ?? "generic"}
 				title={mode.kind === "status" ? mode.name : mode.row.body.name}
 				savedAs={mode.kind === "view" ? mode.savedAs : undefined}
-				typeName={typeName}
 				headingId={headingId}
 				onClose={onClose}
 				closeContainer={closeContainer}

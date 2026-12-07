@@ -25,7 +25,10 @@ storage rules other packages can break.
 ## Contracts and config
 
 - **A `Threaded…` wrapper runs each call whole in one worker thread,** so the per-record
-  locks, which are held per thread, still hold. Never split a call across threads.
+  locks, which are held per thread, still hold. Never split a call across threads where
+  the work takes a lock. `_git.write_objects_from_files` is the one split: it hashes a
+  version's files over a pool, and each worker only starts `git hash-object`, which takes
+  no lock of ours.
 - `EventLoopThread.run_until_complete` keeps asyncio's own name.
 - A `TimestepsChange` keeps each series in the form it had, so a sliced parquet series
   can be shorter than the inline limit.
@@ -70,6 +73,9 @@ storage rules other packages can break.
 - **`warehouse_settings.long_lived_reader` is the reader's off switch,** read only by
   `GitBackend` and passed to the network warehouse. Off, `CachedReads.reader` is None and
   every read goes through `_run_git`. Remove it once the reader has shipped cleanly.
+- **A warehouse's object and ref writes go through the `GitWriter` its `CachedReads`
+  holds,** passed as `writer=` like the reader; `warehouse_settings.in_process_writes` is
+  its off switch (owner, 2026-12-04; `docs/specs/2026-12-04-long-lived-git-writes-design.md`).
 - **A network save commits outside the record lock.** `_write_version` takes the lock only
   around the ref transaction and the mirror publish, because a solve's publish may be
   committing a year of hourly results. A workflow save commits under the record lock, where

@@ -180,7 +180,7 @@ function dropOnWindow(files: File[]) {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| {
 				values?: Record<string, Record<string, Record<string, Float64Array>>>;
@@ -789,7 +789,7 @@ test("a refused load leaves the Undo of an earlier edit in place", async () => {
 					withCells(part, at, { "0": "0.9" }, axisFingerprint(HOURLY)),
 			),
 		);
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await user.upload(chooser(), csv(THREE_HOURLY));
 	await dialog.findByRole("heading", {
 		name: "Fit to the network's timesteps",
@@ -951,7 +951,7 @@ test("a refused load leaves the Undo of an edit made after it, which takes that 
 	);
 
 	// Assert
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(await stored()).toBeUndefined();
 });
 
@@ -1045,7 +1045,7 @@ test("a dialog the draft's deletion took away does not come back when the deleti
 
 	// Act
 	act(() => useDraftUndo.getState().undo("gb", "zonal"));
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Assert
 	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
@@ -1248,7 +1248,7 @@ async function moveTo(
 			}).queryKey,
 			{ version_id: version, timesteps, values: timesteps.map(() => 0.5) },
 		);
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 }
 
 async function fitted() {
@@ -1303,8 +1303,8 @@ test("the same version read again keeps the file", async () => {
 	const { dialog, queryClient } = await fitted();
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.invalidateQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Assert
 	expect(dialog.getByText("wind.csv")).toBeVisible();

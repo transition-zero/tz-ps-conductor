@@ -5,11 +5,13 @@ warehouse adapters.
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Thread
+from unittest.mock import patch
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _git_reader
@@ -137,6 +139,19 @@ class TestResolveCommitIdentity:
         empty_config.write_text("")
         monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty_config))
 
+        subprocess.run(["git", "config", "user.email", "ada@example.com"], cwd=repo)
+        name, email = _git._read_commit_identity(repo)
+        assert name == "TZ PS Conductor"
+        assert email == "warehouse@transitionzero.org"
+
+    def test_falls_back_to_bot_identity_when_name_is_only_spaces(
+        self, tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        empty_config = tmp_path / "empty-gitconfig"
+        empty_config.write_text("")
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty_config))
+
+        subprocess.run(["git", "config", "user.name", "   "], cwd=repo)
         subprocess.run(["git", "config", "user.email", "ada@example.com"], cwd=repo)
         name, email = _git._read_commit_identity(repo)
         assert name == "TZ PS Conductor"
@@ -573,3 +588,134 @@ class TestExtractingManyBlobsAtOnce:
         raised = self._extract_in_a_thread(repo, commit_sha, destinations)
 
         assert isinstance(raised[0], GitCommandError)
+
+
+class TestWriteObjectsFromFiles:
+    def test_it_answers_one_hash_for_each_path_in_the_order_given(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        # Arrange
+        # More paths than one process takes, so the answers come back from several.
+        files = []
+        for index in range(_git.HASH_PROCESS_CAP * 8):
+            path = tmp_path / "files" / f"part-{index}.bin"
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(f"part {index}".encode())
+            files.append(path)
+
+        # Act
+        hashes = _git.write_objects_from_files(repo, files)
+
+        # Assert
+        assert hashes == [_git.write_object(repo, path.read_bytes()) for path in files]
+
+    def test_many_paths_are_shared_over_the_processes_asked_for(self) -> None:
+        # Arrange
+        sizes = [100] * 100
+
+        # Act
+        chunks = _git._build_hash_chunks(sizes, 5)
+
+        # Assert
+        assert len(chunks) == 5
+        assert sorted(position for chunk in chunks for position in chunk) == list(range(100))
+
+    def test_a_few_paths_go_to_one_process(self) -> None:
+        # Arrange
+        sizes = [100] * 4
+
+        # Act
+        chunks = _git._build_hash_chunks(sizes, 4)
+
+        # Assert
+        assert chunks == [[0, 1, 2, 3]]
+
+    def test_the_bytes_are_shared_rather_than_the_count_of_paths(self) -> None:
+        # Arrange
+        # One attribute's files sit together and carry the bytes, as a version's
+        # partitions do.
+        sizes = [1_000_000] * 8 + [10] * 8
+
+        # Act
+        chunks = _git._build_hash_chunks(sizes, 2)
+
+        # Assert
+        assert [sum(sizes[position] for position in chunk) for chunk in chunks] == [
+            4_000_040,
+            4_000_040,
+        ]
+
+    def test_each_hash_goes_back_to_the_place_its_path_holds(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        # Arrange
+        # The first file carries the bytes, so it goes to a process of its own and its
+        # hash is answered out of the order the work ran in.
+        files = []
+        for index in range(16):
+            path = tmp_path / "files" / f"part-{index}.bin"
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(f"part {index} ".encode() * (10_000 if index == 0 else 1))
+            files.append(path)
+
+        # Act
+        hashes = _git.write_objects_from_files(repo, files, 2)
+
+        # Assert
+        assert hashes == [_git.write_object(repo, path.read_bytes()) for path in files]
+
+    def test_the_count_asked_for_is_the_one_the_paths_are_shared_over(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        # Arrange
+        files = []
+        for index in range(24):
+            path = tmp_path / "files" / f"part-{index}.bin"
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(f"part {index}".encode())
+            files.append(path)
+        listings: list[int] = []
+        original = _git._write_objects_in_one_process
+
+        def record(root: Path, paths: Sequence[Path]) -> list[str]:
+            listings.append(len(paths))
+            return original(root, paths)
+
+        # Act
+        # Four CPUs share 24 paths over three processes, so a count of two can only come
+        # from the override. A machine of two CPUs would otherwise answer two by itself.
+        with (
+            patch.object(os, "process_cpu_count", return_value=4),
+            patch.object(_git, "_write_objects_in_one_process", record),
+        ):
+            hashes = _git.write_objects_from_files(repo, files, 2)
+
+        # Assert
+        assert len(listings) == 2
+        assert hashes == [_git.write_object(repo, path.read_bytes()) for path in files]
+
+
+class TestCalculateDefaultHashProcessCount:
+    def test_it_takes_one_process_for_each_cpu_this_process_may_use(self) -> None:
+        # Act
+        with patch.object(os, "process_cpu_count", return_value=2):
+            count = _git.calculate_default_hash_process_count()
+
+        # Assert
+        assert count == 2
+
+    def test_it_takes_no_more_than_the_cap_on_a_machine_of_many_cores(self) -> None:
+        # Act
+        with patch.object(os, "process_cpu_count", return_value=64):
+            count = _git.calculate_default_hash_process_count()
+
+        # Assert
+        assert count == _git.HASH_PROCESS_CAP
+
+    def test_it_takes_one_process_where_the_cpu_count_is_unknown(self) -> None:
+        # Act
+        with patch.object(os, "process_cpu_count", return_value=None):
+            count = _git.calculate_default_hash_process_count()
+
+        # Assert
+        assert count == 1

@@ -26,6 +26,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { wholeText } from "@/test/text";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -80,7 +81,7 @@ function storeCells(cells: Record<string, string>) {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
 		| { series?: unknown }
 		| undefined;
@@ -111,7 +112,7 @@ async function openPanelWithClient() {
 	const values = await within(panel).findByRole("grid", {
 		name: "Values of p_max_pu",
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await within(values).findByTestId(gridTestId.cell("0", "value"));
 	return { panel, values, queryClient };
 }
@@ -525,8 +526,8 @@ test("an edit begun on one version is written on that version, though a newer on
 		}).queryKey,
 		{ version_id: "v8", timesteps: newer, values: [0, 0.5, 0.2, 0.3] },
 	);
-	await act(() => queryClient.invalidateQueries());
-	await screen.findByText("p_max_pu · p.u. · 4 hourly steps");
+	await act(async () => queryClient.invalidateQueries());
+	await screen.findByText(wholeText("p_max_pu · p.u. · 4 hourly steps"));
 
 	// Act
 	await user.keyboard("{Enter}");
@@ -647,7 +648,7 @@ test("Ctrl+S does not open Save while a cell is not a number", async () => {
 	await user.keyboard("{Control>}s{/Control}");
 
 	// Assert
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
 	).toBeNull();
@@ -764,8 +765,8 @@ async function showNewerVersion(
 		}).queryKey,
 		{ version_id: "v8", timesteps: newer, values },
 	);
-	await act(() => queryClient.invalidateQueries());
-	await screen.findByText("p_max_pu · p.u. · 4 hourly steps");
+	await act(async () => queryClient.invalidateQueries());
+	await screen.findByText(wholeText("p_max_pu · p.u. · 4 hourly steps"));
 }
 
 test("an edit begun on one version writes nothing once the draft rests on a newer one", async () => {
@@ -992,7 +993,7 @@ test("Revert is offered for a typed cell on a series only the draft holds", asyn
 	const values = await within(panel).findByRole("grid", {
 		name: "Values of p_max_pu",
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await within(values).findByTestId(gridTestId.cell("1", "value"));
 	await user.click(valueCell(values, 1));
 
@@ -1055,7 +1056,7 @@ test("an editor on a component the draft creates writes nothing once another tab
 	const values = await within(panel).findByRole("grid", {
 		name: "Values of p_max_pu",
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	await user.dblClick(
 		await within(values).findByTestId(gridTestId.cell("1", "value")),
 	);
@@ -1171,7 +1172,7 @@ test("an editor open on a component another tab's draft deletes writes nothing",
 	otherTab.postMessage(KEY);
 	otherTab.close();
 	await screen.findByRole("button", { name: /^Discard/ });
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Act
 	await user.keyboard("{Enter}");
@@ -1349,7 +1350,7 @@ test("Revert opened before another tab changes the draft's whole series still pu
 			},
 		},
 	});
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 
 	// Act
 	await user.click(

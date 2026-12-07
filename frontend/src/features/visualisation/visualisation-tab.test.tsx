@@ -14,6 +14,7 @@ import {
 	getCheckNetworkDerivedValuesMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getPreviewNetworkExpressionMockHandler,
 	getQueryNetworkValuesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
@@ -50,7 +51,7 @@ import {
 	SAVE_PAUSE,
 	ZOOM_STRIP_ROWS,
 } from "@/features/visualisation/constants";
-import { rowsFor, cardWidth as widthOf } from "@/features/visualisation/grid";
+import { rowsFor } from "@/features/visualisation/grid";
 import type {
 	Card,
 	ChartCard,
@@ -65,6 +66,7 @@ import {
 	ALL_ON_ONE,
 	DEFAULT_CARDS,
 	dashboardsServer,
+	holdSavePauses,
 	INPUT_CARDS,
 	OBJECTIVE_CARD,
 	presetCard,
@@ -386,21 +388,24 @@ async function pickUp(title: string) {
 	const handle = within(await card(title)).getByRole("button", {
 		name: `Drag ${title}`,
 	});
-	// dnd-kit sets up its live region a frame after the cards mount.
-	await waitFor(() => expect(handle).toHaveAttribute("aria-describedby"));
 	act(() => handle.focus());
 	await userEvent.keyboard(" ");
 }
 
-// dnd-kit writes an announcement on the animation frame after the drag event. The
-// dashboard tabs have a live region of their own.
+// The grid says where a card moved; a table's columns, sorted with dnd-kit, say it on
+// the animation frame after the drag event. The dashboard tabs have a live region of
+// their own.
 async function announced(text: string) {
 	await waitFor(async () => {
-		await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+		await act(async () => {
+			await new Promise((resolve) => requestAnimationFrame(resolve));
+		});
 		expect(
-			[...document.querySelectorAll('[id^="dnd-kit-announcement"]')].map(
-				({ textContent }) => textContent,
-			),
+			[
+				...document.querySelectorAll(
+					'[data-grid-announcement], [id^="dnd-kit-announcement"]',
+				),
+			].map(({ textContent }) => textContent),
 		).toContainEqual(expect.stringContaining(text));
 	});
 }
@@ -995,7 +1000,7 @@ test("a result card starts afresh when the version's results run changes", async
 
 	// Act
 	current = { ...current, results_run_id: "run-2" };
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			exact: true,
@@ -1742,14 +1747,14 @@ test("a card whose answer is cached still draws nothing until it nears the viewp
 	await within(await card("Installed capacity by carrier")).findByRole("img", {
 		name: "Installed capacity by carrier",
 	});
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			href: "/projects/gb/networks/zonal/versions/v6/visualisation",
 		}),
 	);
 
 	// Act
-	await act(() => router.navigate({ href: PAGE }));
+	await act(async () => router.navigate({ href: PAGE }));
 
 	// Assert
 	const back = await card("Installed capacity by carrier");
@@ -2031,8 +2036,8 @@ async function widthMenu(title: string) {
 const frameOf = (chart: HTMLElement) =>
 	chart.closest<HTMLElement>("[data-chart-id]");
 
-// A card's place in the grid, in columns or rows, as its style holds it.
-const spans = (count: number) => `span ${count}`;
+// The columns or rows a card is drawn across.
+const spans = (count: number) => String(count);
 
 // The editor takes typing at its own selection once it has the focus; a click would
 // measure the page.
@@ -2273,6 +2278,9 @@ test("Add puts a new chart on the dashboard once it has a value, saves it and re
 	await pickIn(panel, "Component", "Generators");
 	expect(await addTo()).toBeDisabled();
 	await pickIn(panel, "Value", /p_nom/);
+	// The chart is fitted when it first draws, which changes the dashboard again; a
+	// draw later than the save pause would be a save of its own.
+	const endPauses = holdSavePauses();
 
 	// Act
 	await userEvent.click(await addTo());
@@ -2281,6 +2289,11 @@ test("Add puts a new chart on the dashboard once it has a value, saves it and re
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
 	);
+	await within(await card("p_nom by component")).findByRole("img", {
+		name: "p_nom by component",
+	});
+	endPauses();
+	await waitFor(() => expect(puts()).toHaveLength(1));
 	await pastSavePause();
 	expect(puts()).toHaveLength(1);
 	const cards = dashboards.state.dashboards[0]?.cards ?? [];
@@ -2368,7 +2381,7 @@ test("a Markdown card is as tall as its text: no top or bottom handle, and no he
 	const menu = await cardMenu("Context");
 
 	// Assert
-	expect(frameOf(await card(/Installed capacity/))?.style.gridRow).toBe(
+	expect(frameOf(await card(/Installed capacity/))?.dataset.spanRows).toEqual(
 		spans(7),
 	);
 	expect(
@@ -2418,7 +2431,7 @@ test("a Markdown card spans the whole rows its text takes, measured again as the
 
 	// Assert
 	// 130px and a gap fill three 44px rows and their gaps: (130 + 16) / 60, rounded up.
-	expect(slot.style.gridRow).toBe(spans(3));
+	expect(slot.dataset.spanRows).toEqual(spans(3));
 
 	// Act
 	tall = 200;
@@ -2429,7 +2442,7 @@ test("a Markdown card spans the whole rows its text takes, measured again as the
 	});
 
 	// Assert
-	expect(slot.style.gridRow).toBe(spans(4));
+	expect(slot.dataset.spanRows).toEqual(spans(4));
 });
 
 test("a Markdown card keeps its rows while it is resized, and takes the rows its text wraps to on release", async () => {
@@ -2472,20 +2485,22 @@ test("a Markdown card keeps its rows while it is resized, and takes the rows its
 		});
 
 	// Act
-	fireEvent.pointerDown(handle, { clientX: 1240, clientY: 60 });
-	fireEvent.pointerMove(handle, { clientX: 1000, clientY: 60 });
+	pull(handle, [1240, 60], [1000, 60], false);
 	tall = 200;
 	measure();
 
 	// Assert
-	expect(slot.style.gridRow).toBe(spans(3));
+	expect(slot.dataset.spanRows).toEqual(spans(3));
+	expect(slot.querySelector("[data-fitted-rows]")).toHaveClass(
+		"overflow-hidden",
+	);
 
 	// Act
-	fireEvent.pointerUp(handle, { clientX: 1000, clientY: 60 });
+	fireEvent.mouseUp(document, { clientX: 1000, clientY: 60 });
 	measure();
 
 	// Assert
-	expect(slot.style.gridRow).toBe(spans(4));
+	expect(slot.dataset.spanRows).toEqual(spans(4));
 });
 
 test("a right-click on a text card opens its menu, with no height items", async () => {
@@ -2549,12 +2564,11 @@ test("a Markdown card's corner changes its width only, and saves only the width"
 	const corner = slot.querySelector('[data-resize="se"]') as HTMLElement;
 
 	// Act
-	fireEvent.pointerDown(corner, { clientX: 612, clientY: 404 });
-	fireEvent.pointerMove(corner, { clientX: 812, clientY: 704 });
+	pull(corner, [612, 404], [812, 704], false);
 
 	// Assert
 	expect(screen.getByText("2/3 wide")).toBeVisible();
-	fireEvent.pointerUp(corner, { clientX: 812, clientY: 704 });
+	fireEvent.mouseUp(document, { clientX: 812, clientY: 704 });
 	await waitFor(() => expect(savedCard("context")).toMatchObject({ cols: 8 }));
 	expect(savedCard("context")).toMatchObject({ rows: 4 });
 });
@@ -2579,8 +2593,7 @@ test("an Add a card box follows the last card, and a card added from it goes at 
 	expect(
 		last.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING,
 	).toBeTruthy();
-	expect(box.parentElement).toHaveAttribute("data-dashboard-grid");
-	expect(box).toHaveClass("col-span-12");
+	expect(box.previousElementSibling).toHaveAttribute("data-dashboard-grid");
 	await card("Notes");
 	await pastSavePause();
 	expect(savedIds()).toEqual([
@@ -2699,6 +2712,8 @@ const FILTERED_METRIC: Card = {
 
 async function writeMetricFormula() {
 	serve([FILTERED_METRIC]);
+	// A slow run reaches the box's paused preview before the test ends.
+	server.use(getPreviewNetworkExpressionMockHandler());
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("figure", { name: "Capacity" });
 	await userEvent.click(
@@ -3057,11 +3072,10 @@ const puts = () =>
 const savedCard = (id: string) =>
 	dashboards.state.dashboards[0]?.cards.find((each) => each.id === id);
 
-const heightOf = (rows: number) =>
-	`${rows * CARD_ROW + (rows - 1) * CARD_GAP}px`;
-
 async function pastSavePause() {
-	await act(() => new Promise((resolve) => setTimeout(resolve, SAVE_PAUSE)));
+	await act(
+		async () => new Promise((resolve) => setTimeout(resolve, SAVE_PAUSE)),
+	);
 	await settle();
 }
 
@@ -3123,13 +3137,13 @@ test("a card's height is its rows, and stays when its width changes and when its
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Installed capacity by carrier");
 	const slot = frameOf(chart);
-	expect(slot?.style.gridRow).toBe(spans(7));
+	expect(slot?.dataset.spanRows).toEqual(spans(7));
 
 	// Act
 	await within(chart).findByRole("img", {
 		name: "Installed capacity by carrier",
 	});
-	const drawn = slot?.style.gridRow;
+	const drawn = slot?.dataset.spanRows;
 	await userEvent.click(
 		within(await widthMenu("Installed capacity by carrier")).getByRole(
 			"menuitemradio",
@@ -3138,9 +3152,9 @@ test("a card's height is its rows, and stays when its width changes and when its
 	);
 
 	// Assert
-	expect(drawn).toBe(spans(7));
+	expect(drawn).toEqual(spans(7));
 	expect(slot).toHaveAttribute("data-cols", "12");
-	expect(slot?.style.gridRow).toBe(spans(7));
+	expect(slot?.dataset.spanRows).toEqual(spans(7));
 });
 
 test("a chart by a category asks for as many groups as its width keeps, never for Other, and says so in its caption", async () => {
@@ -3258,137 +3272,64 @@ async function resizable(title: string, left = 628) {
 	return { slot, handle };
 }
 
+// react-grid-layout follows the mouse on the document once a handle is pressed, and
+// starts a drag only once it has moved a few pixels.
+function pull(
+	handle: HTMLElement,
+	from: [number, number],
+	to: [number, number],
+	release = true,
+) {
+	fireEvent.mouseDown(handle, {
+		button: 0,
+		clientX: from[0],
+		clientY: from[1],
+	});
+	fireEvent.mouseMove(document, { clientX: from[0] + 5, clientY: from[1] });
+	fireEvent.mouseMove(document, { clientX: to[0], clientY: to[1] });
+	if (release) fireEvent.mouseUp(document, { clientX: to[0], clientY: to[1] });
+}
+
 test("dragging a card's corner shows the size it snaps to, and saves that size once on release", async () => {
 	// Arrange
 	const { slot, handle } = await resizable("Installed capacity by carrier");
 
 	// Act
-	fireEvent.pointerDown(handle("se"), { clientX: 612, clientY: 404 });
-	fireEvent.pointerMove(handle("se"), { clientX: 812, clientY: 464 });
+	pull(handle("se"), [612, 404], [812, 464], false);
 
 	// Assert
 	expect(screen.getByText("2/3 wide · 8 rows")).toHaveAttribute(
 		"role",
 		"status",
 	);
-	expect(slot.querySelector(".border-dashed")).toHaveStyle({
-		height: heightOf(8),
-	});
+	await pastSavePause();
 	expect(puts()).toEqual([]);
-	fireEvent.pointerUp(handle("se"), { clientX: 812, clientY: 464 });
+	fireEvent.mouseUp(document, { clientX: 812, clientY: 464 });
 	expect(screen.queryByText("2/3 wide · 8 rows")).toBeNull();
 	expect(slot).toHaveAttribute("data-cols", "8");
-	expect(slot.style.gridRow).toBe(spans(8));
+	expect(slot.dataset.spanRows).toEqual(spans(8));
 	await waitFor(() => expect(puts()).toHaveLength(1));
 	await pastSavePause();
 	expect(puts()).toHaveLength(1);
 	expect(savedCard("installed-capacity")).toMatchObject({ cols: 8, rows: 8 });
 });
 
-test("a quick drag released past its last pointer move saves the size the pointer is released at", async () => {
+test("a card's width snaps to the nearest of the six widths", async () => {
 	// Arrange
-	stubResizable(0, 1240, 1240);
-	serve([presetCard("installed-capacity", { cols: 12, rows: 7 })]);
-	await renderWithRouter({ initialLocation: PAGE });
-	const slot = frameOf(await card("Installed capacity by carrier"));
-	const edge = slot?.querySelector('[data-resize="e"]') as HTMLElement;
+	const { handle } = await resizable("Installed capacity by carrier");
 
 	// Act
-	fireEvent.pointerDown(edge, { clientX: 1240, clientY: 200 });
-	fireEvent.pointerMove(edge, { clientX: 1200, clientY: 200 });
-	fireEvent.pointerUp(edge, { clientX: 612, clientY: 200 });
+	pull(handle("e"), [612, 200], [742, 200], false);
 
 	// Assert
-	expect(slot).toHaveAttribute("data-cols", "6");
-	await waitFor(() =>
-		expect(savedCard("installed-capacity")).toMatchObject({
-			cols: 6,
-			rows: 7,
-		}),
-	);
-});
-
-test("dragging a card's corner straight down where it is drawn full width keeps its saved width", async () => {
-	// Arrange
-	stubResizable(0, 600, 600);
-	serve([presetCard("installed-capacity", { cols: 6, rows: 7 })]);
-	await renderWithRouter({ initialLocation: PAGE });
-	const slot = frameOf(await card("Installed capacity by carrier"));
-	const corner = slot?.querySelector('[data-resize="se"]') as HTMLElement;
+	expect(screen.getByText("1/2 wide · 7 rows")).toBeVisible();
 
 	// Act
-	fireEvent.pointerDown(corner, { clientX: 600, clientY: 404 });
-	fireEvent.pointerMove(corner, { clientX: 600, clientY: 464 });
-	fireEvent.pointerUp(corner, { clientX: 600, clientY: 464 });
-
-	// Assert
-	await waitFor(() =>
-		expect(savedCard("installed-capacity")).toMatchObject({
-			cols: 6,
-			rows: 8,
-		}),
-	);
-});
-
-test("a second pointer on another handle leaves the resize to the first", async () => {
-	// Arrange
-	const { slot, handle } = await resizable("Installed capacity by carrier");
-
-	// Act
-	fireEvent.pointerDown(handle("se"), {
-		pointerId: 1,
-		clientX: 612,
-		clientY: 404,
-	});
-	fireEvent.pointerDown(handle("s"), {
-		pointerId: 2,
-		clientX: 300,
-		clientY: 900,
-	});
-	fireEvent.pointerMove(handle("s"), {
-		pointerId: 2,
-		clientX: 300,
-		clientY: 1200,
-	});
-	fireEvent.pointerMove(handle("se"), {
-		pointerId: 1,
-		clientX: 812,
-		clientY: 464,
-	});
-	fireEvent.pointerUp(handle("s"), {
-		pointerId: 2,
-		clientX: 300,
-		clientY: 1200,
-	});
-	expect(screen.getByText("2/3 wide · 8 rows")).toBeVisible();
-	fireEvent.pointerUp(handle("se"), {
-		pointerId: 1,
-		clientX: 812,
-		clientY: 464,
-	});
-
-	// Assert
-	expect(slot).toHaveAttribute("data-cols", "8");
-	await waitFor(() =>
-		expect(savedCard("installed-capacity")).toMatchObject({
-			cols: 8,
-			rows: 8,
-		}),
-	);
-});
-
-test("dragging a card's left edge to the left widens it", async () => {
-	// Arrange
-	const { slot, handle } = await resizable("Installed capacity by carrier");
-
-	// Act
-	fireEvent.pointerDown(handle("w"), { clientX: 628, clientY: 200 });
-	fireEvent.pointerMove(handle("w"), { clientX: 428, clientY: 260 });
+	fireEvent.mouseMove(document, { clientX: 790, clientY: 200 });
 
 	// Assert
 	expect(screen.getByText("2/3 wide · 7 rows")).toBeVisible();
-	fireEvent.pointerUp(handle("w"), { clientX: 428, clientY: 260 });
-	expect(slot).toHaveAttribute("data-cols", "8");
+	fireEvent.mouseUp(document, { clientX: 790, clientY: 200 });
 	await waitFor(() =>
 		expect(savedCard("installed-capacity")).toMatchObject({
 			cols: 8,
@@ -3397,29 +3338,7 @@ test("dragging a card's left edge to the left widens it", async () => {
 	);
 });
 
-test("dragging a card's left edge draws it growing leftwards from its right edge", async () => {
-	// Arrange
-	const { slot, handle } = await resizable("Installed capacity by carrier");
-	const floating = slot.firstElementChild as HTMLElement;
-
-	// Act
-	fireEvent.pointerDown(handle("w"), { clientX: 628, clientY: 200 });
-	fireEvent.pointerMove(handle("w"), { clientX: 428, clientY: 260 });
-
-	// Assert
-	const outline = slot.querySelector(".border-dashed") as HTMLElement;
-	expect(outline.style.right).toBe("0px");
-	expect(outline.style.left).toBe("");
-	expect(Number.parseFloat(outline.style.width)).toBeCloseTo(
-		widthOf(8, 1240),
-		2,
-	);
-	expect(floating.style.right).toBe("0px");
-	expect(floating.style.left).toBe("");
-	expect(floating.style.width).toBe("812px");
-});
-
-test("a resized card follows the pointer, and its content lays out again every step and when the pointer rests", async () => {
+test("dragging a card's left edge widens it leftwards, and stops at the grid's left edge", async () => {
 	// Arrange
 	stubResizable(628);
 	serve([
@@ -3427,121 +3346,158 @@ test("a resized card follows the pointer, and its content lays out again every s
 		presetCard("marginal-cost", { cols: 6, rows: 7 }),
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
-	const slot = frameOf(
-		await card("Installed capacity by carrier"),
-	) as HTMLElement;
-	await card("Marginal cost by carrier");
-	await settle();
-	const handle = slot.querySelector('[data-resize="se"]') as HTMLElement;
-	const floating = slot.firstElementChild as HTMLElement;
-	const content = () =>
-		floating.firstElementChild?.firstElementChild as HTMLElement;
-	chartRenders.clear();
-	const boxes = new Set<string>();
-	const layouts = new Set<string>();
+	const slot = frameOf(await card("Marginal cost by carrier")) as HTMLElement;
+	const edge = slot.querySelector('[data-resize="w"]') as HTMLElement;
 
 	// Act
-	fireEvent.pointerDown(handle, { clientX: 1240, clientY: 404 });
-	for (let move = 1; move <= 10; move++) {
-		fireEvent.pointerMove(handle, {
-			clientX: 1240 - move * 4,
-			clientY: 404 + move * 4,
-		});
-		boxes.add(`${floating.style.width} × ${floating.style.height}`);
-		layouts.add(`${content().style.width} × ${content().style.height}`);
-	}
+	pull(edge, [628, 200], [-2000, 200], false);
 
 	// Assert
-	expect(boxes.size).toBe(10);
-	expect(floating.style.width).toBe("572px");
-	expect(layouts.size).toBe(2);
-	expect(content().style.width).toBe("588px");
-	expect(Object.fromEntries(chartRenders)).toEqual({});
-	expect(screen.getByText("1/2 wide · 8 rows")).toBeVisible();
-	const outline = slot.querySelector(".border-dashed") as HTMLElement;
-	expect(outline.style.height).toBe(heightOf(8));
-	await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
-	expect(content().style.width).toBe("572px");
-	expect(content().style.height).toBe("444px");
-	fireEvent.pointerUp(handle, { clientX: 1200, clientY: 444 });
-	await settle();
-	expect(chartRenders.get("installed-capacity")).toBeGreaterThan(0);
+	expect(screen.getByText("Full width · 7 rows")).toBeVisible();
+	fireEvent.mouseUp(document, { clientX: -2000, clientY: 200 });
+	await waitFor(() =>
+		expect(savedCard("marginal-cost")).toMatchObject({ cols: 12, rows: 7 }),
+	);
+	expect(savedCard("marginal-cost")?.cell).toEqual({ x: 0, y: 0 });
 });
 
-test("dragging a card's left edge stops at the grid's left edge", async () => {
+test("a card made taller pushes the card below it down while it is resized", async () => {
 	// Arrange
-	const { slot, handle } = await resizable(
-		"Installed capacity by carrier",
-		316,
-	);
-	const floating = slot.firstElementChild as HTMLElement;
+	stubResizable(0, 1240, 1240);
+	serve([
+		presetCard("installed-capacity", { cols: 12, rows: 7 }),
+		presetCard("marginal-cost", { cols: 12, rows: 7 }),
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const top = frameOf(await card("Installed capacity by carrier"));
+	const below = frameOf(await card("Marginal cost by carrier"));
+	const edge = top?.querySelector('[data-resize="s"]') as HTMLElement;
+	expect(below?.style.transform).toContain(`${7 * (CARD_ROW + CARD_GAP)}px`);
 
 	// Act
-	fireEvent.pointerDown(handle("nw"), { clientX: 316, clientY: 0 });
-	fireEvent.pointerMove(handle("nw"), { clientX: -500, clientY: 0 });
+	pull(edge, [600, 404], [600, 524], false);
 
 	// Assert
-	expect(screen.getByText("3/4 wide · 7 rows")).toBeVisible();
-	const outline = slot.querySelector(".border-dashed") as HTMLElement;
-	expect(Number.parseFloat(outline.style.width)).toBeCloseTo(
-		widthOf(9, 1240),
-		2,
-	);
-	expect(floating.style.width).toBe("928px");
+	expect(below?.style.transform).toContain(`${9 * (CARD_ROW + CARD_GAP)}px`);
+	fireEvent.mouseUp(document, { clientX: 600, clientY: 524 });
 });
 
-test("dragging a card's top edge draws it growing upwards from its bottom edge", async () => {
+async function sideBySide(below: Card[] = []) {
+	stubResizable(0);
+	// react-grid-layout measures a dragged card against its offset parent, which jsdom
+	// never sets.
+	const stubbed = Object.getOwnPropertyDescriptor(
+		HTMLElement.prototype,
+		"offsetParent",
+	) as PropertyDescriptor;
+	Object.defineProperty(HTMLElement.prototype, "offsetParent", {
+		configurable: true,
+		get(this: HTMLElement) {
+			return this.classList.contains("react-grid-item")
+				? this.parentElement
+				: stubbed.get?.call(this);
+		},
+	});
+	onTestFinished(() => {
+		Object.defineProperty(HTMLElement.prototype, "offsetParent", stubbed);
+	});
+	serve([
+		presetCard("installed-capacity", { cols: 6, rows: 7 }),
+		presetCard("marginal-cost", { cols: 6, rows: 7 }),
+		...below,
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const left = frameOf(await card("Installed capacity by carrier"));
+	const grip = within(left as HTMLElement).getByRole("button", {
+		name: "Drag Installed capacity by carrier",
+	});
+	return { left, grip };
+}
+
+test("a card dragged onto its neighbour trades places with it, and both cells are saved", async () => {
+	// Arrange
+	const { grip } = await sideBySide();
+
+	// Act
+	pull(grip, [20, 20], [660, 20]);
+
+	// Assert
+	await waitFor(() =>
+		expect(savedCard("installed-capacity")?.cell).toEqual({ x: 6, y: 0 }),
+	);
+	expect(savedCard("marginal-cost")?.cell).toEqual({ x: 0, y: 0 });
+	expect(savedIds()).toEqual(["marginal-cost", "installed-capacity"]);
+});
+
+test("Escape during a drag puts the card back and saves nothing", async () => {
+	// Arrange
+	const { left, grip } = await sideBySide();
+	pull(grip, [20, 20], [660, 20], false);
+	expect(left?.style.transform).not.toBe("translate(0px)");
+
+	// Act
+	fireEvent.keyDown(window, { key: "Escape" });
+
+	// Assert
+	await waitFor(() => expect(left?.style.transform).toBe("translate(0px)"));
+	await pastSavePause();
+	expect(puts()).toEqual([]);
+});
+
+test("Escape puts a dragged card back after the page scrolled during the drag", async () => {
+	// Arrange
+	const { left, grip } = await sideBySide([
+		presetCard("capital-cost", { cols: 6, rows: 7 }),
+	]);
+	let scrolled = 0;
+	const stubbed = Element.prototype.getBoundingClientRect;
+	Element.prototype.getBoundingClientRect = function (this: Element) {
+		return this.classList.contains("react-grid-layout")
+			? new DOMRect(0, -scrolled, 1240, 2000)
+			: stubbed.call(this);
+	};
+	onTestFinished(() => {
+		Element.prototype.getBoundingClientRect = stubbed;
+		Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
+	});
+	pull(grip, [20, 20], [660, 20], false);
+	scrolled = 300;
+	Object.defineProperty(window, "scrollY", {
+		configurable: true,
+		value: scrolled,
+	});
+
+	// Act
+	fireEvent.keyDown(window, { key: "Escape" });
+
+	// Assert
+	await waitFor(() => expect(left?.style.transform).toBe("translate(0px)"));
+	await pastSavePause();
+	expect(puts()).toEqual([]);
+});
+
+test("Escape during a resize puts the card back and saves nothing", async () => {
 	// Arrange
 	const { slot, handle } = await resizable("Installed capacity by carrier");
-	const floating = slot.firstElementChild as HTMLElement;
+	const drawn = () => [slot.style.width, slot.style.height];
+	const before = drawn();
+	pull(handle("se"), [612, 404], [812, 464], false);
+	expect(screen.getByText("2/3 wide · 8 rows")).toBeVisible();
+	expect(drawn()).not.toEqual(before);
 
 	// Act
-	fireEvent.pointerDown(handle("n"), { clientX: 900, clientY: 0 });
-	fireEvent.pointerMove(handle("n"), { clientX: 900, clientY: -60 });
+	fireEvent.keyDown(window, { key: "Escape" });
 
 	// Assert
-	const outline = slot.querySelector(".border-dashed") as HTMLElement;
-	expect(outline.style.bottom).toBe("0px");
-	expect(outline.style.top).toBe("");
-	expect(outline.style.height).toBe(heightOf(8));
-	expect(outline.style.left).toBe("0px");
-	expect(floating.style.bottom).toBe("0px");
-	expect(floating.style.height).toBe("464px");
+	await waitFor(() =>
+		expect(screen.queryByText("2/3 wide · 8 rows")).toBeNull(),
+	);
+	expect(drawn()).toEqual(before);
+	expect(slot).toHaveAttribute("data-cols", "6");
+	expect(slot.dataset.spanRows).toEqual(spans(7));
+	await pastSavePause();
+	expect(puts()).toEqual([]);
 });
-
-test.each([
-	["Escape", () => fireEvent.keyDown(document.body, { key: "Escape" })],
-	[
-		"a cancelled pointer",
-		(handle: HTMLElement) => fireEvent.pointerCancel(handle),
-	],
-	[
-		"a pointer the handle lost",
-		(handle: HTMLElement) => fireEvent.lostPointerCapture(handle),
-	],
-])(
-	"%s during a resize puts the card back and saves nothing",
-	async (_, stop) => {
-		// Arrange
-		const { slot, handle } = await resizable("Installed capacity by carrier");
-		const width = slot.style.gridColumn;
-		fireEvent.pointerDown(handle("se"), { clientX: 612, clientY: 404 });
-		fireEvent.pointerMove(handle("se"), { clientX: 812, clientY: 464 });
-		expect(screen.getByText("2/3 wide · 8 rows")).toBeVisible();
-
-		// Act
-		act(() => stop(handle("se")));
-		fireEvent.pointerUp(handle("se"), { clientX: 812, clientY: 464 });
-
-		// Assert
-		expect(screen.queryByText("2/3 wide · 8 rows")).toBeNull();
-		expect(slot.style.gridColumn).toBe(width);
-		expect(slot.style.gridRow).toBe(spans(7));
-		expect(slot).toHaveAttribute("data-cols", "6");
-		await pastSavePause();
-		expect(puts()).toEqual([]);
-	},
-);
 
 test("double-clicking a card's bottom edge and Fit height both give the plot its preferred height", async () => {
 	// Arrange
@@ -3603,7 +3559,7 @@ test("a metric card keeps its place at its size and draws its figure", async () 
 			"Objective8.078 × 109",
 		),
 	);
-	expect(metric.style.gridRow).toBe(spans(OBJECTIVE_CARD.rows));
+	expect(metric.dataset.spanRows).toEqual(spans(OBJECTIVE_CARD.rows));
 	expect(
 		within(metric).getByRole("button", { name: "Drag Objective" }),
 	).toBeInTheDocument();
@@ -3819,7 +3775,7 @@ test("a card is drawn at its own width only where the grid is wide enough, and k
 	await renderWithRouter({ initialLocation: PAGE });
 	const quarter = frameOf(await card("Installed capacity by carrier"));
 	const twoThirds = frameOf(await card("Marginal cost by carrier"));
-	const widths = () => [quarter?.style.gridColumn, twoThirds?.style.gridColumn];
+	const widths = () => [quarter?.dataset.spanCols, twoThirds?.dataset.spanCols];
 	expect(widths()).toEqual([spans(3), spans(8)]);
 
 	// Act
@@ -3863,41 +3819,47 @@ test("a card is moved by keyboard from its drag handle, and each step is announc
 	);
 });
 
-test("a dragged card lifts as a frozen copy of the whole card, without asking for its values again", async () => {
+test("Escape puts a dragged card back, and says where", async () => {
 	// Arrange
 	serve(INPUT_CARDS);
 	stubDrag();
-	const intersect = stubIntersection();
 	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Installed capacity by carrier");
-	await intersect();
-	await waitFor(() =>
-		expect(chart.querySelector('[data-slot="chart-panel"]')).not.toBeNull(),
-	);
-	// One request for each of its five charts.
-	await waitFor(() => expect(bodies).toHaveLength(5));
+	const slot = frameOf(await card("Installed capacity by carrier"));
+	const before = slot?.style.transform;
+	await pickUp("Installed capacity by carrier");
+	await userEvent.keyboard("{ArrowDown}");
+	await announced("Installed capacity by carrier is at position 2 of 5.");
+	expect(slot?.style.transform).not.toBe(before);
 
 	// Act
-	await pickUp("Installed capacity by carrier");
-	await announced(
-		"Picked up Installed capacity by carrier, at position 1 of 5.",
-	);
+	await userEvent.keyboard("{Escape}");
 
 	// Assert
-	const lifted = document.querySelector<HTMLElement>("[data-card-lift]");
-	expect(lifted).not.toBeNull();
-	expect(lifted).toHaveAttribute("inert");
-	expect(lifted).toHaveClass("pointer-events-none");
-	expect(lifted).toHaveStyle({ width: "600px", height: "380px" });
-	expect(lifted?.textContent).toContain("Installed capacity by carrier");
-	expect(lifted?.querySelector('[data-slot="chart-panel"]')).not.toBeNull();
-	expect(lifted?.querySelector("[data-resize]")).toBeNull();
-	expect(lifted?.querySelector(".invisible")).toBeNull();
-	expect(bodies).toHaveLength(5);
-	await userEvent.keyboard("{Escape}");
+	await announced(
+		"Installed capacity by carrier was put back at position 1 of 5.",
+	);
+	expect(slot?.style.transform).toBe(before);
+	await pastSavePause();
+	expect(puts()).toEqual([]);
 });
 
-test("Escape puts a dragged card back, and says where", async () => {
+test("a card picked up and dropped where it was saves nothing, on a dashboard saved before cells", async () => {
+	// Arrange
+	serve(INPUT_CARDS);
+	stubDrag();
+	await renderWithRouter({ initialLocation: PAGE });
+	await pickUp("Installed capacity by carrier");
+
+	// Act
+	await userEvent.keyboard(" ");
+
+	// Assert
+	await announced("Installed capacity by carrier dropped at position 1 of 5.");
+	await pastSavePause();
+	expect(puts()).toEqual([]);
+});
+
+test("a card held with the keyboard is put back when its grip loses the focus", async () => {
 	// Arrange
 	serve(INPUT_CARDS);
 	stubDrag();
@@ -3907,13 +3869,14 @@ test("Escape puts a dragged card back, and says where", async () => {
 	await announced("Installed capacity by carrier is at position 2 of 5.");
 
 	// Act
-	await userEvent.keyboard("{Escape}");
+	await userEvent.tab();
 
 	// Assert
 	await announced(
 		"Installed capacity by carrier was put back at position 1 of 5.",
 	);
-	expect(titles()[0]).toBe("Installed capacity by carrier");
+	await pastSavePause();
+	expect(puts()).toEqual([]);
 });
 
 test("a drag after Add card and after Remove announces the list as it is then", async () => {
@@ -4856,12 +4819,19 @@ test("Set up this chart opens the editor, and Full view opens it with the panel 
 
 const CARRIER_WIND = { key: "carrier", operator: "in", values: ["wind"] };
 
+const windowOf = ({ offset, length }: { offset: number; length: number }) => {
+	const labels = current.timesteps ?? LABELS;
+	return { from: labels[offset], to: labels[offset + length - 1] };
+};
+
 const filtered = (
 	filter: readonly object[] = [CARRIER_WIND],
 	window?: { offset: number; length: number },
 ) =>
 	`${PAGE}/default?filter=${encodeURIComponent(JSON.stringify(filter))}${
-		window ? `&window=${encodeURIComponent(JSON.stringify(window))}` : ""
+		window
+			? `&window=${encodeURIComponent(JSON.stringify(windowOf(window)))}`
+			: ""
 	}`;
 
 // A line holds no carrier, so the page's carrier condition leaves it out.
@@ -4979,7 +4949,7 @@ test("a card's filter counts carry the page's conditions too", async () => {
 		expect(body.page_conditions).toEqual([CARRIER_WIND]);
 });
 
-test("the page filter is in the address, kept across dashboards and never saved, and an old link's window is dropped", async () => {
+test("the page filter and window are in the address, kept across dashboards and never saved", async () => {
 	// Arrange
 	dashboards = dashboardsServer([
 		{
@@ -5003,14 +4973,389 @@ test("the page filter is in the address, kept across dashboards and never saved,
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe(`${PAGE}/d2`),
 	);
-	expect(router.state.location.search).toEqual({ filter: [CARRIER_WIND] });
+	expect(router.state.location.search).toEqual({
+		filter: [CARRIER_WIND],
+		window: windowOf(window),
+	});
 	await choose("Marginal cost by carrier", "Duplicate");
 	await pastSavePause();
 	expect(puts()).toHaveLength(1);
 	expect(JSON.stringify(puts()[0]?.body)).not.toMatch(/wind|window|filter":\[/);
 });
 
-test("on a Calliope network the page's conditions are hidden and send nothing", async () => {
+test("the page's window sets a chart over time's window", async () => {
+	// Arrange
+	current = { ...current, component_counts: { loads: 5 } };
+	serve([presetCard("demand")]);
+	const window = { offset: 6, length: 12 };
+
+	// Act
+	await renderWithRouter({ initialLocation: filtered([], window) });
+
+	// Assert
+	await card("Demand over time");
+	await waitFor(() =>
+		expect(
+			windowsSent("Load.p_set").map(({ body }) => body.time),
+		).toContainEqual({ offset: 6, limit: 12 }),
+	);
+	expect(
+		within(await card("Demand over time")).queryByRole("button", {
+			name: "Reset zoom",
+		}),
+	).toBeNull();
+});
+
+test("Reset zoom returns a chart over time to the page's window", async () => {
+	// Arrange
+	current = { ...current, component_counts: { loads: 5 } };
+	serve([presetCard("demand")]);
+	await renderWithRouter({
+		initialLocation: filtered([], { offset: 6, length: 12 }),
+	});
+	const chart = await card("Demand over time");
+	const timeWindow = () =>
+		within(chart).getByRole("button", { name: /^Time window/ });
+	await waitFor(() =>
+		expect(
+			windowsSent("Load.p_set").map(({ body }) => body.time),
+		).toContainEqual({ offset: 6, limit: 12 }),
+	);
+	const pageRange = timeWindow().textContent;
+	await userEvent.click(timeWindow());
+	setWindow("2011-01-02T02:00", "2011-01-02T05:00");
+	const reset = await within(chart).findByRole("button", {
+		name: "Reset zoom",
+	});
+
+	// Act
+	await userEvent.click(reset);
+
+	// Assert
+	await waitFor(() => expect(timeWindow()).toHaveTextContent(pageRange ?? ""));
+	expect(
+		within(chart).queryByRole("button", { name: "Reset zoom" }),
+	).toBeNull();
+});
+
+test.each([
+	[
+		"runs past the network's snapshots",
+		{ from: LABELS[LABELS.length - 2], to: "2099-01-01T00:00" },
+	],
+	["is shorter than a zoom", { from: LABELS[6], to: LABELS[10] }],
+	["ends before it starts", { from: LABELS[12], to: LABELS[6] }],
+	["is not a pair of labels", { offset: 6, length: 12 }],
+	["is a string", "6"],
+])("a page window that %s is ignored", async (_, window) => {
+	// Arrange
+	current = { ...current, component_counts: { loads: 5 } };
+	respond = (body) =>
+		body.group_by?.includes("time") ? answer(body) : tableAnswer(body);
+	serve([
+		presetCard("demand"),
+		{ ...TABLE, columns: [attribute("Generator.p_max_pu")], sort: null },
+	]);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${PAGE}/default?window=${encodeURIComponent(JSON.stringify(window))}`,
+	});
+
+	// Assert
+	await card("Demand over time");
+	await findGrid(await card("p_max_pu by carrier"));
+	await waitFor(() => expect(sent("Load.p_set").length).toBeGreaterThan(0));
+	expect(
+		sent("Load.p_set").every(({ body }) => (body.time?.offset ?? 0) === 0),
+	).toBe(true);
+	expect(sent("Generator.p_max_pu").map(({ body }) => body.time)).toEqual([
+		undefined,
+	]);
+});
+
+test("a chart over time zoomed away then back to an empty page window by hand says the period holds nothing", async () => {
+	// Arrange
+	current = { ...current, component_counts: { loads: 5 } };
+	serve([presetCard("demand")]);
+	respond = (body) => {
+		const answered = answer(body);
+		return JSON.stringify(body).includes("wind") && body.time?.offset === 6
+			? {
+					...answered,
+					series: answered.series.map((series) => ({
+						...series,
+						values: series.values.map(() => null),
+					})),
+				}
+			: answered;
+	};
+	const { router } = await renderWithRouter({
+		initialLocation: filtered([], { offset: 6, length: 12 }),
+	});
+	const chart = await card("Demand over time");
+	await userEvent.click(
+		await within(chart).findByRole("button", { name: /^Time window/ }),
+	);
+	setWindow("2011-01-02T02:00", "2011-01-02T05:00");
+	await waitFor(() =>
+		expect(
+			windowsSent("Load.p_set").map(({ body }) => body.time),
+		).toContainEqual({ offset: 26, limit: 6 }),
+	);
+	await act(async () =>
+		router.navigate({
+			href: filtered([CARRIER_WIND], { offset: 6, length: 12 }),
+		}),
+	);
+	await within(chart).findByRole("img", { name: "Demand over time" });
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: /^Time window/ }),
+	);
+	setWindow("2011-01-01T06:00", "2011-01-01T17:00");
+
+	// Assert
+	expect(
+		await within(chart).findByText("Nothing to show for this period."),
+	).toBeVisible();
+});
+
+test("a chart by a category of a value over time downloads the page window it shows, even one holding no values", async () => {
+	// Arrange
+	current = { ...current, component_counts: { loads: 5 } };
+	serve([presetCard("demand", { x: "bus", type: "column" })]);
+	respond = (body) => {
+		const answered = answer(body);
+		return body.time?.offset === 30
+			? {
+					...answered,
+					series: answered.series.map((series) => ({
+						...series,
+						values: series.values.map(() => null),
+					})),
+				}
+			: answered;
+	};
+	const { router } = await renderWithRouter({
+		initialLocation: filtered([], { offset: 6, length: 12 }),
+	});
+	await waitFor(() => expect(titles()).toHaveLength(1));
+	const chart = await card(titles()[0] as string);
+	await within(chart).findByRole("img");
+	await act(async () =>
+		router.navigate({ href: filtered([], { offset: 30, length: 6 }) }),
+	);
+	await within(chart).findByText("Nothing to chart");
+	expect(
+		within(chart).getByText("Nothing to show for this period."),
+	).toBeVisible();
+
+	// Act
+	await exportAs(chart, "Download CSV");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(sent("Load.p_set").at(-1)?.body.time).toEqual({
+		offset: 30,
+		limit: 6,
+	});
+});
+
+test("a daily chart over time whose new page window holds no values downloads no values", async () => {
+	// Arrange
+	current = { ...current, component_counts: { loads: 5 } };
+	serve([presetCard("demand", { resolution: "daily" })]);
+	respond = (body) => {
+		const answered = answer(body);
+		return body.time?.offset === 6
+			? {
+					...answered,
+					series: answered.series.map((series) => ({
+						...series,
+						values: series.values.map(() => null),
+					})),
+				}
+			: answered;
+	};
+	const { router } = await renderWithRouter({
+		initialLocation: filtered([], { offset: 0, length: 24 }),
+	});
+	await waitFor(() => expect(titles()).toHaveLength(1));
+	const chart = await card(titles()[0] as string);
+	await within(chart).findByRole("img");
+	await act(async () =>
+		router.navigate({ href: filtered([], { offset: 6, length: 6 }) }),
+	);
+	await within(chart).findByText("Nothing to show for this period.");
+
+	// Act
+	await exportAs(chart, "Download CSV");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const lines = (await downloads[0]?.text)?.split("\r\n") ?? [];
+	expect(
+		lines.slice(1).filter((line) => /\d/.test(line.split(",").at(-1) ?? "")),
+	).toEqual([]);
+});
+
+test("a window picked in the toolbar goes into the address", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity")]);
+	const { router } = await renderWithRouter({ initialLocation: filtered([]) });
+	await card("Installed capacity by carrier");
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Act
+	setWindow("2011-01-01T06:00", "2011-01-01T17:00");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toMatchObject({
+			window: windowOf({ offset: 6, length: 12 }),
+		}),
+	);
+});
+
+test("a metric reads the page's window, over time or static, and a count does not", async () => {
+	// Arrange
+	const metric = (id: string, expression: string, aggregate: "sum" | "count") =>
+		({
+			...FILTERED_METRIC,
+			id,
+			label: id,
+			source: {
+				kind: "formula",
+				component_type: "Generator",
+				value: {
+					id: `attribute:${expression}`,
+					name: id,
+					expression,
+					unit: null,
+				},
+				aggregate,
+				filter: null,
+			},
+		}) as Card;
+	serve([
+		metric("Mean p_max_pu", "Generator.p_max_pu", "sum"),
+		metric("Generators with p_max_pu", "Generator.p_max_pu", "count"),
+		metric("Capacity", "Generator.p_nom", "sum"),
+	]);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: filtered([], { offset: 6, length: 12 }),
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			sent("Generator.p_max_pu").map(({ body }) => [body.aggregate, body.time]),
+		).toEqual(
+			expect.arrayContaining([
+				["sum", { offset: 6, limit: 12 }],
+				["count", undefined],
+			]),
+		),
+	);
+	await waitFor(() =>
+		expect(sent("Generator.p_nom").map(({ body }) => body.time)).toContainEqual(
+			{
+				offset: 6,
+				limit: 12,
+			},
+		),
+	);
+});
+
+test("a new page window replaces a chart's own zoom", async () => {
+	// Arrange
+	current = { ...current, component_counts: { loads: 5 } };
+	serve([presetCard("demand")]);
+	const { router } = await renderWithRouter({
+		initialLocation: filtered([], { offset: 6, length: 12 }),
+	});
+	const chart = await card("Demand over time");
+	await userEvent.click(
+		await within(chart).findByRole("button", { name: /^Time window/ }),
+	);
+	setWindow("2011-01-02T02:00", "2011-01-02T05:00");
+	await waitFor(() =>
+		expect(
+			windowsSent("Load.p_set").map(({ body }) => body.time),
+		).toContainEqual({ offset: 26, limit: 6 }),
+	);
+
+	// Act
+	await act(async () =>
+		router.navigate({ href: filtered([], { offset: 30, length: 6 }) }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			windowsSent("Load.p_set").map(({ body }) => body.time),
+		).toContainEqual({ offset: 30, limit: 6 }),
+	);
+	expect(
+		within(await card("Demand over time")).queryByRole("button", {
+			name: "Reset zoom",
+		}),
+	).toBeNull();
+});
+
+test("a page window set to, then cleared from, the chart's first week replaces its own zoom each time", async () => {
+	// Arrange
+	asModelled(
+		Array.from({ length: 720 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	);
+	const { router } = await renderWithRouter({ initialLocation: filtered([]) });
+	const title = "p_max_pu over time, coloured by carrier";
+	const timeWindow = async () =>
+		within(await card(title)).getByRole("button", { name: /^Time window/ });
+	const zoom = async () => {
+		await waitFor(async () =>
+			expect(await timeWindow()).toHaveTextContent("1 Jan – 7 Jan 2011"),
+		);
+		await userEvent.click(await timeWindow());
+		setWindow("2011-01-02T02:00", "2011-01-02T05:00");
+		await waitFor(async () =>
+			expect(await timeWindow()).not.toHaveTextContent("1 Jan – 7 Jan 2011"),
+		);
+	};
+	const firstWeekShown = () =>
+		waitFor(async () =>
+			expect(await timeWindow()).toHaveTextContent("1 Jan – 7 Jan 2011"),
+		);
+	await zoom();
+
+	// Act
+	await act(async () =>
+		router.navigate({ href: filtered([], { offset: 0, length: 168 }) }),
+	);
+
+	// Assert
+	await firstWeekShown();
+	expect(
+		within(await card(title)).queryByRole("button", { name: "Reset zoom" }),
+	).toBeNull();
+
+	// Arrange
+	await zoom();
+
+	// Act
+	await act(async () => router.navigate({ href: filtered([]) }));
+
+	// Assert
+	await firstWeekShown();
+});
+
+test("on a Calliope network the page's conditions are hidden and send nothing, and the time window shows", async () => {
 	// Arrange
 	current = { ...current, framework: "calliope" };
 	serve([presetCard("installed-capacity", { preset: null })]);
@@ -5020,6 +5365,7 @@ test("on a Calliope network the page's conditions are hidden and send nothing", 
 
 	// Assert
 	await card("p_nom by carrier");
+	expect(screen.getByRole("button", { name: /^Time window/ })).toBeVisible();
 	expect(
 		screen.queryByRole("button", { name: /^Filter all cards/ }),
 	).toBeNull();
@@ -5203,6 +5549,35 @@ test("a table of three formulas loads with one request, sorted by its first, lar
 			],
 			group_by: ["carrier"],
 		},
+	]);
+});
+
+test("a table reads the page's window, whether its formula varies over time or not", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([
+		{ ...TABLE, columns: [attribute("Generator.p_max_pu")], sort: null },
+		{
+			...TABLE,
+			id: "static",
+			columns: [attribute("Generator.p_nom")],
+			sort: null,
+		},
+	]);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: filtered([], { offset: 6, length: 12 }),
+	});
+
+	// Assert
+	await findGrid(await card("p_max_pu by carrier"));
+	await findGrid(await card("p_nom by carrier"));
+	expect(sent("Generator.p_max_pu").map(({ body }) => body.time)).toEqual([
+		{ offset: 6, limit: 12 },
+	]);
+	expect(sent("Generator.p_nom").map(({ body }) => body.time)).toEqual([
+		{ offset: 6, limit: 12 },
 	]);
 });
 
@@ -6011,6 +6386,313 @@ test("a formula written again under another name is not added twice", async () =
 	expect(puts()).toEqual([]);
 });
 
+test("Write a formula… on a table refuses a formula over every component or over another component, before it joins the table", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: /Write a formula/ }),
+	);
+	const expression = await screen.findByRole("textbox", { name: "Expression" });
+
+	// Act
+	await userEvent.type(expression, "sum(Generator.p_nom)");
+
+	// Assert
+	expect(
+		await screen.findByText(/^This gives one number, not one per generator/),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+
+	// Act
+	await userEvent.clear(expression);
+	await userEvent.type(expression, "Bus.marginal_price");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			/^This table lists generators, and Bus is another component/,
+		),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("a written formula's column opens again in Edit formula, and the edit replaces it in place under its name", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([
+		{
+			...TABLE,
+			sort: { column: 2, descending: true },
+			row_filter: [{ column: RATIO.id, operator: ">", values: ["0.3"] }],
+		},
+	]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+
+	// Act
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit Cost per efficiency" }),
+	);
+	const expression = await screen.findByRole("textbox", { name: "Expression" });
+	expect(expression).toHaveValue(RATIO.expression);
+	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
+		"Cost per efficiency",
+	);
+	await userEvent.clear(expression);
+	await userEvent.type(expression, "Generator.marginal_cost / Generator.p_nom");
+	const apply = screen.getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Assert
+	await pastSavePause();
+	expect(savedCard("table")).toMatchObject({
+		columns: [
+			attribute("Generator.p_nom"),
+			attribute("Generator.marginal_cost"),
+			{
+				id: "formula:Generator.marginal_cost / Generator.p_nom",
+				name: "Cost per efficiency",
+				expression: "Generator.marginal_cost / Generator.p_nom",
+			},
+		],
+		sort: { column: 2, descending: true },
+		row_filter: [
+			{
+				column: "formula:Generator.marginal_cost / Generator.p_nom",
+				operator: ">",
+				values: ["0.3"],
+			},
+		],
+	});
+});
+
+test("Edit formula refuses a formula another column already has, and keeps Apply off", async () => {
+	// Arrange
+	const capital: Formula = {
+		id: "formula:Generator.capital_cost",
+		name: "Capital",
+		expression: "Generator.capital_cost",
+		unit: null,
+	};
+	respond = tableAnswer;
+	serve([
+		{
+			...TABLE,
+			columns: [attribute("Generator.p_nom"), capital, RATIO],
+		},
+	]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit Cost per efficiency" }),
+	);
+	const expression = await screen.findByRole("textbox", { name: "Expression" });
+
+	// Act
+	await userEvent.clear(expression);
+	await userEvent.type(expression, capital.expression);
+
+	// Assert
+	expect(
+		await screen.findByText("This table already has this formula."),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("Write a formula… on a table allows a reduction over time", async () => {
+	// Arrange
+	current = { ...current, results_run_id: "run-1" };
+	respond = tableAnswer;
+	serve([TABLE]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: /Write a formula/ }),
+	);
+
+	// Act
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Expression" }),
+		"sum(Generator.p, over=time)",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled(),
+	);
+	expect(screen.queryByText(/^This gives one number/)).toBeNull();
+});
+
+test("Write a formula… on a table refuses a measure called with no type unless it reads only the table's component", async () => {
+	// Arrange
+	current = { ...current, results_run_id: "run-1" };
+	respond = tableAnswer;
+	serve([TABLE]);
+	server.use(
+		getPreviewNetworkExpressionMockHandler(),
+		getGetFrameworkMeasuresMockHandler({
+			measures: [
+				measure("supply"),
+				{ ...measure("demand"), component_types: ["Generator", "Link"] },
+			],
+			built_ins: [],
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: /Write a formula/ }),
+	);
+	const expression = await screen.findByRole("textbox", { name: "Expression" });
+
+	// Act
+	await userEvent.type(expression, "supply()");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"supply() also reads components other than generators. Name the component: supply(Generator).",
+		),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+
+	// Act
+	await userEvent.clear(expression);
+	await userEvent.type(expression, "demand()");
+
+	// Assert
+	expect(
+		await screen.findByText(/^demand\(\) also reads components other than/),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("Write a formula… on a table refuses a measure called with no type when it has no rows of the table's component, and keeps an explicit other component refused beside one", async () => {
+	// Arrange
+	current = { ...current, results_run_id: "run-1" };
+	respond = tableAnswer;
+	serve([TABLE]);
+	server.use(
+		getPreviewNetworkExpressionMockHandler(),
+		getGetFrameworkMeasuresMockHandler({
+			measures: [
+				{ ...measure("price"), component_types: ["Bus"] },
+				measure("supply"),
+			],
+			built_ins: [],
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: /Write a formula/ }),
+	);
+	const expression = await screen.findByRole("textbox", { name: "Expression" });
+
+	// Act
+	await userEvent.type(expression, "price()");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			/^This table lists generators, and Bus is another component/,
+		),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+
+	// Act
+	await userEvent.clear(expression);
+	await userEvent.type(expression, "supply() + Bus.marginal_price");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			/^This table lists generators, and Bus is another component/,
+		),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("Edit formula on a saved column the table now refuses keeps Apply off for a new name alone", async () => {
+	// Arrange
+	const refused: Formula = {
+		id: "formula:sum(Generator.p_nom)",
+		name: "All capacity",
+		expression: "sum(Generator.p_nom)",
+		unit: null,
+	};
+	respond = tableAnswer;
+	serve([
+		{
+			...TABLE,
+			columns: [
+				attribute("Generator.p_nom"),
+				attribute("Generator.marginal_cost"),
+				refused,
+			],
+		},
+	]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit All capacity" }),
+	);
+
+	// Act
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Name" }),
+		" renamed",
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(/^This gives one number, not one per generator/),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("a table the server refuses shows the server's reason, not that the request is not valid", async () => {
+	// Arrange
+	respond = () => {
+		throw HttpResponse.json(
+			{
+				type: "/problems/validation-failed",
+				title: "Validation failed",
+				status: 422,
+				detail: "the request is not valid",
+				errors: [
+					{
+						location: "body.group_by",
+						message: "the formula has no components to group",
+					},
+				],
+			},
+			{ status: 422, headers: { "content-type": "application/problem+json" } },
+		);
+	};
+	serve([TABLE]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const table = await card("p_nom and 2 more by carrier");
+	expect(
+		await within(table).findByText("This table could not be worked out"),
+	).toBeVisible();
+	expect(table).toHaveTextContent("the formula has no components to group");
+	expect(table).not.toHaveTextContent("the request is not valid");
+});
+
 test("a new component clears the table's column conditions with its columns", async () => {
 	// Arrange
 	respond = tableAnswer;
@@ -6233,4 +6915,34 @@ test("a table is at least half the grid wide: the Width menu offers nothing narr
 		["3/4", false],
 		["Full", false],
 	]);
+});
+
+test("a chart over time whose page window holds no values says so, and keeps the window", async () => {
+	// Arrange
+	current = { ...current, component_counts: { loads: 5 } };
+	serve([presetCard("demand")]);
+	respond = (body) => ({
+		...answer(body),
+		series: answer(body).series.map((series) => ({
+			...series,
+			values: series.values.map(() => null),
+		})),
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: filtered([], { offset: 6, length: 12 }),
+	});
+
+	// Assert
+	const chart = await card("Demand over time");
+	expect(await within(chart).findByText("Nothing to chart")).toBeVisible();
+	expect(
+		within(chart).getByText("Nothing to show for this period."),
+	).toBeVisible();
+	expect(
+		windowsSent("Load.p_set").every(
+			({ body }) => body.time?.offset === 6 && body.time.limit === 12,
+		),
+	).toBe(true);
 });
