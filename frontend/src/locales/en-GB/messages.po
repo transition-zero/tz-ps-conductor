@@ -3373,10 +3373,6 @@ msgstr "Columns: {name}"
 msgid "Combines each component's ratio, not the ratio of the totals."
 msgstr "Combines each component's ratio, not the ratio of the totals."
 
-#: src/features/shell/network-menu.tsx
-msgid "Coming soon"
-msgstr "Coming soon"
-
 #: src/ui/command.tsx
 msgid "Command palette"
 msgstr "Command palette"
@@ -6360,10 +6356,6 @@ msgstr "Move them to the latest version, or discard them."
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Move to {on}"
 msgstr "Move to {on}"
-
-#: src/features/shell/network-menu.tsx
-msgid "Move to project…"
-msgstr "Move to project…"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Move your changes to {on}"

@@ -755,14 +755,12 @@ test("the ⋯ menu lists the network's actions, with Move to project… disabled
 	expect(items.map((item) => item.textContent)).toEqual([
 		"Rename…",
 		"Make a copy…",
-		"Move to project…Coming soon",
 		"Export as PyPSA NetCDF.nc",
 		"Delete…",
 	]);
 	expect(items.map((item) => item.getAttribute("aria-disabled"))).toEqual([
 		null,
 		null,
-		"true",
 		null,
 		null,
 	]);
