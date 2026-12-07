@@ -565,20 +565,18 @@ export function ComponentsPageCard({
 	const results = globals ?? (constraints ? constraintResults : undefined);
 	const {
 		atRows,
-		statisticSource,
+		rowsNetwork,
 		axis,
 		axisError,
 		outputSeries,
 		shownSeries,
 		shownFields,
 		listed,
-		columnFields,
 		visible,
 		choose,
 		reveal,
 		countShown,
-		shownOutputs,
-		statisticsWait,
+		outputValues,
 		picker,
 	} = useColumnViews({
 		project,
@@ -586,7 +584,6 @@ export function ComponentsPageCard({
 		version,
 		framework,
 		type,
-		componentType,
 		description: description.data,
 		typeItems,
 		fields,
@@ -603,9 +600,9 @@ export function ComponentsPageCard({
 	// A failed refresh keeps the previous read's run, which may be an earlier solve's.
 	const outputRun = atRows.isError
 		? null
-		: statisticSource === undefined
+		: rowsNetwork === undefined
 			? undefined
-			: (statisticSource.results_run_id ?? null);
+			: (rowsNetwork.results_run_id ?? null);
 	const hoverCard = useMemo(
 		(): SeriesCardContext | undefined =>
 			shownVersion === undefined
@@ -623,11 +620,10 @@ export function ComponentsPageCard({
 		[shownVersion, project, name, version, type, axis, axisError, outputRun],
 	);
 	// Results sit beside a field, so only an export holding it waits.
-	const allColumnsWait = statisticsWait || results?.loading === true;
+	const allColumnsWait = results?.loading === true;
 	const shownColumnsWait =
-		statisticsWait ||
-		(results?.loading === true &&
-			Object.keys(results.beside).some((field) => visible.has(field)));
+		results?.loading === true &&
+		Object.keys(results.beside).some((field) => visible.has(field));
 	// A field the grid has no column for is found, and marked, on the row's name.
 	const columnOf = useCallback(
 		(field: string | undefined) =>
@@ -1208,7 +1204,7 @@ export function ComponentsPageCard({
 		if (
 			from !== undefined &&
 			visible.has(from.field.name) &&
-			columnFields.some((each) => each.name === from.field.name) &&
+			shownFields.some((each) => each.name === from.field.name) &&
 			grid.current?.isShown((liveSeriesRow ?? from.row).key) === true
 		)
 			setAddedFocus({
@@ -1455,7 +1451,7 @@ export function ComponentsPageCard({
 	const narrowed = view?.filtered ?? false;
 	const shownColumnCount = countShown(visible);
 	const allColumnCount = countShown(
-		new Set(columnFields.map((each) => each.name)),
+		new Set(shownFields.map((each) => each.name)),
 	);
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) =>
@@ -1659,7 +1655,7 @@ export function ComponentsPageCard({
 									timestepsFailed={axisError !== undefined}
 									label={label}
 									seriesLink={seriesLink}
-									fields={columnFields}
+									fields={shownFields}
 									visible={visible}
 									rows={draftRows}
 									series={shownSeries}
@@ -1706,7 +1702,7 @@ export function ComponentsPageCard({
 									openedSeries={openedSeries}
 									focusCell={focusCell}
 									onFocusCellUsed={onFocusCellUsed}
-									outputs={shownOutputs}
+									outputs={outputValues}
 									{...(results && {
 										beside: results.beside,
 										besideFields: results.besideFields,
@@ -1826,12 +1822,12 @@ export function ComponentsPageCard({
 											(seriesRow ?? panel.series.row).key,
 										)}
 										timesteps={
-											statisticSource === undefined
+											rowsNetwork === undefined
 												? undefined
-												: (statisticSource.timesteps ?? NO_TIMESTEPS)
+												: (rowsNetwork.timesteps ?? NO_TIMESTEPS)
 										}
 										axisError={
-											statisticSource === undefined && atRows.isError
+											rowsNetwork === undefined && atRows.isError
 												? atRows.error
 												: undefined
 										}
@@ -1924,9 +1920,7 @@ export function ComponentsPageCard({
 											headingId={panelHeading}
 											editing={panelScope}
 											seriesAxis={axis?.length ? axis : undefined}
-											axisReading={
-												statisticSource === undefined && !atRows.isError
-											}
+											axisReading={rowsNetwork === undefined && !atRows.isError}
 											axisError={axisError}
 											onAxisRetry={() => void atRows.refetch()}
 											onOpenSeries={(row, field) =>

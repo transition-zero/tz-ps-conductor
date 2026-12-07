@@ -1650,83 +1650,21 @@ export function defaultOutputs(
 // A created row keeps its id through a rename, which changes its key.
 export const tickId = (row: DraftRow) => row.id ?? row.key;
 
-// The prefixes the old app gave a statistic column, so a column choice carries over.
+// The prefixes the old app gave a statistic column. No grid shows one now, and a stored
+// choice that names one drops it.
 const MEASURE = "measure:";
 const CUSTOM = "statistic:";
 
-export type StatisticKind = "measure" | "custom";
-
-export function statisticKind(name: string): StatisticKind | undefined {
-	if (name.startsWith(MEASURE)) return "measure";
-	if (name.startsWith(CUSTOM)) return "custom";
-	return undefined;
-}
-
 export const isStatisticName = (name: string) =>
-	statisticKind(name) !== undefined;
+	name.startsWith(MEASURE) || name.startsWith(CUSTOM);
 
-/** Whether `name` is an output of the type, a member of an output family among them, or a statistic. */
+/** Whether `name` is an output of the type, or a member of an output family. */
 export const isResultColumn = (
 	description: ComponentTypeDescription,
 	name: string,
 ) =>
-	isStatisticName(name) ||
 	description.fields.some((each) => each.is_output && each.name === name) ||
 	outputFamilyOf(description, name) !== undefined;
-
-export const measureColumn = (measure: string) => MEASURE + measure;
-
-export const customColumn = (statistic: string) => CUSTOM + statistic;
-
-// The measure or custom statistic a statistic column reads.
-export const statisticOf = (column: string) =>
-	column.slice(column.indexOf(":") + 1);
-
-export function statisticField(
-	name: string,
-	displayName: string,
-	unit: string,
-	description: string,
-): FieldDescription {
-	return {
-		name,
-		display_name: displayName,
-		...(description !== "" && { description }),
-		value_type: "float",
-		unit: unit === "" ? null : unit,
-		default: null,
-		required: null,
-		series_support: "none",
-		is_output: true,
-		kind: "result",
-		curve: null,
-		references: null,
-		default_rank: null,
-		group: null,
-		paired_input: null,
-	};
-}
-
-// `base` with each of `statistics` over it. `skip` keeps a component's statistics out,
-// not its values in `base`, which the caller leaves out itself.
-export function withStatistics(
-	base: OutputValues,
-	skip: ReadonlySet<string>,
-	...statistics: OutputValues[]
-): OutputValues {
-	const values: Record<
-		string,
-		Readonly<Record<string, number>>
-	> = Object.assign(Object.create(null), base);
-	for (const held of statistics) {
-		for (const [component, byColumn] of Object.entries(held)) {
-			if (!skip.has(component)) {
-				values[component] = { ...values[component], ...byColumn };
-			}
-		}
-	}
-	return values;
-}
 
 // What tells one failed read from another, for telling each once.
 export const signatureOf = (error: unknown) => {

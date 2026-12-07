@@ -554,12 +554,6 @@ msgstr "{0} wide"
 msgid "{0} wide · {1} rows"
 msgstr "{0} wide · {1} rows"
 
-#. placeholder {0}: statistic.name
-#. placeholder {1}: statistic.problem.message
-#: src/features/components/use-statistic-values.ts
-msgid "{0}: {1}"
-msgstr "{0}: {1}"
-
 #. placeholder {0}: measureLabel(i18n, name)
 #: src/features/statistics/use-built-in-statistics.ts
 msgid "{0}: {detail}"
@@ -1403,11 +1397,6 @@ msgstr "{label} operator"
 msgid "{label}, full view"
 msgstr "{label}, full view"
 
-#. placeholder {0}: missing.detail
-#: src/features/components/use-statistic-values.ts
-msgid "{label}: {0}"
-msgstr "{label}: {0}"
-
 #: src/features/visualisation/filters.ts
 msgid "{label}: {answer}"
 msgstr "{label}: {answer}"
@@ -1509,12 +1498,12 @@ msgid "{n, plural, one {# constraint removed} other {# constraints removed}}"
 msgstr "{n, plural, one {# constraint removed} other {# constraints removed}}"
 
 #: src/features/history/compare-table.tsx
-msgid "{n, plural, one {# derived value added} other {# derived values added}}"
-msgstr "{n, plural, one {# derived value added} other {# derived values added}}"
+msgid "{n, plural, one {# custom statistic added} other {# custom statistics added}}"
+msgstr "{n, plural, one {# custom statistic added} other {# custom statistics added}}"
 
 #: src/features/history/compare-table.tsx
-msgid "{n, plural, one {# derived value removed} other {# derived values removed}}"
-msgstr "{n, plural, one {# derived value removed} other {# derived values removed}}"
+msgid "{n, plural, one {# custom statistic removed} other {# custom statistics removed}}"
+msgstr "{n, plural, one {# custom statistic removed} other {# custom statistics removed}}"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "{n, plural, one {every # day} other {every # days}}"
@@ -3938,9 +3927,6 @@ msgstr "Couldn't read the file. Choose it again."
 msgid "Couldn't read the network."
 msgstr "Couldn't read the network."
 
-#: src/features/components/use-column-views.ts
-#: src/features/components/use-statistic-fields.ts
-#: src/features/components/use-statistic-values.ts
 #: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 #: src/features/statistics/use-built-in-statistics.ts
@@ -4081,11 +4067,20 @@ msgstr "Custom statistic deleted"
 msgid "Custom statistic saved"
 msgstr "Custom statistic saved"
 
+#: src/features/history/compare-table.tsx
 #: src/features/statistics/custom-statistics-summary.tsx
 #: src/features/statistics/custom-statistics.tsx
 #: src/features/visualisation/utils.ts
 msgid "Custom statistics"
 msgstr "Custom statistics"
+
+#: src/features/history/compare-table.tsx
+msgid "Custom statistics added"
+msgstr "Custom statistics added"
+
+#: src/features/history/compare-table.tsx
+msgid "Custom statistics removed"
+msgstr "Custom statistics removed"
 
 #: src/features/visualisation/card-editor.tsx
 #: src/features/visualisation/chart-card.tsx
@@ -4300,18 +4295,6 @@ msgstr "Delta"
 #: src/features/map/map-tooltip.tsx
 msgid "Demand"
 msgstr "Demand"
-
-#: src/features/history/compare-table.tsx
-msgid "Derived values"
-msgstr "Derived values"
-
-#: src/features/history/compare-table.tsx
-msgid "Derived values added"
-msgstr "Derived values added"
-
-#: src/features/history/compare-table.tsx
-msgid "Derived values removed"
-msgstr "Derived values removed"
 
 #: src/features/statistics/custom-statistic-panel.tsx
 msgid "description"
@@ -6075,7 +6058,6 @@ msgstr "Loading the map"
 
 #: src/components/set-cells-dialog.tsx
 #: src/features/components/reference-editor.tsx
-#: src/features/components/use-column-views.ts
 #: src/features/palette/command-palette.tsx
 #: src/features/series/series-page.tsx
 #: src/features/statistics/statistics-tab.tsx
@@ -8825,9 +8807,6 @@ msgstr "Started"
 msgid "Starts"
 msgstr "Starts"
 
-#: src/features/components/column-chooser.tsx
-#: src/features/components/component-grid.tsx
-#: src/features/components/use-view-labels.ts
 #: src/features/shell/network-tabs.tsx
 #: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
@@ -10761,10 +10740,6 @@ msgstr "Your draft is as it was. Try again."
 #: src/features/history/compare-table.tsx
 msgid "Your draft's changes don't change anything this comparison lists."
 msgstr "Your draft's changes don't change anything this comparison lists."
-
-#: src/features/components/column-chooser.tsx
-msgid "Your measures"
-msgstr "Your measures"
 
 #: src/features/drafts/use-stale-words.ts
 msgid "Your series edits are on {seriesWere}."
