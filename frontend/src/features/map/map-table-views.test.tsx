@@ -1,5 +1,3 @@
-import { getGetCapabilitiesQueryKey } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
-import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getListComponentsQueryKey } from "@tz-ps-conductor/sdk/generated/components/components";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
@@ -24,6 +22,7 @@ import {
 	vi,
 } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { useSavedViews } from "@/features/components/use-saved-views";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { arrange, field, NETWORK, PYPSA } from "@/test/components";
 import { storeInIndexedDb } from "@/test/indexed-db";
@@ -285,7 +284,6 @@ test.each([
 	["Unit Commitment", /^Unit Commitment/],
 	["Modified", /^Modified/],
 	["Results", /^Results/],
-	["Statistics", /^Statistics/],
 	["Default", /^Default/],
 ])(
 	"%s picked in the Map table shows the Components grid's columns for it, and is the grid's view",
@@ -323,20 +321,27 @@ test("after a solve, Results in the Map table shows each row's outputs", async (
 		within(table()).getByTestId(gridTestId.cell(row, "p_nom_opt"));
 	await waitFor(() => expect(cell("G1")).toHaveTextContent("120"));
 	expect(cell("G2")).toHaveTextContent("100");
+	expect(cell("G1")).toHaveClass("data-grid-output");
+	expect(
+		within(table()).getByTestId(gridTestId.cell("G1", "name")),
+	).not.toHaveClass("data-grid-output");
 });
 
-test("after a solve, Statistics in the Map table shows each row's measure", async () => {
+test("after a solve, the Map table offers no statistic: no view, no column, no chooser group", async () => {
 	// Arrange
 	await openTable();
 
 	// Act
-	await pick(/^Statistics/, table());
+	const menu = await openMenu(table());
 
 	// Assert
-	const cell = (row: string) =>
-		within(table()).getByTestId(gridTestId.cell(row, "measure:curtailment"));
-	await waitFor(() => expect(cell("G1")).toHaveTextContent("5"));
-	expect(cell("G2")).toHaveTextContent("7");
+	expect(
+		menu.queryByRole("menuitemcheckbox", { name: /^Statistics/ }),
+	).toBeNull();
+	expect(leafColumns(table()).filter((id) => id.includes(":"))).toEqual([]);
+	const columns = within(screen.getByRole("dialog", { name: "Columns" }));
+	expect(columns.queryByText("Statistics")).toBeNull();
+	expect(columns.queryByText("Your measures")).toBeNull();
 });
 
 test("a view picked on the Components grid is the Map table's view", async () => {
@@ -359,7 +364,7 @@ test("a view picked on the Components grid is the Map table's view", async () =>
 	expect(leafColumns(table())).toEqual(onGrid);
 });
 
-test("before a solve, Results and Statistics in the Map table cannot be picked, and say a solve shows them", async () => {
+test("before a solve, Results in the Map table cannot be picked, and says a solve shows it", async () => {
 	// Arrange
 	arrangeNetwork(NOT_SOLVED);
 	await openTable();
@@ -368,13 +373,12 @@ test("before a solve, Results and Statistics in the Map table cannot be picked, 
 	const menu = await openMenu(table());
 
 	// Assert
-	for (const view of ["Results", "Statistics"]) {
-		const item = menu.getByRole("menuitemcheckbox", { name: view });
-		expect(item).toHaveAttribute("aria-disabled", "true");
-		expect(item).toHaveAccessibleDescription(
-			"Solve the network to see results.",
-		);
-	}
+	const item = menu.getByRole("menuitemcheckbox", { name: "Results" });
+	expect(item).toHaveAttribute("aria-disabled", "true");
+	expect(item).toHaveAccessibleDescription("Solve the network to see results.");
+	expect(
+		menu.queryByRole("menuitemcheckbox", { name: /^Statistics/ }),
+	).toBeNull();
 });
 
 test("a view saved in the Map table is picked there again, and offered on the Components grid", async () => {
@@ -578,6 +582,119 @@ test("on an earlier version, the View menu waits for the framework's types", asy
 	);
 });
 
+test("on an earlier version, a saved view that names statistics is kept until the framework's types are read, then rewritten", async () => {
+	// Arrange
+	const toNode = (type: string) => ({
+		kind: "component" as const,
+		component_types: [type],
+		type_from_field: null,
+		component_type: null,
+		strength: null,
+		also_catalogue: false,
+	});
+	arrange({
+		fields: {
+			generators: FIELDS.map((each) =>
+				each.name === "bus" || each.name === "carrier"
+					? {
+							...each,
+							references: toNode(each.name === "bus" ? "Bus" : "Carrier"),
+						}
+					: each,
+			),
+		},
+		rows: { generators: ROWS },
+		outputs: { generators: SOLVED },
+		resultsRunId: "run-1",
+	});
+	localStorage.setItem(
+		"conductor:column-views",
+		JSON.stringify({
+			state: {
+				views: {
+					"pypsa:generators": [
+						{ name: "Stats", columns: ["measure:supply", "carrier"] },
+					],
+				},
+			},
+			version: 1,
+		}),
+	);
+	await useSavedViews.persist.rehydrate();
+	const stored = () =>
+		JSON.parse(localStorage.getItem("conductor:column-views") ?? "{}").state
+			?.views["pypsa:generators"];
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await held;
+			return { items: PYPSA };
+		}),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v6/map`,
+	});
+	await screen.findByTestId("map");
+	await showGenerators();
+	await waitFor(() =>
+		expect(
+			queryClient
+				.getQueriesData({
+					queryKey: getListComponentsQueryKey("gb", "zonal", "generators"),
+				})
+				.some(([, data]) => data !== undefined),
+		).toBe(true),
+	);
+	await act(async () => new Promise((done) => setTimeout(done, 50)));
+
+	// Assert
+	expect(stored()).toEqual([
+		{ name: "Stats", columns: ["measure:supply", "carrier"] },
+	]);
+
+	// Act
+	await act(async () => release());
+
+	// Assert
+	await waitFor(() =>
+		expect(stored()).toEqual([{ name: "Stats", columns: ["carrier"] }]),
+	);
+});
+
+test("on an earlier version, a stored choice of identity columns and statistics shows the defaults while the framework's types are read", async () => {
+	// Arrange
+	localStorage.setItem(
+		"conductor.columns.pypsa/generators",
+		JSON.stringify(["bus", "measure:supply"]),
+	);
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await held;
+			return { items: PYPSA };
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v6/map` });
+	await screen.findByTestId("map");
+
+	// Act
+	await showGenerators();
+
+	// Assert
+	await within(table()).findByTestId(gridTestId.cell("G1", "name"));
+	expect(leafColumns(table())).toContain("p_nom");
+	await act(async () => release());
+	await waitFor(() =>
+		expect(viewButton(table())).toHaveAccessibleName("Columns: Default"),
+	);
+});
+
 test("on an earlier version, a failed read of the framework's types leaves the rows and disables the View menu, saying why", async () => {
 	// Arrange
 	server.use(
@@ -698,46 +815,29 @@ test("a failed re-read of the rows keeps the Map table's rows", async () => {
 	).toBeInTheDocument();
 });
 
-test("with the Map table closed, nothing is read again for its statistics", async () => {
+test("the Map table reads no measures and no custom statistics", async () => {
 	// Arrange
-	vi.useFakeTimers({ shouldAdvanceTime: true });
-	server.use(
-		getQueryRunMeasuresMockHandler(async ({ request }) => {
-			const body = (await request.json()) as MeasureQuery;
-			return {
-				...runMeasures(body.measures ?? []),
-				measures_computing: ["curtailment"],
-			};
-		}),
-	);
 	const asked: string[] = [];
 	const listen = ({ request }: { request: Request }) => {
 		const url = new URL(request.url);
 		if (
 			url.pathname.endsWith("/frameworks/pypsa/measures") ||
 			url.pathname.endsWith("/measures:query") ||
-			url.pathname.endsWith("/results/derived-values") ||
-			(url.pathname.endsWith("/networks/zonal") &&
-				url.searchParams.has("version"))
+			url.pathname.endsWith("/results/derived-values")
 		)
 			asked.push(`${request.method} ${url.pathname}${url.search}`);
 	};
 	server.events.on("request:start", listen);
 	onTestFinished(() => server.events.removeListener("request:start", listen));
-	const { queryClient } = await openTable();
-	await pick(/^Statistics/, table());
-	await waitFor(() =>
-		expect(asked.some((each) => each.endsWith("/measures:query"))).toBe(true),
-	);
-	await userEvent.click(
-		within(table()).getByRole("button", { name: "Close table" }),
-	);
-	await act(async () => vi.advanceTimersByTimeAsync(10));
-	asked.length = 0;
+	await openTable();
 
 	// Act
-	await act(async () => queryClient.invalidateQueries());
-	await act(async () => vi.advanceTimersByTimeAsync(15_000));
+	await pick(/^Results/, table());
+	await waitFor(() =>
+		expect(
+			within(table()).getByTestId(gridTestId.cell("G1", "p_nom_opt")),
+		).toHaveTextContent("120"),
+	);
 
 	// Assert
 	expect(asked).toEqual([]);
@@ -767,32 +867,4 @@ test("on an earlier version, a re-read of the rows that is not found keeps the M
 	expect(
 		within(table()).getByTestId(gridTestId.cell("G1", "name")),
 	).toBeInTheDocument();
-});
-
-test("a statistics read that fails after the Map table closes tells nothing", async () => {
-	// Arrange
-	const { queryClient } = await openTable();
-	await userEvent.click(
-		within(table()).getByRole("button", { name: "Close table" }),
-	);
-	server.use(
-		getGetCapabilitiesMockHandler(() => {
-			throw HttpResponse.json(
-				{ type: "about:blank", title: "Down", status: 503 },
-				{ status: 503 },
-			);
-		}),
-	);
-
-	// Act
-	await act(async () =>
-		queryClient.refetchQueries({ queryKey: getGetCapabilitiesQueryKey() }),
-	);
-	await act(async () => new Promise((done) => setTimeout(done, 100)));
-
-	// Assert
-	expect(queryClient.getQueryState(getGetCapabilitiesQueryKey())?.status).toBe(
-		"error",
-	);
-	expect(screen.queryByText("Couldn't read the statistics.")).toBeNull();
 });

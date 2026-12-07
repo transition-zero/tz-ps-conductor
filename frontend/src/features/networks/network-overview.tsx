@@ -12,6 +12,7 @@ import { NetworkFacts } from "@/features/networks/network-facts";
 import { OverviewHeader } from "@/features/networks/overview-header";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { VersionHistory } from "@/features/networks/version-history";
+import { StatisticsCard } from "@/features/statistics/statistics-card";
 import { isApiNotFound } from "@/lib/errors";
 
 export function NetworkOverview({
@@ -60,6 +61,11 @@ export function NetworkOverview({
 				<div className="flex w-full min-w-0 flex-1 flex-col gap-4">
 					{version === undefined && <ImportedTile network={network} />}
 					<NetworkCard network={network} version={version} />
+					<StatisticsCard
+						key={`${project}/${name}/${version ?? ""}/${network.results_run_id}`}
+						network={network}
+						version={version}
+					/>
 					<ConstraintsCard network={network} version={version} />
 					<VersionHistory network={network} version={version} />
 				</div>

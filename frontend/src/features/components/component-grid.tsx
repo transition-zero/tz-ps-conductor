@@ -24,6 +24,7 @@ import {
 	type DataGridHandle,
 	type DataGridMenuItem,
 	type DataGridProps,
+	OUTPUT_CELL_CLASS,
 } from "@/components/data-grid";
 import { BoolEditor } from "@/features/components/bool-editor";
 import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
@@ -48,7 +49,6 @@ import {
 	hasNoValue,
 	headerWidth,
 	isSet,
-	isStatisticName,
 	isTrueFalse,
 	type OutputValues,
 	requiredEmpty,
@@ -59,12 +59,19 @@ import {
 	type TypeSeries,
 	tickId,
 } from "@/features/components/utils";
+import {
+	breaksInCell,
+	isExpressionField,
+	isMultilineField,
+} from "@/features/constraints/constraint-fields";
+import type { ExpressionMarks } from "@/features/constraints/use-constraint-marks";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
 	type BatchRefusal,
 	shownOrEmpty,
 	shownValue,
 } from "@/features/drafts/utils";
+import { ExpressionText } from "@/features/expressions/expression-text";
 import { FieldHelp } from "@/features/forms/field-help";
 import { hasFieldHelp } from "@/features/forms/utils";
 import { cssColour } from "@/features/networks/utils";
@@ -76,7 +83,14 @@ import type { seriesPageLink } from "@/features/shell/tab-links";
 import { unboundedAsNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
-import { ChartLineIcon, PlusIcon, Undo2Icon } from "@/ui/icons";
+import {
+	ChartLineIcon,
+	CircleAlertIcon,
+	PlusIcon,
+	TriangleAlertIcon,
+	Undo2Icon,
+} from "@/ui/icons";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 export interface ComponentGridProps
 	extends Pick<
@@ -90,6 +104,8 @@ export interface ComponentGridProps
 		| "clearOf"
 	> {
 	label: string;
+	// The url token of the type shown.
+	type: string;
 	fields: readonly FieldDescription[];
 	visible: ReadonlySet<string>;
 	rows: DraftRow[];
@@ -137,6 +153,10 @@ export interface ComponentGridProps
 	besideFields?: readonly FieldDescription[];
 	nameNote?: (row: DraftRow) => ReactNode;
 	onOpenSeries?: (row: DraftRow, field: FieldDescription) => void;
+	// Enter or a double-click on an expression or multi-line text the cell does not edit.
+	onOpenInForm?: (row: DraftRow, field: string) => void;
+	// The server check's problems with a row's expression, drawn on its cell.
+	expressionMarks?: ExpressionMarks;
 	// Previews a series' chip on hover and focus.
 	seriesCard?: SeriesCardContext;
 	// Offers "Add series" on an empty cell of a field that takes one.
@@ -261,6 +281,63 @@ function Missing({ message, titled }: { message: string; titled: boolean }) {
 			<span className="text-foreground-faint">—</span>
 			<span className="sr-only">{message}</span>
 		</span>
+	);
+}
+
+const ExpressionMarksContext = createContext<ExpressionMarks | undefined>(
+	undefined,
+);
+
+function ExpressionCell({ row, text }: { row: DraftRow; text: string }) {
+	const { t } = useLingui();
+	const problems = use(ExpressionMarksContext)?.(row);
+	const error = problems?.some(({ severity }) => severity === "error");
+	return (
+		<Tooltip>
+			<TooltipTrigger
+				render={<span className="block min-w-0 truncate font-mono" />}
+			>
+				{problems !== undefined && (
+					<span
+						aria-hidden
+						className={cn(
+							"pointer-events-none absolute inset-y-0 start-0 w-0.5",
+							error ? "bg-destructive" : "bg-warning",
+						)}
+					/>
+				)}
+				<ExpressionText text={text} />
+				{problems?.map(({ severity, message, position }) => (
+					<span key={`${severity}:${position}:${message}`} className="sr-only">
+						{severity === "error"
+							? t`Error: ${message}`
+							: t`Warning: ${message}`}
+					</span>
+				))}
+			</TooltipTrigger>
+			<TooltipContent className="flex max-w-xl flex-col gap-1.5 font-mono break-all whitespace-pre-wrap">
+				{text}
+				{problems?.map(({ severity, message, position }) => {
+					const Icon =
+						severity === "error" ? CircleAlertIcon : TriangleAlertIcon;
+					return (
+						<span
+							key={`${severity}:${position}:${message}`}
+							className="flex items-start gap-1.5 font-sans"
+						>
+							<Icon
+								aria-hidden
+								className={cn(
+									"mt-px size-3.5 shrink-0",
+									severity === "error" ? "text-destructive" : "text-warning",
+								)}
+							/>
+							{message}
+						</span>
+					);
+				})}
+			</TooltipContent>
+		</Tooltip>
 	);
 }
 
@@ -448,11 +525,6 @@ function exportValue(
 	return null;
 }
 
-// A statistic is headed by its display name; its prefixed column name heads its CSV
-// column, which the import then knows to ignore.
-const headerOf = (field: FieldDescription) =>
-	isStatisticName(field.name) ? field.display_name : field.name;
-
 // The ⓘ, and the series badge: 40px of icon, padding and border around a "1,234 series"
 // label.
 const besideName = (field: FieldDescription, counted: number) =>
@@ -474,7 +546,8 @@ function DraftedCell({
 	field: string;
 	label: string;
 	numeric: boolean;
-	saved: string;
+	// None where the cell's own hover card shows it whole.
+	saved: string | undefined;
 	// Revert takes back component edits only.
 	revertible?: boolean;
 	children: ReactNode;
@@ -565,13 +638,14 @@ function NameCell({
 	);
 }
 
-// A cell holds a series, a curve or an output, none of which it edits, and a row the
-// draft deletes edits nothing.
-function editableIn(field: FieldDescription, series: TypeSeries) {
+// A cell holds a series, a curve, an output or text over several lines, none of which
+// it edits, and a row the draft deletes edits nothing.
+function editableIn(field: FieldDescription, series: TypeSeries, type: string) {
 	return (row: DraftRow) => {
 		const value = row.body[field.name];
 		return (
 			!field.is_output &&
+			!breaksInCell(type, field.name, value) &&
 			row.status !== "deleted" &&
 			stepsOf(series, field.name, row.key) === undefined &&
 			(typeof value !== "object" || value === null)
@@ -581,6 +655,7 @@ function editableIn(field: FieldDescription, series: TypeSeries) {
 
 export function ComponentGrid({
 	label,
+	type,
 	fields,
 	visible,
 	rows,
@@ -606,6 +681,7 @@ export function ComponentGrid({
 	onRestoreRow,
 	rowMenuItems,
 	deletedReference,
+	expressionMarks,
 	focusCell,
 	onFocusCellUsed,
 	identity,
@@ -613,6 +689,7 @@ export function ComponentGrid({
 	besideFields,
 	nameNote,
 	onOpenSeries,
+	onOpenInForm,
 	seriesCard,
 	onAddSeries,
 	opensSeries: chipOpens,
@@ -721,6 +798,8 @@ export function ComponentGrid({
 				revert: () => {},
 				revertible: () => false,
 				rename: undefined,
+				deleteRows: undefined,
+				restoreRow: undefined,
 				retry: () => {},
 			},
 		[lastScope],
@@ -737,6 +816,10 @@ export function ComponentGrid({
 	useLayoutEffect(() => {
 		addSeries.current = onAddSeries;
 	}, [onAddSeries]);
+	const openInForm = useRef(onOpenInForm);
+	useLayoutEffect(() => {
+		openInForm.current = onOpenInForm;
+	}, [onOpenInForm]);
 	const menuItems = useMemo(() => {
 		const range = writes?.menuItems;
 		if (range === undefined && rowMenuItems === undefined) return undefined;
@@ -851,12 +934,17 @@ export function ComponentGrid({
 			(row.status === undefined || row.status === "updated") &&
 			stepsOf(draftSeries, field.name, row.key) !== undefined;
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
-			const canEdit = editableIn(field, series);
+			const canEdit = editableIn(field, series, type);
+			const editsInCell = (row: DraftRow) =>
+				scope.current !== undefined &&
+				canEdit(row) &&
+				scope.current.editable(row);
+			const expression = isExpressionField(type, field.name);
 			const counted = seriesCounts.get(field.name) ?? 0;
 			const isBool = isTrueFalse(field);
 			return {
 				colId: field.name,
-				headerName: headerOf(field),
+				headerName: field.name,
 				headerHint: field.display_name,
 				exportHeader: field.name,
 				...(counted > 0 && {
@@ -882,7 +970,7 @@ export function ComponentGrid({
 					headerEnd: (
 						<FieldHelp
 							label={field.display_name}
-							attribute={isStatisticName(field.name) ? undefined : field.name}
+							attribute={field.name}
 							unit={field.unit}
 							description={field.description}
 						/>
@@ -935,6 +1023,8 @@ export function ComponentGrid({
 					const plain =
 						cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
+						) : expression ? (
+							<ExpressionCell row={data} text={cell.text} />
 						) : cell.kind === "series" ? (
 							<span
 								data-slot="series-cell"
@@ -1020,7 +1110,7 @@ export function ComponentGrid({
 							field={field.name}
 							label={field.display_name}
 							numeric={numeric}
-							saved={savedText(field, data, held)}
+							saved={expression ? undefined : savedText(field, data, held)}
 							revertible={!held}
 						>
 							{value}
@@ -1037,19 +1127,30 @@ export function ComponentGrid({
 				numeric: isNumeric(field),
 				nameAtStart: true,
 				hide: !visible.has(field.name),
-				initialWidth: columnWidth(headerOf(field), besideName(field, counted)),
-				minWidth: headerWidth(headerOf(field), besideName(field, counted)),
-				...(field.is_output && { cellClass: "text-foreground-secondary" }),
+				initialWidth: columnWidth(field.name, besideName(field, counted)),
+				minWidth: headerWidth(field.name, besideName(field, counted)),
+				...(field.is_output && {
+					cellClass: `${OUTPUT_CELL_CLASS} text-foreground-secondary`,
+				}),
+				...((expression || isMultilineField(type, field.name)) && {
+					onOpen: (row: DraftRow) => {
+						if (!editsInCell(row)) openInForm.current?.(row, field.name);
+					},
+				}),
 				...(editable && {
-					editable: (row: DraftRow) =>
-						scope.current !== undefined && canEdit(row),
+					editable: editsInCell,
 					editor: isBool ? BoolEditor : FieldEditor,
 				}),
 				...(editable &&
 					isBool && {
 						onSpace: (row: DraftRow) => {
 							const edit = scope.current?.edit;
-							if (edit === undefined || !canEdit(row)) return false;
+							if (
+								edit === undefined ||
+								!canEdit(row) ||
+								scope.current?.editable(row) === false
+							)
+								return false;
 							const value = missing(field, row)
 								? undefined
 								: isSet(row.body, field.name)
@@ -1063,8 +1164,7 @@ export function ComponentGrid({
 		};
 		const groups: DataGridColumnGroup<DraftRow>[] = [];
 		for (const field of shownFields) {
-			const statistic = isStatisticName(field.name);
-			const key = statistic ? "statistics" : (field.group ?? "other");
+			const key = field.group ?? "other";
 			const own = [
 				fieldColumn(field),
 				...(beside?.[field.name] ?? []).map((column) => ({
@@ -1077,9 +1177,7 @@ export function ComponentGrid({
 			else {
 				groups.push({
 					groupId: key,
-					headerName: statistic
-						? t`Statistics`
-						: labels[field.group ?? "other"],
+					headerName: labels[field.group ?? "other"],
 					band: (field.group && GROUP_BANDS[field.group]) ?? GREY_BAND,
 					children: own,
 				});
@@ -1097,7 +1195,8 @@ export function ComponentGrid({
 								...column,
 								editable: (row: DraftRow) =>
 									row.status !== "deleted" &&
-									scope.current?.rename !== undefined,
+									scope.current?.rename !== undefined &&
+									scope.current.editable(row),
 								editor: NameEditor,
 							}
 						: column,
@@ -1127,7 +1226,9 @@ export function ComponentGrid({
 						cellClass: "font-medium",
 						...(editable && {
 							editable: (row: DraftRow) =>
-								row.status !== "deleted" && scope.current?.rename !== undefined,
+								row.status !== "deleted" &&
+								scope.current?.rename !== undefined &&
+								scope.current.editable(row),
 							editor: NameEditor,
 						}),
 					} satisfies DataGridColumn<DraftRow>,
@@ -1153,49 +1254,52 @@ export function ComponentGrid({
 		opensSeries,
 		addsSeries,
 		seriesLink,
+		type,
 	]);
 
 	return (
 		<DeletedReferenceContext value={deletedReference}>
-			<SeriesCardSource value={seriesCard}>
-				<SeriesOpensContext value={chipOpens}>
-					<SeriesOpenedContext value={openedSeries}>
-						<EditScopeContext value={editorScope}>
-							<SetCellsContext value={writes?.set}>
-								<DataGrid<DraftRow>
-									{...grid}
-									ref={ref}
-									aria-label={label}
-									look="sheet"
-									fitContent
-									framed={false}
-									columns={columns}
-									rows={shownRows}
-									rowId={rowId}
-									rowClasses={shownClasses}
-									uncounted={isDeleted}
-									quickFilter={quickFilter}
-									rowFilter={rowFilter}
-									onShownChange={onShownChange}
-									noRows={noRows}
-									focusCell={focusCell}
-									onSelectionChange={onSelectionChange}
-									onShownSelectionChange={onShownSelectionChange}
-									selected={onSelectionChange && tickedKeys}
-									cellRange
-									onCellRangeClear={writes?.clear}
-									onCellRangeFillDown={writes?.fillDown}
-									onCellRangeSpace={writes?.space}
-									onPaste={writes?.paste}
-									menuItems={menuItems}
-									onFocusCellUsed={onFocusCellUsed}
-								/>
-							</SetCellsContext>
-							{writes?.dialog}
-						</EditScopeContext>
-					</SeriesOpenedContext>
-				</SeriesOpensContext>
-			</SeriesCardSource>
+			<ExpressionMarksContext value={expressionMarks}>
+				<SeriesCardSource value={seriesCard}>
+					<SeriesOpensContext value={chipOpens}>
+						<SeriesOpenedContext value={openedSeries}>
+							<EditScopeContext value={editorScope}>
+								<SetCellsContext value={writes?.set}>
+									<DataGrid<DraftRow>
+										{...grid}
+										ref={ref}
+										aria-label={label}
+										look="sheet"
+										fitContent
+										framed={false}
+										columns={columns}
+										rows={shownRows}
+										rowId={rowId}
+										rowClasses={shownClasses}
+										uncounted={isDeleted}
+										quickFilter={quickFilter}
+										rowFilter={rowFilter}
+										onShownChange={onShownChange}
+										noRows={noRows}
+										focusCell={focusCell}
+										onSelectionChange={onSelectionChange}
+										onShownSelectionChange={onShownSelectionChange}
+										selected={onSelectionChange && tickedKeys}
+										cellRange
+										onCellRangeClear={writes?.clear}
+										onCellRangeFillDown={writes?.fillDown}
+										onCellRangeSpace={writes?.space}
+										onPaste={writes?.paste}
+										menuItems={menuItems}
+										onFocusCellUsed={onFocusCellUsed}
+									/>
+								</SetCellsContext>
+								{writes?.dialog}
+							</EditScopeContext>
+						</SeriesOpenedContext>
+					</SeriesOpensContext>
+				</SeriesCardSource>
+			</ExpressionMarksContext>
 		</DeletedReferenceContext>
 	);
 }

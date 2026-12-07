@@ -33,6 +33,7 @@ import { emptyDraft } from "@/features/drafts/draft";
 import { DRAFT_STORE } from "@/features/drafts/store";
 import { arrange, NETWORK } from "@/test/components";
 import { storeInIndexedDb } from "@/test/indexed-db";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	fireEvent,
@@ -76,6 +77,7 @@ const PROJECTS = [
 );
 
 beforeEach(() => {
+	overviewReads();
 	server.use(
 		getGetProjectMockHandler(
 			({ params }) =>

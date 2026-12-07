@@ -28,6 +28,7 @@ import {
 	vi,
 } from "vitest";
 import { useNewNetwork } from "@/features/networks/use-new-network";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -111,6 +112,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+	overviewReads();
 	useNewNetwork.setState(useNewNetwork.getInitialState());
 });
 

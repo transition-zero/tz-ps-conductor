@@ -11,6 +11,8 @@ import { ProjectMenuDialogs } from "@/features/projects/project-menu";
 import { CancelSolve } from "@/features/runs/cancel-solve";
 import { ShellFrame } from "@/features/shell/shell-frame";
 import { ShellNotFound } from "@/features/shell/shell-not-found";
+import { CustomStatisticPanel } from "@/features/statistics/custom-statistic-panel";
+import { DeleteCustomStatisticDialog } from "@/features/statistics/delete-custom-statistic-dialog";
 import { WelcomeDialog } from "@/features/welcome/welcome-dialog";
 
 // The router draws a not-found in place of this route's component, so it draws the
@@ -29,6 +31,8 @@ export const Route = createFileRoute("/_shell")({
 			<ComponentInspector />
 			<CancelSolve />
 			<ExportTrackers />
+			<CustomStatisticPanel />
+			<DeleteCustomStatisticDialog />
 			<WelcomeDialog />
 		</ShellFrame>
 	),

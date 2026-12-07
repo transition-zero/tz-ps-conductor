@@ -4,7 +4,11 @@ import type {
 	GlobalConstraintResult,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { createElement, type ReactNode, useMemo } from "react";
-import type { DataGridCellProps, DataGridColumn } from "@/components/data-grid";
+import {
+	type DataGridCellProps,
+	type DataGridColumn,
+	OUTPUT_CELL_CLASS,
+} from "@/components/data-grid";
 import { GlobalConstraintFigure } from "@/features/constraints/global-constraint-figure";
 import { NotApplied } from "@/features/constraints/not-applied";
 import { useNetworkResults } from "@/features/constraints/use-network-results";
@@ -111,7 +115,7 @@ export function useGlobalConstraintResults({
 				numeric: field !== "binding",
 				initialWidth: 120,
 				minWidth: 100,
-				cellClass: "text-foreground-secondary",
+				cellClass: `${OUTPUT_CELL_CLASS} text-foreground-secondary`,
 			}),
 		);
 		return { [BESIDE]: columns };

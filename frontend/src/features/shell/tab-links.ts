@@ -25,6 +25,10 @@ export function tabLinks(
 				to: "/projects/$project/networks/$name/components",
 				params,
 			}),
+			statistics: linkOptions({
+				to: "/projects/$project/networks/$name/statistics",
+				params,
+			}),
 			visualisation: linkOptions({
 				to: "/projects/$project/networks/$name/visualisation",
 				params,
@@ -45,6 +49,10 @@ export function tabLinks(
 		}),
 		components: linkOptions({
 			to: "/projects/$project/networks/$name/versions/$version/components",
+			params: at,
+		}),
+		statistics: linkOptions({
+			to: "/projects/$project/networks/$name/versions/$version/statistics",
 			params: at,
 		}),
 		visualisation: linkOptions({
@@ -73,6 +81,25 @@ export function componentTypeLink(
 				to: "/projects/$project/networks/$name/versions/$version/components/$type",
 				params: { project, name, version, type },
 				search,
+			});
+}
+
+export function statisticsLink(
+	project: string,
+	name: string,
+	version: string | null,
+	group?: string,
+) {
+	return version === null
+		? linkOptions({
+				to: "/projects/$project/networks/$name/statistics",
+				params: { project, name },
+				search: { group },
+			})
+		: linkOptions({
+				to: "/projects/$project/networks/$name/versions/$version/statistics",
+				params: { project, name, version },
+				search: { group },
 			});
 }
 

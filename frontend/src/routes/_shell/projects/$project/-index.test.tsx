@@ -45,6 +45,7 @@ import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
 import { isActivityRead } from "@/test/activity";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import { overviewReads } from "@/test/overview-reads";
 import { queryObserversNotified } from "@/test/query";
 import {
 	act,
@@ -88,6 +89,7 @@ let runRequests: number;
 let projectReads: number;
 
 beforeEach(() => {
+	overviewReads();
 	projects = [
 		getGetProjectResponseMock({ name: "Taken", network_count: 0 }),
 		getGetProjectResponseMock({ name: "Aurelia", network_count: 3 }),

@@ -34,6 +34,7 @@ import {
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { isActivityRead } from "@/test/activity";
 import { heardElsewhere } from "@/test/other-tabs";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -703,6 +704,7 @@ test("a network's bus count opens its buses, and the rest of its row opens the n
 		getGetNetworkMockHandler(),
 		declared("buses", "lines", "generators"),
 	);
+	overviewReads();
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const networks = await section("Networks");
 	expect(await networks.findByRole("link", { name: "3" })).toHaveAttribute(
@@ -1255,6 +1257,7 @@ test("Make a copy in Quick look closes it and opens Make a copy for the network"
 test("Open in Quick look goes to the network, and Open map to its map", async () => {
 	// Arrange
 	serveQuickLook();
+	overviewReads();
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const drawer = await quickLookFromInfo();
 	expect(drawer.getByRole("link", { name: "Open map" })).toHaveAttribute(

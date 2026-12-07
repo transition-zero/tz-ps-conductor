@@ -1024,7 +1024,7 @@ test("a time window on the chart scrolls the values to its first step, and the w
 
 // The network as the latest read and a read at a named version answer it.
 function networkReads(
-	latest: { timesteps: string[] },
+	latest: { timesteps: string[]; version_id?: string },
 	atVersion: { timesteps: string[] } | "fails",
 	extra: Record<string, unknown> = {},
 ) {
@@ -1046,7 +1046,8 @@ function networkReads(
 	server.use(
 		getGetNetworkMockHandler(({ request }) => {
 			const asked = new URL(request.url).searchParams.get("version");
-			if (asked === null) return network(latest.timesteps, "v7");
+			if (asked === null)
+				return network(latest.timesteps, latest.version_id ?? "v7");
 			if (failing)
 				throw HttpResponse.json(
 					{
@@ -1192,6 +1193,40 @@ test("an output's hover card shows the latest run's figures, and its panel then 
 	await within(shown).findByRole("grid", { name: "Values of p" });
 	expect(statistic(shown, "Max")).toBe("300");
 	expect(reads).toHaveLength(1);
+});
+
+test("an output's hover card reads the network at the rows' version, though the network has moved past it", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		outputs: { generators: SOLVED },
+		columns: { generators: FIELDS.map((each) => each.name) },
+		status: "succeeded",
+		resultsRunId: "run12345678",
+		timesteps: LABELS,
+	});
+	countReads(getGetNetworkOutputSeriesMockHandler, [100, 200, 300]);
+	networkReads(
+		{ timesteps: ["2019-01-08 00:00"], version_id: "v8" },
+		{ timesteps: LABELS },
+		{ status: "succeeded", results_run_id: "run12345678" },
+	);
+	await open();
+
+	// Act
+	await user.hover(chip("Z2 wind", "p"));
+
+	// Assert
+	const card = await waitFor(() => {
+		const found = document.querySelector<HTMLElement>(
+			"[data-slot=series-card]",
+		);
+		expect(found).not.toBeNull();
+		return found as HTMLElement;
+	});
+	await within(card).findByText("200", { selector: "dd" });
 });
 
 test("an output whose run cannot be read still shows its values", async () => {

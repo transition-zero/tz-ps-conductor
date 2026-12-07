@@ -48,6 +48,7 @@ import {
 	storeInIndexedDb,
 } from "@/test/indexed-db";
 import { installMultipartFormData } from "@/test/multipart-form-data";
+import { overviewReads } from "@/test/overview-reads";
 import { queryObserversNotified } from "@/test/query";
 import {
 	act,
@@ -160,6 +161,7 @@ let current: string;
 let batches: { body: ComponentBatch; ifMatch: string | null }[];
 let solves: { body: RunCreate | null; ifMatch: string | null }[];
 beforeEach(() => {
+	overviewReads();
 	onMac.value = true;
 	current = "v7";
 	batches = [];

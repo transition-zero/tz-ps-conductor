@@ -32,6 +32,7 @@ import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, CALLIOPE, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -196,6 +197,7 @@ function setUp({
 }
 
 beforeEach(() => {
+	overviewReads();
 	localStorage.clear();
 	asked = [];
 	setUp();

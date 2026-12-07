@@ -45,6 +45,7 @@ import {
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { deleteInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	cleanup,
@@ -93,6 +94,7 @@ function problem(status: number, type: string, detail: string) {
 }
 
 beforeEach(() => {
+	overviewReads();
 	// A row from today shows a time rather than its date, so no fixture may fall on today.
 	vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
 	vi.setSystemTime(new Date(2027, 0, 15, 12));

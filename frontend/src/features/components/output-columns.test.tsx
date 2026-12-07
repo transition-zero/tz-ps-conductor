@@ -190,6 +190,21 @@ test("on a solved version an output shown beside the inputs sits beside the inpu
 	expect(cell("Z1 wind", "p")).toHaveTextContent("24 steps");
 });
 
+test("an output cell carries the output fill and an input cell and a header do not", async () => {
+	// Arrange
+	// Act
+	await open(SOLVED);
+
+	// Assert
+	expect(cell("Z1 wind", "p_nom_opt")).toHaveClass("data-grid-output");
+	expect(cell("Z1 wind", "p")).toHaveClass("data-grid-output");
+	expect(cell("Z1 wind", "p_nom")).not.toHaveClass("data-grid-output");
+	expect(cell("Z1 wind", "name")).not.toHaveClass("data-grid-output");
+	for (const header of screen.getAllByRole("columnheader")) {
+		expect(header).not.toHaveClass("data-grid-output");
+	}
+});
+
 test("an output held for a label sits beside the input held for the same label", async () => {
 	// Arrange
 	choose(

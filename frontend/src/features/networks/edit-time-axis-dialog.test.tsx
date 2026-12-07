@@ -39,6 +39,7 @@ import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { handoverRefusal } from "@/features/drafts/draft-lock";
 import { heardElsewhere, takeOverElsewhere } from "@/test/other-tabs";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	fireEvent,
@@ -112,6 +113,7 @@ function held(count: number): NetworkSeriesIndexSeries {
 }
 
 beforeEach(() => {
+	overviewReads();
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",

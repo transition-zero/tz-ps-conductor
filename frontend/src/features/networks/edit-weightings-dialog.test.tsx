@@ -32,6 +32,7 @@ import {
 	heardElsewhere,
 	takeOverElsewhere,
 } from "@/test/other-tabs";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -88,6 +89,7 @@ function everyHours(count: number, step: number) {
 }
 
 beforeEach(() => {
+	overviewReads();
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",

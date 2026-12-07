@@ -48,6 +48,7 @@ import {
 	constraintRows,
 	constraintsAfter,
 } from "@/features/constraints/constraint-draft";
+import { customConstraintsType } from "@/features/constraints/constraint-fields";
 import {
 	type CreateEntry,
 	type Draft,
@@ -327,6 +328,30 @@ function emptyRequired(
 	);
 }
 
+// A constraint the draft adds with a required field blank, as Add a row leaves its
+// expression; spaces alone are blank, as the panel takes them. It is named by its
+// create's id, as the grid knows it.
+function emptyConstraints(part: Draft | undefined): BatchRefusal[] {
+	const { fields } = customConstraintsType();
+	return (part?.entries ?? []).flatMap((entry) =>
+		entry.op !== "create"
+			? []
+			: fields
+					.filter(
+						(field) =>
+							field.required === true &&
+							String(entry.body[field.name] ?? "").trim() === "",
+					)
+					.map((field) => ({
+						entry: { type: entry.type, name: entry.id ?? entry.name },
+						shownName: entry.name,
+						field: field.name,
+						message: requiredMessage(field),
+						part: undefined,
+					})),
+	);
+}
+
 function SaveVersionDialogBody({
 	project,
 	name,
@@ -521,11 +546,10 @@ function SaveVersionDialogBody({
 	const addedUndescribed = undescribed.filter((type) => createdTypes.has(type));
 	const networkUnread =
 		creates.length > 0 && network.data === undefined && network.isError;
-	const empty = emptyRequired(
-		creates,
-		(type) => descriptionOf.get(type),
-		series,
-	);
+	const empty = [
+		...emptyRequired(creates, (type) => descriptionOf.get(type), series),
+		...emptyConstraints(constraints),
+	];
 	const tokens = useMemo(
 		() =>
 			new Map(
@@ -883,8 +907,17 @@ function SaveVersionDialogBody({
 			);
 		if (settledCreates.some((entry) => described(entry.type) === undefined))
 			return settle();
-		if (emptyRequired(settledCreates, described, parts.series).length > 0) {
-			trackSaveRefused(["components"], "required");
+		const emptyComponents =
+			emptyRequired(settledCreates, described, parts.series).length > 0;
+		const emptyConstraint = emptyConstraints(parts.constraints).length > 0;
+		if (emptyComponents || emptyConstraint) {
+			trackSaveRefused(
+				[
+					...(emptyComponents ? (["components"] as const) : []),
+					...(emptyConstraint ? (["constraints"] as const) : []),
+				],
+				"required",
+			);
 			return settle();
 		}
 		const sent = parts.draft ?? emptyDraft(settled.baseVersion);

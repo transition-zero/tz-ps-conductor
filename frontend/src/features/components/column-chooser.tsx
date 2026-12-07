@@ -15,7 +15,6 @@ import {
 } from "@/features/components/save-view-dialog";
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import { useViewLabels } from "@/features/components/use-view-labels";
-import { isStatisticName, statisticKind } from "@/features/components/utils";
 import {
 	type ColumnViewsProps,
 	ViewPicker,
@@ -81,23 +80,19 @@ export function ColumnChooser({
 	const item = (field: FieldDescription): ColumnChecklistItem => {
 		const pinned = field.required === true;
 		const display = field.display_name;
-		const statistic = isStatisticName(field.name);
 		return {
 			id: field.name,
-			name: statistic ? display : field.name,
-			detail: statistic ? field.unit : display,
+			name: field.name,
+			detail: display,
 			label: pinned ? t`Show ${display} (required)` : t`Show ${display}`,
 			checked: visible.has(field.name),
 			disabled: pinned,
 			note: pinned ? t`Required` : undefined,
-			// A statistic's column name holds a prefix the list never shows.
-			search: statistic ? [display] : [field.name, display],
+			search: [field.name, display],
 		};
 	};
 	const attributes = ORDER.flatMap((group): ColumnChecklistGroup[] => {
-		const members = fields.filter(
-			(field) => !isStatisticName(field.name) && field.group === group,
-		);
+		const members = fields.filter((field) => field.group === group);
 		// Basics always holds Name while the list is unfiltered.
 		const lead: ColumnChecklistItem | undefined =
 			group === "basics"
@@ -115,17 +110,6 @@ export function ColumnChooser({
 		return members.length > 0 || lead
 			? [{ label: labels[group ?? "other"], items: members.map(item), lead }]
 			: [];
-	});
-	const statistics = (
-		[
-			["measure", t`Statistics`],
-			["custom", t`Your measures`],
-		] as const
-	).flatMap(([kind, label]): ColumnChecklistGroup[] => {
-		const members = fields.filter(
-			(field) => statisticKind(field.name) === kind,
-		);
-		return members.length > 0 ? [{ label, items: members.map(item) }] : [];
 	});
 	const show = (changed: readonly ColumnChecklistItem[], shown: boolean) => {
 		const next = new Set(visible);
@@ -166,7 +150,7 @@ export function ColumnChooser({
 				}
 				title={t`Columns`}
 				count={t`${shownCount} of ${total} shown`}
-				groups={[...attributes, ...statistics]}
+				groups={attributes}
 				onCheck={show}
 				footer={
 					<>
