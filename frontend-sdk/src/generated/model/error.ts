@@ -76,6 +76,11 @@ import type { MethodPrecondition } from './methodPrecondition.ts';
  *     `Sec-Fetch-Site` is `cross-site`. On a loopback address a
  *     loopback origin or one of `http_server.allowed_origins` is
  *     trusted; on another address only `http_server.allowed_origins`.
+ *
+ * When `http_server.allowed_origins` is set, the CORS layer answers
+ * every CORS preflight before either check, whatever its `Host`: 200
+ * for one of those origins, 400 for any other. The request that
+ * follows a preflight is still checked.
  */
 export interface Error {
   /** Relative reference `/problems/<slug>` naming the problem type. */
