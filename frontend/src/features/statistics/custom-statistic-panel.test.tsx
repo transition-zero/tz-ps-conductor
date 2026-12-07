@@ -118,6 +118,9 @@ interface SetUp {
 	derived?: DerivedValue[];
 	// Answers the version's derived-values read in place of its values.
 	refuseSaved?: () => Response | undefined;
+	// A read naming any version but the current one answers 404, as a warehouse that keeps
+	// one version does.
+	onlyCurrent?: boolean;
 	// Answers the check's `call`th request (from 0) in place of its problems.
 	refuseCheck?: (call: number) => Response | undefined;
 	preview?: Pick<DerivedValueResult, "value" | "problem">;
@@ -151,6 +154,7 @@ function setUp({
 	held = {},
 	derived = [WIND_SHARE],
 	refuseSaved,
+	onlyCurrent = false,
 	refuseCheck,
 	preview = { value: figure(1250), problem: null },
 	refuseWrite,
@@ -252,6 +256,12 @@ function setUp({
 					? { version: state.version, derived: state.derived }
 					: // An earlier version the test does not name holds what the network read says.
 						{ version: named, derived: snapshots.get(named) ?? [WIND_SHARE] };
+			if (onlyCurrent && named !== null && named !== state.version)
+				throw problem(
+					404,
+					"/problems/version-not-found",
+					"No such version of the network.",
+				);
 			await savedHold;
 			await holdResults?.();
 			const refusal = refuseSaved?.();
@@ -1373,6 +1383,37 @@ test("a save whose page could not be read again says it was saved, and Reload re
 	await closed();
 	state.networkFails = false;
 	await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+	await waitFor(async () =>
+		expect(
+			within(
+				within(await card()).getByRole("list", { name: "Custom statistics" }),
+			)
+				.getAllByRole("listitem")
+				.at(-1),
+		).toHaveTextContent(`Solar output${SOLAR.expression}1,250MWh`),
+	);
+});
+
+test("on a warehouse that holds one version, a save does not wait on the version it replaced, and the new statistic shows", async () => {
+	// Arrange
+	const { calls } = setUp({ onlyCurrent: true });
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(calls.writes).toHaveLength(1));
+	expect(await screen.findByText("Custom statistic saved")).toBeVisible();
+	expect(
+		screen.queryByText(
+			"Saved the custom statistic, but couldn't refresh the page.",
+		),
+	).toBeNull();
+	await closed();
 	await waitFor(async () =>
 		expect(
 			within(
@@ -4030,6 +4071,7 @@ test("a delete that finishes after navigation closed its confirm does not send t
 	await backAndForward(router);
 	hold.release();
 	await screen.findByText("Custom statistic deleted");
+	await within(await card()).findByText("4,000");
 	await choose("Solar output", "Delete");
 	await screen.findByRole("dialog", {
 		name: "Delete custom statistic Solar output?",

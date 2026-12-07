@@ -6,7 +6,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkDerivedValueResultsQueryKey,
-	getGetNetworkQueryKey,
+	getGetNetworkQueryOptions,
 	getListAllNetworksQueryKey,
 	getListNetworksQueryKey,
 	getListNetworkVersionsQueryKey,
@@ -15,11 +15,13 @@ import {
 import { useState } from "react";
 import { useStaleReload } from "@/features/networks/use-stale-reload";
 import { ifMatch, refusalOf } from "@/features/networks/utils";
+import { derivedValuesQueryOptions } from "@/features/statistics/derived-values";
 import { toast } from "@/ui/toast";
 
-// Resolves once the network and the custom statistic values are read again, so the card
-// and the tab show the saved list as the panel or dialog closes, and rejects when either
-// read fails.
+// Resolves once the network and the values of the version it now holds are read again,
+// so the card and the tab show the saved list as the panel or dialog closes, and rejects
+// when either read fails. The values wait on the network read: a warehouse that keeps one
+// version names a new one for each write and refuses a read of the one it replaced.
 async function refresh(
 	queryClient: QueryClient,
 	project: string,
@@ -31,18 +33,29 @@ async function refresh(
 		getListNetworksQueryKey(project),
 	])
 		void queryClient.invalidateQueries({ queryKey });
-	// An unversioned warehouse reads the values under one key, which a save leaves as it
-	// was. A read of it still in flight with no data would be joined by the refetch and
+	// A values read still in flight with no data would be joined by the read below and
 	// answer the list before the save, so it is cancelled first.
 	const values = [getGetNetworkDerivedValueResultsQueryKey(project, name)[0]];
 	await queryClient.cancelQueries({ queryKey: values });
-	await Promise.all([
-		queryClient.invalidateQueries({ queryKey: values }, { throwOnError: true }),
-		queryClient.invalidateQueries(
-			{ queryKey: getGetNetworkQueryKey(project, name) },
-			{ throwOnError: true },
-		),
-	]);
+	void queryClient.invalidateQueries({ queryKey: values, refetchType: "none" });
+	const network = await queryClient.fetchQuery({
+		...getGetNetworkQueryOptions(project, name),
+		staleTime: 0,
+	});
+	if (
+		network.results_run_id != null &&
+		(network.derived_values ?? []).length > 0
+	)
+		await queryClient.fetchQuery({
+			...derivedValuesQueryOptions(
+				project,
+				name,
+				network.version_id,
+				network.results_run_id,
+				{ computing: false, probeFailed: false },
+			),
+			staleTime: 0,
+		});
 }
 
 /**
