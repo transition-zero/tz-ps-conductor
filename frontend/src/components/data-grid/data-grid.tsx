@@ -377,9 +377,9 @@ export function DataGrid<TRow>({
 	const localeText = useGridLocaleText();
 	const scope = useId();
 	const identified = useMemo(() => withColumnIds(columns), [columns]);
-	const openerOf = (colId: string) =>
-		leafColumns(identified).find((column) => columnId(column) === colId)
-			?.onOpen;
+	const leafOf = (colId: string) =>
+		leafColumns(identified).find((column) => columnId(column) === colId);
+	const openerOf = (colId: string) => leafOf(colId)?.onOpen;
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const gridApi = useCallback(() => grid.current?.api, []);
 	const range = useCellRange({
@@ -1030,6 +1030,21 @@ export function DataGrid<TRow>({
 						}
 					})
 				}
+				onCellClicked={({ column, data, event }) => {
+					const leaf = leafOf(column.getColId());
+					const target = event?.target;
+					if (
+						!leaf?.openOnClick ||
+						data == null ||
+						!(event instanceof MouseEvent) ||
+						event.shiftKey ||
+						event.ctrlKey ||
+						event.metaKey ||
+						(target instanceof Element && target.closest(OWN_CLICK))
+					)
+						return;
+					leaf.onOpen?.(data);
+				}}
 				onCellDoubleClicked={({ column, data, event }) => {
 					const target = event?.target;
 					if (

@@ -1312,22 +1312,54 @@ const OVER_TIME = (query: MeasureQuery): RunMeasures => {
 	};
 };
 
-test("a click on a series button opens its card, as Enter on its cell does", async () => {
+test.each([
+	["the cell", (button: HTMLElement) => button.closest("[role=gridcell]")],
+	["its series button", (button: HTMLElement) => button],
+])(
+	"a click on %s of a measure over time opens the series in a panel, with its statistics, chart and values",
+	async (_, target) => {
+		// Arrange
+		setUpPypsa();
+		recordReads(OVER_TIME);
+		await open(`${NETWORK}/statistics`);
+		const button = await screen.findByRole("button", {
+			name: "Supply of wind over time",
+		});
+
+		// Act
+		fireEvent.click(target(button) as HTMLElement);
+
+		// Assert
+		const panel = within(await screen.findByRole("region", { name: "wind" }));
+		expect(panel.getByText("supply · MWh")).toBeInTheDocument();
+		expect(await panel.findByText("Mean")).toBeInTheDocument();
+		expect(
+			panel.getByRole("img", { name: "Supply of wind" }),
+		).toBeInTheDocument();
+		const values = within(
+			await panel.findByRole("grid", { name: "Values of supply" }),
+		);
+		expect(await values.findByText("3,500")).toBeInTheDocument();
+	},
+);
+
+test("Escape in the series panel closes it", async () => {
 	// Arrange
 	setUpPypsa();
 	recordReads(OVER_TIME);
 	await open(`${NETWORK}/statistics`);
-	const button = await screen.findByRole("button", {
-		name: "Supply of wind over time",
-	});
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Supply of wind over time" }),
+	);
+	await screen.findByRole("region", { name: "wind" });
 
 	// Act
-	fireEvent.click(button);
+	await userEvent.keyboard("{Escape}");
 
 	// Assert
-	expect(
-		await screen.findByRole("img", { name: "Supply of wind" }),
-	).toBeInTheDocument();
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "wind" })).toBeNull(),
+	);
 });
 
 test("a row's series is read under the tab's filters and every key of the row, a component by its type and name", async () => {

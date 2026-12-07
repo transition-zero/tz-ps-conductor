@@ -82,6 +82,9 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	// Enter or a double-click on the cell, other than on a control inside it. A click or
 	// Enter on the cell never runs the grid's `onRowOpen`.
 	onOpen?: (row: TRow) => void;
+	// A plain click on the cell, other than on a control inside it, runs `onOpen` too. A
+	// click with Shift, Ctrl or Cmd is left to the cell range.
+	openOnClick?: boolean;
 };
 
 // A band of the CSS colour `band` along the foot of the group's header; `muted` draws
@@ -193,6 +196,7 @@ export function toColDef<TRow>(
 		onSpace,
 		onClear,
 		onOpen: _onOpen,
+		openOnClick: _openOnClick,
 		...column
 	}: DataGridColumn<TRow>,
 	edition: GridEditionName,

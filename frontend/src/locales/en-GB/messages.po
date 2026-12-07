@@ -220,7 +220,9 @@ msgstr "{0, plural, one {# snapshot} other {# snapshots}}"
 
 #. placeholder {0}: labels.labels.length
 #. placeholder {0}: plan.count
+#. placeholder {0}: values.length
 #: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/statistics/measure-series-panel.tsx
 msgid "{0, plural, one {# step} other {# steps}}"
 msgstr "{0, plural, one {# step} other {# steps}}"
 
@@ -496,8 +498,8 @@ msgstr "{0} no longer exists."
 msgid "{0} of {1}"
 msgstr "{0} of {1}"
 
-#. placeholder {0}: props.label
-#. placeholder {1}: props.name
+#. placeholder {0}: series.label
+#. placeholder {1}: series.name
 #: src/features/statistics/measure-series-card.tsx
 msgid "{0} of {1} over time"
 msgstr "{0} of {1} over time"
@@ -1396,6 +1398,7 @@ msgid "{label} of {component}"
 msgstr "{label} of {component}"
 
 #: src/features/statistics/measure-series-card.tsx
+#: src/features/statistics/measure-series-panel.tsx
 msgid "{label} of {name}"
 msgstr "{label} of {name}"
 
@@ -4432,6 +4435,7 @@ msgstr "Download"
 
 #: src/features/series/series-page-download.tsx
 #: src/features/series/series-panel.tsx
+#: src/features/statistics/measure-series-panel.tsx
 #: src/features/visualisation/chart-card-export.tsx
 msgid "Download CSV"
 msgstr "Download CSV"
@@ -6829,6 +6833,7 @@ msgid "No values on this network."
 msgstr "No values on this network."
 
 #: src/features/statistics/measure-series-card.tsx
+#: src/features/statistics/measure-series-panel.tsx
 msgid "No values over time."
 msgstr "No values over time."
 
@@ -7554,6 +7559,7 @@ msgid "Reading the file."
 msgstr "Reading the file."
 
 #: src/features/series/series-panel.tsx
+#: src/features/statistics/measure-series-panel.tsx
 msgid "Reading the series…"
 msgstr "Reading the series…"
 

@@ -6,16 +6,20 @@ import {
 	type Dispatch,
 	type ReactNode,
 	type SetStateAction,
+	useCallback,
+	useEffect,
 	useId,
 	useRef,
 	useState,
 } from "react";
-import type { DataGridHandle } from "@/components/data-grid";
+import { type DataGridHandle, inGridPopup } from "@/components/data-grid";
+import { GridBesidePanel } from "@/features/components/grid-beside-panel";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { BuiltInTable } from "@/features/statistics/built-in-table";
 import { CustomStatistics } from "@/features/statistics/custom-statistics";
+import { MeasureSeriesPanel } from "@/features/statistics/measure-series-panel";
 import { ResultsExpired } from "@/features/statistics/results-expired";
 import {
 	type BuiltInStatistics,
@@ -25,12 +29,14 @@ import {
 	BY_COMPONENT_TYPE,
 	groupings,
 	keyLabel,
+	type MeasureSeries,
 	measuresQueryOptions,
 	type StatisticsFilters,
 } from "@/features/statistics/utils";
 import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
+import { Card } from "@/ui/card";
 import {
 	Empty,
 	EmptyDescription,
@@ -204,6 +210,20 @@ function StatisticsTabTable({
 	const { t, i18n } = useLingui();
 	const grid = useRef<DataGridHandle>(null);
 	const readOnly = useReadOnlyVersion();
+	const [opened, setOpened] = useState<{
+		series: MeasureSeries;
+		key: number;
+	}>();
+	const openSeries = useCallback(
+		(series: MeasureSeries) =>
+			setOpened((was) => ({ series, key: (was?.key ?? 0) + 1 })),
+		[],
+	);
+	const panelCard = useRef<HTMLElement>(null);
+	const panelHeading = useId();
+	useEffect(() => {
+		if (opened !== undefined) panelCard.current?.focus();
+	}, [opened]);
 	const offered = groupings(measureKeys).map((value) => ({
 		value,
 		label: keyLabel(i18n, value),
@@ -224,17 +244,56 @@ function StatisticsTabTable({
 	else if (view.kind === "loading") body = <StatisticsTabLoading />;
 	else
 		body = (
-			<div
-				aria-busy={updating}
-				className={cn("transition-opacity", updating && "opacity-60")}
-			>
-				<BuiltInTable
-					ref={grid}
-					measures={view.measures}
-					runId={runId}
-					filters={updating ? null : filters}
-					framework={network.framework}
-					className="h-128"
+			<div className="flex h-128 flex-col">
+				<GridBesidePanel
+					panelKey="statistics-series"
+					initial={400}
+					grid={
+						<div
+							aria-busy={updating}
+							className={cn(
+								"flex min-h-0 min-w-0 flex-1 flex-col transition-opacity",
+								updating && "opacity-60",
+							)}
+						>
+							<BuiltInTable
+								ref={grid}
+								measures={view.measures}
+								runId={runId}
+								filters={updating ? null : filters}
+								framework={network.framework}
+								onSeriesOpen={openSeries}
+								className="min-h-0 flex-1"
+							/>
+						</div>
+					}
+					panel={
+						opened !== undefined && (
+							<Card
+								ref={panelCard}
+								tabIndex={-1}
+								aria-labelledby={panelHeading}
+								onKeyDown={(event) => {
+									if (
+										event.key !== "Escape" ||
+										event.defaultPrevented ||
+										inGridPopup(event.target)
+									)
+										return;
+									event.preventDefault();
+									setOpened(undefined);
+								}}
+								className="max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none"
+							>
+								<MeasureSeriesPanel
+									key={opened.key}
+									series={opened.series}
+									headingId={panelHeading}
+									onClose={() => setOpened(undefined)}
+								/>
+							</Card>
+						)
+					}
 				/>
 			</div>
 		);

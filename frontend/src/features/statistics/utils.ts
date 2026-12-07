@@ -82,6 +82,37 @@ export function measuresQueryOptions(runId: string, query: MeasureQuery) {
 	});
 }
 
+/** One row's measure over time, as a row of the built-in table offers it. */
+export interface MeasureSeries {
+	runId: string;
+	measure: string;
+	label: string;
+	unit: string;
+	keys: readonly string[];
+	// The row's value under each of `keys`; none is null, as a filter cannot pick a gap.
+	group: readonly string[];
+	filters: StatisticsFilters;
+	// The row's group, as words.
+	name: string;
+}
+
+export const measureSeriesQueryOptions = ({
+	runId,
+	measure,
+	keys,
+	group,
+	filters,
+}: MeasureSeries) =>
+	measuresQueryOptions(runId, {
+		measures: [measure],
+		group_by: [...keys],
+		filters: {
+			...filters,
+			...Object.fromEntries(keys.map((key, at) => [key, [group[at] ?? ""]])),
+		},
+		over_time: true,
+	});
+
 export const BY_COMPONENT = "component";
 export const BY_COMPONENT_TYPE = "component_type";
 
