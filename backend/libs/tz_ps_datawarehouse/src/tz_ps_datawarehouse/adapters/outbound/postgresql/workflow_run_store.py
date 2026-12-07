@@ -201,7 +201,9 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
 
     async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
         async with self._engine.begin() as connection:
-            await _get_run(connection, run_id)
+            if (await _get_locked_run(connection, run_id)).status.is_terminal:
+                logger.info("workflow run %r ended, so its late steps are not written", run_id)
+                return
             for chunk in batched(steps, _STEPS_PER_STATEMENT, strict=False):
                 await connection.execute(STATEMENTS.build_step_upsert(run_id, chunk))
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
@@ -323,6 +325,16 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
         statement = STATEMENTS.build_run_count_query(filter)
         async with self._engine.connect() as connection:
             return int((await connection.execute(statement)).scalar_one())
+
+
+async def _get_locked_run(connection: AsyncConnection, run_id: str) -> WorkflowRunRecord:
+    """Locks the run row, so a cancel cannot end the run between the read of its status and
+    the write that the read allows."""
+    locked = await connection.execute(STATEMENTS.build_run_query(run_id).with_for_update())
+    row = locked.one_or_none()
+    if row is None:
+        raise_logged(logger, WorkflowRunNotFoundError(run_id))
+    return build_workflow_run(row)
 
 
 async def _get_run(connection: AsyncConnection, run_id: str) -> WorkflowRunRecord:
