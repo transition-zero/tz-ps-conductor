@@ -1026,7 +1026,7 @@ found nothing, which is every storage read: `NetworkNotFoundError`,
 `ProjectNotFoundError`, `VersionNotFoundError`, `ComponentNotFoundError`,
 `RunNotFoundError`.
 
-**The slug is the check on that pair.** A class in `_PROBLEM_BY_ERROR` named
+**The slug is the check on that pair.** A class in `PROBLEM_BY_ERROR` named
 `Unknown...` must not publish `...-not-found`, nor a `...NotFound...` class `unknown-...`.
 Other classes and slugs may use different words (`DuplicateComponentError` publishes
 `component-exists`). Do not fix a mismatch by changing the slug, which clients match on;
