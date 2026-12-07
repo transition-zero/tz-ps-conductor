@@ -27,13 +27,13 @@ const overrides = createPart({
 :is(.ag-header-cell, .ag-header-group-cell):hover .ag-header-cell-resize::after, .ag-header-cell-resize:hover::after { background-color: var(--border-strong); }`,
 });
 
-// Before `cellRange`, and at its specificity, so a range or a ticked row paints over it.
-// A cell's own background hides the row hover AG Grid draws beneath the cells, so a
-// hovered row's output cells take the hover colour themselves.
+// Before `cellRange`, and at its specificity, so a range paints over it. A cell's own
+// background hides the row washes AG Grid draws beneath the cells: the hover, which the
+// second rule restores, and a list look's ticked row, which no rule restores yet.
 const outputFill = createPart({
 	feature: "outputFill",
 	css: `.ag-cell.${OUTPUT_CELL_CLASS} { background-color: var(--output-fill); }
-:where(.ag-row-hover) .ag-cell.${OUTPUT_CELL_CLASS} { background-color: var(--ag-row-hover-color); }`,
+:where(.ag-row-hover) .ag-cell.${OUTPUT_CELL_CLASS} { background-color: color-mix(in srgb, var(--foreground) 8%, var(--output-fill)); }`,
 });
 
 const NO_EDGE = "0 0 transparent";

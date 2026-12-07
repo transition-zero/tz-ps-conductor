@@ -1,6 +1,6 @@
 # The statistics table
 
-The decisions behind this design are on epic #3137. File and line references are at `e2df99e1e`.
+The decisions are under Decisions below. File and line references are at `e2df99e1e`.
 
 ## Goal and scope
 
@@ -8,7 +8,7 @@ A network's statistics get their own table again, on a **Statistics** tab, as th
 
 While here, output columns in the component grids get a background fill, so they are easy to tell from the inputs they sit beside.
 
-**Out of scope:** a statistics builder that composes an expression from pick-lists (a possible follow-up, decision 5 on epic #3137); a run picker (the new frontend has no runs list); any change to how statistics are computed on the server; Visualisation's card formulas, which belong to their cards.
+**Out of scope:** a statistics builder that composes an expression from pick-lists (a possible follow-up, decision 5); a run picker (the new frontend has no runs list); any change to how statistics are computed on the server; Visualisation's card formulas, which belong to their cards.
 
 The owner's request was cut off after "to make it easier to identify the"; this design reads it as "identify the output columns".
 
@@ -24,19 +24,75 @@ The owner's request was cut off after "to make it easier to identify the"; this 
 - **A fill fights the grid's own washes.** Outputs are styled only by text colour today (`component-grid.tsx:1137`, `constraints/use-constraint-results.ts:179`, `use-global-constraint-results.ts:114`). The grid washes a range or a ticked row through an unlayered theme part (`data-grid/theme.ts:35`) and has a row hover colour (`:67`); a Tailwind `bg-*` cell class sits in `@layer utilities`, so a fill must be a theme part with an explicit order to leave range, tick and hover visible. No fill token exists (`styles.css:147-221` light, `:223+` dark).
 - **A visual change needs design shots,** light and dark, side by side (`frontend/CLAUDE.md:160-169`).
 
+## Decisions
+
+Settled with the owner on 6 December 2026. Each lists its options and the one chosen.
+
+1. **Where the statistics table lives.** Chosen: **D**, a statistics table on the Overview below the map.
+   - A: a new Statistics tab, between Components and Visualisation.
+   - B: inside Visualisation, as a fixed dashboard or table card.
+   - C: an Overview card that opens a drawer.
+   - D: a Statistics card on the Overview, between Network and Constraints, at the version the Overview shows.
+1a. **Whether the Overview card is the whole table or a summary of a Statistics tab.** Chosen: **B**.
+   - A: the whole table on the Overview; no new tab or route.
+   - B: a summary card at one grouping (by carrier) with the custom statistics; **Open table** goes to a Statistics tab with every Group by key, filters and every measure.
+2. **Whose results the table shows.** Chosen: **A**.
+   - A: the tab's version's results; an earlier version is read-only at `versions/$version/statistics`.
+   - B: a run picker, as the old page had.
+3. **The table's rows and columns.** Chosen: **A**.
+   - A: the old layout: a built-in table grouped by **Group by**, with filters per key, the measures as columns and Export CSV, and a **Custom statistics** section below, each shown by its shape.
+   - B: one grid with components as rows and every statistic as columns.
+   - C: rows are statistics, each opening its breakdown.
+4. **Where a custom statistic is saved.** Chosen: **A**.
+   - A: straight to the network with `PUT …/derived-values` and If-Match, a new version that keeps the solve's results. No contract change.
+   - B: a draft part saved with Save version; needs `ComponentBatch.derived_values` in the contract, backend and SDK.
+   - C: in the browser or a project library.
+5. **What a custom statistic is.** Chosen: **A**.
+   - A: an expression in the existing language, mode `"derived"`, edited in a side panel with the `ExpressionEditor` and checked by `derived-values:check`.
+   - B: a builder that writes an A expression; it can follow as an add-on.
+   - C: a PyPSA statistics method with a group-by, outside the language.
+6. **Whether statistics stay in the component grids at all.** Chosen: **A**.
+   - A: remove them all from Components and the Map's table. Saved views and column choices that name them drop those names quietly.
+   - B: drop the view but keep per-component statistics pinnable from the column chooser.
+   - C: keep everything and add the tab.
+7. **Framework support.** Chosen: **A**.
+   - A: PyPSA and Calliope, each grouping by its own `measure_keys` with its own units.
+   - B: PyPSA only.
+8. **The output-column fill.** Chosen: **A**.
+   - A: every output cell in the component grids and the custom and global constraints' results columns, cells only, keeping the secondary text colour, as a themed token applied by a data-grid theme part ordered under the range, tick and hover washes.
+   - B: component outputs only.
+   - C: A plus the header cells.
+9. **One name.** Chosen: **A**.
+   - A: "Custom statistic" everywhere, replacing the chooser's "Your measures" and History's "Derived values".
+   - B: leave the existing labels.
+10. **How a solve's results stay readable after a results-keeping save.** Chosen: **A**.
+    - A: the run's reads follow the network while it still carries that run's values; a save that drops the run values still answers "results expired".
+    - B: a results-keeping save records the new version on the run.
+    - C: the frontend reads by version, not by run, through new routes.
+11. **How a custom statistic with both dimensions shows.** Chosen: **A**.
+    - A: a component picker, keyed by component type and name, shows that component over time; the CSV writes every component with a component type column.
+    - B: a matrix of components by timesteps.
+12. **What keeps Save off in the custom statistic panel.** Chosen: **A**.
+    - A: only the check gates Save. A preview problem is shown but does not keep Save off.
+    - B: the preview gates Save too.
+13. **A saved view left with no columns once statistics leave the grid.** Chosen: **A**.
+    - A: it is removed quietly with the statistics.
+    - B: it opens with the identity columns alone.
+    - C: it stays offered, disabled, with its reason.
+
 ## Changes by package
 
-- `frontend/src/styles.css`, `frontend/src/components/data-grid/theme.ts`: the output fill token and theme part (decision 8 on epic #3137).
+- `frontend/src/styles.css`, `frontend/src/components/data-grid/theme.ts`: the output fill token and theme part (decision 8).
 - `frontend/src/features/components/component-grid.tsx`, `features/constraints/use-constraint-results.ts`, `use-global-constraint-results.ts`: apply the fill.
-- `frontend/src/features/networks/network-overview.tsx`: the Statistics card below the Network card, at the version the Overview shows (decisions 1, 1a on epic #3137).
+- `frontend/src/features/networks/network-overview.tsx`: the Statistics card below the Network card, at the version the Overview shows (decisions 1, 1a).
 - `frontend/src/routes/_shell/projects/$project/networks/$name/` (and its `versions/$version/`): the Statistics tab's route, which the card's Open table opens; `features/shell/network-tabs.tsx`, `tab-links.ts`: the tab.
 - `frontend/src/features/statistics/` (new): the built-in table (Group by, filters, CSV, unsolved, computing and unavailable states), the custom statistics list, and the custom statistic panel. Takes `measureLabel`, `isOffered` and the measures polling out of `features/components/use-statistic-fields.ts` and `use-statistic-values.ts`.
 - `frontend/src/features/components/`: remove statistics from the grid, the column views, the chooser and the Map's table; drop stored names quietly; keep the network-at-the-rows'-version read for the series hover card.
-- `frontend/src/features/history/compare-table.tsx`: the label (decision 9 on epic #3137).
+- `frontend/src/features/history/compare-table.tsx`: the label (decision 9).
 - `frontend/CLAUDE.md`: the tab URL rule.
 - `frontend/e2e/`: the statistics journey; `column-views.spec.ts` loses its statistics steps.
 - `docs/specs/2026-12-06-statistics-table-design.md`: the design, committed with rung 1.
-- `backend/libs/tz_ps_runner/` (and the warehouse's run-values version check, per decision 10 on epic #3137): a solve's results stay readable after a results-keeping save. No contract change under decisions 4A and 10A on epic #3137.
+- `backend/libs/tz_ps_runner/` (and the warehouse's run-values version check, per decision 10): a solve's results stay readable after a results-keeping save. No contract change under decisions 4A and 10A.
 
 ## Test plan
 
