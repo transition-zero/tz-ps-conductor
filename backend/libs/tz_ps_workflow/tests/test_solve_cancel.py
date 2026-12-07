@@ -50,6 +50,9 @@ class _StandInRunner:
     outcome: Outcome | None = None
     refusal: Exception | None = None
     read_failure: Exception | None = None
+    # How many of the first asks for the cancel fail, as a store under load fails them.
+    cancel_failures: int = 0
+    cancel_asks: int = 0
     cancels: list[str] = field(default_factory=list)
     started: list[str] = field(default_factory=list)
     discarded: list[str] = field(default_factory=list)
@@ -68,6 +71,9 @@ class _StandInRunner:
         self.discarded.append(job_id)
 
     def cancel(self, run_id: str) -> None:
+        self.cancel_asks += 1
+        if self.cancel_asks <= self.cancel_failures:
+            raise StorageTimeoutError
         if self.refusal is not None:
             # The run writes its results or has already finished, so it ends on its own,
             # after this call: a step that does not wait for it reads no outcome.
@@ -132,6 +138,25 @@ def test_a_cancel_of_the_run_cancels_the_solve_and_stops_the_step() -> None:
     # Assert
     assert runner.cancels == [_RUN]
     assert "'solve'" in str(stopped.value)
+
+
+def test_a_cancel_the_store_cannot_record_is_asked_for_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``Runner.cancel`` records the cancel before it stops the work, so a store error there
+    must not end the step: the solve would run on with no cancel, and the run would end
+    failed where the user cancelled it. The next poll asks again."""
+    # Arrange
+    monkeypatch.setattr(steps, "_CANCEL_POLL_SECONDS", _POLL_SECONDS)
+    runner = _StandInRunner(cancel_failures=1)
+
+    # Act
+    with pytest.raises(RunCancelledError):
+        _wait(runner, is_cancel_requested=True)
+
+    # Assert
+    assert runner.cancel_asks == 2
+    assert runner.cancels == [_RUN]
 
 
 def test_a_cancelled_solve_that_cannot_report_its_end_still_stops_the_step() -> None:
