@@ -801,6 +801,7 @@ function SeriesPageAttribute({
 		>
 			<SelectTrigger
 				aria-label={t`Attribute`}
+				aria-current="page"
 				className="h-7 border-transparent bg-transparent px-1.5 font-semibold text-foreground hover:border-border hover:bg-card"
 			>
 				<SelectValue />

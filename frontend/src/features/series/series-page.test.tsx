@@ -385,6 +385,7 @@ test("Clear shows once a filter is set and takes the name and every filter away"
 	expect(screen.getByRole("searchbox", { name: "Name" })).toHaveValue("");
 	expect(screen.queryByRole("button", { name: /^carrier is/ })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+	expect(screen.getByRole("searchbox", { name: "Name" })).toHaveFocus();
 });
 
 test("a link with a filter opens with its chip shown", async () => {
@@ -521,6 +522,10 @@ test("without an attribute, the page shows the first holding a series", async ()
 		/^p_max_pu\W*$/,
 	);
 	expect(screen.getByText("3 series")).toBeVisible();
+	expect(screen.getByRole("combobox", { name: "Attribute" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
 });
 
 test("the attribute's list names each attribute, with no counts", async () => {

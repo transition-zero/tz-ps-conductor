@@ -1690,8 +1690,8 @@ msgid "{only}: {before} → {after}"
 msgstr "{only}: {before} → {after}"
 
 #: src/features/series/series-page-values.tsx
-msgid "{onStatic, plural, one {# pasted cell on a column with no series left out.} other {# pasted cells on a column with no series left out.}}"
-msgstr "{onStatic, plural, one {# pasted cell on a column with no series left out.} other {# pasted cells on a column with no series left out.}}"
+msgid "{onStatic, plural, one {# pasted cell on a column with no static value left out.} other {# pasted cells on a column with no static value left out.}}"
+msgstr "{onStatic, plural, one {# pasted cell on a column with no static value left out.} other {# pasted cells on a column with no static value left out.}}"
 
 #: src/features/history/use-section-text.ts
 msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"

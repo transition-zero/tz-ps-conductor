@@ -122,7 +122,7 @@ interface Frozen {
 	creates: Creates;
 	versionHolds: Readonly<Record<string, boolean>>;
 	// The static value of each that held no series as it opened, which a series starts
-	// from where the draft still holds none as the write lands.
+	// from where the draft still holds none as the write lands and the column has gone.
 	starts: Readonly<Record<string, ExtendedFloat>>;
 	// The version and axis it opened on: a write once the page shows another refuses.
 	version: string;
@@ -562,7 +562,11 @@ export function SeriesPageValues({
 							},
 						),
 					);
-					const start = own(frozen.starts, key);
+					const shownNow = byKey(key);
+					const start = Object.hasOwn(frozen.starts, key)
+						? ((shownNow && staticIn(record, shownNow)) ??
+							own(frozen.starts, key))
+						: undefined;
 					const begun =
 						start === undefined ||
 						stands(draft, at, frozen.versionHolds[key] === true)
@@ -657,7 +661,8 @@ export function SeriesPageValues({
 		shown,
 	]);
 
-	// The selected components that hold a series, which a range write takes.
+	// The selected components a range write takes: those holding a series, or a static
+	// value to start one from.
 	const stepsOf = (range: CellRange) =>
 		editing === undefined
 			? []
@@ -1062,9 +1067,9 @@ export function SeriesPageValues({
 										...(onStatic > 0
 											? [
 													plural(onStatic, {
-														one: "# pasted cell on a column with no series left out.",
+														one: "# pasted cell on a column with no static value left out.",
 														other:
-															"# pasted cells on a column with no series left out.",
+															"# pasted cells on a column with no static value left out.",
 													}),
 												]
 											: []),

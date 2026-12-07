@@ -416,6 +416,9 @@ test("typing into a static component's column gives it a series of its static va
 	});
 	await waitFor(() => expect(cell(1, "G1")).toHaveTextContent("0.42"));
 	expect(cell(0, "G1")).toHaveTextContent("0.5");
+	await waitFor(() =>
+		expect(within(cell(0, "G1")).queryByTitle(/^Type or paste/)).toBeNull(),
+	);
 	expect(screen.queryByRole("button", { name: /^Add series/ })).toBeNull();
 
 	// Act
@@ -943,6 +946,37 @@ test("Fill down from a blank top cell writes nothing below it", async () => {
 	});
 });
 
+test("a series a write starts takes the static value as the write lands, not as the editor opened", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.dblClick(cell(1, "G1"));
+	const input = await screen.findByRole("textbox", {
+		name: `p_max_pu of G1 at ${LABELS[1]}`,
+	});
+	storeElsewhere({
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "G1",
+				patch: { p_max_pu: 0.7 },
+				before: { p_max_pu: 0.5 },
+			},
+		],
+	});
+
+	// Act
+	await user.clear(input);
+	await user.type(input, "0.42{Enter}");
+
+	// Assert
+	const after = (await stored()) as { values?: unknown };
+	expect(plain(after.values)).toEqual({
+		generators: { p_max_pu: { G1: [0.7, 0.7, 0.7] } },
+	});
+});
+
 test("a paste across a static column and a held one gives the static one its series, and lands in both as one Undo step", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -987,7 +1021,7 @@ test("pasted cells that fall on a column with no static value are counted as lef
 	});
 	expect(
 		await screen.findByText(
-			"1 pasted cell on a column with no series left out.",
+			"1 pasted cell on a column with no static value left out.",
 		),
 	).toBeVisible();
 });
@@ -1555,7 +1589,7 @@ test("a paste only on columns with no static value says what it left out", async
 	// Assert
 	expect(
 		await screen.findByText(
-			"1 pasted cell on a column with no series left out.",
+			"1 pasted cell on a column with no static value left out.",
 		),
 	).toBeVisible();
 	expect(screen.queryByText(/^Pasted into/)).toBeNull();

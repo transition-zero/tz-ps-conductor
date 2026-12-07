@@ -1,11 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import {
-	type ReactNode,
-	type RefObject,
-	useEffect,
-	useRef,
-	useState,
-} from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type {
 	FilterField,
 	SeriesSetSearch,
@@ -72,6 +66,8 @@ export function SeriesPageFilters({
 	// The chip whose picker is open, which stays while it has no value.
 	const [open, setOpen] = useState<string>();
 	const add = useRef<HTMLButtonElement>(null);
+	const nameBox = useRef<HTMLInputElement>(null);
+	const away = () => add.current ?? nameBox.current;
 	const chosen = search.filter ?? {};
 	const series = seriesFilter ? search.series : undefined;
 	const held = (key: string) => (chosen[key]?.length ?? 0) > 0;
@@ -113,6 +109,7 @@ export function SeriesPageFilters({
 				className="size-4 shrink-0 text-foreground-secondary"
 			/>
 			<Input
+				ref={nameBox}
 				type="search"
 				aria-label={t`Name`}
 				placeholder={t`Part of a name`}
@@ -125,13 +122,13 @@ export function SeriesPageFilters({
 				<SeriesPageFiltersSeries
 					value={series}
 					open={open === SERIES}
-					add={add}
+					away={away}
 					onOpenChange={openChip(SERIES)}
 					onChange={(next) => onChange({ series: next })}
 					onRemove={() => {
 						setOpen(undefined);
 						onChange({ series: undefined });
-						add.current?.focus();
+						away()?.focus();
 					}}
 				/>
 			)}
@@ -143,13 +140,13 @@ export function SeriesPageFilters({
 						filter={filter}
 						values={chosen[key] ?? []}
 						open={open === key}
-						add={add}
+						away={away}
 						onOpenChange={openChip(key)}
 						onChange={(next) => setKeys(key, next)}
 						onRemove={() => {
 							setOpen(undefined);
 							setKeys(key, []);
-							add.current?.focus();
+							away()?.focus();
 						}}
 					/>
 				);
@@ -188,6 +185,8 @@ export function SeriesPageFilters({
 						setTyped("");
 						sent.current = "";
 						setOpen(undefined);
+						// Clear goes with what it clears, so focus would fall to the page.
+						nameBox.current?.focus();
 						onChange({
 							name: undefined,
 							component: undefined,
@@ -208,7 +207,7 @@ function SeriesPageFiltersChip({
 	field,
 	open,
 	goes,
-	add,
+	away,
 	onOpenChange,
 	onRemove,
 	children,
@@ -218,7 +217,8 @@ function SeriesPageFiltersChip({
 	open: boolean;
 	// The chip has no value, so closing its picker takes it away.
 	goes: boolean;
-	add: RefObject<HTMLButtonElement | null>;
+	// Where focus goes once a picker closes on a chip that goes with it.
+	away: () => HTMLElement | null;
 	onOpenChange: (open: boolean) => void;
 	onRemove: () => void;
 	children: ReactNode;
@@ -239,7 +239,7 @@ function SeriesPageFiltersChip({
 				</PopoverTrigger>
 				<PopoverContent
 					align="start"
-					finalFocus={goes ? add : true}
+					finalFocus={goes ? away : true}
 					className="gap-0 p-0"
 				>
 					{children}
@@ -260,14 +260,14 @@ function SeriesPageFiltersChip({
 function SeriesPageFiltersSeries({
 	value,
 	open,
-	add,
+	away,
 	onOpenChange,
 	onChange,
 	onRemove,
 }: {
 	value: "with" | "without" | undefined;
 	open: boolean;
-	add: RefObject<HTMLButtonElement | null>;
+	away: () => HTMLElement | null;
 	onOpenChange: (open: boolean) => void;
 	onChange: (value: "with" | "without") => void;
 	onRemove: () => void;
@@ -286,7 +286,7 @@ function SeriesPageFiltersSeries({
 			field={field}
 			open={open}
 			goes={value === undefined}
-			add={add}
+			away={away}
 			onOpenChange={onOpenChange}
 			onRemove={onRemove}
 		>
@@ -315,7 +315,7 @@ function SeriesPageFiltersKeys({
 	filter: { field, keys },
 	values,
 	open,
-	add,
+	away,
 	onOpenChange,
 	onChange,
 	onRemove,
@@ -323,7 +323,7 @@ function SeriesPageFiltersKeys({
 	filter: FilterField;
 	values: readonly string[];
 	open: boolean;
-	add: RefObject<HTMLButtonElement | null>;
+	away: () => HTMLElement | null;
 	onOpenChange: (open: boolean) => void;
 	onChange: (values: string[]) => void;
 	onRemove: () => void;
@@ -353,7 +353,7 @@ function SeriesPageFiltersKeys({
 			field={fieldName}
 			open={open}
 			goes={values.length === 0}
-			add={add}
+			away={away}
 			onOpenChange={(next) => {
 				onOpenChange(next);
 				if (!next) setSearch("");
