@@ -6,7 +6,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { updateListItems } from "@/lib/query-client";
 
-/** Call this for every network rename, before the caller invalidates. */
+/** Call this after a rename this tab made, before the caller invalidates. */
 export async function renameInLists(
 	queryClient: QueryClient,
 	{ project, from, to }: { project: string; from: string; to: string },

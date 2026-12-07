@@ -149,6 +149,8 @@ export function useDraftLock(
 			// Renamed back to the name this tab is on, so no new page claims it.
 			if (to === network) busy = false;
 			if (to === network && !ended) renewDraftClaim(project, network);
+			// Each list reads again here: this follow waits through a chain of renames, and
+			// a write by name can rename a row that now holds a different network.
 			for (const queryKey of [
 				getListAllNetworksQueryKey(),
 				getListNetworksQueryKey(project),
