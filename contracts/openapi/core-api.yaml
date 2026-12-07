@@ -3683,12 +3683,12 @@ components:
 
     MethodPrecondition:
       type: string
-      enum: [has_results, fixed_capacities, no_cyclic_storage]
       description: >-
-        What a version must hold for a method to run on it. `has_results`: the
-        version holds the results of a run, or a run against it wrote some.
-        `fixed_capacities`: no capacity is left free. `no_cyclic_storage`: no storage
-        is cyclic.
+        What a version must hold for a method to run on it, a fixed slug to match on.
+        `has_results`: the version holds the results of a run, or a run against it wrote
+        some. Each framework may declare others, such as Calliope's `fixed_capacities`,
+        where no capacity is left free, and `no_cyclic_storage`, where no storage is
+        cyclic.
 
     NetworkMethodPage:
       type: object
@@ -4167,11 +4167,11 @@ components:
     RunWarningType:
       type: string
       description: >-
-        What a warning is about, which a client matches on. `pf-not-converged`: some
-        timesteps of a power flow did not converge, which `detail` names, and the version
-        the run wrote names every one in its metadata under `pf_not_converged`.
-      enum:
-        - pf-not-converged
+        What a warning is about, a fixed slug to match on, which the run's framework
+        declares. PyPSA's `pf-not-converged`: some timesteps of a power flow did not
+        converge, which `detail` names, and the version the run wrote names every one in
+        its metadata under `pf_not_converged`, and the largest error at a timestep that
+        converged under `pf_max_error`.
 
     FailureReason:
       type: string
@@ -4219,10 +4219,11 @@ components:
           format: date-time
         source:
           type: string
-          enum: [solver, pypsa, linopy, conductor]
           description: >-
-            What wrote the line. `conductor` marks a line Conductor wrote itself: that the
-            attempt restarted after a recovery, or how many lines the cap dropped.
+            What wrote the line. `solver` is the solver's own output. `conductor` marks a
+            line Conductor wrote itself: that the attempt restarted after a recovery, or
+            how many lines the cap dropped. Any other is the library that wrote the line,
+            as the framework's solver names it, such as `pypsa` or `linopy`.
         text: {type: string}
 
     RunLogAttempt:

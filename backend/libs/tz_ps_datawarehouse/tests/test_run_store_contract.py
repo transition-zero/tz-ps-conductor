@@ -37,7 +37,6 @@ from tz_ps_models import (
     RunLog,
     RunMeasurements,
     RunWarning,
-    RunWarningType,
     StoredVersionInput,
     UnpinnedNetworkError,
     VersionId,
@@ -789,7 +788,7 @@ def test_a_failed_outcome_keeps_no_measurements(run_store: RunStore) -> None:
 
 
 _NOT_CONVERGED = RunWarning(
-    type=RunWarningType.PF_NOT_CONVERGED,
+    type="pf-not-converged",
     detail="The power flow did not converge at 1 timestep: t1.",
 )
 
@@ -859,7 +858,7 @@ def test_an_attempt_that_authored_nothing_drops_the_earlier_attempts_version(
 _AT = datetime(2026, 10, 9, 12, 0, tzinfo=UTC)
 
 
-def _build_lines(*texts: str, source: LogSource = LogSource.SOLVER) -> list[LogLine]:
+def _build_lines(*texts: str, source: str = LogSource.SOLVER) -> list[LogLine]:
     return [LogLine(at=_AT, source=source, text=text) for text in texts]
 
 
@@ -873,12 +872,12 @@ def test_a_logged_line_keeps_its_time_source_and_text(run_store: RunStore) -> No
 
     # Act
     run_store.append_log(
-        submission.job_id, 1, _build_lines("Solve problem using Highs", source=LogSource.LINOPY)
+        submission.job_id, 1, _build_lines("Solve problem using Highs", source="linopy")
     )
 
     # Assert
     [line] = run_store.read_log(submission.run_id, limit=10).lines
-    assert (line.at, line.source, line.text) == (_AT, LogSource.LINOPY, "Solve problem using Highs")
+    assert (line.at, line.source, line.text) == (_AT, "linopy", "Solve problem using Highs")
 
 
 def test_a_cursor_read_returns_only_newer_lines_in_order(run_store: RunStore) -> None:
@@ -1033,7 +1032,7 @@ def test_the_cap_keeps_the_head_and_the_tail(capped_run_store: RunStore) -> None
     head, marker, tail = log.lines[:2], log.lines[2], log.lines[3:]
     assert [line.text for line in head] == ["line 1", "line 2"]
     assert [line.text for line in tail] == ["line 8", "line 9", "line 10"]
-    assert marker.source is LogSource.CONDUCTOR
+    assert marker.source == LogSource.CONDUCTOR
     assert "5 lines dropped" in marker.text
 
 
@@ -1089,7 +1088,7 @@ def test_a_restart_clears_one_attempt_only(run_store: RunStore) -> None:
         )
 
     [marker] = read(submission.job_id, 1).lines
-    assert marker.source is LogSource.CONDUCTOR
+    assert marker.source == LogSource.CONDUCTOR
     assert _read_texts(read(submission.job_id, 2)) == ["second attempt"]
     assert _read_texts(read(retry, 1)) == ["another job"]
 

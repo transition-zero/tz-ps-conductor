@@ -289,7 +289,6 @@ export * from './runCreateSolveParams.ts';
 export * from './runFact.ts';
 export * from './runLogAttempt.ts';
 export * from './runLogLine.ts';
-export * from './runLogLineSource.ts';
 export * from './runLogPage.ts';
 export * from './runMeasures.ts';
 export * from './runMethod.ts';

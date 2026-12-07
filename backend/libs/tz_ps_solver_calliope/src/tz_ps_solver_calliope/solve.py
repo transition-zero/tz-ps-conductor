@@ -24,7 +24,7 @@ from tz_ps_files_calliope.custom_constraints import (
     build_constraint_data,
     build_constraint_math,
 )
-from tz_ps_models import OBJECTIVE, SOLVE_TIME, FailureReason, MethodPrecondition, NetworkModel
+from tz_ps_models import HAS_RESULTS, OBJECTIVE, SOLVE_TIME, FailureReason, NetworkModel
 from tz_ps_ports import MeasuresRequest, NetworkHandover, SolveError, SolveLimits, SolveRequest
 from tz_ps_solver_support import (
     SolvedNetwork,
@@ -189,9 +189,7 @@ def _validate_operable(model: NetworkModel) -> None:
     framework = CalliopeFramework()
     operate = next(method for method in CALLIOPE_METHODS if method.name == OPERATE)
     for precondition in operate.preconditions:
-        if precondition is not MethodPrecondition.HAS_RESULTS and not (
-            framework.is_precondition_met(precondition, model)
-        ):
+        if precondition != HAS_RESULTS and not (framework.is_precondition_met(precondition, model)):
             raise SolveError(FailureReason.INVALID, detail=precondition.unmet_detail)
     if model.constraints:
         raise SolveError(

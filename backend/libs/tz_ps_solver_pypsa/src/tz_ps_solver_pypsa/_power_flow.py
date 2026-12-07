@@ -14,8 +14,6 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 from pandas import DataFrame
 from tz_ps_models import (
-    PF_MAX_ERROR,
-    PF_NOT_CONVERGED,
     ComponentType,
     FailureReason,
     LogLine,
@@ -23,6 +21,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import SolveError, SolveLimits, SolveRequest, SolverLog
+from tz_ps_pypsa.run_warnings import PF_MAX_ERROR, PF_NOT_CONVERGED
 from tz_ps_pypsa.solve_options import DISTRIBUTE_SLACK, SLACK_WEIGHTS, USE_SEED, X_TOL
 from tz_ps_solver_support import (
     SolvedFrame,

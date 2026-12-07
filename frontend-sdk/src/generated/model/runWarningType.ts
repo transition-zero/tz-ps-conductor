@@ -54,11 +54,6 @@
  */
 
 /**
- * What a warning is about, which a client matches on. `pf-not-converged`: some timesteps of a power flow did not converge, which `detail` names, and the version the run wrote names every one in its metadata under `pf_not_converged`.
+ * What a warning is about, a fixed slug to match on, which the run's framework declares. PyPSA's `pf-not-converged`: some timesteps of a power flow did not converge, which `detail` names, and the version the run wrote names every one in its metadata under `pf_not_converged`, and the largest error at a timestep that converged under `pf_max_error`.
  */
-export type RunWarningType = typeof RunWarningType[keyof typeof RunWarningType];
-
-
-export const RunWarningType = {
-  'pf-not-converged': 'pf-not-converged',
-} as const;
+export type RunWarningType = string;

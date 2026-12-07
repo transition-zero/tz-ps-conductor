@@ -533,8 +533,8 @@ class _KeptLog:
     def lines(self) -> list[LogLine]:
         return [line for batch in self.batches for line in batch]
 
-    def count(self, source: LogSource, fragment: str) -> int:
-        return sum(1 for line in self.lines if line.source is source and fragment in line.text)
+    def count(self, source: str, fragment: str) -> int:
+        return sum(1 for line in self.lines if line.source == source and fragment in line.text)
 
 
 def _logging_solver(scratch: Path, poll_seconds: float = 1.0) -> PyPSASolver:
@@ -784,7 +784,7 @@ def test_concurrent_solves_keep_their_own_pypsa_and_linopy_records(tmp_path: Pat
 
     # Assert
     for log in logs:
-        assert log.count(LogSource.LINOPY, "Solve problem using Highs solver") == 1
+        assert log.count("linopy", "Solve problem using Highs solver") == 1
 
 
 @pytest.fixture
@@ -1173,7 +1173,7 @@ def test_the_solver_log_opens_with_the_effective_call(tmp_path: Path) -> None:
     log = _solve_with({"algorithm": "ipm", "threads": 1}, tmp_path)
 
     # Assert
-    assert log.lines[0].source is LogSource.CONDUCTOR
+    assert log.lines[0].source == LogSource.CONDUCTOR
     assert log.lines[0].text == (
         "Solving with optimize(solver_name='highs', "
         "solver_options={'solver': 'ipm', 'threads': 1}, "
@@ -1283,7 +1283,7 @@ def test_a_highs_solve_names_the_highs_version_in_the_run_log(tmp_path: Path) ->
     log = _solve_with({}, tmp_path)
 
     # Assert
-    assert log.lines[1].source is LogSource.CONDUCTOR
+    assert log.lines[1].source == LogSource.CONDUCTOR
     assert log.lines[1].text == f"Solving with HiGHS {version}"
 
 
@@ -1340,8 +1340,8 @@ def test_the_run_log_omits_pypsa_messages_a_ui_user_cannot_act_on(
     _logging_solver(tmp_path).solve(request)
 
     # Assert
-    assert log.count(LogSource.PYPSA, fragment) == 0
-    assert log.count(LogSource.LINOPY, fragment) == 0
+    assert log.count("pypsa", fragment) == 0
+    assert log.count("linopy", fragment) == 0
 
 
 @requires_pypsa
@@ -1375,7 +1375,7 @@ def test_the_run_log_keeps_the_pypsa_warnings_a_ui_user_can_act_on(
     _logging_solver(tmp_path).solve(request)
 
     # Assert
-    assert log.count(LogSource.PYPSA, component) > 0
+    assert log.count("pypsa", component) > 0
 
 
 @requires_pypsa
@@ -1877,7 +1877,7 @@ def test_a_mip_that_stops_at_its_gap_succeeds(tmp_path: Path) -> None:
     gaps = [
         line.text.split()[1]
         for line in log.lines
-        if line.source is LogSource.SOLVER and line.text.strip().startswith("Gap ")
+        if line.source == LogSource.SOLVER and line.text.strip().startswith("Gap ")
     ]
     assert _topology_of(written)["status"] == "succeeded"
     assert gaps != [] and gaps[-1] != "0%"

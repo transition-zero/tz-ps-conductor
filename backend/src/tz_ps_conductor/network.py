@@ -34,6 +34,7 @@ from tz_ps_expressions import (
     parse_derived_value,
 )
 from tz_ps_models import (
+    HAS_RESULTS,
     OBJECTIVE,
     AttributeFailure,
     ComponentKey,
@@ -1527,7 +1528,7 @@ class Network:
         return MethodAvailability(method=method.name)
 
     def _is_precondition_met(self, framework: Framework, precondition: MethodPrecondition) -> bool:
-        if precondition is MethodPrecondition.HAS_RESULTS:
+        if precondition == HAS_RESULTS:
             return not self.has_unsaved_changes and self.has_results()
         return framework.is_precondition_met(precondition, self._model)
 

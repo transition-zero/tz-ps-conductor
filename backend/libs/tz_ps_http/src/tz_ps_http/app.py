@@ -500,7 +500,7 @@ def _build_method_not_applicable_detail(exc: Exception) -> str:
 
 def _build_method_not_applicable(exc: Exception) -> dict[str, Any]:
     refused = cast(MethodNotApplicableError, exc)
-    return {"method": refused.method, "reason": refused.reason.value}
+    return {"method": refused.method, "reason": refused.reason.name}
 
 
 @dataclass(frozen=True)

@@ -1,33 +1,28 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Final
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from tz_ps_models.solve_options import SolveOptions
 
 
-class MethodPrecondition(StrEnum):
-    HAS_RESULTS = "has_results"
-    FIXED_CAPACITIES = "fixed_capacities"
-    NO_CYCLIC_STORAGE = "no_cyclic_storage"
+class MethodPrecondition(BaseModel):
+    """What a version must hold for a method to run on it. A framework declares its own, and
+    answers each in ``Framework.is_precondition_met``."""
 
-    @property
-    def unmet_detail(self) -> str:
-        return _UNMET_DETAIL[self]
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str = Field(description="A fixed slug a client matches on")
+    unmet_detail: str = Field(description="A sentence a page may show, chiefly as the remedy")
 
 
-_UNMET_DETAIL = {
-    MethodPrecondition.HAS_RESULTS: (
-        "This version holds no results. Run a method that writes results first."
-    ),
-    MethodPrecondition.FIXED_CAPACITIES: (
-        "This version leaves some capacities free. Fix its capacities first."
-    ),
-    MethodPrecondition.NO_CYCLIC_STORAGE: (
-        "This version holds cyclic storage. Turn cyclic storage off first."
-    ),
-}
+HAS_RESULTS: Final = MethodPrecondition(
+    name="has_results",
+    unmet_detail="This version holds no results. Run a method that writes results first.",
+)
+"""The one precondition every framework shares, which the version's metadata answers."""
 
 
 class MethodWrites(StrEnum):

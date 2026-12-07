@@ -22,9 +22,10 @@ from tz_ps_models.figures import Figure
 from tz_ps_models.measures import BuiltIn, Measure
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.run_method import MethodPrecondition, RunMethod
+from tz_ps_models.run_warning import RunWarning
 from tz_ps_models.solve_options import SolveOptions
 from tz_ps_models.types import NamedModel
-from tz_ps_models.values import is_series_value
+from tz_ps_models.values import MetadataValue, is_series_value
 from tz_ps_models.view import ViewPreset
 
 if TYPE_CHECKING:
@@ -206,6 +207,11 @@ class Framework(Protocol):
         without its series values, so an implementer must read none. A kind the
         framework does not check is not met, so a method declaring it is refused."""
         return False
+
+    def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
+        """What a run that succeeded reports about its results, read from the metadata its
+        solver wrote."""
+        return ()
 
     @property
     def revision(self) -> str:

@@ -28,7 +28,7 @@ from tz_ps_calliope.constraints import (
 from tz_ps_calliope.derived_values import ValueLookup
 from tz_ps_calliope.import_network import import_read_model
 from tz_ps_calliope.measures import MEASURES, MONEY_UNIT
-from tz_ps_calliope.methods import CALLIOPE_METHODS
+from tz_ps_calliope.methods import CALLIOPE_METHODS, FIXED_CAPACITIES, NO_CYCLIC_STORAGE
 from tz_ps_calliope.read_model import ReadModel
 from tz_ps_calliope.registry import load_registry, read_registry_version
 from tz_ps_calliope.rules import list_network_problems
@@ -97,9 +97,9 @@ class CalliopeFramework(Framework):
         return _build_component_class(declared.name).model_validate(data)
 
     def is_precondition_met(self, precondition: MethodPrecondition, model: NetworkModel) -> bool:
-        if precondition is MethodPrecondition.FIXED_CAPACITIES:
+        if precondition == FIXED_CAPACITIES:
             return is_every_capacity_fixed(model)
-        if precondition is MethodPrecondition.NO_CYCLIC_STORAGE:
+        if precondition == NO_CYCLIC_STORAGE:
             return not has_cyclic_storage(model)
         return super().is_precondition_met(precondition, model)
 

@@ -10,15 +10,13 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_models import (
     OBJECTIVE,
-    PF_MAX_ERROR,
-    PF_NOT_CONVERGED,
     ComponentKey,
     FailureReason,
     MethodWrites,
     Run,
-    RunWarningType,
 )
 from tz_ps_pypsa.methods import PF
+from tz_ps_pypsa.run_warnings import PF_MAX_ERROR, PF_NOT_CONVERGED
 from tz_ps_runner import JobStatus, SolveRun
 from tz_ps_testing.paths import BACKEND
 
@@ -94,7 +92,7 @@ def test_a_power_flow_some_timesteps_of_which_do_not_converge_succeeds_with_a_wa
     # Assert
     assert job.get_status() is JobStatus.SUCCEEDED, job.find_outcome()
     (warning,) = run.warnings
-    assert warning.type is RunWarningType.PF_NOT_CONVERGED
+    assert warning.type == "pf-not-converged"
     assert "1 timestep" in warning.detail
     assert "t1" in warning.detail
     outcome = job.find_outcome()

@@ -361,10 +361,7 @@ def _build_append_to_a_live_job(logged: LoggedAttempt, lines: Sequence[LogLine])
 
 def _serialize_appended_lines(lines: Sequence[LogLine]) -> str:
     return json.dumps(
-        [
-            {"at": line.at.isoformat(), "source": line.source.value, "text": line.text}
-            for line in lines
-        ]
+        [{"at": line.at.isoformat(), "source": line.source, "text": line.text} for line in lines]
     )
 
 

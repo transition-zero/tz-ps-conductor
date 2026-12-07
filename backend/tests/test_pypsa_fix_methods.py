@@ -6,10 +6,10 @@ from __future__ import annotations
 import pytest
 import tz_ps_pypsa
 from tz_ps_models import (
+    HAS_RESULTS,
     RESULTS_RUN_ID,
     ComponentKey,
     MethodNotApplicableError,
-    MethodPrecondition,
     MethodWrites,
     NetworkStatus,
     Run,
@@ -148,7 +148,7 @@ def test_a_fix_is_refused_on_a_version_holding_no_results(network: Network, meth
     # Assert
     assert (refused.value.method, refused.value.reason) == (
         method,
-        MethodPrecondition.HAS_RESULTS,
+        HAS_RESULTS,
     )
 
 
@@ -160,7 +160,7 @@ def test_the_fix_methods_are_listed_needing_results_and_writing_inputs() -> None
     assert list(methods) == ["optimize", "pf", FIX_CAPACITIES, FIX_DISPATCH]
     for name in (FIX_CAPACITIES, FIX_DISPATCH):
         method = methods[name]
-        assert method.preconditions == (MethodPrecondition.HAS_RESULTS,)
+        assert method.preconditions == (HAS_RESULTS,)
         assert method.writes is MethodWrites.INPUTS
         assert method.has_objective is False
         assert method.options.options == ()

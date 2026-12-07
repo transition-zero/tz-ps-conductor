@@ -424,7 +424,7 @@ def _(workflow_run_context: WorkflowRunContext, first: int, last: int) -> None:
     for number in _list_pass_numbers(first, last):
         run_id = _get_solve_result(workflow_run_context, _build_solve_key(number)).run_id
         log = get_runner().runs.read_log(run_id, limit=_LOG_LINES)
-        solver_lines = [line.text for line in log.lines if line.source is LogSource.SOLVER]
+        solver_lines = [line.text for line in log.lines if line.source == LogSource.SOLVER]
         assert any("infeasible" in text.lower() for text in solver_lines), solver_lines
 
 

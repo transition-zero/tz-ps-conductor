@@ -510,7 +510,7 @@ def _logged_size(line: RunLogLine) -> int:
         {
             "seq": line.seq,
             "at": line.at.isoformat(),
-            "source": line.source.value,
+            "source": line.source,
             "text": line.text,
         }
     )
