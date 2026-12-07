@@ -10,7 +10,7 @@ const create = (
 const figure = (value: number) =>
 	new RegExp(`(?<![\\d.,-])${value}(?![\\d,]|\\.\\d)`);
 
-test("a solved network's statistics are read on the Overview card by carrier, a custom statistic added there shows its value, the Statistics tab opens at the same grouping, and the built-in statistics still show after the save", async ({
+test("a solved network's statistics are read on the Overview card by carrier, a custom statistic added on the Statistics tab shows its value there and on the card, the Statistics tab opens at the same grouping, and the built-in statistics still show after the save", async ({
 	page,
 	request,
 }) => {
@@ -67,18 +67,22 @@ test("a solved network's statistics are read on the Overview card by carrier, a 
 
 	// Assert
 	await expect(
-		built.getByRole("gridcell", { name: "Generator" }),
+		built.getByRole("gridcell", { name: "Generator", exact: true }),
 	).toBeVisible();
-	await expect(built.getByRole("gridcell", { name: "gas" })).toHaveCount(0);
+	await expect(
+		built.getByRole("gridcell", { name: "gas", exact: true }),
+	).toHaveCount(0);
 
 	// Act
 	await groupBy.getByRole("button", { name: "Carrier" }).click();
 
 	// Assert
-	await expect(built.getByRole("gridcell", { name: "gas" })).toBeVisible();
-	await expect(built.getByRole("gridcell", { name: "Generator" })).toHaveCount(
-		0,
-	);
+	await expect(
+		built.getByRole("gridcell", { name: "gas", exact: true }),
+	).toBeVisible();
+	await expect(
+		built.getByRole("gridcell", { name: "Generator", exact: true }),
+	).toHaveCount(0);
 	await expect(
 		built.getByRole("columnheader", { name: /^optimal_capacity/ }),
 	).toBeVisible();
