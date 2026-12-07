@@ -117,7 +117,7 @@ test("renaming a network updates its row and says so", async () => {
 		data: { name: "base 2030" },
 	});
 	expect(await screen.findByText("Renamed to base 2030")).toBeVisible();
-	// The row reads the new name before the draft moves and the dialog closes.
+	// The row reads the new name before the dialog closes.
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog", { name: "Rename network" })).toBeNull(),
 	);
@@ -150,6 +150,46 @@ test("renaming a network from its menu names it in the row at once", async () =>
 	await waitFor(() =>
 		expect(section.queryByRole("link", { name: "base" })).toBeNull(),
 	);
+});
+
+test("the row keeps the old name until the draft has moved", async () => {
+	// Arrange
+	const sent: string[] = [];
+	// Held from inside the handler: a hold taken earlier stops the rename's own
+	// reservation, which writes before the rename is sent.
+	let release = () => {};
+	server.use(
+		getUpdateNetworkMockHandler(async () => {
+			release = holdIndexedDbWrites();
+			onTestFinished(release);
+			sent.push("base 2030");
+			networks = [network("base 2030")];
+			return getGetNetworkResponseMock({ name: "base 2030" });
+		}),
+	);
+	const section = await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	server.use(http.get("*/networks", () => delay("infinite")));
+
+	// Act
+	const name = dialog.getByLabelText("Name");
+	await userEvent.clear(name);
+	await userEvent.type(name, "base 2030{Enter}");
+
+	// Assert
+	await waitFor(() => expect(sent).toEqual(["base 2030"]));
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+	// The open dialog hides the table from the accessibility tree.
+	const rows = () =>
+		section
+			.queryAllByRole("link", { hidden: true })
+			.map((link) => link.textContent);
+	expect(rows()).toContain("base");
+	expect(rows()).not.toContain("base 2030");
+	release();
+	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
 });
 
 test("renaming a network from its menu takes its draft to the new name", async () => {

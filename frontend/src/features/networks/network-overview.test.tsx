@@ -52,6 +52,8 @@ import { takeStarted } from "@/features/networks/use-export-tray";
 import { captureDownloads } from "@/test/download";
 import {
 	abortIndexedDbCommits,
+	heldIndexedDbRequests,
+	holdIndexedDbWrites,
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
@@ -637,13 +639,53 @@ test("a list read in flight over a rename does not name the network as it was", 
 	expect(list.queryByText("zonal")).toBeNull();
 });
 
+test("the switch-network list keeps the old name until the draft has moved", async () => {
+	// Arrange
+	const sent: string[] = [];
+	// Held from inside the handler: a hold taken earlier stops the rename's own
+	// reservation, which writes before the rename is sent.
+	let release = () => {};
+	server.use(
+		getUpdateNetworkMockHandler(async ({ request }) => {
+			const data = await request.json();
+			release = holdIndexedDbWrites();
+			onTestFinished(release);
+			current = { ...current, ...data, version_id: "v3" };
+			sent.push(String(current.name));
+			return current;
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	listsStopAnswering();
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	await waitFor(() => expect(sent).toEqual(["zonal-2030"]));
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+	// The crumb names the name being saved, so the trigger carries the new name while
+	// the rows still carry the old one.
+	const held = await openTheNetworkSwitcher("zonal-2030");
+	expect(held.getByText("zonal")).toBeVisible();
+	expect(held.queryByText("zonal-2030")).toBeNull();
+	await userEvent.keyboard("{Escape}");
+	release();
+	const list = await openTheNetworkSwitcher("zonal-2030");
+	expect(list.getByText("zonal-2030")).toBeVisible();
+});
+
 test("a rename names the network in the copy panel's paged read", async () => {
 	// Arrange
 	renameSucceeds();
 	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("heading", { level: 1, name: "zonal" });
 	// The copy panel reads every network a page at a time, under the same path.
-	const paged = [...getListAllNetworksQueryKey({ limit: 20 }), "pages"];
+	const paged = [
+		...getListAllNetworksQueryKey({ sort: "-updated_at", limit: 200 }),
+		"pages",
+	];
 	queryClient.setQueryData(paged, {
 		pages: [page(summaries)],
 		pageParams: [0],
@@ -1011,42 +1053,6 @@ test("a reader that follows a rename reads the project's networks again", async 
 			state?.isInvalidated || (state?.dataUpdatedAt ?? 0) > (before[i] ?? 0),
 		).toBe(true);
 	});
-});
-
-test("a reader that follows a rename names the new name in the list it holds", async () => {
-	// Arrange
-	void anotherTab().locks.request(
-		"conductor.draft/gb/zonal",
-		() => new Promise<void>(() => {}),
-	);
-	const { router, queryClient } = await renderWithRouter({
-		initialLocation: NETWORK,
-	});
-	await screen.findByText("Great Britain in 20 zones.");
-	const list = getListNetworksQueryKey("gb");
-	await queryClient.fetchQuery({
-		queryKey: list,
-		queryFn: () => page(summaries),
-	});
-	listsStopAnswering();
-	const other = new BroadcastChannel("conductor.drafts");
-	onTestFinished(() => other.close());
-	current = { ...current, name: "zonal-2030" };
-
-	// Act
-	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
-
-	// Assert
-	await waitFor(() =>
-		expect(router.state.location.pathname).toBe(
-			"/projects/gb/networks/zonal-2030",
-		),
-	);
-	expect(
-		queryClient
-			.getQueryData<{ items: { name: string }[] }>(list)
-			?.items.map((item) => item.name),
-	).toContain("zonal-2030");
 });
 
 test("a reader that follows a rename drops the old name's runs and reads the new name's", async () => {
@@ -1778,9 +1784,9 @@ test.each([
 		expect(await header().findByRole("alert")).toHaveTextContent(
 			shown.replace("solved", "solved-x"),
 		);
-		expect(screen.getByRole("textbox", { name: "Network name" })).toHaveValue(
-			"solved-x",
-		);
+		expect(
+			await screen.findByRole("textbox", { name: "Network name" }),
+		).toHaveValue("solved-x");
 	},
 );
 
@@ -1801,9 +1807,9 @@ test.each([
 		const alert = await header().findByRole("alert");
 		expect(alert).toHaveTextContent("zonal changed since you opened it.");
 		expect(within(alert).getByRole("button", { name: "Reload" })).toBeVisible();
-		expect(screen.getByRole("textbox", { name: "Network name" })).toHaveValue(
-			"zonal-2030",
-		);
+		expect(
+			await screen.findByRole("textbox", { name: "Network name" }),
+		).toHaveValue("zonal-2030");
 	},
 );
 
