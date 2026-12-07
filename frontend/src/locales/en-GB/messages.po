@@ -9164,6 +9164,18 @@ msgstr "The chart readout covers {value} to {last}"
 msgid "The comparison could not be read."
 msgstr "The comparison could not be read."
 
+#: src/features/components/components-page.tsx
+msgid "The component can no longer open this series."
+msgstr "The component can no longer open this series."
+
+#: src/features/components/components-page.tsx
+msgid "The component can no longer take a series here."
+msgstr "The component can no longer take a series here."
+
+#: src/features/components/components-page.tsx
+msgid "The component is no longer in the draft."
+msgstr "The component is no longer in the draft."
+
 #: src/features/history/compare-versions.tsx
 msgid "The component types could not be read."
 msgstr "The component types could not be read."
@@ -9372,6 +9384,10 @@ msgstr "The export is no longer on the server."
 msgid "The export ran out of memory."
 msgstr "The export ran out of memory."
 
+#: src/features/components/components-page.tsx
+msgid "The field no longer has a value in the draft."
+msgstr "The field no longer has a value in the draft."
+
 #: src/features/drafts/save-version-dialog.tsx
 msgid "The fields of the components the draft adds could not be read."
 msgstr "The fields of the components the draft adds could not be read."
@@ -9479,6 +9495,14 @@ msgstr "The map didn't refresh"
 #: src/features/runs/use-failure-words.ts
 msgid "The network cannot be solved as it stands."
 msgstr "The network cannot be solved as it stands."
+
+#: src/features/components/components-page.tsx
+msgid "The network has no time axis."
+msgstr "The network has no time axis."
+
+#: src/features/components/components-page.tsx
+msgid "The network is not open for editing."
+msgstr "The network is not open for editing."
 
 #: src/features/series/load-series-dialog.tsx
 #: src/features/series/series-page.tsx

@@ -270,6 +270,11 @@ test("Edit offers no Add series on a field that takes no series, one with no val
 	const user = await open();
 	const edit = await openEdit(user, "Z2 wind");
 
+	expect(edit.getByRole("textbox", { name: /p_nom/ })).toBeVisible();
+	expect(
+		edit.getByRole("button", { name: "Open P max pu, 3 steps" }),
+	).toBeVisible();
+
 	// Act
 	await user.type(
 		edit.getByRole("searchbox", { name: "Add a field" }),
@@ -329,6 +334,39 @@ test("Add series on a form whose value the draft has since undone leaves the for
 	// Assert
 	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBeVisible();
 	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
+	expect(await screen.findByText("The series was not added")).toBeVisible();
+	expect((await stored())?.values).toBeUndefined();
+});
+
+test("Add series on a form whose row the draft has since deleted keeps the form open and says why", async () => {
+	// Arrange
+	const user = await open();
+	const edit = await openEdit(user, "Z1 gas");
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: [
+				...draft.entries,
+				{
+					op: "delete",
+					type: "generators",
+					name: "Z1 gas",
+					cascade: false,
+					referrers: [],
+				},
+			],
+		}));
+	});
+	await act(async () => draftsSettled());
+
+	// Act
+	await user.click(
+		edit.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("The series was not added")).toBeVisible();
+	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBeVisible();
 	expect((await stored())?.values).toBeUndefined();
 });
 
@@ -348,6 +386,39 @@ test("an Add series the draft refuses reopens the form it came from", async () =
 	expect(
 		await screen.findByRole("form", { name: "Edit Z1 gas" }),
 	).toBeVisible();
+	recover();
+});
+
+test("an Add series the draft refuses does not reopen the form of a row the draft deleted meanwhile", async () => {
+	// Arrange
+	const user = await open();
+	const edit = await openEdit(user, "Z1 gas");
+	const recover = refuseIndexedDbWrites();
+
+	// Act
+	await user.click(
+		edit.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
+	);
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: [
+				...draft.entries,
+				{
+					op: "delete",
+					type: "generators",
+					name: "Z1 gas",
+					cascade: false,
+					referrers: [],
+				},
+			],
+		}));
+	});
+
+	// Assert
+	expect(await screen.findByText("The series was not added")).toBeVisible();
+	await act(async () => draftsSettled());
+	expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull();
 	recover();
 });
 

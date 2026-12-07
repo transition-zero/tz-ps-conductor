@@ -3575,20 +3575,30 @@ describe("editing", () => {
 		).toEqual({ attribute: "v_nom", name: "North", component: "North" });
 	});
 
-	const serveTimesteps = (timesteps: string[]) =>
-		getGetNetworkMockHandler(({ params, request }) =>
-			getGetNetworkResponseMock({
-				name: String(params.name),
-				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
-				framework: "pypsa",
-				timesteps,
+	const AXIS = ["2030-01-01T00:00:00", "2030-01-01T01:00:00"];
+	// The unpinned read and the one pinned to a version answer with different axes, so
+	// a query at the wrong version shows in what the form offers.
+	const serveTimesteps = (axes: { current: string[]; pinned: string[] }) => {
+		const served = { pinned: false };
+		return {
+			served,
+			handler: getGetNetworkMockHandler(({ params, request }) => {
+				const version = new URL(request.url).searchParams.get("version");
+				if (version !== null) served.pinned = true;
+				return getGetNetworkResponseMock({
+					name: String(params.name),
+					version_id: version ?? "v2",
+					framework: "pypsa",
+					timesteps: version === null ? axes.current : axes.pinned,
+				});
 			}),
-		);
+		};
+	};
 
 	test("a field with a static value has Add series in Edit, which opens that component's series on the Components tab", async () => {
 		// Arrange
 		server.use(
-			serveTimesteps(["2030-01-01T00:00:00", "2030-01-01T01:00:00"]),
+			serveTimesteps({ current: [], pinned: AXIS }).handler,
 			getGetFrameworkComponentTypeMockHandler(({ params }) => ({
 				component_type: String(params.type),
 				url_token: String(params.type),
@@ -3628,12 +3638,15 @@ describe("editing", () => {
 		expect(
 			Object.fromEntries(new URLSearchParams(router.history.location.search)),
 		).toEqual({ attribute: "v_nom", name: "North", component: "North" });
+		await waitFor(() => expect(screen.queryByTestId("map")).toBeNull());
+		await settle();
 	});
 
 	test("a field with a static value has no Add series in Edit while the network has no timesteps", async () => {
 		// Arrange
+		const axes = serveTimesteps({ current: AXIS, pinned: [] });
 		server.use(
-			serveTimesteps([]),
+			axes.handler,
 			getGetFrameworkComponentTypeMockHandler(({ params }) => ({
 				component_type: String(params.type),
 				url_token: String(params.type),
@@ -3659,6 +3672,8 @@ describe("editing", () => {
 
 		// Assert
 		await aside.findByRole("textbox", { name: /^v_nom$/ });
+		await waitFor(() => expect(axes.served.pinned).toBe(true));
+		await settle();
 		expect(
 			aside.queryByRole("button", { name: /^Add series for v_nom/ }),
 		).toBeNull();

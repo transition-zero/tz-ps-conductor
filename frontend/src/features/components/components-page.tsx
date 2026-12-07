@@ -161,6 +161,8 @@ import { toast } from "@/ui/toast";
 
 const NO_ROWS: ComponentBody[] = [];
 const NO_CONSTRAINTS: Constraint[] = [];
+// The selection bar keeps this many pixels clear of the window edge, on each side.
+const BAR_MARGIN = 16;
 const NO_HELD = {};
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: string[] = [];
@@ -1087,18 +1089,33 @@ export function ComponentsPageCard({
 		const value = gone
 			? undefined
 			: fallbackOf(target.field, latest.body[target.field.name]);
-		// The form stays when the live row cannot take a series.
-		if (
-			!gone &&
-			(held
-				? !opensSeries(latest, target.field)
-				: editing === undefined ||
-					value === undefined ||
-					!canStartSeries(target.field, latest) ||
-					axis === undefined ||
-					axis.length === 0)
-		)
+		const refusal = gone
+			? t`The component is no longer in the draft.`
+			: held
+				? opensSeries(latest, target.field)
+					? undefined
+					: t`The component can no longer open this series.`
+				: editing === undefined
+					? t`The network is not open for editing.`
+					: value === undefined
+						? t`The field no longer has a value in the draft.`
+						: !canStartSeries(target.field, latest)
+							? t`The component can no longer take a series here.`
+							: axis === undefined || axis.length === 0
+								? t`The network has no time axis.`
+								: undefined;
+		// The form stays, with the reason, when it asked for a series the row cannot take.
+		if (next.back !== undefined && refusal !== undefined) {
+			toast.add({
+				title: t`The series was not added`,
+				description: refusal,
+				type: "warning",
+			});
 			return;
+		}
+		// The other entry points close the panel for a row that is gone and leave it for
+		// one that cannot take a series.
+		if (!gone && refusal !== undefined) return;
 		// The form the switch replaces is gone at once, so nothing typed into it is lost
 		// when a write settles or the request ends early.
 		panelUnsaved.current = false;
@@ -1106,8 +1123,12 @@ export function ComponentsPageCard({
 		focusPastPanel();
 		if (gone) return;
 		const reopen = () => {
-			if (requested.current === token && next.back !== undefined)
-				showPanel({ source: { ...next.back, row: latest } }, false);
+			if (requested.current !== token || next.back === undefined) return;
+			const row = draftRowsNow().find(
+				(each) => tickId(each) === tickId(latest),
+			);
+			if (row !== undefined && row.status !== "deleted")
+				showPanel({ source: { ...next.back, row } }, false);
 		};
 		const reveal = () => {
 			if (requested.current === token)
@@ -1123,14 +1144,14 @@ export function ComponentsPageCard({
 			reveal();
 			return;
 		}
-		if (value === undefined || axis === undefined) return;
+		// The refusal above leaves a series not yet held with a value and an axis.
 		addSeries(
 			project,
 			name,
 			current.version,
 			{ type, attribute: target.field.name, component: latest.key },
-			axis,
-			value,
+			axis as string[],
+			value as NonNullable<typeof value>,
 			(outcome, skipped, reason, lost) => {
 				const record = readDraftRecord(project, name);
 				const at = {
@@ -1503,19 +1524,21 @@ export function ComponentsPageCard({
 	// Centred on the grid's card rather than the window, at its own width. It floats
 	// above the panels' footers, so a panel needs no room for it.
 	const [gridCard, setGridCard] = useState<HTMLElement | null>(null);
-	const [barCentre, setBarCentre] = useState<number>();
+	const [barPlace, setBarPlace] = useState<{ centre: number; max: number }>();
 	useLayoutEffect(() => {
 		if (!barUp || gridCard === null) return;
 		const place = () => {
 			const at = gridCard.getBoundingClientRect();
+			const room = document.documentElement.clientWidth;
 			const half = (bar?.offsetWidth ?? 0) / 2;
 			const centre = at.left + at.width / 2;
-			setBarCentre(
-				Math.max(
-					half + 16,
-					Math.min(centre, document.documentElement.clientWidth - half - 16),
+			setBarPlace({
+				centre: Math.max(
+					half + BAR_MARGIN,
+					Math.min(centre, room - half - BAR_MARGIN),
 				),
-			);
+				max: room - 2 * BAR_MARGIN,
+			});
 		};
 		place();
 		const observer = new ResizeObserver(place);
@@ -1836,14 +1859,13 @@ export function ComponentsPageCard({
 									// Above the grid's foot and scrollbar, which stay put while it is up.
 									className="bottom-18"
 									style={
-										barCentre === undefined
+										barPlace === undefined
 											? undefined
 											: {
-													left: barCentre,
+													left: barPlace.centre,
 													right: "auto",
 													translate: "-50% 0",
-													maxWidth: "calc(100vw - 2rem)",
-													overflowX: "auto",
+													maxWidth: barPlace.max,
 												}
 									}
 									count={liveTicked.length}

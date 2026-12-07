@@ -200,6 +200,27 @@ test("the selection bar stays inside the window when the grid's card is narrower
 	);
 });
 
+test("the selection bar is no wider than the window less its margins, and its actions scroll inside it", async () => {
+	// Arrange
+	vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(
+		1000,
+	);
+	await open();
+
+	// Act
+	await tick("Z1 gas");
+
+	// Assert
+	const toolbar = await screen.findByRole("toolbar", { name: "Selected" });
+	await waitFor(() => expect(toolbar).toHaveStyle({ maxWidth: "968px" }));
+	expect(toolbar.style.overflowX).toBe("");
+	expect(
+		within(toolbar)
+			.getByRole("button", { name: "Export" })
+			.closest('[data-slot="scroll-area"]'),
+	).not.toBeNull();
+});
+
 test("ticking rows brings up the selection bar with its count and actions", async () => {
 	// Arrange
 	await open();

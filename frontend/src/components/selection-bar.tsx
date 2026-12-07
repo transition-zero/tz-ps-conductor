@@ -3,6 +3,7 @@ import type { ComponentProps, CSSProperties, ReactNode, Ref } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { XIcon } from "@/ui/icons";
+import { ScrollArea } from "@/ui/scroll-area";
 import { Separator } from "@/ui/separator";
 
 export function SelectionBar({
@@ -40,15 +41,17 @@ export function SelectionBar({
 				className,
 			)}
 		>
-			<span className="me-1 flex h-9 items-center rounded-lg bg-secondary px-3 text-sm font-medium tabular-nums">
+			<span className="me-1 flex h-9 shrink-0 items-center whitespace-nowrap rounded-lg bg-secondary px-3 text-sm font-medium tabular-nums">
 				{t`${selected} selected`}
 			</span>
-			{children}
-			<Separator orientation="vertical" className="mx-1 h-5" />
+			<ScrollArea orientation="horizontal" className="min-w-0">
+				<div className="flex items-center gap-1">{children}</div>
+			</ScrollArea>
+			<Separator orientation="vertical" className="mx-1 h-5 shrink-0" />
 			<Button
 				variant="ghost"
 				size="icon-lg"
-				className="rounded-lg"
+				className="shrink-0 rounded-lg"
 				aria-label={t`Clear selection`}
 				title={t`Clear selection`}
 				onClick={onClear}
