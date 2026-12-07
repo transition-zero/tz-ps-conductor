@@ -3642,6 +3642,65 @@ describe("editing", () => {
 		await settle();
 	});
 
+	test("Edit offers no Add series once the draft deletes its component", async () => {
+		// Arrange
+		server.use(
+			serveTimesteps({ current: [], pinned: AXIS }).handler,
+			getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+				component_type: String(params.type),
+				url_token: String(params.type),
+				fields: (FIELDS[String(params.type)] ?? []).map((each) =>
+					each.name === "v_nom"
+						? { ...each, series_support: "optional" }
+						: each,
+				),
+				display: {
+					glyph: "link",
+					rank: 0,
+					visibility: "always",
+					section: { slug: "other", rank: 0 },
+					parent: null,
+				},
+				port_families: [],
+				referenced_by: [],
+			})),
+		);
+		const { router } = await openMap();
+		click("buses", named("buses", "North"));
+		const aside = within(await editor("North"));
+
+		await aside.findByRole("button", {
+			name: "Add series for v_nom of North",
+		});
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+			baseVersion: "v2",
+			entries: [
+				{
+					op: "delete",
+					type: "buses",
+					name: "North",
+					cascade: false,
+					referrers: [],
+				},
+			],
+			series: {},
+			stamp: "another-tab",
+		});
+		// Act
+		const otherTab = new BroadcastChannel("conductor.drafts");
+		otherTab.postMessage(draftKey("gb", "zonal"));
+		otherTab.close();
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				aside.queryByRole("button", { name: "Add series for v_nom of North" }),
+			).toBeNull(),
+		);
+		expect(router.history.location.pathname).toBe(`${NETWORK}/map`);
+		await settle();
+	});
+
 	test("a field with a static value has no Add series in Edit while the network has no timesteps", async () => {
 		// Arrange
 		const axes = serveTimesteps({ current: AXIS, pinned: [] });

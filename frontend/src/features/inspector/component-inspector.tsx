@@ -26,6 +26,7 @@ import type { EditScope } from "@/features/components/use-edit-scope";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import {
+	canStartSeries,
 	carrierColours,
 	draftOnlySeries,
 	gridFields,
@@ -59,6 +60,7 @@ import { trapTab } from "@/lib/trap-tab";
 import { Drawer, DrawerContent } from "@/ui/drawer";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
 import { Skeleton } from "@/ui/skeleton";
+import { toast } from "@/ui/toast";
 
 const NO_SERIES: TypeSeries = {};
 const NO_FIELDS: FieldDescription[] = [];
@@ -309,6 +311,14 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	const reads = useDraftAccess() === "reader";
 	if (reads && editRow !== undefined) setEditRow(undefined);
 	const panelScope = editRow === undefined ? undefined : (scope ?? heldScope);
+	const liveRowOf = (edited: DraftRow) =>
+		overlayRows(
+			readDraft(target.project, target.name),
+			target.type,
+			componentType ?? "",
+			items ?? [],
+			references,
+		).find((each) => each.key === edited.key);
 	if (panelScope !== heldScope) setHeldScope(panelScope);
 	const asking = useInspector((state) => state.asking !== null);
 	useBeforeUnload(unsaved);
@@ -515,15 +525,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 						one: typeNounOne(target.type) ?? singular(componentType ?? ""),
 						other: typeNoun(target.type),
 					}}
-					liveRow={(edited) =>
-						overlayRows(
-							readDraft(target.project, target.name),
-							target.type,
-							componentType ?? "",
-							items ?? [],
-							references,
-						).find((each) => each.key === edited.key)
-					}
+					liveRow={liveRowOf}
 					onOpenSeries={(edited, field) =>
 						void navigate(
 							seriesPageLink(target.project, target.name, null, target.type, {
@@ -535,7 +537,24 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 					}
 					onAddSeries={
 						upToDate && stale === undefined && hasAxis
-							? (edited, field) =>
+							? (edited, field) => {
+									// The form keeps its input, with the reason, when the draft has
+									// since moved the row out of reach of a series.
+									const live = liveRowOf(edited);
+									const refusal =
+										live === undefined || live.status === "deleted"
+											? t`The component is no longer available.`
+											: canStartSeries(field, live)
+												? undefined
+												: t`The component can no longer take a series.`;
+									if (refusal !== undefined) {
+										toast.add({
+											title: t`The series was not added`,
+											description: refusal,
+											type: "warning",
+										});
+										return;
+									}
 									void navigate(
 										seriesPageLink(
 											target.project,
@@ -548,7 +567,8 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 												component: edited.body.name,
 											},
 										),
-									)
+									);
+								}
 							: undefined
 					}
 					onUnsavedChange={setUnsaved}
