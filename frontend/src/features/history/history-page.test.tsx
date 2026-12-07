@@ -57,7 +57,6 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
-import { answerEachQuery } from "@/test/values";
 
 const NETWORK = "/projects/gb/networks/zonal";
 const HISTORY = `${NETWORK}/versions`;
@@ -966,7 +965,6 @@ test("History opened from its tab shows both regions busy, with no rows or pick 
 		// The tab's run summary reads the run and its figures when the network holds results.
 		getGetRunMockHandler(),
 		getQueryNetworkValuesMockHandler(),
-		answerEachQuery(),
 	);
 	await renderWithRouter({ initialLocation: `${NETWORK}/visualisation` });
 	await screen.findByRole("heading", { name: "Visualisation" });

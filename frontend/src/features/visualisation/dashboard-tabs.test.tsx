@@ -25,7 +25,6 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-import { answerEachQuery } from "@/test/values";
 
 const PAGE = "/projects/gb/networks/zonal/visualisation";
 
@@ -598,11 +597,7 @@ test("Restore default shows only on a starting view once its cards were edited, 
 		...DEFAULT_DASHBOARDS.map((each) => ({ ...each, cards: [] })),
 		{ id: "saved-1", name: "Mine", cards: [] },
 	]);
-	server.use(
-		...dashboards.handlers,
-		getQueryNetworkValuesMockHandler(),
-		answerEachQuery(),
-	);
+	server.use(...dashboards.handlers, getQueryNetworkValuesMockHandler());
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Act
@@ -656,7 +651,6 @@ test("Restore default on Results puts back its run facts, formula metrics and ch
 		...dashboards.handlers,
 		getGetRunMockHandler(),
 		getQueryNetworkValuesMockHandler(),
-		answerEachQuery(),
 	);
 	await renderWithRouter({ initialLocation: `${PAGE}/results` });
 

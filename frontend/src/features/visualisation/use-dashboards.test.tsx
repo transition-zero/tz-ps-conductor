@@ -37,7 +37,6 @@ import {
 	waitFor,
 } from "@/test/render";
 import { server } from "@/test/server";
-import { answerEachQuery } from "@/test/values";
 import { Toaster } from "@/ui/toast";
 
 const PAGE = "/projects/gb/networks/zonal/visualisation";
@@ -65,7 +64,6 @@ beforeEach(() => {
 		),
 		// The starting cards draw; what they read is not under test.
 		getQueryNetworkValuesMockHandler(),
-		answerEachQuery(),
 		...dashboards.handlers,
 	);
 });

@@ -1,14 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
-import type {
-	GroupedValues,
-	Network,
-	ValueQuery,
-	ValueQueryBatch,
-} from "@tz-ps-conductor/sdk/generated/model";
+import type { Network, ValueQuery } from "@tz-ps-conductor/sdk/generated/model";
 import { getQueryNetworkValuesResponseMock } from "@tz-ps-conductor/sdk/generated/networks/networks.faker";
-import { getQueryNetworkValuesBatchMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getQueryNetworkValuesMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { RUNNING_CHARTS } from "@/features/visualisation/constants";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
 import { server } from "@/test/server";
 
@@ -16,8 +13,6 @@ const network: Pick<Network, "version_id" | "results_run_id"> = {
 	version_id: "v3",
 	results_run_id: null,
 };
-const capacity: ValueQuery = { expression: "Generator.p_nom" };
-const cost: ValueQuery = { expression: "Generator.marginal_cost" };
 const refused: ValueQuery = { expression: "Generator.p_nom +" };
 const problem = {
 	type: "/problems/invalid-derived-values",
@@ -26,66 +21,60 @@ const problem = {
 	detail: "the formula ends after +",
 };
 
-let batches: ValueQueryBatch[];
-let answers: Map<string, GroupedValues>;
-let release: () => void;
+let sent: string[];
+let releases: (() => void)[];
 
 beforeEach(() => {
-	batches = [];
-	answers = new Map();
-	const held = new Promise<void>((resolve) => {
-		release = resolve;
-	});
+	sent = [];
+	releases = [];
 	server.use(
-		getQueryNetworkValuesBatchMockHandler(async ({ request }) => {
-			const batch = (await request.clone().json()) as ValueQueryBatch;
-			batches.push(batch);
-			await held;
-			return {
-				version_id: "v3",
-				results: batch.queries.map((body) =>
-					body.expression === refused.expression
-						? { grouped_values: null, problem }
-						: { grouped_values: answerFor(body), problem: null },
-				),
-			};
+		getQueryNetworkValuesMockHandler(async ({ request }) => {
+			const body = (await request.clone().json()) as ValueQuery;
+			sent.push(body.expression ?? "");
+			await new Promise<void>((resolve) => releases.push(resolve));
+			if (body.expression === refused.expression)
+				throw HttpResponse.json(problem, { status: 422 });
+			return getQueryNetworkValuesResponseMock({ expression: body.expression });
 		}),
 	);
 });
 
-function answerFor(body: ValueQuery) {
-	const answer = getQueryNetworkValuesResponseMock({
-		expression: body.expression ?? "",
-	});
-	answers.set(body.expression ?? "", answer);
-	return answer;
-}
+const read = (client: QueryClient, expression: string) =>
+	client.fetchQuery(valuesQueryOptions("gb", "zonal", network, { expression }));
 
-const read = (client: QueryClient, body: ValueQuery) =>
-	client.fetchQuery(valuesQueryOptions("gb", "zonal", network, body));
-
-test("reads started together go in one request, and each resolves to its own answer", async () => {
+test("at most six card reads run at once, and the next starts when one ends", async () => {
 	// Arrange
 	const client = new QueryClient();
+	const expressions = Array.from(
+		{ length: RUNNING_CHARTS + 1 },
+		(_, index) => `Generator.p_nom * ${index}`,
+	);
 
 	// Act
-	const reads = Promise.all([read(client, capacity), read(client, cost)]);
-	release();
+	const reads = Promise.all(expressions.map((body) => read(client, body)));
 
 	// Assert
-	const [first, second] = await reads;
-	expect(batches).toEqual([{ queries: [capacity, cost] }]);
-	expect(first).toEqual(answers.get("Generator.p_nom"));
-	expect(second).toEqual(answers.get("Generator.marginal_cost"));
+	await expect.poll(() => sent).toHaveLength(6);
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(sent).toEqual(expressions.slice(0, 6));
+	releases.shift()?.();
+	await expect.poll(() => sent).toEqual(expressions);
+	await expect.poll(() => releases).toHaveLength(6);
+	for (const release of releases) release();
+	await reads;
 });
 
-test("a refused query rejects with its own problem, and leaves the others answered", async () => {
+test("a refused read rejects with its own problem, and leaves the other reads answered", async () => {
 	// Arrange
 	const client = new QueryClient();
 
 	// Act
-	const reads = Promise.allSettled([read(client, refused), read(client, cost)]);
-	release();
+	const reads = Promise.allSettled([
+		read(client, refused.expression ?? ""),
+		read(client, "Generator.marginal_cost"),
+	]);
+	await expect.poll(() => releases).toHaveLength(2);
+	for (const release of releases) release();
 
 	// Assert
 	const [rejected, answered] = await reads;
@@ -93,25 +82,8 @@ test("a refused query rejects with its own problem, and leaves the others answer
 		status: "rejected",
 		reason: new ApiError(422, problem),
 	});
-	expect(rejected.status === "rejected" && rejected.reason.body).toEqual(
-		problem,
-	);
-	expect(answered.status).toBe("fulfilled");
-});
-
-test("a read cancelled while its batch runs leaves the others answered", async () => {
-	// Arrange
-	const client = new QueryClient();
-	const options = valuesQueryOptions("gb", "zonal", network, capacity);
-	const left = client.fetchQuery(options).catch((reason: unknown) => reason);
-	const kept = read(client, cost);
-	await expect.poll(() => batches).toHaveLength(1);
-
-	// Act
-	await client.cancelQueries({ queryKey: options.queryKey });
-	release();
-
-	// Assert
-	expect(await kept).toEqual(answers.get("Generator.marginal_cost"));
-	expect(await left).toBeInstanceOf(Error);
+	expect(answered).toMatchObject({
+		status: "fulfilled",
+		value: { expression: "Generator.marginal_cost" },
+	});
 });

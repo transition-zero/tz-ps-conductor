@@ -4,7 +4,10 @@ import type {
 	Run,
 	ValueQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkResponseMock } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetNetworkResponseMock,
+	getQueryNetworkValuesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetRunResponseMock } from "@tz-ps-conductor/sdk/generated/runs/runs.faker";
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import axe from "axe-core";
@@ -16,7 +19,6 @@ import type { MetricCard as MetricCardContent } from "@/features/visualisation/m
 import { OBJECTIVE_CARD } from "@/test/dashboards";
 import { renderWithQuery, screen, userEvent, waitFor } from "@/test/render";
 import { server } from "@/test/server";
-import { answerEachQuery } from "@/test/values";
 
 let run: Run;
 let bodies: ValueQuery[];
@@ -100,7 +102,8 @@ beforeEach(() => {
 	bodies = [];
 	server.use(
 		getGetRunMockHandler(({ params }) => ({ ...run, id: String(params.id) })),
-		answerEachQuery((body) => {
+		getQueryNetworkValuesMockHandler(async ({ request }) => {
+			const body = (await request.clone().json()) as ValueQuery;
 			bodies.push(body);
 			return answer(body);
 		}),

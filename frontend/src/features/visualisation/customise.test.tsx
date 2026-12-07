@@ -59,7 +59,6 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-import { answerEachQuery } from "@/test/values";
 
 const PAGE = "/projects/gb/networks/zonal/visualisation";
 const LABELS = HOURS.snapshots.map(({ label }) => label);
@@ -469,17 +468,13 @@ beforeEach(() => {
 		getCheckNetworkDerivedValuesMockHandler({
 			derived_values: [{ name: "formula", problems: [] }],
 		}),
-		getQueryNetworkValuesMockHandler(async ({ request }) =>
-			answerQuery((await request.clone().json()) as ValueQuery),
-		),
-		answerEachQuery(answerQuery),
+		getQueryNetworkValuesMockHandler(async ({ request }) => {
+			const body = (await request.clone().json()) as ValueQuery;
+			bodies.push(body);
+			return respond(body);
+		}),
 	);
 });
-
-function answerQuery(body: ValueQuery) {
-	bodies.push(body);
-	return respond(body);
-}
 
 afterEach(() => {
 	vi.useRealTimers();
