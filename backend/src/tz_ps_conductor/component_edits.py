@@ -20,6 +20,7 @@ from tz_ps_models import (
     ComponentKey,
     ComponentModel,
     CustomConstraint,
+    NamedModel,
     NetworkKey,
     ReferenceStrength,
     SeriesIdentity,
@@ -436,7 +437,7 @@ class _ComponentEditRun:
                 self._network, edit.component_type, edit.name, dict(edit.attributes)
             )
         self._names.add_the_name(created.component_key)
-        self._values_set.add_every_value_set(
+        self._values_set.append_every_value_set(
             _ValueSet(index, created.component_type, created.name, created.name, attribute)
             for attribute in edit.attributes
         )
@@ -477,7 +478,7 @@ class _ComponentEditRun:
         set_here = dict.fromkeys(
             [*named, *(attribute for attribute in changed if attribute != "name")]
         )
-        self._values_set.add_every_value_set(
+        self._values_set.append_every_value_set(
             _ValueSet(
                 index,
                 component_type,
@@ -531,7 +532,7 @@ class _ValuesSetByComponent:
         self._every: list[_ValueSet] = []
         self._by_component: dict[tuple[str, str], list[_ValueSet]] = {}
 
-    def add_every_value_set(self, values_set: Iterable[_ValueSet]) -> None:
+    def append_every_value_set(self, values_set: Iterable[_ValueSet]) -> None:
         for value_set in values_set:
             self._every.append(value_set)
             if value_set.component_name is not None:
@@ -731,9 +732,8 @@ class _ComponentsByName:
 
 
 def _normalise_component_type(component_type: str) -> str:
-    """One index for every casing of a type, because a listing of either answers both. The
-    rule is ``NamedModel.normalise_name``'s, which is what the listing matches on."""
-    return component_type.strip().lower()
+    """One index for every casing of a type, because a listing of either answers both."""
+    return NamedModel.normalise_name(component_type, "component type")
 
 
 def _validate_no_identity_among_the_attributes(

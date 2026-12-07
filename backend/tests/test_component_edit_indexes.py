@@ -41,7 +41,7 @@ def test_a_component_answers_the_values_its_own_edits_set() -> None:
     # Arrange
     gas, wind = _build_value_set("gas", "p_nom"), _build_value_set("wind", "p_nom")
     held = _ValuesSetByComponent()
-    held.add_every_value_set([gas, wind])
+    held.append_every_value_set([gas, wind])
 
     # Act, Assert
     assert held.list_values_set_of("Generator", "gas") == [gas]
@@ -51,7 +51,7 @@ def test_a_rename_moves_the_values_set_to_the_new_name() -> None:
     # Arrange
     gas = _build_value_set("gas", "p_nom")
     held = _ValuesSetByComponent()
-    held.add_every_value_set([gas])
+    held.append_every_value_set([gas])
 
     # Act
     held.set_the_component_name("Generator", "gas", "gas_2")
@@ -68,7 +68,7 @@ def test_a_delete_leaves_the_values_set_in_the_order_they_were_set() -> None:
     # Arrange
     gas, wind = _build_value_set("gas", "p_nom"), _build_value_set("wind", "p_nom")
     held = _ValuesSetByComponent()
-    held.add_every_value_set([gas, wind])
+    held.append_every_value_set([gas, wind])
 
     # Act
     held.set_the_component_name("Generator", "gas", None)

@@ -72,11 +72,11 @@ def find_figure_inputs(figure: Figure, framework_name: str) -> FigureInputs | No
         # The figure step refuses the same family and answers the figure as unanswerable,
         # so a figure it refuses must not fail the write that carries nothing for it.
         return None
-    types = _list_read_types(parsed, figure, lookup)
+    types = _find_read_types(parsed, figure, lookup)
     return None if types is None else FigureInputs(types)
 
 
-def _list_read_types(
+def _find_read_types(
     parsed: Expression, figure: Figure, lookup: ExpressionLookup
 ) -> frozenset[str] | None:
     """Each component type the expression reads, or None where it reads what a type cannot

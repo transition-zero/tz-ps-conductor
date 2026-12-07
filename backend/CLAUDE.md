@@ -45,7 +45,7 @@ stays here.
 - `libs/tz_ps_local_objectstore/CLAUDE.md`: discarding an absent key.
 - `libs/tz_ps_solver_support/CLAUDE.md`: no `PIVOT` in `read_wide_frames`.
 - `src/CLAUDE.md` (`tz_ps_conductor`): the component handle's dry run, the by-name
-  `Project`/`Network` shape.
+  `Project`/`Network` shape, the edit run's own index.
 
 ## Commands
 

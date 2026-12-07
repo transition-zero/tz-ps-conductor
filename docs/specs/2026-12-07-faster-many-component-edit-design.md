@@ -80,7 +80,8 @@ values is what parses the document, so a save with nothing outstanding parses no
 `find_figure_inputs` answers the component types one figure reads. `build_changed_inputs`
 answers every component type a change writes a component of, from the `ComponentsChange`
 itself, so every adapter reads one answer. `build_carried_figures` then answers the entries
-the child document carries, and `document_without_results` no longer loses them.
+the child document carries. `document_without_results` still clears the metadata with the
+outputs, and the carry puts those entries back.
 
 The PostgreSQL warehouse puts those entries in the new version's metadata, which its own
 figure step then keeps.
@@ -144,7 +145,7 @@ a component under any casing of its type.
 ## The result
 
 Every pair below ran on the same code over its own clone of the store, at a load average
-between 4.7 and 6.7, and each number comes from a run with no profiler. The before run of
+between 4.9 and 7.7, and each number comes from a run with no profiler. The before run of
 an edit batch puts the two scans back in place of the indexes, and the before run of a save
 makes `build_carried_figures` answer nothing, so each pair differs in one step alone. Each
 run writes a value the store cannot already hold, because a save that writes the number it
@@ -152,19 +153,19 @@ already holds measures a save that changes nothing.
 
 | `elec`, one `PATCH` of `Generator.p_nom` edits | before | after |
 | --- | --- | --- |
-| 1,000 edits, whole call | 2.74 s | 2.60 s |
-| 4,000 edits, whole call | 7.44 s | 3.67 s |
-| 8,000 edits, whole call | 15.94 s | 5.98 s |
-| 1,000 edits, apply the edits | 0.37 s | 0.22 s |
-| 4,000 edits, apply the edits | 4.28 s | 0.85 s |
-| 8,000 edits, apply the edits | 11.37 s | 1.42 s |
+| 1,000 edits, whole call | 2.69 s | 2.62 s |
+| 4,000 edits, whole call | 9.55 s | 5.43 s |
+| 8,000 edits, whole call | 23.17 s | 7.86 s |
+| 1,000 edits, apply the edits | 0.35 s | 0.20 s |
+| 4,000 edits, apply the edits | 5.61 s | 0.97 s |
+| 8,000 edits, apply the edits | 17.64 s | 1.89 s |
 
 | `elec`, one save of one value | before | after |
 | --- | --- | --- |
-| `Generator.p_nom`, whole save | 2.19 s | 1.96 s |
-| `Generator.p_nom`, the figure step | 1.44 s | 1.20 s |
-| `Bus.v_nom`, whole save | 2.17 s | 0.73 s |
-| `Bus.v_nom`, the figure step | 1.43 s | 0.00 s |
+| `Generator.p_nom`, whole save | 2.25 s | 1.92 s |
+| `Generator.p_nom`, the figure step | 1.46 s | 1.16 s |
+| `Bus.v_nom`, whole save | 2.24 s | 0.84 s |
+| `Bus.v_nom`, the figure step | 1.47 s | 0.00 s |
 
 A batch of `Generator.p_nom` edits moves the figure over `Generator.p_nom`, so its figure
 step still parses the document. The carry saves the other input figure's work. A
@@ -174,13 +175,15 @@ with it.
 The apply phase now grows about as fast as the batch: four times the edits cost four times
 the work, not sixteen times.
 
-A `Generator.p_nom` save still parses the document, because the figure over
-`Generator.p_nom` is one the change moves and the save works it out again. It saves the
-work of the other input figure alone. A `Bus.v_nom` save moves no figure, so its whole
-figure step goes.
-
 ## What this leaves undone
 
+- **A carried answer now outlives a fix to the code that works a figure out.** The carry
+  keeps an entry under the hash of the figure's own definition, which covers its text and
+  neither the registry's defaults nor the engine. Before this change every edit worked
+  every figure out again, so a fix reached a network at its next edit. Now it reaches one
+  only when an edit touches a type that figure reads. To close it, the hash must cover what
+  works the figure out, which is a decision for the owner: a new hash input makes every
+  stored entry outstanding once, and the filling job then answers each of them.
 - **The apply phase now costs about three component copies for each edit.** A profile of
   8,000 edits shows no step that grows with the batch and no single step above a fifteenth
   of the phase. The work is `pydantic.main.model_construct`, called three times for each
@@ -190,7 +193,7 @@ figure step goes.
 - **A narrowed parse for the figures that are outstanding.** The figure step could parse
   only the component types the outstanding figures read. On `elec` a parse of the
   Generators alone measured 0.56 s against 0.99 s for the whole document, so it would save
-  about 0.4 s of a 1.96 s `Generator.p_nom` save. It needs every type a figure reads to be
+  about 0.4 s of a 1.92 s `Generator.p_nom` save. It needs every type a figure reads to be
   known exactly, including the types a built-in formula names, and a figure bounded wrongly
   then serves a wrong number rather than a slow one. About 80 lines in
   `tz_ps_expressions`, plus a fallback to the whole parse for a narrowed parse the

@@ -134,12 +134,8 @@ def build_document_with_carried_figures(
     """``built`` with each figure answer of ``parent`` that ``change`` cannot have moved,
     which ``document_without_results`` took out with the outputs.
 
-    The figure step keeps an answer the document already holds, so a change that moves no
-    figure stores the version without parsing the document once.
-
-    Only a write whose whole content is ``change`` calls this. A write that also writes
-    series is not bounded by the types of a components change, so it carries nothing and
-    the figure step answers it.
+    Only a write whose whole content is ``change`` calls this: a write that also writes
+    series writes values the change is silent about, so it carries nothing.
     """
     carried = build_carried_figures(
         parent.get(_METADATA) or {},
@@ -153,8 +149,7 @@ def build_document_with_carried_figures(
 
 def build_changed_inputs(change: ComponentsChange) -> ChangedInputs:
     """Each component type this change writes a component of, which is every type a figure
-    it moves can read. Every adapter reads this one answer, so no two of them can name a
-    different set of types for one change.
+    it moves can read.
 
     A put component counts whatever it writes, because what the parent holds apart from a
     component's body does not say which of its attributes a put replaces. This form holds
