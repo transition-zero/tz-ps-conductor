@@ -574,11 +574,6 @@ def _validate_same_answer_with_curtailed_links(
     return BothPaths(_CurtailedLinkSource(), connection, "curtailed_links").validate_same_answer
 
 
-@pytest.fixture(name="build_plan_with_curtailed_links")
-def _build_plan_with_curtailed_links() -> Callable[[str], AggregatePlan | UnsupportedPart]:
-    return lambda text: build_aggregate_plan(parse_derived_value(text), _CurtailedLinkSource())
-
-
 @pytest.fixture(name="read_statement")
 def _read_statement(
     source: ConformanceSource, connection: duckdb.DuckDBPyConnection

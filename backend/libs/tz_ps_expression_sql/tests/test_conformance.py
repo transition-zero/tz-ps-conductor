@@ -6,7 +6,6 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
-from tz_ps_expression_sql import AggregatePlan, UnsupportedPart
 from tz_ps_models import DivisionByZeroError
 
 FORMULAS = [
@@ -805,6 +804,10 @@ CURTAILED_LINK_FORMULAS = [
     "sum(where(curtailment(Generator) < 0, curtailment(Generator)))",
     "min(curtailment())",
     "sum(Link.p_nom_opt + curtailment())",
+    "sum(Link.p_nom_opt + (curtailment() + Generator.p_nom_opt))",
+    "sum(Generator.p_nom_opt + (Link.p_nom_opt + curtailment()))",
+    "min(Link.p_nom + (curtailment() + Generator.p_nom))",
+    "sum(curtailment() + (Link.p_nom_opt + curtailment()))",
 ]
 """``curtailment`` with no selection stacks the generator rows and the link rows, each
 worked out by its own type's formula.
@@ -812,8 +815,12 @@ worked out by its own type's formula.
 Below zero, g2 curtails -20 at the second timestep. The link g0 curtails ``0.5 * 1.0 - p``
 at each timestep, weighted by 1, 2, 1 and 3: -1.5, -5, -3.5 and -13.5, so -23.5 in all.
 The generators alone answer -20, and the two types together -43.5. The least cell is
-still g2's -20. The links' capacity pairs with the built-in by type and name, because the
-built-in holds two types, so only the link rows remain."""
+still g2's -20.
+
+An operation pairs the built-in with a value of one type by type and name, so only that
+type's rows remain. Once they are one type, an operation further out pairs them by name
+alone: in the first of the nested formulas, the link g0 adds its capacity to the generator
+g0's curtailment and capacity."""
 
 
 @pytest.mark.parametrize("text", CURTAILED_LINK_FORMULAS)
@@ -821,16 +828,3 @@ def test_a_built_in_of_several_types_stacks_each_type_s_own_rows(
     text: str, validate_same_answer_with_curtailed_links: Callable[[str], None]
 ) -> None:
     validate_same_answer_with_curtailed_links(text)
-
-
-def test_a_built_in_of_several_types_paired_by_name_with_another_type_is_refused(
-    build_plan_with_curtailed_links: Callable[[str], AggregatePlan | UnsupportedPart],
-) -> None:
-    """The inner sum keeps the generator rows of ``curtailment``, and the outer sum pairs
-    them by name with the links, so the link g0 reads the generator g0's curtailment."""
-    found = build_plan_with_curtailed_links(
-        "sum(Link.p_nom_opt + (curtailment() + Generator.p_nom_opt))"
-    )
-
-    assert isinstance(found, UnsupportedPart)
-    assert (found.position, found.end) == (22, 35)

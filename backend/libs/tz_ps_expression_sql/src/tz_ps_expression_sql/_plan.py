@@ -551,7 +551,6 @@ def _build_plan(
     reduction: str | None, value: Expression, root: Expression, facts: AggregateFacts
 ) -> AggregatePlan:
     axes = _MeasureAxes(facts)
-    _validate_stacked_rows(value, facts, axes)
     found = _build_alignment(value, facts, axes)
     walk = _Walk(
         facts,
@@ -592,85 +591,6 @@ def _build_plan(
         once=built.once,
         first_timestep=facts.first_timestep,
     )
-
-
-def _validate_stacked_rows(node: Expression, facts: AggregateFacts, axes: _MeasureAxes) -> None:
-    """Refuses a built-in of several types whose rows an operation pairs by name with
-    another type's. The engine then reads the built-in's row under the other type's name,
-    and the statement joins each leaf on its own type and name, so it would read another
-    row."""
-    for child in _list_children(node):
-        _validate_stacked_rows(child, facts, axes)
-    named = [
-        (child, axis)
-        for child in _list_aligned_children(node, facts)
-        if (axis := axes.read_axis(child)) is not None
-    ]
-    if len(named) < 2 or any(_has_several_types(axis) for _, axis in named):
-        return
-    types = {key.name: key.component_type for key in named[0][1]}
-    for child, axis in named[1:]:
-        if all(types.get(key.name, key.component_type) == key.component_type for key in axis):
-            continue
-        stacked = _find_stacked(child, facts, axes)
-        if stacked is not None:
-            raise _RefusedError(
-                UnsupportedPart(
-                    f"{stacked.function} of several types paired by name with another type",
-                    stacked.position,
-                    stacked.end,
-                )
-            )
-
-
-def _list_children(node: Expression) -> list[Expression]:
-    match node:
-        case Negation(operand=operand) | LogicalNot(operand=operand):
-            return [operand]
-        case Operation() | Comparison() | LogicalOperation():
-            return [node.left, node.right]
-        case Call():
-            return list(node.arguments)
-        case _:
-            return []
-
-
-def _list_aligned_children(node: Expression, facts: AggregateFacts) -> list[Expression]:
-    """The children an operation lines up with each other, the first of which names the
-    rows."""
-    match node:
-        case Operation() | Comparison() | LogicalOperation():
-            return [node.left, node.right]
-        case Call() if not _is_read_whole(node, facts):
-            return list(node.arguments)
-        case _:
-            return []
-
-
-def _is_read_whole(node: Call, facts: AggregateFacts) -> bool:
-    """A reduction, a measure and a built-in each read their arguments themselves."""
-    return (
-        node.function in INNER_REDUCTIONS
-        or is_measure(facts.framework, node.function)
-        or _is_built_in(facts.framework, node.function)
-    )
-
-
-def _find_stacked(node: Expression, facts: AggregateFacts, axes: _MeasureAxes) -> Call | None:
-    """The first built-in of several types whose rows reach ``node``'s own."""
-    if axes.read_axis(node) is None:
-        return None
-    if isinstance(node, Call) and _is_stacked(node, facts):
-        return node
-    found = (_find_stacked(child, facts, axes) for child in _list_children(node))
-    return next((call for call in found if call is not None), None)
-
-
-def _is_stacked(node: Call, facts: AggregateFacts) -> bool:
-    formula = find_formula(facts.framework, node.function)
-    if formula is None or formula.is_generic or is_measure(facts.framework, node.function):
-        return False
-    return len(list_built_in_expansions(facts.framework, node)) > 1
 
 
 def _has_several_types(axis: Sequence[ComponentKey]) -> bool:
@@ -1265,7 +1185,7 @@ class _Walk:
         assert formula is not None, "the gate refuses a call of anything else"
         if formula.is_generic:
             return self._build_generic(formula.name, node)
-        expansions = list_built_in_expansions(self.facts.framework, node)
+        expansions = self._list_expansions_in_force(node)
         built = (
             self.build(expansions[0])
             if len(expansions) == 1
@@ -1274,6 +1194,20 @@ class _Walk:
         if not formula.is_energy or not built.has_time:
             return built
         return self._build_energy(built)
+
+    def _list_expansions_in_force(self, node: Call) -> list[Expression]:
+        """Only the part of the type in force, where one is: the engine works out each
+        type's part and then keeps only the rows the formula around it keeps, which an
+        operation that pairs by name alone then names as its other side's rows."""
+        expansions = list_built_in_expansions(self.facts.framework, node)
+        if self.component_type is None or len(expansions) == 1:
+            return expansions
+        kept = [
+            expansion
+            for expansion in expansions
+            if _list_component_types(self.axes.read_axis(expansion) or ()) == [self.component_type]
+        ]
+        return kept or expansions
 
     def _build_stacked(self, expansions: Sequence[Expression], node: Call) -> _Built:
         """Each type's part of a built-in, on its own rows. A row reads the one part its

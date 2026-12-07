@@ -933,13 +933,14 @@ are both gas and wind, found none, and answered infinity.
 true, where the engine answered a gap. On a version with no objective,
 `mean(where(objective() > 0 or 1 > 0, 7, 3))` now answers nothing, as the engine did.
 
-**A built-in of several types that an operation pairs by name with another type is
-refused.** In `sum(Link.p_nom_opt + (curtailment() + Generator.p_nom_opt))`, the inner sum
-keeps the generator rows of `curtailment()`, and the outer sum pairs them by name with the
-links. The engine answered 759, because the link g0 read the generator g0's curtailment.
-The statement joins each leaf on its own type and name, so it read the link's curtailment
-and answered 300.5. The plan now refuses that shape. `sum(Link.p_nom_opt + curtailment())`
-still answers, because there the built-in pairs by type and name.
+**A built-in of several types reads only the type the formula around it keeps.** In
+`sum(Link.p_nom_opt + (curtailment() + Generator.p_nom_opt))`, the inner sum keeps the
+generator rows of `curtailment()`, and the outer sum pairs them by name alone with the
+links, so the link g0 reads the generator g0's curtailment. The engine answered 759. The
+plan now builds only the generator part where the rows around the built-in are all
+generators, as it already read a measure of several types, so each leaf joins by name and
+the statement answers 759 too. Before, it built both parts, joined them on type and name,
+read the link's own curtailment, and answered 300.5.
 
 **A figure over arithmetic of reductions that holds no cell stores no value.**
 `sum(Generator.p_nom) + objective()` on an unsolved network stored nothing before because
@@ -976,9 +977,6 @@ the write failed. Now the write succeeds and the figure holds no value.
   makes 18,180 × 8,760 rows for `Demo/elec`'s static generators, and section 14's last row
   still refuses. A group that holds only static cells could reduce its one figure over the
   weighting directly. About 40 lines in `_statement.py` and one shape in the fold test.
-- **A built-in of several types that an operation pairs by name with another type.** Each
-  leaf of the built-in must carry the row it reads under the name the pairing gives it,
-  as a step carries its target. About 80 lines in `_plan.py` and `_statement.py`.
 - **A figure over arithmetic of reductions records one held cell.** `main` recorded the
   cells its last reduction read. No reader uses the count, and no declared figure has this
   shape. About 30 lines in `figure_metadata.py`.

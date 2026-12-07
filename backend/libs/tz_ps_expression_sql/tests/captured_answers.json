@@ -1,12 +1,28 @@
 {
  "curtailed_links": {
+  "min(Link.p_nom + (curtailment() + Generator.p_nom))": {
+   "is_held": true,
+   "value": 121.0
+  },
   "min(curtailment())": {
    "is_held": true,
    "value": -20.0
   },
+  "sum(Generator.p_nom_opt + (Link.p_nom_opt + curtailment()))": {
+   "is_held": true,
+   "value": 300.5
+  },
+  "sum(Link.p_nom_opt + (curtailment() + Generator.p_nom_opt))": {
+   "is_held": true,
+   "value": 759.0
+  },
   "sum(Link.p_nom_opt + curtailment())": {
    "is_held": true,
    "value": -19.5
+  },
+  "sum(curtailment() + (Link.p_nom_opt + curtailment()))": {
+   "is_held": true,
+   "value": -43.0
   },
   "sum(where(curtailment() < 0, curtailment()))": {
    "is_held": true,
