@@ -576,6 +576,48 @@ test("unticking a value no component holds keeps its picker open, and Escape the
 	expect(screen.getByRole("button", { name: "Add filter" })).toHaveFocus();
 });
 
+test("a value no component holds stays in its open picker while another value is ticked, and keeps focus when unticked", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await renderWithRouter({
+		initialLocation: `${PAGE}?attribute=p_max_pu&filter=${encodeURIComponent('{"carrier":["coal"]}')}`,
+	});
+	await user.click(
+		await screen.findByRole("button", { name: "carrier is coal" }),
+	);
+	const coal = await screen.findByRole("checkbox", { name: "coal" });
+	coal.focus();
+
+	// Act
+	await user.keyboard(" ");
+
+	// Assert
+	expect(screen.getByRole("checkbox", { name: "coal" })).toHaveFocus();
+	expect(screen.getByRole("checkbox", { name: "coal" })).not.toBeChecked();
+	await user.click(screen.getByRole("checkbox", { name: "wind" }));
+	expect(screen.getByRole("checkbox", { name: "coal" })).not.toBeChecked();
+	await user.click(screen.getByRole("checkbox", { name: "coal" }));
+	expect(screen.getByRole("checkbox", { name: "coal" })).toBeChecked();
+});
+
+test("Clear waits for a value when a new filter's picker is open", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+
+	// Act
+	await user.click(await screen.findByRole("menuitem", { name: "carrier" }));
+
+	// Assert
+	await screen.findByRole("checkbox", { name: "wind" });
+	expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+	await user.click(screen.getByRole("checkbox", { name: "wind" }));
+	expect(await screen.findByRole("button", { name: "Clear" })).toBeVisible();
+});
+
 test("closing a picker puts focus on its chip, or on Add filter when the chip goes", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -1367,7 +1409,10 @@ test("a series the draft removes is unset: not counted, not read, and blank", as
 		/^p_max_pu\W*$/,
 	);
 	expect(screen.getByText("2 series")).toBeVisible();
-	expect(cell("0", "G02").querySelector("[title]")).toBeEmptyDOMElement();
+	expect(cell("0", "G02")).toHaveAttribute(
+		"title",
+		"Type or paste to give G02 a series.",
+	);
 	expect(screen.getByText("1–8 of 9")).toBeVisible();
 });
 

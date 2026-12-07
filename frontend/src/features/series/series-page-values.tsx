@@ -1171,21 +1171,23 @@ function SeriesPageValueCell({
 	const described = useId();
 	const key = keyOf(colDef?.colId ?? "") ?? "";
 	const startable = data !== undefined && editing?.startable(key) === true;
+	const name = startable ? editing.nameOf(key) : "";
+	const hint = t`Type or paste to give ${name} a series.`;
 	useLayoutEffect(() => {
 		if (!startable) return;
 		eGridCell.setAttribute("aria-describedby", described);
-		return () => eGridCell.removeAttribute("aria-describedby");
-	}, [eGridCell, startable, described]);
+		eGridCell.title = hint;
+		return () => {
+			eGridCell.removeAttribute("aria-describedby");
+			eGridCell.removeAttribute("title");
+		};
+	}, [eGridCell, startable, described, hint]);
 	if (data === undefined) return null;
 	const state = stateOf(data.typed[key], data.edited[key]);
 	if (startable) {
-		const name = editing.nameOf(key);
-		const hint = t`Type or paste to give ${name} a series.`;
 		return (
 			<>
-				<span title={hint} className="block">
-					{valueFormatted}
-				</span>
+				{valueFormatted}
 				<span id={described} hidden>
 					{hint}
 				</span>

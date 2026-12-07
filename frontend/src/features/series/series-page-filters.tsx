@@ -65,8 +65,8 @@ export function SeriesPageFilters({
 		}
 	});
 	const chosen = search.filter ?? {};
-	// A picker open on a field that leaves `filters` as its last value is unticked stays
-	// until it is dismissed.
+	// A picker stays open until dismissed even after unticking its last value drops the
+	// field from `filters`.
 	const known = useRef(new Map<string, FilterField>());
 	for (const filter of filters) known.current.set(filter.field.name, filter);
 	const series = seriesFilter ? search.series : undefined;
@@ -101,7 +101,10 @@ export function SeriesPageFilters({
 			.map(({ field }) => ({ key: field.name, label: field.name })),
 	];
 	const anySet =
-		nameChip || componentChip || series !== undefined || keyChips.length > 0;
+		search.name !== undefined ||
+		search.component !== undefined ||
+		series !== undefined ||
+		Object.keys(chosen).some(held);
 	const setKeys = (key: string, next: string[]) => {
 		const { [key]: _left, ...others } = chosen;
 		onChange({
@@ -465,9 +468,13 @@ function SeriesPageFiltersKeys({
 	const fieldName = field.name;
 	const shownValues = values.map(keyLabel).join(", ");
 	const needle = search.trim().toLocaleLowerCase();
+	const [offered, setOffered] = useState<string[]>();
+	if (open && offered === undefined) setOffered(keys);
+	if (!open && offered !== undefined) setOffered(undefined);
+	const offer = offered ?? keys;
 	const matches = needle
-		? keys.filter((key) => keyLabel(key).toLocaleLowerCase().includes(needle))
-		: keys;
+		? offer.filter((key) => keyLabel(key).toLocaleLowerCase().includes(needle))
+		: offer;
 	const chosen = new Set(values);
 	return (
 		<SeriesPageFiltersChip
@@ -510,7 +517,7 @@ function SeriesPageFiltersKeys({
 								onCheckedChange={(on) =>
 									onChange(
 										on
-											? keys.filter((each) => each === key || chosen.has(each))
+											? offer.filter((each) => each === key || chosen.has(each))
 											: values.filter((each) => each !== key),
 									)
 								}

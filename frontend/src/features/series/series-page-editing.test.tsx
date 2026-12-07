@@ -427,9 +427,10 @@ test("typing into a static component's column gives it a series of its static va
 	// Assert
 	expect(await stored()).toBeUndefined();
 	await waitFor(() => expect(cell(1, "G1")).toHaveTextContent("0.5"));
-	expect(
-		within(cell(1, "G1")).getByTitle("Type or paste to give G1 a series."),
-	).toBeInTheDocument();
+	expect(cell(1, "G1")).toHaveAttribute(
+		"title",
+		"Type or paste to give G1 a series.",
+	);
 });
 
 test("a static component's faded cell says typing or pasting gives it a series", async () => {
@@ -437,14 +438,14 @@ test("a static component's faded cell says typing or pasting gives it a series",
 	await open();
 
 	// Act
-	const shown = within(cell(0, "G1"));
+	const shown = cell(0, "G1");
 
 	// Assert
-	expect(shown.getByTitle("Type or paste to give G1 a series.")).toBeVisible();
+	expect(shown).toHaveAttribute("title", "Type or paste to give G1 a series.");
 	expect(cell(0, "G1")).toHaveAccessibleDescription(
 		"Type or paste to give G1 a series.",
 	);
-	expect(within(cell(0, "G2")).queryByTitle(/^Type or paste/)).toBeNull();
+	expect(cell(0, "G2")).not.toHaveAttribute("title");
 });
 
 test.each(["G1", "G2"])(
@@ -1358,7 +1359,7 @@ test.each([true, false])(
 	},
 );
 
-test("Set selected cells writes nothing once another tab clears a static value and moves the column out of the page's filter", async () => {
+test("Set selected cells writes nothing once another tab clears a static value and after the board remounts under an open Set dialog", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await openNoStatic(
