@@ -1098,6 +1098,16 @@ class _Scaled(ComponentModel):
     series_fields = frozenset({"p_max_pu"})
     curve_fields = frozenset({"p_max_pu"})
     curve_scaled_by = {"p_max_pu": "p_nom"}
+    has_curve_start_rule = True
+    has_curve_reach_rule = True
+    curve_capacity_switches = {"p_nom": "is_p_nom_free"}
+
+
+class _Unruled(ComponentModel):
+    """A component whose framework declares no start or reach rule and no switch."""
+
+    curve_fields = frozenset({"p_max_pu"})
+    curve_scaled_by = {"p_max_pu": "p_nom"}
 
 
 class _SignConstrained(ComponentModel):
@@ -1173,11 +1183,14 @@ class TestACurveOnAPerUnitAxis:
     """
 
     def _network(
-        self, x_values: tuple[float, ...] = (0.0, 1.0), **generator: float | bool
+        self,
+        x_values: tuple[float, ...] = (0.0, 1.0),
+        holder: type[ComponentModel] = _Scaled,
+        **generator: float | bool,
     ) -> NetworkModel:
         Framework.register(_RegisteredFramework())
         network = NetworkModel(name="n", framework_name="regfw", timesteps=("s0",))
-        component = _Scaled(name="solar", component_type="Generator", **generator)  # type: ignore[arg-type]
+        component = holder(name="solar", component_type="Generator", **generator)  # type: ignore[arg-type]
         network.set_components([component])
         network.find_component(_solar_key()).set_parameter(  # type: ignore[union-attr]
             Parameter(
@@ -1208,18 +1221,38 @@ class TestACurveOnAPerUnitAxis:
 
         network.validate_values()
 
-    def test_an_extendable_flag_held_as_a_constant_is_refused(self) -> None:
-        # The flag shares the explicit-parameter slot the same way a capacity
-        # does, and a cleared field reads as not extendable.
+    def test_a_switch_held_as_a_constant_is_refused(self) -> None:
+        # The switch shares the explicit-parameter slot the same way a capacity
+        # does, and a cleared field reads as off.
         network = self._network(p_nom=100.0)
         component = network.find_component(_solar_key())
         assert component is not None
         component.set_parameter(
-            Parameter(attribute="p_nom_extendable", value_kind=ValueKind.CONSTANT, values=(1.0,))
+            Parameter(attribute="is_p_nom_free", value_kind=ValueKind.CONSTANT, values=(1.0,))
         )
 
         with pytest.raises(InvalidNetworkValuesError, match="fixed"):
             network.validate_values()
+
+    @pytest.mark.parametrize(
+        ("x_values", "is_free", "said"),
+        [
+            ((0.5, 1.0), False, "start at 0"),
+            ((0.0, 0.8), False, "reach 1"),
+            ((0.0, 1.0), True, "must be fixed"),
+        ],
+    )
+    def test_a_curve_is_refused_by_the_rules_its_model_declares_and_no_other(
+        self, x_values: tuple[float, ...], is_free: bool, said: str
+    ) -> None:
+        ruled = self._network(x_values, p_nom=100.0, is_p_nom_free=is_free)
+        unruled = self._network(
+            x_values, _Unruled, p_nom=100.0, is_p_nom_free=is_free, p_nom_extendable=True
+        )
+
+        unruled.validate_values()
+        with pytest.raises(InvalidNetworkValuesError, match=said):
+            ruled.validate_values()
 
     def test_a_missing_capacity_is_refused(self) -> None:
         with pytest.raises(InvalidNetworkValuesError, match="p_nom"):

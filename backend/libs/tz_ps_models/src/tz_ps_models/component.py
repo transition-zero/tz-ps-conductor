@@ -211,6 +211,16 @@ class ComponentModel(NamedModel):
     """Attributes whose curve may not cross zero. Empty on the framework-neutral
     base; a framework's generated models override it."""
 
+    has_curve_start_rule: ClassVar[bool] = False
+    """Whether a curve's first breakpoint may not be above 0."""
+
+    has_curve_reach_rule: ClassVar[bool] = False
+    """Whether the last breakpoint of a curve in ``curve_scaled_by`` must be 1 or more."""
+
+    curve_capacity_switches: ClassVar[Mapping[str, str]] = {}
+    """For each capacity in ``curve_scaled_by``, the yes/no attribute that leaves it to the
+    solve, which a curve scaled by it does not allow."""
+
     capacities: ClassVar[frozenset[str]] = frozenset()
     """Attributes that state a capacity or a bound on one, which a person is likely
     mistyping when one is below zero. Empty on the framework-neutral base; a

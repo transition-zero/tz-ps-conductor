@@ -37,7 +37,13 @@ class Store(ComponentModel):
 
     curve_fields: ClassVar[frozenset[str]] = frozenset({"capital_cost", "marginal_cost"})
 
+    has_curve_start_rule: ClassVar[bool] = True
+
     curve_scaled_by: ClassVar[Mapping[str, str]] = {"marginal_cost": "e_nom"}
+
+    has_curve_reach_rule: ClassVar[bool] = True
+
+    curve_capacity_switches: ClassVar[Mapping[str, str]] = {"e_nom": "e_nom_extendable"}
 
     capacities: ClassVar[frozenset[str]] = frozenset(
         {"e_nom", "e_nom_max", "e_nom_min", "e_nom_mod", "e_nom_set"}

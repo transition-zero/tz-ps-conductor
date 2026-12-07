@@ -24,6 +24,8 @@ class Transformer(ComponentModel):
 
     curve_fields: ClassVar[frozenset[str]] = frozenset({"capital_cost"})
 
+    has_curve_start_rule: ClassVar[bool] = True
+
     capacities: ClassVar[frozenset[str]] = frozenset(
         {"s_nom", "s_nom_max", "s_nom_min", "s_nom_mod", "s_nom_set"}
     )

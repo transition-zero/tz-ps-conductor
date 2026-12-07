@@ -44,11 +44,17 @@ class Process(ComponentModel):
         {"capital_cost", "marginal_cost", "rate0", "rate1"}
     )
 
+    has_curve_start_rule: ClassVar[bool] = True
+
     curve_scaled_by: ClassVar[Mapping[str, str]] = {
         "marginal_cost": "p_nom",
         "rate0": "p_nom",
         "rate1": "p_nom",
     }
+
+    has_curve_reach_rule: ClassVar[bool] = True
+
+    curve_capacity_switches: ClassVar[Mapping[str, str]] = {"p_nom": "p_nom_extendable"}
 
     curve_one_sign: ClassVar[frozenset[str]] = frozenset({"rate0", "rate1"})
 
