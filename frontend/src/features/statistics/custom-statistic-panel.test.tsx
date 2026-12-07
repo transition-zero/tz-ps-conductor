@@ -167,11 +167,18 @@ function setUp({
 		networkFails: false,
 		// The version's derived-values read fails while this is set.
 		savedFails: false,
+		check,
+		held,
 	};
+	// Each version's statistics, as a read naming one answers them.
+	const snapshots = new Map<string, DerivedValue[]>([["v7", derived]]);
 	const calls = {
 		checks: [] as NetworkDerivedValues[],
 		previews: [] as { run: string; body: NetworkDerivedValues }[],
 		writes: [] as { ifMatch: string | null; body: NetworkDerivedValues }[],
+		// Reads of the current network, and how many there were when the last write landed.
+		networkReads: 0,
+		networkReadsAtWrite: 0,
 	};
 	server.use(
 		getGetFrameworkConstraintVocabularyMockHandler({
@@ -182,6 +189,7 @@ function setUp({
 		getGetNetworkMockHandler(async ({ request, params }) => {
 			if (params.name === "other") await otherHold;
 			const asked = new URL(request.url).searchParams.get("version");
+			if (asked === null) calls.networkReads += 1;
 			if (asked === null && state.networkFails)
 				throw problem(
 					500,
@@ -222,9 +230,14 @@ function setUp({
 				measures_unavailable: [],
 			};
 		}),
-		getGetNetworkDerivedValueResultsMockHandler(async () => {
+		getGetNetworkDerivedValueResultsMockHandler(async ({ request }) => {
 			// What the version holds when the read is asked, which a later write leaves as it was.
-			const asked = { version: state.version, derived: state.derived };
+			const named = new URL(request.url).searchParams.get("version");
+			const asked =
+				named === null || named === state.version
+					? { version: state.version, derived: state.derived }
+					: // An earlier version the test does not name holds what the network read says.
+						{ version: named, derived: snapshots.get(named) ?? [WIND_SHARE] };
 			await savedHold;
 			const refusal = refuseSaved?.();
 			if (refusal !== undefined) throw refusal;
@@ -269,7 +282,7 @@ function setUp({
 			return {
 				derived_values: body.derived_values.map(({ name }, at) => ({
 					name,
-					problems: at === last ? check : (held[name] ?? []),
+					problems: at === last ? state.check : (state.held[name] ?? []),
 				})),
 			};
 		}),
@@ -308,8 +321,11 @@ function setUp({
 			await writeHolds[calls.writes.length - 1];
 			const refusal = refuseWrite?.();
 			if (refusal !== undefined) throw refusal;
+			snapshots.set(state.version, state.derived);
 			state.version = "v8";
 			state.derived = body.derived_values;
+			snapshots.set("v8", body.derived_values);
+			calls.networkReadsAtWrite = calls.networkReads;
 			return version(8);
 		}),
 	);
@@ -533,10 +549,14 @@ test("a valid statistic saved from the tab shows there with its value", async ()
 	await userEvent.click(save(dialog));
 
 	// Assert
-	const article = await within(
-		screen.getByRole("region", { name: "Custom statistics" }),
-	).findByRole("article", { name: "Solar output" });
-	await waitFor(() => expect(article).toHaveTextContent("1,250"));
+	// The section is drawn again for the new version, so each try finds it afresh.
+	await waitFor(() =>
+		expect(
+			within(
+				screen.getByRole("region", { name: "Custom statistics" }),
+			).getByRole("article", { name: "Solar output" }),
+		).toHaveTextContent("1,250"),
+	);
 	await waitFor(() => expect(builtInRows()).toHaveLength(2));
 });
 
@@ -1619,6 +1639,10 @@ test("on a warehouse that keeps no versions, a values read still in flight when 
 	// Act
 	await userEvent.click(save(dialog));
 	await waitFor(() => expect(calls.writes).toHaveLength(1));
+	// The refresh reads the network once it has dealt with the values read in flight.
+	await waitFor(() =>
+		expect(calls.networkReads).toBeGreaterThan(calls.networkReadsAtWrite),
+	);
 	saved.release();
 
 	// Assert
@@ -1658,4 +1682,74 @@ test("a Preview asked before a Reload onto another version of the same solve is 
 	// Assert
 	await waitFor(() => expect(preview()).toBeEnabled());
 	expect(calls.previews).toHaveLength(1);
+});
+
+test("a panel with nothing typed closes when the page it opened on is left", async () => {
+	// Arrange
+	setUp();
+	const { router } = await openOverview();
+	await addFromCard();
+
+	// Act
+	await act(async () => router.navigate({ href: `${NETWORK}/versions/v6` }));
+
+	// Assert
+	await closed();
+	expect(router.state.location.pathname).toBe(`${NETWORK}/versions/v6`);
+});
+
+test("on a warehouse that keeps no versions, a panel opened again checks the text afresh", async () => {
+	// Arrange
+	const refusal: ConstraintCheckProblem = {
+		severity: "error",
+		message: "Generator has no value for ramp_limit_up.",
+		position: null,
+		end: null,
+	};
+	const { state } = setUp({ unversioned: true, check: [refusal] });
+	await openOverview();
+	const first = await addFromCard();
+	await fill(first, SOLAR);
+	await within(first).findByText("Generator has no value for ramp_limit_up.");
+	await userEvent.click(within(first).getByRole("button", { name: "Cancel" }));
+	await userEvent.click(
+		within(
+			await screen.findByRole("dialog", { name: "Discard your input?" }),
+		).getByRole("button", { name: "Discard" }),
+	);
+	await closed();
+	state.check = [];
+
+	// Act
+	const again = await addFromCard();
+	await fill(again, SOLAR);
+
+	// Assert
+	await waitFor(() => expect(save(again)).toBeEnabled());
+	expect(
+		within(again).queryByText("Generator has no value for ramp_limit_up."),
+	).toBeNull();
+});
+
+test("on a warehouse that keeps no versions, Reload checks a held statistic again after another editor fixed it", async () => {
+	// Arrange
+	const { state } = setUp({
+		unversioned: true,
+		derived: [WIND_SHARE, BROKEN],
+		held: { Broken: [BROKEN_PROBLEM] },
+	});
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await within(dialog).findByText(
+		"Broken holds an error: Generator has no attribute p_nomm.",
+	);
+	state.held = {};
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	await waitFor(() => expect(save(dialog)).toBeEnabled());
+	expect(within(dialog).queryByText(/Broken holds an error/)).toBeNull();
 });

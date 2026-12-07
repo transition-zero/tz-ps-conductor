@@ -63,11 +63,17 @@ export function useStatisticCheck(
 				{ signal },
 			),
 		enabled: checking.trim() !== "",
-		staleTime: "static",
+		// The key names no version on a warehouse that keeps none, so an answer is kept only
+		// while a panel uses it, and Reload's invalidation asks again.
+		staleTime: Number.POSITIVE_INFINITY,
+		gcTime: 0,
 		placeholderData: keepPreviousData,
 	});
 	const current =
-		checking === expression && query.isSuccess && !query.isPlaceholderData;
+		checking === expression &&
+		query.isSuccess &&
+		!query.isPlaceholderData &&
+		!query.isFetching;
 	const problems = current
 		? query.data.derived_values.at(-1)?.problems
 		: undefined;

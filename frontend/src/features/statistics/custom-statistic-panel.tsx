@@ -5,7 +5,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useBlocker } from "@tanstack/react-router";
+import { useBlocker, useRouterState } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type {
 	DerivedValue,
@@ -79,6 +79,22 @@ export function CustomStatisticPanel() {
 	const opener = useCustomStatisticPanel((state) => state.opener);
 	const close = useCustomStatisticPanel((state) => state.close);
 	const session = useCustomStatisticPanel((state) => state.session);
+	const pathname = useRouterState({
+		select: (state) => state.location.pathname,
+	});
+	// Where this opening began. A navigation away with input asks through the blocker; one
+	// with none, which the blocker lets through, closes the panel, so it never saves from
+	// a page that offers no Add.
+	const openedOn = useRef<{ session: number; pathname: string } | null>(null);
+	useEffect(() => {
+		if (target === null) return;
+		if (openedOn.current?.session !== session) {
+			openedOn.current = { session, pathname };
+			return;
+		}
+		if (pathname !== openedOn.current.pathname && !unsavedNow.current)
+			close(session);
+	}, [target, session, pathname, close]);
 	const [unsaved, setUnsaved] = useState(false);
 	// Read when a navigation asks, which may come before the next render.
 	const unsavedNow = useRef(false);
@@ -178,11 +194,12 @@ export function CustomStatisticPanel() {
 				onDiscard={() => {
 					discarding.current = true;
 					setAsking(false);
+					// A navigation goes first, and closes the panel once it lands: closing now would
+					// drop the blocker while the history is still moving.
 					if (blocker.status === "blocked") {
 						unsavedNow.current = false;
 						blocker.proceed();
-					}
-					close();
+					} else close();
 				}}
 			/>
 		</>
