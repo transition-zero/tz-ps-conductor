@@ -522,6 +522,15 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 							}),
 						)
 					}
+					onAddSeries={(edited, field) =>
+						void navigate(
+							seriesPageLink(target.project, target.name, null, target.type, {
+								attribute: field.name,
+								name: edited.body.name,
+								component: edited.body.name,
+							}),
+						)
+					}
 					onUnsavedChange={setUnsaved}
 					allGroups={allGroups}
 					onAllGroupsChange={(group, all) =>

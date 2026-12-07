@@ -1918,10 +1918,6 @@ msgstr "{steps, plural, one {# value} other {# values}}"
 msgid "{steps, plural, one {Series · # step} other {Series · # steps}}"
 msgstr "{steps, plural, one {Series · # step} other {Series · # steps}}"
 
-#: src/features/component-panel/series-field.tsx
-msgid "{steps, plural, one {Time series · # step} other {Time series · # steps}}"
-msgstr "{steps, plural, one {Time series · # step} other {Time series · # steps}}"
-
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{taken} is taken in {on}"
 msgstr "{taken} is taken in {on}"
@@ -2434,6 +2430,7 @@ msgstr "Add licence…"
 msgid "Add option"
 msgstr "Add option"
 
+#: src/features/component-panel/form-panel.tsx
 #: src/features/components/component-grid.tsx
 #: src/features/series/series-page-values.tsx
 msgid "Add series"
@@ -2441,6 +2438,8 @@ msgstr "Add series"
 
 #. placeholder {0}: field.name
 #. placeholder {1}: data.body.name
+#. placeholder {1}: editRow.body.name
+#: src/features/component-panel/form-panel.tsx
 #: src/features/components/component-grid.tsx
 msgid "Add series for {0} of {1}"
 msgstr "Add series for {0} of {1}"
@@ -7136,7 +7135,6 @@ msgstr "Only a formula that varies over time has a trend."
 msgid "Only apps on this computer can connect. Install your AI client before you turn this on."
 msgstr "Only apps on this computer can connect. Install your AI client before you turn this on."
 
-#: src/features/component-panel/series-field.tsx
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-tray-row.tsx
 #: src/features/networks/quick-look.tsx
@@ -9974,7 +9972,6 @@ msgid "Time resolution"
 msgstr "Time resolution"
 
 #: src/features/component-panel/panel-control.tsx
-#: src/features/component-panel/series-field.tsx
 msgid "Time series"
 msgstr "Time series"
 

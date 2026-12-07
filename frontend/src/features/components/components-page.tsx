@@ -1091,7 +1091,13 @@ export function ComponentsPageCard({
 			return;
 		const reveal = () => {
 			if (requested.current === token)
-				showPanel({ series: { row: latest, field: target.field } }, false);
+				showPanel(
+					{
+						series: { row: latest, field: target.field },
+						back: next.back,
+					},
+					false,
+				);
 		};
 		const held = stepsOf(series, target.field.name, latest.key) !== undefined;
 		if (held) {
@@ -1999,6 +2005,18 @@ export function ComponentsPageCard({
 													series: { row, field },
 													back: { mode: "edit", row },
 												})
+											}
+											onAddSeries={
+												editing === undefined ||
+												current === undefined ||
+												!axis?.length
+													? undefined
+													: (row, field) =>
+															requestPanel({
+																series: { row, field },
+																add: true,
+																back: { mode: "edit", row },
+															})
 											}
 											writable={editing !== undefined}
 											noun={noun}

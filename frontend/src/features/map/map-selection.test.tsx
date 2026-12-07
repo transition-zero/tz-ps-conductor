@@ -301,7 +301,7 @@ test("a field held as a time series shows a Time series badge in place of its st
 	const panel = within(await inspector("North"));
 	expect(
 		(await panel.findByText("v_nom")).closest("div")?.parentElement,
-	).toHaveTextContent("Time series");
+	).toHaveTextContent("8,760 steps");
 	expect(panel.queryByRole("textbox", { name: /^v_nom$/ })).toBeNull();
 	expect(panel.queryByDisplayValue("380")).toBeNull();
 });
@@ -349,7 +349,7 @@ test("a field only the draft holds as a series shows a Time series badge in plac
 	const panel = within(await inspector("North"));
 	expect(
 		(await panel.findByText("v_nom")).closest("div")?.parentElement,
-	).toHaveTextContent("Time series");
+	).toHaveTextContent("2 steps");
 });
 
 test("on a pane narrower than 384 px the zoom controls hide while the inspector is open", async () => {
@@ -2587,7 +2587,7 @@ test("a field held only as a time series shows without opening its group, a port
 	for (const label of ["efficiency", "efficiency2"])
 		expect(
 			(await panel.findAllByText(label))[0]?.closest("div")?.parentElement,
-		).toHaveTextContent("Time series");
+		).toHaveTextContent("8,760 steps");
 	expect(panel.getByRole("button", { name: /^Basics/ })).toHaveAttribute(
 		"aria-expanded",
 		"false",
@@ -2819,7 +2819,7 @@ test("a refresh that turns the focused field into a time series keeps focus in t
 		}),
 	);
 	await settleAt(queryClient, "v3");
-	await panel.findByText(/^Time series/);
+	await panel.findByText("1 step");
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
@@ -3557,11 +3557,55 @@ describe("editing", () => {
 		const { router } = await openMap();
 		click("buses", named("buses", "North"));
 		const aside = within(await editor("North"));
-		expect(await aside.findByText("Time series · 8,760 steps")).toBeVisible();
+		expect(await aside.findByText("8,760 steps")).toBeVisible();
 
 		// Act
 		await userEvent.click(
 			aside.getByRole("button", { name: "Open Nominal voltage" }),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(router.history.location.pathname).toBe(
+				`${NETWORK}/components/buses/series`,
+			),
+		);
+		expect(
+			Object.fromEntries(new URLSearchParams(router.history.location.search)),
+		).toEqual({ attribute: "v_nom", name: "North", component: "North" });
+	});
+
+	test("a field with a static value has Add series in Edit, which opens that component's series on the Components tab", async () => {
+		// Arrange
+		server.use(
+			getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+				component_type: String(params.type),
+				url_token: String(params.type),
+				fields: (FIELDS[String(params.type)] ?? []).map((each) =>
+					each.name === "v_nom"
+						? { ...each, series_support: "optional" }
+						: each,
+				),
+				display: {
+					glyph: "link",
+					rank: 0,
+					visibility: "always",
+					section: { slug: "other", rank: 0 },
+					parent: null,
+				},
+				port_families: [],
+				referenced_by: [],
+			})),
+		);
+		const { router } = await openMap();
+		click("buses", named("buses", "North"));
+		const aside = within(await editor("North"));
+
+		// Act
+		await userEvent.click(
+			await aside.findByRole("button", {
+				name: "Add series for v_nom of North",
+			}),
 		);
 
 		// Assert
@@ -4788,7 +4832,7 @@ describe("editing", () => {
 		const { queryClient } = await openMap();
 		click("branch-lines", named("branches", "n-c"));
 		const aside = await editor("n-c");
-		await within(aside).findByText("Time series · 8,760 steps");
+		await within(aside).findByText("8,760 steps");
 
 		// Act
 		act(() => {
