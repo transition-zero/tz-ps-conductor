@@ -300,6 +300,12 @@ class Framework(Protocol):
         return {key: (key,) for key in self.constraint_vocabulary.filter_keys if key != _NAME_KEY}
 
     @property
+    def location_key(self) -> str | None:
+        """The key that reads the ``location`` of a run's values, as PyPSA's ``bus`` does,
+        or None where the solver writes no location."""
+        return None
+
+    @property
     def measures(self) -> tuple[Measure, ...]:
         """What a solve of this framework's networks computes and stores per component. Its
         solver must compute each one."""

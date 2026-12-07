@@ -17,6 +17,8 @@ from tz_ps_datawarehouse import (
 from tz_ps_models import (
     RUN_VALUES_COLUMNS,
     ComponentModel,
+    ComponentType,
+    Framework,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
@@ -216,10 +218,13 @@ MEASURED_ROWS = [
     ("measure", "capex", "Generator", "gas_south", "south", None, 50.0),
 ]
 
-COLUMNS_WITHOUT_A_BUS = tuple(column for column in RUN_VALUES_COLUMNS if column != "bus")
-"""As every solve on main before this column wrote them."""
+COLUMNS_WITHOUT_A_LOCATION = tuple(column for column in RUN_VALUES_COLUMNS if column != "location")
 
-ROWS_WITHOUT_A_BUS = [
+COLUMNS_WITH_A_BUS = tuple(
+    "bus" if column == "location" else column for column in RUN_VALUES_COLUMNS
+)
+
+ROWS_WITHOUT_A_LOCATION = [
     ("measure", "supply", "Generator", "gas_north", None, 40.0),
     ("measure", "supply", "Generator", "gas_south", None, 6.0),
     ("measure", "supply", "Link", "north_south", None, 1.0),
@@ -258,8 +263,37 @@ def _measured_network() -> NetworkModel:
     return network
 
 
+class _LocatedFramework(Framework):
+    def __init__(self, location_key: str) -> None:
+        self._location_key = location_key
+
+    @property
+    def name(self) -> str:
+        return "pypsa"
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return ()
+
+    @property
+    def location_key(self) -> str:
+        return self._location_key
+
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
+        return ComponentModel.model_validate(data)
+
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
+        raise NotImplementedError
+
+
 @pytest.mark.usefixtures("needs_series")
 class TestAReadOfTheRunValues:
+    @pytest.fixture(autouse=True)
+    def _located_at_a_bus(self, clear_registry: None, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            "tz_ps_models.framework._frameworks", {"pypsa": _LocatedFramework("bus")}
+        )
+
     @pytest.fixture(autouse=True)
     def _only_with_run_values(self, keeps_run_values: bool) -> None:
         if not keeps_run_values:
@@ -317,6 +351,79 @@ class TestAReadOfTheRunValues:
             RunValueGroup("supply", ("Link", "south"), 0.6, None),
         )
 
+    def test_the_framework_names_the_key_that_reads_a_row_s_location(
+        self, stored: NetworkWarehouse, measured: VersionInfo, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(
+            "tz_ps_models.framework._frameworks", {"pypsa": _LocatedFramework("zone")}
+        )
+
+        # Act
+        by_zone, by_bus = (
+            stored.read_run_values(
+                KEY,
+                RunValuesQuery(
+                    names=frozenset({"supply"}),
+                    filters={"component_type": frozenset({"Link"})},
+                    group_by=(key,),
+                ),
+                version_id=measured.version_id,
+            ).groups
+            for key in ("zone", "bus")
+        )
+
+        # Assert
+        assert by_zone == (
+            RunValueGroup("supply", ("north",), 0.4, None),
+            RunValueGroup("supply", ("south",), 0.6, None),
+        )
+        assert by_bus == (RunValueGroup("supply", (None,), 1.0, None),)
+
+    def test_a_file_whose_location_column_is_named_bus_reads_the_same(
+        self,
+        stored: NetworkWarehouse,
+        measured: VersionInfo,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        query = RunValuesQuery(names=frozenset({"supply"}), group_by=("bus",), is_over_time=True)
+        expected = stored.read_run_values(KEY, query, version_id=measured.version_id)
+        stored.update(KEY, _measured_network(), "the input the second solve read")
+        older = _solve(stored, build_solved_handover, MEASURED_ROWS, COLUMNS_WITH_A_BUS)
+
+        # Act
+        table = stored.read_run_values(KEY, query, version_id=older.version_id)
+
+        # Assert
+        assert table.groups == expected.groups
+
+    def test_measures_added_to_a_file_whose_location_column_is_named_bus_keep_its_locations(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        # Arrange
+        stored.update(KEY, _measured_network(), "the input the solve read")
+        older = _solve(stored, build_solved_handover, MEASURED_ROWS, COLUMNS_WITH_A_BUS)
+        added = build_solved_handover(
+            run_values=[("measure", "revenue", "Link", "north_south", "south", None, 7.0)],
+            prefix="measures/run-1",
+        ).handover.run_values
+
+        # Act
+        stored.update_run_values(KEY, added, version_id=older.version_id)
+
+        # Assert
+        query = RunValuesQuery(
+            names=frozenset({"supply", "revenue"}),
+            filters={"component_type": frozenset({"Link"})},
+            group_by=("bus",),
+        )
+        assert stored.read_run_values(KEY, query, version_id=older.version_id).groups == (
+            RunValueGroup("revenue", ("south",), 7.0, None),
+            RunValueGroup("supply", ("north",), 0.4, None),
+            RunValueGroup("supply", ("south",), 0.6, None),
+        )
+
     def test_a_branch_s_ports_sum_to_its_own_total(
         self, stored: NetworkWarehouse, measured: VersionInfo
     ) -> None:
@@ -330,12 +437,14 @@ class TestAReadOfTheRunValues:
 
         assert table.groups == (RunValueGroup("supply", ("Link", "north_south"), 1.0, (0.5, 0.5)),)
 
-    def test_a_file_written_without_a_bus_column_reads_each_component_s_own_bus(
+    def test_a_file_written_without_a_location_column_reads_each_component_s_own_bus(
         self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
     ) -> None:
         # Arrange
         stored.update(KEY, _measured_network(), "the input the solve read")
-        solved = _solve(stored, build_solved_handover, ROWS_WITHOUT_A_BUS, COLUMNS_WITHOUT_A_BUS)
+        solved = _solve(
+            stored, build_solved_handover, ROWS_WITHOUT_A_LOCATION, COLUMNS_WITHOUT_A_LOCATION
+        )
         query = RunValuesQuery(names=frozenset({"supply"}), group_by=("bus",))
 
         # Act

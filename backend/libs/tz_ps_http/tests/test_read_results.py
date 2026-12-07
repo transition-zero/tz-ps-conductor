@@ -105,7 +105,7 @@ def test_the_summary_answers_the_objective_the_constraints_and_each_group_s_tota
     assert by_name["each_p"]["top_rows"][0] == {
         "component_type": "Generator",
         "component": "sa_solar",
-        "bus": "SA",
+        "location": "SA",
         "binding_count": 2,
     }
     generators = _group(summary, "generators")
@@ -319,7 +319,7 @@ def test_each_constraint_cell_equals_the_cell_the_results_hold(
     # Assert
     assert cells["timesteps"] == ["t0", "t1", "t2"]
     assert {row["component"]: row["cells"]["value"] for row in cells["rows"]} == expected
-    assert {row["bus"] for row in cells["rows"]} == {"SA", "VIC"}
+    assert {row["location"] for row in cells["rows"]} == {"SA", "VIC"}
 
 
 def test_only_binding_keeps_the_timesteps_at_which_a_row_read_binds(

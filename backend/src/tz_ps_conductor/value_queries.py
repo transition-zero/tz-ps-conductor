@@ -97,8 +97,6 @@ from tz_ps_conductor.grouped_values import (
     validate_value_query,
 )
 
-_BUS_KEY = "bus"
-
 _NAME_KEY = "name"
 
 _NUMBERS = frozenset({ValueType.FLOAT, ValueType.INT})
@@ -687,12 +685,12 @@ def _find_plain_measure(
 ) -> Measure | None:
     """The measure a formula of one measure call reads, which storage groups, unless storage
     would answer otherwise than the engine, or would make a Python float of every value.
-    Storage sums a group's rows before a sign split, reads a branch's ``bus`` at each port,
+    Storage sums a group's rows before a sign split, reads a ``location_key`` at each port,
     reads a yes/no attribute as null, and keeps a component one name selects."""
     if (
         query.aggregate is not Aggregate.SUM
         or query.split_by_sign
-        or _BUS_KEY in query.group_by
+        or framework.location_key in query.group_by
         or any("." in key for key in query.group_by)
     ):
         return None

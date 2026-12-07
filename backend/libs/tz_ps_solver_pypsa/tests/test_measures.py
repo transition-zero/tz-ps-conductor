@@ -198,8 +198,8 @@ def test_each_measure_by_bus_matches_pypsa_s_statistics_by_bus(
     # Act
     stored = _read(
         handover,
-        "SELECT bus, sum(value) FROM read_parquet('handover://run_values') "
-        "WHERE name = ? AND timestep_index IS NULL GROUP BY bus",
+        "SELECT location, sum(value) FROM read_parquet('handover://run_values') "
+        "WHERE name = ? AND timestep_index IS NULL GROUP BY location",
         measure,
     )
 
@@ -220,7 +220,7 @@ def test_the_frame_holds_each_text_column_as_one_categorical(
     frame = build_measure_values(network)
 
     # Assert
-    texts = ("kind", "name", "component_type", "component_name", "bus")
+    texts = ("kind", "name", "component_type", "component_name", "location")
     assert {column: str(frame[column].dtype) for column in texts} == dict.fromkeys(
         texts, "category"
     )
@@ -493,7 +493,7 @@ def test_a_bus_s_load_weighted_price_weights_by_the_objective_and_the_withdrawal
     # Assert
     rows = frame.loc[frame["name"] == "load_weighted_price"]
     assert [
-        (row.component_type, row.component_name, row.bus, row.timestep_index)
+        (row.component_type, row.component_name, row.location, row.timestep_index)
         for row in rows.itertuples()
     ] == [("Bus", "b", "b", pd.NA)]
     assert rows["value"].iloc[0] == pytest.approx(330 / 7, rel=0, abs=UNROUNDED)

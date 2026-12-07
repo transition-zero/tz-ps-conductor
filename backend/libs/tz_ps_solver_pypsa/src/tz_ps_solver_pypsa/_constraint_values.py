@@ -55,7 +55,7 @@ def build_constraint_values(
     if not frames:
         return pd.DataFrame(columns=list(RUN_VALUES_COLUMNS))
     values = pd.concat(frames, ignore_index=True)
-    values["bus"] = pd.Categorical.from_codes(
+    values["location"] = pd.Categorical.from_codes(
         np.full(len(values), -1, dtype=np.int8), categories=pd.Index([], dtype=str)
     )
     return values[list(RUN_VALUES_COLUMNS)]

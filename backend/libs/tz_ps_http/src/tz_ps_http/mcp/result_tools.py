@@ -15,6 +15,7 @@ from tz_ps_models import (
     ComponentSelection,
     ComponentType,
     ExtendedFloat,
+    Framework,
     NetworkModel,
     NetworkRecord,
     NetworkStatus,
@@ -53,7 +54,6 @@ MAX_TIMESTEP_PAGE = 500
 TOP_ROW_COUNT = 5
 CUSTOM_CONSTRAINTS = "custom_constraints"
 GLOBAL_CONSTRAINTS = "global_constraints"
-_ROW_KEYS = (COMPONENT_TYPE_KEY, COMPONENT_KEY, "bus")
 _NO_OBJECTIVE = "the method that wrote this version reports no objective"
 
 CellField = Literal["value", "slack", "dual", "binding"]
@@ -102,7 +102,7 @@ class OutputSeriesPage(ResultSource):
 class ConstraintRow(TypedDict):
     component_type: str | None
     component: str | None
-    bus: str | None
+    location: str | None
     totals: dict[str, ExtendedFloat]
     cells: dict[str, list[ExtendedFloat | None] | None]
 
@@ -260,10 +260,11 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         ``value``, ``slack``, ``dual`` or ``binding`` flag, for up to 20 rows, over one
         window of timesteps.
 
-        A row is one component at one bus. Name the rows with ``component_type`` and
-        ``component_names``, which get_results_summary answers under ``top_rows``; a
-        constraint of 20 rows or fewer needs neither. ``only_binding`` keeps only the
-        timesteps at which a row read binds, and ``offset`` then counts those.
+        A row is one component at one ``location``, such as a bus. Name the rows with
+        ``component_type`` and ``component_names``, which get_results_summary answers
+        under ``top_rows``; a constraint of 20 rows or fewer needs neither.
+        ``only_binding`` keeps only the timesteps at which a row read binds, and
+        ``offset`` then counts those.
         ``cells`` holds one list for each field, in the order of ``timesteps``, or null
         for a row that does not vary over time, whose ``totals`` hold its numbers. A
         ``binding`` cell is 1 where it binds. A dual is the price at its own cell: do
@@ -283,7 +284,7 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
                         kind=kind,
                         names=frozenset({name}),
                         filters=filters,
-                        group_by=_ROW_KEYS,
+                        group_by=_list_row_keys(record.framework_name),
                         is_over_time=is_over_time,
                     ),
                     version_id=record.version.version_id,
@@ -502,6 +503,7 @@ def _list_custom_constraints(
         owner,
         network,
         version_id,
+        model,
         [held.name for held in model.constraints if held.name not in one_row],
     )
     rows: list[dict[str, Any]] = []
@@ -526,7 +528,11 @@ def _list_custom_constraints(
 
 
 def _read_binding_counts(
-    owner: Project, network: str, version_id: VersionId, names: Sequence[str]
+    owner: Project,
+    network: str,
+    version_id: VersionId,
+    model: NetworkModel,
+    names: Sequence[str],
 ) -> dict[str, dict[str, Any]]:
     """Nothing for a warehouse that keeps no run values."""
     if not names:
@@ -537,7 +543,7 @@ def _read_binding_counts(
             RunValuesQuery(
                 kind=RunValueKind.BINDING,
                 names=frozenset(names),
-                group_by=_ROW_KEYS,
+                group_by=_list_row_keys(model.framework_name),
                 is_over_time=False,
             ),
             version_id=version_id,
@@ -576,8 +582,22 @@ def _list_global_constraints(model: NetworkModel) -> list[dict[str, Any]]:
 
 
 def _build_row_identity(group: RunValueGroup) -> dict[str, str | None]:
-    component_type, component, bus = group.group
-    return {"component_type": component_type, "component": component, "bus": bus}
+    component_type, component, *location = group.group
+    return {
+        "component_type": component_type,
+        "component": component,
+        "location": location[0] if location else None,
+    }
+
+
+def _list_row_keys(framework_name: str) -> tuple[str, ...]:
+    location_key = (
+        Framework.get(framework_name).location_key
+        if Framework.is_registered(framework_name)
+        else None
+    )
+    keys = (COMPONENT_TYPE_KEY, COMPONENT_KEY)
+    return keys if location_key is None else (*keys, location_key)
 
 
 def _build_row_filters(

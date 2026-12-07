@@ -130,7 +130,7 @@ def _build_output_handover() -> NetworkHandover:
         connection.execute(f"COPY solved TO '{SERIES_URL}' (FORMAT PARQUET)")
         connection.execute(
             "CREATE TABLE run_values (kind VARCHAR, name VARCHAR, component_type VARCHAR, "
-            "component_name VARCHAR, bus VARCHAR, timestep_index INTEGER, value DOUBLE)"
+            "component_name VARCHAR, location VARCHAR, timestep_index INTEGER, value DOUBLE)"
         )
         connection.execute(f"COPY run_values TO '{RUN_VALUES_URL}' (FORMAT PARQUET)")
     return handover

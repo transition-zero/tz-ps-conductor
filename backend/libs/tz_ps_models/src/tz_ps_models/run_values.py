@@ -14,7 +14,7 @@ RUN_VALUES_COLUMNS = (
     "name",
     "component_type",
     "component_name",
-    "bus",
+    "location",
     "timestep_index",
     "value",
 )
@@ -24,10 +24,11 @@ RUN_VALUES_COLUMNS = (
 value that does not vary over time has that row alone. ``component_type`` and
 ``component_name`` are NULL on a value that belongs to no component.
 
-``bus`` is the bus the row's value is at, as the framework attributes it. A component
-can have one row per bus, as a branch's supply has one per port, and its rows then sum
-to its own value. ``bus`` is NULL where the writer gave none, and a file written before
-the column existed lacks it.
+``location`` is where the row's value is, as the framework attributes it: the key
+``Framework.location_key`` names reads it. A component can have one row per location, as
+a PyPSA branch's supply has one per port, and its rows then sum to its own value.
+``location`` is NULL where the writer gave none. An older file calls the column ``bus``,
+and one older still lacks it.
 """
 
 
@@ -82,8 +83,8 @@ class RunValuesQuery:
     A key in ``filters`` or ``group_by`` is ``COMPONENT_TYPE_KEY``, ``COMPONENT_KEY``, one
     of the framework's ``measure_keys``, read from the fields it names, or an attribute the
     components hold as one value, such as ``carrier``, read as text.
-    ``bus`` reads each row's own ``bus``, so a branch counts at the bus of each port as
-    the framework attributes it, and a row with none reads its component's ``bus``. A
+    The framework's ``location_key`` reads each row's own ``location``, so a PyPSA branch
+    counts at the bus of each port, and a row with none reads its component's field. A
     row whose key reads nothing groups under None, and no filter keeps it. ``filters``
     keeps the rows that read one of the values given under every key.
     An empty ``names`` keeps every name.

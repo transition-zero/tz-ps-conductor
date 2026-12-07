@@ -841,7 +841,7 @@ class NetworkWarehouse(Protocol):
 
         Two shapes of stored rows are refused rather than answered, because a statement
         reads each as cells where a read of the values would keep one of two rows: a
-        measure's rows that repeat a timestep of one component and bus, and a series whose
+        measure's rows that repeat a timestep of one component and location, and a series whose
         rows hold one timestep twice. The engine's own read of a value query refuses
         neither, so it answers a number for such a file.
 

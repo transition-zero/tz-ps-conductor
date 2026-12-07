@@ -71,6 +71,10 @@ class PyPSAFramework(Framework):
         return ENERGY_WEIGHTING_NAME
 
     @property
+    def location_key(self) -> str:
+        return "bus"
+
+    @property
     def supports_constraints(self) -> bool:
         return True
 
