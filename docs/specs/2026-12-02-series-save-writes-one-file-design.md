@@ -62,8 +62,8 @@ was the 16 MB to 64 MB unit the owner asked for. #3082 lowered the target below 
 so an import now writes a group of about the mean size as one file. A save copies the
 unchanged series of each group it rewrites through one partitioned `COPY`. That `COPY` holds
 at most `partitioned_write_max_open_files` files open, so a save over more groups than that
-writes several files for some of them (#3155). The
-group is what a save carries or writes again, whichever it is. The count is there because
+writes several files for some of them (#3155). The group is what a save carries or writes
+again, whichever it is. The count is there because
 two counts give the same groups for different series: a file written under one count holds
 other rows than the same group under another count, so a save reads the count from the name
 and carries no file of another count.
@@ -138,9 +138,9 @@ because no partition names it.
 A read checks the narrowed files before it trusts them. For each wanted series, they must
 hold as many rows with a value as the length the document gives, under as many indexes,
 from index 0 to that length less one, and no index that is not a whole number. Those five
-numbers prove that the narrowed files hold every index of the series. If they do not match, that partition's read goes to every
-file of the partition. The check reads the name, index and value columns of the narrowed
-files.
+numbers prove that the narrowed files hold every index of the series. If they do not match,
+that partition's read goes to every file of the partition. The check reads the name, index
+and value columns of the narrowed files.
 
 The distinct count holds every index of every wanted series, so a small memory limit can
 refuse it where the read itself fits. A check that outgrows its memory limit sends every
@@ -160,8 +160,8 @@ outside the hive layout, as before this change.
 
 ## What this leaves out
 
-- The git store still grows by the size of each rewritten file at each save, because a
-  partition is stored uncompressed. Part 2 makes that file small.
+- The git store still grows by the size of each rewritten file at each save, because each
+  rewritten file is a new blob. Part 2 makes that file small.
 - The time to read a series. #2941 covers it.
 - An imported group of more than `PART_VALUE_COUNT` values is more than one file, because
   a part bounds what a write holds in memory. Under #2969's 32 MB target that made a file

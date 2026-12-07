@@ -4,7 +4,7 @@ Issue #3082. The owner's recommendation in that issue is option A of decision 1,
 document records what it means in the code. Option D, which answers a save before the
 write to storage finishes, is #3083 and is not part of this change.
 
-Every figure below comes from five commands of the measurement script and from the memory
+Every figure below comes from four commands of the measurement script and from the memory
 test at each target. One machine made them all, an Apple M-series Mac with other work on it.
 Each script command is `uv run python ci_scripts/measure_series_save.py report elec.nc` with
 the options named.
@@ -12,9 +12,8 @@ the options named.
 - The save, import, store, file and read figures: `--targets 32,8,6,4,1`.
 - The paired read table: `--targets 32,6 --read-repeats 9`.
 - The first save after the target changes: `--targets 6 --import-megabytes 32`.
-- The grouped chart read, at two targets: `--targets 32,6 --generators 1 --git-only`.
-- Every read again, with the grouped chart: `--targets 32,8,6,4,1`. It reached the first
-  four targets before a two-hour limit stopped it.
+- The grouped chart read, and every other read again: `--targets 32,8,6,4,1`. It reached
+  the first four targets before a two-hour limit stopped it.
 - The memory figures come from `test_warehouse_memory.py`, at six targets on two backends,
   by the steps under **The measurement** below.
 
@@ -67,14 +66,15 @@ as the candidates. The measurement rules out 4 MB on the memory a read holds, an
 the time a read takes.
 
 **The bound that decides the number is the memory a whole-version read holds.**
-`libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` limits that cost. On macOS every
-measured target from 32 MB down to 5 MB keeps the limit, and 4 MB breaks it. The passing
-range therefore ends between those two. Inside the range a smaller target writes fewer
-bytes for a sheet that reaches part of a partition. 6 MB is the smallest target this change
-takes.
-It holds 19.2 bytes for each value against the 24 the test allows. 5 MB passes too, at 19.5
-bytes, and nothing here measures what its saves write. Taking 5 MB would put the shipped
-number one measured step from the jump of 8 bytes at 4 MB, which nothing explains.
+`libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` limits that cost. On macOS each
+measured target from 32 MB down to 5 MB keeps the limit, and 4 MB breaks it. Nothing
+measures a target between two measured ones, so where the limit starts to fail is known
+only to lie between 5 MB and 4 MB. Among the measured targets that keep it, a smaller one
+writes fewer bytes for a sheet that reaches part of a partition, and 6 MB is the smallest
+this change takes. 6 MB holds 19.2 bytes for each value against the 24 the test allows.
+5 MB passes too, at 19.5 bytes, and nothing here measures what its saves write. Taking 5 MB
+would put the shipped number one measured step from the jump of 8 bytes at 4 MB, which
+nothing explains.
 
 **A second bound is the import's own layout, and it holds only for a write that copies
 nothing.** Such a write, which an import is, gives DuckDB one million values at a time,
@@ -156,14 +156,17 @@ files the import leaves:
 
 At 6 MB a group of about the mean size is one file. One of the 97 generator groups holds
 more series than the mean and goes past one part, so that import leaves 98 files. At 8 MB
-the mean group itself goes past one part, which is the second bound above. A smaller file stores
-the same values in slightly more bytes. Between 32 MB and 6 MB the generator partition
+the mean group itself goes past one part, which is the second bound above. A smaller file
+stores the same values in slightly more bytes. Between 32 MB and 6 MB the generator partition
 grows by 3.9 percent, the load partition by 0.6 percent, and the storage unit partition not
 at all.
 
 ### What a read holds
 
-On ten million values, a whole-version read holds, for each value:
+The test reads a whole version twice, once of 115 series and once of 1,142, each of 8,760
+timesteps, in a child process of its own. It takes the growth of the peak RSS between the
+two and divides it by the added values, and it reports the median of three such pairs. That
+figure, in bytes for each added value:
 
 | Target | GIT | NON_VERSIONED |
 | --- | --- | --- |
@@ -197,8 +200,9 @@ Four limits of this evidence.
    a container's accounting rather than the CI runner's. Nobody has run it.
 4. The memory tests run nightly and not on a pull request (owner, 2026-11-05).
    `backend-tests.yml` runs them only for a caller that passes `memory: true`, which the
-   nightly does, on Linux, Windows and macOS. This branch's CI therefore does not prove any
-   of these figures, and those three nightly jobs are the first that will.
+   nightly does, on Linux, Windows and macOS. This branch's CI therefore reads none of
+   these figures. The nightly jobs are the first to run the test on the 6 MB layout, and they
+   prove that the limit holds on each system, never what the figure is.
 
 ### What each read costs
 
@@ -211,10 +215,12 @@ therefore compares two layouts as well as two targets.
 Two chart reads are measured, and they take different paths. The first sends one number
 over the whole partition, which storage works out from every file of it, with no cell limit.
 The second is the Visualisation tab's own shape, grouped by carrier, which the engine
-answers on a grid and so keeps the cell limit of 25,000,000 values. That limit refuses the
-tab's chart over all 8,623 generators, which read 234,821,083 values, so the script narrows
-it to the largest carrier the limit allows. On `elec.nc` that is `ror`, 1,893 generators
-whose series the hash spreads over the partition's groups.
+answers on a grid and so keeps a cell limit of 25,000,000 cells. The limit counts, for each
+reference of the formula, the components it matches times the timesteps, and adds them up
+(`cell_counts.py`), so a carrier above some size is refused. The script tries each carrier
+of the generators, the largest first, and takes the first one the limit allows. On
+`elec.nc` that is `ror`, 1,893 generators, so every larger carrier of that network is
+refused. The hash spreads those generators' series over the partition's groups.
 
 On the layout the import left, each read the median of three runs:
 
@@ -264,23 +270,40 @@ three runs:
 | One generator's `p_max_pu`, import's layout | 0.301 s | 0.288 s | 0.290 s | 0.292 s |
 | One generator's `p_max_pu`, after the saves | 0.304 s | 0.288 s | 0.308 s | 0.294 s |
 
-The grouped chart's own search runs the chosen query once before the timed runs, so that
-read is warm where every other read is not. Its figures compare targets and not reads.
+No read here is a cold read. Every read runs three times and reports the median, and the
+whole-partition chart and a read of every generator's values both run before the timers that
+follow the saves. The grouped chart has one run more than the others on the import's layout,
+because the carrier search runs the chosen query there. It has none after the saves, because
+that search runs once.
 
-**No read is shown to be slower at 6 MB, and this machine cannot resolve a difference of
-about 40 ms.** The nine-run pair put one generator's series on the import's layout 11 ms
-slower at 6 MB, 0.245 s against 0.256 s, with two ranges that meet only at their ends. The
-command above measures that same read 11 ms faster at 6 MB, 0.290 s against 0.301 s. The
-same read at 32 MB measures 0.245 s in the one command and 0.301 s in the other, and its
-three runs inside the second figure span 0.279 s to 0.345 s. That spread is wider than
-every difference between two targets in the tables above.
+**Two chart reads measure about 3 percent slower at 6 MB, and no read measures worse than
+that.**
 
-The grouped chart measures 2.7 s to 2.8 s on the import's layout at all four targets, and
-2.8 s to 3.0 s after the saves. 1 MB is the one target whose reads are slower by more than
-the spread, and the section below takes it.
+- The chart over the whole generator partition, read after the saves, takes 2.817 s at
+  32 MB against 2.902 s at 6 MB in the nine-run pair. The three-run table points the same
+  way, 2.85 s rising to 2.91 s. Two commands therefore agree on the direction. The two
+  nine-run ranges overlap between 2.831 s and 2.888 s, so the 85 ms itself is not settled.
+- The Visualisation tab's grouped chart, read on the import's layout, takes 2.729 s at
+  32 MB against 2.822 s at 6 MB. That is 93 ms from one command of three runs each, whose
+  ranges, 2.694 to 2.778 and 2.747 to 2.847, also overlap. After the saves the same read is
+  12 ms faster at 6 MB.
+- One generator's series does not settle. The nine-run pair puts it 11 ms slower at 6 MB,
+  0.245 s against 0.256 s. The later command puts it 11 ms faster, 0.290 s against 0.301 s.
+  That read at 32 MB measures 0.245 s in the one command and 0.301 s in the other, and its
+  three runs inside the second figure span 0.279 s to 0.345 s. This machine therefore does
+  not separate a difference of about 60 ms on that read.
+- The index read, one load's series, the load chart and the oldest version's read each
+  measure within a few milliseconds of 32 MB, in both commands and on both layouts.
+
+1 MB is slower again, and by more: 200 ms on the generator chart on the import's layout and
+410 ms after the saves. The section below takes it.
+
+None of this covers the layout the first save after the upgrade leaves. A partition that
+save splits reads about 40 percent slower, which **A save over more than 100 groups splits
+them** measures.
 
 The owner therefore has a trade to weigh: a sheet of 23 generators writes 77.6 MB rather
-than 258.5 MB, and no read this evidence measures is slower.
+than 258.5 MB, and two chart reads measure about 3 percent slower.
 
 ### Why not 8 MB, 4 MB or 1 MB
 
@@ -316,10 +339,11 @@ same saves on the `NON_VERSIONED` backend:
 | 4 MB | `ea968c1c65206346` | `ea968c1c65206346` |
 | 1 MB | `ea968c1c65206346` | `ea968c1c65206346` |
 
-A digest is comparable only inside one command of the script, because a different sheet
-sequence stores different values. A read therefore answers the same values for the same
-series in the same order. That holds
-at every file count, and on either backend that stores parquet. A chart over the whole
+Two digests are comparable when the two runs took the same file and the same sheet
+sequence, which is how the upgrade below is compared against this table. A different sheet
+sequence stores different values and digests differently. A read therefore answers the same
+values for the same series in the same order, at every file count, and on either backend
+that stores parquet. The digest covers the generator partition alone. A chart over the whole
 partition answers 4474956405.4778 to 4474956405.4781. Those last digits differ because a sum
 over more files adds the same numbers in another order. That is why the digest, and not
 the sum, is the check.
@@ -337,8 +361,9 @@ Measured by importing `elec.nc` under the old 32 MB target and saving under the 
 one. A sheet of one generator took 9.78 s. It rewrote all 143 groups as 1,242 files and
 647.7 MB, and grew the git store by 649.4 MB. The three later saves of that run took 2.99 s,
 3.72 s and 6.84 s. The same saves on a network imported at 6 MB took 2.49 s, 3.19 s and
-6.17 s. That run digests to the same values as every other target, so the upgrade changes
-no value.
+6.17 s. That run digests to the same values as every other target, so the upgrade leaves
+every value of the generator partition as it was. The load and storage unit partitions,
+which that first save also rewrites, are not digested.
 
 ## A save over more than 100 groups splits them
 
@@ -365,11 +390,14 @@ the target changes is the same effect at its worst, and the section above measur
 **On a network of this size the split is certain, not a possibility.** At 32 MB `elec.nc`
 holds 29 groups in all, so no save could pass 100. At 6 MB it holds 143, and the first save
 after the upgrade rewrites every one of them. That save splits the two partitions it does
-not later rewrite. The target counts value bytes, and ZSTD stores a 6 MB group as about
-4.3 MB, so 100 groups is about 600 MB of values and about 430 MB of stored files. Any
-network whose changed partitions hold more than that reaches the split on its first save
-after the upgrade. A later save reaches it only when one sheet changes more than 100
-groups.
+not later rewrite. On this network the target counts value bytes, and ZSTD stored a 6 MB
+group as about 4.3 MB, so its 100 groups hold about 600 MB of values and about 430 MB of
+files. Those two
+sizes are not a threshold for another network. A group count is rounded up, capped at the
+partition's series count, and the hash leaves some groups empty, so a partition of the same
+size can hold a different count. A later save reaches the limit only when one sheet changes
+more than 100 groups, and a save that changes a partition's series or their lengths rewrites
+that partition whole.
 
 **A save of one partition cannot split it on this network.** At 6 MB the largest partition
 holds 97 groups, under DuckDB's 100. Only the first save after the upgrade, which rewrites
@@ -406,13 +434,14 @@ served app over HTTP. This one calls the library, so each time it reports leaves
 HTTP layer.
 
 `report <file>` runs one child process for each candidate target. A child sets the target and
-imports the file. It times five reads on the layout the import left, saves a sheet of each
-size, and times the six reads again. It reports what the partitions hold, what each save
-wrote, and what a read of every value digests to. It then runs the same import and the
-same saves on the `NON_VERSIONED` backend for a second digest, which `--git-only` leaves
-out.
-`--import-megabytes` imports under one target and saves under another, which is how the
-first save after the upgrade is measured.
+imports the file. It times six reads on the layout the import left, saves a sheet of each
+size, and times seven reads again. A network where the cell limit allows no carrier gets
+one read fewer in each pass, because the grouped chart is then not measured. The child
+reports what the partitions hold, what each save wrote, and what a read of every value
+digests to. It then runs the same import and the same saves on the `NON_VERSIONED` backend
+for a second digest, which `--git-only` leaves out. `--import-megabytes` imports under one
+target and saves under another, which is how the first save after the upgrade is
+measured.
 
 The reads are timed twice because the saves change the layout they read. At 32 MB the four
 saves rewrite the generator partition's 84 imported files as 19, and at 6 MB they take its
@@ -442,8 +471,8 @@ lives. To measure a target again:
   and sizes.
 - A read difference under about 40 ms. The spread between two commands of the same read is
   that wide on this machine, so no table above can find a difference smaller than it.
-- The git store still grows by the size of every rewritten file, because a partition is
-  stored uncompressed.
+- The git store still grows at every save, because each rewritten file is a new blob. This
+  change makes the file smaller, not the blob reusable.
 - No upper bound on how many groups one partition is split into. The count is bounded only
   by the partition's series count, so a partition ten times the size of this one holds ten
   times the groups. A cap belongs with the first network that needs one.

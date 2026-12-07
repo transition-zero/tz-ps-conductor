@@ -19,8 +19,8 @@ decides how many groups a partition is split into and so how much a save rewrite
 child sets it before the import, because a partition is split at import.
 
 ``--import-megabytes`` imports under one target and saves under another, which measures
-the first save after a release changes the target: the stored group count is then not the
-count the new target asks for, so that save carries nothing.
+the first save after a release changes the target. Every partition whose stored group count
+is not the count the new target asks for is then rewritten whole, and the rest is carried.
 
 Each save sends whole series, as the Import a sheet dialog does, and changes
 ``--changed-values`` of each. Each time here is the library's, not an HTTP request's: it
@@ -66,6 +66,7 @@ from tz_ps_models import (
     SeriesIndex,
     ValueFilter,
     ValueQuery,
+    VersionId,
 )
 
 from tz_ps_conductor.dependencies import build_object_store, get_network_file_formats
@@ -116,7 +117,7 @@ _CARRIER = "carrier"
 @dataclass(frozen=True)
 class GroupedChart:
     carrier: str
-    generators: int
+    generator_count: int
 
 
 @dataclass(frozen=True)
@@ -266,7 +267,6 @@ def _build_target_text(found: dict[str, Any]) -> str:
 
 def _measure_in_child(arguments: argparse.Namespace, target: float) -> dict[str, Any]:
     return _run_child(
-        arguments,
         target,
         ["run", str(arguments.file), *_build_sheet_arguments(arguments, target)]
         + ["--read-repeats", str(arguments.read_repeats)],
@@ -277,7 +277,6 @@ def _digest_in_child(arguments: argparse.Namespace, target: float) -> dict[str, 
     """The non-versioned backend keeps the partition files git holds as blobs, so its digest
     is the cross-backend check."""
     return _run_child(
-        arguments,
         target,
         ["digest", str(arguments.file), *_build_sheet_arguments(arguments, target)]
         + ["--warehouse", "non_versioned"],
@@ -298,9 +297,7 @@ def _build_sheet_arguments(arguments: argparse.Namespace, target: float) -> list
     return given
 
 
-def _run_child(
-    arguments: argparse.Namespace, target: float, given: Sequence[str]
-) -> dict[str, Any]:
+def _run_child(target: float, given: Sequence[str]) -> dict[str, Any]:
     command = [sys.executable, str(Path(__file__).resolve()), *given]
     finished = subprocess.run(command, capture_output=True, text=True, check=False)
     if finished.returncode != 0:
@@ -416,7 +413,7 @@ def _build_answer_table(measured: dict[str, dict[str, Any]]) -> str:
 def _build_carrier_text(chart: dict[str, Any] | None) -> str:
     if chart is None:
         return "none fits the cell limit"
-    return f"`{chart['carrier']}`, {chart['generators']} generators"
+    return f"`{chart['carrier']}`, {chart['generator_count']} generators"
 
 
 def _build_read_text(read: dict[str, Any] | None) -> str:
@@ -432,11 +429,11 @@ def _build_bytes_text(count: int) -> str:
 
 
 def _measure(arguments: argparse.Namespace) -> dict[str, Any]:
-    imported_at = _read_import_megabytes(arguments)
+    imported_at = _build_import_megabytes(arguments)
     counts = _parse_counts(arguments.generators)
     with _open_project(WarehouseKind.GIT) as (project, warehouse, root):
         imported = _measure_import(warehouse, root, arguments.file, imported_at)
-        _series_files.TARGET_FILE_BYTES = int(arguments.target_megabytes * _MEGABYTE)
+        _set_target(arguments.target_megabytes)
         names = _list_names(project, _GENERATORS)
         plan = ReadPlan(names, arguments.read_repeats, _find_grouped_chart(project))
         after_import = _measure_reads(project, plan, _READ_NAMES_AFTER_IMPORT)
@@ -458,11 +455,11 @@ def _measure(arguments: argparse.Namespace) -> dict[str, Any]:
 def _measure_digest(arguments: argparse.Namespace) -> dict[str, Any]:
     kind = WarehouseKind[arguments.warehouse.upper()]
     counts = _parse_counts(arguments.generators)
-    imported_at = _read_import_megabytes(arguments)
+    imported_at = _build_import_megabytes(arguments)
     with _open_project(kind) as (project, warehouse, _):
-        _series_files.TARGET_FILE_BYTES = int(imported_at * _MEGABYTE)
+        _set_target(imported_at)
         _import_network(warehouse, arguments.file)
-        _series_files.TARGET_FILE_BYTES = int(arguments.target_megabytes * _MEGABYTE)
+        _set_target(arguments.target_megabytes)
         names = _list_names(project, _GENERATORS)
         _write_sheets(project, names, counts, arguments.changed_values)
         return {
@@ -477,7 +474,7 @@ def _measure_digest(arguments: argparse.Namespace) -> dict[str, Any]:
 def _measure_import(
     warehouse: Warehouse, root: Path, file: Path, megabytes: float
 ) -> dict[str, Any]:
-    _series_files.TARGET_FILE_BYTES = int(megabytes * _MEGABYTE)
+    _set_target(megabytes)
     seconds = _measure_seconds(lambda: _import_network(warehouse, file))
     return {
         "import_seconds": seconds,
@@ -502,7 +499,12 @@ def _read_chart_number_or_reason(project: Project, address: SeriesSelection) -> 
         return _build_refusal_text(refusal)
 
 
-def _read_import_megabytes(arguments: argparse.Namespace) -> float:
+def _set_target(megabytes: float) -> None:
+    """A partition is split at the first write, so the target is set before each one."""
+    _series_files.TARGET_FILE_BYTES = int(megabytes * _MEGABYTE)
+
+
+def _build_import_megabytes(arguments: argparse.Namespace) -> float:
     given = arguments.import_megabytes
     return float(arguments.target_megabytes if given is None else given)
 
@@ -603,8 +605,7 @@ def _read_values(
 
 
 def _hash_series_values(project: Project, address: SeriesSelection) -> str:
-    """One digest of every value a partition holds, hashed in the order of the component
-    names, so the same values under two layouts give the same digest."""
+    """The order is the component names, so two layouts of the same values digest the same."""
     digest = hashlib.sha256()
     names = _list_names(project, address)
     for start in range(0, len(names), _DIGEST_BATCH):
@@ -692,12 +693,12 @@ def _build_grouped_read(project: Project, chart: GroupedChart | None) -> Callabl
 
 def _find_grouped_chart(project: Project) -> GroupedChart | None:
     """The largest carrier whose generators the Visualisation tab's grouped chart can read.
-    The engine answers a grouped chart on a grid and keeps its cell limit, which that chart
-    over every generator of a network this size goes past. None means no carrier fits. The
-    search runs each candidate query, so the chosen read is warm before it is timed."""
-    for carrier, generators in _list_carriers_by_size(project):
+    The engine answers a grouped chart on a grid and keeps its cell limit, so a carrier above
+    some size is refused. None means no carrier fits. The search runs the chosen query once,
+    on the version the import left, which is one run more than any other read gets there."""
+    for carrier, count in _list_carriers_by_size(project):
         if _can_answer(project, _build_carrier_chart_query(carrier)):
-            return GroupedChart(carrier, generators)
+            return GroupedChart(carrier, count)
     return None
 
 
@@ -737,7 +738,9 @@ def _can_answer(project: Project, query: ValueQuery) -> bool:
     return True
 
 
-def _read_one_series(project: Project, address: SeriesSelection, name: str, version_id: Any) -> int:
+def _read_one_series(
+    project: Project, address: SeriesSelection, name: str, version_id: VersionId | None
+) -> int:
     read = project.read_series(
         _NETWORK,
         version_id=version_id,
@@ -749,8 +752,8 @@ def _read_one_series(project: Project, address: SeriesSelection, name: str, vers
 
 
 def _build_query(address: SeriesSelection) -> ValueQuery:
-    """The engine's cell limit refuses a chart that groups a year of hourly series for 8,623
-    generators, whatever the files hold, so this expression compiles to storage instead."""
+    """This query names no group, so it compiles to storage and keeps no cell limit, whatever
+    the files hold."""
     return ValueQuery(expression=address.chart_expression)
 
 
@@ -785,7 +788,7 @@ def _list_partitions(root: Path) -> list[Partition]:
     for path, size in _read_blob_sizes(root, _read_current_commit(root)).items():
         matched = _PARTITION.search(path)
         if matched is not None:
-            held.setdefault(matched.group(1), _PartitionTally()).add(size, matched.group(2))
+            held.setdefault(matched.group(1), _PartitionTally()).add_file(size, matched.group(2))
     partitions = [found.build(name) for name, found in held.items()]
     return sorted(partitions, key=lambda partition: partition.bytes, reverse=True)
 
@@ -796,7 +799,7 @@ class _PartitionTally:
     bytes: int = 0
     groups: set[int] = field(default_factory=set)
 
-    def add(self, size: int, file_name: str) -> None:
+    def add_file(self, size: int, file_name: str) -> None:
         self.files += 1
         self.bytes += size
         found = _series_files.find_group_file(file_name)
