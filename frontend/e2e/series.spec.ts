@@ -172,6 +172,12 @@ const csvOf = (values: readonly number[]) =>
 const cellOf = (scope: Locator | Page, row: string, column: string) =>
 	scope.locator(`[row-id="${row}"] [col-id="${column}"]`);
 
+async function nameContains(page: Page, text: string) {
+	await page.getByRole("button", { name: "Add filter" }).click();
+	await page.getByRole("menuitem", { name: "Name contains" }).click();
+	await page.getByRole("textbox", { name: "Name contains" }).fill(text);
+}
+
 const chipOf = (page: Page, component: string) =>
 	cellOf(page, component, "p_max_pu").getByRole("button", {
 		name: /^Series · [\d,]+ steps$/,
@@ -1152,7 +1158,7 @@ test("the full page shows 8 components at a time, pages to the rest, and its nam
 	await expect(page.getByText("9–11 of 11")).toBeVisible();
 	await expect(pageCell(page, 1, "Z3 wind 9")).toHaveText(String(WIND[1]));
 	await expect(pageCell(page, 1, "Z2 wind")).toHaveCount(0);
-	await page.getByRole("searchbox", { name: "Name" }).fill("Z2");
+	await nameContains(page, "Z2");
 
 	// Assert
 	await expect(page.getByText("1–1 of 1")).toBeVisible();
@@ -1218,7 +1224,7 @@ test("a value typed into one series and a column dropped into another on the ful
 
 	// Act
 	await typePageValue(page, 2, "Z1 gas", "0.3");
-	await page.getByRole("searchbox", { name: "Name" }).fill("Z2 wind");
+	await nameContains(page, "Z2 wind");
 	await expect(page.getByText("1–1 of 1")).toBeVisible();
 	const drop = await dragOver(
 		page.getByRole("main"),

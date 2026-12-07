@@ -6324,7 +6324,6 @@ msgstr "name"
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/projects/projects-table.tsx
 #: src/features/runs/option-rows.tsx
-#: src/features/series/series-page-filters.tsx
 #: src/features/visualisation/customise.tsx
 msgid "Name"
 msgstr "Name"
@@ -6338,6 +6337,14 @@ msgstr "Name {number}"
 msgid "name can't be written"
 msgstr "name can't be written"
 
+#: src/features/series/series-page-filters.tsx
+msgid "Name contains"
+msgstr "Name contains"
+
+#: src/features/series/series-page-filters.tsx
+msgid "Name contains {text}"
+msgstr "Name contains {text}"
+
 #: src/features/runs/utils.ts
 msgid "Name each option once."
 msgstr "Name each option once."
@@ -6345,6 +6352,14 @@ msgstr "Name each option once."
 #: src/features/runs/utils.ts
 msgid "Name each option."
 msgstr "Name each option."
+
+#: src/features/series/series-page-filters.tsx
+msgid "Name is"
+msgstr "Name is"
+
+#: src/features/series/series-page-filters.tsx
+msgid "Name is {text}"
+msgstr "Name is {text}"
 
 #: src/features/visualisation/customise.tsx
 msgid "Named by its formula"
@@ -7278,10 +7293,6 @@ msgstr "Pagination"
 #: src/features/visualisation/markdown-card.tsx
 msgid "Paragraph"
 msgstr "Paragraph"
-
-#: src/features/series/series-page-filters.tsx
-msgid "Part of a name"
-msgstr "Part of a name"
 
 #: src/features/runs/run-tray-row.tsx
 msgid "partly converged"

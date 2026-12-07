@@ -258,7 +258,7 @@ test("a component with no series reads as its static value, and its line is dash
 	);
 });
 
-test("typing part of a name narrows the page, and Clear brings every one back", async () => {
+test("Name contains narrows the page by part of a name, and Clear brings every one back", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	const reads = countReads();
@@ -266,15 +266,88 @@ test("typing part of a name narrows the page, and Clear brings every one back", 
 	await waitFor(() => expect(reads).toHaveLength(1));
 
 	// Act
-	await user.type(screen.getByRole("searchbox", { name: "Name" }), "G1");
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(
+		await screen.findByRole("menuitem", { name: "Name contains" }),
+	);
+	await user.type(
+		await screen.findByRole("textbox", { name: "Name contains" }),
+		"G1",
+	);
 
 	// Assert
 	await waitFor(() => expect(headers()).toEqual(["timestep", "G10"]));
 	expect(searchOf(router).get("name")).toBe("G1");
+	expect(searchOf(router).has("component")).toBe(false);
+	expect(
+		screen.getByRole("button", { name: "Name contains G1" }),
+	).toBeVisible();
 	expect(screen.getByText("1–1 of 1")).toBeVisible();
 	await user.click(screen.getByRole("button", { name: "Clear" }));
 	await waitFor(() => expect(headers()).toHaveLength(9));
 	expect(searchOf(router).has("name")).toBe(false);
+});
+
+test("Name is keeps the one component of that exact name, beside a Name contains chip", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	const { router } = await open(`${PAGE}?attribute=p_max_pu&name=G`);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(await screen.findByRole("menuitem", { name: "Name is" }));
+	await user.type(
+		await screen.findByRole("textbox", { name: "Name is" }),
+		"G01",
+	);
+
+	// Assert
+	await waitFor(() => expect(headers()).toEqual(["timestep", "G01"]));
+	expect(searchOf(router).get("component")).toBe("G01");
+	expect(searchOf(router).get("name")).toBe("G");
+	expect(screen.getByRole("button", { name: "Name is G01" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Name contains G" })).toBeVisible();
+});
+
+test("closing a name chip's popover with nothing typed takes the chip away and focuses Add filter", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(await screen.findByRole("menuitem", { name: "Name is" }));
+	await user.click(await screen.findByRole("textbox", { name: "Name is" }));
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: /^Name is/ })).toBeNull(),
+	);
+	expect(screen.getByRole("button", { name: "Add filter" })).toHaveFocus();
+});
+
+test("a name chip reopens its text on a click, and Remove takes its filter away", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	const { router } = await open(`${PAGE}?attribute=p_max_pu&name=G1`);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Name contains G1" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: "Name contains" }),
+	).toHaveValue("G1");
+	await user.keyboard("{Escape}");
+	await user.click(
+		screen.getByRole("button", { name: "Remove the Name contains filter" }),
+	);
+	await waitFor(() => expect(searchOf(router).has("name")).toBe(false));
+	expect(screen.getByRole("button", { name: "Add filter" })).toHaveFocus();
 });
 
 test("the series filter keeps those with or without a series", async () => {
@@ -316,7 +389,7 @@ test("a reference's filter keeps the components naming a chosen value", async ()
 	});
 });
 
-test("with nothing set, the filter bar holds the name box and Add filter, and no Clear", async () => {
+test("with nothing set, the filter bar holds only Add filter, and no Clear", async () => {
 	// Arrange
 	countReads();
 
@@ -325,12 +398,12 @@ test("with nothing set, the filter bar holds the name box and Add filter, and no
 
 	// Assert
 	const bar = screen.getByLabelText("Filter generators");
-	expect(within(bar).getByRole("searchbox", { name: "Name" })).toBeVisible();
+	expect(within(bar).queryByRole("searchbox")).toBeNull();
 	expect(within(bar).getByRole("button", { name: "Add filter" })).toBeVisible();
 	expect(within(bar).queryByRole("button", { name: "Clear" })).toBeNull();
 });
 
-test("Add filter lists Series and each filterable field, and a field in use leaves the menu", async () => {
+test("Add filter lists the name filters, Series and each filterable field, and a field in use leaves the menu", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	countReads();
@@ -346,7 +419,13 @@ test("Add filter lists Series and each filterable field, and a field in use leav
 	await user.keyboard("{Escape}");
 
 	// Assert
-	expect(offered).toEqual(["Series", "bus", "carrier"]);
+	expect(offered).toEqual([
+		"Name contains",
+		"Name is",
+		"Series",
+		"bus",
+		"carrier",
+	]);
 	await waitFor(() =>
 		expect(JSON.parse(searchOf(router).get("filter") ?? "{}")).toEqual({
 			carrier: ["wind"],
@@ -361,7 +440,7 @@ test("Add filter lists Series and each filterable field, and a field in use leav
 	await user.click(screen.getByRole("button", { name: "Add filter" }));
 	expect(
 		(await screen.findAllByRole("menuitem")).map((each) => each.textContent),
-	).toEqual(["Series", "bus"]);
+	).toEqual(["Name contains", "Name is", "Series", "bus"]);
 });
 
 test("a chip's remove button takes its filter away", async () => {
@@ -400,10 +479,10 @@ test("Clear shows once a filter is set and takes the name and every filter away"
 	expect(searchOf(router).has("name")).toBe(false);
 	expect(searchOf(router).has("filter")).toBe(false);
 	expect(searchOf(router).has("series")).toBe(false);
-	expect(screen.getByRole("searchbox", { name: "Name" })).toHaveValue("");
+	expect(screen.queryByRole("button", { name: /^Name contains/ })).toBeNull();
 	expect(screen.queryByRole("button", { name: /^carrier is/ })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
-	expect(screen.getByRole("searchbox", { name: "Name" })).toHaveFocus();
+	expect(screen.getByRole("button", { name: "Add filter" })).toHaveFocus();
 });
 
 test("a link with a filter opens with its chip shown", async () => {
@@ -837,7 +916,7 @@ test("an output is read from the solve's results, read-only and without the seri
 	await userEvent.click(screen.getByRole("button", { name: "Add filter" }));
 	expect(
 		(await screen.findAllByRole("menuitem")).map((each) => each.textContent),
-	).toEqual(["carrier"]);
+	).toEqual(["Name contains", "Name is", "carrier"]);
 	await userEvent.keyboard("{Escape}");
 	expect(screen.getByRole("combobox", { name: "Attribute" })).toHaveTextContent(
 		/^p\W*$/,
@@ -1662,7 +1741,14 @@ test("an output whose results go after a solve falls back to the default attribu
 	expect(searchOf(router).has("page")).toBe(false);
 
 	// Act
-	await userEvent.type(screen.getByRole("searchbox", { name: "Name" }), "G1");
+	await userEvent.click(screen.getByRole("button", { name: "Add filter" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Name contains" }),
+	);
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Name contains" }),
+		"G1",
+	);
 
 	// Assert
 	await waitFor(() => expect(searchOf(router).get("name")).toBe("G1"));
