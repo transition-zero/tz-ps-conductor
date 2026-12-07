@@ -4,7 +4,7 @@ Issue #3082. The owner's recommendation in that issue is option A of decision 1,
 document records what it means in the code. Option D, which answers a save before the
 write to storage finishes, is #3083 and is not part of this change.
 
-Every figure below comes from four commands of the measurement script and from the memory
+Every figure below comes from five commands of the measurement script and from the memory
 test at each target. One machine made them all, an Apple M-series Mac with other work on it.
 Each script command is `uv run python ci_scripts/measure_series_save.py report elec.nc` with
 the options named.
@@ -12,7 +12,9 @@ the options named.
 - The save, import, store, file and read figures: `--targets 32,8,6,4,1`.
 - The paired read table: `--targets 32,6 --read-repeats 9`.
 - The first save after the target changes: `--targets 6 --import-megabytes 32`.
-- The grouped chart read: `--targets 32,6 --generators 1 --git-only`.
+- The grouped chart read, at two targets: `--targets 32,6 --generators 1 --git-only`.
+- Every read again, with the grouped chart: `--targets 32,8,6,4,1`. It reached the first
+  four targets before a two-hour limit stopped it.
 - The memory figures come from `test_warehouse_memory.py`, at six targets on two backends,
   by the steps under **The measurement** below.
 
@@ -154,9 +156,10 @@ files the import leaves:
 
 At 6 MB a group of about the mean size is one file. One of the 97 generator groups holds
 more series than the mean and goes past one part, so that import leaves 98 files. At 8 MB
-the mean group itself goes past one part, which is the second bound above. A smaller file
-stores the same values in slightly more bytes, so the partition grows by about 4 percent
-between 32 MB and 6 MB.
+the mean group itself goes past one part, which is the second bound above. A smaller file stores
+the same values in slightly more bytes. Between 32 MB and 6 MB the generator partition
+grows by 3.9 percent, the load partition by 0.6 percent, and the storage unit partition not
+at all.
 
 ### What a read holds
 
@@ -251,38 +254,33 @@ each read, on both layouts:
 | One load's `p_set`, after the saves | 0.264 s | 0.259 to 0.340 | 0.270 s | 0.268 to 0.347 |
 | Load chart, after the saves | 1.337 s | 1.325 to 1.416 | 1.334 s | 1.317 to 1.422 |
 
-The grouped chart read is measured at the two targets that decide this change, as the
-median of three runs:
+A later command measured 32, 8, 6 and 4 MB again, with the grouped chart, as the median of
+three runs:
 
-| Read | 32 MB | 6 MB |
-| --- | --- | --- |
-| The Visualisation tab's chart, import's layout | 2.804 s | 2.826 s |
-| The Visualisation tab's chart, after the saves | 2.719 s | 2.750 s |
+| Read | 32 MB | 8 MB | 6 MB | 4 MB |
+| --- | --- | --- | --- | --- |
+| The Visualisation tab's chart, import's layout | 2.729 s | 2.824 s | 2.822 s | 2.761 s |
+| The Visualisation tab's chart, after the saves | 3.024 s | 3.044 s | 3.012 s | 2.847 s |
+| One generator's `p_max_pu`, import's layout | 0.301 s | 0.288 s | 0.290 s | 0.292 s |
+| One generator's `p_max_pu`, after the saves | 0.304 s | 0.288 s | 0.308 s | 0.294 s |
 
-Its runs at 32 MB spanned 2.727 s to 2.822 s and at 6 MB 2.754 s to 2.834 s, so the 22 ms
-between the medians is inside the spread. That read's own figures for one generator's series
-put 32 MB at 0.30 s and 6 MB at 0.29 s, which is the other way round from the nine-run pair
-below. An 11 ms difference is near this machine's noise, and only the nine-run pair
-separates it.
+The grouped chart's own search runs the chosen query once before the timed runs, so that
+read is warm where every other read is not. Its figures compare targets and not reads.
 
-**On the layout the import leaves, one read is slower at 6 MB and the rest are not.** A
-single generator's series costs 11 ms more, 0.245 s against 0.256 s, which is 4 percent. The
-two ranges meet only at their ends. A single load's series measures the same at both
-targets, 0.256 s. The index read and both chart reads measure the same or a little faster.
+**No read is shown to be slower at 6 MB, and this machine cannot resolve a difference of
+about 40 ms.** The nine-run pair put one generator's series on the import's layout 11 ms
+slower at 6 MB, 0.245 s against 0.256 s, with two ranges that meet only at their ends. The
+command above measures that same read 11 ms faster at 6 MB, 0.290 s against 0.301 s. The
+same read at 32 MB measures 0.245 s in the one command and 0.301 s in the other, and its
+three runs inside the second figure span 0.279 s to 0.345 s. That spread is wider than
+every difference between two targets in the tables above.
 
-**After the saves, three of the five reads are slower at 6 MB.** One generator's series
-costs 8 ms more, the generator chart 85 ms, which is 3 percent, and one load's series 6 ms.
-Each of those three pairs has overlapping ranges, so the size of each difference is not
-settled. A user reads the layout a save leaves, so those three are the numbers a user
-meets. Those two layouts differ as well as the targets, which is the reason to read the
-import table for the target's own cost.
-
-Nothing here explains why the generator read moves and the load read does not. The
-generator partition goes from 19 groups to 97, and the load partition from 7 to 34. The
-count of file names a read lists does not account for the difference on its own.
+The grouped chart measures 2.7 s to 2.8 s on the import's layout at all four targets, and
+2.8 s to 3.0 s after the saves. 1 MB is the one target whose reads are slower by more than
+the spread, and the section below takes it.
 
 The owner therefore has a trade to weigh: a sheet of 23 generators writes 77.6 MB rather
-than 258.5 MB, and one generator's series reads 11 ms slower.
+than 258.5 MB, and no read this evidence measures is slower.
 
 ### Why not 8 MB, 4 MB or 1 MB
 
@@ -295,10 +293,13 @@ than 258.5 MB, and one generator's series reads 11 ms slower.
   bytes for each value. It needs that limit raised from 24 to at least 28 on macOS, with a
   new Linux measurement. The tables above are what that choice would buy.
 - **1 MB** writes 14.2 MB for the same sheet, and the time its reads take rules it out. On
-  the import's layout one series takes 0.30 s against 0.24 s at 32 MB, a quarter more where
-  6 MB costs 4 percent. Its generator chart read takes 3.01 s against 2.81 s. Its import
-  takes 12.4 s against 8.3 s. It stores the generator partition as 577 groups, over the 100
-  a save can write as one file each. Nothing here measures the memory it holds.
+  the import's layout its chart over the whole generator partition takes 3.01 s against
+  2.81 s at 32 MB, and one series takes 0.30 s against 0.24 s. Both figures come from the
+  one command, and the chart's 200 ms is wider than the 40 ms spread between commands. Its
+  import takes 12.4 s against 8.3 s. It stores the generator partition as 577 groups, over
+  the 100 a save can write as one file each. No command that measured the grouped chart
+  reached 1 MB inside the two hours a background run is given, so that read has no 1 MB
+  figure. Nothing here measures the memory it holds.
 
 ### Every target answers the same values
 
@@ -370,6 +371,11 @@ network whose changed partitions hold more than that reaches the split on its fi
 after the upgrade. A later save reaches it only when one sheet changes more than 100
 groups.
 
+**A save of one partition cannot split it on this network.** At 6 MB the largest partition
+holds 97 groups, under DuckDB's 100. Only the first save after the upgrade, which rewrites
+every partition whose group count changes, or a sheet that reaches more than 100 groups over
+several partitions, passes the limit.
+
 **A split group stays split.** A save carries a group as it is stored, several files and
 all (`is_laid_out_in_groups` accepts them). Only a save that changes one of that group's
 series writes it again as one file. A partition nobody edits therefore keeps its split files
@@ -434,7 +440,8 @@ lives. To measure a target again:
   percent at 1 MB.
 - The split files a save over more than 100 groups leaves, which the section above measures
   and sizes.
-- One generator's series read, 11 ms slower, which **What each read costs** measures.
+- A read difference under about 40 ms. The spread between two commands of the same read is
+  that wide on this machine, so no table above can find a difference smaller than it.
 - The git store still grows by the size of every rewritten file, because a partition is
   stored uncompressed.
 - No upper bound on how many groups one partition is split into. The count is bounded only

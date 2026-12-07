@@ -7,8 +7,8 @@ Usage:
   target on the non-versioned backend, and prints one Markdown report. ``--git-only``
   leaves the second pass out.
 - ``measure_series_save.py run <file> --target-megabytes M`` imports the file, reads the
-  five reads the import's layout answers, saves each sheet, reads the six reads again, and
-  prints one JSON object.
+  six reads the import's layout answers, saves each sheet, reads the seven reads again,
+  and prints one JSON object.
 - ``measure_series_save.py digest <file> --target-megabytes M [--warehouse non_versioned]``
   imports the file, saves each sheet and prints a digest of every value the generator
   partition then holds. Two runs that print the same digest hold the same values for the
@@ -111,6 +111,21 @@ _READ_NAMES = (
     "load_chart_query",
 )
 _CARRIER = "carrier"
+
+
+@dataclass(frozen=True)
+class GroupedChart:
+    carrier: str
+    generators: int
+
+
+@dataclass(frozen=True)
+class ReadPlan:
+    names: Sequence[str]
+    repeats: int
+    grouped_chart: GroupedChart | None
+
+
 _READ_NAMES_AFTER_IMPORT = tuple(name for name in _READ_NAMES if name != "older_version")
 """The import leaves one version, so an older version is not there to read yet."""
 
@@ -386,15 +401,22 @@ def _build_store_table(measured: dict[str, dict[str, Any]]) -> str:
 
 def _build_answer_table(measured: dict[str, dict[str, Any]]) -> str:
     rows = [
-        "| Target | The chart's number | Values held | Series held |",
-        "| --- | --- | --- | --- |",
+        "| Target | The chart's number | Values held | Series held | The grouped chart's carrier |",
+        "| --- | --- | --- | --- | --- |",
     ]
     for label, found in measured.items():
         rows.append(
             f"| {label} | {found['chart_number']} | {found['values_held']} "
-            f"| {found['generators_holding_the_series']} |"
+            f"| {found['generators_holding_the_series']} "
+            f"| {_build_carrier_text(found.get('grouped_chart'))} |"
         )
     return "## What each target answers\n\n" + "\n".join(rows)
+
+
+def _build_carrier_text(chart: dict[str, Any] | None) -> str:
+    if chart is None:
+        return "none fits the cell limit"
+    return f"`{chart['carrier']}`, {chart['generators']} generators"
 
 
 def _build_read_text(read: dict[str, Any] | None) -> str:
@@ -416,20 +438,20 @@ def _measure(arguments: argparse.Namespace) -> dict[str, Any]:
         imported = _measure_import(warehouse, root, arguments.file, imported_at)
         _series_files.TARGET_FILE_BYTES = int(arguments.target_megabytes * _MEGABYTE)
         names = _list_names(project, _GENERATORS)
-        after_import = _measure_reads(
-            project, names, arguments.read_repeats, _READ_NAMES_AFTER_IMPORT
-        )
+        plan = ReadPlan(names, arguments.read_repeats, _find_grouped_chart(project))
+        after_import = _measure_reads(project, plan, _READ_NAMES_AFTER_IMPORT)
         saves = _measure_saves(project, root, names, counts, arguments.changed_values)
         return {
             "target_megabytes": arguments.target_megabytes,
             "import_megabytes": imported_at,
             **imported,
+            "grouped_chart": None if plan.grouped_chart is None else vars(plan.grouped_chart),
             "reads_after_import": after_import,
             "saves": [vars(save) for save in saves],
             "partitions_after_saves": [vars(found) for found in _list_partitions(root)],
             "store_after_saves_bytes": _calculate_store_bytes(root),
             **_read_answers(project, names),
-            "reads": _measure_reads(project, names, arguments.read_repeats, _READ_NAMES),
+            "reads": _measure_reads(project, plan, _READ_NAMES),
         }
 
 
@@ -634,49 +656,58 @@ def _write_sheet(project: Project, body: bytes) -> int:
 
 
 def _measure_reads(
-    project: Project, names: Sequence[str], repeats: int, wanted: Sequence[str]
+    project: Project, plan: ReadPlan, wanted: Sequence[str]
 ) -> dict[str, dict[str, Any]]:
-    reads = _build_reads(project, names)
+    reads = _build_reads(project, plan)
     return {
-        name: _measure_seconds_or_report(reads[name], repeats) for name in wanted if name in reads
+        name: _measure_seconds_or_report(reads[name], plan.repeats)
+        for name in wanted
+        if name in reads
     }
 
 
-def _build_reads(project: Project, names: Sequence[str]) -> dict[str, Callable[[], Any]]:
+def _build_reads(project: Project, plan: ReadPlan) -> dict[str, Callable[[], Any]]:
     oldest = min(project.list_versions(_NETWORK), key=lambda version: version.version_number)
     loads = _list_names(project, _LOADS)
-    grouped = _build_grouped_chart(project)
+    grouped = _build_grouped_read(project, plan.grouped_chart)
     return {
-        "one_series": lambda: _read_one_series(project, _GENERATORS, names[0], None),
+        "one_series": lambda: _read_one_series(project, _GENERATORS, plan.names[0], None),
         "series_index": lambda: project.get_series_index(_NETWORK),
         "chart_query": lambda: _read_chart_number(project, _GENERATORS),
         **({} if grouped is None else {"grouped_chart_query": grouped}),
         "older_version": lambda: _read_one_series(
-            project, _GENERATORS, names[0], oldest.version_id
+            project, _GENERATORS, plan.names[0], oldest.version_id
         ),
         "one_load_series": lambda: _read_one_series(project, _LOADS, loads[0], None),
         "load_chart_query": lambda: _read_chart_number(project, _LOADS),
     }
 
 
-def _build_grouped_chart(project: Project) -> Callable[[], Any] | None:
-    """The Visualisation tab groups a chart by carrier, and the engine's cell limit refuses
-    that over every generator of a network this size, so this takes the largest carrier the
-    limit allows. None means no carrier of this network fits."""
-    for carrier in _list_carriers_by_size(project):
-        query = _build_carrier_chart_query(carrier)
-        if can_answer(project, query):
-            return lambda: project.read_grouped_values(_NETWORK, query)
+def _build_grouped_read(project: Project, chart: GroupedChart | None) -> Callable[[], Any] | None:
+    if chart is None:
+        return None
+    query = _build_carrier_chart_query(chart.carrier)
+    return lambda: project.read_grouped_values(_NETWORK, query)
+
+
+def _find_grouped_chart(project: Project) -> GroupedChart | None:
+    """The largest carrier whose generators the Visualisation tab's grouped chart can read.
+    The engine answers a grouped chart on a grid and keeps its cell limit, which that chart
+    over every generator of a network this size goes past. None means no carrier fits. The
+    search runs each candidate query, so the chosen read is warm before it is timed."""
+    for carrier, generators in _list_carriers_by_size(project):
+        if _can_answer(project, _build_carrier_chart_query(carrier)):
+            return GroupedChart(carrier, generators)
     return None
 
 
-def _list_carriers_by_size(project: Project) -> list[str]:
-    """Each carrier the generators hold, the largest first. A count of a filter reads the
-    filter's keys and no series values."""
+def _list_carriers_by_size(project: Project) -> list[tuple[str, int]]:
+    """Each carrier the generators hold, with its generator count, the largest first. A
+    count of a filter reads the filter's keys and no series values."""
     answered = project.read_grouped_values(_NETWORK, _build_carrier_count_query())
     counted = zip(answered.keys[0].values, answered.series[0].values, strict=True)
-    found = [(count or 0, carrier) for carrier, count in counted if carrier is not None]
-    return [carrier for _, carrier in sorted(found, reverse=True)]
+    found = [(int(count or 0), carrier) for carrier, count in counted if carrier is not None]
+    return [(carrier, count) for count, carrier in sorted(found, reverse=True)]
 
 
 def _build_carrier_count_query() -> ValueQuery:
@@ -698,7 +729,7 @@ def _build_carrier_chart_query(carrier: str) -> ValueQuery:
     )
 
 
-def can_answer(project: Project, query: ValueQuery) -> bool:
+def _can_answer(project: Project, query: ValueQuery) -> bool:
     try:
         project.read_grouped_values(_NETWORK, query)
     except QueryTooLargeError:
