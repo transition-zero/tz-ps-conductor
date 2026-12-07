@@ -1435,7 +1435,6 @@ test("an address naming a series under a grouping the framework does not offer o
 
 test("while the table is read again under new filters, the open series offers no download, whose values would be the last filters'", async () => {
 	// Arrange
-	const user = userEvent.setup();
 	setUpPypsa();
 	let release = () => {};
 	const held = new Promise<void>((done) => {
