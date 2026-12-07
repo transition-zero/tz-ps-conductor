@@ -6,11 +6,14 @@ parsed that network again."""
 from __future__ import annotations
 
 import gc
+import threading
 import weakref
 from collections.abc import Iterator, Mapping
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 
+import pytest
 import tz_ps_pypsa
 from tz_ps_models import (
     NetworkDocument,
@@ -19,8 +22,11 @@ from tz_ps_models import (
     NetworkRecord,
     VersionId,
     VersionInfo,
+    parse_network_without_series,
 )
 
+from tests.support.waits import TIMEOUT_SECONDS, wait_until
+from tz_ps_conductor import parsed_networks
 from tz_ps_conductor.parsed_networks import ParsedNetworks
 
 _WHEN = datetime(2026, 12, 3, tzinfo=UTC)
@@ -200,3 +206,140 @@ def test_the_previous_model_is_released_before_the_next_parse_starts() -> None:
 
     # Assert
     assert watching.was_held_at_parse is False
+
+
+class _HeldParse:
+    """Stands in for ``parse_network_without_series``: each call waits for ``release``, then
+    answers a new model of the document, or raises ``error`` when one is set."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.release = threading.Event()
+        self.calls = 0
+        self._error = error
+        self._lock = threading.Lock()
+
+    def __call__(self, document: Mapping[str, Any]) -> NetworkModel:
+        with self._lock:
+            self.calls += 1
+        self.release.wait(TIMEOUT_SECONDS)
+        if self._error is not None:
+            raise self._error
+        return parse_network_without_series(document)
+
+
+class _WatchedParse(Future[NetworkModel]):
+    """Counts the reads that wait for another read's parse."""
+
+    waits = 0
+
+    def result(self, timeout: float | None = None) -> NetworkModel:
+        type(self).waits += 1
+        return super().result(timeout)
+
+
+def _hold_parses(monkeypatch: pytest.MonkeyPatch, error: Exception | None = None) -> _HeldParse:
+    held = _HeldParse(error)
+    monkeypatch.setattr(parsed_networks, "parse_network_without_series", held)
+    return held
+
+
+def _count_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_WatchedParse, "waits", 0)
+    monkeypatch.setattr(parsed_networks, "Future", _WatchedParse)
+
+
+def _read_in_thread(
+    networks: ParsedNetworks, stored: NetworkDocument, pool: ThreadPoolExecutor
+) -> Future[NetworkModel]:
+    return pool.submit(networks.read_model, stored)
+
+
+def _wait_for_the_second_read(parse: _HeldParse) -> None:
+    """Until the second read starts a parse of its own or waits for the first one's."""
+    wait_until(lambda: parse.calls + _WatchedParse.waits == 2, "the second read")
+
+
+def test_two_reads_of_one_version_at_once_share_one_parse(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    parse = _hold_parses(monkeypatch)
+    _count_waits(monkeypatch)
+    networks = ParsedNetworks()
+
+    # Act
+    with ThreadPoolExecutor(2) as pool:
+        first = _read_in_thread(networks, _build_document("north"), pool)
+        wait_until(lambda: parse.calls == 1, "the first parse")
+        second = _read_in_thread(networks, _build_document("north"), pool)
+        _wait_for_the_second_read(parse)
+        parse.release.set()
+
+    # Assert
+    assert parse.calls == 1
+    assert first.result() is second.result()
+
+
+def test_a_failed_parse_reaches_the_read_that_waits_for_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    refusal = RuntimeError("the document cannot be parsed")
+    parse = _hold_parses(monkeypatch, error=refusal)
+    _count_waits(monkeypatch)
+    networks = ParsedNetworks()
+
+    # Act
+    with ThreadPoolExecutor(2) as pool:
+        first = _read_in_thread(networks, _build_document("north"), pool)
+        wait_until(lambda: parse.calls == 1, "the first parse")
+        second = _read_in_thread(networks, _build_document("north"), pool)
+        _wait_for_the_second_read(parse)
+        parse.release.set()
+
+    # Assert
+    assert parse.calls == 1
+    assert first.exception() is refusal
+    assert second.exception() is refusal
+
+
+def test_a_read_of_another_version_does_not_wait_for_a_parse(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    parse = _hold_parses(monkeypatch)
+    networks = ParsedNetworks()
+
+    # Act
+    with ThreadPoolExecutor(2) as pool:
+        first = _read_in_thread(networks, _build_document("north", version="1"), pool)
+        wait_until(lambda: parse.calls == 1, "the first parse")
+        second = _read_in_thread(networks, _build_document("north", version="2"), pool)
+        wait_until(lambda: parse.calls == 2, "the second parse")
+        parse.release.set()
+
+    # Assert
+    assert parse.calls == 2
+    assert first.result() is not second.result()
+
+
+def test_reads_at_once_share_one_parse_of_a_network_the_cache_does_not_keep(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    parse = _hold_parses(monkeypatch)
+    _count_waits(monkeypatch)
+    networks = ParsedNetworks(largest_components=1)
+    stored = _build_document("north", "south")
+
+    # Act
+    with ThreadPoolExecutor(2) as pool:
+        first = _read_in_thread(networks, stored, pool)
+        wait_until(lambda: parse.calls == 1, "the first parse")
+        second = _read_in_thread(networks, stored, pool)
+        _wait_for_the_second_read(parse)
+        parse.release.set()
+
+    # Assert
+    assert parse.calls == 1
+    assert first.result() is second.result()
