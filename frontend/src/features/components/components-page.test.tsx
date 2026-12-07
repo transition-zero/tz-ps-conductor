@@ -22,6 +22,7 @@ import {
 	PYPSA,
 	type,
 } from "@/test/components";
+import { overviewReads } from "@/test/overview-reads";
 import { queryObserversNotified } from "@/test/query";
 import {
 	act,
@@ -43,6 +44,7 @@ const G1 = {
 };
 
 beforeEach(() => {
+	overviewReads();
 	arrange();
 });
 

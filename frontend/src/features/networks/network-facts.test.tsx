@@ -31,6 +31,7 @@ import { beforeEach, expect, test } from "vitest";
 import { BASEMAP_FALLBACK } from "@/features/map/constants";
 import { fireMapEvent, mapDouble } from "@/test/maplibre";
 import { mapHandlers, networkMap, serveMap } from "@/test/network-map";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -175,6 +176,7 @@ function hourly(count: number) {
 }
 
 beforeEach(() => {
+	overviewReads();
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",

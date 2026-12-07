@@ -11,6 +11,7 @@ import { useStore } from "zustand";
 import {
 	Chart,
 	type ChartEntry,
+	type ChartProps,
 	ChartStoreContext,
 	type ChartWindow,
 	createChartStore,
@@ -55,6 +56,7 @@ export interface SeriesChartProps {
 	onHover?: (timestep: number | null, end?: number) => void;
 	timeWindowControl?: boolean;
 	compactReadout?: boolean;
+	onReading?: ChartProps["onReading"];
 }
 
 const EDITED = "var(--warning)";
@@ -80,6 +82,7 @@ export function SeriesChart({
 	onHover,
 	timeWindowControl,
 	compactReadout,
+	onReading,
 }: SeriesChartProps) {
 	const { t } = useLingui();
 	// The window is read from the store the chart uses, so a chart mounted under a store
@@ -290,6 +293,7 @@ export function SeriesChart({
 						height={height}
 						onWindowChange={onWindowChange}
 						compactReadout={compactReadout}
+						onReading={onReading}
 						zeroRows
 					/>
 				</ChartStoreContext>

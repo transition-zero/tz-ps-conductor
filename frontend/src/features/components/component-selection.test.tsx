@@ -884,13 +884,17 @@ const EDITING: EditScope = {
 	fields: FIELDS,
 	edit: () => {},
 	revert: () => {},
-	editCells: () => undefined,
+	editCells: () => ({ undo: undefined }),
 	importRows: () => undefined,
 	revertCells: () => {},
 	revertible: () => false,
 	retry: () => {},
 	rename: () => {},
 	namesInUse: () => new Set(),
+	nameOf: (text: string) => text.trim(),
+	nameProblem: () => undefined,
+	nameKey: (text: string) => text.trim(),
+	editable: () => true,
 	coloursInUse: () => new Set(),
 	addRow: () => undefined,
 	addComponents: async () => "stored",
@@ -911,6 +915,7 @@ function Held({
 		<>
 			<output aria-label="ticks">{held.join(",")}</output>
 			<ComponentGrid
+				type="generators"
 				label="Generators"
 				fields={FIELDS}
 				visible={new Set(["carrier", "p_nom"])}
@@ -946,6 +951,7 @@ describe("the grid", () => {
 	) {
 		return (
 			<ComponentGrid
+				type="generators"
 				label="Generators"
 				fields={FIELDS}
 				visible={new Set(["carrier", "p_nom"])}

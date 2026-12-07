@@ -16,6 +16,7 @@ import {
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -48,6 +49,7 @@ function setUp(generators = GENERATORS) {
 }
 
 beforeEach(() => {
+	overviewReads();
 	localStorage.clear();
 	setUp();
 });

@@ -1,6 +1,7 @@
 import { createPart, themeQuartz } from "ag-grid-community";
 import {
 	CELL_RANGE_CLASS,
+	OUTPUT_CELL_CLASS,
 	TICKED_CELL_CLASS,
 } from "@/components/data-grid/cell-range";
 
@@ -16,7 +17,8 @@ const overrides = createPart({
 .ag-cell-label-container:has(.column-header-end) :is(.ag-header-cell-label, .ag-header-cell-text, .ag-react-container, .column-header-end) { display: contents; }
 .column-header-name { order: 0; flex: 1 1 auto; min-width: 0; }
 .ag-right-aligned-header .column-header-name { text-align: right; }
-.column-header-badge { order: 1; display: flex; flex: none; margin-inline-start: 6px; }
+.column-header-badge { order: 1; display: flex; flex: none; margin-inline: 6px auto; }
+.ag-cell-label-container:has(.column-header-badge) .column-header-name { flex: 0 1 auto; }
 .column-header-help { order: 3; display: flex; flex: none; margin-inline-start: 6px; }
 .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button { order: 4; margin-inline: 6px 0; }
 .ag-cell-label-container:has(.column-header-end) .ag-sort-indicator-container { order: 5; }
@@ -24,6 +26,15 @@ const overrides = createPart({
 .ag-overlay-wrapper > .ag-react-container { width: 100%; }
 .ag-cell.ag-cell-focus:not(.ag-cell-range-selected):not(:focus-visible):not([data-revealed] *) { border-color: transparent; }
 :is(.ag-header-cell, .ag-header-group-cell):hover .ag-header-cell-resize::after, .ag-header-cell-resize:hover::after { background-color: var(--border-strong); }`,
+});
+
+// Before `cellRange`, and at its specificity, so a range paints over it. A cell's own
+// background hides the row washes AG Grid draws beneath the cells: the hover, which the
+// second rule restores, and a list look's ticked row, which no rule restores yet.
+const outputFill = createPart({
+	feature: "outputFill",
+	css: `.ag-cell.${OUTPUT_CELL_CLASS} { background-color: var(--output-fill); }
+:where(.ag-row-hover) .ag-cell.${OUTPUT_CELL_CLASS} { background-color: color-mix(in srgb, var(--foreground) 8%, var(--output-fill)); }`,
 });
 
 const NO_EDGE = "0 0 transparent";
@@ -48,6 +59,7 @@ export const RANGE_HEAD_STYLE =
 
 export const gridTheme = themeQuartz
 	.withPart(overrides)
+	.withPart(outputFill)
 	.withPart(cellRange)
 	.withParams({
 		fontFamily: "var(--font-sans)",

@@ -188,6 +188,26 @@ test("on a solved version, the Global constraints table shows each one's value, 
 	expect(await exportCounts()).toEqual(["7", "7"]);
 });
 
+test("the Global constraints results cells and mu carry the output fill and the inputs and headers do not", async () => {
+	// Arrange
+	solved();
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(figures("co2_limit")).toEqual(["-82.4", "18.2", "0", "Yes"]),
+	);
+	for (const column of ["mu", ...RESULTS]) {
+		expect(cell("co2_limit", column)).toHaveClass("data-grid-output");
+	}
+	expect(cell("co2_limit", "constant")).not.toHaveClass("data-grid-output");
+	for (const header of screen.getAllByRole("columnheader")) {
+		expect(header).not.toHaveClass("data-grid-output");
+	}
+});
+
 test("the View menu counts value, slack and binding beside mu under Results, as Export does", async () => {
 	// Arrange
 	solved();

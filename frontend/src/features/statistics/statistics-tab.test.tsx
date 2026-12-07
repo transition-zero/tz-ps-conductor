@@ -1,0 +1,1141 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type {
+	MeasureQuery,
+	MeasureValues,
+	RunMeasures,
+} from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { HttpResponse } from "msw";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { RUN_POLL_MS } from "@/features/runs/constants";
+import { arrange, CALLIOPE, NETWORK } from "@/test/components";
+import { captureDownloads } from "@/test/download";
+import { gridText } from "@/test/grid-text";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+type Component = Record<string, string | null>;
+
+interface Fake {
+	components: { group: Component; totals: Record<string, number> }[];
+	units: Record<string, string>;
+	dimensions: Record<string, MeasureValues["dimensions"]>;
+}
+
+const PYPSA_RUN: Fake = {
+	components: [
+		{
+			group: {
+				component_type: "Generator",
+				component: "Z1 wind",
+				carrier: "wind",
+				bus: "Z1",
+			},
+			totals: { optimal_capacity: 1842.6, supply: 4000 },
+		},
+		{
+			group: {
+				component_type: "Generator",
+				component: "Z1 gas",
+				carrier: "gas",
+				bus: "Z1",
+			},
+			totals: { optimal_capacity: 850, supply: 2500 },
+		},
+		{
+			group: {
+				component_type: "Generator",
+				component: "Z2 wind",
+				carrier: "wind",
+				bus: "Z2",
+			},
+			totals: { optimal_capacity: 600, supply: 1500 },
+		},
+		{
+			group: {
+				component_type: "Store",
+				component: "Z1 battery",
+				carrier: "battery",
+				bus: "Z1",
+			},
+			totals: { supply: 300 },
+		},
+	],
+	units: { optimal_capacity: "MW", supply: "MWh" },
+	dimensions: {
+		optimal_capacity: ["components"],
+		supply: ["components", "time"],
+	},
+};
+
+const CALLIOPE_RUN: Fake = {
+	components: [
+		{
+			group: {
+				component_type: "TechNode",
+				component: "ccgt:region1",
+				nodes: "region1",
+				techs: "ccgt",
+			},
+			totals: { optimal_capacity: 30, supply: 120 },
+		},
+		{
+			group: {
+				component_type: "TechNode",
+				component: "pv:region1",
+				nodes: "region1",
+				techs: "pv",
+			},
+			totals: { optimal_capacity: 12, supply: 20 },
+		},
+		{
+			group: {
+				component_type: "TechNode",
+				component: "pv:region2",
+				nodes: "region2",
+				techs: "pv",
+			},
+			totals: { optimal_capacity: 8, supply: 14 },
+		},
+	],
+	units: { optimal_capacity: "power", supply: "energy" },
+	dimensions: {
+		optimal_capacity: ["components"],
+		supply: ["components", "time"],
+	},
+};
+
+// A line has no bus and a blank carrier, and its two ends.
+const WITH_LINE: Fake = {
+	...PYPSA_RUN,
+	components: [
+		...PYPSA_RUN.components,
+		{
+			group: {
+				component_type: "Line",
+				component: "Z1-Z2",
+				carrier: "",
+				bus0: "Z1",
+				bus1: "Z2",
+			},
+			totals: { optimal_capacity: 100 },
+		},
+	],
+};
+
+// Groups and filters as the server does: each measure answers a row per group of the
+// components holding it.
+function answer(
+	run: Fake,
+	query: MeasureQuery,
+	{ computing = [] as string[] } = {},
+): RunMeasures {
+	const keys = query.group_by ?? [];
+	const filters = query.filters ?? {};
+	const kept = run.components.filter(({ group }) =>
+		Object.entries(filters).every(([key, values]) => {
+			const held = group[key];
+			return held !== undefined && held !== null && values.includes(held);
+		}),
+	);
+	const names = Object.keys(run.units).filter(
+		(name) =>
+			query.measures === undefined ||
+			query.measures.length === 0 ||
+			query.measures.includes(name),
+	);
+	return {
+		run_id: "run-1",
+		timesteps: [],
+		group_by: keys,
+		measures: names.map((name) => {
+			const totals = new Map<string, { group: Component; total: number }>();
+			for (const { group, totals: held } of computing.includes(name)
+				? []
+				: kept) {
+				const total = held[name];
+				if (total === undefined) continue;
+				const grouped = Object.fromEntries(
+					keys.map((key) => [key, group[key] ?? null]),
+				);
+				const id = JSON.stringify(grouped);
+				const was = totals.get(id);
+				totals.set(id, {
+					group: grouped,
+					total: (was?.total ?? 0) + total,
+				});
+			}
+			return {
+				name,
+				unit: run.units[name] ?? "",
+				dimensions: run.dimensions[name] ?? ["components"],
+				rows: [...totals.values()].map(({ group, total }) => ({
+					group,
+					total,
+					values: null,
+				})),
+			};
+		}),
+		measures_computing: computing,
+		measures_unavailable: [],
+	};
+}
+
+function recordReads(
+	respond: (query: MeasureQuery) => RunMeasures | Response = (query) =>
+		answer(PYPSA_RUN, query),
+) {
+	const reads: { run: string; query: MeasureQuery }[] = [];
+	server.use(
+		getQueryRunMeasuresMockHandler(async ({ params, request }) => {
+			const query = (await request.json()) as MeasureQuery;
+			reads.push({ run: String(params.id), query });
+			const answered = respond(query);
+			if (answered instanceof Response) throw answered;
+			return answered;
+		}),
+	);
+	return reads;
+}
+
+const problem = (status: number, type: string, detail: string) =>
+	HttpResponse.json(
+		{ type, title: "Refused", status, detail },
+		{ status, headers: { "content-type": "application/problem+json" } },
+	);
+
+function measureKeys(keys: string[]) {
+	server.use(
+		getGetFrameworkConstraintVocabularyMockHandler({
+			quantities: [],
+			filter_keys: [],
+			measure_keys: keys,
+		}),
+	);
+}
+
+function setUpPypsa() {
+	arrange({ resultsRunId: "run-1" });
+	measureKeys(["carrier", "bus", "bus0", "bus1"]);
+}
+
+function setUpCalliope() {
+	arrange({ framework: "calliope", types: CALLIOPE, resultsRunId: "run-1" });
+	measureKeys(["nodes", "techs"]);
+}
+
+// The network at any earlier version holds `run`; the current one holds run-1.
+function atEarlierVersion(run: string | null) {
+	const current = getGetNetworkResponseMock({
+		project: "gb",
+		name: "zonal",
+		framework: "pypsa",
+		version_id: "v7",
+		status: "succeeded",
+		timesteps: [],
+		component_counts: {},
+		derived_values: [],
+		results_run_id: "run-1",
+	});
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			return asked === null
+				? current
+				: { ...current, version_id: asked, results_run_id: run };
+		}),
+	);
+}
+
+const downloads = captureDownloads();
+
+beforeEach(() => {
+	localStorage.clear();
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+const table = () => screen.getByRole("grid", { name: "Built-in statistics" });
+
+const tableText = () => gridText(table());
+
+async function open(location: string) {
+	const rendered = await renderWithRouter({ initialLocation: location });
+	await screen.findByRole("heading", { level: 1, name: "Statistics" });
+	return rendered;
+}
+
+const tabs = () => within(screen.getByRole("navigation", { name: "Network" }));
+
+async function choose(label: string, option: string) {
+	await userEvent.click(screen.getByRole("combobox", { name: label }));
+	await userEvent.click(await screen.findByRole("option", { name: option }));
+}
+
+test("Statistics sits between Components and Visualisation, and opens grouped by carrier with each measure and its unit", async () => {
+	// Arrange
+	setUpPypsa();
+	const reads = recordReads();
+
+	// Act
+	await open(`${NETWORK}/statistics`);
+
+	// Assert
+	expect(
+		tabs()
+			.getAllByRole("link")
+			.map((link) => link.textContent),
+	).toEqual([
+		"Overview",
+		"Map",
+		"Components",
+		"Statistics",
+		"Visualisation",
+		"History",
+	]);
+	expect(tabs().getByRole("link", { name: "Statistics" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+	await waitFor(() =>
+		expect(tableText()).toEqual([
+			["Carrier", "Optimal capacity (MW)", "Supply (MWh)"],
+			["battery", "—", "300"],
+			["gas", "850", "2,500"],
+			["wind", "2,442.6", "5,500"],
+		]),
+	);
+	expect(reads[0]).toEqual({
+		run: "run-1",
+		query: { group_by: ["carrier"], filters: {} },
+	});
+	expect(screen.getByRole("combobox", { name: "Group by" })).toHaveTextContent(
+		"Carrier",
+	);
+});
+
+test("an earlier version's Statistics reads that version's solve", async () => {
+	// Arrange
+	setUpPypsa();
+	atEarlierVersion("run-3");
+	const reads = recordReads();
+
+	// Act
+	await open(`${NETWORK}/versions/v3/statistics`);
+
+	// Assert
+	await waitFor(() => expect(reads.map(({ run }) => run)).toContain("run-3"));
+	expect(reads.map(({ run }) => run)).not.toContain("run-1");
+	expect(tabs().getByRole("link", { name: "Statistics" })).toHaveAttribute(
+		"href",
+		`${NETWORK}/versions/v3/statistics`,
+	);
+	expect(tabs().getByRole("link", { name: "Statistics" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+});
+
+test("a grouping given in the address opens the table at it", async () => {
+	// Arrange
+	setUpPypsa();
+	const reads = recordReads();
+
+	// Act
+	await open(`${NETWORK}/statistics?group=bus`);
+
+	// Assert
+	await waitFor(() =>
+		expect(tableText()).toEqual([
+			["Bus", "Optimal capacity (MW)", "Supply (MWh)"],
+			["Z1", "2,692.6", "6,800"],
+			["Z2", "600", "1,500"],
+		]),
+	);
+	expect(reads.map(({ query }) => query.group_by)).toEqual([["bus"]]);
+});
+
+test("a grouping the framework does not offer falls back to its default", async () => {
+	// Arrange
+	setUpPypsa();
+	const reads = recordReads();
+
+	// Act
+	await open(`${NETWORK}/statistics?group=techs`);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByRole("combobox", { name: "Group by" }),
+		).toHaveTextContent("Carrier"),
+	);
+	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+	expect(reads.map(({ query }) => query.group_by)).toEqual([["carrier"]]);
+});
+
+test("a grouping Calliope does not offer falls back to its tech", async () => {
+	// Arrange
+	setUpCalliope();
+	const reads = recordReads((query) => answer(CALLIOPE_RUN, query));
+
+	// Act
+	await open(`${NETWORK}/statistics?group=carrier`);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByRole("combobox", { name: "Group by" }),
+		).toHaveTextContent("Tech"),
+	);
+	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+	expect(reads.map(({ query }) => query.group_by)).toEqual([["techs"]]);
+});
+
+test("a framework with no keys of its own groups by component type", async () => {
+	// Arrange
+	setUpPypsa();
+	measureKeys([]);
+	const reads = recordReads();
+
+	// Act
+	await open(`${NETWORK}/statistics?group=carrier`);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByRole("combobox", { name: "Group by" }),
+		).toHaveTextContent("Component type"),
+	);
+	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+	expect(reads.map(({ query }) => query.group_by)).toEqual([
+		["component_type"],
+	]);
+});
+
+test("Group by offers component, component type and each of PyPSA's keys, and Component groups by type and name", async () => {
+	// Arrange
+	setUpPypsa();
+	const reads = recordReads();
+	const { router } = await open(`${NETWORK}/statistics`);
+	await waitFor(() => expect(tableText()).toHaveLength(4));
+
+	// Act
+	await userEvent.click(screen.getByRole("combobox", { name: "Group by" }));
+	const offered = (await screen.findAllByRole("option")).map(
+		(option) => option.textContent,
+	);
+	await userEvent.click(screen.getByRole("option", { name: "Component" }));
+
+	// Assert
+	expect(offered).toEqual([
+		"Component",
+		"Component type",
+		"Carrier",
+		"Bus",
+		"Bus 0",
+		"Bus 1",
+	]);
+	await waitFor(() =>
+		expect(tableText()).toEqual([
+			["Component type", "Component", "Optimal capacity (MW)", "Supply (MWh)"],
+			["Generator", "Z1 gas", "850", "2,500"],
+			["Generator", "Z1 wind", "1,842.6", "4,000"],
+			["Generator", "Z2 wind", "600", "1,500"],
+			["Store", "Z1 battery", "—", "300"],
+		]),
+	);
+	expect(reads.at(-1)?.query.group_by).toEqual(["component_type", "component"]);
+	expect(router.state.location.search).toEqual({ group: "component" });
+});
+
+test("a filter keeps only the components holding the values chosen under its key", async () => {
+	// Arrange
+	setUpPypsa();
+	const reads = recordReads();
+	await open(`${NETWORK}/statistics?group=bus`);
+	await waitFor(() => expect(tableText()).toHaveLength(3));
+	expect(
+		screen
+			.getAllByRole("combobox")
+			.map((each) => each.getAttribute("aria-label")),
+	).toEqual(["Group by", "Component type", "Carrier", "Bus", "Bus 0", "Bus 1"]);
+
+	// Act
+	await userEvent.click(screen.getByRole("combobox", { name: "Carrier" }));
+	const offered = (await screen.findAllByRole("option")).map(
+		(option) => option.textContent,
+	);
+	await userEvent.click(screen.getByRole("option", { name: "wind" }));
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(offered).toEqual(["battery", "gas", "wind"]);
+	await waitFor(() =>
+		expect(tableText()).toEqual([
+			["Bus", "Optimal capacity (MW)", "Supply (MWh)"],
+			["Z1", "1,842.6", "4,000"],
+			["Z2", "600", "1,500"],
+		]),
+	);
+	expect(reads.at(-1)?.query).toEqual({
+		group_by: ["bus"],
+		filters: { carrier: ["wind"] },
+	});
+	expect(screen.getByRole("combobox", { name: "Carrier" })).toHaveTextContent(
+		"wind",
+	);
+});
+
+test("filters under two keys both hold, and clearing one keeps the other", async () => {
+	// Arrange
+	setUpPypsa();
+	const reads = recordReads();
+	await open(`${NETWORK}/statistics?group=component`);
+	await waitFor(() => expect(tableText()).toHaveLength(5));
+
+	// Act
+	await choose("Carrier", "wind");
+	await userEvent.keyboard("{Escape}");
+	await choose("Bus", "Z1");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(reads.at(-1)?.query.filters).toEqual({
+			carrier: ["wind"],
+			bus: ["Z1"],
+		}),
+	);
+	await waitFor(() =>
+		expect(tableText().slice(1)).toEqual([
+			["Generator", "Z1 wind", "1,842.6", "4,000"],
+		]),
+	);
+	await choose("Carrier", "wind");
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(reads.at(-1)?.query.filters).toEqual({ bus: ["Z1"] }),
+	);
+	await waitFor(() =>
+		expect(tableText().slice(1)).toEqual([
+			["Generator", "Z1 gas", "850", "2,500"],
+			["Generator", "Z1 wind", "1,842.6", "4,000"],
+			["Store", "Z1 battery", "—", "300"],
+		]),
+	);
+	expect(screen.getByRole("combobox", { name: "Carrier" })).toHaveTextContent(
+		"Any",
+	);
+});
+
+test("Calliope groups by tech at first, and offers its node and tech", async () => {
+	// Arrange
+	setUpCalliope();
+	const reads = recordReads((query) => answer(CALLIOPE_RUN, query));
+
+	// Act
+	await open(`${NETWORK}/statistics`);
+	await waitFor(() =>
+		expect(tableText()).toEqual([
+			["Tech", "Optimal capacity (power)", "Supply (energy)"],
+			["ccgt", "30", "120"],
+			["pv", "20", "34"],
+		]),
+	);
+	await choose("Node", "region2");
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(reads[0]?.query).toEqual({ group_by: ["techs"], filters: {} });
+	await waitFor(() =>
+		expect(tableText()).toEqual([
+			["Tech", "Optimal capacity (power)", "Supply (energy)"],
+			["pv", "8", "14"],
+		]),
+	);
+	await userEvent.click(screen.getByRole("combobox", { name: "Group by" }));
+	expect(
+		(await screen.findAllByRole("option")).map((option) => option.textContent),
+	).toEqual(["Component", "Component type", "Node", "Tech"]);
+});
+
+test("Export CSV writes each total unformatted, in the table's order, under each key's and measure's id with its unit", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads();
+	await open(`${NETWORK}/statistics`);
+	await waitFor(() => expect(tableText()).toHaveLength(4));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(downloads[0]?.fileName).toBe("zonal-statistics-by-carrier.csv");
+	expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+		'"carrier","optimal_capacity [MW]","supply [MWh]"',
+		'"battery","","300"',
+		'"gas","850","2500"',
+		'"wind","2442.6","5500"',
+	]);
+});
+
+test("Export CSV waits while another grouping is read, and then writes that grouping", async () => {
+	// Arrange
+	setUpPypsa();
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	server.use(
+		getQueryRunMeasuresMockHandler(async ({ request }) => {
+			const query = (await request.json()) as MeasureQuery;
+			if (query.group_by?.[0] === "bus") await held;
+			return answer(PYPSA_RUN, query);
+		}),
+	);
+	await open(`${NETWORK}/statistics`);
+	await waitFor(() => expect(tableText()).toHaveLength(4));
+
+	// Act
+	await choose("Group by", "Bus");
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Export CSV" })).toBeDisabled();
+	release();
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export CSV" })).toBeEnabled(),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect((await downloads[0]?.text)?.split(/\r?\n/)[0]).toBe(
+		'"bus","optimal_capacity [MW]","supply [MWh]"',
+	);
+});
+
+test("a version no solve wrote says to solve, and reads no statistics", async () => {
+	// Arrange
+	arrange({ resultsRunId: null });
+	measureKeys(["carrier"]);
+	const reads = recordReads();
+
+	// Act
+	await open(`${NETWORK}/statistics`);
+
+	// Assert
+	const section = await screen.findByRole("region", {
+		name: "Built-in statistics",
+	});
+	expect(
+		await within(section).findByText("No built-in statistics yet"),
+	).toBeVisible();
+	expect(
+		within(section).getByText("Solve the network to see its statistics."),
+	).toBeVisible();
+	expect(screen.queryByRole("grid")).toBeNull();
+	expect(reads).toEqual([]);
+});
+
+test("an earlier version no solve wrote says so, and asks for no solve", async () => {
+	// Arrange
+	setUpPypsa();
+	atEarlierVersion(null);
+	const reads = recordReads();
+
+	// Act
+	await open(`${NETWORK}/versions/v3/statistics`);
+
+	// Assert
+	expect(
+		await screen.findByText("No solve wrote this version's results."),
+	).toBeVisible();
+	expect(
+		screen.queryByText("Solve the network to see its statistics."),
+	).toBeNull();
+	expect(reads).toEqual([]);
+});
+
+test("while the solve's measures are still worked out, the table says which, fills them once they are, and stops reading again", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	setUpPypsa();
+	const run = { computing: ["supply"] };
+	const reads = recordReads((query) => answer(PYPSA_RUN, query, run));
+	await open(`${NETWORK}/statistics`);
+	const status = await screen.findByRole("status", { name: "Table status" });
+	await waitFor(() =>
+		expect(status).toHaveTextContent(
+			"Still being worked out from the solve: Supply",
+		),
+	);
+	await waitFor(() =>
+		expect(tableText()).toEqual([
+			["Carrier", "Optimal capacity (MW)", "Supply (MWh)"],
+			["gas", "850", "—"],
+			["wind", "2,442.6", "—"],
+		]),
+	);
+
+	// Act
+	run.computing = [];
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await waitFor(() => expect(tableText()[1]).toEqual(["battery", "—", "300"]));
+	const settled = reads.length;
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 2));
+
+	// Assert
+	expect(reads).toHaveLength(settled);
+	expect(screen.getByRole("status", { name: "Table status" })).toBe(status);
+	expect(status).toHaveTextContent(/^$/);
+});
+
+test("a server that keeps no run measures says why, and reads none", async () => {
+	// Arrange
+	setUpPypsa();
+	server.use(
+		getGetCapabilitiesMockHandler({
+			network_history: { is_available: true, reason: "configured", detail: "" },
+			run_measures: {
+				is_available: false,
+				reason: "storage-keeps-no-measures",
+				detail: "This warehouse keeps no run measures.",
+			},
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: [],
+			},
+			mcp_server: { is_available: false, reason: "configured", detail: "" },
+		}),
+	);
+	const reads = recordReads();
+
+	// Act
+	await open(`${NETWORK}/statistics`);
+
+	// Assert
+	expect(
+		await screen.findByText("This warehouse keeps no run measures."),
+	).toBeVisible();
+	expect(screen.queryByRole("grid")).toBeNull();
+	expect(reads).toEqual([]);
+});
+
+test("a solve whose results are no longer kept says so, and that solving again shows them", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads(() =>
+		problem(
+			409,
+			"/problems/results-expired",
+			"Run run-1's results are no longer available.",
+		),
+	);
+
+	// Act
+	await open(`${NETWORK}/statistics`);
+
+	// Assert
+	const alert = await screen.findByRole("alert");
+	expect(alert).toHaveTextContent("This solve's results are no longer kept");
+	expect(alert).toHaveTextContent(
+		"Run run-1's results are no longer available.",
+	);
+	expect(alert).toHaveTextContent(
+		"Solve the network again to see its statistics.",
+	);
+	expect(screen.queryByRole("grid")).toBeNull();
+	expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("an earlier version's solve whose results are no longer kept says so, without asking for a solve", async () => {
+	// Arrange
+	setUpPypsa();
+	atEarlierVersion("run-3");
+	recordReads(() =>
+		problem(
+			409,
+			"/problems/results-expired",
+			"Run run-3's results are no longer available.",
+		),
+	);
+
+	// Act
+	await open(`${NETWORK}/versions/v3/statistics`);
+
+	// Assert
+	const alert = await screen.findByRole("alert");
+	expect(alert).toHaveTextContent("This solve's results are no longer kept");
+	expect(alert).toHaveTextContent(
+		"Run run-3's results are no longer available.",
+	);
+	expect(alert).not.toHaveTextContent("Solve the network again");
+});
+
+test("a failed read says so, and Try again reads again", async () => {
+	// Arrange
+	setUpPypsa();
+	let failing = true;
+	recordReads((query) =>
+		failing
+			? problem(500, "/problems/internal", "The warehouse did not answer.")
+			: answer(PYPSA_RUN, query),
+	);
+	await open(`${NETWORK}/statistics`);
+	const alert = await screen.findByRole("alert");
+	expect(alert).toHaveTextContent("Couldn't read the statistics.");
+	expect(alert).toHaveTextContent("The warehouse did not answer.");
+
+	// Act
+	failing = false;
+	await userEvent.click(
+		within(alert).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(tableText()).toHaveLength(4));
+});
+
+test("a measure the solve's results could not give is told, with why, and keeps its column empty", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads((query) => ({
+		...answer(PYPSA_RUN, query, { computing: ["supply"] }),
+		measures_computing: [],
+		measures_unavailable: [
+			{
+				name: "supply",
+				reason: "backfill-failed",
+				detail: "Out of memory.",
+			},
+		],
+	}));
+
+	// Act
+	await open(`${NETWORK}/statistics`);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByRole("status", { name: "Table status" }),
+		).toHaveTextContent("Supply: Out of memory."),
+	);
+	await waitFor(() => expect(tableText()[1]).toEqual(["gas", "850", "—"]));
+});
+
+test("a filter that leaves a measure without a total keeps its column, in the table and its CSV", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads();
+	await open(`${NETWORK}/statistics`);
+	await waitFor(() => expect(tableText()).toHaveLength(4));
+
+	// Act
+	await choose("Carrier", "battery");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(tableText()).toEqual([
+			["Carrier", "Optimal capacity (MW)", "Supply (MWh)"],
+			["battery", "—", "300"],
+		]),
+	);
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export CSV" })).toBeEnabled(),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+		'"carrier","optimal_capacity [MW]","supply [MWh]"',
+		'"battery","","300"',
+	]);
+});
+
+test("while another grouping is read, the table shown says it is updating", async () => {
+	// Arrange
+	setUpPypsa();
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	server.use(
+		getQueryRunMeasuresMockHandler(async ({ request }) => {
+			const query = (await request.json()) as MeasureQuery;
+			if (query.group_by?.[0] === "bus") await held;
+			return answer(PYPSA_RUN, query);
+		}),
+	);
+	await open(`${NETWORK}/statistics`);
+	await waitFor(() => expect(tableText()).toHaveLength(4));
+
+	// Act
+	await choose("Group by", "Bus");
+
+	// Assert
+	const status = screen.getByRole("status", { name: "Table status" });
+	await waitFor(() => expect(status).toHaveTextContent("Updating the table…"));
+	expect(table().closest("[aria-busy]")).toHaveAttribute("aria-busy", "true");
+	release();
+	await waitFor(() => expect(tableText()[0]?.[0]).toBe("Bus"));
+	expect(status).not.toHaveTextContent("Updating");
+	expect(table().closest("[aria-busy]")).toHaveAttribute("aria-busy", "false");
+});
+
+test("a filter whose values cannot be read says so, and Try again beside it reads them, by keyboard", async () => {
+	// Arrange
+	setUpPypsa();
+	let failing = true;
+	recordReads((query) =>
+		failing && query.group_by?.[0] === "carrier"
+			? problem(500, "/problems/internal", "The warehouse did not answer.")
+			: answer(PYPSA_RUN, query),
+	);
+	await open(`${NETWORK}/statistics?group=bus`);
+	await waitFor(() => expect(tableText()).toHaveLength(3));
+	const carrier = screen.getByRole("combobox", { name: "Carrier" });
+	carrier.focus();
+
+	// Act
+	await userEvent.keyboard("{ArrowDown}");
+	const listbox = await screen.findByRole("listbox");
+	expect(
+		await within(listbox).findByText("Couldn't read the values."),
+	).toBeVisible();
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+	await waitFor(() => expect(carrier).toHaveFocus());
+	await userEvent.tab();
+	const retry = screen.getByRole("button", { name: "Try again" });
+	expect(retry).toHaveFocus();
+	expect(retry).toHaveAccessibleDescription(
+		"Couldn't read the Carrier values.",
+	);
+	failing = false;
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: "Try again" })).toBeNull(),
+	);
+	await userEvent.click(carrier);
+	await waitFor(() =>
+		expect(
+			within(screen.getByRole("listbox"))
+				.getAllByRole("option")
+				.map((option) => option.textContent),
+		).toEqual(["battery", "gas", "wind"]),
+	);
+});
+
+test("a filter whose values are still worked out says so, not that there are none", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads((query) =>
+		query.group_by?.[0] === "carrier"
+			? answer(PYPSA_RUN, query, { computing: ["optimal_capacity", "supply"] })
+			: answer(PYPSA_RUN, query),
+	);
+	await open(`${NETWORK}/statistics?group=bus`);
+	await waitFor(() => expect(tableText()).toHaveLength(3));
+
+	// Act
+	await userEvent.click(screen.getByRole("combobox", { name: "Carrier" }));
+	const listbox = await screen.findByRole("listbox");
+
+	// Assert
+	expect(
+		await within(listbox).findByText("Still being worked out from the solve…"),
+	).toBeVisible();
+	expect(within(listbox).queryByText("No values")).toBeNull();
+});
+
+test("a background read that fails keeps the table shown and says so, until a read answers again", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	setUpPypsa();
+	const run = { computing: ["supply"], failing: false };
+	recordReads((query) =>
+		run.failing
+			? problem(500, "/problems/internal", "The warehouse did not answer.")
+			: answer(PYPSA_RUN, query, run),
+	);
+	await open(`${NETWORK}/statistics`);
+	await waitFor(() => expect(tableText()[1]).toEqual(["gas", "850", "—"]));
+	const status = screen.getByRole("status", { name: "Table status" });
+
+	// Act
+	run.failing = true;
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await waitFor(() =>
+		expect(status).toHaveTextContent(
+			"Couldn't read the statistics. The warehouse did not answer.",
+		),
+	);
+
+	// Assert
+	expect(tableText()[1]).toEqual(["gas", "850", "—"]);
+	expect(screen.queryByRole("alert")).toBeNull();
+	expect(screen.getByRole("button", { name: "Export CSV" })).toBeEnabled();
+	run.failing = false;
+	run.computing = [];
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await waitFor(() => expect(tableText()[1]).toEqual(["battery", "—", "300"]));
+	expect(status).not.toHaveTextContent("Couldn't read");
+});
+
+test("a background read that fails offers Try again beside its note, keeping the table", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	setUpPypsa();
+	const run = { computing: ["supply"], failing: false };
+	recordReads((query) =>
+		run.failing
+			? problem(500, "/problems/internal", "The warehouse did not answer.")
+			: answer(PYPSA_RUN, query, run),
+	);
+	await open(`${NETWORK}/statistics`);
+	await waitFor(() => expect(tableText()[1]).toEqual(["gas", "850", "—"]));
+	const status = screen.getByRole("status", { name: "Table status" });
+	run.failing = true;
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await waitFor(() =>
+		expect(status).toHaveTextContent("Couldn't read the statistics."),
+	);
+
+	// Act
+	run.failing = false;
+	run.computing = [];
+	await userEvent.click(
+		within(status).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(tableText()[1]).toEqual(["battery", "—", "300"]));
+	expect(status).not.toHaveTextContent("Couldn't read");
+	expect(
+		within(status).queryByRole("button", { name: "Try again" }),
+	).toBeNull();
+});
+
+test("a key a component holds blank is offered as a filter named Not set", async () => {
+	// Arrange
+	setUpPypsa();
+	const reads = recordReads((query) => answer(WITH_LINE, query));
+	await open(`${NETWORK}/statistics?group=bus`);
+	await waitFor(() => expect(tableText().length).toBeGreaterThan(1));
+
+	// Act
+	await userEvent.click(screen.getByRole("combobox", { name: "Carrier" }));
+	const blank = await screen.findByRole("option", { name: "Not set" });
+	const offered = screen
+		.getAllByRole("option")
+		.map((option) => option.textContent);
+	await userEvent.click(blank);
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(offered).toEqual(["—", "battery", "gas", "wind"]);
+	await waitFor(() =>
+		expect(reads.at(-1)?.query.filters).toEqual({ carrier: [""] }),
+	);
+	await waitFor(() =>
+		expect(tableText()).toEqual([
+			["Bus", "Optimal capacity (MW)", "Supply (MWh)"],
+			["—", "100", "—"],
+		]),
+	);
+});
+
+test("components that do not hold the grouping's key are one row, first, shown blank in the table and its CSV", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads((query) => answer(WITH_LINE, query));
+	await open(`${NETWORK}/statistics?group=bus0`);
+
+	// Act
+	await waitFor(() =>
+		expect(tableText()).toEqual([
+			["Bus 0", "Optimal capacity (MW)", "Supply (MWh)"],
+			["—", "3,292.6", "8,300"],
+			["Z1", "100", "—"],
+		]),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+		'"bus0","optimal_capacity [MW]","supply [MWh]"',
+		'"","3292.6","8300"',
+		'"Z1","100",""',
+	]);
+});
+
+test("an earlier version's CSV is named for its version", async () => {
+	// Arrange
+	setUpPypsa();
+	atEarlierVersion("run-3");
+	recordReads();
+	await open(`${NETWORK}/versions/v3/statistics`);
+	await waitFor(() => expect(tableText()).toHaveLength(4));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(downloads[0]?.fileName).toBe("zonal-v3-statistics-by-carrier.csv");
+});
+
+test("picking an earlier version in the badge's menu keeps the Statistics tab and its grouping", async () => {
+	// Arrange
+	arrange({
+		resultsRunId: "run-1",
+		versions: [6, 7].map((number) => ({
+			version_id: `v${number}`,
+			version_number: number,
+			title: `Edit ${number}`,
+			created_at: "2026-11-01T09:30:00Z",
+			copied_from: null,
+			parent_version_id: `v${number - 1}`,
+			status: "succeeded" as const,
+		})),
+	});
+	measureKeys(["carrier", "bus"]);
+	recordReads();
+	const { router } = await open(`${NETWORK}/statistics?group=bus`);
+	await userEvent.click(
+		within(screen.getByRole("banner")).getByRole("button", {
+			name: /open versions$/,
+		}),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /Edit 6/ }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			`${NETWORK}/versions/v6/statistics`,
+		),
+	);
+	expect(router.state.location.search).toEqual({ group: "bus" });
+});

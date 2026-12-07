@@ -6,9 +6,8 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useEffect, useState } from "react";
 import type { ExpressionCheck } from "@/features/expressions/expression-editor";
+import { CHECK_PAUSE_MS } from "@/features/expressions/utils";
 import { problemOf } from "@/lib/errors";
-
-const CHECK_PAUSE = 350;
 
 /**
  * The server's check of a chart formula once typing pauses, with `refusal`'s reason, such
@@ -22,7 +21,7 @@ export function useFormulaCheck(
 	const { project, name, version_id: version = null } = network;
 	const [checking, setChecking] = useState(expression);
 	useEffect(() => {
-		const pause = setTimeout(() => setChecking(expression), CHECK_PAUSE);
+		const pause = setTimeout(() => setChecking(expression), CHECK_PAUSE_MS);
 		return () => clearTimeout(pause);
 	}, [expression]);
 	const query = useQuery({

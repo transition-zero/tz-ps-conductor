@@ -171,6 +171,7 @@
 	--muted-foreground: #5c5752;
 	--accent: #f0efed;
 	--accent-foreground: #1c1917;
+	--output-fill: #f4f3f1;
 	--brand: #3568d6;
 	--brand-hover: #2c57b6;
 	--brand-foreground: #ffffff;
@@ -245,6 +246,7 @@
 	--muted-foreground: #b6b6b6;
 	--accent: #2a2a2a;
 	--accent-foreground: #f7f7f7;
+	--output-fill: #242424;
 	--brand: #ffb405;
 	--brand-hover: #ffc53d;
 	--brand-foreground: #1a1306;

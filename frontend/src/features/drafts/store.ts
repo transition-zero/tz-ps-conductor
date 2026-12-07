@@ -105,6 +105,8 @@ interface Operation {
 	// Whether its last run applied nothing for a conflict: read straight after the
 	// write's replay runs it, as a refresh before the commit runs it again.
 	conflicted?: () => boolean;
+	// Told straight after the write's replay runs it, for the same reason.
+	committed?: () => void;
 	writing: boolean;
 	// Whether the draft as shown took it; a replay that does not puts the shown draft
 	// right.
@@ -484,6 +486,7 @@ function flush(key: string): Promise<void> {
 			if (lands(key, operation, stored)) {
 				const before = shown.record;
 				shown = step(shown, operation);
+				operation.committed?.();
 				if (operation.conflicted?.()) outcomes.set(operation, "changed");
 				discarded ||= operation.kind === "discard";
 				if (operation.kind !== "discard")
@@ -714,7 +717,8 @@ function change(
 		reports,
 		life,
 		conflicted,
-	}: Pick<Operation, "settle" | "reports" | "conflicted"> & {
+		committed,
+	}: Pick<Operation, "settle" | "reports" | "conflicted" | "committed"> & {
 		life?: string;
 	} = {},
 ): number | undefined {
@@ -722,7 +726,7 @@ function change(
 	whenLoaded(key, () => {
 		const operation = append(
 			key,
-			{ kind: "edit", apply, settle, reports, conflicted },
+			{ kind: "edit", apply, settle, reports, conflicted, committed },
 			life,
 		);
 		id = operation.id;
@@ -1211,12 +1215,15 @@ export function updateDraftWithSeries(
 }
 
 // As `updateDraft`, for the custom constraints' changes, which rest on the draft's base.
+// `committed` is told straight after the run the write stores; a refresh may run the
+// edit again before it settles.
 export function updateConstraints(
 	project: string,
 	network: string,
 	baseVersion: string,
 	edit: (draft: Draft) => Draft,
 	settle?: (outcome: WriteOutcome) => void,
+	committed?: () => void,
 ): number | undefined {
 	const key = draftKey(project, network);
 	const replayed = keepingCreateIds(edit);
@@ -1241,7 +1248,7 @@ export function updateConstraints(
 				? current
 				: recordOf(componentPart(current), seriesPart(current), edited);
 		},
-		{ settle },
+		{ settle, committed },
 	);
 }
 

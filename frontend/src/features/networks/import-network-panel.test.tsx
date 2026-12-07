@@ -51,6 +51,7 @@ import {
 	UNSHOWN_ERROR,
 	VALUE_LEFT_OUT,
 } from "@/test/import-messages";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	cleanup,
@@ -173,6 +174,7 @@ const importsPyPSANetCDF = getGetCapabilitiesMockHandler({
 });
 
 beforeEach(() => {
+	overviewReads();
 	current = anImport({});
 	server.use(
 		importsPyPSANetCDF,
