@@ -15,6 +15,8 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from tz_ps_testing.expression_catalogue import CellReference
+
 Grid = Sequence[Sequence[float | None]]
 
 SUM = "sum"
@@ -61,9 +63,6 @@ class Reduction:
 
     @property
     def reduction_over_time(self) -> str:
-        """The request's own over-time reduction, or the one the cells imply: ``sum`` for
-        an energy and ``mean`` for a power. It never answers None, so it is neither a
-        ``find_`` nor a ``get_``."""
         if self.over_time is not None:
             return self.over_time
         return SUM if self.counts_hours == 1 else MEAN
@@ -119,8 +118,9 @@ def calculate_series(
 
 
 def _calculate_across_components(grid: Grid, step: int, across: str) -> float | None:
-    held = [row[step] for row in grid if row[step] is not None]
-    values = [value for value in held if value is not None]
+    # Filtered on the bound name, not on `row[step]`: a condition on a subscript leaves the
+    # value `float | None`, so every reduction below is then untyped.
+    values = [value for value in (row[step] for row in grid) if value is not None]
     if not values:
         return None
     match across:
@@ -154,12 +154,10 @@ def _calculate_over_time(
 
 
 def build_grid(
-    cell: object, components: Sequence[str], step_count: int
+    cell: CellReference, components: Sequence[str], step_count: int
 ) -> list[list[float | None]]:
     """The declared value of every cell the formula reads, a row for each component."""
-    read = cell
-    assert callable(read)
-    return [[read(name, step) for step in range(step_count)] for name in components]
+    return [[cell(name, step) for step in range(step_count)] for name in components]
 
 
 def build_groups(

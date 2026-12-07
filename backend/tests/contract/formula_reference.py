@@ -44,7 +44,7 @@ from tz_ps_testing.expression_cases import (
     SMALL_SOLVED_OBJECTIVE,
     SMALL_SOLVED_TIMESTEPS,
     SMALL_SOLVED_WEIGHTS,
-    read_supply,
+    calculate_supply,
 )
 from tz_ps_testing.expression_catalogue import ExpressionCase, Fixture, list_correctness_cases
 from tz_ps_testing.expression_reference import (
@@ -68,7 +68,7 @@ from tests.steps.api_client import (
     patch,
     put,
 )
-from tz_ps_conductor import value_queries
+from tz_ps_conductor import grouped_values, value_queries
 from tz_ps_conductor.dependencies import get_warehouse
 
 _FRAMEWORK = PyPSAFramework()
@@ -79,10 +79,16 @@ _OBJECTIVE_KEY = "objective"
 
 _CARRIER = "carrier"
 
+_GRID_CASE = "availability-by-carrier"
+"""A read the compiled aggregate refuses and no plain measure answers, so the engine builds
+its grid and the cell limit guards it."""
+
+_TOO_LARGE = "query-too-large"
+
 _COMPILED_FLOOR = 30
 """How many catalogue cases the compiled aggregate must answer. It is a floor, not the
-count, which is 35 of 42 today: one case moving to the engine is free, and a batch of them
-moving unnoticed is what this stops."""
+count: one case moving to the engine is free, and a batch of them moving unnoticed is what
+this stops."""
 
 
 @pytest.fixture
@@ -197,7 +203,7 @@ def _write_declared_results() -> None:
             held.name,
             None,
             step,
-            read_supply(held.name, step),
+            calculate_supply(held.name, step),
         )
         for held in SMALL_SOLVED_GENERATORS
         for step in range(len(SMALL_SOLVED_TIMESTEPS))
@@ -280,6 +286,24 @@ def _is_by_time(case: ExpressionCase) -> bool:
     return TIME_KEY in case.request.group_by
 
 
+def _count_steps(case: ExpressionCase) -> int:
+    return len(
+        SMALL_SOLVED_WEIGHTS if case.fixture is Fixture.SMALL_SOLVED else SMALL_INPUTS_WEIGHTS
+    )
+
+
+def _list_expected_starts(case: ExpressionCase) -> list[int] | None:
+    """The timestep each value of a by-time answer belongs to, or None where the answer has
+    no time axis. Without this the suite read the values alone, so an answer that put the
+    right values on the wrong buckets passed."""
+    if not _is_by_time(case):
+        return None
+    window = _build_window(case)
+    if window.bucket_starts is not None:
+        return list(window.bucket_starts)
+    return list(window.list_steps(_count_steps(case)))
+
+
 def _build_window(case: ExpressionCase) -> Window:
     return Window(case.request.offset, case.request.limit, case.request.bucket_starts)
 
@@ -318,7 +342,11 @@ def _expect_the_reference(client: TestClient, case: ExpressionCase) -> None:
     response = _query(client, case.request.build_body(case.expression))
 
     assert response.status_code == 200, f"{case.case_id}: {response.text}"
-    _assert_matches(_calculate_expected(case), _read_answer(response.json()), case.case_id)
+    answer = response.json()
+    expected_starts = _list_expected_starts(case)
+    if expected_starts is not None:
+        assert answer["time"]["starts"] == expected_starts, case.case_id
+    _assert_matches(_calculate_expected(case), _read_answer(answer), case.case_id)
 
 
 @pytest.mark.parametrize("case", _CASES, ids=[case.case_id for case in _CASES])
@@ -389,6 +417,30 @@ def test_a_scalar_case_is_answered_by_the_compiled_aggregate(
 
     # Assert
     assert count_reads() == 1, f"{case.case_id} was answered by the engine"
+
+
+def test_a_grid_case_is_refused_rather_than_read_past_the_cell_limit(
+    small_inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A case the compiled aggregate cannot answer reads a component by timestep grid, and
+    the cell limit is what stops that grid growing without bound. One case proves the
+    guard: a measure read and a run-level read never reach the check."""
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
+    case = _find_case(_GRID_CASE)
+
+    # Act
+    response = _query(small_inputs, case.request.build_body(case.expression))
+
+    # Assert
+    assert response.status_code == 422, response.text
+    assert response.json()["type"].endswith(_TOO_LARGE), response.text
+
+
+def _find_case(case_id: str) -> ExpressionCase:
+    found = [case for case in _CASES if case.case_id == case_id]
+    assert found, f"{case_id} is not a correctness case"
+    return found[0]
 
 
 def _count_the_compiled_reads(monkeypatch: pytest.MonkeyPatch) -> Callable[[], int]:

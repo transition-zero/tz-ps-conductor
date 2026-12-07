@@ -342,6 +342,14 @@ so the builder submits a run, marks it running and records its success around th
 write. Without the run record the backfill finds nothing and every measure read answers
 nothing.
 
+**The small fixture holds a seventh generator, and the filter thresholds sit on declared
+values.** With costs of 10, 20, 30, 5, 40 and 50, the case reading `capital_cost < 25`
+selected the same generators as `<= 25` would, so a planner that answered one filter as the
+other passed. The thresholds moved to 30 and 20, which are declared costs. The carrier
+`offwind` holds the word `wind` and is not `wind`, so `like '*wind*'` can no longer be
+answered by an equality test, and the elec-scale network gained a `wind` carrier so the
+equality case selects part of it.
+
 **Four of the 13 measures refuse on this network, and the benchmark records the refusal.**
 `optimal_energy_capacity`, `installed_energy_capacity`, `congestion_rent` and
 `load_weighted_price` need a component type or a result the network holds none of. A
@@ -354,10 +362,10 @@ change with the subject, or two tags are not measured the same way.
 
 **No tag that exists today can be measured, so the release reference starts empty.** The
 catalogue imports names the older libraries do not hold, `list_functions` and the three span
-names, so the import fails whatever the leg restores. The three measuring steps therefore do
-not fail the job: the leg records nothing, the nightly warns for want of a release reference,
-and the first tag cut from this work is the first one measured. Without that the leg would
-fail every night and alert Slack for a state the design expects.
+names, so the import fails whatever the leg restores. The leg therefore records nothing, the
+nightly warns for want of a release reference, and the first tag cut from this work is the
+first one measured. Without that the leg would fail every night and alert Slack for a state
+the design expects.
 
 **The last release tag excludes the nightly tags.** The nightly release tags main every
 night as `v0.0.1-nightly.YYYYMMDD`, so a plain `git describe --tags --abbrev=0` answers last
@@ -368,17 +376,57 @@ to do, and the leg would measure a new tag every night for up to 300 runner minu
 source, so it keys a root of its own, and a sweep down to one root would make each leg build
 again every time the other ran.
 
-**The root's key digests the source of each package that writes it, not the lock file
-alone.** The workspace packages are installed as editable at a fixed version, so a change to
-the warehouse write path, to `tz_ps_testing.solved_handover` or to the series script leaves
-the lock file untouched. A key of the builder and the lock file alone would read back a root
-written by code that no longer exists.
+**The root's key digests every package of the workspace, not the lock file alone.** The
+workspace packages are installed as editable at a fixed version, so a change to the
+warehouse write path, to the DuckDB bridge's parquet options, to a framework's measure
+definitions or to the series script leaves the lock file untouched. A key of the builder and
+the lock file alone would read back a root written by code that no longer exists. Every
+package is digested rather than a list of the ones that look relevant, because such a list
+goes stale without failing; the 620 files cost 0.13s.
 
-**A case the reference timed and tonight did not answer fails the comparison.** A refusal
-and a case that was not run both carry no time, so a comparison over tonight's answered
-cases alone reported "fail: 0" for a run that answered nothing at all. The comparison now
-reads the union of tonight's cases and the reference's, and a run with no answered case, or
-with no comparison to make, fails.
+**A case the reference timed and this run refused fails the comparison.** A comparison over
+this run's answered cases alone reported "fail: 0" for a run that answered nothing at all.
+The comparison now reads the union of this run's cases and the reference's, and a run with
+no answered case, or with no comparison to make, fails. A case this run did not run, because
+the catalogue no longer holds it, is reported as not compared and fails nothing: a reference
+keeps a renamed case for up to thirty nights, and failing on it would fail every one of
+those nights.
+
+**A run that answered no case writes no release reference.** The comparison refused to write
+one, because the workflow takes a tag as measured once the artifact holds its name, so an
+empty reference would stop that tag ever being measured again and leave the comparison with
+no release leg for good.
+
+**A failed artifact lookup fails its step.** The step read `echo "run-id=$(script)"`, and
+`echo` answers 0 whatever the script did, so a `gh api` failure silently became "no
+reference" and the nightly passed with no comparison at all. The run id is now assigned
+first. `mutation-tests.yml` takes the same shape, since it now calls the same script.
+
+**The whole release leg is best effort, not three steps of it.** The sync against the tag's
+own lock file can refuse as readily as the import can, and a step-level guard on the
+measuring steps alone left that failure alerting Slack every night.
+
+**The benchmark reads the project once, outside every timed region.** Building the warehouse
+is not part of a query, and it landed on the first case's first read.
+
+**The answer's time axis is compared, not only its values.** The suite read the values alone,
+so an answer that put the right values on the wrong buckets passed. The bucket case is the
+one that could show it.
+
+**The cell-limit refusal is asserted for one grid case, not for each case the compiled path
+refuses.** The design asks for the refusal on that path. Of the seven cases the compiled
+aggregate refuses, a measure read and a run-level read never reach the cell check, and the
+check is one guard, so one case proves it.
+
+**A read that answers no row is recorded as answered, and no comparison fails on it.** The
+benchmark compares times, not row counts, so a case that stops selecting any component still
+reports a timing. What keeps that from hiding is the fixture: the carrier filters and the
+cost filters each select part of the elec-scale generators, not all or none. Making a change
+in the row count fail belongs to the correctness suite, not to a timing job.
+
+**Reactive power is stored for every tenth elec-scale generator.** The case that reads
+`Generator.q` would otherwise select nothing. Storing it for all 26,803 would add 235
+million numbers to a fixture that already holds that many for the dispatch.
 
 **The correctness suite runs on git alone in this part, not on PostgreSQL.** The design's
 "What runs where" says both. The PostgreSQL leg runs `tests/test_features.py` and

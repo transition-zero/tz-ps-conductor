@@ -63,7 +63,11 @@ _SPAN_ATTRIBUTES = (ENTRY_COUNT_ATTRIBUTE, BYTE_COUNT_ATTRIBUTE)
 _AVAILABILITY = "Generator.p_max_pu"
 
 _CHART_CASES = (
-    ("chart-carrier-mean-year", _AVAILABILITY, Request(group_by=("carrier",), over_time="mean")),
+    (
+        "chart-carrier-mean-year",
+        _AVAILABILITY,
+        Request(group_by=("carrier",), aggregate="mean", over_time="mean"),
+    ),
     ("chart-scalar-mean-year", f"mean({_AVAILABILITY})", Request()),
     ("chart-hourly-day", _AVAILABILITY, Request(group_by=("time",), limit=24)),
     ("chart-hourly-week", _AVAILABILITY, Request(group_by=("time",), limit=168)),
@@ -175,11 +179,17 @@ def _install_tracing() -> InMemorySpanExporter:
 def _measure_cases(
     arguments: argparse.Namespace, exporter: InMemorySpanExporter
 ) -> list[CaseTiming]:
+    from tz_ps_conductor.project import Project
+
+    # The project is read once, outside every timed region: building the warehouse is not
+    # part of a query, and it would otherwise land on the first case's first read.
+    project = Project.get(arguments.project)
     timings = []
     for case_id, expression, request in _iterate_requests(arguments.only):
         query = request.build_query(expression)
         readings = [
-            _read_once(arguments, query, exporter) for _ in range(1 + max(arguments.repeats, 0))
+            _read_once(project, arguments, query, exporter)
+            for _ in range(1 + max(arguments.repeats, 0))
         ]
         timings.append(CaseTiming(case_id, expression, readings[0], readings[1:]))
         print(f"  {case_id}: {readings[0].outcome} in {readings[0].seconds:.3f}s")
@@ -197,17 +207,16 @@ def _iterate_requests(only: Sequence[str] | None) -> Iterator[tuple[str, str, Re
 
 
 def _read_once(
-    arguments: argparse.Namespace, query: Any, exporter: InMemorySpanExporter
+    project: Any, arguments: argparse.Namespace, query: Any, exporter: InMemorySpanExporter
 ) -> Reading:
     from tz_ps_models.errors import ModelsError
 
     from tz_ps_conductor.errors import ConductorError
-    from tz_ps_conductor.project import Project
 
     exporter.clear()
     started = time.perf_counter()
     try:
-        answered = Project.get(arguments.project).read_grouped_values(arguments.network, query)
+        answered = project.read_grouped_values(arguments.network, query)
         outcome, rows = "answered", _count_rows(answered)
     except (ConductorError, ModelsError) as refusal:
         # Only a typed refusal is a result; any other error is a fault and fails the step.

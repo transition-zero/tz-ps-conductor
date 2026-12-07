@@ -4,12 +4,17 @@
 # Usage: build_benchmark_root.sh <roots directory>
 #
 # The key digests every file that decides the bytes in the root: the two builder scripts,
-# the lock file for the third-party versions, and the source of each package that writes
-# the network. The workspace packages are installed as editable, so their code changes
-# without the lock file changing: a key of the lock file alone would read back a root built
-# by a write path that no longer exists. A night that changes none of them reads the root
-# the last night built, and building takes far longer than the benchmark, so this is what
-# makes a nightly comparison affordable.
+# the lock file for the third-party versions, and every package of the workspace. The
+# workspace packages are installed as editable, so their code changes without the lock file
+# changing: a key of the lock file alone would read back a root built by a write path that
+# no longer exists. A night that changes none of them reads the root the last night built,
+# and building takes far longer than the benchmark, so this is what makes a nightly
+# comparison affordable.
+#
+# Every package, not a list of the ones that look relevant: the root holds what the
+# builder, the warehouse, the DuckDB bridge, the framework's measure definitions and the
+# expression engine each decide, and a list of those goes stale without failing. Digesting
+# all 620 files costs 0.13s.
 #
 # The files are digested, not `git rev-parse HEAD:<path>`: the release-tag leg restores
 # today's scripts over a tag's checkout, which the tag's trees do not show.
@@ -21,16 +26,10 @@ set -euo pipefail
 
 roots="$1"
 kept=2
-writers=(
-  src
-  libs/tz_ps_testing/src
-  libs/tz_ps_datawarehouse/src
-  libs/tz_ps_models/src
-)
 key=$(
   {
     cat ci_scripts/build_elec_scale_fixture.py ci_scripts/synthetic_inputs.py uv.lock
-    find "${writers[@]}" -type f -name '*.py' -print0 |
+    find src libs/*/src -type f -name '*.py' -print0 |
       sort --zero-terminated |
       xargs -0 shasum -a 256
   } | shasum -a 256 | cut -c1-16

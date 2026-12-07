@@ -68,13 +68,17 @@ NETWORK = "elec"
 
 FRAMEWORK = "pypsa"
 
-_RENEWABLE_CARRIERS = ("onwind", "offwind", "solar", "ror")
+_RENEWABLE_CARRIERS = ("wind", "onwind", "offwind", "solar", "ror")
+"""``wind`` sits beside ``onwind`` and ``offwind`` because the catalogue's filters read
+both ``carrier = 'wind'`` and ``carrier like '*wind*'``, which must select different parts
+of the network and neither all of it nor none."""
 
 _THERMAL_CARRIERS = ("CCGT", "OCGT", "coal", "lignite", "nuclear", "oil", "biomass")
 
 CARRIERS = (*_RENEWABLE_CARRIERS, *_THERMAL_CARRIERS)
 
 _EMISSIONS = {
+    "wind": 0.0,
     "onwind": 0.0,
     "offwind": 0.0,
     "solar": 0.0,
@@ -89,6 +93,7 @@ _EMISSIONS = {
 }
 
 _MARGINAL_COST = {
+    "wind": 1.8,
     "onwind": 1.5,
     "offwind": 2.0,
     "solar": 0.01,
@@ -103,6 +108,7 @@ _MARGINAL_COST = {
 }
 
 _CAPITAL_COST = {
+    "wind": 14.0,
     "onwind": 12.0,
     "offwind": 24.0,
     "solar": 8.0,
@@ -120,6 +126,7 @@ compare against, so each of those cases selects part of the generators and not a
 none."""
 
 _CAPACITY = {
+    "wind": 150.0,
     "onwind": 120.0,
     "offwind": 300.0,
     "solar": 90.0,
@@ -151,6 +158,13 @@ _SELECT_INPUT_SERIES = """
     FROM demand JOIN loads USING (component_index)
 """
 
+REACTIVE_GENERATOR_STEP = 10
+"""One generator in ten stores a reactive power, so the case that reads ``Generator.q``
+selects part of the network. Storing it for every generator would add as many numbers again
+as the dispatch holds."""
+
+_REACTIVE_SHARE_OF_DISPATCH = 0.3
+
 _SELECT_DISPATCH = """
     SELECT 'Generator' AS component_type, generators.component_name, 'p' AS attribute,
            CAST(steps.range AS INTEGER) AS timestep_index,
@@ -161,6 +175,17 @@ _SELECT_DISPATCH = """
     LEFT JOIN availability
         ON availability.component_index = generators.component_index
        AND availability.timestep_index = steps.range
+    UNION ALL
+    SELECT 'Generator', generators.component_name, 'q',
+           CAST(steps.range AS INTEGER),
+           generators.capacity * generators.share * {reactive_share}
+               * coalesce(availability.value, 1.0)
+    FROM generators
+    CROSS JOIN range({snapshots}) AS steps
+    LEFT JOIN availability
+        ON availability.component_index = generators.component_index
+       AND availability.timestep_index = steps.range
+    WHERE generators.component_index % {reactive_step} = 0
 """
 
 
@@ -294,10 +319,16 @@ def write_fixture(shape: Shape) -> FixtureReport:
     return FixtureReport(
         version_id,
         input_values,
-        shape.generators * shape.snapshots,
+        _count_result_values(shape),
         written,
         time.monotonic() - started,
     )
+
+
+def _count_result_values(shape: Shape) -> int:
+    """The dispatch of every generator, and the reactive power of one in ten."""
+    reactive = len(range(0, shape.generators, REACTIVE_GENERATOR_STEP))
+    return (shape.generators + reactive) * shape.snapshots
 
 
 def _read_written_measures(backfilled: Sequence[MeasuresWritten]) -> dict[str, tuple[str, ...]]:
@@ -506,7 +537,7 @@ def _write_made_up_results(connection: DuckDBPyConnection, key: NetworkKey, shap
     from tz_ps_conductor.dependencies import get_warehouse
 
     handover = _build_solved_handover(shape)
-    _copy_to_series(connection, handover.series, _SELECT_DISPATCH.format(snapshots=shape.snapshots))
+    _copy_to_series(connection, handover.series, _build_dispatch_select(shape))
     attempt = _submit_the_run(key)
     networks = get_warehouse().networks
     written = networks.update(
@@ -517,6 +548,14 @@ def _write_made_up_results(connection: DuckDBPyConnection, key: NetworkKey, shap
     )
     _record_the_outcome(attempt.attempt_id, written.version_id)
     return written.version_id
+
+
+def _build_dispatch_select(shape: Shape) -> str:
+    return _SELECT_DISPATCH.format(
+        snapshots=shape.snapshots,
+        reactive_share=_REACTIVE_SHARE_OF_DISPATCH,
+        reactive_step=REACTIVE_GENERATOR_STEP,
+    )
 
 
 def _build_solved_handover(shape: Shape) -> Any:

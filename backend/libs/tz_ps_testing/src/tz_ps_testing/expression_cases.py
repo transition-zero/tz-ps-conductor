@@ -60,11 +60,14 @@ SMALL_INPUTS_GENERATORS = (
     DeclaredGenerator("g4", "solar", "b2", 5.0, None),
     DeclaredGenerator("g5", "solar", "b1", 40.0, (0.6, None, 0.4, 0.2)),
     DeclaredGenerator("g6", "hydro", "b2", 50.0, (None, None, None, None)),
+    DeclaredGenerator("g7", "offwind", "b1", 15.0, (0.3, 0.7, 0.1, 0.9)),
 )
 """g4 stores no series, g5 stores one with a gap, and g6 stores one that is nothing but
-gaps, so the carrier ``hydro`` is a group that holds no value."""
+gaps, so the carrier ``hydro`` is a group that holds no value. The carrier ``offwind``
+holds the word ``wind`` and is not ``wind``, so a ``like`` that compares for equality
+answers the wrong set."""
 
-SMALL_INPUTS_EMISSIONS = {"gas": 0.2, "wind": 0.0, "solar": 0.0, "hydro": 0.4}
+SMALL_INPUTS_EMISSIONS = {"gas": 0.2, "wind": 0.0, "offwind": 0.0, "solar": 0.0, "hydro": 0.4}
 
 _BY_NAME = {held.name: held for held in SMALL_INPUTS_GENERATORS}
 
@@ -186,6 +189,8 @@ def _build_availability_of(names: tuple[str, ...]) -> CellReference:
 
 _WIND = tuple(name for name, carrier in CARRIER_OF.items() if carrier == "wind")
 
+_LIKE_WIND = tuple(name for name, carrier in CARRIER_OF.items() if "wind" in carrier)
+
 _NOT_WIND = tuple(name for name, carrier in CARRIER_OF.items() if carrier != "wind")
 
 _WIND_OR_SOLAR = tuple(name for name, carrier in CARRIER_OF.items() if carrier in {"wind", "solar"})
@@ -244,13 +249,13 @@ def read_dispatch(name: str, step: int) -> float | None:
     return _SOLVED_BY_NAME[name].dispatch[step]
 
 
-def read_supply(name: str, step: int) -> float | None:
+def calculate_supply(name: str, step: int) -> float | None:
     """``supply(Generator)``: the energy a generator sent to its bus in one snapshot, which
     is its dispatch times the weight of that snapshot."""
     return _SOLVED_BY_NAME[name].dispatch[step] * SMALL_SOLVED_WEIGHTS[step]
 
 
-def read_curtailment(name: str, step: int) -> float | None:
+def calculate_curtailment(name: str, step: int) -> float | None:
     """``curtailment(Generator)`` expands to ``p_max_pu * p_nom_opt - p``, and no generator
     of this fixture stores an availability, so each reads the static default of 1.0.
 
@@ -434,15 +439,15 @@ CASES: tuple[ExpressionCase, ...] = (
         case_id="filter-carrier-like",
         expression="sum(Generator[carrier like '*wind*'].p_max_pu)",
         covers=(build_filter("like"),),
-        reference=Reference(_build_availability_of(_WIND), _WIND, reduction="sum"),
+        reference=Reference(_build_availability_of(_LIKE_WIND), _LIKE_WIND, reduction="sum"),
     ),
     ExpressionCase(
         case_id="filter-cost-below",
-        expression="sum(Generator[capital_cost < 25].p_max_pu)",
+        expression="sum(Generator[capital_cost < 30].p_max_pu)",
         covers=(build_filter("<"),),
         reference=Reference(
-            _build_availability_of(list_by_cost(below=25.0)),
-            list_by_cost(below=25.0),
+            _build_availability_of(list_by_cost(below=30.0)),
+            list_by_cost(below=30.0),
             reduction="sum",
         ),
     ),
@@ -458,11 +463,11 @@ CASES: tuple[ExpressionCase, ...] = (
     ),
     ExpressionCase(
         case_id="filter-cost-above",
-        expression="sum(Generator[capital_cost > 25].p_max_pu)",
+        expression="sum(Generator[capital_cost > 20].p_max_pu)",
         covers=(build_filter(">"),),
         reference=Reference(
-            _build_availability_of(list_by_cost(at_least=25.001)),
-            list_by_cost(at_least=25.001),
+            _build_availability_of(list_by_cost(at_least=20.001)),
+            list_by_cost(at_least=20.001),
             reduction="sum",
         ),
     ),
@@ -571,7 +576,9 @@ CASES: tuple[ExpressionCase, ...] = (
             InventoryEntry(InventoryGroup.MEASURE, "supply"),
         ),
         fixture=Fixture.SMALL_SOLVED,
-        reference=Reference(read_supply, EVERY_SOLVED_GENERATOR, counts_hours=1, reduction="sum"),
+        reference=Reference(
+            calculate_supply, EVERY_SOLVED_GENERATOR, counts_hours=1, reduction="sum"
+        ),
     ),
     ExpressionCase(
         case_id="built-in-curtailment",
@@ -581,7 +588,7 @@ CASES: tuple[ExpressionCase, ...] = (
             InventoryEntry(InventoryGroup.BUILT_IN, "curtailment"),
         ),
         fixture=Fixture.SMALL_SOLVED,
-        reference=Reference(read_curtailment, EVERY_SOLVED_GENERATOR, reduction="sum"),
+        reference=Reference(calculate_curtailment, EVERY_SOLVED_GENERATOR, reduction="sum"),
     ),
     *(
         ExpressionCase(

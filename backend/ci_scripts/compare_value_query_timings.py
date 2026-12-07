@@ -25,10 +25,11 @@ self-hosted one's would fail the nightly for the machine it ran on.
 The thresholds: each comparison warns at a ratio of 2 or more and fails at 10 or more. The
 exit code is 1 when any comparison fails, so the nightly fails with it.
 
-**A case a reference timed and this run did not answer fails.** A refusal and a case that
-was not run both carry no time, so a comparison that only read this run's cases would pass
-a run that answers nothing at all. A run with no answered case, and a run that makes no
-comparison, each fail for the same reason.
+**A case a reference timed and this run refused fails.** A comparison that only read this
+run's answered cases would pass a run that answered nothing at all. A run with no answered
+case, and a run that makes no comparison, each fail for the same reason. A case this run did
+not run, because the catalogue no longer holds it, is reported as not compared and fails
+nothing: a reference keeps it for up to thirty nights after the rename.
 """
 
 from __future__ import annotations
@@ -112,6 +113,9 @@ class Comparison:
     reference: str
     reference_seconds: float | None
     measured_seconds: float | None
+    is_refused: bool = False
+    """Whether this run ran the case and the read was refused. A case this run did not run
+    at all is a case the catalogue no longer holds, which is not a refusal."""
 
     @property
     def ratio(self) -> float | None:
@@ -124,7 +128,11 @@ class Comparison:
     @property
     def verdict(self) -> str:
         if self.measured_seconds is None:
-            # A case the reference timed and tonight did not answer is a regression, not a
+            if not self.is_refused:
+                # A case renamed or removed from the catalogue stays in the references for
+                # up to thirty nights, so failing on it would fail every one of them.
+                return "not compared"
+            # A case the reference timed and this run refused is a regression, not a
             # missing reference: the comparison must fail rather than report nothing.
             return "fail" if self.reference_seconds is not None else "not answered"
         ratio = self.ratio
@@ -226,6 +234,7 @@ def _compare_everything(
     newest = comparable[-COMPARISON_ENTRIES:]
     oldest = comparable[:COMPARISON_ENTRIES]
     for case_id in _list_compared_case_ids(entry, comparable, release):
+        is_refused = case_id in entry.refused
         for reading in _READINGS:
             measured = entry.seconds.get(case_id, {}).get(reading)
             references = (
@@ -233,18 +242,19 @@ def _compare_everything(
                 ("last month", _read_median(oldest, case_id, reading)),
                 ("last release", _read_release_seconds(release, entry.runner, case_id, reading)),
             )
-            if measured is None and all(seconds is None for _, seconds in references):
+            is_retired = measured is None and not is_refused
+            if is_retired and all(seconds is None for _, seconds in references):
                 continue
             for reference, seconds in references:
-                yield Comparison(case_id, reading, reference, seconds, measured)
+                yield Comparison(case_id, reading, reference, seconds, measured, is_refused)
 
 
 def _list_compared_case_ids(
     entry: Entry, comparable: Sequence[Entry], release: Entry | None
 ) -> list[str]:
-    """Every case tonight ran and every case a comparable reference holds. A case only the
-    reference holds must stay in: dropping it is how a case that stops being answered, or
-    stops being run at all, passes the nightly."""
+    """Every case this run ran and every case a comparable reference holds. A case only the
+    reference holds must stay in: dropping it is how a case that stops being answered
+    passes the nightly. It is reported, and it fails only where this run refused it."""
     case_ids = set(entry.list_case_ids())
     for held in comparable:
         case_ids.update(held.seconds)
@@ -277,7 +287,12 @@ def _write_artifacts(arguments: argparse.Namespace, entry: Entry, history: list[
             json.dumps({"entries": [held.build_document() for held in kept]}, indent=2)
         )
     if arguments.write_release:
-        Path(arguments.write_release).write_text(json.dumps(entry.build_document(), indent=2))
+        # A reference holding no timing is not a reference, and writing one would make the
+        # nightly take the tag as measured and never measure it again.
+        if entry.seconds:
+            Path(arguments.write_release).write_text(json.dumps(entry.build_document(), indent=2))
+        else:
+            print("no case was answered, so no release reference was written")
 
 
 def _build_next_history(entry: Entry, history: list[Entry]) -> list[Entry]:
@@ -311,7 +326,7 @@ def _build_report(entry: Entry, comparisons: Sequence[Comparison]) -> str:
 def _build_counts(comparisons: Sequence[Comparison]) -> str:
     counts = {
         verdict: sum(1 for held in comparisons if held.verdict == verdict)
-        for verdict in ("fail", "warn", "no reference", "not answered", "ok")
+        for verdict in ("fail", "warn", "no reference", "not answered", "not compared", "ok")
     }
     return ", ".join(f"{verdict}: {count}" for verdict, count in counts.items())
 

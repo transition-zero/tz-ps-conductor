@@ -86,7 +86,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "run-id=$(ci_scripts/find_newest_artifact.sh "$HISTORY_ARTIFACT")" >> "$GITHUB_OUTPUT"
+          run_id=$(ci_scripts/find_newest_artifact.sh "$HISTORY_ARTIFACT")
+          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
 
       - name: Download the timing history
         if: steps.history.outputs.run-id != ''
@@ -102,7 +103,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "run-id=$(ci_scripts/find_newest_artifact.sh "$RELEASE_ARTIFACT")" >> "$GITHUB_OUTPUT"
+          run_id=$(ci_scripts/find_newest_artifact.sh "$RELEASE_ARTIFACT")
+          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
 
       - name: Download the timing of the last release tag
         if: steps.release.outputs.run-id != ''
@@ -152,6 +154,12 @@ jobs:
   measure-the-release-tag:
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 300
+    # Measuring a tag is best effort, so no failure of this leg fails the workflow or
+    # alerts Slack. Every tag that exists today fails it, because the catalogue imports
+    # names the older libraries do not hold; the tag's own lock file can refuse the sync
+    # for the same reason. A night that records nothing leaves the nightly comparison
+    # warning for want of a release reference, which is the designed outcome.
+    continue-on-error: true
     permissions:
       contents: read
       actions: read
@@ -177,7 +185,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "run-id=$(ci_scripts/find_newest_artifact.sh "$RELEASE_ARTIFACT")" >> "$GITHUB_OUTPUT"
+          run_id=$(ci_scripts/find_newest_artifact.sh "$RELEASE_ARTIFACT")
+          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
 
       - name: Download the timing of the last release tag
         if: steps.release.outputs.run-id != ''
@@ -202,13 +211,6 @@ jobs:
       # The tag's libraries are the subject and today's scripts and catalogue are the
       # instrument, so the instrument does not change with the subject: two tags are
       # measured the same way.
-      #
-      # A tag older than the catalogue cannot be measured at all: the catalogue imports
-      # names its libraries do not have yet (`list_functions`, the three span names), so
-      # the import fails. Every tag that exists today is such a tag. Those three steps
-      # therefore do not fail the job; the upload is skipped, and the nightly comparison
-      # warns for want of a release reference until a tag is cut from this work. Keep
-      # `continue-on-error` until then, or this leg alerts Slack every night.
       - name: Check out ${{ steps.tag.outputs.tag }}, keeping today's benchmark scripts
         if: steps.decide.outputs.measure == 'yes'
         run: |
@@ -242,20 +244,17 @@ jobs:
       - name: Build the elec-scale network for the tag
         id: root
         if: steps.decide.outputs.measure == 'yes'
-        continue-on-error: true
         run: ci_scripts/build_benchmark_root.sh "$ROOTS"
 
       - name: Time every catalogue case on the tag
-        if: steps.decide.outputs.measure == 'yes' && steps.root.outcome == 'success'
-        continue-on-error: true
+        if: steps.decide.outputs.measure == 'yes'
         run: >-
           uv run --no-sync python ci_scripts/measure_value_queries.py
           --root "${{ steps.root.outputs.root }}"
           --json "$RUNNER_TEMP/tag-timings.json"
 
       - name: Record the tag beside the timings
-        if: steps.decide.outputs.measure == 'yes' && steps.root.outcome == 'success'
-        continue-on-error: true
+        if: steps.decide.outputs.measure == 'yes'
         run: >-
           uv run --no-sync python ci_scripts/compare_value_query_timings.py
           --current "$RUNNER_TEMP/tag-timings.json"
@@ -264,7 +263,7 @@ jobs:
 
       - name: Say whether the tag was measured
         id: measured
-        if: steps.decide.outputs.measure == 'yes'
+        if: always() && steps.decide.outputs.measure == 'yes'
         run: |
           if [ -f "$RUNNER_TEMP/release.json" ]; then
             echo "held=yes" >> "$GITHUB_OUTPUT"
@@ -274,7 +273,7 @@ jobs:
           fi
 
       - name: Keep the timing of the release tag
-        if: steps.measured.outputs.held == 'yes'
+        if: always() && steps.measured.outputs.held == 'yes'
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v6.0.0
         with:
           name: ${{ env.RELEASE_ARTIFACT }}

@@ -195,15 +195,14 @@ jobs:
           name: mutation-coverage
           path: mutation-results/coverage
 
-      # The newest unexpired one from this branch, else from the default branch. The
-      # formula query benchmark reads its own artifacts the same way, so the lookup is one
-      # script both workflows call.
+      # The newest unexpired one from this branch, else from the default branch.
       - name: Find the package's mutants from an earlier run
         id: earlier
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "run-id=$(ci_scripts/find_newest_artifact.sh "$MUTANTS_ARTIFACT")" >> "$GITHUB_OUTPUT"
+          run_id=$(ci_scripts/find_newest_artifact.sh "$MUTANTS_ARTIFACT")
+          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
 
       - name: Download the package's mutants and results
         if: steps.earlier.outputs.run-id != ''

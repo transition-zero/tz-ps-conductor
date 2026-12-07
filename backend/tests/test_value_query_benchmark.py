@@ -65,12 +65,14 @@ def measured(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
 
 
 def _run_script(name: str, arguments: Sequence[str]) -> str:
-    completed = _run_comparison(name, arguments)
+    completed = _run_script_allowing_a_failure(name, arguments)
     assert completed.returncode == 0, f"{name} failed:\n{completed.stdout}\n{completed.stderr}"
     return completed.stdout
 
 
-def _run_comparison(name: str, arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:
+def _run_script_allowing_a_failure(
+    name: str, arguments: Sequence[str]
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(_SCRIPTS / name), *arguments],
         capture_output=True,
@@ -93,10 +95,10 @@ def _read_counts(report: str) -> dict[str, int]:
     against the report cannot fail: the line names every verdict whatever the outcome."""
     counts = {
         verdict: int(found.group(1))
-        for verdict in ("fail", "warn", "no reference", "not answered", "ok")
+        for verdict in ("fail", "warn", "no reference", "not answered", "not compared", "ok")
         if (found := re.search(rf"{verdict}: (\d+)", report))
     }
-    assert len(counts) == 5, f"the report holds no counts line:\n{report}"
+    assert len(counts) == 6, f"the report holds no counts line:\n{report}"
     return counts
 
 
@@ -155,24 +157,27 @@ def test_a_comparison_with_no_reference_warns_and_does_not_fail(
     assert counts["no reference"] > 0
 
 
-def test_a_comparison_fails_a_timing_ten_times_the_reference(
-    measured: dict[str, Any], tmp_path: Path
+@pytest.mark.parametrize(("ratio", "exit_code", "verdict"), [(11.0, 1, "fail"), (9.0, 0, "warn")])
+def test_a_comparison_fails_above_the_threshold_and_warns_below_it(
+    measured: dict[str, Any], tmp_path: Path, ratio: float, exit_code: int, verdict: str
 ) -> None:
+    """Both sides of the fail threshold, which is ten: a history only twenty times faster
+    would stay green if the threshold moved to eleven."""
     # Arrange
     current = tmp_path / "timings.json"
     current.write_text(json.dumps(measured))
     history = _build_history_from(measured, tmp_path)
-    history.write_text(json.dumps(_build_faster_history(json.loads(history.read_text()))))
+    history.write_text(json.dumps(_build_faster_history(json.loads(history.read_text()), ratio)))
 
     # Act
-    completed = _run_comparison(
+    completed = _run_script_allowing_a_failure(
         "compare_value_query_timings.py",
         ["--current", str(current), "--history", str(history)],
     )
 
     # Assert
-    assert completed.returncode == 1, completed.stdout
-    assert _read_counts(completed.stdout)["fail"] > 0
+    assert completed.returncode == exit_code, completed.stdout
+    assert _read_counts(completed.stdout)[verdict] > 0
 
 
 def test_a_comparison_fails_a_case_the_reference_timed_and_this_run_refused(
@@ -187,7 +192,7 @@ def test_a_comparison_fails_a_case_the_reference_timed_and_this_run_refused(
     current.write_text(json.dumps(refused))
 
     # Act
-    completed = _run_comparison(
+    completed = _run_script_allowing_a_failure(
         "compare_value_query_timings.py",
         ["--current", str(current), "--history", str(history)],
     )
@@ -210,11 +215,13 @@ def test_a_comparison_fails_a_run_that_answered_no_case(
     current.write_text(json.dumps(refused))
 
     # Act
-    completed = _run_comparison("compare_value_query_timings.py", ["--current", str(current)])
+    completed = _run_script_allowing_a_failure(
+        "compare_value_query_timings.py", ["--current", str(current)]
+    )
 
     # Assert
     assert completed.returncode == 1, completed.stdout
-    assert "answered" in completed.stdout
+    assert "no case of this run was answered" in completed.stdout
 
 
 def test_a_release_reference_is_written_with_its_tag_and_read_back(
@@ -242,10 +249,58 @@ def test_a_release_reference_is_written_with_its_tag_and_read_back(
     assert _read_counts(with_release)["fail"] == 0
 
 
-def _build_faster_history(held: dict[str, Any]) -> dict[str, Any]:
-    """Every reference a twentieth of what was measured, so each ratio is 20."""
+def test_a_comparison_does_not_fail_a_case_this_run_no_longer_holds(
+    measured: dict[str, Any], tmp_path: Path
+) -> None:
+    """A case renamed or removed from the catalogue stays in the history for up to thirty
+    nights. Failing on it would fail every one of those nights."""
+    # Arrange
+    history = _build_history_from(measured, tmp_path)
+    retired = deepcopy(measured)
+    retired["cases"] = [case for case in retired["cases"] if case["case_id"] != _COMPILED_CASE]
+    current = tmp_path / "timings.json"
+    current.write_text(json.dumps(retired))
+
+    # Act
+    completed = _run_script_allowing_a_failure(
+        "compare_value_query_timings.py",
+        ["--current", str(current), "--history", str(history)],
+    )
+
+    # Assert
+    assert completed.returncode == 0, completed.stdout
+    assert _read_counts(completed.stdout)["not compared"] > 0
+
+
+def test_a_run_that_answered_nothing_writes_no_release_reference(
+    measured: dict[str, Any], tmp_path: Path
+) -> None:
+    """A reference holding no timing would make the nightly take the tag as measured and
+    never measure it again."""
+    # Arrange
+    refused = deepcopy(measured)
+    for case in refused["cases"]:
+        case["first"]["outcome"] = "QueryTooLargeError"
+        case["repeats"] = []
+    current = tmp_path / "timings.json"
+    current.write_text(json.dumps(refused))
+    release = tmp_path / "release.json"
+
+    # Act
+    completed = _run_script_allowing_a_failure(
+        "compare_value_query_timings.py",
+        ["--current", str(current), "--write-release", str(release), "--tag", _TAG],
+    )
+
+    # Assert
+    assert completed.returncode == 1, completed.stdout
+    assert not release.exists()
+
+
+def _build_faster_history(held: dict[str, Any], ratio: float) -> dict[str, Any]:
+    """Every reference faster by ``ratio``, so each comparison reads that ratio."""
     for entry in held["entries"]:
         for case in entry["seconds"].values():
             for reading, seconds in case.items():
-                case[reading] = seconds / 20
+                case[reading] = seconds / ratio
     return held
