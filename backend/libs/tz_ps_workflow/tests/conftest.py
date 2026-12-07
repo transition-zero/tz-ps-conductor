@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 import tz_ps_workflow.steps
 from tz_ps_workflow import LoopBody, LoopInput, LoopItem, Output, Var, Workflow
+from tz_ps_workflow._engine import start_runs_in_this_process
 from tz_ps_workflow.steps import (
     Scale,
     add_built_assets,
@@ -218,8 +219,10 @@ def set_recursion_limit() -> Iterator[Callable[[int], None]]:
 @pytest.fixture(autouse=True)
 def _release_the_ambient_dependencies() -> Iterator[None]:
     """A run reads and writes the workflow run store under this test's home, which the next
-    test must not inherit."""
+    test must not inherit. The clear stops the workflow runs of this process, and a stop
+    refuses every later run until a start, so each test starts as a fresh process does."""
     clear_dependencies()
+    start_runs_in_this_process()
     yield
     clear_dependencies()
 
