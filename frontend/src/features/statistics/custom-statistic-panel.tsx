@@ -334,6 +334,8 @@ function CustomStatisticForm({
 	const [opened] = useState(() => fieldsOf(base.derived[index]));
 	const [initial, setInitial] = useState(opened);
 	const [changedElsewhere, setChangedElsewhere] = useState(false);
+	// The save this form made moves the network past `base`; that is not another's change.
+	const [written, setWritten] = useState(false);
 	const [savedNow, setSavedNow] = useState<ReturnType<typeof fieldsOf>>();
 	// The fields a Reload found changed while the person's own edit stood; each stays
 	// until their field matches the saved one.
@@ -371,7 +373,10 @@ function CustomStatisticForm({
 						: t`Edit custom statistic ${statistic.name}`,
 					t`Custom statistic saved`,
 				);
-				if (saved) onDone(statistic.name);
+				if (saved) {
+					setWritten(true);
+					onDone(statistic.name);
+				}
 			} finally {
 				onSubmittingChange(false);
 			}
@@ -474,6 +479,8 @@ function CustomStatisticForm({
 			});
 	}, [refused, answeredAt, queryClient, project, networkName]);
 	const moved =
+		!written &&
+		!submitting &&
 		base.version !== undefined &&
 		network.version_id != null &&
 		network.version_id !== base.version;

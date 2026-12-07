@@ -1425,6 +1425,62 @@ test("on a warehouse that holds one version, a save does not wait on the version
 	);
 });
 
+function watchForAlerts() {
+	let appeared = false;
+	const observer = new MutationObserver(() => {
+		if (screen.queryByRole("alert") !== null) appeared = true;
+	});
+	observer.observe(document.body, { childList: true, subtree: true });
+	return {
+		appeared: () => appeared,
+		stop: () => observer.disconnect(),
+	};
+}
+
+test("a successful Add shows no notice that the network changed", async () => {
+	// Arrange
+	setUp();
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+	const alerts = watchForAlerts();
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await closed();
+	alerts.stop();
+	expect(alerts.appeared()).toBe(false);
+});
+
+test("a successful Edit shows no notice that the network changed", async () => {
+	// Arrange
+	setUp({ derived: TWO });
+	await openOverview();
+	await choose("Wind share", "Edit");
+	const dialog = await editor();
+	await userEvent.type(
+		within(dialog).getByRole("textbox", { name: "unit" }),
+		"!",
+	);
+	await waitFor(() => expect(save(dialog)).toBeEnabled());
+	const alerts = watchForAlerts();
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: /Edit custom statistic/ }),
+		).toBeNull(),
+	);
+	alerts.stop();
+	expect(alerts.appeared()).toBe(false);
+});
+
 test("a save keeps the card's grouping", async () => {
 	// Arrange
 	setUp();
