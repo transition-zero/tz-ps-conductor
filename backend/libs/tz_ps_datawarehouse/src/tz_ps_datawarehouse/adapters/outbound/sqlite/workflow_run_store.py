@@ -187,7 +187,9 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
 
     def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
         with self._engine.begin() as connection:
-            # One writer orders this read against a cancel, where PostgreSQL locks the row.
+            # Takes the write lock before the read, because pysqlite emits BEGIN for DML only,
+            # so a cancel could otherwise end the run between that read and the insert.
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
             if _get_run(connection, run_id).status.is_terminal:
                 logger.info("workflow run %r ended, so its late steps are not written", run_id)
                 return

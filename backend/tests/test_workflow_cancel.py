@@ -40,15 +40,19 @@ class _GatedSolver(PyPSASolver):
         super().__init__(solver_dependencies)
         self.started = threading.Event()
         self.released = threading.Event()
+        self.left = threading.Event()
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
-        self.started.set()
-        self.released.wait(timeout=RUN_SECONDS)
-        # Without this the gate opens at the teardown of the fixture, and this solver then
-        # starts a real solve while the test clears the dependencies it reads.
-        if request.cancellation.is_cancelled():
-            raise SolveCancelledError("the gated solve stopped because its run was cancelled")
-        return super().solve(request)
+        try:
+            self.started.set()
+            self.released.wait(timeout=RUN_SECONDS)
+            # Without this the gate opens at the teardown of the fixture, and this solver then
+            # starts a real solve while the test clears the dependencies it reads.
+            if request.cancellation.is_cancelled():
+                raise SolveCancelledError("the gated solve stopped because its run was cancelled")
+            return super().solve(request)
+        finally:
+            self.left.set()
 
 
 @pytest.fixture
@@ -66,6 +70,10 @@ def gated_solver(monkeypatch: pytest.MonkeyPatch) -> Iterator[_GatedSolver]:
     dependencies.get_runner()
     yield gates[0]
     gates[0].released.set()
+    # The read of the cancel answers False once the store has closed, so a solver still in
+    # the gate would start a real solve while the autouse teardown clears what it reads.
+    if gates[0].started.is_set():
+        gates[0].left.wait(timeout=RUN_SECONDS)
 
 
 def _save_enough_supply() -> NetworkRef:
