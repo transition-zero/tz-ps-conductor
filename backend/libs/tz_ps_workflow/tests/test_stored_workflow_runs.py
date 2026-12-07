@@ -748,3 +748,39 @@ def test_a_run_from_a_step_of_a_run_of_the_project_that_freed_this_name_is_refus
     # Act, Assert
     with pytest.raises(EarlierRunOfAnotherWorkflowError):
         again.run_from(earlier, "save")
+
+
+def test_a_keyed_retry_after_a_rename_of_an_inherited_network_answers_the_first_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A retry inherits the network under the name it has now, and the first start stored the
+    name of its own moment, so the comparison must read both sides under one name."""
+    # Arrange
+    stored = _store(workflows)
+    earlier = get_finished_run(stored.run(base=base))
+    started = get_finished_run(stored.run_from(earlier, "save", idempotency_key="moved-5"))
+    Project.get(RUN_PROJECT).rename_network(_NETWORK, "base-moved")
+
+    # Act
+    retried = stored.run_from(earlier, "save", idempotency_key="moved-5")
+
+    # Assert
+    assert retried.run_id == started.run_id
+
+
+def test_a_keyed_retry_after_a_save_that_changes_a_variable_type_answers_the_first_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """The first start read each inherited value through the types of its own version, so a
+    save after it must not make the same retry read as another request."""
+    # Arrange
+    first = workflows.add(_build_with_numeric_text_step_mw(), title="First")
+    earlier = get_finished_run(first.run(base=base))
+    started = get_finished_run(first.run_from(earlier, "save", idempotency_key="typed-6"))
+    workflows.save(_build(), title="Second", expected_version_id=first.version.version_id)
+
+    # Act
+    retried = workflows.open(_NAME).run_from(earlier, "save", idempotency_key="typed-6")
+
+    # Assert
+    assert retried.run_id == started.run_id

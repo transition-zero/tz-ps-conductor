@@ -166,16 +166,20 @@ def _build_earlier_values(graph: WorkflowGraph, record: WorkflowRunRecord) -> di
     """The values of the earlier run, with each network under the name it has now: a rename
     of the project or of the network since that run leaves the record naming a network that
     no project holds, and the run named the network that the rename moved."""
-    warehouse = get_warehouse()
-    timeline = build_rename_timeline(
-        warehouse.projects.list_aliases(), warehouse.networks.list_aliases()
-    )
+    timeline = _build_rename_timeline()
     return {
         name: _build_network_under_its_current_name(timeline, value, record.created_at)
         if _is_network_value(graph, name)
         else value
         for name, value in record.request.values.items()
     }
+
+
+def _build_rename_timeline() -> RenameTimeline:
+    warehouse = get_warehouse()
+    return build_rename_timeline(
+        warehouse.projects.list_aliases(), warehouse.networks.list_aliases()
+    )
 
 
 def _is_network_value(graph: WorkflowGraph, name: str) -> bool:
@@ -454,14 +458,39 @@ def _validate_retry_matches(
     resolution decides: the version a ``NetworkRef`` with none pins, and the stop key against
     the graph, because a save between a start and its retry is not a change the caller
     made."""
-    stored_values = dict(held.request.values)
+    first = _find_first_graph(held, graph, arguments)
+    stored_values = _build_stored_values_now(first, held)
     differs = any(
         not _is_same_value(stored_values[name], value)
-        for name, value in _build_asked_values(graph, arguments).items()
+        for name, value in _build_asked_values(first, arguments).items()
         if name in stored_values
     )
     if differs or _build_retry_identity(held) != _build_asked_identity(graph, arguments):
         raise IdempotencyConflictError(idempotency_key)
+
+
+def _find_first_graph(
+    held: WorkflowRunRecord, graph: WorkflowGraph, arguments: RunArguments
+) -> WorkflowGraph:
+    """The graph the first start ran: it read each inherited value and wrote the value that
+    the comparison reads. A save after that start gives a variable another type, which is not
+    a change the caller made. A start that inherits nothing reads no stored code."""
+    if not arguments.earlier_values:
+        return graph
+    return load_stored_run(held, get_object_store()).graph
+
+
+def _build_stored_values_now(graph: WorkflowGraph, held: WorkflowRunRecord) -> dict[str, JsonValue]:
+    """The values the first start stored, with each network under the name it has now, as the
+    values a retry asks for are: a rename since that start moved the network, and not the
+    request the caller makes."""
+    timeline = _build_rename_timeline()
+    return {
+        name: _build_network_under_its_current_name(timeline, value, held.created_at)
+        if _is_network_value(graph, name)
+        else value
+        for name, value in held.request.values.items()
+    }
 
 
 def _build_asked_values(graph: WorkflowGraph, arguments: RunArguments) -> dict[str, object]:
