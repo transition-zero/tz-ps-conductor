@@ -133,7 +133,8 @@ A tab that is not on a network's pages holds no claim of it: the project's list 
 ## What sub-issue 2 leaves to later parts
 
 - A tab that opens a network of a project while the project is renamed, between the check and the rename, is left on the old name.
-- A project's deletion does not check its networks' locks, and a network deleted from the list tells no tab: one open on an earlier version of it learns of it only when it next reads the network.
+- A project rename moves each draft to its new key without the lock of the new name. A tab that opens a network under the new project name before the move writes under its own lock; if it stores an edit first, the move leaves the draft under the old key, where nothing reaches it.
+- A network deleted from the list tells no tab: one open on an earlier version of it learns of it only when it next reads the network.
 - A rename from the list holds the new name's lock for the 10 s a claim has to adopt it, though no claim follows on the list.
 - A delete whose lock another tab takes over before the server answers leaves the draft, which may be of a network made since under the name. Where none was made, one made later under the name opens with the old draft, shown as behind.
 - `useRenameProject` reports a refusal it decided as a returned message, and the server's as a thrown error.
