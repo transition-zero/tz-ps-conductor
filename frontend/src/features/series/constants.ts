@@ -4,6 +4,6 @@ export const MAX_BYTES = 50_000_000;
 // in amber stand apart from it; the accent is amber in the dark theme.
 export const SINGLE_SERIES_COLOUR = "var(--chart-1)";
 
-// Below this footer width, the statistics show two tiles and Copy from… moves into
-// Load's menu.
+// Below this width, a series panel shows two statistics tiles, and the Components
+// tab's panel moves Copy from… into Load's menu.
 export const NARROW_FOOTER = 384;

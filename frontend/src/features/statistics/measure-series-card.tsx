@@ -16,7 +16,8 @@ const OPEN_DELAY = 350;
 
 export interface MeasureSeriesCardProps {
 	series: MeasureSeries;
-	onOpen?: () => void;
+	// `byKey` when Enter on the cell pressed the button rather than a pointer.
+	onOpen?: (byKey: boolean) => void;
 }
 
 export function MeasureSeriesCard({ series, onOpen }: MeasureSeriesCardProps) {
@@ -30,7 +31,7 @@ export function MeasureSeriesCard({ series, onOpen }: MeasureSeriesCardProps) {
 				onClick={(event) => {
 					if (onOpen !== undefined) {
 						setOpen(false);
-						onOpen();
+						onOpen(event.detail === 0);
 					}
 					// The grid's Enter on the cell clicks its control, which hover cannot
 					// answer; a pointer's click only opens, as its hover may have opened the

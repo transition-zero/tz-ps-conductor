@@ -1032,15 +1032,16 @@ export function DataGrid<TRow>({
 				}
 				onCellClicked={({ column, data, event }) => {
 					const leaf = leafOf(column.getColId());
-					const target = event?.target;
+					const click = event as MouseEvent | null | undefined;
+					const target = click?.target;
 					if (
 						!leaf?.openOnClick ||
 						data == null ||
-						!(event instanceof MouseEvent) ||
-						event.detail > 1 ||
-						event.shiftKey ||
-						event.ctrlKey ||
-						event.metaKey ||
+						click == null ||
+						click.detail > 1 ||
+						click.shiftKey ||
+						click.ctrlKey ||
+						click.metaKey ||
 						(target instanceof Element && target.closest(OWN_CLICK))
 					)
 						return;

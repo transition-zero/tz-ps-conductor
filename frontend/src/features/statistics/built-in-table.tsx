@@ -77,7 +77,7 @@ function seriesOf(
 
 const SeriesSourceContext = createContext<SeriesSource | null>(null);
 const SeriesOpenContext = createContext<
-	((series: MeasureSeries) => void) | undefined
+	((series: MeasureSeries, byKey: boolean) => void) | undefined
 >(undefined);
 
 // One renderer for every over-time column, reading its measure from the column and the
@@ -100,7 +100,7 @@ function MeasureCell({
 			{series !== undefined && (
 				<MeasureSeriesCard
 					series={series}
-					onOpen={onOpen && (() => onOpen(series))}
+					onOpen={onOpen && ((byKey) => onOpen(series, byKey))}
 				/>
 			)}
 		</span>
@@ -116,7 +116,7 @@ export interface BuiltInTableProps {
 	framework: string;
 	// Opens a row's measure over time in full from its chart button; without it, a click
 	// opens the button's card.
-	onSeriesOpen?: (series: MeasureSeries) => void;
+	onSeriesOpen?: (series: MeasureSeries, byKey: boolean) => void;
 	seriesOnCellClick?: boolean;
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
@@ -211,7 +211,7 @@ export function BuiltInTable({
 											row,
 											t`Not set`,
 										);
-										if (series !== undefined) onSeriesOpen(series);
+										if (series !== undefined) onSeriesOpen(series, false);
 									},
 								}),
 						}),

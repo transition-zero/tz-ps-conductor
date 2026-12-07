@@ -27,20 +27,20 @@ export const Route = createFileRoute(
 	},
 	component: function VersionStatistics() {
 		const { project, name, version } = Route.useParams();
-		const { group, series } = Route.useSearch();
+		const search = Route.useSearch();
 		const navigate = Route.useNavigate();
 		return (
 			<StatisticsTab
 				project={project}
 				name={name}
 				version={version}
-				group={group}
-				series={series}
-				onGroupChange={(next) =>
-					navigate({ search: { group: next }, resetScroll: false })
-				}
-				onSeriesChange={(next, replace) =>
-					navigate({ search: next, replace, resetScroll: false })
+				search={search}
+				onSearchChange={(change, replace) =>
+					navigate({
+						search: (previous) => ({ ...previous, ...change }),
+						replace,
+						resetScroll: false,
+					})
 				}
 			/>
 		);

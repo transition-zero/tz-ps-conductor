@@ -125,8 +125,6 @@ const KEY_LABELS: Readonly<Record<string, MessageDescriptor>> = {
 	[BY_COMPONENT_TYPE]: msg`Component type`,
 	carrier: msg`Carrier`,
 	bus: msg`Bus`,
-	bus0: msg`Bus 0`,
-	bus1: msg`Bus 1`,
 	nodes: msg`Node`,
 	techs: msg`Tech`,
 };
@@ -196,6 +194,7 @@ export interface StatisticsSeriesSearch {
 export interface StatisticsSearch {
 	group?: string;
 	series?: StatisticsSeriesSearch;
+	filter?: StatisticsFilters;
 }
 
 const isSeriesSearch = (value: unknown): value is StatisticsSeriesSearch =>
@@ -246,6 +245,18 @@ export const sameSeries = (
 	b: MeasureSeries | undefined,
 ) => JSON.stringify(a) === JSON.stringify(b);
 
+function filtersOf(value: unknown): StatisticsFilters | undefined {
+	if (typeof value !== "object" || value === null || Array.isArray(value))
+		return undefined;
+	const kept = Object.entries(value).filter(
+		(entry): entry is [string, string[]] =>
+			Array.isArray(entry[1]) &&
+			entry[1].length > 0 &&
+			entry[1].every((each) => typeof each === "string"),
+	);
+	return kept.length === 0 ? undefined : Object.fromEntries(kept);
+}
+
 export function validateStatisticsSearch(
 	search: Record<string, unknown>,
 ): StatisticsSearch {
@@ -253,8 +264,10 @@ export function validateStatisticsSearch(
 		typeof search.group === "string" && search.group !== ""
 			? search.group
 			: undefined;
+	const filter = filtersOf(search.filter);
 	return {
 		...(group !== undefined && { group }),
+		...(filter !== undefined && { filter }),
 		...(group !== undefined &&
 			isSeriesSearch(search.series) && {
 				series: { measure: search.series.measure, row: search.series.row },

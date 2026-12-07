@@ -2916,14 +2916,6 @@ msgstr "bus"
 msgid "Bus"
 msgstr "Bus"
 
-#: src/features/statistics/utils.ts
-msgid "Bus 0"
-msgstr "Bus 0"
-
-#: src/features/statistics/utils.ts
-msgid "Bus 1"
-msgstr "Bus 1"
-
 #: src/features/map/show-on-map.tsx
 msgid "Bus names"
 msgstr "Bus names"

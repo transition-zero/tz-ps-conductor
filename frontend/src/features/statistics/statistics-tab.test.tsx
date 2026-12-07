@@ -1346,6 +1346,100 @@ test.each([
 	},
 );
 
+test("an address with a filter and a series opens the series under that filter, and another grouping keeps the filter", async () => {
+	// Arrange
+	setUpPypsa();
+	const reads = recordReads(OVER_TIME);
+	const filter = encodeURIComponent(JSON.stringify({ bus: ["Z1"] }));
+	const series = encodeURIComponent(
+		JSON.stringify({ measure: "supply", row: ["wind"] }),
+	);
+
+	// Act
+	const { router } = await open(
+		`${NETWORK}/statistics?group=carrier&filter=${filter}&series=${series}`,
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "bus is Z1" }),
+	).toBeVisible();
+	await screen.findByRole("region", { name: "wind" });
+	await waitFor(() =>
+		expect(reads.find(({ query }) => query.over_time)?.query.filters).toEqual({
+			bus: ["Z1"],
+			carrier: ["wind"],
+		}),
+	);
+	await choose("Group by", "Bus");
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({
+			group: "bus",
+			filter: { bus: ["Z1"] },
+		}),
+	);
+});
+
+test("a pointer's click on a series cell opens its panel and leaves focus on the cell, where a copy starts", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	setUpPypsa();
+	recordReads(OVER_TIME);
+	await open(`${NETWORK}/statistics?group=carrier`);
+	await screen.findByRole("button", { name: "Supply of wind over time" });
+	const cell = screen.getByRole("gridcell", { name: /^5,500/ });
+
+	// Act
+	await user.click(cell);
+
+	// Assert
+	await screen.findByRole("region", { name: "wind" });
+	expect(cell).toHaveFocus();
+});
+
+test.each([
+	["Shift", { shiftKey: true }],
+	["Ctrl", { ctrlKey: true }],
+	["Cmd", { metaKey: true }],
+])(
+	"a %s-click on a series cell is left to the cell range and opens no panel",
+	async (_, modifier) => {
+		// Arrange
+		setUpPypsa();
+		recordReads(OVER_TIME);
+		const { router } = await open(`${NETWORK}/statistics?group=carrier`);
+		await screen.findByRole("button", { name: "Supply of wind over time" });
+
+		// Act
+		fireEvent.click(screen.getByRole("gridcell", { name: /^5,500/ }), {
+			detail: 1,
+			...modifier,
+		});
+
+		// Assert
+		await new Promise((done) => setTimeout(done, 50));
+		expect(screen.queryByRole("region", { name: "wind" })).toBeNull();
+		expect(router.state.location.search).toEqual({ group: "carrier" });
+	},
+);
+
+test("a double-click on a series cell opens its panel, with one history entry", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	setUpPypsa();
+	recordReads(OVER_TIME);
+	const { router } = await open(`${NETWORK}/statistics?group=carrier`);
+	await screen.findByRole("button", { name: "Supply of wind over time" });
+	const entries = router.history.length;
+
+	// Act
+	await user.dblClick(screen.getByRole("gridcell", { name: /^5,500/ }));
+
+	// Assert
+	await screen.findByRole("region", { name: "wind" });
+	expect(router.history.length).toBe(entries + 1);
+});
+
 test("Escape in the series panel closes it and takes focus back to the series' cell", async () => {
 	// Arrange
 	setUpPypsa();
@@ -1410,8 +1504,11 @@ test("a filter that leaves out the open series' row closes its panel", async () 
 	await waitFor(() =>
 		expect(screen.queryByRole("region", { name: "wind" })).toBeNull(),
 	);
-	expect(router.state.location.search).toEqual({ group: "carrier" });
-	expect(router.history.length).toBe(entries);
+	expect(router.state.location.search).toEqual({
+		group: "carrier",
+		filter: { carrier: ["gas"] },
+	});
+	expect(router.history.length).toBe(entries + 1);
 });
 
 test.each([

@@ -64,25 +64,24 @@ import { Download, Sigma } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
+const NO_FILTERS: StatisticsFilters = {};
+
 export interface StatisticsTabProps {
 	project: string;
 	name: string;
 	// An earlier version, read only; the current one when undefined.
 	version?: string;
-	group: string | undefined;
-	series: StatisticsSeriesSearch | undefined;
-	onGroupChange: (group: string) => void;
-	onSeriesChange: (search: StatisticsSearch, replace?: boolean) => void;
+	search: StatisticsSearch;
+	// Merged into the address's search; a key set to undefined leaves it.
+	onSearchChange: (change: StatisticsSearch, replace?: boolean) => void;
 }
 
 export function StatisticsTab({
 	project,
 	name,
 	version,
-	group,
-	series,
-	onGroupChange,
-	onSeriesChange,
+	search,
+	onSearchChange,
 }: StatisticsTabProps) {
 	const { t } = useLingui();
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
@@ -96,10 +95,8 @@ export function StatisticsTab({
 						key={`${project}/${name}/${version ?? ""}/${network.data.results_run_id}`}
 						network={network.data}
 						earlier={version !== undefined}
-						group={group}
-						series={series}
-						onGroupChange={onGroupChange}
-						onSeriesChange={onSeriesChange}
+						search={search}
+						onSearchChange={onSearchChange}
 					/>
 					<CustomStatistics
 						key={`${project}/${name}/${network.data.version_id}/${network.data.results_run_id}/custom`}
@@ -162,20 +159,22 @@ function StatisticsTabState({
 function StatisticsTabBuiltIn({
 	network,
 	earlier,
-	group,
-	series,
-	onGroupChange,
-	onSeriesChange,
+	search: { group, series, filter },
+	onSearchChange,
 }: {
 	network: Network;
 	earlier: boolean;
-	group: string | undefined;
-	series: StatisticsSeriesSearch | undefined;
-	onGroupChange: (group: string) => void;
-	onSeriesChange: (search: StatisticsSearch, replace?: boolean) => void;
+	search: StatisticsSearch;
+	onSearchChange: (change: StatisticsSearch, replace?: boolean) => void;
 }) {
 	const { t, i18n } = useLingui();
-	const [filters, setFilters] = useState<StatisticsFilters>({});
+	const filters = filter ?? NO_FILTERS;
+	const setFilters = (next: SetStateAction<StatisticsFilters>) => {
+		const value = typeof next === "function" ? next(filters) : next;
+		onSearchChange({
+			filter: Object.keys(value).length === 0 ? undefined : value,
+		});
+	};
 	const built = useBuiltInStatistics(network, { group, filters });
 	const ready = built.stage === "ready" ? built : undefined;
 	const grid = useRef<DataGridHandle>(null);
@@ -224,7 +223,7 @@ function StatisticsTabBuiltIn({
 						?.focus()
 				}
 				onSeriesChange={(next, replace) =>
-					onSeriesChange({ group: built.shown, series: next }, replace)
+					onSearchChange({ group: built.shown, series: next }, replace)
 				}
 			/>
 		);
@@ -248,7 +247,8 @@ function StatisticsTabBuiltIn({
 								value={[ready.shown]}
 								onValueChange={(next) => {
 									const [chosen] = next;
-									if (chosen !== undefined) onGroupChange(chosen);
+									if (chosen !== undefined)
+										onSearchChange({ group: chosen, series: undefined });
 								}}
 							>
 								{tabGroupings(ready.measureKeys).map((each) => (
@@ -365,9 +365,14 @@ function StatisticsTabTable({
 	useEffect(() => {
 		if (settledWithout) latestChange.current(undefined, true);
 	}, [settledWithout]);
+	// A pointer's click leaves focus in the grid, where a copy or a range starts; a key, or
+	// an address, takes it to the panel.
+	const focusPanel = useRef(true);
 	const openSeries = useCallback(
-		({ measure, group }: MeasureSeries) =>
-			latestChange.current({ measure, row: [...group] }),
+		({ measure, group }: MeasureSeries, byKey: boolean) => {
+			focusPanel.current = byKey;
+			latestChange.current({ measure, row: [...group] });
+		},
 		[],
 	);
 	const [focusCell, setFocusCell] = useState<{
@@ -389,7 +394,8 @@ function StatisticsTabTable({
 			lastShown.current = (
 				JSON.parse(openedKey) as [string[], StatisticsSeriesSearch]
 			)[1];
-			panelCard.current?.focus();
+			if (focusPanel.current) panelCard.current?.focus();
+			focusPanel.current = true;
 			return;
 		}
 		const last = lastShown.current;
