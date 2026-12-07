@@ -664,15 +664,10 @@ export function DataGrid<TRow>({
 					? 0
 					: EMPTY_BODY
 				: count * api.getSizesForCurrentTheme().rowHeight;
-		// Measured, not counted: the pinned rows sit under a border, and a grid a pixel
-		// short shows a vertical scrollbar that narrows it into a horizontal one, whose
-		// height then makes room again, and round it goes.
 		const below =
-			pinned === 0
-				? 0
-				: root.current?.querySelector<HTMLElement>(
-						".ag-grid-pinned-bottom-rows-container",
-					)?.offsetHeight || pinned * api.getSizesForCurrentTheme().rowHeight;
+			root.current?.querySelector<HTMLElement>(
+				".ag-grid-pinned-bottom-rows-container",
+			)?.offsetHeight ?? 0;
 		setRowsHeight(header.offsetHeight + body + below + scrollbar);
 	};
 	const latestFit = useRef(fitToRows);
