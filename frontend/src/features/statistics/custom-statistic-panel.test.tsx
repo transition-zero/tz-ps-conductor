@@ -25,6 +25,7 @@ import { HttpResponse } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { RUN_POLL_MS } from "@/features/runs/constants";
+import { useCustomStatisticPanel } from "@/features/statistics/use-custom-statistic-panel";
 import { arrange, NETWORK } from "@/test/components";
 import { gridText } from "@/test/grid-text";
 import { storeInIndexedDb } from "@/test/indexed-db";
@@ -125,6 +126,10 @@ interface SetUp {
 	savedHold?: Promise<void>;
 	// A write answers once this settles.
 	writeHold?: Promise<void>;
+	// The write numbered `call` (from 0) answers once its entry settles.
+	writeHolds?: Promise<void>[];
+	// The current read of a network named "other" answers once this settles.
+	otherHold?: Promise<void>;
 }
 
 type Outcome = Pick<DerivedValueResult, "value" | "problem">;
@@ -143,6 +148,8 @@ function setUp({
 	calculate,
 	savedHold,
 	writeHold,
+	writeHolds = [],
+	otherHold,
 }: SetUp = {}) {
 	const network = arrange({
 		counts: {},
@@ -158,6 +165,8 @@ function setUp({
 		run: solved ? "run-1" : (null as string | null),
 		// The current network's read fails while this is set.
 		networkFails: false,
+		// The version's derived-values read fails while this is set.
+		savedFails: false,
 	};
 	const calls = {
 		checks: [] as NetworkDerivedValues[],
@@ -170,7 +179,8 @@ function setUp({
 			filter_keys: [],
 			measure_keys: ["carrier"],
 		}),
-		getGetNetworkMockHandler(({ request }) => {
+		getGetNetworkMockHandler(async ({ request, params }) => {
+			if (params.name === "other") await otherHold;
 			const asked = new URL(request.url).searchParams.get("version");
 			if (asked === null && state.networkFails)
 				throw problem(
@@ -213,14 +223,22 @@ function setUp({
 			};
 		}),
 		getGetNetworkDerivedValueResultsMockHandler(async () => {
+			// What the version holds when the read is asked, which a later write leaves as it was.
+			const asked = { version: state.version, derived: state.derived };
 			await savedHold;
 			const refusal = refuseSaved?.();
 			if (refusal !== undefined) throw refusal;
+			if (state.savedFails)
+				throw problem(
+					500,
+					"/problems/internal",
+					"The warehouse did not answer.",
+				);
 			return {
-				version_id: state.version,
+				version_id: asked.version,
 				authoring_run_id: "run-1",
 				timesteps: [],
-				derived_values: state.derived.map((each) => ({
+				derived_values: asked.derived.map((each) => ({
 					name: each.name,
 					expression: each.expression,
 					unit: each.unit ?? "",
@@ -287,6 +305,7 @@ function setUp({
 			const body = (await request.json()) as NetworkDerivedValues;
 			calls.writes.push({ ifMatch: request.headers.get("If-Match"), body });
 			await writeHold;
+			await writeHolds[calls.writes.length - 1];
 			const refusal = refuseWrite?.();
 			if (refusal !== undefined) throw refusal;
 			state.version = "v8";
@@ -1449,4 +1468,194 @@ test("the held statistics' errors stay listed while the edited text is checked a
 		).toHaveValue(`${SOLAR.expression} + 1`),
 	);
 	expect(within(dialog).getByRole("alert")).toBe(listed);
+});
+
+test("a save still being sent when Back discards the panel finishes without closing or unlocking a panel opened since", async () => {
+	// Arrange
+	const first = deferred();
+	const second = deferred();
+	const { calls } = setUp({ writeHolds: [first.held, second.held] });
+	const { router } = await openTab(`${NETWORK}/statistics`, true);
+	await act(async () => router.navigate({ href: NETWORK }));
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	const before = await addFromCard();
+	await fill(before, SOLAR);
+	await checked(before);
+	await userEvent.click(save(before));
+	await waitFor(() => expect(calls.writes).toHaveLength(1));
+	await act(async () => router.history.back());
+	await userEvent.click(
+		within(
+			await screen.findByRole("dialog", { name: "Discard your input?" }),
+		).getByRole("button", { name: "Discard" }),
+	);
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/statistics`),
+	);
+	await closed();
+	const after = await addFromTab();
+	await fill(after, { name: "Gas output", expression: "sum(Generator.p)" });
+	await checked(after);
+	await userEvent.click(save(after));
+	await waitFor(() => expect(calls.writes).toHaveLength(2));
+
+	// Act
+	first.release();
+
+	// Assert
+	expect(await screen.findByText("Custom statistic saved")).toBeVisible();
+	const open = await panel();
+	expect(within(open).getByRole("textbox", { name: "name" })).toHaveValue(
+		"Gas output",
+	);
+	expect(within(open).getByRole("textbox", { name: "name" })).toBeDisabled();
+	expect(within(open).getByRole("button", { name: "Close" })).toBeDisabled();
+	second.release();
+	await closed();
+});
+
+test("a check that refuses the text after the network moved on offers Reload, as the check reads the newest version", async () => {
+	// Arrange
+	const { calls, state } = setUp({
+		check: [
+			{
+				severity: "error",
+				message: "TechNode has no attribute flow_cap_max.",
+				position: 4,
+				end: 22,
+			},
+		],
+	});
+	await openOverview();
+	const dialog = await addFromCard();
+	state.version = "v8";
+	state.derived = [WIND_SHARE, OTHER_TAB];
+
+	// Act
+	await fill(dialog, SOLAR);
+
+	// Assert
+	expect(
+		await within(dialog).findByText("zonal changed since you opened it."),
+	).toBeVisible();
+	expect(save(dialog)).toBeDisabled();
+	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await waitFor(() =>
+		expect(
+			within(dialog).queryByText(/changed since you opened it/),
+		).toBeNull(),
+	);
+	await waitFor(() =>
+		expect(
+			calls.checks.at(-1)?.derived_values.map(({ name }) => name),
+		).toContain("Gas share"),
+	);
+});
+
+test("the name field takes the focus once the network is read, when the panel opened before it was", async () => {
+	// Arrange
+	const read = deferred();
+	setUp({ otherHold: read.held });
+	await openOverview();
+	act(() =>
+		useCustomStatisticPanel
+			.getState()
+			.open({ project: "gb", name: "other" }, "card"),
+	);
+	const dialog = await panel();
+	expect(within(dialog).queryByRole("textbox", { name: "name" })).toBeNull();
+
+	// Act
+	read.release();
+
+	// Assert
+	await waitFor(() =>
+		expect(within(dialog).getByRole("textbox", { name: "name" })).toHaveFocus(),
+	);
+});
+
+test("on a warehouse that keeps no versions, a save whose values cannot be read again says so, and Reload reads them", async () => {
+	// Arrange
+	const { calls, state } = setUp({ unversioned: true });
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+	state.savedFails = true;
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(calls.writes).toHaveLength(1));
+	expect(
+		await screen.findByText(
+			"Saved the custom statistic, but couldn't refresh the page.",
+		),
+	).toBeVisible();
+	await closed();
+	state.savedFails = false;
+	await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+	await waitFor(async () =>
+		expect(
+			within(
+				within(await card()).getByRole("list", { name: "Custom statistics" }),
+			)
+				.getAllByRole("listitem")
+				.at(-1),
+		).toHaveTextContent(`Solar output${SOLAR.expression}1,250MWh`),
+	);
+});
+
+test("on a warehouse that keeps no versions, a values read still in flight when the save lands is asked again, so the new statistic shows", async () => {
+	// Arrange
+	const saved = deferred();
+	const { calls } = setUp({ unversioned: true, savedHold: saved.held });
+	await openTab();
+	const dialog = await addFromTab();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+
+	// Act
+	await userEvent.click(save(dialog));
+	await waitFor(() => expect(calls.writes).toHaveLength(1));
+	saved.release();
+
+	// Assert
+	await closed();
+	const article = await within(
+		screen.getByRole("region", { name: "Custom statistics" }),
+	).findByRole("article", { name: "Solar output" });
+	await waitFor(() => expect(article).toHaveTextContent("1,250"));
+});
+
+test("a Preview asked before a Reload onto another version of the same solve is not worked out again until it is asked", async () => {
+	// Arrange
+	let refuse = true;
+	const { calls, state } = setUp({
+		live: false,
+		refuseWrite: () =>
+			refuse
+				? problem(412, "/problems/precondition-failed", "Changed.")
+				: undefined,
+	});
+	await openOverview();
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+	const preview = () =>
+		valueBox(dialog).getByRole("button", { name: "Preview" });
+	await userEvent.click(preview());
+	await valueBox(dialog).findByText("1,250");
+	await userEvent.click(save(dialog));
+	await within(dialog).findByText("zonal changed since you opened it.");
+	refuse = false;
+	state.version = "v9";
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	await waitFor(() => expect(preview()).toBeEnabled());
+	expect(calls.previews).toHaveLength(1);
 });

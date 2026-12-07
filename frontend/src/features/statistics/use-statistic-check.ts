@@ -37,6 +37,9 @@ export function useStatisticCheck(
 	check: ExpressionCheck;
 	others: { name: string; message: string }[];
 	canSave: boolean;
+	// The answer refuses the text or a held statistic.
+	refused: boolean;
+	answeredAt: number;
 	failed: boolean;
 	retry: () => void;
 } {
@@ -85,6 +88,10 @@ export function useStatisticCheck(
 			problems !== undefined &&
 			!problems.some(({ severity }) => severity === "error") &&
 			others.length === 0,
+		refused:
+			(problems?.some(({ severity }) => severity === "error") ?? false) ||
+			(current && others.length > 0),
+		answeredAt: query.dataUpdatedAt,
 		failed,
 		retry: () => void query.refetch(),
 	};

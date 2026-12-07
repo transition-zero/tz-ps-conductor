@@ -41,6 +41,7 @@ import { RefusalNotice } from "@/features/networks/refusal-notice";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import { useStaleReload } from "@/features/networks/use-stale-reload";
 import {
+	type DialogRefusal,
 	ifMatch,
 	networkOverviewQueryOptions,
 	refusalOf,
@@ -52,7 +53,6 @@ import { useCustomStatisticPanel } from "@/features/statistics/use-custom-statis
 import { useStatisticCheck } from "@/features/statistics/use-statistic-check";
 import { addCustomStatisticButton } from "@/features/statistics/utils";
 import { problemOf } from "@/lib/errors";
-import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	Drawer,
@@ -78,6 +78,7 @@ export function CustomStatisticPanel() {
 	const target = useCustomStatisticPanel((state) => state.target);
 	const opener = useCustomStatisticPanel((state) => state.opener);
 	const close = useCustomStatisticPanel((state) => state.close);
+	const session = useCustomStatisticPanel((state) => state.session);
 	const [unsaved, setUnsaved] = useState(false);
 	// Read when a navigation asks, which may come before the next render.
 	const unsavedNow = useRef(false);
@@ -95,7 +96,10 @@ export function CustomStatisticPanel() {
 		disabled: !unsaved,
 	});
 	const [asking, setAsking] = useState(false);
-	const [submitting, setSubmitting] = useState(false);
+	// The opening whose save is being sent; one sent before Back discarded its panel
+	// must not lock or close a panel opened since.
+	const [submittingIn, setSubmittingIn] = useState<number | null>(null);
+	const submitting = submittingIn === session;
 	// The drawer returns the focus after Discard; the question must not take it back.
 	const discarding = useRef(false);
 	const nameId = useId();
@@ -135,7 +139,12 @@ export function CustomStatisticPanel() {
 						<DrawerClose
 							disabled={submitting}
 							render={
-								<Button variant="ghost" size="icon" aria-label={t`Close`} />
+								<Button
+									id={`${nameId}-close`}
+									variant="ghost"
+									size="icon"
+									aria-label={t`Close`}
+								/>
 							}
 						>
 							<XIcon />
@@ -148,9 +157,13 @@ export function CustomStatisticPanel() {
 							name={target.name}
 							nameId={nameId}
 							onUnsavedChange={reportUnsaved}
-							onSubmittingChange={setSubmitting}
+							onSubmittingChange={(next) =>
+								setSubmittingIn((current) =>
+									next ? session : current === session ? null : current,
+								)
+							}
 							onCancel={requestClose}
-							onDone={close}
+							onDone={() => close(session)}
 						/>
 					)}
 				</DrawerContent>
@@ -213,22 +226,29 @@ function CustomStatisticLoader({
 
 // Resolves once the network is read again, so the card and the tab show the new
 // statistic as the panel closes.
-function refresh(queryClient: QueryClient, project: string, name: string) {
+async function refresh(
+	queryClient: QueryClient,
+	project: string,
+	name: string,
+) {
 	for (const queryKey of [
 		getListNetworkVersionsQueryKey(project, name),
 		getListAllNetworksQueryKey(),
 		getListNetworksQueryKey(project),
 	])
 		void queryClient.invalidateQueries({ queryKey });
-	// An unversioned warehouse reads the values under one key, which a save leaves as it was.
-	void invalidatePath(
-		queryClient,
-		getGetNetworkDerivedValueResultsQueryKey(project, name)[0],
-	);
-	return queryClient.invalidateQueries(
-		{ queryKey: getGetNetworkQueryKey(project, name) },
-		{ throwOnError: true },
-	);
+	// An unversioned warehouse reads the values under one key, which a save leaves as it
+	// was. A read of it still in flight with no data would be joined by the refetch and
+	// answer the list before the save, so it is cancelled first.
+	const values = [getGetNetworkDerivedValueResultsQueryKey(project, name)[0]];
+	await queryClient.cancelQueries({ queryKey: values });
+	await Promise.all([
+		queryClient.invalidateQueries({ queryKey: values }, { throwOnError: true }),
+		queryClient.invalidateQueries(
+			{ queryKey: getGetNetworkQueryKey(project, name) },
+			{ throwOnError: true },
+		),
+	]);
 }
 
 function CustomStatisticForm({
@@ -331,6 +351,19 @@ function CustomStatisticForm({
 	const unsaved = Object.values(values).some((each) => each.trim() !== "");
 	useEffect(() => onUnsavedChange(unsaved), [unsaved, onUnsavedChange]);
 	useEffect(() => () => onUnsavedChange(false), [onUnsavedChange]);
+	// The drawer opened before the network was read, so it gave the focus to Close or held
+	// it itself; the name field takes it now, unless the person has moved it.
+	useEffect(() => {
+		const field = document.getElementById(nameId);
+		const active = document.activeElement;
+		if (
+			active === null ||
+			active === document.body ||
+			active.id === `${nameId}-close` ||
+			active === field?.closest('[role="dialog"]')
+		)
+			field?.focus();
+	}, [nameId]);
 
 	const held = nameInUse(
 		values.name,
@@ -344,6 +377,8 @@ function CustomStatisticForm({
 		check,
 		others,
 		canSave: checked,
+		refused,
+		answeredAt,
 		failed: checkFailed,
 		retry: checkAgain,
 	} = useStatisticCheck(
@@ -351,11 +386,26 @@ function CustomStatisticForm({
 		base.derived,
 		values.expression,
 	);
+	// The check reads the network's newest version, so a refusal may come from a version
+	// past the one the save names: the network is read again to see.
+	useEffect(() => {
+		if (refused && answeredAt > 0)
+			void queryClient.invalidateQueries({
+				queryKey: getGetNetworkQueryKey(project, networkName),
+				exact: true,
+			});
+	}, [refused, answeredAt, queryClient, project, networkName]);
+	const moved =
+		base.version !== undefined &&
+		network.version_id != null &&
+		network.version_id !== base.version;
+	const shownRefusal: DialogRefusal | undefined =
+		refusal ?? (moved ? { stale: true } : undefined);
 	const canSave =
 		values.name.trim() !== "" &&
 		nameError === undefined &&
 		checked &&
-		!refusal?.stale &&
+		!shownRefusal?.stale &&
 		!reloading &&
 		!submitting;
 
@@ -396,10 +446,10 @@ function CustomStatisticForm({
 		>
 			<ScrollArea className="min-h-0 flex-1">
 				<div className="flex flex-col gap-5 p-4">
-					{refusal !== undefined && (
+					{shownRefusal !== undefined && (
 						<RefusalNotice
 							name={networkName}
-							refusal={refusal}
+							refusal={shownRefusal}
 							onReload={() => void reloadBase()}
 							busy={reloading || submitting}
 						/>
@@ -480,16 +530,18 @@ function CustomStatisticForm({
 									</li>
 								))}
 							</ul>
-							<Button
-								type="button"
-								variant="link"
-								size="xs"
-								className="px-0"
-								disabled={reloading || submitting}
-								onClick={() => void reloadBase()}
-							>
-								{t`Reload`}
-							</Button>
+							{!shownRefusal?.stale && (
+								<Button
+									type="button"
+									variant="link"
+									size="xs"
+									className="px-0"
+									disabled={reloading || submitting}
+									onClick={() => void reloadBase()}
+								>
+									{t`Reload`}
+								</Button>
+							)}
 						</div>
 					)}
 					<div className="grid grid-cols-2 gap-3">
@@ -602,9 +654,12 @@ function CustomStatisticPreview({
 	const [previewed, setPreviewed] = useState<{
 		expression: string;
 		runId: string | undefined;
+		version: string | undefined;
 	}>();
 	const isPreviewed =
-		previewed?.expression === expression && previewed.runId === runId;
+		previewed?.expression === expression &&
+		previewed.runId === runId &&
+		previewed.version === version;
 	// A failed read leaves the value to Preview.
 	const sized = saved.data !== undefined || saved.isError;
 	const live = saved.data?.is_live === true;
@@ -708,7 +763,7 @@ function CustomStatisticPreview({
 							}
 							onClick={() => {
 								if (isPreviewed) void calculation.refetch();
-								else setPreviewed({ expression, runId });
+								else setPreviewed({ expression, runId, version });
 							}}
 						>
 							{t`Preview`}
