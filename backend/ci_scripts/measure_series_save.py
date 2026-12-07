@@ -58,9 +58,18 @@ from tz_ps_datawarehouse import (
     build_persistence,
 )
 from tz_ps_datawarehouse.adapters.outbound import _series_files
-from tz_ps_models import ProjectModel, SeriesIndex, ValueQuery
+from tz_ps_models import (
+    Aggregate,
+    FilterCondition,
+    FilterOperator,
+    ProjectModel,
+    SeriesIndex,
+    ValueFilter,
+    ValueQuery,
+)
 
 from tz_ps_conductor.dependencies import build_object_store, get_network_file_formats
+from tz_ps_conductor.errors import QueryTooLargeError
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.network_file_formats import get_network_file_reader
 from tz_ps_conductor.project import Project
@@ -96,10 +105,12 @@ _READ_NAMES = (
     "one_series",
     "series_index",
     "chart_query",
+    "grouped_chart_query",
     "older_version",
     "one_load_series",
     "load_chart_query",
 )
+_CARRIER = "carrier"
 _READ_NAMES_AFTER_IMPORT = tuple(name for name in _READ_NAMES if name != "older_version")
 """The import leaves one version, so an older version is not there to read yet."""
 
@@ -144,28 +155,26 @@ def _build_parser() -> argparse.ArgumentParser:
         "--targets", default=",".join(str(target) for target in _DEFAULT_TARGET_MEGABYTES)
     )
     report.add_argument("--git-only", action="store_true")
-    _add_shared_arguments(report)
+    report.add_argument("--read-repeats", type=int, default=_DEFAULT_READ_REPEATS)
+    _add_sheet_arguments(report)
     run = commands.add_parser("run")
     run.add_argument("file", type=Path)
     run.add_argument("--target-megabytes", type=float, required=True)
-    _add_shared_arguments(run)
+    run.add_argument("--read-repeats", type=int, default=_DEFAULT_READ_REPEATS)
+    _add_sheet_arguments(run)
     digest = commands.add_parser("digest")
     digest.add_argument("file", type=Path)
     digest.add_argument("--target-megabytes", type=float, required=True)
     digest.add_argument("--warehouse", default="git", choices=_WAREHOUSE_NAMES)
-    digest.add_argument(
-        "--generators", default=",".join(str(count) for count in _DEFAULT_GENERATOR_COUNTS)
-    )
-    digest.add_argument("--changed-values", type=int, default=_DEFAULT_CHANGED_VALUES)
+    _add_sheet_arguments(digest)
     return parser
 
 
-def _add_shared_arguments(parser: argparse.ArgumentParser) -> None:
+def _add_sheet_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--generators", default=",".join(str(count) for count in _DEFAULT_GENERATOR_COUNTS)
     )
     parser.add_argument("--changed-values", type=int, default=_DEFAULT_CHANGED_VALUES)
-    parser.add_argument("--read-repeats", type=int, default=_DEFAULT_READ_REPEATS)
     parser.add_argument("--import-megabytes", type=float, default=None)
 
 
@@ -241,54 +250,50 @@ def _build_target_text(found: dict[str, Any]) -> str:
 
 
 def _measure_in_child(arguments: argparse.Namespace, target: float) -> dict[str, Any]:
-    command = [
-        sys.executable,
-        str(Path(__file__).resolve()),
-        "run",
-        str(arguments.file),
-        "--target-megabytes",
-        str(target),
-        "--generators",
-        arguments.generators,
-        "--changed-values",
-        str(arguments.changed_values),
-        "--read-repeats",
-        str(arguments.read_repeats),
-    ]
-    if arguments.import_megabytes is not None:
-        command += ["--import-megabytes", str(arguments.import_megabytes)]
-    finished = subprocess.run(command, capture_output=True, text=True, check=False)
-    if finished.returncode != 0:
-        raise RuntimeError(
-            f"{_build_megabytes_text(target)} failed: {finished.stdout}\n{finished.stderr}"
-        )
-    # Each child's own numbers reach the standard error stream, so a later failure keeps them.
-    sys.stderr.write(finished.stdout)
-    return dict(json.loads(finished.stdout))
+    return _run_child(
+        arguments,
+        target,
+        ["run", str(arguments.file), *_build_sheet_arguments(arguments, target)]
+        + ["--read-repeats", str(arguments.read_repeats)],
+    )
 
 
 def _digest_in_child(arguments: argparse.Namespace, target: float) -> dict[str, Any]:
-    """The same import and the same saves on the non-versioned backend, which keeps the
-    partition files git holds as blobs, so its digest is the cross-backend check."""
-    command = [
-        sys.executable,
-        str(Path(__file__).resolve()),
-        "digest",
-        str(arguments.file),
+    """The non-versioned backend keeps the partition files git holds as blobs, so its digest
+    is the cross-backend check."""
+    return _run_child(
+        arguments,
+        target,
+        ["digest", str(arguments.file), *_build_sheet_arguments(arguments, target)]
+        + ["--warehouse", "non_versioned"],
+    )
+
+
+def _build_sheet_arguments(arguments: argparse.Namespace, target: float) -> list[str]:
+    given = [
         "--target-megabytes",
         str(target),
-        "--warehouse",
-        "non_versioned",
         "--generators",
         arguments.generators,
         "--changed-values",
         str(arguments.changed_values),
     ]
+    if arguments.import_megabytes is not None:
+        given += ["--import-megabytes", str(arguments.import_megabytes)]
+    return given
+
+
+def _run_child(
+    arguments: argparse.Namespace, target: float, given: Sequence[str]
+) -> dict[str, Any]:
+    command = [sys.executable, str(Path(__file__).resolve()), *given]
     finished = subprocess.run(command, capture_output=True, text=True, check=False)
     if finished.returncode != 0:
         raise RuntimeError(
-            f"{_build_megabytes_text(target)} digest failed: {finished.stdout}\n{finished.stderr}"
+            f"{_build_megabytes_text(target)} {given[0]} failed: "
+            f"{finished.stdout}\n{finished.stderr}"
         )
+    # Each child's own numbers reach the standard error stream, so a later failure keeps them.
     sys.stderr.write(finished.stdout)
     return dict(json.loads(finished.stdout))
 
@@ -335,7 +340,7 @@ def _build_read_table(
     header = "| Read | " + " | ".join(measured) + " |"
     rows = [header, "| --- " * (len(measured) + 1) + "|"]
     for name in wanted:
-        cells = " | ".join(_build_read_text(found[key][name]) for found in measured.values())
+        cells = " | ".join(_build_read_text(found[key].get(name)) for found in measured.values())
         rows.append(f"| {name} | {cells} |")
     return f"## {title}\n\n" + "\n".join(rows)
 
@@ -350,7 +355,16 @@ def _build_digest_table(digests: Sequence[dict[str, Any]]) -> str:
             f"| {found['label']} | {found['warehouse']} | {found['values_held']} "
             f"| `{found['series_digest'][:16]}` |"
         )
-    return "## Every target answers the same values\n\n" + "\n".join(rows)
+    rows.append("")
+    rows.append(_build_agreement_text(digests))
+    return "## What a read of every value digests to\n\n" + "\n".join(rows)
+
+
+def _build_agreement_text(digests: Sequence[dict[str, Any]]) -> str:
+    found = {digest["series_digest"] for digest in digests}
+    if len(found) == 1:
+        return f"All {len(digests)} digests agree, so every row answers the same values."
+    return f"**The digests do not agree: {len(found)} of them over {len(digests)} rows.**"
 
 
 def _build_store_table(measured: dict[str, dict[str, Any]]) -> str:
@@ -383,7 +397,9 @@ def _build_answer_table(measured: dict[str, dict[str, Any]]) -> str:
     return "## What each target answers\n\n" + "\n".join(rows)
 
 
-def _build_read_text(read: dict[str, Any]) -> str:
+def _build_read_text(read: dict[str, Any] | None) -> str:
+    if read is None:
+        return "not measured"
     if read["error"] is not None:
         return str(read["error"])
     return f"{read['seconds']:.2f} s"
@@ -418,17 +434,18 @@ def _measure(arguments: argparse.Namespace) -> dict[str, Any]:
 
 
 def _measure_digest(arguments: argparse.Namespace) -> dict[str, Any]:
-    """Import and save under one target on one backend, then digest every value the
-    generator partition holds."""
     kind = WarehouseKind[arguments.warehouse.upper()]
     counts = _parse_counts(arguments.generators)
+    imported_at = _read_import_megabytes(arguments)
     with _open_project(kind) as (project, warehouse, _):
-        _series_files.TARGET_FILE_BYTES = int(arguments.target_megabytes * _MEGABYTE)
+        _series_files.TARGET_FILE_BYTES = int(imported_at * _MEGABYTE)
         _import_network(warehouse, arguments.file)
+        _series_files.TARGET_FILE_BYTES = int(arguments.target_megabytes * _MEGABYTE)
         names = _list_names(project, _GENERATORS)
         _write_sheets(project, names, counts, arguments.changed_values)
         return {
             "target_megabytes": arguments.target_megabytes,
+            "import_megabytes": imported_at,
             "warehouse": kind.value,
             "values_held": _calculate_values_held(project, _GENERATORS),
             "series_digest": _hash_series_values(project, _GENERATORS),
@@ -621,23 +638,72 @@ def _measure_reads(
 ) -> dict[str, dict[str, Any]]:
     reads = _build_reads(project, names)
     return {
-        read_name: _measure_seconds_or_report(reads[read_name], repeats) for read_name in wanted
+        name: _measure_seconds_or_report(reads[name], repeats) for name in wanted if name in reads
     }
 
 
 def _build_reads(project: Project, names: Sequence[str]) -> dict[str, Callable[[], Any]]:
     oldest = min(project.list_versions(_NETWORK), key=lambda version: version.version_number)
     loads = _list_names(project, _LOADS)
+    grouped = _build_grouped_chart(project)
     return {
         "one_series": lambda: _read_one_series(project, _GENERATORS, names[0], None),
         "series_index": lambda: project.get_series_index(_NETWORK),
         "chart_query": lambda: _read_chart_number(project, _GENERATORS),
+        **({} if grouped is None else {"grouped_chart_query": grouped}),
         "older_version": lambda: _read_one_series(
             project, _GENERATORS, names[0], oldest.version_id
         ),
         "one_load_series": lambda: _read_one_series(project, _LOADS, loads[0], None),
         "load_chart_query": lambda: _read_chart_number(project, _LOADS),
     }
+
+
+def _build_grouped_chart(project: Project) -> Callable[[], Any] | None:
+    """The Visualisation tab groups a chart by carrier, and the engine's cell limit refuses
+    that over every generator of a network this size, so this takes the largest carrier the
+    limit allows. None means no carrier of this network fits."""
+    for carrier in _list_carriers_by_size(project):
+        query = _build_carrier_chart_query(carrier)
+        if can_answer(project, query):
+            return lambda: project.read_grouped_values(_NETWORK, query)
+    return None
+
+
+def _list_carriers_by_size(project: Project) -> list[str]:
+    """Each carrier the generators hold, the largest first. A count of a filter reads the
+    filter's keys and no series values."""
+    answered = project.read_grouped_values(_NETWORK, _build_carrier_count_query())
+    counted = zip(answered.keys[0].values, answered.series[0].values, strict=True)
+    found = [(count or 0, carrier) for carrier, count in counted if carrier is not None]
+    return [carrier for _, carrier in sorted(found, reverse=True)]
+
+
+def _build_carrier_count_query() -> ValueQuery:
+    return ValueQuery(
+        group_by=(_CARRIER,),
+        aggregate=Aggregate.COUNT,
+        filter=ValueFilter(component_type="Generator"),
+    )
+
+
+def _build_carrier_chart_query(carrier: str) -> ValueQuery:
+    return ValueQuery(
+        expression=_GENERATORS.chart_expression.removeprefix("sum(").removesuffix(")"),
+        group_by=(_CARRIER,),
+        filter=ValueFilter(
+            component_type="Generator",
+            conditions=(FilterCondition(_CARRIER, FilterOperator.IN, (carrier,)),),
+        ),
+    )
+
+
+def can_answer(project: Project, query: ValueQuery) -> bool:
+    try:
+        project.read_grouped_values(_NETWORK, query)
+    except QueryTooLargeError:
+        return False
+    return True
 
 
 def _read_one_series(project: Project, address: SeriesSelection, name: str, version_id: Any) -> int:

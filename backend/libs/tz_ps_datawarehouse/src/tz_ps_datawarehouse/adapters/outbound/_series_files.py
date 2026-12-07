@@ -21,13 +21,12 @@ from typing import Any
 from tz_ps_models import SeriesIdentity
 
 TARGET_FILE_BYTES = 6 * 1024 * 1024
-"""The size a group is aimed at, which decides how many groups a partition holds and so how
-many a save rewrites.
+"""The size a group is aimed at, counted in value bytes rather than in stored bytes.
 
 ``tests/test_warehouse_memory.py`` limits what a whole-version read holds for each value,
-and a target of 4 MB breaks that limit. Change this only with a run of
-``backend/ci_scripts/measure_series_save.py`` and of that test.
-``docs/specs/2026-12-06-smaller-series-files-design.md`` holds the measurements."""
+and a target of 4 MB breaks that limit on macOS, the only system measured at any target.
+Change this only with a run of ``backend/ci_scripts/measure_series_save.py`` and of that
+test. ``docs/specs/2026-12-06-smaller-series-files-design.md`` holds the measurements."""
 
 BYTES_PER_VALUE = 8
 """What one stored value costs in a partition file, measured over the partitions this

@@ -65,8 +65,7 @@ _READ_BYTES_FOR_EACH_ADDED_VALUE = 16
 
 _MEASURED_MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE = 19.2
 """The higher of two runs on one Apple Silicon Mac, one for each kind, which measured 19.2 and
-19.0 bytes under the 6 MB group target. Under the one group a partition held before
-``_series_files.py``, the same Mac measured 18.5 and 18.8."""
+19.0 bytes under the 6 MB group target."""
 
 _MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE = 24
 """Raise it only with a new measurement in ``_MEASURED_MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE``."""
