@@ -2425,7 +2425,9 @@ export async function takeDraftWrites(
 	return true;
 }
 
-// Puts back a retirement mark `takeDraftWrites` cleared, for a rename that was not made.
+/**
+ * Puts back a retirement mark `takeDraftWrites` cleared, for a rename that was not made.
+ */
 export function markRetired(project: string, network: string): Promise<void> {
 	const key = draftKey(project, network);
 	return holdUnload(
@@ -2451,8 +2453,10 @@ async function readAgain(key: string) {
 	if (found !== undefined && begun === generation) confirm(key, found);
 }
 
-// Takes every change this tab has not yet stored out of the draft, for a tab that
-// stops writing it. Answers how many edits it took.
+/**
+ * Takes every change this tab has not yet stored out of the draft, for a tab that stops
+ * writing it. Answers how many edits it took.
+ */
 export function dropUnstored(project: string, network: string): number {
 	const key = draftKey(project, network);
 	const left = (logs.get(key) ?? []).filter((operation) => !operation.writing);

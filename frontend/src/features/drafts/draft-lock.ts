@@ -938,8 +938,10 @@ export async function takeOverDraft(
 	}
 }
 
-// Why this tab may not start a save, Re-apply or rename of the network: it reads the
-// draft, or is letting go of its lock.
+/**
+ * Why this tab may not start a save, Re-apply or rename of the network: it reads the
+ * draft, or is letting go of its lock.
+ */
 export function handoverRefusal(
 	project: string,
 	network: string,
@@ -1234,10 +1236,12 @@ export async function holdProject<T>(
 	return holdAll(networks);
 }
 
-// A rename's hold of the new name's lock, kept through the rename and the move: `token`
-// is the fence the move checks. `handOff` leaves the claim that follows the rename
-// ADOPT_MS to adopt it; `cancel` lets it go at once. A `cancel` before `handOff` is a
-// rename that was not made: a retirement mark the hold's fence cleared is put back.
+/**
+ * A rename's hold of the new name's lock, kept through the rename and the move: `token`
+ * is the fence the move checks. `handOff` leaves the claim that follows the rename
+ * ADOPT_MS to adopt it; `cancel` lets it go at once. A `cancel` before `handOff` is a
+ * rename that was not made: a retirement mark the hold's fence cleared is put back.
+ */
 export interface Reserving {
 	token?: string;
 	cancel: () => void;
@@ -1246,7 +1250,7 @@ export interface Reserving {
 
 export type Reservation = "taken" | "refused" | Reserving;
 
-// A move no hold of the new name's lock governs.
+/** A move no hold of the new name's lock governs. */
 export const unreserved: Reserving = { cancel: () => {}, handOff: () => {} };
 
 /**
@@ -1447,13 +1451,13 @@ onSuperseded(async (key, over) => {
 	);
 });
 
-// Tests wait on this, as the draft bar waits for the lock to answer before it draws.
+/** Tests wait on this, as the draft bar waits for the lock to answer before it draws. */
 export async function draftLocksDecided(): Promise<void> {
 	for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
 	await Promise.all([...claims.values()].map((claim) => claim.deciding));
 }
 
-// Tests call this, as a page load starts with no lock asked for.
+/** Tests call this, as a page load starts with no lock asked for. */
 export function forgetDraftLocks(): void {
 	for (const claim of claims.values()) {
 		claim.queued?.abort();
