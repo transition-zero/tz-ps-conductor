@@ -60,6 +60,7 @@ from tz_ps_datawarehouse import (
     build_persistence,
 )
 from tz_ps_datawarehouse.adapters.outbound import _series_files
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_models import (
     Aggregate,
     FilterCondition,
@@ -886,7 +887,10 @@ def _read_current_commit(root: Path) -> str:
 
 def _run_git(root: Path, *arguments: str) -> str:
     finished = subprocess.run(
-        ["git", "-C", str(root), *arguments], capture_output=True, text=True, check=True
+        _git._build_git_command(["-C", str(root), *arguments]),
+        capture_output=True,
+        text=True,
+        check=True,
     )
     return finished.stdout
 

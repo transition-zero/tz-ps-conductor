@@ -13,12 +13,12 @@ from pathlib import Path, PurePosixPath
 from shutil import copytree, rmtree
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Generic, NamedTuple, Protocol, TypeVar
+from urllib.parse import unquote
 
 try:
     import resource
 except ImportError:  # Windows has no descriptor limit of this kind.
     resource = None  # type: ignore[assignment]
-from urllib.parse import unquote
 
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
@@ -75,13 +75,11 @@ _PARAMETERS = "parameters"
 _PARTITION_BY = ("component_type", "attribute")
 
 _DUCKDB_OPEN_FILES = 100
-"""DuckDB's own default for ``partitioned_write_max_open_files``, which the limit never
-goes below, so a save is never worse off than it was without one."""
+"""DuckDB's own default for ``partitioned_write_max_open_files``."""
 
 _PARTITION_FLUSH_ROWS = 122_880
 """DuckDB's own parquet row group size. The default, 524,288 rows, holds four times as many
 rows of each partition in each thread before it writes them."""
-
 
 _IDENTITY_COLUMNS = ("component_type", "component_name", "attribute")
 
@@ -709,17 +707,11 @@ _GROUP_PLAN = "series_group_plan"
 
 
 def _calculate_open_files(group_plan: GroupPlan, identities: Collection[SeriesIdentity]) -> int:
-    """One writer for each file the ``COPY`` writes, bounded by the descriptors this
-    process may open.
-
-    DuckDB closes an idle writer once the ``COPY`` holds this many files open, and writes
-    another file for a group whose rows arrive again, which no later save joins back
-    (#3155). Each open writer holds a descriptor, so a plan above the budget keeps the
-    budget and splits some groups rather than losing the save: measured on macOS, a save
-    of 300 groups under a soft limit of 256 raised ``Too many open files`` at a limit of
-    256 and wrote one file for each group at 248."""
+    """DuckDB closes an idle writer once the ``COPY`` holds this many files open and
+    writes a second file for a group whose rows arrive again, and each open writer holds a
+    file descriptor, so the count is held between DuckDB's own default and the budget."""
     files = _calculate_files_to_write(group_plan, identities)
-    return max(_DUCKDB_OPEN_FILES, min(files, _calculate_descriptor_budget()))
+    return max(_DUCKDB_OPEN_FILES, min(files, _read_descriptor_budget()))
 
 
 def _calculate_files_to_write(group_plan: GroupPlan, identities: Collection[SeriesIdentity]) -> int:
@@ -731,7 +723,7 @@ def _calculate_files_to_write(group_plan: GroupPlan, identities: Collection[Seri
     )
 
 
-def _calculate_descriptor_budget() -> int:
+def _read_descriptor_budget() -> int:
     """Half of this process's descriptors, which leaves the rest for the source parquet,
     the database, git and the files the caller holds."""
     if resource is None:

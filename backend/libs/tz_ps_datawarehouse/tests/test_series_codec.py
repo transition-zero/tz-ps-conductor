@@ -7,6 +7,11 @@ from copy import deepcopy
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+try:
+    import resource
+except ImportError:  # Windows has no descriptor limit of this kind.
+    resource = None  # type: ignore[assignment]
+
 import duckdb
 import numpy as np
 import pytest
@@ -127,6 +132,11 @@ def _short() -> tuple[float, ...]:
 _KEEPS_A_SHORT_SERIES = 512
 """An inline limit a deployment may set. The default keeps no series in the document, so a
 test of the inline form names the limit it needs."""
+
+
+_ONLY_WITH_A_DESCRIPTOR_LIMIT = pytest.mark.skipif(
+    resource is None, reason="Windows has no descriptor limit of this kind."
+)
 
 
 class TestSplitting:
@@ -843,31 +853,48 @@ class TestTheOpenFileLimit:
 
         assert _calculate_files_to_write(plan, [_GAS_P, *plan.groups]) == 1
 
-    def test_a_plan_above_the_budget_keeps_the_budget(
+    @_ONLY_WITH_A_DESCRIPTOR_LIMIT
+    def test_a_plan_above_the_budget_keeps_half_the_soft_limit(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Each open writer holds a file descriptor, so a plan the process has no
         descriptors for splits some groups rather than losing the save."""
         # Arrange
-        monkeypatch.setattr(f"{_CODEC}._calculate_descriptor_budget", lambda: 120)
+        _hold_the_descriptor_limit_to(monkeypatch, 256)
         plan = _build_plan_over_groups(300)
 
         # Act, Assert
-        assert _calculate_open_files(plan, list(plan.groups)) == 120
+        assert _calculate_open_files(plan, list(plan.groups)) == 128
 
+    @_ONLY_WITH_A_DESCRIPTOR_LIMIT
     def test_the_limit_never_goes_under_duckdbs_own(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """DuckDB opens 100 without being told, so a small budget must not make a save
-        worse off than no limit at all."""
         # Arrange
-        monkeypatch.setattr(f"{_CODEC}._calculate_descriptor_budget", lambda: 8)
+        _hold_the_descriptor_limit_to(monkeypatch, 128)
         plan = _build_plan_over_groups(300)
 
         # Act, Assert
         assert _calculate_open_files(plan, list(plan.groups)) == 100
 
+    @_ONLY_WITH_A_DESCRIPTOR_LIMIT
+    def test_an_unlimited_process_keeps_the_count_its_plan_asks_for(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Linux spells an unlimited soft limit as -1, which halves to a budget under one
+        file."""
+        # Arrange
+        monkeypatch.setattr(resource, "RLIM_INFINITY", -1)
+        _hold_the_descriptor_limit_to(monkeypatch, -1)
+        plan = _build_plan_over_groups(300)
+
+        # Act, Assert
+        assert _calculate_open_files(plan, list(plan.groups)) == 300
+
+
+def _hold_the_descriptor_limit_to(monkeypatch: pytest.MonkeyPatch, soft: int) -> None:
+    monkeypatch.setattr(resource, "getrlimit", lambda _: (soft, soft))
+
 
 def _record_the_statements(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Every statement the write runs, in order."""
     statements: list[str] = []
     _wrap_the_openers(monkeypatch, lambda connection: _RecordingConnection(connection, statements))
     return statements

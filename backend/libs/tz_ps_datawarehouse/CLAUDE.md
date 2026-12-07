@@ -45,6 +45,10 @@ storage rules other packages can break.
   document does not name,** because `write_handover` copies every row of every partition
   file. A change of components keeps them only when `is_kept_in_place` says so: it
   renames no series held in parquet, and drops none from a partition it still names.
+- **A save's partitioned `COPY` sets `partitioned_write_max_open_files`, from
+  `_series_codec._calculate_open_files`.** Left at DuckDB's default of 100, a save over
+  more groups than that writes a second file for a group it comes back to, and no later
+  save joins the two back.
 - **Do not add an `ORDER BY` to make stored parquet byte-stable:** it costs the write its
   parallel speed.
 - **The record lock guards one call, never two.** `_paths.record_lock` makes one call's

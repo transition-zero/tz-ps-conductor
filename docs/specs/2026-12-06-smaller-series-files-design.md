@@ -58,8 +58,8 @@ issue's machine ran under a load average of 8 to 12. The issue measured the dial
 `backend/libs/tz_ps_datawarehouse/src/tz_ps_datawarehouse/adapters/outbound/_series_files.py`
 is the size a group of a partition is aimed at. It was 32 MB. It is now 6 MB.
 
-One other thing changes, the open-file limit a save sets, which **A save holds open
-every file it writes** below covers. `calculate_group_count` already takes the group count from the
+One other thing changes, the open-file limit a save sets, which **A save holds open every
+file it writes** below covers. `calculate_group_count` already takes the group count from the
 partition's size, so a smaller target splits a partition into more groups, each holding
 fewer series. A change of `k` components still reaches about `g * (1 - (1 - 1/g)^k)` of the
 `g` groups. Each group now holds about a fifth of the series it held. No reader
@@ -133,9 +133,12 @@ the save rewrote with the bytes it already held is in none of them. The groups c
 counts the distinct groups those files belong to. Store growth is measured apart from
 them, as the size of the `.git` directory before and after the save.
 
-**Two cells of this table are the behaviour before #3155.** The run that filled it left
-DuckDB's open-file limit at its default of 100, so the two saves over more groups than that
-wrote more files than groups: 136 files for 112 groups at 4 MB, and 349 for 170 at 1 MB.
+**The 4 MB and 1 MB rows of this table are the behaviour before #3155.** The run that
+filled it left DuckDB's open-file limit at its default of 100, so the two saves over more
+groups than that wrote more files than groups: 136 files for 112 groups at 4 MB, and 349 for
+170 at 1 MB. Those two saves also left the layout that every later figure at 4 MB and at 1
+MB was measured on, the times, the bytes, the store growth and the reads after the saves
+included.
 The save now holds open one writer for each file its plan asks for, so each of those groups
 is one file. A single-save run at 4 MB measured 112 files for 112 groups, and the paired
 runs under **A save holds open every file it writes** measure the same change at 143
@@ -340,8 +343,12 @@ the script, about 40 lines, and a new run of every measurement above.
   1.337 s against 1.334 s after the saves; and one generator's series at the oldest version,
   0.168 s against 0.163 s, which only the reads after the saves cover.
 
-The first save after the upgrade leaves one file for each group, as **A save holds open
-every file it writes** measures, so no read here is of a split partition.
+No read at 32 MB or at 6 MB is of a partition the open-file limit split. Every save of
+those two targets wrote 84 groups or fewer, under DuckDB's default of 100, and the first
+save after the upgrade leaves one file for each group, as **A save holds open every file it
+writes** measures. The 6 MB import leaves 98 files for 97 generator groups, because one
+group holds more values than one part, and the reads at 4 MB and at 1 MB are of the split
+layout the paragraph above describes.
 
 The owner therefore has a trade to weigh: a sheet of 23 generators writes 77.6 MB rather
 than 258.5 MB, and two chart reads measure about 3 percent slower.
@@ -362,8 +369,8 @@ than 258.5 MB, and two chart reads measure about 3 percent slower.
   of each other. Its chart over the whole generator partition takes 3.26 s after the saves
   against 2.85 s to 2.92 s at the others, and 3.01 s against 2.78 s to 2.81 s on the
   import's layout. Its import takes 12.4 s against 8.3 s. It stores the generator
-  partition as 577 groups, which is over the descriptor budget a save of 577 open writers
-  would need on a machine whose soft limit is 256. No command that
+  partition as 577 groups, which asks a save for 577 open writers, where a soft limit of 256
+  gives a budget of 128. No command that
   measured the grouped chart reached 1 MB inside the two hours a background run is given,
   so that read has no 1 MB figure. Nothing here measures the memory it holds.
 
@@ -413,11 +420,12 @@ more than one group at the new target changes its count and does not carry. The 
 series save on a network stored under the old target rewrites each of those whole, once.
 
 Measured by importing `elec.nc` under the old 32 MB target and saving under the new 6 MB
-one. A sheet of one generator took 9.38 s. It rewrote all 143 groups as 143 files and
-675.5 MB, and grew the git store by 677.9 MB. The same save on the code before #3155 took
-14.83 s and wrote those 143 groups as 1,236 files. The same saves on a network imported at 6 MB took 2.49 s, 3.19 s and
-6.17 s. That run digests to the same values as every other target, so for the values no
-sheet wrote it answers what the same import and saves answer at every other target. Both
+one. A sheet of one generator rewrote all 143 groups as 143 files and 675.5 MB, and grew the
+git store by 677.9 MB. The same save on the code before #3155 wrote those 143 groups as
+1,236 files. Neither figure holds a time: **A save holds open every file it writes** says
+why one timing each separates nothing. That run digests to the same values as every other
+target, so for the values no sheet wrote it answers what the same import and saves answer at
+every other target. Both
 digests are taken after the fourth save, so neither is compared against the version the
 import left. Two partitions that first save also rewrites, the load and the storage unit
 ones, are not digested at all.

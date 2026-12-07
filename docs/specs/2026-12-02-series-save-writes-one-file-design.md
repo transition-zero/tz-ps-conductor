@@ -64,9 +64,8 @@ so an import now writes a group of about the mean size as one file. A save copie
 unchanged series of each group it rewrites through one partitioned `COPY`, which holds a
 writer open for each file that plan asks for, so each group is one file (#3155). A plan
 above the process's descriptor budget keeps the budget, and some of its groups are then
-more than one file. The group is what a save carries or writes again, whichever it is. The
-count is
-there because two counts give the same groups for different series: a file written under
+more than one file. The group is what a save carries or writes again, whichever it is.
+The count is there because two counts give the same groups for different series: a file written under
 one count holds other rows than the same group under another count, so a save reads the
 count from the name and carries no file of another count.
 

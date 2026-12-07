@@ -797,10 +797,6 @@ agreement on the parquet; the solver's use of DuckDB binds that solver alone.
 - **A partitioned `COPY` sets `partitioned_write_flush_threshold` to 122,880 rows**,
   DuckDB's own row group size. At the default a write of ten million values held about 18
   bytes more for each value.
-- **A partitioned `COPY` that writes series groups also sets
-  `partitioned_write_max_open_files` to the number of files it writes.** At DuckDB's
-  default of 100 a save over more groups than that closes a writer and writes a second file
-  for a group it comes back to, and no later save joins the two back.
 - **An inline series spells a non-finite number as a string** of `NON_FINITE_BY_SPELLING`,
   whatever spelling the stored document held: a bare `NaN` token and `null` read back, and
   the next write spells them as strings.
