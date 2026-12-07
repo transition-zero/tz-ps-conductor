@@ -59,7 +59,7 @@ export function NetworkOverview({
 					{version === undefined && <ImportedTile network={network} />}
 					<NetworkCard network={network} version={version} />
 					<StatisticsCard
-						key={`${project}/${name}/${version ?? ""}/${network.version_id}/${network.results_run_id}`}
+						key={`${project}/${name}/${version ?? ""}/${network.results_run_id}`}
 						network={network}
 						version={version}
 					/>

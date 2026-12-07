@@ -73,7 +73,7 @@ export function StatisticsTab({
 			{network.data !== undefined ? (
 				<>
 					<StatisticsTabBuiltIn
-						key={`${project}/${name}/${network.data.version_id}`}
+						key={`${project}/${name}/${version ?? ""}/${network.data.results_run_id}`}
 						network={network.data}
 						earlier={version !== undefined}
 						group={group}

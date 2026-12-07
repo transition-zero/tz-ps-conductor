@@ -1425,6 +1425,56 @@ test("on a warehouse that holds one version, a save does not wait on the version
 	);
 });
 
+test("a save keeps the card's grouping", async () => {
+	// Arrange
+	setUp();
+	await openOverview();
+	await userEvent.click(
+		within(await card()).getByRole("button", { name: "Component type" }),
+	);
+	const dialog = await addFromCard();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await closed();
+	await within(
+		within(await card()).getByRole("list", { name: "Custom statistics" }),
+	).findByText(SOLAR.expression);
+	expect(
+		within(await card()).getByRole("button", { name: "Component type" }),
+	).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a save keeps the tab's filters", async () => {
+	// Arrange
+	setUp();
+	await openTab();
+	await userEvent.click(
+		await screen.findByRole("combobox", { name: "Carrier" }),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: "wind" }));
+	await userEvent.keyboard("{Escape}");
+	const dialog = await addFromTab();
+	await fill(dialog, SOLAR);
+	await checked(dialog);
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await closed();
+	await within(
+		screen.getByRole("region", { name: "Custom statistics" }),
+	).findByRole("article", { name: "Solar output" });
+	expect(screen.getByRole("combobox", { name: "Carrier" })).toHaveTextContent(
+		"wind",
+	);
+});
+
 test("going back with input asks first: Keep editing stays, and Discard leaves and closes the panel", async () => {
 	// Arrange
 	setUp();
