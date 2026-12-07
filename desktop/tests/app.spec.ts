@@ -938,6 +938,31 @@ test("opens the main window where it was closed", async () => {
 	expect(reopened).toEqual(moved);
 });
 
+test("opens the main window at the default size when its title bar was off every display", async () => {
+	// Arrange
+	const probe = await launch();
+	const area = await probe.app.evaluate(
+		({ screen }) => screen.getPrimaryDisplay().workArea,
+	);
+	await probe.app.close();
+	const mainWindow = {
+		x: area.x + 20,
+		y: area.y - 300,
+		width: 1000,
+		height: 700,
+	};
+
+	// Act
+	const reopened = await launch({}, { preferences: { mainWindow } });
+	const bounds = await reopened.app.evaluate(({ BrowserWindow }) =>
+		BrowserWindow.getAllWindows()[0]?.getBounds(),
+	);
+	await reopened.app.close();
+
+	// Assert
+	expect(bounds?.width).not.toBe(mainWindow.width);
+});
+
 test("a packaged app keeps its projects in the PostgreSQL database its config names, and solves with DuckDB downloading nothing", async () => {
 	// desktop.yml sets it to the runner's own server, with PGPASSWORD beside it.
 	const url = process.env.DESKTOP_POSTGRESQL_URL;

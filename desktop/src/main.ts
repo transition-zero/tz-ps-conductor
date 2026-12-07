@@ -80,6 +80,8 @@ const DEV_DOCK_ICON = path.join(
 	"build",
 	"icon-mac.png",
 );
+// Pixels of title bar left on a display for the user to drag.
+const GRAB_MARGIN = 100;
 const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 const CHANNEL_NAMES: Record<UpdateChannel, string> = {
 	stable: "Stable",
@@ -1060,16 +1062,17 @@ function run(): void {
 
 	function createWindow(): BrowserWindow {
 		const saved = preferences.mainWindow;
-		// Off every display, e.g. on a monitor since unplugged; macOS moves it back, Windows does not.
+		// The title bar must be on a display, else it cannot be dragged back: e.g. on a monitor
+		// since unplugged; macOS moves it back, Windows does not.
 		const onScreen = screen
 			.getAllDisplays()
 			.some(
 				({ workArea: area }) =>
 					saved !== undefined &&
-					saved.x < area.x + area.width &&
-					area.x < saved.x + saved.width &&
-					saved.y < area.y + area.height &&
-					area.y < saved.y + saved.height,
+					saved.x + GRAB_MARGIN < area.x + area.width &&
+					area.x + GRAB_MARGIN < saved.x + saved.width &&
+					area.y <= saved.y &&
+					saved.y < area.y + area.height - GRAB_MARGIN,
 			);
 		const created = new BrowserWindow({
 			title: PRODUCT_NAME,
