@@ -4,6 +4,7 @@ import type {
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { type ReactNode, useId } from "react";
+import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { AddCustomStatistic } from "@/features/statistics/add-custom-statistic";
 import { CustomStatistic } from "@/features/statistics/custom-statistic";
@@ -21,8 +22,13 @@ export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
 	const { t } = useLingui();
 	const headingId = useId();
 	const saved = network.derived_values ?? [];
+	const access = useDraftAccessOf({
+		project: network.project,
+		name: network.name,
+	});
+	const edits = !earlier && (access === undefined || access === "writer");
 	const { results } = useDerivedValueResults(network);
-	const actions = earlier
+	const actions = !edits
 		? undefined
 		: (name: string) => (
 				<CustomStatisticActions
@@ -115,7 +121,7 @@ export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
 				<h2 id={headingId} className="font-semibold text-lg">
 					{t`Custom statistics`}
 				</h2>
-				{!earlier && (
+				{edits && (
 					<AddCustomStatistic
 						project={network.project}
 						name={network.name}

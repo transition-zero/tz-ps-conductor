@@ -438,6 +438,8 @@ test("Shift+F10 on a deleted row's name opens its menu, so Restore row is reache
 
 	// Act
 	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+	const menu = await screen.findByRole("menu");
+	await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
 	const restore = await screen.findByRole("menuitem", { name: "Restore row" });
 	act(() => restore.focus());
 	await userEvent.keyboard("{Enter}");

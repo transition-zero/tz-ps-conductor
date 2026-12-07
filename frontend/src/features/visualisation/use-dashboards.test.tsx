@@ -68,6 +68,15 @@ beforeEach(() => {
 	);
 });
 
+// The network has no types, so a chart's editor closes; a Markdown card's stays open.
+const NOTES: Card = {
+	kind: "markdown",
+	id: "notes",
+	cols: 6,
+	rows: 1,
+	markdown: "# Notes",
+};
+
 const writes = () =>
 	dashboards.state.requests.filter(({ method }) => method === "PUT");
 
@@ -282,19 +291,24 @@ test("the first change saves the starting views in order, then the change, and t
 test("an encoded link to a card on a starting view opens the view saved from it", async () => {
 	// Arrange
 	dashboards = dashboardsServer([
-		{ id: "d1", name: "Summary", cards: OVERVIEW_CARDS, layout: "default" },
+		{
+			id: "d1",
+			name: "Summary",
+			cards: [...OVERVIEW_CARDS, NOTES],
+			layout: "default",
+		},
 	]);
 	server.use(...dashboards.handlers);
 
 	// Act
 	const { router } = await renderWithRouter({
-		initialLocation: `${PAGE}/%64efault/cards/demand-by-bus?tab=filters`,
+		initialLocation: `${PAGE}/%64efault/cards/notes?tab=filters`,
 	});
 
 	// Assert
 	await waitFor(() =>
 		expect(router.state.location.href).toBe(
-			`${PAGE}/d1/cards/demand-by-bus?tab=filters`,
+			`${PAGE}/d1/cards/notes?tab=filters`,
 		),
 	);
 });
@@ -321,20 +335,25 @@ test("the starting Results of an unsolved network opens Overview", async () => {
 test("a link to a starting view, and to a card on it, opens the view saved from it", async () => {
 	// Arrange
 	dashboards = dashboardsServer([
-		{ id: "d1", name: "Summary", cards: INPUT_CARDS, layout: "default" },
+		{
+			id: "d1",
+			name: "Summary",
+			cards: [...INPUT_CARDS, NOTES],
+			layout: "default",
+		},
 		{ id: "d2", cards: [], ...STARTING.results },
 	]);
 	server.use(...dashboards.handlers);
 
 	// Act
 	const { router } = await renderWithRouter({
-		initialLocation: `${PAGE}/default/cards/demand?tab=filters`,
+		initialLocation: `${PAGE}/default/cards/notes?tab=filters`,
 	});
 
 	// Assert
 	await waitFor(() =>
 		expect(router.state.location.href).toBe(
-			`${PAGE}/d1/cards/demand?tab=filters`,
+			`${PAGE}/d1/cards/notes?tab=filters`,
 		),
 	);
 	// The editor is open over the dashboard, so its tabs are hidden from the tree.

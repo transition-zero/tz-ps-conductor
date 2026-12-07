@@ -676,7 +676,10 @@ export function DataGrid<TRow>({
 					? 0
 					: EMPTY_BODY
 				: count * api.getSizesForCurrentTheme().rowHeight;
-		const below = pinned * api.getSizesForCurrentTheme().rowHeight;
+		const below =
+			root.current?.querySelector<HTMLElement>(
+				".ag-grid-pinned-bottom-rows-container",
+			)?.offsetHeight ?? 0;
 		setRowsHeight(header.offsetHeight + body + below + scrollbar);
 	};
 	const latestFit = useRef(fitToRows);

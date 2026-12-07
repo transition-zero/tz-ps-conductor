@@ -750,7 +750,7 @@ test("the toast does not count a change another tab's draft already holds", asyn
 	);
 });
 
-test("the toast counts what the draft took, not what the preview planned", async () => {
+test("an import over another tab's write it has not heard of adds nothing, and its toast counts nothing", async () => {
 	// Arrange
 	await open();
 	const dialog = await upload(
@@ -780,7 +780,11 @@ test("the toast counts what the draft took, not what the preview planned", async
 	);
 
 	// Assert
-	expect(await screen.findByText(/solar_floor was not added/)).toBeVisible();
+	expect(
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
+		),
+	).toBeVisible();
 	expect(toasts.mock.calls.map(([options]) => options.title)).not.toContain(
 		"1 custom constraint in your draft",
 	);

@@ -971,7 +971,7 @@ test("Back to a search the box wrote shows it again and keeps it", async () => {
 test("deleting a whole first page stays on the first page", async () => {
 	// Arrange
 	projects = Array.from({ length: 110 }, (_, i) => project(`p${i + 1}`, i));
-	const { release } = holdDeletes();
+	const { release, deleted } = holdDeletes();
 	const { router } = await openTable();
 	await screen.findByText("1–48 of 110");
 	await userEvent.click(
@@ -987,6 +987,7 @@ test("deleting a whole first page stays on the first page", async () => {
 	release();
 
 	// Assert
+	await waitFor(() => expect(deleted).toHaveLength(48));
 	expect(await screen.findByText("1–48 of 62")).toBeVisible();
 	expect(router.state.location.search).toEqual({});
 });

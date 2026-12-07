@@ -79,6 +79,8 @@ from tz_ps_http.segments import STORED_VERSION_PATTERN
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepDescription
 
 PROBLEM_JSON = "application/problem+json"
+MAX_PAGE_LIMIT = 200
+"""The most rows one page of a listing holds, over HTTP and through an MCP tool."""
 
 ComponentBody = dict[str, Any]
 """One component as it travels on the wire, keyed by attribute name."""

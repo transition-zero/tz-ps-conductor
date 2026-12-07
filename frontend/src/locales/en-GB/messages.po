@@ -72,6 +72,21 @@ msgstr "{0, plural, one {{1} of # column matched} other {{2} of # columns matche
 msgid "{0, plural, one {{inUse} is already in use, so nothing was added.} other {{inUse} are already in use, so nothing was added.}}"
 msgstr "{0, plural, one {{inUse} is already in use, so nothing was added.} other {{inUse} are already in use, so nothing was added.}}"
 
+#. placeholder {0}: names.length
+#: src/features/networks/delete-networks-bar.tsx
+msgid "{0, plural, one {{list} was left: another tab has it open.} other {{list} were left: other tabs have them open.}}"
+msgstr "{0, plural, one {{list} was left: another tab has it open.} other {{list} were left: other tabs have them open.}}"
+
+#. placeholder {0}: names.length
+#: src/features/networks/delete-networks-bar.tsx
+msgid "{0, plural, one {{list} was left: it is still being saved here. Try again.} other {{list} were left: they are still being saved here. Try again.}}"
+msgstr "{0, plural, one {{list} was left: it is still being saved here. Try again.} other {{list} were left: they are still being saved here. Try again.}}"
+
+#. placeholder {0}: names.length
+#: src/features/networks/delete-networks-bar.tsx
+msgid "{0, plural, one {{list} was left. Try again.} other {{list} were left. Try again.}}"
+msgstr "{0, plural, one {{list} was left. Try again.} other {{list} were left. Try again.}}"
+
 #. placeholder {0}: headers.length
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {{listed} is a statistic and is ignored.} other {# columns are statistics and are ignored: {listed}.}}"
@@ -2609,9 +2624,36 @@ msgstr "Another tab changed the draft, so Undo was not applied."
 msgid "Another tab changed these edits, so they were not discarded. Check them and try again."
 msgstr "Another tab changed these edits, so they were not discarded. Check them and try again."
 
+#: src/features/drafts/store.ts
+msgid "Another tab changed this draft, so your change was not stored."
+msgstr "Another tab changed this draft, so your change was not stored."
+
 #: src/features/series/series-page-values.tsx
 msgid "Another tab changed which components hold a series, so the change was not made."
 msgstr "Another tab changed which components hold a series, so the change was not made."
+
+#: src/features/drafts/draft-lock.ts
+msgid "Another tab has {network} open."
+msgstr "Another tab has {network} open."
+
+#: src/features/networks/network-menu.tsx
+#: src/features/networks/overview-header.tsx
+msgid "Another tab has a network named {to} open, so this one was not renamed."
+msgstr "Another tab has a network named {to} open, so this one was not renamed."
+
+#: src/features/drafts/draft-lock.ts
+msgid "Another tab has a network of {project} open."
+msgstr "Another tab has a network of {project} open."
+
+#: src/features/drafts/draft-lock.ts
+#: src/features/drafts/store.ts
+#: src/features/series/series-panel.tsx
+msgid "Another tab is editing this draft."
+msgstr "Another tab is editing this draft."
+
+#: src/features/drafts/draft-lock.ts
+msgid "Another tab is taking over editing."
+msgstr "Another tab is taking over editing."
 
 #: src/features/statistics/statistics-tab.tsx
 msgid "Any"
@@ -3796,6 +3838,10 @@ msgstr "Could not read the source's field."
 msgid "Could not read the unit of {sourceAttribute}."
 msgstr "Could not read the unit of {sourceAttribute}."
 
+#: src/features/drafts/use-draft-lock.ts
+msgid "Could not read your draft."
+msgstr "Could not read your draft."
+
 #: src/features/solve/solver-log.tsx
 msgid "Could not refresh the solver's output."
 msgstr "Could not refresh the solver's output."
@@ -3842,6 +3888,10 @@ msgstr "Could not slice the time axis. Try again."
 #: src/features/runs/solve-form.tsx
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
+
+#: src/features/drafts/draft-lock.ts
+msgid "Could not take over editing. Try again."
+msgstr "Could not take over editing. Try again."
 
 #: src/features/components/import-dialog.tsx
 #: src/features/expressions/expression-problems.tsx
@@ -4673,6 +4723,18 @@ msgstr "Edited"
 #: src/features/series/series-panel.tsx
 msgid "Edited in your draft"
 msgstr "Edited in your draft"
+
+#: src/features/drafts/reader-banner.tsx
+msgid "Editing in another tab"
+msgstr "Editing in another tab"
+
+#: src/features/drafts/draft-lock.ts
+msgid "Editing moved to another tab."
+msgstr "Editing moved to another tab."
+
+#: src/features/drafts/draft-lock.ts
+msgid "Edits this browser had not stored were not handed over."
+msgstr "Edits this browser had not stored were not handed over."
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
@@ -7568,6 +7630,7 @@ msgstr "Refused changes"
 msgid "Refused: {0}"
 msgstr "Refused: {0}"
 
+#: src/features/drafts/use-draft-lock.ts
 #: src/features/networks/overview-header.tsx
 #: src/features/networks/refusal-notice.tsx
 #: src/features/statistics/custom-statistic-panel.tsx
@@ -8826,6 +8889,10 @@ msgstr "Still being worked out from the solve: {0}"
 msgid "Still being worked out from the solve…"
 msgstr "Still being worked out from the solve…"
 
+#: src/features/drafts/draft-lock.ts
+msgid "Still saving {network}. Try again."
+msgstr "Still saving {network}. Try again."
+
 #: src/features/networks/import-queue.tsx
 #: src/features/networks/import-tray-row.tsx
 msgid "Stop"
@@ -8987,6 +9054,11 @@ msgstr "Table"
 #: src/features/statistics/statistics-tab.tsx
 msgid "Table status"
 msgstr "Table status"
+
+#: src/features/drafts/take-over-button.tsx
+#: src/features/shell/crumbs.tsx
+msgid "Take over"
+msgstr "Take over"
 
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Taller"
@@ -9213,6 +9285,14 @@ msgstr "The draft could not be discarded. It is still in this browser."
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The draft has changed. Check the changes, then discard again."
 msgstr "The draft has changed. Check the changes, then discard again."
+
+#: src/features/series/series-panel.tsx
+msgid "The draft holds this series on another time axis."
+msgstr "The draft holds this series on another time axis."
+
+#: src/features/series/series-panel.tsx
+msgid "The draft holds this series on another version."
+msgstr "The draft holds this series on another version."
 
 #: src/features/components/use-type-edit-scope.ts
 msgid "The draft kept changing while the components that name it were read."
@@ -9623,6 +9703,10 @@ msgid "The version was saved, but {name} now has a newer version, so nothing was
 msgstr "The version was saved, but {name} now has a newer version, so nothing was solved."
 
 #: src/features/runs/solve-form.tsx
+msgid "The version was saved, but the solve was not started. {why}"
+msgstr "The version was saved, but the solve was not started. {why}"
+
+#: src/features/runs/solve-form.tsx
 msgid "The version was saved, but whether the solve started could not be confirmed."
 msgstr "The version was saved, but whether the solve started could not be confirmed."
 
@@ -9653,6 +9737,27 @@ msgstr "These now hold a series, which the panel does not edit: {names}. Put bac
 #: src/features/history/compare-table.tsx
 msgid "These versions hold the same inputs."
 msgstr "These versions hold the same inputs."
+
+#: src/features/drafts/draft-lock.ts
+msgid "This browser could not check the project's networks. Try again."
+msgstr "This browser could not check the project's networks. Try again."
+
+#: src/features/drafts/draft-lock.ts
+msgid "This browser could not check whether another tab has {network} open. Try again."
+msgstr "This browser could not check whether another tab has {network} open. Try again."
+
+#: src/features/drafts/draft-lock.ts
+msgid "This browser could not read the drafts of {project}. Try again."
+msgstr "This browser could not read the drafts of {project}. Try again."
+
+#: src/features/drafts/draft-lock.ts
+msgid "This browser could not reserve {network}, so nothing was renamed. Try again."
+msgstr "This browser could not reserve {network}, so nothing was renamed. Try again."
+
+#: src/features/networks/network-menu.tsx
+#: src/features/networks/overview-header.tsx
+msgid "This browser could not reserve the name {to}, so the network was not renamed. Try again."
+msgstr "This browser could not reserve the name {to}, so the network was not renamed. Try again."
 
 #: src/features/components/use-saved-views.ts
 msgid "This browser did not save the view."
@@ -9731,9 +9836,17 @@ msgstr "This network has no snapshots."
 msgid "This network has one version"
 msgstr "This network has one version"
 
+#: src/features/drafts/draft-lock.ts
+msgid "This network is no longer open in this tab, so nothing was changed."
+msgstr "This network is no longer open in this tab, so nothing was changed."
+
 #: src/features/networks/quick-look.tsx
 msgid "This network no longer exists."
 msgstr "This network no longer exists."
+
+#: src/features/drafts/store.ts
+msgid "This network was renamed, so your change was not stored."
+msgstr "This network was renamed, so your change was not stored."
 
 #: src/features/map/map-page.tsx
 #: src/features/networks/network-card.tsx
@@ -9774,6 +9887,14 @@ msgstr "This solve's results are no longer kept"
 #: src/features/runs/solve-form.tsx
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
+
+#: src/features/drafts/reader-banner.tsx
+msgid "This tab could not start editing"
+msgstr "This tab could not start editing"
+
+#: src/features/drafts/draft-lock.ts
+msgid "This tab could not start editing the draft."
+msgstr "This tab could not start editing the draft."
 
 #: src/features/visualisation/table-settings.tsx
 msgid "This table already has this formula."

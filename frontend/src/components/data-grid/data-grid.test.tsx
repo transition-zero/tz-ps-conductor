@@ -984,7 +984,10 @@ test("a grid with pinned bottom rows shrinks to its rows and them, so they follo
 	// Arrange
 	vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
 		function (this: HTMLElement) {
-			return this.classList.contains("ag-header") ? 30 : 0;
+			if (this.classList.contains("ag-header")) return 30;
+			return this.classList.contains("ag-grid-pinned-bottom-rows-container")
+				? 43
+				: 0;
 		},
 	);
 	onTestFinished(() => {
@@ -1009,8 +1012,8 @@ test("a grid with pinned bottom rows shrinks to its rows and them, so they follo
 			screen
 				.getByRole("grid", { name: "Plants" })
 				.closest<HTMLElement>('[style*="flex: 0 1 auto"]')?.style.height,
-			// The 30px header, then two rows and the pinned one, 42px each.
-		).toBe("156px"),
+			// The 30px header, two 42px rows, and the pinned row with its 1px border.
+		).toBe("157px"),
 	);
 });
 

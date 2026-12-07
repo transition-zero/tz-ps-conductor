@@ -33,6 +33,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import { holdElsewhere } from "@/test/web-locks";
 
 const FIELDS: FieldDescription[] = [
 	field("carrier", { value_type: "string", rank: 1 }),
@@ -521,6 +522,27 @@ describe("Export selected", () => {
 		expect(
 			await screen.findByText("Exported 2 selected rows as CSV"),
 		).toBeVisible();
+	});
+
+	test("a reader downloads the ticked rows, from a bar with nothing else but Clear", async () => {
+		// Arrange
+		holdElsewhere("conductor.draft/gb/zonal");
+		await open();
+		await screen.findByText("Editing in another tab");
+		await tick("Z1 gas");
+
+		// Act
+		await userEvent.click(
+			bar().getByRole("button", { name: "Export selected" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(
+			bar()
+				.getAllByRole("button")
+				.map((each) => each.textContent || each.getAttribute("aria-label")),
+		).toEqual(["Export selected", "Clear selection"]);
 	});
 
 	test("sends results_exported for the ticked rows, once", async () => {

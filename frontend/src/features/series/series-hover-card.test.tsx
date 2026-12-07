@@ -10,6 +10,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import axe from "axe-core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { stubPlotRect } from "@/components/chart/testing";
 import { gridTestId } from "@/components/data-grid/testing";
 import { editField } from "@/features/drafts/draft";
 import {
@@ -121,6 +122,33 @@ const findCard = () =>
 		expect(found).not.toBeNull();
 		return found as HTMLElement;
 	});
+
+test("moving over the card's chart shows the step's date and value in place of Mean and Range, over no readout of its own", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	stubPlotRect(254, 136);
+	await open();
+	await user.hover(chip("Z2 wind"));
+	await pass(350);
+	await findCard();
+	const shown = card() as HTMLElement;
+	const chart = await within(shown).findByRole("img", {
+		name: /p_max_pu of Z2 wind/,
+	});
+
+	// Act
+	chart.focus();
+	await user.keyboard("{End}");
+
+	// Assert
+	const line = shown.querySelector('[aria-live="polite"]');
+	await waitFor(() =>
+		expect(line).toHaveTextContent(/^7 Jan 2019, 02:00\s*0\.8$/),
+	);
+	expect(within(shown).queryByText("Mean")).toBeNull();
+	expect(shown.querySelector('[data-slot="chart-readout"]')).toBeNull();
+});
 
 test("a chip hovered for 350 ms opens a card with its name, figures and chart, and reads the series once", async () => {
 	// Arrange
