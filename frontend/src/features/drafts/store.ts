@@ -101,7 +101,7 @@ export type DraftAccess = "pending" | "writer" | "reader";
 // Why a write to series applied nothing: the draft's series rest on another version or
 // axis, a component it was bound to is gone, or the series it would write were changed
 // in a way its `refuse` turns down.
-export type SeriesRefusal = "version" | "axis" | "gone" | "series";
+export type SeriesRefusal = "version" | "axis" | "gone" | "series" | "static";
 
 // A record as stored under a draft's key. `present` tells a record with no stamp, which
 // The old app's migration wrote, from no record at all.
@@ -1580,6 +1580,10 @@ export const createBindingOf = (
  * index means nothing on another axis. Cells or values the edit writes take the place
  * of a removal there. A "changed" settles with its `SeriesRefusal` where a run refused.
  */
+// `true` from a `refuse` is a change to which components hold a series.
+const refusalOf = (refused: boolean | SeriesRefusal | undefined) =>
+	refused === true ? "series" : refused || undefined;
+
 export function updateSeries(
 	project: string,
 	network: string,
@@ -1642,7 +1646,11 @@ export function updateSeriesAt(
 		createIds?: readonly CreateBinding[];
 		conditional?: boolean;
 		reports?: boolean;
-		refuse?: (series: SeriesDraft, ats: readonly SeriesAddress[]) => boolean;
+		refuse?: (
+			series: SeriesDraft,
+			ats: readonly SeriesAddress[],
+			record: DraftRecord | undefined,
+		) => boolean | SeriesRefusal;
 		axis?: AxisFingerprint;
 	} = {},
 ): number | undefined {
@@ -1717,9 +1725,7 @@ export function updateSeriesAt(
 					? "axis"
 					: ats === undefined
 						? "gone"
-						: refuse?.(prev, ats)
-							? "series"
-							: undefined;
+						: refusalOf(refuse?.(prev, ats, held.record));
 		if (why !== undefined || ats === undefined) {
 			settle?.("changed", why);
 			return undefined;
@@ -1753,9 +1759,7 @@ export function updateSeriesAt(
 						? "axis"
 						: resolved === undefined
 							? "gone"
-							: refuse?.(part, resolved)
-								? "series"
-								: undefined;
+							: refusalOf(refuse?.(part, resolved, current));
 			if (refusal !== undefined || resolved === undefined) return current;
 			const edited = resolved.reduce(
 				(each, at) => writtenOverRemoval(each, at),
