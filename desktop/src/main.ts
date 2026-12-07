@@ -749,7 +749,23 @@ function run(): void {
 				...appAndFileMenus,
 				{ role: "editMenu" },
 				{ role: "viewMenu" },
-				{ role: "windowMenu" },
+				process.platform === "darwin"
+					? {
+							role: "windowMenu",
+							submenu: [
+								{ role: "minimize" },
+								{ role: "zoom" },
+								{ type: "separator" },
+								{
+									id: "show-main-window",
+									label: "Conductor",
+									click: () => showWindow(),
+								},
+								{ type: "separator" },
+								{ role: "front" },
+							],
+						}
+					: { role: "windowMenu" },
 				{ role: "help", submenu: updateItems },
 			]),
 		);
@@ -1104,6 +1120,11 @@ function run(): void {
 		buildMenu();
 		window = createWindow();
 		app.on("second-instance", () => showWindow());
+		app.on("activate", () => {
+			if (window === undefined) {
+				showWindow();
+			}
+		});
 		supervisor.start();
 		// Unpackaged, the app is a developer's checkout, with nothing to update to.
 		if (app.isPackaged || github !== undefined) {
