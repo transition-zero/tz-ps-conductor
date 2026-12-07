@@ -12,6 +12,7 @@ import {
 	getCheckNetworkDerivedValuesMockHandler,
 	getGetNetworkDerivedValueResultsMockHandler,
 	getGetNetworkMockHandler,
+	getListNetworkVersionsMockHandler,
 	getWriteNetworkDerivedValuesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
@@ -1392,6 +1393,9 @@ test("going back with input asks first: Keep editing stays, and Discard leaves a
 	expect(
 		within(await panel()).getByRole("textbox", { name: "unit" }),
 	).toHaveValue("MWh");
+	// A blocked Back puts the window's history back with a step forward, which must land
+	// before the next Back.
+	await waitFor(() => expect(window.location.pathname).toBe(NETWORK));
 	await act(async () => router.history.back());
 	await userEvent.click(
 		within(
@@ -1752,4 +1756,33 @@ test("on a warehouse that keeps no versions, Reload checks a held statistic agai
 	// Assert
 	await waitFor(() => expect(save(dialog)).toBeEnabled());
 	expect(within(dialog).queryByText(/Broken holds an error/)).toBeNull();
+});
+
+test("a network deleted while the panel is open leaves the app usable: the next page closes the panel and says so", async () => {
+	// Arrange
+	setUp();
+	const { router, queryClient } = await openOverview();
+	await addFromCard();
+	const gone = () =>
+		problem(404, "/problems/network-not-found", "No network zonal.");
+	server.use(
+		getGetNetworkMockHandler(() => {
+			throw gone();
+		}),
+		getListNetworkVersionsMockHandler(() => {
+			throw gone();
+		}),
+	);
+	await act(async () => queryClient.invalidateQueries());
+	// The network's own page is gone too, which the shell says.
+	expect(await screen.findByText("Page not found")).toBeVisible();
+
+	// Act
+	await act(async () => router.navigate({ href: "/projects" }));
+
+	// Assert
+	expect(await screen.findByText("zonal no longer exists.")).toBeVisible();
+	await waitFor(() => expect(screen.queryByText("Page not found")).toBeNull());
+	expect(router.state.location.pathname).toBe("/projects");
+	await closed();
 });

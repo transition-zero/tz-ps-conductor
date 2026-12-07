@@ -474,6 +474,11 @@ msgstr "{0} MWh"
 msgid "{0} new"
 msgstr "{0} new"
 
+#. placeholder {0}: target.name
+#: src/features/statistics/custom-statistic-panel.tsx
+msgid "{0} no longer exists."
+msgstr "{0} no longer exists."
+
 #. placeholder {0}: field.name
 #. placeholder {0}: i18n.number(card.columns.length)
 #. placeholder {1}: i18n.number(MOST_COLUMNS)

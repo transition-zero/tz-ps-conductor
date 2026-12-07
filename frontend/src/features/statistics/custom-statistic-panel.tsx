@@ -5,7 +5,12 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useBlocker, useRouterState } from "@tanstack/react-router";
+import {
+	isNotFound,
+	notFound,
+	useBlocker,
+	useRouterState,
+} from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type {
 	DerivedValue,
@@ -25,6 +30,7 @@ import {
 	getGetRunQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
+	Component,
 	type ReactNode,
 	useCallback,
 	useEffect,
@@ -43,6 +49,7 @@ import { useStaleReload } from "@/features/networks/use-stale-reload";
 import {
 	type DialogRefusal,
 	ifMatch,
+	isGone,
 	networkOverviewQueryOptions,
 	refusalOf,
 } from "@/features/networks/utils";
@@ -167,20 +174,30 @@ export function CustomStatisticPanel() {
 						</DrawerClose>
 					</DrawerHeader>
 					{target !== null && (
-						<CustomStatisticLoader
-							key={`${target.project}/${target.name}`}
-							project={target.project}
-							name={target.name}
-							nameId={nameId}
-							onUnsavedChange={reportUnsaved}
-							onSubmittingChange={(next) =>
-								setSubmittingIn((current) =>
-									next ? session : current === session ? null : current,
-								)
-							}
-							onCancel={requestClose}
-							onDone={() => close(session)}
-						/>
+						<CustomStatisticPanelGone
+							key={`${session}/${target.project}/${target.name}`}
+							onGone={() => {
+								toast.add({
+									title: t`${target.name} no longer exists.`,
+									type: "error",
+								});
+								close(session);
+							}}
+						>
+							<CustomStatisticLoader
+								project={target.project}
+								name={target.name}
+								nameId={nameId}
+								onUnsavedChange={reportUnsaved}
+								onSubmittingChange={(next) =>
+									setSubmittingIn((current) =>
+										next ? session : current === session ? null : current,
+									)
+								}
+								onCancel={requestClose}
+								onDone={() => close(session)}
+							/>
+						</CustomStatisticPanelGone>
 					)}
 				</DrawerContent>
 			</Drawer>
@@ -214,6 +231,31 @@ interface FormProps {
 	onDone: () => void;
 }
 
+/**
+ * The panel lives in the shell, so a not-found thrown by one of its reads would replace
+ * the whole app with the shell's not-found page, and the panel would throw it again on
+ * the next page. A not-found below this closes the panel instead.
+ */
+class CustomStatisticPanelGone extends Component<
+	{ onGone: () => void; children: ReactNode },
+	{ gone: boolean; error: unknown }
+> {
+	state = { gone: false, error: undefined as unknown };
+
+	static getDerivedStateFromError(error: unknown) {
+		return isNotFound(error) ? { gone: true } : { error };
+	}
+
+	componentDidCatch(error: unknown) {
+		if (isNotFound(error)) this.props.onGone();
+	}
+
+	render() {
+		if (this.state.error !== undefined) throw this.state.error;
+		return this.state.gone ? null : this.props.children;
+	}
+}
+
 function CustomStatisticLoader({
 	project,
 	name,
@@ -221,6 +263,7 @@ function CustomStatisticLoader({
 }: FormProps & { project: string; name: string }) {
 	const { t } = useLingui();
 	const network = useQuery(networkOverviewQueryOptions(project, name));
+	if (isGone(network.error)) throw notFound();
 	if (network.data !== undefined)
 		return <CustomStatisticForm network={network.data} {...props} />;
 	if (network.error)
