@@ -19,8 +19,9 @@ decides how many groups a partition is split into and so how much a save rewrite
 child sets it before the import, because a partition is split at import.
 
 ``--import-megabytes`` imports under one target and saves under another, which measures
-the first save after a release changes the target. Every partition whose stored group count
-is not the count the new target asks for is then rewritten whole, and the rest is carried.
+the first save after a release changes the target. A partition whose stored group count is
+not the count the new target asks for is then rewritten whole.
+``docs/specs/2026-12-06-smaller-series-files-design.md`` says which partitions carry.
 
 Each save sends whole series, as the Import a sheet dialog does, and changes
 ``--changed-values`` of each. Each time here is the library's, not an HTTP request's: it
@@ -247,8 +248,10 @@ def build_report(measured: Measured) -> str:
 
 
 def _parse_targets(given: str) -> tuple[float, ...]:
-    return _validate_is_not_empty(
-        tuple(_parse_positive_float(target) for target in given.split(",") if target), given
+    return _validate_labels_differ(
+        _validate_is_not_empty(
+            tuple(_parse_positive_float(target) for target in given.split(",") if target), given
+        )
     )
 
 
@@ -264,6 +267,14 @@ def _validate_is_not_empty(found: tuple[_Number, ...], given: str) -> tuple[_Num
     return found
 
 
+def _validate_labels_differ(found: tuple[float, ...]) -> tuple[float, ...]:
+    """The report holds one row for each label, so two targets of one label would lose one."""
+    labels = {_build_megabytes_text(target) for target in found}
+    if len(labels) != len(found):
+        raise argparse.ArgumentTypeError(f"two of {found} are written the same way")
+    return found
+
+
 def _parse_positive_int(given: str) -> int:
     """A sheet of no generators writes nothing, and no read repeat medians an empty list."""
     found = int(given)
@@ -275,7 +286,7 @@ def _parse_positive_int(given: str) -> int:
 def _parse_positive_float(given: str) -> float:
     """A target under one byte would divide by zero where the group count is worked out."""
     found = float(given)
-    if not math.isfinite(found) or int(found * _MEGABYTE) < 1:
+    if not math.isfinite(found * _MEGABYTE) or int(found * _MEGABYTE) < 1:
         raise argparse.ArgumentTypeError(f"{given} must be a finite size of one byte or more")
     return found
 

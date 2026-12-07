@@ -4,23 +4,24 @@ Issue #3082. The owner's recommendation in that issue is option A of decision 1,
 document records what it means in the code. Option D, which answers a save before the
 write to storage finishes, is #3083 and is not part of this change.
 
-Every figure below comes from four commands of the measurement script and from the memory
-test at each target. One machine made them all, an Apple M-series Mac with other work on it.
-Each script command is `uv run python ci_scripts/measure_series_save.py report elec.nc` with
-the options named.
+Every figure below comes from the four commands of the measurement script listed here and
+from the memory test at each target. One machine made them all, an Apple M-series Mac with
+other work on it. Each script command is `uv run python ci_scripts/measure_series_save.py
+report elec.nc` with the options named.
 
 - The save, import, store, file and read figures: `--targets 32,8,6,4,1`.
 - The paired read table: `--targets 32,6 --read-repeats 9`.
 - The first save after the target changes: `--targets 6 --import-megabytes 32`.
-
-The first three ran a revision of the script that had no grouped chart read, so each of
-their read tables holds one read fewer than the committed script measures. The paired
-table also leaves out the index read after the saves, which that run measured.
 - The grouped chart read, and every other read again, on the committed script:
   `--targets 32,8,6,4,1`. It reached the first four targets before a two-hour limit stopped
   it.
-- The memory figures come from `test_warehouse_memory.py`, at six targets on two backends,
-  by the steps under **The measurement** below.
+
+The first three ran a revision of the script that had no grouped chart read, so each of
+their read tables holds one read fewer than the committed script measures. The paired table
+also leaves out the index read after the saves, which that run measured.
+
+The memory figures come from `test_warehouse_memory.py` instead, at six targets on two
+backends, by the steps under **The measurement** below.
 
 One MB is 1,048,576 bytes, as in `TARGET_FILE_BYTES`.
 
@@ -60,9 +61,10 @@ fewer series. A change of `k` components still reaches about `g * (1 - (1 - 1/g)
 changes: every reader already takes `{partition}/**/*.parquet`, and a read that names its
 series already narrows to the files of their groups by file name.
 
-A partition stored under the old target keeps its files until its first series save, which
-splits it under the new one. That is the rule #2969 already wrote, and no migration runs.
-That first save is expensive, and **The first save after the upgrade** below measures it.
+A partition stored under the old target keeps its files until a series save rewrites it,
+which splits it under the new one. That is the rule #2969 already wrote, and no migration
+runs. That first save is expensive, and **The first save after the upgrade** below
+measures it.
 
 ## Why 6 MB
 
@@ -125,9 +127,9 @@ The groups, files and parquet bytes come from a tree diff of the two commits, an
 the save rewrote with the bytes it already held is in none of them. The groups column
 counts the distinct groups those files belong to. Store growth is measured apart from
 them, as the size of the `.git` directory before and after the save. Up to 84 groups a
-save wrote one file for each group, and at 112 it wrote more files than groups, which is
-why the 4 MB and 1 MB rows at 200 generators do. **A save over more than 100 groups can
-split them** below measures that.
+save wrote one file for each group. The two saves that wrote more groups than DuckDB holds
+files open wrote more files than groups, which is the 4 MB and 1 MB rows at 200
+generators. **A save over more than 100 groups can split them** below measures that.
 
 The import and the whole store:
 
@@ -200,10 +202,10 @@ Four limits of this evidence.
 1. These are macOS figures from one machine. No figure exists at any of these targets for
    Linux or for Windows, which take the limit of 16 and which the nightly runs. The
    nightly run 47635723722 ran on this branch's parent commit `0eb799838`, which already
-   stores a partition in 32 MB groups. Its Linux and Windows memory jobs passed. That layout
-   costs 21.5 bytes on this Mac. On those two systems its median is therefore 16 or less,
-   so the gap to this Mac is at least 5.5 bytes. No run measures that gap at 6 MB. The jump at
-   4 MB shows the cost does not move the same way at every target.
+   stores a partition in 32 MB groups. Its Linux and Windows memory jobs passed. That
+   layout costs 21.5 bytes on this Mac. On those two systems its median is therefore 16 or
+   less, so the gap to this Mac is at least 5.5 bytes. No run measures that gap at 6 MB.
+   The jump at 4 MB shows the cost does not move the same way at every target.
 2. The test imports and then reads, so these figures are for the layout an import leaves.
    No figure covers the fragmented layout of the section below.
 3. One run of the memory test in a Linux container would add one Linux figure. It costs a
@@ -285,11 +287,12 @@ three runs:
 | One generator's `p_max_pu`, import's layout | 0.301 s | 0.288 s | 0.290 s | 0.292 s |
 | One generator's `p_max_pu`, after the saves | 0.304 s | 0.288 s | 0.308 s | 0.294 s |
 
-No read here is a cold read. Each read runs three times and reports the median, or nine
-times in the paired command, and the whole-partition chart and a read of every generator's
-values both run before the timers that follow the saves. The grouped chart has one run
-more than the others on the import's layout, because the carrier search runs the chosen
-query there. It has none after the saves, because that search runs once.
+Each read runs three times and reports the median, or nine times in the paired command, so
+the first of its runs is its first call in that process and the median is not. Before the
+timers that follow the saves, the whole-partition chart and a read of every generator's
+values each run once. The grouped chart has one run more than the others on the import's
+layout, because the carrier search runs the chosen query there, and none after the saves,
+because that search runs once.
 
 **No median in the tables above is more than 93 ms slower at 6 MB than at 32 MB, and that
 93 ms is 3 percent of the read.** The two chart reads carry it. Both sides of every pair
@@ -339,14 +342,14 @@ than 258.5 MB, and two chart reads measure about 3 percent slower.
   bytes for each value. It needs that limit raised from 24 to at least 28 on macOS, with a
   new Linux measurement. The tables above are what that choice would buy.
 - **1 MB** writes 14.2 MB for the same sheet, and the time its reads take rules it out. On
-  the import's layout its chart over the whole generator partition takes 3.01 s against
-  2.81 s at 32 MB, and one series takes 0.30 s against 0.24 s. Both figures come from the
-  one command, and the chart's 200 ms is wider than the 60 ms a single-series read moves by
-  on this machine. Its
-  import takes 12.4 s against 8.3 s. It stores the generator partition as 577 groups, over
-  the 100 a save can write as one file each. No command that measured the grouped chart
-  reached 1 MB inside the two hours a background run is given, so that read has no 1 MB
-  figure. Nothing here measures the memory it holds.
+  every read of both five-target tables but the index read and the oldest version's read,
+  1 MB is the slowest target or ties for it, where the other four agree within about 10 ms
+  of each other. Its chart over the whole generator partition takes 3.26 s after the saves
+  against 2.85 s to 2.92 s at the others, and 3.01 s against 2.78 s to 2.81 s on the
+  import's layout. Its import takes 12.4 s against 8.3 s. It stores the generator
+  partition as 577 groups, over the 100 a save can write as one file each. No command that
+  measured the grouped chart reached 1 MB inside the two hours a background run is given,
+  so that read has no 1 MB figure. Nothing here measures the memory it holds.
 
 ### Every target answers the same values
 
@@ -397,18 +400,20 @@ Measured by importing `elec.nc` under the old 32 MB target and saving under the 
 one. A sheet of one generator took 9.78 s. It rewrote all 143 groups as 1,242 files and
 647.7 MB, and grew the git store by 649.4 MB. The three later saves of that run took 2.99 s,
 3.72 s and 6.84 s. The same saves on a network imported at 6 MB took 2.49 s, 3.19 s and
-6.17 s. That run digests to the same values as every other target, so the upgrade leaves
-every value of the generator partition that no sheet wrote as it was. Two partitions that
-first save also rewrites, the load and the storage unit ones, are not digested at all.
+6.17 s. That run digests to the same values as every other target, so for the values no
+sheet wrote it answers what the same import and saves answer at every other target. Both
+digests are taken after the fourth save, so neither is compared against the version the
+import left. Two partitions that first save also rewrites, the load and the storage unit
+ones, are not digested at all.
 
 ## A save over more than 100 groups can split them
 
-DuckDB holds at most `partitioned_write_max_open_files` files open in one partitioned
-`COPY`, and that is 100 by default in the pinned DuckDB 1.5.6. Nothing in the repository
-sets it. A save writes one such `COPY` for the whole version (`_series_codec.py`), so the
-100 counts the groups of every partition that save rewrites, not of one partition. Past
-that count DuckDB must close a writer to open another, and it writes a second file for a
-group it comes back to. At 200 generators:
+`partitioned_write_max_open_files` is where DuckDB looks for an idle writer to close
+before it opens another, and that is 100 by default in the pinned DuckDB 1.5.6. Nothing in
+the repository sets it. A save writes one partitioned `COPY` for the whole version
+(`_series_codec.py`), so the 100 counts the groups of every partition that save rewrites,
+not of one partition. A group whose writer closes and which the `COPY` comes back to gets a
+second file. At 200 generators:
 
 | Target | Groups the save wrote | Files the save wrote |
 | --- | --- | --- |
@@ -419,42 +424,47 @@ group it comes back to. At 200 generators:
 | 1 MB | 170 | 349 |
 
 Both counts come from the same tree diff, so a split shows as a file count above the group
-count. Up to 84 groups each save wrote one file for each group. At 112 groups it wrote 136
-files, so the split began between those two counts, which holds DuckDB's 100. Whether a save
-past 100 splits anything depends on the order DuckDB closes its writers in, so these are
-measurements and not a rule. The first save after the target changes is the same effect at
-its worst, and the section above measures it.
+count, and a split file whose bytes did not change is in neither count. Up to 84 groups
+each save wrote one file for each group. At 112 groups it wrote 136 files, so the split
+began between those two counts, which holds DuckDB's 100. Whether a save past 100 splits
+anything depends on the order DuckDB closes its writers in, so these are measurements and
+not a rule. The first save after the target changes is the same effect at its worst, and
+the section above measures it.
 
 **On this network the first save after the upgrade does split files.** At 32 MB `elec.nc`
-holds 29 groups in all, so no save could pass 100. At 6 MB it holds 143, and the first save
-after the upgrade rewrote every one of them as 1,242 files. That save split the two
-partitions it does not later rewrite. On this network the target counts value bytes, and
-ZSTD stored a 6 MB group as about 4.3 MB, so its 100 groups hold about 600 MB of values and
-about 430 MB of files. Those two sizes are not a threshold for another network, because a
-group count is rounded up, capped at the partition's series count, and left with empty
-groups by the hash. A later save reaches the limit only when one sheet changes more than 100
-groups, and a save that changes a partition's series or their lengths rewrites that
-partition whole.
+holds 29 groups in all, so no save could pass 100. At 6 MB it holds 143, and the first
+save after the upgrade rewrote every one of them as 1,242 files, and split all three
+partitions: 1,083 files for the load partition's 34 groups, 106 for the generator
+partition's 97, and 53 for the storage unit partition's 12. The three later saves of that
+run rewrite most of the generator groups as one file each, and leave the other two
+partitions as they are. On this network the target counts value bytes, and ZSTD stored a 6
+MB group as about 4.3 MB, so its 100 groups hold about 600 MB of values and about 430 MB
+of files. Those two sizes are not a threshold for another network, because a group count
+is rounded up, capped at the partition's series count, and left with empty groups by the
+hash. A later save reaches the limit only when one sheet changes more than 100 groups, and
+a save that changes a partition's series or their lengths rewrites that partition whole.
 
 **No save of one partition of this network as it stands can pass the limit.** At 6 MB its
-largest partition holds 97 groups, under DuckDB's 100, and a save that adds series to that
-partition would raise the count. Past that, the limit is reached only by the first save
+largest partition holds 97 groups, under DuckDB's 100. The count rises with the partition's
+value count, so a save would have to add about 265 series of a year of hourly values to that
+partition to reach 100 groups. Past that, the limit is reached only by the first save
 after the upgrade, which rewrites every partition whose group count changes, or by a sheet
 that reaches more than 100 groups over several partitions.
 
 **A split group stays split.** A save carries a group as it is stored, several files and
 all (`is_laid_out_in_groups` accepts them). It is written again as one file only by a save
-that changes one of that group's series, or by one that rewrites the whole partition because
-it fails another of the carry checks above. A partition nobody edits therefore keeps its
-split files for good. After the save measured above, `Load/p_set` holds 1,083 files for 34 groups and
-`StorageUnit/inflow` 53 for 12.
+that changes one of that group's series, or by one that rewrites the whole partition
+because it fails another of the carry checks above. A partition nobody edits therefore
+keeps its split files for good. After the save measured above, `Load/p_set` holds 1,083
+files for 34 groups and `StorageUnit/inflow` 53 for 12.
 
 A read of such a partition costs about 40 percent more. After the four saves of the
 upgrade command, one load's `p_set` takes 0.37 s and the chart over the load partition
 1.90 s, each the median of three runs. The same two reads after the four saves of the paired
 6 MB command, on a layout that save left unsplit, take 0.270 s and 1.334 s over nine runs.
-The two sides come from different commands, and no command times a read straight after the
-first save alone.
+The two sides come from different commands with different repeat counts, and no command
+times a read straight after the first save alone, so the gap describes those two runs and
+not the cost of the split files alone.
 
 This change fixes neither case, because neither is a tuning of this constant. Two fixes
 exist.
@@ -523,7 +533,7 @@ lives. To measure a target again:
   holds more groups until that cap. A cap of its own belongs with the first network that
   needs one.
 - A timed measurement on the `NON_VERSIONED` backend. The digest pass runs the same import
-  and the same saves there, so the values are proved on both. Every time, file count and
-  store figure comes from git alone. This script reads them from git's commits and blob
-  sizes, which that backend has none of.
+  and the same saves there, so the two backends answer alike for the values it reads.
+  Every time, file count and store figure comes from git alone. This script reads them
+  from git's commits and blob sizes, which that backend has none of.
 - PostgreSQL. It keeps series as rows and reads no `TARGET_FILE_BYTES`.
