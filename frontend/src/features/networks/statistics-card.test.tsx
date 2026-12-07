@@ -470,8 +470,8 @@ function withoutRunValues() {
 }
 
 const FRAMEWORKS = [
-	["PyPSA", false, "Carrier"],
-	["Calliope", true, "Tech"],
+	["PyPSA", false, "carrier"],
+	["Calliope", true, "techs"],
 ] as const;
 
 const card = () => screen.findByRole("region", { name: "Statistics" });
@@ -525,7 +525,7 @@ test("the Statistics card sits between the Network and Constraints cards", async
 	).toEqual(["Network", "Statistics", "Constraints", "Version history"]);
 });
 
-test("PyPSA's table opens grouped by carrier, with each measure and its unit and the solve it comes from", async () => {
+test("PyPSA's table opens grouped by carrier, with each measure, under no subtitle", async () => {
 	// Arrange
 	const { reads } = setUp();
 
@@ -535,18 +535,16 @@ test("PyPSA's table opens grouped by carrier, with each measure and its unit and
 	// Assert
 	await waitFor(() =>
 		expect(tableText()).toEqual([
-			["Carrier", "Optimal capacity (MW)", "Supply (MWh)"],
+			["carrier", "optimal_capacity", "supply"],
 			["gas", "850", "2,500"],
-			["wind", "2,442.6", "5,500"],
+			["wind", "2,443", "5,500"],
 		]),
 	);
 	expect(reads[0]).toEqual({
 		run: "run-1",
 		query: { group_by: ["carrier"], filters: {} },
 	});
-	expect(
-		within(await card()).getByText(/^From the solve of v7 · /),
-	).toBeVisible();
+	expect(within(await card()).queryByText(/^From the solve/)).toBeNull();
 });
 
 test("Calliope's table opens grouped by tech, and Group by offers its keys", async () => {
@@ -559,7 +557,7 @@ test("Calliope's table opens grouped by tech, and Group by offers its keys", asy
 	// Assert
 	await waitFor(() =>
 		expect(tableText()).toEqual([
-			["Tech", "Optimal capacity (power)", "Supply (energy)"],
+			["techs", "optimal_capacity", "supply"],
 			["ccgt", "30", "120"],
 			["pv", "20", "34"],
 		]),
@@ -568,7 +566,26 @@ test("Calliope's table opens grouped by tech, and Group by offers its keys", asy
 		within(await card()).getByRole("group", { name: "Group by" }),
 	);
 	expect(groups.getAllByRole("button").map((each) => each.textContent)).toEqual(
-		["Tech", "Component type", "Node", "Component"],
+		["Tech", "Component type", "Node"],
+	);
+});
+
+test("Group by leaves out each bus of a branch and each component", async () => {
+	// Arrange
+	setUp();
+	measureKeys(["carrier", "bus", "bus0", "bus1"]);
+
+	// Act
+	await open();
+
+	// Assert
+	const groups = within(
+		within(await card()).getByRole("group", { name: "Group by" }),
+	);
+	await waitFor(() =>
+		expect(
+			groups.getAllByRole("button").map((each) => each.textContent),
+		).toEqual(["Carrier", "Component type", "Bus"]),
 	);
 });
 
@@ -589,8 +606,8 @@ test("Group by regroups the table, and Open table opens the tab at that grouping
 	// Assert
 	await waitFor(() =>
 		expect(tableText()).toEqual([
-			["Bus", "Optimal capacity (MW)", "Supply (MWh)"],
-			["Z1", "2,692.6", "6,500"],
+			["bus", "optimal_capacity", "supply"],
+			["Z1", "2,693", "6,500"],
 			["Z2", "600", "1,500"],
 		]),
 	);
@@ -1030,7 +1047,7 @@ test.each(FRAMEWORKS)(
 			]),
 		);
 		expect(body.queryByRole("grid")).toBeNull();
-		expect(body.getByText(/^From the solve of v7 · /)).toBeVisible();
+		expect(body.queryByText(/^From the solve/)).toBeNull();
 	},
 );
 
@@ -1046,9 +1063,9 @@ test.each(FRAMEWORKS)(
 
 		// Assert
 		const body = within(await card());
-		expect(await body.findByText("v3 · read only")).toBeVisible();
 		await waitFor(() => expect(tableText()).toHaveLength(3));
-		expect(tableText()[0]?.[0]).toBe(firstColumn);
+		expect(body.queryByText(/read only/)).toBeNull();
+		await waitFor(() => expect(tableText()[0]?.[0]).toBe(firstColumn));
 		expect(reads.map(({ run }) => run)).toEqual(["run-3"]);
 		expect(body.getByRole("link", { name: "Open table" })).toHaveAttribute(
 			"href",
@@ -1406,4 +1423,37 @@ test("a failed read of the framework's keys says so and keeps the custom statist
 
 	// Assert
 	await waitFor(() => expect(tableText()).toHaveLength(3));
+});
+
+test("the card has no Custom statistics section and no Add button while the network holds none", async () => {
+	// Arrange
+	setUp({ statistics: [] });
+	await open();
+	await waitFor(() => expect(tableText()).toHaveLength(3));
+	const body = within(await card());
+
+	// Assert
+	expect(body.queryByRole("heading", { name: "Custom statistics" })).toBeNull();
+	expect(body.queryByRole("list", { name: "Custom statistics" })).toBeNull();
+	expect(
+		body.queryByRole("button", { name: "Add custom statistic" }),
+	).toBeNull();
+});
+
+test("a card whose network holds custom statistics lists them, with no Add button", async () => {
+	// Arrange
+	setUp({ statistics: [WIND_SHARE] });
+
+	// Act
+	await open();
+
+	// Assert
+	const body = within(await card());
+	expect(
+		await body.findByRole("heading", { name: "Custom statistics" }),
+	).toBeVisible();
+	expect(body.getByRole("list", { name: "Custom statistics" })).toBeVisible();
+	expect(
+		body.queryByRole("button", { name: "Add custom statistic" }),
+	).toBeNull();
 });

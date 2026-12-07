@@ -73,6 +73,12 @@ const STOP_TIMEOUT_MS = 15_000;
 const PORT_FILE = "backend.json";
 const LOGIN_PATH_FILE = "login-path.json";
 const DEV_ICON = path.join(import.meta.dirname, "..", "build", "icon.png");
+const DEV_DOCK_ICON = path.join(
+	import.meta.dirname,
+	"..",
+	"build",
+	"icon-mac.png",
+);
 const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 const CHANNEL_NAMES: Record<UpdateChannel, string> = {
 	stable: "Stable",
@@ -1089,7 +1095,7 @@ function run(): void {
 			app.setAppUserModelId("org.transitionzero.conductor");
 		}
 		if (!app.isPackaged) {
-			app.dock?.setIcon(DEV_ICON);
+			app.dock?.setIcon(DEV_DOCK_ICON);
 		}
 		session.defaultSession.webRequest.onBeforeRequest((details, callback) =>
 			callback({ cancel: !productTips.allows(details.url) }),

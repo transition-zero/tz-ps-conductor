@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 import xarray as xr
 from tz_ps_testing.paths import BACKEND
@@ -24,7 +24,7 @@ _VERSIONS_KEPT = {
 }
 
 
-def _read(client: httpx.Client, path: str) -> Any:
+def _read(client: httpx2.Client, path: str) -> Any:
     response = client.get(f"api/projects/{PROJECT}/networks/{NETWORK}{path}")
     response.raise_for_status()
     return response.json()

@@ -382,13 +382,9 @@ async function openTab(location = `${NETWORK}/statistics`, browser = false) {
 	return rendered;
 }
 
-async function addFromCard() {
-	await userEvent.click(
-		await within(await card()).findByRole("button", {
-			name: "Add custom statistic",
-		}),
-	);
-	return panel();
+async function addFromTabAfterNavigating() {
+	await screen.findByRole("heading", { level: 1, name: "Statistics" });
+	return addFromTab();
 }
 
 async function addFromTab() {
@@ -437,9 +433,6 @@ const closed = () =>
 		).toBeNull(),
 	);
 
-const cardAdd = async () =>
-	within(await card()).getByRole("button", { name: "Add custom statistic" });
-
 const tabAdd = () =>
 	within(screen.getByRole("region", { name: "Custom statistics" })).getByRole(
 		"button",
@@ -487,12 +480,11 @@ const noRunValues = () => capabilities({ runValues: false });
 
 // A Safari click leaves the focus where it was, so the drawer cannot take its trigger
 // from the focus: the Export CSV button holds it here instead.
-async function addFromCardUnfocused() {
-	const body = within(await card());
-	const elsewhere = await body.findByRole("button", { name: "Export CSV" });
+async function addFromTabUnfocused() {
+	const elsewhere = await screen.findByRole("button", { name: "Export CSV" });
 	await waitFor(() => expect(elsewhere).toBeEnabled());
 	act(() => elsewhere.focus());
-	fireEvent.click(body.getByRole("button", { name: "Add custom statistic" }));
+	fireEvent.click(tabAdd());
 	return panel();
 }
 
@@ -508,8 +500,8 @@ test("a check error keeps Save off and says what is wrong", async () => {
 			},
 		],
 	});
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 
 	// Act
 	await fill(dialog, { name: "Solar output", expression: "sum(supplyy" });
@@ -524,9 +516,9 @@ test("a check error keeps Save off and says what is wrong", async () => {
 test("a valid statistic saves with If-Match and the whole new list, closes, and shows its value on the card beside the built-in statistics", async () => {
 	// Arrange
 	const { calls } = setUp();
-	await openOverview();
+	const { router } = await openTab();
 	await waitFor(() => expect(builtInRows()).toHaveLength(2));
-	const dialog = await addFromCard();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 
@@ -548,8 +540,11 @@ test("a valid statistic saves with If-Match and the whole new list, closes, and 
 			},
 		},
 	]);
+	await act(async () => router.navigate({ href: NETWORK }));
 	const list = within(
-		within(await card()).getByRole("list", { name: "Custom statistics" }),
+		await within(await card()).findByRole("list", {
+			name: "Custom statistics",
+		}),
 	);
 	await waitFor(() =>
 		expect(
@@ -559,7 +554,7 @@ test("a valid statistic saves with If-Match and the whole new list, closes, and 
 			`Solar output${SOLAR.expression}1,250MWh`,
 		]),
 	);
-	expect(builtInRows()).toHaveLength(2);
+	await waitFor(() => expect(builtInRows()).toHaveLength(2));
 });
 
 test("a valid statistic saved from the tab shows there with its value", async () => {
@@ -588,8 +583,8 @@ test("a valid statistic saved from the tab shows there with its value", async ()
 test("on a warehouse that keeps no versions, a saved statistic shows its value on the card", async () => {
 	// Arrange
 	const { calls } = setUp({ unversioned: true });
-	await openOverview();
-	const dialog = await addFromCard();
+	const { router } = await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 	expect(
@@ -602,8 +597,12 @@ test("on a warehouse that keeps no versions, a saved statistic shows its value o
 	// Assert
 	await waitFor(() => expect(calls.writes).toHaveLength(1));
 	expect(calls.writes[0]?.ifMatch).toBeNull();
+	await closed();
+	await act(async () => router.navigate({ href: NETWORK }));
 	const list = within(
-		within(await card()).getByRole("list", { name: "Custom statistics" }),
+		await within(await card()).findByRole("list", {
+			name: "Custom statistics",
+		}),
 	);
 	await waitFor(() =>
 		expect(list.getAllByRole("listitem").at(-1)).toHaveTextContent(
@@ -662,8 +661,8 @@ test("a preview problem shows but keeps Save on", async () => {
 			},
 		},
 	});
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 
 	// Act
 	await fill(dialog, SOLAR);
@@ -680,8 +679,8 @@ test("a preview problem shows but keeps Save on", async () => {
 test("a network small enough to work out live previews the value as typing pauses, from the solve's run", async () => {
 	// Arrange
 	const { calls } = setUp({ live: true });
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 
 	// Act
 	await fill(dialog, SOLAR);
@@ -707,8 +706,8 @@ test("a network small enough to work out live previews the value as typing pause
 test("a network too big to work out live waits for Preview", async () => {
 	// Arrange
 	const { calls } = setUp({ live: false });
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 	const value = within(within(dialog).getByRole("region", { name: "Value" }));
@@ -729,8 +728,8 @@ test("a server that keeps no run values still works out an expression that reads
 		calculate: () => ({ value: figure(3), problem: null }),
 	});
 	noRunValues();
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 
 	// Act
 	await fill(dialog, { name: "Three", expression: "1 + 2" });
@@ -755,8 +754,8 @@ test("a server that keeps no run values shows the calculation's problem for an e
 		}),
 	});
 	noRunValues();
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 
 	// Act
 	await fill(dialog, SOLAR);
@@ -784,8 +783,8 @@ test("a value read while its measure is still worked out is worked out again unt
 					}
 				: { value: figure(1250), problem: null },
 	});
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 
 	// Act
 	await fill(dialog, SOLAR);
@@ -808,8 +807,8 @@ test("a Preview that failed can be asked again", async () => {
 				? problem(503, "/problems/storage-unavailable", "The server is busy.")
 				: { value: figure(1250), problem: null },
 	});
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 	const preview = () =>
@@ -829,8 +828,8 @@ test("a Preview that failed can be asked again", async () => {
 test("an edit after a live value hides it until the new text checks, then works the new text out", async () => {
 	// Arrange
 	const { calls } = setUp({ live: true });
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await valueBox(dialog).findByText("1,250");
 
@@ -851,8 +850,8 @@ test("an edit after a live value hides it until the new text checks, then works 
 test("an edit after a Preview turns Preview back on once the new text checks", async () => {
 	// Arrange
 	setUp({ live: false });
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 	const preview = () =>
@@ -876,8 +875,8 @@ test("until the saved values say whether the network is small enough, the panel 
 	// Arrange
 	const saved = deferred();
 	const { calls } = setUp({ live: true, savedHold: saved.held });
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 
@@ -901,8 +900,8 @@ test("the fields are read only while the save is sent", async () => {
 	// Arrange
 	const write = deferred();
 	setUp({ writeHold: write.held });
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 
@@ -926,10 +925,10 @@ test("the fields are read only while the save is sent", async () => {
 test("the panel opens with the name field focused", async () => {
 	// Arrange
 	setUp();
-	await openOverview();
+	await openTab();
 
 	// Act
-	const dialog = await addFromCard();
+	const dialog = await addFromTab();
 
 	// Assert
 	await waitFor(() =>
@@ -937,11 +936,11 @@ test("the panel opens with the name field focused", async () => {
 	);
 });
 
-test("Escape with input asks before discarding, and Discard returns focus to the card's Add", async () => {
+test("Escape with input asks before discarding, and Discard returns focus to the tab's Add", async () => {
 	// Arrange
 	setUp();
-	await openOverview();
-	const dialog = await addFromCardUnfocused();
+	await openTab();
+	const dialog = await addFromTabUnfocused();
 	await fill(dialog, { unit: "MWh" });
 
 	// Act
@@ -955,14 +954,14 @@ test("Escape with input asks before discarding, and Discard returns focus to the
 		within(asking).getByRole("button", { name: "Discard" }),
 	);
 	await closed();
-	await waitFor(async () => expect(await cardAdd()).toHaveFocus());
+	await waitFor(() => expect(tabAdd()).toHaveFocus());
 });
 
 test("the close button with input asks before discarding", async () => {
 	// Arrange
 	setUp();
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, { unit: "MWh" });
 
 	// Act
@@ -980,34 +979,18 @@ test("the close button with input asks before discarding", async () => {
 	).toHaveValue("MWh");
 });
 
-test("Cancel returns focus to the card's Add", async () => {
+test("Cancel returns focus to the tab's Add", async () => {
 	// Arrange
 	setUp();
-	await openOverview();
-	const dialog = await addFromCardUnfocused();
+	await openTab();
+	const dialog = await addFromTabUnfocused();
 
 	// Act
 	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
 	// Assert
 	await closed();
-	await waitFor(async () => expect(await cardAdd()).toHaveFocus());
-});
-
-test("a save from the card returns focus to the card's Add", async () => {
-	// Arrange
-	setUp();
-	await openOverview();
-	const dialog = await addFromCardUnfocused();
-	await fill(dialog, SOLAR);
-	await checked(dialog);
-
-	// Act
-	await userEvent.click(save(dialog));
-
-	// Assert
-	await closed();
-	await waitFor(async () => expect(await cardAdd()).toHaveFocus());
+	await waitFor(() => expect(tabAdd()).toHaveFocus());
 });
 
 test("a save from the tab returns focus to the tab's Add, drawn again for the new version", async () => {
@@ -1037,8 +1020,8 @@ test("a save refused because the network changed asks to reload, and the next sa
 				? problem(412, "/problems/precondition-failed", "Changed.")
 				: undefined,
 	});
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 
@@ -1072,8 +1055,8 @@ test("a save refused because the network changed asks to reload, and the next sa
 test("a name another custom statistic holds, in any case, is refused before saving", async () => {
 	// Arrange
 	const { calls } = setUp();
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 
 	// Act
 	await fill(dialog, { name: "wind SHARE ", expression: SOLAR.expression });
@@ -1092,8 +1075,8 @@ test("a name another custom statistic holds, in any case, is refused before savi
 test("Cancel with input asks first, and Keep editing keeps it", async () => {
 	// Arrange
 	setUp();
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, { unit: "MWh" });
 
 	// Act
@@ -1125,8 +1108,8 @@ test("Cancel with input asks first, and Keep editing keeps it", async () => {
 test("Cancel with no input closes at once", async () => {
 	// Arrange
 	setUp();
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 
 	// Act
 	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -1188,8 +1171,8 @@ test("a statistic the network already holds that the check refuses is named, and
 			],
 		},
 	});
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 
 	// Act
 	await fill(dialog, { name: "Three", expression: "1 + 2" });
@@ -1210,10 +1193,10 @@ test("a server that keeps only the current version names no version in the foote
 	// Arrange
 	setUp();
 	capabilities({ history: false });
-	await openOverview();
+	await openTab();
 
 	// Act
-	const dialog = await addFromCard();
+	const dialog = await addFromTab();
 
 	// Assert
 	expect(
@@ -1233,8 +1216,8 @@ test("a Preview asked before a Reload onto another solve is not worked out for t
 				? problem(412, "/problems/precondition-failed", "Changed.")
 				: undefined,
 	});
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 	const preview = () =>
@@ -1268,8 +1251,8 @@ test("a live value that failed can be asked again", async () => {
 				? problem(503, "/problems/storage-unavailable", "The server is busy.")
 				: { value: figure(1250), problem: null },
 	});
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	expect(
 		await valueBox(dialog).findByText("The server is busy."),
@@ -1291,8 +1274,8 @@ test("when the saved values cannot be read, Preview is offered and works", async
 		refuseSaved: () =>
 			problem(409, "/problems/results-expired", "The results expired."),
 	});
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 	const preview = await valueBox(dialog).findByRole("button", {
@@ -1313,8 +1296,8 @@ test("when a statistic the network holds keeps Save off, Reload reads the list a
 		derived: [WIND_SHARE, BROKEN],
 		held: { Broken: [BROKEN_PROBLEM] },
 	});
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await within(dialog).findByText(
 		"Broken holds an error: Generator has no attribute p_nomm.",
@@ -1344,8 +1327,8 @@ test("a check that failed can be asked again", async () => {
 				? problem(503, "/problems/storage-unavailable", "The server is busy.")
 				: undefined,
 	});
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	expect(
 		await within(dialog).findByText("Couldn't check: The server is busy."),
@@ -1364,8 +1347,8 @@ test("a check that failed can be asked again", async () => {
 test("a save whose page could not be read again says it was saved, and Reload reads it again", async () => {
 	// Arrange
 	const { calls, state } = setUp();
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 	state.networkFails = true;
@@ -1383,22 +1366,20 @@ test("a save whose page could not be read again says it was saved, and Reload re
 	await closed();
 	state.networkFails = false;
 	await userEvent.click(screen.getByRole("button", { name: "Reload" }));
-	await waitFor(async () =>
+	await waitFor(() =>
 		expect(
 			within(
-				within(await card()).getByRole("list", { name: "Custom statistics" }),
-			)
-				.getAllByRole("listitem")
-				.at(-1),
-		).toHaveTextContent(`Solar output${SOLAR.expression}1,250MWh`),
+				screen.getByRole("region", { name: "Custom statistics" }),
+			).getByRole("article", { name: "Solar output" }),
+		).toHaveTextContent("1,250"),
 	);
 });
 
 test("on a warehouse that holds one version, a save does not wait on the version it replaced, and the new statistic shows", async () => {
 	// Arrange
 	const { calls } = setUp({ onlyCurrent: true });
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 
@@ -1414,14 +1395,12 @@ test("on a warehouse that holds one version, a save does not wait on the version
 		),
 	).toBeNull();
 	await closed();
-	await waitFor(async () =>
+	await waitFor(() =>
 		expect(
 			within(
-				within(await card()).getByRole("list", { name: "Custom statistics" }),
-			)
-				.getAllByRole("listitem")
-				.at(-1),
-		).toHaveTextContent(`Solar output${SOLAR.expression}1,250MWh`),
+				screen.getByRole("region", { name: "Custom statistics" }),
+			).getByRole("article", { name: "Solar output" }),
+		).toHaveTextContent("1,250"),
 	);
 });
 
@@ -1440,8 +1419,8 @@ function watchForAlerts() {
 test("a successful Add shows no notice that the network changed", async () => {
 	// Arrange
 	setUp();
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 	const alerts = watchForAlerts();
@@ -1502,30 +1481,6 @@ test("an edit that only adds trailing space to a field leaves Save off, and leav
 	).toBeVisible();
 });
 
-test("a save keeps the card's grouping", async () => {
-	// Arrange
-	setUp();
-	await openOverview();
-	await userEvent.click(
-		within(await card()).getByRole("button", { name: "Component type" }),
-	);
-	const dialog = await addFromCard();
-	await fill(dialog, SOLAR);
-	await checked(dialog);
-
-	// Act
-	await userEvent.click(save(dialog));
-
-	// Assert
-	await closed();
-	await within(
-		within(await card()).getByRole("list", { name: "Custom statistics" }),
-	).findByText(SOLAR.expression);
-	expect(
-		within(await card()).getByRole("button", { name: "Component type" }),
-	).toHaveAttribute("aria-pressed", "true");
-});
-
 test("a save keeps the tab's filters", async () => {
 	// Arrange
 	setUp();
@@ -1558,7 +1513,8 @@ test("going back with input asks first: Keep editing stays, and Discard leaves a
 	const { router } = await openTab(`${NETWORK}/statistics`, true);
 	await act(async () => router.navigate({ href: NETWORK }));
 	await screen.findByRole("heading", { level: 1, name: "zonal" });
-	const dialog = await addFromCard();
+	await act(async () => router.navigate({ href: `${NETWORK}/statistics` }));
+	const dialog = await addFromTabAfterNavigating();
 	await fill(dialog, { unit: "MWh" });
 
 	// Act
@@ -1568,25 +1524,30 @@ test("going back with input asks first: Keep editing stays, and Discard leaves a
 	const asking = await screen.findByRole("dialog", {
 		name: "Discard your input?",
 	});
-	expect(router.state.location.pathname).toBe(NETWORK);
+	expect(router.state.location.pathname).toBe(`${NETWORK}/statistics`);
 	await userEvent.click(
 		within(asking).getByRole("button", { name: "Keep editing" }),
 	);
 	expect(
 		within(await panel()).getByRole("textbox", { name: "unit" }),
 	).toHaveValue("MWh");
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Discard your input?" }),
+		).toBeNull(),
+	);
 	// A blocked Back puts the window's history back with a step forward, which must land
 	// before the next Back.
-	await waitFor(() => expect(window.location.pathname).toBe(NETWORK));
+	await waitFor(() =>
+		expect(window.location.pathname).toBe(`${NETWORK}/statistics`),
+	);
 	await act(async () => router.history.back());
 	await userEvent.click(
 		within(
 			await screen.findByRole("dialog", { name: "Discard your input?" }),
 		).getByRole("button", { name: "Discard" }),
 	);
-	await waitFor(() =>
-		expect(router.state.location.pathname).toBe(`${NETWORK}/statistics`),
-	);
+	await waitFor(() => expect(router.state.location.pathname).toBe(NETWORK));
 	await closed();
 });
 
@@ -1607,11 +1568,11 @@ test("an open draft is behind the network once a statistic is saved", async () =
 		series: {},
 	});
 	setUp();
-	await openOverview();
+	await openTab();
 	await screen.findByRole("button", {
 		name: /· Draft · 1 change, open versions$/,
 	});
-	const dialog = await addFromCard();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 
@@ -1628,8 +1589,8 @@ test("an open draft is behind the network once a statistic is saved", async () =
 test("an edit after the check passed keeps Save off until the new text is checked", async () => {
 	// Arrange
 	setUp();
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 	await waitFor(() => expect(save(dialog)).toBeEnabled());
@@ -1650,8 +1611,8 @@ test("the held statistics' errors stay listed while the edited text is checked a
 		derived: [WIND_SHARE, BROKEN],
 		held: { Broken: [BROKEN_PROBLEM] },
 	});
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await within(dialog).findByText(
 		"Broken holds an error: Generator has no attribute p_nomm.",
@@ -1684,7 +1645,8 @@ test("a save still being sent when Back discards the panel finishes without clos
 	const { router } = await openTab(`${NETWORK}/statistics`, true);
 	await act(async () => router.navigate({ href: NETWORK }));
 	await screen.findByRole("heading", { level: 1, name: "zonal" });
-	const before = await addFromCard();
+	await act(async () => router.navigate({ href: `${NETWORK}/statistics` }));
+	const before = await addFromTabAfterNavigating();
 	await fill(before, SOLAR);
 	await checked(before);
 	await userEvent.click(save(before));
@@ -1695,11 +1657,10 @@ test("a save still being sent when Back discards the panel finishes without clos
 			await screen.findByRole("dialog", { name: "Discard your input?" }),
 		).getByRole("button", { name: "Discard" }),
 	);
-	await waitFor(() =>
-		expect(router.state.location.pathname).toBe(`${NETWORK}/statistics`),
-	);
+	await waitFor(() => expect(router.state.location.pathname).toBe(NETWORK));
 	await closed();
-	const after = await addFromTab();
+	await act(async () => router.navigate({ href: `${NETWORK}/statistics` }));
+	const after = await addFromTabAfterNavigating();
 	await fill(after, { name: "Gas output", expression: "sum(Generator.p)" });
 	await checked(after);
 	await userEvent.click(save(after));
@@ -1732,8 +1693,8 @@ test("a check that refuses the text after the network moved on offers Reload, as
 			},
 		],
 	});
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	state.version = "v8";
 	state.derived = [WIND_SHARE, OTHER_TAB];
 
@@ -1783,8 +1744,8 @@ test("the name field takes the focus once the network is read, when the panel op
 test("on a warehouse that keeps no versions, a save whose values cannot be read again says so, and Reload reads them", async () => {
 	// Arrange
 	const { calls, state } = setUp({ unversioned: true });
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 	state.savedFails = true;
@@ -1802,14 +1763,12 @@ test("on a warehouse that keeps no versions, a save whose values cannot be read 
 	await closed();
 	state.savedFails = false;
 	await userEvent.click(screen.getByRole("button", { name: "Reload" }));
-	await waitFor(async () =>
+	await waitFor(() =>
 		expect(
 			within(
-				within(await card()).getByRole("list", { name: "Custom statistics" }),
-			)
-				.getAllByRole("listitem")
-				.at(-1),
-		).toHaveTextContent(`Solar output${SOLAR.expression}1,250MWh`),
+				screen.getByRole("region", { name: "Custom statistics" }),
+			).getByRole("article", { name: "Solar output" }),
+		).toHaveTextContent("1,250"),
 	);
 });
 
@@ -1849,8 +1808,8 @@ test("a Preview asked before a Reload onto another version of the same solve is 
 				? problem(412, "/problems/precondition-failed", "Changed.")
 				: undefined,
 	});
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await checked(dialog);
 	const preview = () =>
@@ -1873,8 +1832,8 @@ test("a Preview asked before a Reload onto another version of the same solve is 
 test("a panel with nothing typed closes when the page it opened on is left", async () => {
 	// Arrange
 	setUp();
-	const { router } = await openOverview();
-	await addFromCard();
+	const { router } = await openTab();
+	await addFromTab();
 
 	// Act
 	await act(async () => router.navigate({ href: `${NETWORK}/versions/v6` }));
@@ -1893,8 +1852,8 @@ test("on a warehouse that keeps no versions, a panel opened again checks the tex
 		end: null,
 	};
 	const { state } = setUp({ unversioned: true, check: [refusal] });
-	await openOverview();
-	const first = await addFromCard();
+	await openTab();
+	const first = await addFromTab();
 	await fill(first, SOLAR);
 	await within(first).findByText("Generator has no value for ramp_limit_up.");
 	await userEvent.click(within(first).getByRole("button", { name: "Cancel" }));
@@ -1907,7 +1866,7 @@ test("on a warehouse that keeps no versions, a panel opened again checks the tex
 	state.check = [];
 
 	// Act
-	const again = await addFromCard();
+	const again = await addFromTab();
 	await fill(again, SOLAR);
 
 	// Assert
@@ -1924,8 +1883,8 @@ test("on a warehouse that keeps no versions, Reload checks a held statistic agai
 		derived: [WIND_SHARE, BROKEN],
 		held: { Broken: [BROKEN_PROBLEM] },
 	});
-	await openOverview();
-	const dialog = await addFromCard();
+	await openTab();
+	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
 	await within(dialog).findByText(
 		"Broken holds an error: Generator has no attribute p_nomm.",
@@ -1943,8 +1902,8 @@ test("on a warehouse that keeps no versions, Reload checks a held statistic agai
 test("a network deleted while the panel is open leaves the app usable: the next page closes the panel and says so", async () => {
 	// Arrange
 	setUp();
-	const { router, queryClient } = await openOverview();
-	await addFromCard();
+	const { router, queryClient } = await openTab();
+	await addFromTab();
 	const gone = () =>
 		problem(404, "/problems/network-not-found", "No network zonal.");
 	server.use(
@@ -2255,7 +2214,7 @@ test("Delete asks first, and Cancel keeps the statistic", async () => {
 	expect(await (await cardList()).findAllByRole("listitem")).toHaveLength(2);
 });
 
-test("confirming Delete saves the list without the statistic with If-Match, removes it from the card and moves focus to Add custom statistic", async () => {
+test("confirming Delete saves the list without the statistic with If-Match, removes it from the card and moves focus to the card's Open table link", async () => {
 	// Arrange
 	const { calls } = setUp({ derived: TWO });
 	await openOverview();
@@ -2290,13 +2249,7 @@ test("confirming Delete saves the list without the statistic with If-Match, remo
 				.map((item) => item.textContent),
 		).toEqual([`Solar output${SOLAR.expression}1,250MWh`]),
 	);
-	await waitFor(async () =>
-		expect(
-			within(await card()).getByRole("button", {
-				name: "Add custom statistic",
-			}),
-		).toHaveFocus(),
-	);
+	await waitFor(async () => expect(await openTable()).toHaveFocus());
 });
 
 test("a statistic deleted from the tab is gone from the tab", async () => {
@@ -2645,8 +2598,8 @@ test("an edit discarded and opened again starts from the saved statistic", async
 	).toHaveValue("%");
 });
 
-const addButton = async () =>
-	within(await card()).findByRole("button", { name: "Add custom statistic" });
+const openTable = async () =>
+	within(await card()).findByRole("link", { name: "Open table" });
 
 async function chooseByKeyboard(name: string, item: "Edit" | "Delete") {
 	(await actions(name)).focus();
@@ -2748,7 +2701,7 @@ test("a failed results read keeps the card's rows and their actions, and says so
 	expect(await actions("Solar output")).toBeVisible();
 });
 
-test("Cancel on a delete confirm whose statistic is gone once Reload reads the network returns focus to Add custom statistic", async () => {
+test("Cancel on a delete confirm whose statistic is gone once Reload reads the network returns focus to the card's Open table link", async () => {
 	// Arrange
 	const { state } = setUp({
 		derived: TWO,
@@ -2771,10 +2724,10 @@ test("Cancel on a delete confirm whose statistic is gone once Reload reads the n
 	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
 	// Assert
-	await waitFor(async () => expect(await addButton()).toHaveFocus());
+	await waitFor(async () => expect(await openTable()).toHaveFocus());
 });
 
-test("Discarding an edit whose statistic is gone once Reload reads the network returns focus to Add custom statistic", async () => {
+test("Discarding an edit whose statistic is gone once Reload reads the network returns focus to the card's Open table link", async () => {
 	// Arrange
 	const { state } = setUp({
 		derived: TWO,
@@ -2807,7 +2760,7 @@ test("Discarding an edit whose statistic is gone once Reload reads the network r
 	);
 
 	// Assert
-	await waitFor(async () => expect(await addButton()).toHaveFocus());
+	await waitFor(async () => expect(await openTable()).toHaveFocus());
 });
 
 test("the tab keeps its rows and their actions while the version's values are first read", async () => {
@@ -2832,21 +2785,6 @@ test("the tab keeps its rows and their actions while the version's values are fi
 			tabSection().getByRole("article", { name: "Wind share" }),
 		).toHaveTextContent("42.5"),
 	);
-});
-
-test("saving an added statistic returns focus to Add custom statistic", async () => {
-	// Arrange
-	setUp();
-	await openOverview();
-	const dialog = await addFromCard();
-	await fill(dialog, SOLAR);
-	await checked(dialog);
-
-	// Act
-	await userEvent.click(save(dialog));
-
-	// Assert
-	await waitFor(async () => expect(await addButton()).toHaveFocus());
 });
 
 test("Escape on the tab's delete confirm after Reload focuses the statistic's current actions button", async () => {
@@ -3104,7 +3042,7 @@ test("a field the person edited that the saved statistic also changed shows the 
 	);
 });
 
-test("Escape while Reload is still reading a version without the statistic returns focus to Add custom statistic once it settles", async () => {
+test("Escape while Reload is still reading a version without the statistic returns focus to the card's Open table link once it settles", async () => {
 	// Arrange
 	let gate: Promise<void> | undefined;
 	let release = () => {};
@@ -3138,7 +3076,7 @@ test("Escape while Reload is still reading a version without the statistic retur
 	release();
 
 	// Assert
-	await waitFor(async () => expect(await addButton()).toHaveFocus());
+	await waitFor(async () => expect(await openTable()).toHaveFocus());
 });
 
 test("after an edit on a warehouse that keeps no versions the card hides the old outcome until the values are read again", async () => {
@@ -3483,10 +3421,10 @@ test("Tabbing away after closing during a slow Reload keeps the settled Reload f
 		expect((await cardList()).getAllByRole("listitem")).toHaveLength(1),
 	);
 	await new Promise((resolve) => setTimeout(resolve, 300));
-	expect(await addButton()).not.toHaveFocus();
+	expect(await openTable()).not.toHaveFocus();
 });
 
-test("Discarding an edit while Reload is still reading a version without the statistic returns focus to Add custom statistic once it settles", async () => {
+test("Discarding an edit while Reload is still reading a version without the statistic returns focus to the card's Open table link once it settles", async () => {
 	// Arrange
 	let gate: Promise<void> | undefined;
 	let release = () => {};
@@ -3528,7 +3466,7 @@ test("Discarding an edit while Reload is still reading a version without the sta
 	release();
 
 	// Assert
-	await waitFor(async () => expect(await addButton()).toHaveFocus());
+	await waitFor(async () => expect(await openTable()).toHaveFocus());
 });
 
 test("an edit whose page could not be read again says it was saved, and closes", async () => {
@@ -3988,7 +3926,7 @@ test("once Reload has found the statistic missing, a statistic of that name read
 	expect(save(dialog)).toBeDisabled();
 });
 
-test("a Reload from an editor that was closed does not send the next editor's close to Add custom statistic", async () => {
+test("a Reload from an editor that was closed does not send the next editor's close to the card's Open table link", async () => {
 	// Arrange
 	let gate: Promise<void> | undefined;
 	let release = () => {};
@@ -4185,7 +4123,7 @@ test("an older delete finishing does not unlock a newer one that is still sendin
 	}
 });
 
-test("a delete that finishes after navigation closed its confirm does not send the next confirm's close to Add custom statistic", async () => {
+test("a delete that finishes after navigation closed its confirm does not send the next confirm's close to the card's Open table link", async () => {
 	// Arrange
 	const hold = deferred();
 	const { calls } = setUp({ derived: TWO, writeHold: hold.held });

@@ -2057,9 +2057,7 @@ describe("Export selected", () => {
 		await tick("gas_cap");
 
 		// Act
-		await userEvent.click(
-			bar().getByRole("button", { name: "Export selected" }),
-		);
+		await userEvent.click(bar().getByRole("button", { name: "Export" }));
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));

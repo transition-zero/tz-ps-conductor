@@ -40,8 +40,9 @@ and delegates to them; a target for one stack goes in that stack's `Makefile`.
 checkout's `backend/.venv`.** A sync there that leaves out the `dev` group of
 `backend/pyproject.toml` removes `pre-commit`, and every commit in every worktree then
 fails with "No module named pre_commit". Three syncs do that: `--no-dev`,
-`--only-group`, and `--package <member>`. `make -C backend serve` and the root `make
-dev` run the first and the last, in `backend/scripts/serve.sh`. `make install` or `make
+`--only-group`, and `--package <member>`. `backend/scripts/serve.sh`, which `make -C
+backend serve` and the root `make dev` run, does the first and the last in
+`backend/.venv-serve` for that reason; keep it there. `make install` or `make
 -C backend install` run in a worktree repoints the hook at that worktree's venv
 instead, and removing that worktree can then block commits in every checkout. Run
 `make -C backend install` in the main checkout to put it back. Do not judge a commit by

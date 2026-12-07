@@ -67,7 +67,20 @@ would drop those notifications.
 ### Whether it is on
 
 Off by default. `mcp.enabled` defaults to false. There is no `serve --mcp` flag: the
-setting is the switch.
+setting is the switch. It takes only a JSON boolean (`StrictBool`), so a string such as
+`"on"` cannot turn on a server that has no sign-in.
+
+Four failures of MCP do not stop the server: an `mcp` section that does not validate, an
+import or export folder that overlaps one the server uses, a default folder the server
+cannot make, and port 8081 already taken. Each turns MCP off. The lifespan logs the
+error, and the server starts without MCP. Any other error while MCP starts still stops
+the server.
+
+`make dev` and `make serve` read it from the default config file. `serve.sh` passes the
+checkout's storage folder as `tz-ps-http --root`, which lays it over
+`~/tz-ps-conductor/config.json` as `tz-ps-conductor serve --root` does, so every other
+setting there applies. An explicit `TZ_PS_CONDUCTOR_CONFIG` is used alone, and `--root`
+is then refused.
 
 On a loopback host, `serve` mounts `/api/mcp` on the API's own port.
 `is_loopback_host` decides. On any other host it mounts nothing and logs a WARNING
@@ -92,7 +105,8 @@ the host computer. A blank file is an empty document, as the backend reads it.
 listener is up, and false with reason `configured` when it is not. `detail` names the
 port when MCP has its own. Off, it says to set `mcp.enabled` and serve on a loopback
 host, or, when `mcp.own_port` is set, to set `mcp.enabled` in `config.json` in the data
-folder.
+folder. When a failure turned MCP off, the reason is `invalid-config`, and `detail` names
+the error.
 
 `is_mcp_served(host)` is the API mount. `is_mcp_on_its_own_port()` is the dedicated
 listener. Both `tz-ps-http` and `tz-ps-conductor serve` use them.
@@ -106,10 +120,23 @@ endpoint.
 
 ### How a client that speaks only stdio finds the server
 
-`tz-ps-conductor mcp` derives the MCP URL from `--url`, or from the configured host
-and port. When `mcp.own_port` is true, that URL is port 8081. `--url`
-may be the base URL or the MCP URL itself. It then sends a `GET` to
-that URL, accepting only JSON. Each failure exits with code 1:
+`tz-ps-conductor mcp` takes the first of these as the MCP URL:
+
+1. `--url`, which may be the base URL or the MCP URL itself.
+2. Port 8081, when `mcp.own_port` is true.
+3. The URL the running server recorded in `state/served-url.json` under the storage root,
+   or under `--root`. `tz-ps-conductor serve` writes it once it listens and removes it as it stops. The
+   record holds the server's pid, and a record whose process has ended is ignored. This
+   finds the desktop app's backend, whose port the app picks and the config does not
+   hold. Two records are trusted when they are stale: on Windows, which cannot test a pid
+   without ending its process, every record is, and on POSIX one whose pid a new process
+   took. Such a record wins over the configured port until a server stops cleanly. A
+   failed write or removal of the record logs a WARNING and does not stop the server.
+   `tz-ps-http`, which `make dev` and `make serve` run, writes no record, so for them the
+   bridge reaches the configured host and port.
+4. The configured host and port.
+
+It then sends a `GET` to that URL, accepting only JSON. Each failure exits with code 1:
 
 - Nothing answers: the message names the URL and says to start Conductor or pass
   `--url`.
@@ -303,7 +330,7 @@ right. A relative path is read from the folder. A path that resolves outside it,
 `..` or a link, is refused before a byte is read.
 
 The folder may not be, hold or sit inside the storage root's `imports` folder, where the
-server stages uploads and deletes them, so start-up refuses such a setting. A user who
+server stages uploads and deletes them, so such a setting turns MCP off at start-up. A user who
 tidies the import folder then cannot delete a staged file, and a tool cannot read one.
 
 ### The export folder
@@ -357,8 +384,8 @@ left is never read under.
 - `tests/contract/mcp_endpoint.py` holds the route checks: the endpoint answers beside
   the API's own 405 over a streamed response, is absent and reported unavailable when
   off, accepts a loopback `Host` without a port, refuses a foreign `Origin` with 403,
-  reads its folder from the config, refuses a folder, the default one included, that
-  overlaps the staged uploads, describes a saved version and a submitted import by their
+  reads its folder from the config, turns MCP off for a folder, the default one included,
+  that overlaps the staged uploads, describes a saved version and a submitted import by their
   request note, and takes
   any framework the server registers.
 - `tz_ps_http`'s own tests cover each tool's answers, refusals and schema, the progress

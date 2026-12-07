@@ -2,7 +2,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 import yaml
 from jsonschema import Draft202012Validator
@@ -22,7 +22,7 @@ _ALL_ONE = [1.0] * len(_SNAPSHOTS)
 
 @dataclass(frozen=True)
 class _Network:
-    client: httpx.Client
+    client: httpx2.Client
     project: str
     path: str
 
@@ -31,12 +31,12 @@ class _Network:
         weightings: Mapping[str, Sequence[object]],
         if_match: str | None = None,
         title: str | None = None,
-    ) -> httpx.Response:
+    ) -> httpx2.Response:
         headers = {} if if_match is None else {"If-Match": f'"{if_match}"'}
         body = {"weightings": weightings} | ({} if title is None else {"title": title})
         return self.client.put(f"{self.path}/snapshot-weightings", json=body, headers=headers)
 
-    def read_weightings(self, version: str | None = None) -> httpx.Response:
+    def read_weightings(self, version: str | None = None) -> httpx2.Response:
         params = {} if version is None else {"version": version}
         return self.client.get(f"{self.path}/snapshot-weightings", params=params)
 
@@ -45,7 +45,7 @@ class _Network:
 
 
 @pytest.fixture
-def network(client: httpx.Client, aliases: Aliases) -> _Network:
+def network(client: httpx2.Client, aliases: Aliases) -> _Network:
     project = aliases.alias("weightings")
     _expect_ok(client.post("/projects", json={"name": project}))
     _expect_ok(
@@ -57,7 +57,7 @@ def network(client: httpx.Client, aliases: Aliases) -> _Network:
     return _Network(client, project, f"/projects/{project}/networks/baseline")
 
 
-def _expect_ok(response: httpx.Response) -> None:
+def _expect_ok(response: httpx2.Response) -> None:
     assert response.is_success, f"{response.request.url} answered {response.text}"
 
 
@@ -66,7 +66,7 @@ def _validate_against_contract(schema: str, body: Any) -> None:
     Draft202012Validator(rooted).validate(body)
 
 
-def _assert_problem(response: httpx.Response, status: int, slug: str) -> dict[str, Any]:
+def _assert_problem(response: httpx2.Response, status: int, slug: str) -> dict[str, Any]:
     assert response.status_code == status, response.text
     assert response.headers["content-type"] == _PROBLEM_JSON
     problem: dict[str, Any] = response.json()
@@ -80,7 +80,7 @@ def test_writing_weightings_answers_200_with_the_version_and_its_etag(network: _
     response = network.write_weightings({"objective": [3.0] * len(_SNAPSHOTS)})
 
     # Assert
-    assert response.status_code == httpx.codes.OK
+    assert response.status_code == httpx2.codes.OK
     assert response.headers["content-type"] == _JSON
     body = response.json()
     _validate_against_contract("NetworkVersion", body)
@@ -97,7 +97,7 @@ def test_writing_weightings_saves_the_title_given_or_says_what_was_replaced(
     untitled = network.write_weightings({"objective": [2.0] * len(_SNAPSHOTS)})
 
     # Assert
-    assert titled.status_code == httpx.codes.OK, titled.text
+    assert titled.status_code == httpx2.codes.OK, titled.text
     assert titled.json()["title"] == "Set snapshot weightings to 3"
     assert untitled.json()["title"] == "replace snapshot weightings"
 
@@ -110,13 +110,13 @@ def test_writing_the_weightings_held_answers_the_current_version(network: _Netwo
     response = network.write_weightings({"objective": [3.0] * len(_SNAPSHOTS)})
 
     # Assert
-    assert response.status_code == httpx.codes.OK
+    assert response.status_code == httpx2.codes.OK
     assert response.json()["version_id"] == written["version_id"]
     assert response.headers["etag"] == f'"{written["version_id"]}"'
 
 
 def test_writing_weightings_of_a_missing_project_answers_404(
-    client: httpx.Client, aliases: Aliases
+    client: httpx2.Client, aliases: Aliases
 ) -> None:
     # Act
     response = client.put(
@@ -125,7 +125,7 @@ def test_writing_weightings_of_a_missing_project_answers_404(
     )
 
     # Assert
-    _assert_problem(response, httpx.codes.NOT_FOUND, "project-not-found")
+    _assert_problem(response, httpx2.codes.NOT_FOUND, "project-not-found")
 
 
 def test_writing_weightings_of_a_missing_network_answers_404(network: _Network) -> None:
@@ -136,7 +136,7 @@ def test_writing_weightings_of_a_missing_network_answers_404(network: _Network) 
     )
 
     # Assert
-    _assert_problem(response, httpx.codes.NOT_FOUND, "network-not-found")
+    _assert_problem(response, httpx2.codes.NOT_FOUND, "network-not-found")
 
 
 def test_writing_weightings_with_a_stale_if_match_answers_412(network: _Network) -> None:
@@ -150,7 +150,7 @@ def test_writing_weightings_with_a_stale_if_match_answers_412(network: _Network)
     )
 
     # Assert
-    _assert_problem(response, httpx.codes.PRECONDITION_FAILED, "precondition-failed")
+    _assert_problem(response, httpx2.codes.PRECONDITION_FAILED, "precondition-failed")
 
 
 def test_writing_the_weightings_held_with_a_stale_if_match_answers_the_current_version(
@@ -167,7 +167,7 @@ def test_writing_the_weightings_held_with_a_stale_if_match_answers_the_current_v
     )
 
     # Assert
-    assert response.status_code == httpx.codes.OK, response.text
+    assert response.status_code == httpx2.codes.OK, response.text
     current = described.headers["etag"]
     assert response.headers["etag"] == current
     assert f'"{response.json()["version_id"]}"' == current
@@ -200,7 +200,7 @@ def test_a_weighting_a_solve_cannot_use_answers_422_located_at_the_weighting(
 
     # Assert
     problem = _assert_problem(
-        response, httpx.codes.UNPROCESSABLE_ENTITY, "invalid-snapshot-weightings"
+        response, httpx2.codes.UNPROCESSABLE_ENTITY, "invalid-snapshot-weightings"
     )
     assert problem["errors"] == [{"location": location, "message": message}]
 
@@ -213,7 +213,7 @@ def test_reading_weightings_lists_every_name_the_framework_declares(network: _Ne
     response = network.read_weightings()
 
     # Assert
-    assert response.status_code == httpx.codes.OK
+    assert response.status_code == httpx2.codes.OK
     assert response.headers["content-type"] == _JSON
     body = response.json()
     _validate_against_contract("NetworkSnapshotWeightings", body)
@@ -237,7 +237,7 @@ def test_reading_weightings_at_an_earlier_version_answers_its_weightings_and_eta
     response = network.read_weightings(version=earlier["version_id"])
 
     # Assert
-    assert response.status_code == httpx.codes.OK, response.text
+    assert response.status_code == httpx2.codes.OK, response.text
     body = response.json()
     _validate_against_contract("NetworkSnapshotWeightings", body)
     assert body["version_id"] == earlier["version_id"]
@@ -250,7 +250,7 @@ def test_reading_weightings_at_an_unknown_version_answers_404(network: _Network)
     response = network.read_weightings(version="absent")
 
     # Assert
-    _assert_problem(response, httpx.codes.NOT_FOUND, "version-not-found")
+    _assert_problem(response, httpx2.codes.NOT_FOUND, "version-not-found")
 
 
 def test_reading_weightings_of_a_missing_network_answers_404(network: _Network) -> None:
@@ -260,7 +260,7 @@ def test_reading_weightings_of_a_missing_network_answers_404(network: _Network) 
     )
 
     # Assert
-    _assert_problem(response, httpx.codes.NOT_FOUND, "network-not-found")
+    _assert_problem(response, httpx2.codes.NOT_FOUND, "network-not-found")
 
 
 def test_a_new_time_axis_without_weightings_weighs_each_snapshot_1(network: _Network) -> None:
@@ -272,7 +272,7 @@ def test_a_new_time_axis_without_weightings_weighs_each_snapshot_1(network: _Net
     response = network.client.put(f"{network.path}/timesteps", json={"timesteps": axis})
 
     # Assert
-    assert response.status_code == httpx.codes.OK
+    assert response.status_code == httpx2.codes.OK
     _validate_against_contract("NetworkVersion", response.json())
     assert network.read_weightings().json()["weightings"] == {
         name: [1.0] * len(axis) for name in _DECLARED
@@ -290,7 +290,7 @@ def test_a_new_time_axis_with_weightings_keeps_them(network: _Network) -> None:
     )
 
     # Assert
-    assert response.status_code == httpx.codes.OK
+    assert response.status_code == httpx2.codes.OK
     _validate_against_contract("NetworkVersion", response.json())
     assert network.read_weightings().json()["weightings"] == {
         "objective": [6.0, 6.0],
@@ -307,7 +307,7 @@ def test_the_time_axis_held_with_weightings_writes_the_weightings(network: _Netw
     )
 
     # Assert
-    assert response.status_code == httpx.codes.OK
+    assert response.status_code == httpx2.codes.OK
     _validate_against_contract("NetworkVersion", response.json())
     assert network.read_weightings().json()["weightings"]["objective"] == [3.0] * 4
 
@@ -327,7 +327,7 @@ def test_the_time_axis_held_with_weightings_and_a_stale_if_match_answers_412(
     )
 
     # Assert
-    _assert_problem(response, httpx.codes.PRECONDITION_FAILED, "precondition-failed")
+    _assert_problem(response, httpx2.codes.PRECONDITION_FAILED, "precondition-failed")
 
 
 def test_a_new_time_axis_with_weightings_it_cannot_use_answers_422(network: _Network) -> None:
@@ -339,7 +339,7 @@ def test_a_new_time_axis_with_weightings_it_cannot_use_answers_422(network: _Net
 
     # Assert
     problem = _assert_problem(
-        response, httpx.codes.UNPROCESSABLE_ENTITY, "invalid-snapshot-weightings"
+        response, httpx2.codes.UNPROCESSABLE_ENTITY, "invalid-snapshot-weightings"
     )
     assert problem["errors"] == [
         {"location": "objective", "message": "the weighting has 1 values for 2 snapshots"}
@@ -366,7 +366,7 @@ def test_a_slice_answers_a_warning_for_investment_charged_for_part_of_a_year(
     response = network.client.post(f"{network.path}/timesteps:slice", json={"keep": _SNAPSHOTS[:1]})
 
     # Assert
-    assert response.status_code == httpx.codes.OK
+    assert response.status_code == httpx2.codes.OK
     body = response.json()
     _validate_against_contract("TimestepsSliceWrite", body)
     assert response.headers["etag"] == f'"{body["version_id"]}"'
@@ -384,7 +384,7 @@ def test_a_slice_with_no_investment_answers_no_warning(network: _Network) -> Non
     response = network.client.post(f"{network.path}/timesteps:slice", json={"keep": _SNAPSHOTS[:1]})
 
     # Assert
-    assert response.status_code == httpx.codes.OK
+    assert response.status_code == httpx2.codes.OK
     body = response.json()
     _validate_against_contract("TimestepsSliceWrite", body)
     assert body["warnings"] == []
@@ -401,7 +401,7 @@ def test_the_comparison_summarises_each_weighting(network: _Network) -> None:
     )
 
     # Assert
-    assert response.status_code == httpx.codes.OK
+    assert response.status_code == httpx2.codes.OK
     compared = response.json()["snapshot_weightings"]
     _validate_against_contract("SnapshotWeightingsComparison", compared)
     unchanged = {"values": [{"value": 1.0, "snapshots": 4}], "other_snapshots": 0}

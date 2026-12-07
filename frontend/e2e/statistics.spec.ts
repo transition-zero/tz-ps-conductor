@@ -10,7 +10,7 @@ const create = (
 const figure = (value: number) =>
 	new RegExp(`(?<![\\d.,-])${value}(?![\\d,]|\\.\\d)`);
 
-test("a solved network's statistics are read on the Overview card by carrier, a custom statistic added there shows its value, the Statistics tab opens at the same grouping, and the built-in statistics still show after the save", async ({
+test("a solved network's statistics are read on the Overview card by carrier, a custom statistic added on the Statistics tab shows its value there and on the card, the Statistics tab opens at the same grouping, and the built-in statistics still show after the save", async ({
 	page,
 	request,
 }) => {
@@ -67,24 +67,32 @@ test("a solved network's statistics are read on the Overview card by carrier, a 
 
 	// Assert
 	await expect(
-		built.getByRole("gridcell", { name: "Generator" }),
+		built.getByRole("gridcell", { name: "Generator", exact: true }),
 	).toBeVisible();
-	await expect(built.getByRole("gridcell", { name: "gas" })).toHaveCount(0);
+	await expect(
+		built.getByRole("gridcell", { name: "gas", exact: true }),
+	).toHaveCount(0);
 
 	// Act
 	await groupBy.getByRole("button", { name: "Carrier" }).click();
 
 	// Assert
-	await expect(built.getByRole("gridcell", { name: "gas" })).toBeVisible();
-	await expect(built.getByRole("gridcell", { name: "Generator" })).toHaveCount(
-		0,
-	);
 	await expect(
-		built.getByRole("columnheader", { name: /^Optimal capacity/ }),
+		built.getByRole("gridcell", { name: "gas", exact: true }),
+	).toBeVisible();
+	await expect(
+		built.getByRole("gridcell", { name: "Generator", exact: true }),
+	).toHaveCount(0);
+	await expect(
+		built.getByRole("columnheader", { name: /^optimal_capacity/ }),
 	).toBeVisible();
 
 	// Act
-	await card.getByRole("button", { name: "Add custom statistic" }).click();
+	await card.getByRole("link", { name: "Open table" }).click();
+	await page
+		.getByRole("region", { name: "Custom statistics" })
+		.getByRole("button", { name: "Add custom statistic" })
+		.click();
 	const panel = page.getByRole("dialog", { name: "Add custom statistic" });
 	await panel.getByRole("textbox", { name: "name" }).fill("Gas supply");
 	await panel
@@ -94,6 +102,14 @@ test("a solved network's statistics are read on the Overview card by carrier, a 
 
 	// Assert
 	await expect(panel).toBeHidden();
+	await expect(page.getByRole("article", { name: "Gas supply" })).toContainText(
+		figure(200),
+	);
+
+	// Act
+	await page.goto(`/projects/${project}/networks/${network}`);
+
+	// Assert
 	const list = card.getByRole("list", { name: "Custom statistics" });
 	const row = list.getByRole("listitem").filter({ hasText: "Gas supply" });
 	await expect(row).toContainText(figure(200));

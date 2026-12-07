@@ -39,6 +39,8 @@ extraResources:
 # frameworks. The zip and its blockmap are what electron-updater's MacUpdater downloads;
 # the dmg is what a person installs.
 mac:
+  # macOS 26 shows an icon that does not fill its rounded square at 22.5% corners on a grey tile.
+  icon: build/icon-mac.png
   target:
     - target: dmg
       arch: [arm64]
