@@ -1110,6 +1110,22 @@ def test_component_types_group_a_measure_by_bus_as_their_own_reads_add_up(
     assert dict(kept) == pytest.approx(by_bus)
 
 
+def test_component_types_count_only_their_own_cells_against_the_limit(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 20)
+    body = {"split_by_sign": True}
+
+    # Act
+    alone = _query(client, {"expression": "supply(Generator)", **body})
+    kept = _query(client, {"expression": "supply()", "component_types": ["Generator"], **body})
+
+    # Assert
+    assert alone.status_code == 200, alone.text
+    assert kept.status_code == 200, kept.text
+
+
 def test_component_types_keep_a_measure_to_the_components_the_page_keeps(
     client: TestClient, solved: str
 ) -> None:

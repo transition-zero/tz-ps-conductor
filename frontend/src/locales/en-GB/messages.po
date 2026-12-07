@@ -3449,6 +3449,10 @@ msgstr "Component type"
 msgid "Component types"
 msgstr "Component types"
 
+#: src/features/visualisation/chart-card.tsx
+msgid "components"
+msgstr "components"
+
 #: src/features/components/import-dialog.tsx
 #: src/features/expressions/expression-reference.tsx
 msgctxt "components of an unknown type, inside a sentence"

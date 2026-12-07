@@ -106,7 +106,9 @@ import { ScrollArea } from "@/ui/scroll-area";
 import {
 	Select,
 	SelectContent,
+	SelectGroup,
 	SelectItem,
+	SelectLabel,
 	SelectSeparator,
 	SelectTrigger,
 	SelectValue,
@@ -1086,7 +1088,7 @@ export function CustomiseOption({
 	);
 }
 
-/** Several values tick several items, and the list stays open while they are ticked. */
+/** With several values the list stays open, so each click ticks or unticks one more. */
 export function CustomiseSelect<Value extends string | readonly string[]>({
 	id,
 	icon,
@@ -1126,6 +1128,11 @@ export function CustomiseSelect<Value extends string | readonly string[]>({
 			</span>
 		</span>
 	);
+	const options = items.map((item) => (
+		<SelectItem key={item.value} value={item.value} disabled={item.disabled}>
+			{shown([item])}
+		</SelectItem>
+	));
 	return (
 		<CustomiseOption id={id} icon={icon} label={label}>
 			<Select
@@ -1153,22 +1160,14 @@ export function CustomiseSelect<Value extends string | readonly string[]>({
 					</SelectValue>
 				</SelectTrigger>
 				<SelectContent>
-					{items.map((item) => (
-						<SelectItem
-							key={item.value}
-							value={item.value}
-							disabled={item.disabled}
-						>
-							{shown([item])}
-						</SelectItem>
-					))}
-					{hint && (
-						<>
+					{hint ? (
+						<SelectGroup>
+							{options}
 							<SelectSeparator />
-							<p className="px-1.5 py-1 text-muted-foreground text-xs">
-								{hint}
-							</p>
-						</>
+							<SelectLabel>{hint}</SelectLabel>
+						</SelectGroup>
+					) : (
+						options
 					)}
 				</SelectContent>
 			</Select>

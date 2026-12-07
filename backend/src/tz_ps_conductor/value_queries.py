@@ -241,7 +241,9 @@ def _read_one_formula(
         else _find_plain_measure(expression, query, selection, record, shape, values.framework)
     )
     if measure is None and compiled is None:
-        validate_cell_count(_calculate_cell_count(expression, values, record))
+        validate_cell_count(
+            _calculate_cell_count(expression, values, record, kept=query.component_types)
+        )
     # A read by time step builds a component × time grid wherever it is grouped.
     is_gridded = compiled is None and (measure is None or _is_read_by_step(measure, query))
     with evaluation_lock if is_gridded else nullcontext():
@@ -793,7 +795,7 @@ def _validate_component_types(
     for component_type in component_types:
         if framework.find_component_type(component_type) is None:
             raise InvalidValueQueryError(
-                "component_types", f"the network has no component type {component_type!r}"
+                "component_types", f"the framework declares no component type {component_type!r}"
             )
 
 
@@ -905,13 +907,21 @@ def _read_key_or_default(
 
 
 def _calculate_cell_count(
-    expression: Expression, values: VersionValues, record: NetworkRecord, is_in_mean: bool = False
+    expression: Expression,
+    values: VersionValues,
+    record: NetworkRecord,
+    is_in_mean: bool = False,
+    kept: Sequence[str] = (),
 ) -> int:
     return calculate_cell_count(
         expression,
         values,
         timestep_count=len(record.timesteps),
-        component_counts=record.component_counts,
+        component_counts={
+            component_type: count
+            for component_type, count in record.component_counts.items()
+            if not kept or component_type in kept
+        },
         is_in_mean=is_in_mean,
     )
 

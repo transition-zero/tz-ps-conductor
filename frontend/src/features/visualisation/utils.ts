@@ -895,7 +895,7 @@ export function formulaChoice(
 	);
 }
 
-/** A measure's Value list id: over several types the call names none, so it reads them all. */
+/** A measure's Value list id; over several types the call names no type, and the query's `component_types` names them. */
 export const measureId = (measure: string, types: readonly string[]) =>
 	`measure:${measure}(${types.length === 1 ? types[0] : ""})`;
 

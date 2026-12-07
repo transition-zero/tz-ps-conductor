@@ -540,7 +540,9 @@ export function ChartCard({
 	const filtered = filterCaption(i18n, settings, words);
 	const problem = problemOf(error);
 	const filterable = isFilterable(settings, network.framework);
-	const typeNoun = typePlural(catalogue.framework, settings.componentType);
+	const typeNoun = settings.componentTypes
+		? t`components`
+		: typePlural(catalogue.framework, settings.componentType);
 	const reduced = formulaShape?.components === false;
 	// A filter that keeps no component answers no rows, or, ungrouped, one row of nulls
 	// over no component type. One whose components hold no value is Nothing to chart.
