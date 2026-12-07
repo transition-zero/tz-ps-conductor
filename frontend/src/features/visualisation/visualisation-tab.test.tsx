@@ -2210,7 +2210,8 @@ test("a new Markdown card is typed into in place, with no settings panel, and Ad
 	await pastSavePause();
 	expect(dashboards.state.dashboards[0]?.cards.at(-1)).toMatchObject({
 		kind: "markdown",
-		cols: 12,
+		cols: 6,
+		rows: 7,
 		markdown: "# Capacity and prices\n\nBuilt in **2030**",
 	});
 });
@@ -2362,7 +2363,7 @@ test("a new metric reads a run fact, shown at its dashboard size, and Add puts i
 	expect(bodies.filter(({ body }) => body.group_by?.length === 0)).toEqual([]);
 });
 
-test("a Markdown card is as tall as its text: no top or bottom handle, and no height in its menu", async () => {
+test("a Markdown card resizes like any other card: every handle, and its height in the menu", async () => {
 	// Arrange
 	serve([
 		{
@@ -2372,139 +2373,21 @@ test("a Markdown card is as tall as its text: no top or bottom handle, and no he
 			rows: 4,
 			markdown: "# Context\n\nOne line.",
 		},
-		presetCard("installed-capacity"),
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Act
-	const text = await card("Context");
-	const slot = frameOf(text) as HTMLElement;
+	const slot = frameOf(await card("Context")) as HTMLElement;
 	const menu = await cardMenu("Context");
 
 	// Assert
-	expect(frameOf(await card(/Installed capacity/))?.dataset.spanRows).toEqual(
-		spans(7),
-	);
-	expect(
-		[...slot.querySelectorAll("[data-resize]")].map((each) =>
-			each.getAttribute("data-resize"),
-		),
-	).toEqual(["e", "w", "nw", "ne", "sw", "se"]);
-	expect(within(menu).getByRole("menuitem", { name: "Width" })).toBeVisible();
-	expect(within(menu).queryByRole("menuitem", { name: "Taller" })).toBeNull();
-	expect(within(menu).queryByRole("menuitem", { name: "Shorter" })).toBeNull();
-	expect(
-		within(menu).queryByRole("menuitem", { name: "Fit height" }),
-	).toBeNull();
-});
-
-test("a Markdown card spans the whole rows its text takes, measured again as they change", async () => {
-	// Arrange
-	let tall = 130;
-	const stubbed = Object.getOwnPropertyDescriptor(
-		HTMLElement.prototype,
-		"offsetHeight",
-	) as PropertyDescriptor;
-	Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
-		configurable: true,
-		get(this: HTMLElement) {
-			// The frame measures the unstyled box around its content.
-			return this.className === "" &&
-				this.querySelector('section[aria-label="Context"]')
-				? tall
-				: stubbed.get?.call(this);
-		},
-	});
-	onTestFinished(() => {
-		Object.defineProperty(HTMLElement.prototype, "offsetHeight", stubbed);
-	});
-	serve([
-		{
-			kind: "markdown",
-			id: "context",
-			cols: 6,
-			rows: 9,
-			markdown: "# Context\n\nOne line.",
-		},
-	]);
-	await renderWithRouter({ initialLocation: PAGE });
-	const slot = frameOf(await card("Context")) as HTMLElement;
-
-	// Assert
-	// 130px and a gap fill three 44px rows and their gaps: (130 + 16) / 60, rounded up.
-	expect(slot.dataset.spanRows).toEqual(spans(3));
-
-	// Act
-	tall = 200;
-	act(() => {
-		for (const { callback, target } of resizers)
-			if (slot.contains(target))
-				callback([{ target } as ResizeObserverEntry], {} as ResizeObserver);
-	});
-
-	// Assert
 	expect(slot.dataset.spanRows).toEqual(spans(4));
+	expect(slot.querySelectorAll("[data-resize]")).toHaveLength(8);
+	expect(within(menu).getByRole("menuitem", { name: "Taller" })).toBeVisible();
+	expect(within(menu).getByRole("menuitem", { name: "Shorter" })).toBeVisible();
 });
 
-test("a Markdown card keeps its rows while it is resized, and takes the rows its text wraps to on release", async () => {
-	// Arrange
-	let tall = 130;
-	const stubbed = Object.getOwnPropertyDescriptor(
-		HTMLElement.prototype,
-		"offsetHeight",
-	) as PropertyDescriptor;
-	Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
-		configurable: true,
-		get(this: HTMLElement) {
-			return this.className === "" &&
-				this.querySelector('section[aria-label="Context"]')
-				? tall
-				: stubbed.get?.call(this);
-		},
-	});
-	onTestFinished(() => {
-		Object.defineProperty(HTMLElement.prototype, "offsetHeight", stubbed);
-	});
-	stubResizable(628);
-	serve([
-		{
-			kind: "markdown",
-			id: "context",
-			cols: 6,
-			rows: 3,
-			markdown: "# Context\n\nOne line.",
-		},
-	]);
-	await renderWithRouter({ initialLocation: PAGE });
-	const slot = frameOf(await card("Context")) as HTMLElement;
-	const handle = slot.querySelector('[data-resize="e"]') as HTMLElement;
-	const measure = () =>
-		act(() => {
-			for (const { callback, target } of resizers)
-				if (slot.contains(target))
-					callback([{ target } as ResizeObserverEntry], {} as ResizeObserver);
-		});
-
-	// Act
-	pull(handle, [1240, 60], [1000, 60], false);
-	tall = 200;
-	measure();
-
-	// Assert
-	expect(slot.dataset.spanRows).toEqual(spans(3));
-	expect(slot.querySelector("[data-fitted-rows]")).toHaveClass(
-		"overflow-hidden",
-	);
-
-	// Act
-	fireEvent.mouseUp(document, { clientX: 1000, clientY: 60 });
-	measure();
-
-	// Assert
-	expect(slot.dataset.spanRows).toEqual(spans(4));
-});
-
-test("a right-click on a text card opens its menu, with no height items", async () => {
+test("a right-click on a text card opens its menu", async () => {
 	// Arrange
 	serve([
 		{
@@ -2525,7 +2408,7 @@ test("a right-click on a text card opens its menu, with no height items", async 
 		within(await screen.findByRole("menu"))
 			.getAllByRole("menuitem")
 			.map((each) => each.textContent),
-	).toEqual(["Edit", "Width", "Duplicate", "Remove"]);
+	).toEqual(["Edit", "Width", "Taller", "Shorter", "Duplicate", "Remove"]);
 });
 
 test("a right-click on a metric card opens its menu, and an item acts on it", async () => {
@@ -2548,7 +2431,7 @@ test("a right-click on a metric card opens its menu, and an item acts on it", as
 	expect(savedCard("objective")?.rows).toBe(OBJECTIVE_CARD.rows + 1);
 });
 
-test("a Markdown card's corner changes its width only, and saves only the width", async () => {
+test("a Markdown card's corner changes its width and height", async () => {
 	// Arrange
 	stubResizable(0);
 	serve([
@@ -2568,10 +2451,34 @@ test("a Markdown card's corner changes its width only, and saves only the width"
 	pull(corner, [612, 404], [812, 704], false);
 
 	// Assert
-	expect(screen.getByText("2/3 wide")).toBeVisible();
+	expect(screen.getByText("2/3 wide · 9 rows")).toBeVisible();
 	fireEvent.mouseUp(document, { clientX: 812, clientY: 704 });
-	await waitFor(() => expect(savedCard("context")).toMatchObject({ cols: 8 }));
-	expect(savedCard("context")).toMatchObject({ rows: 4 });
+	await waitFor(() =>
+		expect(savedCard("context")).toMatchObject({ cols: 8, rows: 9 }),
+	);
+});
+
+test("a card resized to one row reads 1 row", async () => {
+	// Arrange
+	stubResizable(0);
+	serve([
+		{
+			kind: "markdown",
+			id: "context",
+			cols: 6,
+			rows: 4,
+			markdown: "# Context\n\nOne line.",
+		},
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const slot = frameOf(await card("Context")) as HTMLElement;
+	const corner = slot.querySelector('[data-resize="se"]') as HTMLElement;
+
+	// Act
+	pull(corner, [612, 404], [612, 224], false);
+
+	// Assert
+	expect(screen.getByText("1/2 wide · 1 row")).toBeVisible();
 });
 
 test("an Add a card box follows the last card, and a card added from it goes at the end", async () => {
