@@ -1194,6 +1194,8 @@ def test_a_sum_over_components_keeps_the_unit_of_a_series(inputs: TestClient) ->
         ("sum(Generator.p_max_pu)", None),
         ("mean(Generator.p_max_pu)", "per unit"),
         ("mean(supply(Generator))", None),
+        ("mean(Generator.p_max_pu > 0.5)", None),
+        ("count(Generator.p_max_pu > 0.5)", None),
         ("Generator.p_max_pu * 2", None),
         ("sum(Generator.", None),
     ],
@@ -1216,25 +1218,31 @@ def test_the_check_answers_the_unit_a_values_query_would(
 def test_a_reduction_over_time_answers_a_unit_only_where_it_keeps_one(
     client: TestClient, solved: str
 ) -> None:
-    """Weighting by hours turns a power into an energy under a sum, and an energy into a
-    power under a mean, whether the formula or the query's ``over_time`` reduces."""
     # Arrange
-    cases: list[tuple[dict[str, Any], str | None]] = [
-        ({"expression": "sum(Generator.p)"}, None),
-        ({"expression": "mean(Generator.p)"}, "MW"),
-        ({"expression": "sum(supply(Generator))"}, "MWh"),
-        ({"expression": "mean(supply(Generator))"}, None),
-        ({"expression": "Generator.p", "over_time": "sum"}, None),
-        ({"expression": "Generator.p", "over_time": "mean"}, "MW"),
-        ({"expression": "supply(Generator)", "over_time": "sum"}, "MWh"),
-        ({"expression": "supply(Generator)", "over_time": "mean"}, None),
-    ]
+    formulas = ["sum(Generator.p)", "mean(Generator.p)", "sum(supply(Generator))"]
+    formulas.append("mean(supply(Generator))")
+    reduced = [("Generator.p", "sum"), ("Generator.p", "mean")]
+    reduced += [("supply(Generator)", "sum"), ("supply(Generator)", "mean")]
 
     # Act
-    units = [_answer(client, body)["unit"] for body, _ in cases]
+    units = {text: _answer(client, {"expression": text})["unit"] for text in formulas} | {
+        f"{text} over_time={over_time}": _answer(
+            client, {"expression": text, "over_time": over_time}
+        )["unit"]
+        for text, over_time in reduced
+    }
 
     # Assert
-    assert units == [unit for _, unit in cases]
+    assert units == {
+        "sum(Generator.p)": None,
+        "mean(Generator.p)": "MW",
+        "sum(supply(Generator))": "MWh",
+        "mean(supply(Generator))": None,
+        "Generator.p over_time=sum": None,
+        "Generator.p over_time=mean": "MW",
+        "supply(Generator) over_time=sum": "MWh",
+        "supply(Generator) over_time=mean": None,
+    }
 
 
 @pytest.mark.calliope

@@ -1014,7 +1014,7 @@ def _build_checked_constraint(
     description=(
         "Check a list of derived values against the network's current version, as a save "
         "would, and write nothing. Each derived value answers its errors and warnings with "
-        "their positions."
+        "their positions, and the unit a values query of it would answer."
     ),
 )
 def check_network_derived_values(
@@ -1024,7 +1024,7 @@ def check_network_derived_values(
     projects: ProjectsDep,
 ) -> schemas.DerivedValueCheck:
     sent = [DerivedValue.model_validate(held.model_dump()) for held in body.derived_values]
-    problems, units = projects.get(project).list_derived_value_problems_and_units(name, sent)
+    checked = projects.get(project).list_checked_derived_values(name, sent)
     return schemas.DerivedValueCheck(
         derived_values=[
             schemas.CheckedDerivedValue(
@@ -1037,11 +1037,10 @@ def check_network_derived_values(
                         end=problem.end,
                     )
                     for problem in problems
-                    if problem.index == index
                 ],
-                unit=units[index],
+                unit=unit,
             )
-            for index, held in enumerate(sent)
+            for held, (problems, unit) in zip(sent, checked, strict=True)
         ]
     )
 

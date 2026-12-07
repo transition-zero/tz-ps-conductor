@@ -6787,8 +6787,9 @@ paths:
       description: |
         Checks each derived value sent against the network's current version, as a
         save would, and answers, per derived value, its errors and warnings with
-        their positions. A save refuses a derived value holding an error and keeps
-        one holding only warnings. Nothing is written.
+        their positions, and the unit a values query of it would answer. A save
+        refuses a derived value holding an error and keeps one holding only
+        warnings. Nothing is written.
       requestBody:
         required: true
         content:

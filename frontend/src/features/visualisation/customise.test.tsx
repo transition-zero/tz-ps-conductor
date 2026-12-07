@@ -2033,6 +2033,59 @@ test("a unit given to a written formula labels the chart over the server's, and 
 	);
 });
 
+test("clearing a written formula's unit brings the server's unit back", async () => {
+	// Arrange
+	respond = (body) => ({ ...answer(body), unit: "MW" });
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Unit" }),
+		"kW",
+	);
+	await apply(panel, "Generator.p_nom * 1000");
+	const chart = await card("Generator.p_nom * 1000 by carrier");
+	await within(chart).findByText("kW");
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Act
+	await userEvent.clear(within(panel).getByRole("textbox", { name: "Unit" }));
+	await userEvent.click(within(panel).getByRole("button", { name: "Apply" }));
+
+	// Assert
+	expect(await within(chart).findByText("MW")).toBeTruthy();
+	expect(within(chart).queryByText("kW")).toBeNull();
+});
+
+test("Edit formula on a custom statistic shows the unit its author gave it", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [
+			{
+				name: "Capacity in GW",
+				expression: "Generator.p_nom / 1000",
+				unit: "GW",
+			},
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Capacity in GW/);
+
+	// Act
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Assert
+	expect(within(popover).getByRole("textbox", { name: "Unit" })).toHaveValue(
+		"GW",
+	);
+});
+
 test("Edit formula on a built-in value leaves the Unit field empty, so a changed expression takes the unit worked out for it", async () => {
 	// Arrange
 	solved();

@@ -57,6 +57,7 @@ from tz_ps_models import (
     NetworkVersion,
     PartYearInvestment,
     PartYearInvestmentWarning,
+    ProblemSeverity,
     ProjectModel,
     ProjectRecord,
     ReferencePreview,
@@ -1769,22 +1770,29 @@ class Project:
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
         return build_constraint_check(_build_model_for_check(stored), constraints)
 
-    def list_derived_value_problems_and_units(
+    def list_checked_derived_values(
         self, name: str, derived_values: Sequence[DerivedValue]
-    ) -> tuple[list[ConstraintProblem], list[str | None]]:
-        """Check ``derived_values`` against the current version of one of this project's
-        networks, as a save would, warnings included, and write nothing. Beside the problems,
-        the unit a values query of each expression answers, in the order given; None where
-        none can be worked out. No series is read."""
+    ) -> list[tuple[list[ConstraintProblem], str | None]]:
+        """For each of ``derived_values``, in the order given: its problems against the
+        current version of one of this project's networks, as a save would find them,
+        warnings included, and the unit a values query of its expression answers; None
+        where it holds an error or none can be worked out. Nothing is written and no series
+        is read."""
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
         problems = list_derived_value_problems(_build_model_for_check(stored), derived_values)
         values = self._build_version_values(stored)
         framework = stored.record.framework_name
-        units = [
-            None if values is None else find_formula_unit(held.expression, values, framework)
-            for held in derived_values
-        ]
-        return problems, units
+        checked: list[tuple[list[ConstraintProblem], str | None]] = []
+        for index, held in enumerate(derived_values):
+            own = [problem for problem in problems if problem.index == index]
+            has_error = any(problem.severity is ProblemSeverity.ERROR for problem in own)
+            unit = (
+                None
+                if values is None or has_error
+                else find_formula_unit(held.expression, values, framework)
+            )
+            checked.append((own, unit))
+        return checked
 
     def slice_timesteps(
         self,

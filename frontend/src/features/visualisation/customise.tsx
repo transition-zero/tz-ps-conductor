@@ -629,7 +629,10 @@ function CustomiseOptions({
 										value.expression,
 										`${id}-edit`,
 										givenName(value),
-										authored(value) ? (value.unit ?? "") : "",
+										// A built-in's unit is not a person's, so an edit takes the one worked out.
+										authored(value) || value.id.startsWith("statistic:")
+											? (value.unit ?? "")
+											: "",
 									)
 								}
 							>

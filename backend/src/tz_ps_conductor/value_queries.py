@@ -964,7 +964,7 @@ def _is_unit_changed(reduction: str, reduced: Expression, values: VersionValues)
     try:
         return find_derived_hours(reduced, values, values.framework) == changed
     except ConstraintCheckError:
-        # A formula narrowed after its check can leave two sides no component in common.
+        # A condition, as in `mean(X > 0)`, is refused on its own and has no unit to keep.
         return True
 
 
