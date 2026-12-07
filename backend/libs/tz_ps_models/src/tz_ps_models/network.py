@@ -68,15 +68,13 @@ from tz_ps_models.run_result import OBJECTIVE
 from tz_ps_models.series_table import HeldSeries, SeriesIdentity
 from tz_ps_models.snapshot_weightings import (
     HOURS_IN_A_YEAR,
-    INVESTMENT_COST,
-    OBJECTIVE_WEIGHTING,
     PartYearInvestment,
     SnapshotWeightings,
     WeightingProblem,
     build_full_snapshot_weightings,
     list_declared_weighting_names,
     list_snapshot_weighting_problems,
-    list_zero_objective_problems,
+    list_zero_weighting_problems,
     normalise_snapshot_weightings,
 )
 from tz_ps_models.types import (
@@ -836,31 +834,39 @@ class NetworkModel(NamedModel):
             self.clear_results()
 
     def find_part_year_investment(self) -> PartYearInvestment | None:
-        """The hours the objective weighting stands for, when they are less than a year and
-        a component holds an investment cost, which the solve then charges for those hours
-        only. None for a framework that declares no objective weighting."""
-        if OBJECTIVE_WEIGHTING not in self._list_declared_weighting_names():
+        """The hours the framework's money weighting stands for, when they are less than a
+        year and a component holds its ``part_year_cost_attribute``, which the solve then
+        charges for those hours only. None unless the framework declares both."""
+        framework = self._find_framework()
+        name = None if framework is None else framework.money_weighting_name
+        cost = None if framework is None else framework.part_year_cost_attribute
+        if name is None or cost is None:
             return None
-        hours = sum(self.build_snapshot_weightings()[OBJECTIVE_WEIGHTING])
+        hours = sum(self.build_snapshot_weightings()[name])
         if hours >= HOURS_IN_A_YEAR or math.isclose(hours, HOURS_IN_A_YEAR):
             return None
-        if all(component.find_value(INVESTMENT_COST) is None for component in self.components):
+        if all(component.find_value(cost) is None for component in self.components):
             return None
-        return PartYearInvestment(hours)
+        return PartYearInvestment(hours, name)
 
     def validate_snapshot_weightings(self) -> None:
         """Raises InvalidSnapshotWeightingsError for a held weighting that no longer fits the
         network, such as one whose count is not the snapshot count."""
         self._validate_snapshot_weightings(self.snapshot_weightings)
 
-    def validate_objective_weighting(self) -> None:
-        """Raises InvalidSnapshotWeightingsError for an objective weighting of 0 at any
-        snapshot. A network may hold one, so only a solve makes this check."""
-        if OBJECTIVE_WEIGHTING not in self._list_declared_weighting_names():
+    def validate_money_weighting(self) -> None:
+        """Raises InvalidSnapshotWeightingsError for a money weighting of 0 at any snapshot,
+        where the framework refuses one. A network may hold one, so only a solve makes this
+        check."""
+        framework = self._find_framework()
+        if framework is None or not framework.is_zero_money_weighting_refused:
             return
-        objective = self.build_snapshot_weightings()[OBJECTIVE_WEIGHTING]
-        if problems := list_zero_objective_problems(objective, self.timesteps):
-            raise InvalidSnapshotWeightingsError(problems, objective.count(0) - len(problems))
+        name = framework.money_weighting_name
+        if name is None:
+            return
+        held = self.build_snapshot_weightings()[name]
+        if problems := list_zero_weighting_problems(name, held, self.timesteps):
+            raise InvalidSnapshotWeightingsError(problems, held.count(0) - len(problems))
 
     def holds_snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> bool:
         """Whether ``set_snapshot_weightings`` would change nothing. A set it refuses is

@@ -288,6 +288,19 @@ class Framework(Protocol):
         return None
 
     @property
+    def is_zero_money_weighting_refused(self) -> bool:
+        """Whether a solve with an objective needs the ``money_weighting_name`` weighting
+        above 0 at every snapshot."""
+        return False
+
+    @property
+    def part_year_cost_attribute(self) -> str | None:
+        """The attribute that holds an investment cost a solve charges for the part of a
+        year the ``money_weighting_name`` weighting sums to, in hours. A slice that leaves
+        less than a year then warns. None where no cost is charged that way."""
+        return None
+
+    @property
     def supports_constraints(self) -> bool:
         """Whether a network of this framework may hold custom constraints. A network
         holding any is refused at save while this is False."""

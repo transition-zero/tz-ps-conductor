@@ -44,7 +44,7 @@ def test_a_slice_of_a_stored_network_warns_of_part_year_investment() -> None:
         sliced = project.slice_timesteps("baseline", _TIMESTEPS[:1], title="slice")
 
     # Assert
-    assert sliced.part_year_investment == PartYearInvestment(3.0)
+    assert sliced.part_year_investment == PartYearInvestment(3.0, "objective")
 
 
 def test_a_slice_of_a_stored_network_that_invests_nothing_does_not_warn() -> None:
@@ -87,7 +87,7 @@ def test_a_slice_of_a_stored_network_decides_its_warning_before_the_write(
         project.slice_timesteps("baseline", _TIMESTEPS[:1], title="slice")
 
 
-def test_a_slice_of_a_network_whose_framework_has_no_objective_weighting_reads_no_document(
+def test_a_slice_of_a_network_whose_framework_charges_no_part_of_a_year_reads_no_document(
     register_stub_framework: Callable[[str], Framework], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
@@ -119,7 +119,7 @@ def test_a_slice_that_keeps_every_label_answers_the_part_year_investment_it_hold
         kept = project.slice_timesteps("baseline", _TIMESTEPS, title="slice")
 
     # Assert
-    assert kept.part_year_investment == PartYearInvestment(9.0)
+    assert kept.part_year_investment == PartYearInvestment(9.0, "objective")
 
 
 def test_a_slice_whose_warning_is_raised_as_an_error_writes_no_version() -> None:

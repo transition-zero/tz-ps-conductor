@@ -14,9 +14,15 @@ def clear_framework_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class _WeightedFramework(Framework):
-    def __init__(self, name: str, weighting_names: tuple[str, ...]) -> None:
+    """Counts money by the first weighting it names."""
+
+    def __init__(
+        self, name: str, weighting_names: tuple[str, ...], *, charges_money: bool = True
+    ) -> None:
         self._name = name
         self._weighting_names = weighting_names
+        self._money_weighting_name = next(iter(weighting_names), None)
+        self._charges_money = charges_money
 
     @property
     def name(self) -> str:
@@ -25,6 +31,18 @@ class _WeightedFramework(Framework):
     @property
     def snapshot_weighting_names(self) -> tuple[str, ...]:
         return self._weighting_names
+
+    @property
+    def money_weighting_name(self) -> str | None:
+        return self._money_weighting_name
+
+    @property
+    def is_zero_money_weighting_refused(self) -> bool:
+        return self._charges_money
+
+    @property
+    def part_year_cost_attribute(self) -> str | None:
+        return "building_cost" if self._charges_money else None
 
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         return ComponentModel(**data)
@@ -151,7 +169,7 @@ def _build_investing_network(framework_name: str = "Weighted") -> NetworkModel:
     investing: dict[str, Any] = {
         "component_type": "Generator",
         "name": "gas",
-        "overnight_cost": 800_000.0,
+        "building_cost": 800_000.0,
     }
     network.add_or_replace(ComponentModel(**investing))
     return network
@@ -202,9 +220,47 @@ def test_a_network_with_no_investment_cost_charges_none() -> None:
     assert network.find_part_year_investment() is None
 
 
-def test_a_framework_with_no_objective_weighting_charges_no_part_of_a_year() -> None:
-    network = _build_investing_network("Unweighted")
+@pytest.mark.parametrize("framework_name", ["Unweighted", "Unregistered"])
+def test_a_framework_with_no_money_weighting_charges_no_part_of_a_year(framework_name: str) -> None:
+    network = _build_investing_network(framework_name)
 
+    assert network.find_part_year_investment() is None
+
+
+def test_the_money_rules_read_the_weighting_the_framework_names() -> None:
+    # Arrange
+    Framework.register(_WeightedFramework("Tolled", ("toll_hours", "objective")))
+    network = _build_investing_network("Tolled")
+    network.set_snapshot_weightings({"toll_hours": [3, 3, 0, 1], "objective": [9, 0, 9, 9]})
+
+    # Act
+    found = network.find_part_year_investment()
+    with pytest.raises(InvalidSnapshotWeightingsError) as refused:
+        network.validate_money_weighting()
+
+    # Assert
+    assert found is not None
+    assert (found.hours, found.location) == (7.0, "snapshot_weightings.toll_hours")
+    assert refused.value.problems == (
+        (
+            "toll_hours[2]",
+            "the toll_hours weighting is 0 at snapshot t2, and a solve needs it above 0",
+        ),
+    )
+
+
+def test_a_framework_that_declares_no_money_rule_gets_none_for_a_weighting_named_objective() -> (
+    None
+):
+    # Arrange
+    Framework.register(_WeightedFramework("Free", ("objective",), charges_money=False))
+    network = _build_investing_network("Free")
+    network.set_snapshot_weightings({"objective": [0, 1, 1, 1]})
+
+    # Act
+    network.validate_money_weighting()
+
+    # Assert
     assert network.find_part_year_investment() is None
 
 
@@ -232,7 +288,7 @@ def test_a_zero_objective_at_more_than_20_snapshots_lists_20_and_counts_the_rest
 
     # Act
     with pytest.raises(InvalidSnapshotWeightingsError) as refused:
-        network.validate_objective_weighting()
+        network.validate_money_weighting()
 
     # Assert
     assert len(refused.value.problems) == 20

@@ -77,9 +77,7 @@ from tz_ps_models import (
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.snapshot_weightings import (
-    OBJECTIVE_WEIGHTING,
     build_kept_snapshot_weightings,
-    list_declared_weighting_names,
 )
 from tz_ps_models.values import find_unmatched_timestep
 
@@ -1830,7 +1828,7 @@ class Project:
     def _find_sliced_part_year_investment(
         self, record: NetworkRecord, kept: Sequence[int]
     ) -> PartYearInvestment | None:
-        if OBJECTIVE_WEIGHTING not in list_declared_weighting_names(record.framework_name, ()):
+        if get_framework_or_fallback(record.framework_name).part_year_cost_attribute is None:
             return None
         stored = self._warehouse.networks.get_document(
             record.key, version_id=record.version.version_id
