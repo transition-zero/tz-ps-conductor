@@ -17,6 +17,7 @@ import {
 import { arrange, field, NETWORK } from "@/test/components";
 import {
 	abortIndexedDbCommits,
+	holdIndexedDbWrites,
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
@@ -30,8 +31,10 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
+const LOCK = "conductor.draft/gb/zonal";
 
 const SWITCH = "P nom extendable of Z1 gas";
 
@@ -510,6 +513,142 @@ test("Escape leaves the cell as it was", async () => {
 	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
 	expect(cell("Z1 gas", "p_nom")).toHaveFocus();
 	expect(await stored()).toBeUndefined();
+});
+
+test("a Take over from another tab stores the text an open cell editor holds before this tab lets go", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "1700");
+	const taker = anotherTab();
+	void taker.locks.request(
+		`conductor.draft-take/${KEY}`,
+		() => new Promise<void>(() => {}),
+	);
+	void taker.locks.request(
+		`conductor.draft/${KEY}`,
+		() => new Promise<void>(() => {}),
+	);
+	const heard: unknown[] = [];
+	const channel = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => channel.close());
+	channel.onmessage = (event) => heard.push(event.data);
+	await waitFor(async () =>
+		expect(
+			((await navigator.locks.query()).held ?? []).map(({ name }) => name),
+		).toContain(`conductor.draft-take/${KEY}`),
+	);
+
+	// Act
+	channel.postMessage({
+		kind: "release",
+		key: KEY,
+		id: "take",
+		from: taker.id,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(heard).toContainEqual({ kind: "released", key: KEY, id: "take" }),
+	);
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 1700 }, { p_nom: 1600 })],
+	});
+	expect(screen.queryByText("Another tab is editing this draft.")).toBeNull();
+});
+
+test("a Take over stores the text of a cell editor opened while this tab settles its last write", async () => {
+	// Arrange
+	await open();
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	await editCell("Z1 gas", "p_nom", "P nom", "1700");
+	const taker = anotherTab();
+	for (const name of ["conductor.draft-take", "conductor.draft"])
+		void taker.locks.request(
+			`${name}/${KEY}`,
+			() => new Promise<void>(() => {}),
+		);
+	const heard: unknown[] = [];
+	const channel = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => channel.close());
+	channel.onmessage = (event) => heard.push(event.data);
+	channel.postMessage({
+		kind: "release",
+		key: KEY,
+		id: "take",
+		from: taker.id,
+	});
+	await waitFor(() =>
+		expect(heard).toContainEqual({ kind: "releasing", key: KEY, id: "take" }),
+	);
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "1800");
+
+	// Act
+	await act(async () => releaseWrites());
+
+	// Assert
+	await waitFor(() =>
+		expect(heard).toContainEqual({ kind: "released", key: KEY, id: "take" }),
+	);
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 1800 }, { p_nom: 1600 })],
+	});
+});
+
+test("a Take over promised while leaving stores the text of a cell editor opened on coming back", async () => {
+	// Arrange
+	const { router } = await open();
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	await editCell("Z1 gas", "p_nom", "P nom", "1700");
+	await act(async () => router.navigate({ href: "/" }));
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z1 gas", "name"))).toBeNull(),
+	);
+	const taker = anotherTab();
+	for (const name of ["conductor.draft-take", "conductor.draft"])
+		void taker.locks.request(
+			`${name}/${KEY}`,
+			() => new Promise<void>(() => {}),
+		);
+	const heard: unknown[] = [];
+	const channel = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => channel.close());
+	channel.onmessage = (event) => heard.push(event.data);
+	channel.postMessage({
+		kind: "release",
+		key: KEY,
+		id: "take",
+		from: taker.id,
+	});
+	await waitFor(() =>
+		expect(heard).toContainEqual({ kind: "releasing", key: KEY, id: "take" }),
+	);
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/components/generators` }),
+	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "1800");
+
+	// Act
+	await act(async () => releaseWrites());
+
+	// Assert
+	await waitFor(() =>
+		expect(heard).toContainEqual({ kind: "released", key: KEY, id: "take" }),
+	);
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 1800 }, { p_nom: 1600 })],
+	});
 });
 
 test("editing a cell back to its saved value takes it out of the draft", async () => {
@@ -1170,6 +1309,47 @@ test("an earlier version opens no editor", async () => {
 	expect(cell("Z1 gas", "p_nom_extendable")).toHaveTextContent("False");
 	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
 	expect(screen.queryByRole("switch", { name: SWITCH })).toBeNull();
+});
+
+test("a reader shows the writer's draft, but opens no editor and offers no add", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+		series: {},
+	});
+	holdElsewhere(LOCK);
+
+	// Act
+	await open();
+	await screen.findByText("Editing in another tab");
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+
+	// Assert
+	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("2,000");
+	expect(screen.queryByRole("textbox")).toBeNull();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
+	expect(screen.queryByRole("switch", { name: SWITCH })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
+});
+
+test("a reader edits once the writer's tab lets go", async () => {
+	// Arrange
+	const release = holdElsewhere(LOCK);
+	await open();
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	release();
+	await waitFor(() =>
+		expect(screen.queryByText("Editing in another tab")).toBeNull(),
+	);
+	await editCell("Z1 gas", "p_nom", "P nom", "2000");
+
+	// Assert
+	expect(await stored()).toBeDefined();
+	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("2,000");
 });
 
 test("an earlier version shows none of the draft", async () => {

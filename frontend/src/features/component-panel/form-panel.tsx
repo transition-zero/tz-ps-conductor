@@ -42,6 +42,7 @@ import type { EditScope } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import type { TypeSeries } from "@/features/components/utils";
 import {
+	canStartSeries,
 	hasNoValue,
 	loneReferenceTarget,
 	nameAfter,
@@ -74,7 +75,7 @@ import { useSourceSeries } from "@/features/series/use-source-series";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { FieldError, FieldDescription as FieldNote } from "@/ui/field";
-import { CopyIcon, FileUpIcon } from "@/ui/icons";
+import { CopyIcon, FileUpIcon, PlusIcon } from "@/ui/icons";
 import { InputGroup, InputGroupInput } from "@/ui/input-group";
 import { ScrollArea } from "@/ui/scroll-area";
 import { toast } from "@/ui/toast";
@@ -166,6 +167,8 @@ export function FormPanel({
 	axisError,
 	onAxisRetry,
 	onOpenSeries,
+	onAddSeries,
+	addingSeries = false,
 	allGroups,
 	onAllGroupsChange,
 }: ComponentPanelProps & {
@@ -720,7 +723,8 @@ export function FormPanel({
 		form.store,
 		(state) => state.submissionAttempts > 0,
 	);
-	const submitting = useStore(form.store, (state) => state.isSubmitting);
+	const storing = useStore(form.store, (state) => state.isSubmitting);
+	const submitting = storing || addingSeries;
 	useEffect(() => {
 		if (reveal.round === focusedRound.current || submitting) return;
 		focusedRound.current = reveal.round;
@@ -1254,6 +1258,22 @@ export function FormPanel({
 											? (colours.get(typed) ?? null)
 											: undefined
 									}
+									end={
+										editRow !== undefined &&
+										onAddSeries !== undefined &&
+										canStartSeries(field, editRow) ? (
+											<button
+												type="button"
+												aria-label={t`Add series for ${field.name} of ${editRow.body.name}`}
+												aria-busy={addingSeries}
+												onClick={() => onAddSeries(editRow, field)}
+												className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border-strong bg-card px-2 text-foreground text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+											>
+												<PlusIcon className="size-3" />
+												{t`Add series`}
+											</button>
+										) : undefined
+									}
 								/>
 							</div>
 						</PanelRow>
@@ -1544,7 +1564,7 @@ export function FormPanel({
 						disabled={submitDisabled}
 						aria-keyshortcuts="Control+Enter Meta+Enter"
 					>
-						{submitting
+						{storing
 							? editRow !== undefined
 								? t`Applying to draft…`
 								: t`Adding to draft…`

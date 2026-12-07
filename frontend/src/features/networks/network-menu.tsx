@@ -10,8 +10,14 @@ import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
+import {
+	holdNetwork,
+	reserveDraft,
+	unreserved,
+} from "@/features/drafts/draft-lock";
 import { forgetNetworkOnDelete } from "@/features/drafts/forget-on-delete";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
+import { holdUnload } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { ExportMenuItems } from "@/features/networks/export-menu-items";
@@ -69,26 +75,61 @@ export function NetworkMenu({
 	const { project, name } = network;
 
 	const rename = async (to: string) => {
-		let renamed: string;
-		try {
-			renamed = (
-				await updateNetwork.mutateAsync({ project, name, data: { name: to } })
-			).name;
-		} catch (error) {
-			void refresh();
-			return (
-				problemOf(error)?.detail ?? t`Could not rename the network. Try again.`
-			);
-		}
-		await moveDraftOnRename(project, name, renamed);
-		queryClient.removeQueries({
-			queryKey: getListRunsQueryKey({ project, network: name }),
-		});
-		toast.add({ title: t`Renamed to ${to}`, type: "success" });
-		void refresh();
+		const held = await holdNetwork(project, name, () => renameNow(to), "moves");
+		return held.ran ? held.value : held.why;
+	};
+
+	const renameNow = async (to: string) => {
+		const reservation = await reserveDraft(project, name, to);
+		if (reservation === "taken")
+			return t`Another tab has a network named ${to} open, so this one was not renamed.`;
+		if (reservation === "refused")
+			return t`This browser could not reserve the name ${to}, so the network was not renamed. Try again.`;
+		return holdUnload(
+			(async () => {
+				let renamed: string;
+				let version: string | undefined;
+				try {
+					const saved = await updateNetwork.mutateAsync({
+						project,
+						name,
+						data: { name: to },
+					});
+					renamed = saved.name;
+					version = saved.version_id ?? undefined;
+				} catch (error) {
+					reservation.cancel();
+					void refresh();
+					return (
+						problemOf(error)?.detail ??
+						t`Could not rename the network. Try again.`
+					);
+				}
+				if (renamed !== to) reservation.cancel();
+				await moveDraftOnRename(
+					project,
+					name,
+					renamed,
+					renamed === to ? reservation : unreserved,
+					version,
+				);
+				queryClient.removeQueries({
+					queryKey: getListRunsQueryKey({ project, network: name }),
+				});
+				toast.add({ title: t`Renamed to ${to}`, type: "success" });
+				void refresh();
+				return undefined;
+			})(),
+		);
 	};
 
 	const remove = async () => {
+		const held = await holdNetwork(project, name, () => removeNow(), "deletes");
+		return held.ran ? held.value : held.why;
+	};
+
+	const removeNow = async () => {
+		const sentAt = Date.now();
 		try {
 			await deleteNetwork.mutateAsync({ project, name });
 			track("networks_deleted", { count: 1 });
@@ -106,8 +147,9 @@ export function NetworkMenu({
 		queryClient.removeQueries({
 			queryKey: getListRunsQueryKey({ project, network: name }),
 		});
-		void forgetNetworkOnDelete(project, name);
 		void refresh();
+		// Before the lock goes: another tab may then make a network of this name.
+		await forgetNetworkOnDelete(project, name, sentAt);
 	};
 
 	return (

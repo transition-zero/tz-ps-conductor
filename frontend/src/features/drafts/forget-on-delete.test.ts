@@ -34,7 +34,7 @@ test("a deleted network's draft goes, and its neighbours' stay", async () => {
 	expect(readDraftRecord("gb", "zonal")).toBeDefined();
 
 	// Act
-	await forgetNetworkOnDelete("gb", "zonal");
+	await forgetNetworkOnDelete("gb", "zonal", Date.now());
 	await draftsSettled();
 
 	// Assert
@@ -43,6 +43,24 @@ test("a deleted network's draft goes, and its neighbours' stay", async () => {
 	).toBeUndefined();
 	expect(readDraftRecord("gb", "zonal")).toBeUndefined();
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "gb/nodal")).toBeDefined();
+});
+
+test("a delete answered after another tab was granted the network's lock leaves the draft", async () => {
+	// Arrange
+	const sentAt = Date.now() - 60_000;
+	storeInIndexedDb("conductor", DRAFT_STORE, "gb/zonal", draft);
+	storeInIndexedDb(
+		"conductor",
+		"meta",
+		`writer/gb/zonal/${sentAt + 30_000}:another tab`,
+		true,
+	);
+
+	// Act
+	await forgetNetworkOnDelete("gb", "zonal", sentAt);
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "gb/zonal")).toBeDefined();
 });
 
 test("a deleted project's drafts go, and a project whose name starts the same keeps its own", async () => {
@@ -73,7 +91,7 @@ test("a deleted network's draft leaves the tab even when the browser refuses the
 	const allow = refuseIndexedDbWrites();
 
 	// Act
-	await forgetNetworkOnDelete("gb", "zonal");
+	await forgetNetworkOnDelete("gb", "zonal", Date.now());
 	await draftsSettled();
 	allow();
 

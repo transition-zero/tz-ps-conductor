@@ -29,6 +29,7 @@ import { captureDownloads } from "@/test/download";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -190,10 +191,7 @@ test("the page shows 8 components and reads only those of them that hold a serie
 	expect(reads[0]?.searchParams.get("version")).toBe("v7");
 	expect(cell("0", "timestep")).toHaveTextContent("2019-01-07 00:00");
 	expect(cell("0", "G01")).toHaveTextContent("0.5");
-	expect(
-		screen.getByText("Generators 1 to 8 of 10 · 3 hold a series"),
-	).toBeVisible();
-	expect(screen.getByText("Page 1 of 2")).toBeVisible();
+	expect(screen.getByText("1–8 of 10")).toBeVisible();
 });
 
 test("Next page shows the last 2 and reads only their series", async () => {
@@ -210,10 +208,26 @@ test("Next page shows the last 2 and reads only their series", async () => {
 	await waitFor(() => expect(headers()).toEqual(["timestep", "G09", "G10"]));
 	expect(searchOf(router).get("page")).toBe("2");
 	expect(reads.at(-1)?.searchParams.getAll("component")).toEqual(["G09"]);
-	expect(
-		screen.getByText("Generators 9 to 10 of 10 · 3 hold a series"),
-	).toBeVisible();
+	expect(screen.getByText("9–10 of 10")).toBeVisible();
 	expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Previous page" })).toBeEnabled();
+});
+
+test("the pager reserves the width of its widest label with a hidden twin", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+
+	// Act
+	const twin = screen.getByText("10–10 of 10");
+	await user.click(screen.getByRole("button", { name: "Next page" }));
+	await screen.findByText("9–10 of 10");
+
+	// Assert
+	expect(twin).toBeInTheDocument();
+	expect(twin).toHaveAttribute("aria-hidden", "true");
+	expect(twin).toHaveClass("invisible");
 });
 
 test("a component with no series reads as its static value, and its line is dashed", async () => {
@@ -244,7 +258,29 @@ test("a component with no series reads as its static value, and its line is dash
 	);
 });
 
-test("typing part of a name narrows the page, and Clear filters brings every one back", async () => {
+test("a name typed just before Next page is clicked still applies", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	const { router } = await open();
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(
+		await screen.findByRole("menuitem", { name: "Name contains" }),
+	);
+	await user.type(
+		await screen.findByRole("textbox", { name: "Name contains" }),
+		"G1",
+	);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Next page" }));
+
+	// Assert
+	await waitFor(() => expect(searchOf(router).get("name")).toBe("G1"));
+	await waitFor(() => expect(headers()).toEqual(["timestep", "G10"]));
+});
+
+test("Name contains narrows the page by part of a name, and Clear brings every one back", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	const reads = countReads();
@@ -252,17 +288,114 @@ test("typing part of a name narrows the page, and Clear filters brings every one
 	await waitFor(() => expect(reads).toHaveLength(1));
 
 	// Act
-	await user.type(screen.getByRole("searchbox", { name: "Name" }), "G1");
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(
+		await screen.findByRole("menuitem", { name: "Name contains" }),
+	);
+	await user.type(
+		await screen.findByRole("textbox", { name: "Name contains" }),
+		"G1",
+	);
 
 	// Assert
 	await waitFor(() => expect(headers()).toEqual(["timestep", "G10"]));
 	expect(searchOf(router).get("name")).toBe("G1");
+	expect(searchOf(router).has("component")).toBe(false);
 	expect(
-		screen.getByText("Generators 1 to 1 of 1 · 0 hold a series"),
+		screen.getByRole("button", { name: "Name contains G1" }),
 	).toBeVisible();
-	await user.click(screen.getByRole("button", { name: "Clear filters" }));
+	expect(screen.getByText("1–1 of 1")).toBeVisible();
+	await user.click(screen.getByRole("button", { name: "Clear" }));
 	await waitFor(() => expect(headers()).toHaveLength(9));
 	expect(searchOf(router).has("name")).toBe(false);
+});
+
+test("Name is keeps the one component of that exact name, beside a Name contains chip", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	const { router } = await open(`${PAGE}?attribute=p_max_pu&name=G`);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(await screen.findByRole("menuitem", { name: "Name is" }));
+	await user.type(
+		await screen.findByRole("textbox", { name: "Name is" }),
+		"G01",
+	);
+
+	// Assert
+	await waitFor(() => expect(headers()).toEqual(["timestep", "G01"]));
+	expect(searchOf(router).get("component")).toBe("G01");
+	expect(searchOf(router).get("name")).toBe("G");
+	expect(screen.getByRole("button", { name: "Name is G01" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Name contains G" })).toBeVisible();
+});
+
+test.each([
+	["Name contains", "name", "Name contains G1"],
+	["Name is", "component", "Name is G1"],
+])(
+	"%s sends text typed just before Enter and focuses its chip",
+	async (menu, param, chip) => {
+		// Arrange
+		const user = userEvent.setup();
+		countReads();
+		const { router } = await open();
+		await user.click(screen.getByRole("button", { name: "Add filter" }));
+		await user.click(await screen.findByRole("menuitem", { name: menu }));
+		await user.type(await screen.findByRole("textbox", { name: menu }), "G1");
+
+		// Act
+		await user.keyboard("{Enter}");
+
+		// Assert
+		await waitFor(() => expect(searchOf(router).get(param)).toBe("G1"));
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: chip })).toHaveFocus(),
+		);
+	},
+);
+
+test("closing a name chip's popover with nothing typed takes the chip away and focuses Add filter", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(await screen.findByRole("menuitem", { name: "Name is" }));
+	await user.click(await screen.findByRole("textbox", { name: "Name is" }));
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: /^Name is/ })).toBeNull(),
+	);
+	expect(screen.getByRole("button", { name: "Add filter" })).toHaveFocus();
+});
+
+test("a name chip reopens its text on a click, and Remove takes its filter away", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	const { router } = await open(`${PAGE}?attribute=p_max_pu&name=G1`);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Name contains G1" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: "Name contains" }),
+	).toHaveValue("G1");
+	expect(screen.getByRole("dialog", { name: "Name contains" })).toBeVisible();
+	await user.keyboard("{Escape}");
+	await user.click(
+		screen.getByRole("button", { name: "Remove the Name contains filter" }),
+	);
+	await waitFor(() => expect(searchOf(router).has("name")).toBe(false));
+	expect(screen.getByRole("button", { name: "Add filter" })).toHaveFocus();
 });
 
 test("the series filter keeps those with or without a series", async () => {
@@ -272,18 +405,15 @@ test("the series filter keeps those with or without a series", async () => {
 	await open();
 
 	// Act
-	await user.click(screen.getByRole("combobox", { name: "Series" }));
-	await user.click(
-		await screen.findByRole("option", { name: "With a series" }),
-	);
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(await screen.findByRole("menuitem", { name: "Series" }));
+	await user.click(await screen.findByRole("radio", { name: "With a series" }));
 
 	// Assert
 	await waitFor(() =>
 		expect(headers()).toEqual(["timestep", "G02", "G05", "G09"]),
 	);
-	expect(
-		screen.getByText("Generators 1 to 3 of 3 · 3 hold a series"),
-	).toBeVisible();
+	expect(screen.getByText("1–3 of 3")).toBeVisible();
 });
 
 test("a reference's filter keeps the components naming a chosen value", async () => {
@@ -293,8 +423,9 @@ test("a reference's filter keeps the components naming a chosen value", async ()
 	const { router } = await open();
 
 	// Act
-	await user.click(screen.getByRole("combobox", { name: "bus" }));
-	await user.click(await screen.findByRole("option", { name: "Z2" }));
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(await screen.findByRole("menuitem", { name: "bus" }));
+	await user.click(await screen.findByRole("checkbox", { name: "Z2" }));
 	await user.keyboard("{Escape}");
 
 	// Assert
@@ -306,6 +437,401 @@ test("a reference's filter keeps the components naming a chosen value", async ()
 	});
 });
 
+test("with nothing set, the filter bar holds only Add filter, and no Clear", async () => {
+	// Arrange
+	countReads();
+
+	// Act
+	await open();
+
+	// Assert
+	const bar = screen.getByLabelText("Filter generators");
+	expect(within(bar).queryByRole("searchbox")).toBeNull();
+	expect(within(bar).getByRole("button", { name: "Add filter" })).toBeVisible();
+	expect(within(bar).queryByRole("button", { name: "Clear" })).toBeNull();
+});
+
+test("Add filter lists the name filters, Series and each filterable field, and a field in use leaves the menu", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	const { router } = await open();
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	const offered = (await screen.findAllByRole("menuitem")).map(
+		(each) => each.textContent,
+	);
+	await user.click(screen.getByRole("menuitem", { name: "carrier" }));
+	await user.click(await screen.findByRole("checkbox", { name: "wind" }));
+	await user.keyboard("{Escape}");
+
+	// Assert
+	expect(offered).toEqual([
+		"Name contains",
+		"Name is",
+		"Series",
+		"bus",
+		"carrier",
+	]);
+	await waitFor(() =>
+		expect(JSON.parse(searchOf(router).get("filter") ?? "{}")).toEqual({
+			carrier: ["wind"],
+		}),
+	);
+	expect(
+		await screen.findByRole("button", { name: "carrier is wind" }),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(headers()).toEqual(["timestep", "G01", "G03", "G05", "G07", "G09"]),
+	);
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	expect(
+		(await screen.findAllByRole("menuitem")).map((each) => each.textContent),
+	).toEqual(["Name contains", "Name is", "Series", "bus"]);
+});
+
+test("a chip's remove button takes its filter away", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	const { router } = await open(
+		`${PAGE}?attribute=p_max_pu&filter=${encodeURIComponent('{"carrier":["wind"]}')}&series=with`,
+	);
+
+	// Act
+	await user.click(
+		screen.getByRole("button", { name: "Remove the carrier filter" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(searchOf(router).has("filter")).toBe(false));
+	expect(screen.queryByRole("button", { name: "carrier is wind" })).toBeNull();
+	expect(screen.getByRole("button", { name: "with a series" })).toBeVisible();
+	expect(searchOf(router).get("series")).toBe("with");
+});
+
+test("Clear shows once a filter is set and takes the name and every filter away", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	const { router } = await open(
+		`${PAGE}?attribute=p_max_pu&name=G0&filter=${encodeURIComponent('{"carrier":["wind"]}')}&series=without`,
+	);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Clear" }));
+
+	// Assert
+	await waitFor(() => expect(headers()).toHaveLength(9));
+	expect(searchOf(router).has("name")).toBe(false);
+	expect(searchOf(router).has("filter")).toBe(false);
+	expect(searchOf(router).has("series")).toBe(false);
+	expect(screen.queryByRole("button", { name: /^Name contains/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^carrier is/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+	expect(screen.getByRole("button", { name: "Add filter" })).toHaveFocus();
+});
+
+test("a link with a filter opens with its chip shown", async () => {
+	// Arrange
+	countReads();
+
+	// Act
+	await open(
+		`${PAGE}?attribute=p_max_pu&filter=${encodeURIComponent('{"carrier":["wind"]}')}`,
+	);
+
+	// Assert
+	expect(screen.getByRole("button", { name: "carrier is wind" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Clear" })).toBeVisible();
+});
+
+test("a chip whose every value is cleared goes when its picker closes, and its filter leaves the URL", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	const { router } = await open(
+		`${PAGE}?attribute=p_max_pu&filter=${encodeURIComponent('{"carrier":["wind"]}')}`,
+	);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "carrier is wind" }));
+	await user.click(await screen.findByRole("checkbox", { name: "wind" }));
+
+	// Assert
+	expect(screen.getByRole("checkbox", { name: "wind" })).not.toBeChecked();
+	await user.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: /^carrier is/ })).toBeNull(),
+	);
+	expect(searchOf(router).has("filter")).toBe(false);
+});
+
+test("unticking a value no component holds keeps its picker open, and Escape then focuses Add filter", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: {
+			generators: GENERATORS.map((row) => ({ ...row, carrier: "wind" })),
+		},
+		series: { generators: { p_max_pu: HELD } },
+		timesteps: LABELS,
+	});
+	countReads();
+	await renderWithRouter({
+		initialLocation: `${PAGE}?attribute=p_max_pu&filter=${encodeURIComponent('{"carrier":["coal"]}')}`,
+	});
+	await user.click(
+		await screen.findByRole("button", { name: "carrier is coal" }),
+	);
+
+	// Act
+	await user.click(await screen.findByRole("checkbox", { name: "coal" }));
+
+	// Assert
+	expect(screen.getByRole("checkbox", { name: "coal" })).not.toBeChecked();
+	await user.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: /^carrier/ })).toBeNull(),
+	);
+	expect(screen.getByRole("button", { name: "Add filter" })).toHaveFocus();
+});
+
+test("a value no component holds stays in its open picker while another value is ticked, and keeps focus when unticked", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await renderWithRouter({
+		initialLocation: `${PAGE}?attribute=p_max_pu&filter=${encodeURIComponent('{"carrier":["coal"]}')}`,
+	});
+	await user.click(
+		await screen.findByRole("button", { name: "carrier is coal" }),
+	);
+	const coal = await screen.findByRole("checkbox", { name: "coal" });
+	coal.focus();
+
+	// Act
+	await user.keyboard(" ");
+
+	// Assert
+	expect(screen.getByRole("checkbox", { name: "coal" })).toHaveFocus();
+	expect(screen.getByRole("checkbox", { name: "coal" })).not.toBeChecked();
+	await user.click(screen.getByRole("checkbox", { name: "wind" }));
+	expect(screen.getByRole("checkbox", { name: "coal" })).not.toBeChecked();
+	await user.click(screen.getByRole("checkbox", { name: "coal" }));
+	expect(screen.getByRole("checkbox", { name: "coal" })).toBeChecked();
+});
+
+test("a value the URL brings back while its picker is open stays ticked when another is ticked, and stays listed once unticked", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	const { router } = await open();
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(await screen.findByRole("menuitem", { name: "carrier" }));
+	await screen.findByRole("checkbox", { name: "wind" });
+	await act(async () => {
+		await router.navigate({
+			to: "/projects/$project/networks/$name/components/$type/series",
+			params: { project: "gb", name: "zonal", type: "generators" },
+			search: { attribute: "p_max_pu", filter: { carrier: ["coal"] } },
+		});
+	});
+	await waitFor(() =>
+		expect(screen.getByRole("checkbox", { name: "coal" })).toBeChecked(),
+	);
+
+	// Act
+	await user.click(screen.getByRole("checkbox", { name: "wind" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("checkbox", { name: "wind" })).toBeChecked(),
+	);
+	expect(screen.getByRole("checkbox", { name: "coal" })).toBeChecked();
+	await user.click(screen.getByRole("checkbox", { name: "coal" }));
+	await waitFor(() =>
+		expect(screen.getByRole("checkbox", { name: "coal" })).not.toBeChecked(),
+	);
+});
+
+test("Enter that accepts an input method's text leaves a name picker open", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(
+		await screen.findByRole("menuitem", { name: "Name contains" }),
+	);
+	const input = await screen.findByRole("textbox", { name: "Name contains" });
+	await user.type(input, "G0");
+
+	// Act
+	fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Name contains G0" }),
+	).toBeVisible();
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+	expect(
+		screen.getByRole("textbox", { name: "Name contains" }),
+	).toBeInTheDocument();
+});
+
+test("a filter on a field the page does not offer shows no Clear", async () => {
+	// Arrange
+	countReads();
+
+	// Act
+	await open(
+		`${PAGE}?attribute=p_max_pu&filter=${encodeURIComponent('{"old_field":["x"]}')}`,
+	);
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Add filter" })).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+});
+
+test("Clear waits for a value when a new filter's picker is open", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+
+	// Act
+	await user.click(await screen.findByRole("menuitem", { name: "carrier" }));
+
+	// Assert
+	await screen.findByRole("checkbox", { name: "wind" });
+	expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+	await user.click(screen.getByRole("checkbox", { name: "wind" }));
+	expect(await screen.findByRole("button", { name: "Clear" })).toBeVisible();
+});
+
+test("closing a picker puts focus on its chip, or on Add filter when the chip goes", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(await screen.findByRole("menuitem", { name: "carrier" }));
+	await screen.findByRole("checkbox", { name: "wind" });
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Add filter" })).toHaveFocus(),
+	);
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(await screen.findByRole("menuitem", { name: "carrier" }));
+	await user.click(await screen.findByRole("checkbox", { name: "wind" }));
+	await user.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", { name: "carrier is wind" }),
+		).toHaveFocus(),
+	);
+});
+
+test("Escape from the Add filter menu returns focus to Add filter", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	const item = await screen.findByRole("menuitem", { name: "carrier" });
+	await user.hover(item);
+	await waitFor(() => expect(item).toHaveFocus());
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Add filter" })).toHaveFocus(),
+	);
+});
+
+const EVERY_FILTER = `${PAGE}?attribute=p_max_pu&name=G&component=G02&series=with&filter=${encodeURIComponent('{"bus":["Z1"],"carrier":["solar"]}')}`;
+
+test("with every filter in use, removing a chip puts focus on Add filter once it returns", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open(EVERY_FILTER);
+	expect(screen.queryByRole("button", { name: "Add filter" })).toBeNull();
+
+	// Act
+	await user.click(
+		screen.getByRole("button", { name: "Remove the carrier filter" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Add filter" })).toHaveFocus(),
+	);
+});
+
+test("with every filter in use, Clear puts focus on Add filter once it returns", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open(EVERY_FILTER);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Clear" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Add filter" })).toHaveFocus(),
+	);
+});
+
+test("a field of many values finds one by typing in its picker", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: {
+			generators: Array.from({ length: 50 }, (_, index) =>
+				generator(`G${index}`, {
+					bus: `B${String(index).padStart(2, "0")}`,
+					carrier: "wind",
+					p_max_pu: 0.5,
+				}),
+			),
+		},
+		series: { generators: { p_max_pu: {} } },
+		timesteps: LABELS,
+	});
+	countReads();
+	const { router } = await open();
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(await screen.findByRole("menuitem", { name: "bus" }));
+
+	// Act
+	await user.type(
+		await screen.findByRole("searchbox", { name: "Search bus values" }),
+		"B37",
+	);
+	await user.click(screen.getByRole("checkbox", { name: "B37" }));
+
+	// Assert
+	expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+	await waitFor(() =>
+		expect(JSON.parse(searchOf(router).get("filter") ?? "{}")).toEqual({
+			bus: ["B37"],
+		}),
+	);
+});
+
 test("choosing another attribute shows its series from the first page", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -315,7 +841,7 @@ test("choosing another attribute shows its series from the first page", async ()
 	// Act
 	await user.click(screen.getByRole("combobox", { name: "Attribute" }));
 	await user.click(
-		await screen.findByRole("option", { name: "marginal_cost · none" }),
+		await screen.findByRole("option", { name: "marginal_cost" }),
 	);
 
 	// Assert
@@ -337,7 +863,41 @@ test("without an attribute, the page shows the first holding a series", async ()
 
 	// Assert
 	expect(screen.getByRole("combobox", { name: "Attribute" })).toHaveTextContent(
-		"p_max_pu · 3 series",
+		/^p_max_pu\W*$/,
+	);
+	expect(screen.getByText("3 series")).toBeVisible();
+	expect(screen.getByRole("combobox", { name: "Attribute" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+});
+
+test("the attribute's list names each attribute, with no counts", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrangeSolved();
+	countReads();
+	await open(`${PAGE}?attribute=p_max_pu`);
+
+	// Act
+	await user.click(screen.getByRole("combobox", { name: "Attribute" }));
+
+	// Assert
+	expect(
+		(await screen.findAllByRole("option")).map((each) => each.textContent),
+	).toEqual(["p_max_pu", "marginal_cost", "p"]);
+});
+
+test("Import a sheet is the primary action", async () => {
+	// Arrange
+	countReads();
+
+	// Act
+	await open();
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Import a sheet" })).toHaveClass(
+		"bg-primary",
 	);
 });
 
@@ -600,11 +1160,15 @@ test("an output is read from the solve's results, read-only and without the seri
 	]);
 	expect(screen.getByText("Read-only")).toBeVisible();
 	expect(await screen.findByText(/^Output of run /)).toBeVisible();
-	expect(screen.queryByRole("combobox", { name: "Series" })).toBeNull();
+	await userEvent.click(screen.getByRole("button", { name: "Add filter" }));
+	expect(
+		(await screen.findAllByRole("menuitem")).map((each) => each.textContent),
+	).toEqual(["Name contains", "Name is", "carrier"]);
+	await userEvent.keyboard("{Escape}");
 	expect(screen.getByRole("combobox", { name: "Attribute" })).toHaveTextContent(
-		"p · output",
+		/^p\W*$/,
 	);
-	expect(screen.getByText("Generators 1 to 5 of 5")).toBeVisible();
+	expect(screen.getByText("1–5 of 5")).toBeVisible();
 });
 
 test("Download writes the CSV of every matched component at the shown version", async () => {
@@ -623,13 +1187,9 @@ test("Download writes the CSV of every matched component at the shown version", 
 	await open(
 		`${PAGE}?attribute=p_max_pu&filter=${encodeURIComponent('{"bus":["Z1","Z2"]}')}`,
 	);
-	expect(screen.getByText("Page 1 of 2")).toBeVisible();
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
-	await user.click(
-		await screen.findByRole("menuitem", { name: "CSV of the 10 matched" }),
-	);
+	await user.click(screen.getByRole("button", { name: "Download CSV" }));
 
 	// Assert
 	await waitFor(() => expect(downloads).toHaveLength(1));
@@ -661,10 +1221,7 @@ test("Download sends results_exported once the file is saved, and nothing when t
 	await open(`${PAGE}?attribute=p_max_pu`);
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
-	await user.click(
-		await screen.findByRole("menuitem", { name: /^CSV of the \d+ matched$/ }),
-	);
+	await user.click(screen.getByRole("button", { name: "Download CSV" }));
 
 	// Assert
 	expect(
@@ -679,10 +1236,7 @@ test("Download sends results_exported once the file is saved, and nothing when t
 				}) as never,
 		),
 	);
-	await user.click(screen.getByRole("button", { name: "Download" }));
-	await user.click(
-		await screen.findByRole("menuitem", { name: /^CSV of the \d+ matched$/ }),
-	);
+	await user.click(screen.getByRole("button", { name: "Download CSV" }));
 	await waitFor(() => expect(downloads).toHaveLength(1));
 	expect(track.mock.calls).toEqual([
 		["results_exported", { what: "series", table: "generator.p_max_pu" }],
@@ -731,10 +1285,7 @@ test("an output named with dimensions is tabled under its base name", async () =
 	await open(`${PAGE}?attribute=${encodeURIComponent(attribute)}&${Z1}`);
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
-	await user.click(
-		await screen.findByRole("menuitem", { name: /^CSV of the \d+ matched$/ }),
-	);
+	await user.click(screen.getByRole("button", { name: "Download CSV" }));
 
 	// Assert
 	await waitFor(() => expect(downloads).toHaveLength(1));
@@ -759,10 +1310,7 @@ test("an output's Download writes the solve's CSV", async () => {
 	await open(`${PAGE}?attribute=p&${Z1}`);
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
-	await user.click(
-		await screen.findByRole("menuitem", { name: "CSV of the 5 matched" }),
-	);
+	await user.click(screen.getByRole("button", { name: "Download CSV" }));
 
 	// Assert
 	await waitFor(() => expect(downloads).toHaveLength(1));
@@ -786,12 +1334,17 @@ test("the draft's edits show on the page, and its Download waits for them to be 
 	// Assert
 	await waitFor(() => expect(cell("1", "G02")).toHaveTextContent("0.9"));
 	expect(cell("0", "G02")).toHaveTextContent("0.2");
-	await user.click(screen.getByRole("button", { name: "Download" }));
-	const item = await screen.findByRole("menuitem", {
-		name: "CSV of the 10 matched",
-	});
-	expect(item).toHaveAttribute("aria-disabled", "true");
-	expect(screen.getByText("Save the draft before downloading.")).toBeVisible();
+	const download = screen.getByRole("button", { name: "Download CSV" });
+	expect(download).toHaveAttribute("aria-disabled", "true");
+	expect(download).toHaveAccessibleDescription(
+		"Save the draft before downloading.",
+	);
+	await user.hover(download);
+	await waitFor(() =>
+		expect(
+			screen.getAllByText("Save the draft before downloading."),
+		).toHaveLength(2),
+	);
 });
 
 test("axe finds nothing on the page", async () => {
@@ -817,7 +1370,7 @@ test("a page number past the last shows the last page", async () => {
 
 	// Assert
 	await waitFor(() => expect(headers()).toEqual(["timestep", "G09", "G10"]));
-	expect(screen.getByText("Page 2 of 2")).toBeVisible();
+	expect(screen.getByText("9–10 of 10")).toBeVisible();
 });
 
 test("a filter given as JSON text in the URL narrows the page", async () => {
@@ -948,12 +1501,17 @@ test("a series the draft removes is unset: not counted, not read, and blank", as
 	await waitFor(() => expect(reads).toHaveLength(1));
 	expect(reads[0]?.searchParams.getAll("component")).toEqual(["G05"]);
 	expect(screen.getByRole("combobox", { name: "Attribute" })).toHaveTextContent(
-		"p_max_pu · 2 series",
+		/^p_max_pu\W*$/,
 	);
-	expect(cell("0", "G02")).toHaveTextContent("");
-	expect(
-		screen.getByText("Generators 1 to 8 of 9 · 2 hold a series"),
-	).toBeVisible();
+	expect(screen.getByText("2 series")).toBeVisible();
+	expect(cell("0", "G02")).toHaveAttribute(
+		"title",
+		"Type or paste to give G02 a series.",
+	);
+	const shown = cell("0", "G02").cloneNode(true) as HTMLElement;
+	for (const hidden of shown.querySelectorAll("[hidden]")) hidden.remove();
+	expect(shown).toHaveTextContent(/^$/);
+	expect(screen.getByText("1–8 of 9")).toBeVisible();
 });
 
 test("a static value the draft edits shows as edited", async () => {
@@ -982,7 +1540,6 @@ test("a static value the draft edits shows as edited", async () => {
 
 test("a component the draft renames keeps Download off until saved", async () => {
 	// Arrange
-	const user = userEvent.setup();
 	countReads();
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 		baseVersion: "v7",
@@ -997,15 +1554,15 @@ test("a component the draft renames keeps Download off until saved", async () =>
 		],
 		series: {},
 	});
-	await open(`${PAGE}?attribute=p_max_pu&name=G06`);
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
+	await open(`${PAGE}?attribute=p_max_pu&name=G06`);
 
 	// Assert
-	expect(
-		await screen.findByRole("menuitem", { name: "CSV of the 1 matched" }),
-	).toHaveAttribute("aria-disabled", "true");
+	expect(screen.getByRole("button", { name: "Download CSV" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 });
 
 test("an output that is a single value has no page, whatever its results hold", async () => {
@@ -1075,8 +1632,9 @@ test("a port-family member's series has its page", async () => {
 	await waitFor(() => expect(reads).toHaveLength(1));
 	expect(reads[0]?.searchParams.get("attribute")).toBe("efficiency2");
 	expect(screen.getByRole("combobox", { name: "Attribute" })).toHaveTextContent(
-		"efficiency2 · 1 series",
+		/^efficiency2\W*$/,
 	);
+	expect(screen.getByText("1 series")).toBeVisible();
 });
 
 const YEAR = Array.from({ length: 8760 }, (_, index) =>
@@ -1170,7 +1728,6 @@ test("a timestep with zero seconds reads in the app's form", async () => {
 
 test("Download waits for the series index the matches depend on", async () => {
 	// Arrange
-	const user = userEvent.setup();
 	countReads();
 	server.use(
 		getGetNetworkSeriesIndexMockHandler(async () => {
@@ -1178,23 +1735,22 @@ test("Download waits for the series index the matches depend on", async () => {
 			return { version_id: "v7", series: {} };
 		}),
 	);
+
+	// Act
 	await renderWithRouter({
 		initialLocation: `${PAGE}?attribute=p_max_pu&series=without`,
 	});
 	await screen.findByRole("combobox", { name: "Attribute" });
 
-	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
-
 	// Assert
-	expect(
-		await screen.findByRole("menuitem", { name: /^CSV of the/ }),
-	).toHaveAttribute("aria-disabled", "true");
+	expect(screen.getByRole("button", { name: "Download CSV" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 });
 
 test("Download stays off when the series index cannot be read", async () => {
 	// Arrange
-	const user = userEvent.setup();
 	countReads();
 	server.use(
 		getGetNetworkSeriesIndexMockHandler(() => {
@@ -1207,18 +1763,18 @@ test("Download stays off when the series index cannot be read", async () => {
 			);
 		}),
 	);
+
+	// Act
 	await renderWithRouter({
 		initialLocation: `${PAGE}?attribute=p_max_pu&series=without`,
 	});
 	await screen.findByRole("alert");
 
-	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
-
 	// Assert
-	expect(
-		await screen.findByRole("menuitem", { name: /^CSV of the/ }),
-	).toHaveAttribute("aria-disabled", "true");
+	expect(screen.getByRole("button", { name: "Download CSV" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 });
 
 test("components named constructor and __proto__ keep their own values", async () => {
@@ -1252,9 +1808,7 @@ test("components named constructor and __proto__ keep their own values", async (
 	// Assert
 	await waitFor(() => expect(cell("1", "__proto__")).toHaveTextContent("0.12"));
 	expect(cell("1", "constructor")).toHaveTextContent("0.5");
-	expect(
-		screen.getByText("Generators 1 to 2 of 2 · 1 holds a series"),
-	).toBeVisible();
+	expect(screen.getByText("1–2 of 2")).toBeVisible();
 });
 
 test("a port-family member the index holds is offered and chosen by default", async () => {
@@ -1292,7 +1846,7 @@ test("a port-family member the index holds is offered and chosen by default", as
 	expect(reads[0]?.searchParams.get("attribute")).toBe("efficiency2");
 	await userEvent.click(screen.getByRole("combobox", { name: "Attribute" }));
 	expect(
-		await screen.findByRole("option", { name: "efficiency2 · 1 series" }),
+		await screen.findByRole("option", { name: "efficiency2" }),
 	).toBeVisible();
 });
 
@@ -1321,8 +1875,9 @@ test("an attribute whose every series the draft removes is not the default", asy
 	await waitFor(() =>
 		expect(
 			screen.getByRole("combobox", { name: "Attribute" }),
-		).toHaveTextContent("marginal_cost · 1 series"),
+		).toHaveTextContent(/^marginal_cost\W*$/),
 	);
+	expect(screen.getByText("1 series")).toBeVisible();
 });
 
 test("a label that starts with a date but is no timestep is shown as it is", async () => {
@@ -1416,7 +1971,7 @@ test("an output whose results go after a solve falls back to the default attribu
 		`${PAGE}?attribute=p&page=2`,
 	);
 	expect(screen.getByRole("combobox", { name: "Attribute" })).toHaveTextContent(
-		"p · output",
+		/^p\W*$/,
 	);
 	arrange({
 		fields: { generators: FIELDS },
@@ -1433,13 +1988,20 @@ test("an output whose results go after a solve falls back to the default attribu
 	await waitFor(() =>
 		expect(
 			screen.getByRole("combobox", { name: "Attribute" }),
-		).toHaveTextContent("p_max_pu · 3 series"),
+		).toHaveTextContent(/^p_max_pu\W*$/),
 	);
 	await waitFor(() => expect(searchOf(router).has("attribute")).toBe(false));
 	expect(searchOf(router).has("page")).toBe(false);
 
 	// Act
-	await userEvent.type(screen.getByRole("searchbox", { name: "Name" }), "G1");
+	await userEvent.click(screen.getByRole("button", { name: "Add filter" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Name contains" }),
+	);
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Name contains" }),
+		"G1",
+	);
 
 	// Assert
 	await waitFor(() => expect(searchOf(router).get("name")).toBe("G1"));
@@ -1544,20 +2106,28 @@ test("an output's Download counts only the matched components that hold it", asy
 		timesteps: LABELS,
 	});
 	countReads(getGetNetworkOutputSeriesMockHandler);
+	const asked: SeriesCsvSelection[] = [];
+	server.use(
+		getGetNetworkOutputSeriesCsvMockHandler(async ({ request }) => {
+			asked.push((await request.json()) as SeriesCsvSelection);
+			return new HttpResponse("timestep,G01\n", {
+				headers: { "content-type": "text/csv" },
+			}) as never;
+		}),
+	);
 	await open(`${PAGE}?attribute=p&name=G0`);
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
+	await user.click(screen.getByRole("button", { name: "Download CSV" }));
 
 	// Assert
-	expect(
-		await screen.findByRole("menuitem", { name: "CSV of the 2 matched" }),
-	).not.toHaveAttribute("aria-disabled", "true");
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(asked[0]?.components).toEqual(["G01", "G03"]);
+	expect(screen.getByText("2 series")).toBeVisible();
 });
 
 test("an output's Download is off when no matched component holds it", async () => {
 	// Arrange
-	const user = userEvent.setup();
 	arrange({
 		fields: { generators: FIELDS },
 		rows: { generators: GENERATORS },
@@ -1568,15 +2138,15 @@ test("an output's Download is off when no matched component holds it", async () 
 		timesteps: LABELS,
 	});
 	countReads(getGetNetworkOutputSeriesMockHandler);
-	await open(`${PAGE}?attribute=p&name=G1`);
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
+	await open(`${PAGE}?attribute=p&name=G1`);
 
 	// Assert
-	expect(
-		await screen.findByRole("menuitem", { name: "CSV of the 0 matched" }),
-	).toHaveAttribute("aria-disabled", "true");
+	expect(screen.getByRole("button", { name: "Download CSV" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 });
 
 test("a component the draft deletes counts toward no attribute", async () => {
@@ -1611,12 +2181,13 @@ test("a component the draft deletes counts toward no attribute", async () => {
 	await waitFor(() =>
 		expect(
 			screen.getByRole("combobox", { name: "Attribute" }),
-		).toHaveTextContent("marginal_cost · 1 series"),
+		).toHaveTextContent(/^marginal_cost\W*$/),
 	);
 	await userEvent.click(screen.getByRole("combobox", { name: "Attribute" }));
-	expect(
-		await screen.findByRole("option", { name: "p_max_pu · none" }),
-	).toBeVisible();
+	await userEvent.click(
+		await screen.findByRole("option", { name: "p_max_pu" }),
+	);
+	expect(await screen.findByText("0 series")).toBeVisible();
 });
 
 test("one series' key in the grid is the chart line's colour", async () => {
@@ -1679,7 +2250,7 @@ test("a page step that first finds the output gone shows the default attribute, 
 	await waitFor(() =>
 		expect(
 			screen.getByRole("combobox", { name: "Attribute" }),
-		).toHaveTextContent("p_max_pu · 3 series"),
+		).toHaveTextContent(/^p_max_pu\W*$/),
 	);
 	expect(searchOf(router).has("attribute")).toBe(false);
 	expect(searchOf(router).has("page")).toBe(false);
@@ -1688,7 +2259,6 @@ test("a page step that first finds the output gone shows the default attribute, 
 
 test("a filter on a value no component holds any more matches none, and stays shown to clear", async () => {
 	// Arrange
-	const user = userEvent.setup();
 	countReads();
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 		baseVersion: "v7",
@@ -1709,11 +2279,11 @@ test("a filter on a value no component holds any more matches none, and stays sh
 
 	// Assert
 	expect(await screen.findByText("No generators match.")).toBeVisible();
-	expect(screen.getByRole("combobox", { name: "bus" })).toHaveTextContent("Z1");
-	await user.click(screen.getByRole("button", { name: "Download" }));
-	expect(
-		await screen.findByRole("menuitem", { name: "CSV of the 0 matched" }),
-	).toHaveAttribute("aria-disabled", "true");
+	expect(screen.getByRole("button", { name: "bus is Z1" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Download CSV" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 });
 
 test("a label with a timestep's start and more after it is shown as it is", async () => {
@@ -1839,9 +2409,7 @@ test("a filter given as null is left out", async () => {
 
 	// Assert
 	await waitFor(() => expect(headers()).toHaveLength(9));
-	expect(
-		screen.getByText("Generators 1 to 8 of 10 · 3 hold a series"),
-	).toBeVisible();
+	expect(screen.getByText("1–8 of 10")).toBeVisible();
 });
 
 test("a page that is no number opens page 1", async () => {
@@ -1860,7 +2428,6 @@ test("a page that is no number opens page 1", async () => {
 
 	// Assert
 	await waitFor(() => expect(headers()).toHaveLength(9));
-	expect(screen.getByText("Page 1 of 2")).toBeVisible();
 });
 
 test("a filter keeps only the values that are text or numbers", async () => {
@@ -1913,7 +2480,6 @@ test("a label that is no real date is shown as it is", async () => {
 
 test("a component the draft moves into the matches keeps Download off until saved", async () => {
 	// Arrange
-	const user = userEvent.setup();
 	countReads();
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 		baseVersion: "v7",
@@ -1928,17 +2494,17 @@ test("a component the draft moves into the matches keeps Download off until save
 		],
 		series: {},
 	});
+
+	// Act
 	await open(
 		`${PAGE}?attribute=p_max_pu&filter=${encodeURIComponent('{"bus":["Z2"]}')}`,
 	);
 
-	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
-
 	// Assert
-	expect(
-		await screen.findByRole("menuitem", { name: "CSV of the 6 matched" }),
-	).toHaveAttribute("aria-disabled", "true");
+	expect(screen.getByRole("button", { name: "Download CSV" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 });
 
 test("a reference's filter names a component the draft renames by its new name", async () => {
@@ -1961,11 +2527,12 @@ test("a reference's filter names a component the draft renames by its new name",
 	await open();
 
 	// Act
-	await user.click(screen.getByRole("combobox", { name: "bus" }));
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await user.click(await screen.findByRole("menuitem", { name: "bus" }));
 
 	// Assert
-	expect(await screen.findByRole("option", { name: "Z1b" })).toBeVisible();
-	expect(screen.queryByRole("option", { name: "Z1" })).toBeNull();
+	expect(await screen.findByRole("checkbox", { name: "Z1b" })).toBeVisible();
+	expect(screen.queryByRole("checkbox", { name: "Z1" })).toBeNull();
 });
 
 test("a true/false filter given as JSON booleans keeps them", async () => {
@@ -2046,7 +2613,6 @@ test("the time window holds as Next page steps to the next components", async ()
 
 test("a cascade from another type that takes matched components keeps Download off until saved", async () => {
 	// Arrange
-	const user = userEvent.setup();
 	countReads();
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 		baseVersion: "v7",
@@ -2064,15 +2630,15 @@ test("a cascade from another type that takes matched components keeps Download o
 		],
 		series: {},
 	});
-	await open(`${PAGE}?attribute=p_max_pu`);
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Download" }));
+	await open(`${PAGE}?attribute=p_max_pu`);
 
 	// Assert
-	expect(
-		await screen.findByRole("menuitem", { name: /^CSV of the/ }),
-	).toHaveAttribute("aria-disabled", "true");
+	expect(screen.getByRole("button", { name: "Download CSV" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 });
 
 test("an output is read again after another solve of the same version", async () => {

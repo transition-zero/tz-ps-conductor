@@ -328,7 +328,11 @@ def get_object_store_dependency() -> ObjectStore:
 
 def build_capabilities_dependency(request: Request) -> Capabilities:
     state = request.app.state
-    return build_capabilities(serves_mcp=state.serves_mcp, mcp_own_port=state.mcp_own_port)
+    return build_capabilities(
+        serves_mcp=state.serves_mcp,
+        mcp_own_port=state.mcp_own_port,
+        mcp_failure=state.mcp_failure,
+    )
 
 
 def read_max_import_bytes() -> int:
@@ -429,8 +433,8 @@ ImportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ExportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 WorkflowRunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 StepKeyQuery = Annotated[schemas.StepKey, Query(alias="step")]
-PageLimit = Annotated[int, Query(ge=1, le=200)]
-ComponentPageLimit = Annotated[int | None, Query(ge=1, le=200)]
+PageLimit = Annotated[int, Query(ge=1, le=schemas.MAX_PAGE_LIMIT)]
+ComponentPageLimit = Annotated[int | None, Query(ge=1, le=schemas.MAX_PAGE_LIMIT)]
 PageOffset = Annotated[int, Query(ge=0)]
 RunFilterQuery = Annotated[str | None, Query(min_length=1)]
 RunLogAfter = Annotated[int | None, Query(ge=0)]

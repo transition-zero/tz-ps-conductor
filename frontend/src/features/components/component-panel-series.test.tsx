@@ -1,9 +1,14 @@
-import { getEditComponentsWithFormDataMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import {
+	getEditComponentsWithFormDataMockHandler,
+	getListComponentsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	FieldDescription,
+	Network,
 	NetworkSeries,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -12,7 +17,7 @@ import {
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { renameComponent } from "@/features/drafts/draft";
+import { renameComponent, revertField } from "@/features/drafts/draft";
 import { removeSeries } from "@/features/drafts/series-draft";
 import {
 	DRAFT_STORE,
@@ -24,6 +29,8 @@ import {
 import { loadSeries } from "@/features/series/load-series";
 import { arrange, COUNTS, field, NETWORK } from "@/test/components";
 import {
+	holdIndexedDbReads,
+	holdIndexedDbWrites,
 	refuseIndexedDbWrites,
 	storedInIndexedDb,
 	storeInIndexedDb,
@@ -38,6 +45,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { anotherTab } from "@/test/web-locks";
 
 installMultipartFormData();
 
@@ -106,13 +114,17 @@ beforeEach(() => {
 	);
 });
 
-async function open() {
+async function openWithClient() {
 	const user = userEvent.setup({ applyAccept: false });
-	await renderWithRouter({
+	const { queryClient } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
-	return user;
+	return { user, queryClient };
+}
+
+async function open() {
+	return (await openWithClient()).user;
 }
 
 async function openEdit(user: Awaited<ReturnType<typeof open>>, row: string) {
@@ -197,11 +209,13 @@ test("Edit shows a field holding a series with its steps and Open, which shows t
 	// Arrange
 	const user = await open();
 	const edit = await openEdit(user, "Z2 wind");
-	expect(edit.getByText("Time series · 3 steps")).toBeVisible();
+	expect(edit.getByText("3 steps")).toBeVisible();
 	expect(edit.queryByText(/Series are not edited here/)).toBeNull();
 
 	// Act
-	await user.click(edit.getByRole("button", { name: "Open P max pu" }));
+	await user.click(
+		edit.getByRole("button", { name: "Open P max pu, 3 steps" }),
+	);
 
 	// Assert
 	const series = await screen.findByRole("region", { name: "Z2 wind" });
@@ -212,6 +226,301 @@ test("Edit shows a field holding a series with its steps and Open, which shows t
 		await screen.findByRole("form", { name: "Edit Z2 wind" }),
 	).toBeVisible();
 	expect(screen.queryByRole("region", { name: "Z2 wind" })).toBeNull();
+});
+
+test("a series panel opened from Edit loses its Back when another tab takes the network over", async () => {
+	// Arrange
+	const user = await open();
+	const edit = await openEdit(user, "Z2 wind");
+	await user.click(
+		edit.getByRole("button", { name: "Open P max pu, 3 steps" }),
+	);
+	const series = await screen.findByRole("region", { name: "Z2 wind" });
+	expect(within(series).getByRole("button", { name: "Back" })).toBeVisible();
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	await waitFor(() =>
+		expect(within(series).queryByRole("button", { name: "Back" })).toBeNull(),
+	);
+	expect(screen.getByRole("region", { name: "Z2 wind" })).toBeVisible();
+});
+
+test("Edit offers Add series on a field with only a static value, which opens the series panel for adding, and Back returns", async () => {
+	// Arrange
+	const user = await open();
+	const edit = await openEdit(user, "Z1 gas");
+
+	// Act
+	await user.click(
+		edit.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
+	);
+
+	// Assert
+	const series = await screen.findByRole("region", { name: "Z1 gas" });
+	expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull();
+	await user.click(within(series).getByRole("button", { name: "Back" }));
+	expect(
+		await screen.findByRole("form", { name: "Edit Z1 gas" }),
+	).toBeVisible();
+});
+
+test("Edit offers no Add series on a field that takes no series, one with no value, or one that already holds a series", async () => {
+	// Arrange
+	const user = await open();
+	const edit = await openEdit(user, "Z2 wind");
+
+	expect(edit.getByRole("textbox", { name: /p_nom/ })).toBeVisible();
+	expect(
+		edit.getByRole("button", { name: "Open P max pu, 3 steps" }),
+	).toBeVisible();
+	expect(
+		edit.queryByRole("button", { name: /^Add series for p_nom/ }),
+	).toBeNull();
+	expect(
+		edit.queryByRole("button", { name: /^Add series for p_max_pu/ }),
+	).toBeNull();
+
+	// Act
+	await user.type(
+		edit.getByRole("searchbox", { name: "Add a field" }),
+		"p_min_pu",
+	);
+
+	// Assert
+	expect(edit.getByRole("textbox", { name: /p_min_pu/ })).toBeVisible();
+	expect(
+		edit.queryByRole("button", { name: /^Add series for p_min_pu/ }),
+	).toBeNull();
+});
+
+test("Add series on a form whose value the draft has since undone leaves the form open and adds nothing", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { p_min_pu: 0.2 },
+				before: {},
+			},
+		],
+		series: {},
+	});
+	const user = await open();
+	const edit = await openEdit(user, "Z1 gas");
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) =>
+			revertField(draft, { type: "generators", name: "Z1 gas" }, "p_min_pu"),
+		);
+	});
+	await waitFor(async () =>
+		expect(
+			(await stored())?.entries?.every(
+				(entry) =>
+					(entry as { patch?: Record<string, unknown> }).patch?.p_min_pu ===
+					undefined,
+			),
+		).toBe(true),
+	);
+
+	// Act
+	await user.click(
+		edit.getByRole("button", { name: "Add series for p_min_pu of Z1 gas" }),
+	);
+
+	// Assert
+	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBeVisible();
+	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
+	expect(await screen.findByText("The series was not added")).toBeVisible();
+	expect(
+		screen.getByText("The field no longer has a value in the draft."),
+	).toBeVisible();
+	expect((await stored())?.values).toBeUndefined();
+});
+
+test("Add series on a form whose row the draft has since deleted keeps the form open and says why", async () => {
+	// Arrange
+	const user = await open();
+	const edit = await openEdit(user, "Z1 gas");
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: [
+				...draft.entries,
+				{
+					op: "delete",
+					type: "generators",
+					name: "Z1 gas",
+					cascade: false,
+					referrers: [],
+				},
+			],
+		}));
+	});
+	await act(async () => draftsSettled());
+
+	// Act
+	await user.click(
+		edit.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("The series was not added")).toBeVisible();
+	expect(
+		screen.getByText("The component is no longer available."),
+	).toBeVisible();
+	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBeVisible();
+	expect((await stored())?.values).toBeUndefined();
+});
+
+test("an Add series the draft refuses leaves the form open with what was typed", async () => {
+	// Arrange
+	const user = await open();
+	const edit = await openEdit(user, "Z1 gas");
+	await user.type(edit.getByRole("textbox", { name: /p_nom/ }), "7");
+	const typed = (
+		edit.getByRole("textbox", { name: /p_nom/ }) as HTMLInputElement
+	).value;
+	const recover = refuseIndexedDbWrites();
+
+	// Act
+	await user.click(
+		edit.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
+	);
+	await user.click(await screen.findByRole("button", { name: "Discard" }));
+
+	// Assert
+	expect(await screen.findByText("The series was not added")).toBeVisible();
+	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
+	expect(
+		(
+			within(screen.getByRole("form", { name: "Edit Z1 gas" })).getByRole(
+				"textbox",
+				{ name: /p_nom/ },
+			) as HTMLInputElement
+		).value,
+	).toBe(typed);
+	recover();
+});
+
+test("the form takes no input while an Add series from it is being stored, and the series panel opens once it lands", async () => {
+	// Arrange
+	const user = await open();
+	const edit = await openEdit(user, "Z1 gas");
+	const release = holdIndexedDbWrites();
+
+	// Act
+	await user.click(
+		edit.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("textbox", { name: /p_nom/ })).toBeDisabled(),
+	);
+	release();
+	expect(await screen.findByRole("region", { name: "Z1 gas" })).toBeVisible();
+});
+
+test("the form takes input again when the Add series from it is refused", async () => {
+	// Arrange
+	const user = await open();
+	const edit = await openEdit(user, "Z1 gas");
+	const recover = refuseIndexedDbWrites();
+
+	// Act
+	await user.click(
+		edit.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("The series was not added")).toBeVisible();
+	expect(screen.getByRole("textbox", { name: /p_nom/ })).toBeEnabled();
+	recover();
+});
+
+test("an Add series the draft refuses leaves the form open when the draft deleted the row meanwhile", async () => {
+	// Arrange
+	const user = await open();
+	const edit = await openEdit(user, "Z1 gas");
+	const recover = refuseIndexedDbWrites();
+
+	// Act
+	await user.click(
+		edit.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
+	);
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: [
+				...draft.entries,
+				{
+					op: "delete",
+					type: "generators",
+					name: "Z1 gas",
+					cascade: false,
+					referrers: [],
+				},
+			],
+		}));
+	});
+
+	// Assert
+	expect(await screen.findByText("The series was not added")).toBeVisible();
+	await act(async () => draftsSettled());
+	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBeVisible();
+	recover();
+});
+
+test("an Add series the draft refuses leaves the form open when a newer version no longer holds the row", async () => {
+	// Arrange
+	const { user, queryClient } = await openWithClient();
+	const edit = await openEdit(user, "Z1 gas");
+	const release = holdIndexedDbReads();
+	const recover = refuseIndexedDbWrites();
+	await user.click(
+		edit.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
+	);
+	server.use(
+		getListComponentsMockHandler({
+			version_id: "v8",
+			items: [GENERATORS[1] as ComponentBody],
+			total: 1,
+			limit: null,
+			offset: 0,
+		}),
+	);
+
+	// Act
+	await act(async () => {
+		queryClient.setQueryData<Network>(
+			getGetNetworkQueryKey("gb", "zonal"),
+			(was) => was && { ...was, version_id: "v8" },
+		);
+	});
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z1 gas", "name"))).toBeNull(),
+	);
+	release();
+
+	// Assert
+	expect(await screen.findByText("The series was not added")).toBeVisible();
+	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBeVisible();
+	recover();
 });
 
 test("a series panel opened from a chip has no Back", async () => {
@@ -258,7 +567,7 @@ test("a series loaded in Add shows its steps and file, and the added component g
 	await loadWindFile(user, add);
 
 	// Assert
-	expect(add.getByText("Time series · 3 steps")).toBeVisible();
+	expect(add.getByText("3 steps")).toBeVisible();
 	expect(add.getByText("Loaded from wind_z5.csv")).toBeVisible();
 	expect(await stored()).toBeUndefined();
 	await user.click(add.getByRole("button", { name: "Add to draft" }));
@@ -343,7 +652,7 @@ test("a series copied in Add goes in with the added component", async () => {
 			screen.queryByRole("dialog", { name: "Copy from another series" }),
 		).toBeNull(),
 	);
-	expect(add.getByText("Time series · 3 steps")).toBeVisible();
+	expect(add.getByText("3 steps")).toBeVisible();
 	await user.click(add.getByRole("button", { name: "Add to draft" }));
 
 	// Assert
@@ -369,7 +678,7 @@ test("a series loaded in Add is taken back with its ×, which returns the field'
 	);
 
 	// Assert
-	expect(add.queryByText("Time series · 3 steps")).toBeNull();
+	expect(add.queryByText("3 steps")).toBeNull();
 	expect(add.getByRole("textbox", { name: /p_max_pu/ })).toBeVisible();
 	expect(
 		add.getByRole("button", { name: "Load CSV for P max pu" }),
@@ -455,7 +764,7 @@ test("an add the draft refuses keeps the form open with its series, and a retry 
 			"The add was not saved to your draft, so nothing was added. Try again.",
 		),
 	).toBeVisible();
-	expect(add.getByText("Time series · 3 steps")).toBeVisible();
+	expect(add.getByText("3 steps")).toBeVisible();
 	expect(add.getByRole("textbox", { name: "Name" })).toHaveValue("Z5 wind");
 	recover();
 	await user.click(add.getByRole("button", { name: "Add to draft" }));
@@ -494,7 +803,7 @@ test("a series loaded in Add stays shown after a search that found its field is 
 	await user.clear(add.getByRole("searchbox", { name: "Add a field" }));
 
 	// Assert
-	expect(add.getByText("Time series · 3 steps")).toBeVisible();
+	expect(add.getByText("3 steps")).toBeVisible();
 });
 
 test("a field that takes only a series offers Load and Copy in Add, with no value to type, and its series is added", async () => {
@@ -561,7 +870,7 @@ test("a duplicate waits for the series it copies: a value typed meanwhile is kep
 	);
 
 	// Assert
-	expect(duplicate.queryByText("Time series · 3 steps")).toBeNull();
+	expect(duplicate.queryByText("3 steps")).toBeNull();
 	expect(duplicate.getByRole("textbox", { name: /p_max_pu/ })).toHaveValue(
 		"0.7",
 	);
@@ -599,7 +908,7 @@ test("a series loaded and then removed while a duplicate reads its source's seri
 	);
 
 	// Assert
-	expect(duplicate.queryByText(/^Time series/)).toBeNull();
+	expect(duplicate.queryByText(/ steps$/)).toBeNull();
 	expect(duplicate.getByRole("textbox", { name: /p_max_pu/ })).toBeVisible();
 });
 
@@ -767,7 +1076,7 @@ test("a duplicate leaves out the draft's series values that do not run along the
 	const duplicate = await openDuplicate(user);
 
 	// Act
-	await duplicate.findByText("Time series · 3 steps");
+	await duplicate.findByText("3 steps");
 	await user.click(duplicate.getByRole("button", { name: "Add to draft" }));
 
 	// Assert
@@ -811,7 +1120,9 @@ test("after the series is removed from Edit's Open, Edit shows the field's own v
 	// Arrange
 	const user = await open();
 	const edit = await openEdit(user, "Z2 wind");
-	await user.click(edit.getByRole("button", { name: "Open P max pu" }));
+	await user.click(
+		edit.getByRole("button", { name: "Open P max pu, 3 steps" }),
+	);
 	const series = within(await screen.findByRole("region", { name: "Z2 wind" }));
 	await series.findByRole("grid");
 	await user.click(series.getByRole("button", { name: "Remove series" }));
@@ -827,7 +1138,7 @@ test("after the series is removed from Edit's Open, Edit shows the field's own v
 
 	// Act
 	const back = await openEdit(user, "Z2 wind");
-	expect(back.queryByText(/^Time series/)).toBeNull();
+	expect(back.queryByText(/ steps$/)).toBeNull();
 	await user.type(back.getByRole("textbox", { name: /p_max_pu/ }), "0.5");
 
 	// Act
@@ -936,7 +1247,7 @@ test("a duplicate takes the draft's series values whose time axis was recorded w
 	const duplicate = await openDuplicate(user);
 
 	// Act
-	await duplicate.findByText("Time series · 3 steps");
+	await duplicate.findByText("3 steps");
 	await user.click(duplicate.getByRole("button", { name: "Add to draft" }));
 
 	// Assert
@@ -954,7 +1265,9 @@ test("a duplicate takes the draft's series values whose time axis was recorded w
 
 async function removeSeriesInEdit(user: Awaited<ReturnType<typeof open>>) {
 	const edit = await openEdit(user, "Z2 wind");
-	await user.click(edit.getByRole("button", { name: "Open P max pu" }));
+	await user.click(
+		edit.getByRole("button", { name: "Open P max pu, 3 steps" }),
+	);
 	const series = within(await screen.findByRole("region", { name: "Z2 wind" }));
 	await series.findByRole("grid");
 	await user.click(series.getByRole("button", { name: "Remove series" }));
@@ -1082,7 +1395,7 @@ test("a series removal from a draft resting on another version does not hide the
 	const edit = await openEdit(user, "Z2 wind");
 
 	// Assert
-	expect(edit.getByText("Time series · 3 steps")).toBeVisible();
+	expect(edit.getByText("3 steps")).toBeVisible();
 });
 
 test("a series removal from a draft resting on another version does not stop a duplicate copying the series", async () => {
@@ -1100,7 +1413,7 @@ test("a series removal from a draft resting on another version does not stop a d
 	const duplicate = await openDuplicate(user);
 
 	// Assert
-	expect(await duplicate.findByText("Time series · 3 steps")).toBeVisible();
+	expect(await duplicate.findByText("3 steps")).toBeVisible();
 });
 
 test("the form's Copy dialog says its values go into the form, not the draft", async () => {

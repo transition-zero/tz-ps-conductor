@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { notFound, useRouterState } from "@tanstack/react-router";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { type Ref, useEffect, useRef, useState } from "react";
+import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RefusalNotice } from "@/features/networks/refusal-notice";
 import { isGone, networkOverviewQueryOptions } from "@/features/networks/utils";
@@ -29,9 +30,14 @@ export function DeleteCustomStatisticDialog() {
 	const pathname = useRouterState({
 		select: (state) => state.location.pathname,
 	});
+	const demoted =
+		useDraftAccessOf({
+			project: target?.project ?? "",
+			name: target?.name ?? "",
+		}) === "reader";
 	// A confirm opened on one page must not delete from another, which a browser Back
-	// can reach while it is open.
-	const left = target !== null && target.path !== pathname;
+	// can reach while it is open, nor from a tab that no longer writes the network.
+	const left = target !== null && (target.path !== pathname || demoted);
 	useEffect(() => {
 		if (left) close(session);
 	}, [left, close, session]);

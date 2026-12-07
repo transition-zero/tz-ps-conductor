@@ -45,7 +45,9 @@ export const Route = createFileRoute(
 				version={version}
 				type={type}
 				search={search}
-				onSearch={(next, replace) => void navigate({ search: next, replace })}
+				onSearch={(update, replace) =>
+					void navigate({ search: (latest) => update(latest), replace })
+				}
 			/>
 		);
 	},

@@ -9,6 +9,7 @@ import {
 import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
+import { holdProject } from "@/features/drafts/draft-lock";
 import { forgetProjectOnDelete } from "@/features/drafts/forget-on-delete";
 import { track } from "@/features/product-tips/track";
 import { useProjectAction } from "@/features/projects/use-project-action";
@@ -91,7 +92,8 @@ export function ProjectMenuDialogs() {
 
 	const rename = async (to: string) => {
 		try {
-			await renameProject(name, to);
+			const refused = await renameProject(name, to);
+			if (refused !== undefined) return refused;
 		} catch (error) {
 			return (
 				problemOf(error)?.detail ?? t`Could not rename the project. Try again.`
@@ -106,21 +108,26 @@ export function ProjectMenuDialogs() {
 	};
 
 	const remove = async () => {
-		try {
-			await deleteProject.mutateAsync({
-				project: name,
-				params: count > 0 ? { cascade: true } : undefined,
-			});
-			track("projects_deleted", { count: 1 });
-		} catch (error) {
-			if (!isApiNotFound(error)) {
-				void refresh();
-				return (
-					problemOf(error)?.detail ??
-					t`Could not delete the project. Try again.`
-				);
+		const held = await holdProject(name, async () => {
+			try {
+				await deleteProject.mutateAsync({
+					project: name,
+					params: count > 0 ? { cascade: true } : undefined,
+				});
+				track("projects_deleted", { count: 1 });
+			} catch (error) {
+				if (!isApiNotFound(error)) {
+					void refresh();
+					return (
+						problemOf(error)?.detail ??
+						t`Could not delete the project. Try again.`
+					);
+				}
 			}
-		}
+			return undefined;
+		});
+		if (!held.ran) return held.why;
+		if (held.value !== undefined) return held.value;
 		await queryClient.cancelQueries({ queryKey: [path] });
 		removeListItems<Project>(queryClient, path, (item) => item.name === name);
 		toast.add({ title: t`Deleted ${name}`, type: "success" });

@@ -72,6 +72,21 @@ msgstr "{0, plural, one {{1} of # column matched} other {{2} of # columns matche
 msgid "{0, plural, one {{inUse} is already in use, so nothing was added.} other {{inUse} are already in use, so nothing was added.}}"
 msgstr "{0, plural, one {{inUse} is already in use, so nothing was added.} other {{inUse} are already in use, so nothing was added.}}"
 
+#. placeholder {0}: names.length
+#: src/features/networks/delete-networks-bar.tsx
+msgid "{0, plural, one {{list} was left: another tab has it open.} other {{list} were left: other tabs have them open.}}"
+msgstr "{0, plural, one {{list} was left: another tab has it open.} other {{list} were left: other tabs have them open.}}"
+
+#. placeholder {0}: names.length
+#: src/features/networks/delete-networks-bar.tsx
+msgid "{0, plural, one {{list} was left: it is still being saved here. Try again.} other {{list} were left: they are still being saved here. Try again.}}"
+msgstr "{0, plural, one {{list} was left: it is still being saved here. Try again.} other {{list} were left: they are still being saved here. Try again.}}"
+
+#. placeholder {0}: names.length
+#: src/features/networks/delete-networks-bar.tsx
+msgid "{0, plural, one {{list} was left. Try again.} other {{list} were left. Try again.}}"
+msgstr "{0, plural, one {{list} was left. Try again.} other {{list} were left. Try again.}}"
+
 #. placeholder {0}: headers.length
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {{listed} is a statistic and is ignored.} other {# columns are statistics and are ignored: {listed}.}}"
@@ -205,7 +220,9 @@ msgstr "{0, plural, one {# snapshot} other {# snapshots}}"
 
 #. placeholder {0}: labels.labels.length
 #. placeholder {0}: plan.count
+#. placeholder {0}: values.length
 #: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/statistics/measure-series-panel.tsx
 msgid "{0, plural, one {# step} other {# steps}}"
 msgstr "{0, plural, one {# step} other {# steps}}"
 
@@ -321,20 +338,10 @@ msgstr "{0} · {1} avg"
 msgid "{0} · {1} kV"
 msgstr "{0} · {1} kV"
 
-#. placeholder {0}: field.name
-#: src/features/series/series-page.tsx
-msgid "{0} · {held}"
-msgstr "{0} · {held}"
-
 #. placeholder {0}: source.name
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
 msgstr "{0} · copy"
-
-#. placeholder {0}: field.name
-#: src/features/series/series-page.tsx
-msgid "{0} · output"
-msgstr "{0} · output"
 
 #. placeholder {0}: i18n.number(statistics.nan)
 #. placeholder {1}: i18n.number(statistics.infinite)
@@ -491,6 +498,12 @@ msgstr "{0} no longer exists."
 msgid "{0} of {1}"
 msgstr "{0} of {1}"
 
+#. placeholder {0}: series.label
+#. placeholder {1}: series.name
+#: src/features/statistics/measure-series-card.tsx
+msgid "{0} of {1} over time"
+msgstr "{0} of {1} over time"
+
 #. placeholder {0}: i18n.number(count.set)
 #. placeholder {1}: i18n.number(count.total)
 #: src/features/component-panel/grouped-fields.tsx
@@ -525,8 +538,8 @@ msgstr "{0} removed"
 msgid "{0} replaced"
 msgstr "{0} replaced"
 
-#. placeholder {0}: i18n.number(count)
 #. placeholder {0}: i18n.number(counted)
+#. placeholder {0}: i18n.number(seriesCount)
 #: src/features/components/component-grid.tsx
 #: src/features/series/series-page.tsx
 msgid "{0} series"
@@ -544,15 +557,10 @@ msgid "{0} unchanged"
 msgstr "{0} unchanged"
 
 #. placeholder {0}: widthName(i18n, sizing.cols as ChartCardCols)
-#: src/features/visualisation/card-frame.tsx
-msgid "{0} wide"
-msgstr "{0} wide"
-
-#. placeholder {0}: widthName(i18n, sizing.cols as ChartCardCols)
 #. placeholder {1}: sizing.rows
 #: src/features/visualisation/card-frame.tsx
-msgid "{0} wide · {1} rows"
-msgstr "{0} wide · {1} rows"
+msgid "{0} wide · {1, plural, one {# row} other {# rows}}"
+msgstr "{0} wide · {1, plural, one {# row} other {# rows}}"
 
 #. placeholder {0}: measureLabel(i18n, name)
 #: src/features/statistics/use-built-in-statistics.ts
@@ -1131,6 +1139,10 @@ msgstr "{failedCount} failed"
 msgid "{field} {name}"
 msgstr "{field} {name}"
 
+#: src/components/filter-bar.tsx
+msgid "{field} is {shownValues}"
+msgstr "{field} is {shownValues}"
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{field} names {dangling}, which is not in {on}"
 msgstr "{field} names {dangling}, which is not in {on}"
@@ -1166,6 +1178,10 @@ msgstr "{first} and {second} both name {target}."
 #: src/features/series/import-sheet-dialog.tsx
 msgid "{first} goes to {target} too. Each {one} takes one column."
 msgstr "{first} goes to {target} too. Each {one} takes one column."
+
+#: src/features/series/series-page.tsx
+msgid "{first}–{last} of {of}"
+msgstr "{first}–{last} of {of}"
 
 #: src/features/networks/utils.ts
 msgid "{framework} could not write this network to a file."
@@ -1246,10 +1262,6 @@ msgstr "{held} is already in use."
 msgid "{held}, or {each}"
 msgstr "{held}, or {each}"
 
-#: src/features/series/series-page.tsx
-msgid "{holding, plural, one {{range} · # holds a series} other {{range} · # hold a series}}"
-msgstr "{holding, plural, one {{range} · # holds a series} other {{range} · # hold a series}}"
-
 #: src/features/series/fit.ts
 msgid "{hours}-hourly"
 msgstr "{hours}-hourly"
@@ -1311,17 +1323,13 @@ msgstr "{label} · {words}"
 msgid "{label} ({numbered})"
 msgstr "{label} ({numbered})"
 
-#: src/features/statistics/built-in-table.tsx
+#: src/features/statistics/measure-series-card.tsx
 msgid "{label} ({unit})"
 msgstr "{label} ({unit})"
 
 #: src/features/visualisation/filters.ts
 msgid "{label} {compared}"
 msgstr "{label} {compared}"
-
-#: src/features/series/series-page.tsx
-msgid "{label} {first} to {last} of {of}"
-msgstr "{label} {first} to {last} of {of}"
 
 #: src/features/visualisation/filters.ts
 msgid "{label} {phrase}"
@@ -1388,6 +1396,11 @@ msgstr "{label} not"
 #: src/features/components/value-editor.tsx
 msgid "{label} of {component}"
 msgstr "{label} of {component}"
+
+#: src/features/statistics/measure-series-card.tsx
+#: src/features/statistics/measure-series-panel.tsx
+msgid "{label} of {name}"
+msgstr "{label} of {name}"
 
 #: src/features/visualisation/chart-filters.tsx
 msgid "{label} operator"
@@ -1700,8 +1713,8 @@ msgid "{only}: {before} → {after}"
 msgstr "{only}: {before} → {after}"
 
 #: src/features/series/series-page-values.tsx
-msgid "{onStatic, plural, one {# pasted cell on a column with no series left out.} other {# pasted cells on a column with no series left out.}}"
-msgstr "{onStatic, plural, one {# pasted cell on a column with no series left out.} other {# pasted cells on a column with no series left out.}}"
+msgid "{onStatic, plural, one {# pasted cell on a column with no static value left out.} other {# pasted cells on a column with no static value left out.}}"
+msgstr "{onStatic, plural, one {# pasted cell on a column with no static value left out.} other {# pasted cells on a column with no static value left out.}}"
 
 #: src/features/history/use-section-text.ts
 msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
@@ -1902,10 +1915,6 @@ msgstr "{steps, plural, one {# value} other {# values}}"
 #: src/features/components/utils.ts
 msgid "{steps, plural, one {Series · # step} other {Series · # steps}}"
 msgstr "{steps, plural, one {Series · # step} other {Series · # steps}}"
-
-#: src/features/component-panel/series-field.tsx
-msgid "{steps, plural, one {Time series · # step} other {Time series · # steps}}"
-msgstr "{steps, plural, one {Time series · # step} other {Time series · # steps}}"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{taken} is taken in {on}"
@@ -2403,6 +2412,7 @@ msgstr "Add each as a new {one} under the next free name"
 msgid "Add files"
 msgstr "Add files"
 
+#: src/components/filter-bar.tsx
 #: src/features/visualisation/chart-filters.tsx
 msgid "Add filter"
 msgstr "Add filter"
@@ -2419,21 +2429,18 @@ msgstr "Add licence…"
 msgid "Add option"
 msgstr "Add option"
 
+#: src/features/component-panel/form-panel.tsx
 #: src/features/components/component-grid.tsx
-#: src/features/series/series-page-values.tsx
 msgid "Add series"
 msgstr "Add series"
 
 #. placeholder {0}: field.name
 #. placeholder {1}: data.body.name
+#. placeholder {1}: editRow.body.name
+#: src/features/component-panel/form-panel.tsx
 #: src/features/components/component-grid.tsx
 msgid "Add series for {0} of {1}"
 msgstr "Add series for {0} of {1}"
-
-#. placeholder {0}: row.body.name
-#: src/features/series/series-page-values.tsx
-msgid "Add series for {attribute} of {0}"
-msgstr "Add series for {attribute} of {0}"
 
 #: src/features/visualisation/card-editor.tsx
 msgid "Add to {dashboardName}"
@@ -2624,14 +2631,40 @@ msgstr "Another tab changed the draft, so Undo was not applied."
 msgid "Another tab changed these edits, so they were not discarded. Check them and try again."
 msgstr "Another tab changed these edits, so they were not discarded. Check them and try again."
 
+#: src/features/drafts/store.ts
+msgid "Another tab changed this draft, so your change was not stored."
+msgstr "Another tab changed this draft, so your change was not stored."
+
 #: src/features/series/series-page-values.tsx
 msgid "Another tab changed which components hold a series, so the change was not made."
 msgstr "Another tab changed which components hold a series, so the change was not made."
 
-#: src/features/series/series-page-filters.tsx
-#: src/features/statistics/statistics-tab.tsx
-msgid "Any"
-msgstr "Any"
+#: src/features/series/series-page-values.tsx
+msgid "Another tab cleared the static value this change started from, so it was not made."
+msgstr "Another tab cleared the static value this change started from, so it was not made."
+
+#: src/features/drafts/draft-lock.ts
+msgid "Another tab has {network} open."
+msgstr "Another tab has {network} open."
+
+#: src/features/networks/network-menu.tsx
+#: src/features/networks/overview-header.tsx
+msgid "Another tab has a network named {to} open, so this one was not renamed."
+msgstr "Another tab has a network named {to} open, so this one was not renamed."
+
+#: src/features/drafts/draft-lock.ts
+msgid "Another tab has a network of {project} open."
+msgstr "Another tab has a network of {project} open."
+
+#: src/features/drafts/draft-lock.ts
+#: src/features/drafts/store.ts
+#: src/features/series/series-panel.tsx
+msgid "Another tab is editing this draft."
+msgstr "Another tab is editing this draft."
+
+#: src/features/drafts/draft-lock.ts
+msgid "Another tab is taking over editing."
+msgstr "Another tab is taking over editing."
 
 #: src/features/series/copy-series-dialog.tsx
 msgid "Any attribute"
@@ -2882,14 +2915,6 @@ msgstr "bus"
 #: src/features/statistics/utils.ts
 msgid "Bus"
 msgstr "Bus"
-
-#: src/features/statistics/utils.ts
-msgid "Bus 0"
-msgstr "Bus 0"
-
-#: src/features/statistics/utils.ts
-msgid "Bus 1"
-msgstr "Bus 1"
 
 #: src/features/map/show-on-map.tsx
 msgid "Bus names"
@@ -3182,6 +3207,7 @@ msgid "Choose one"
 msgstr "Choose one"
 
 #: src/components/data-grid/range-menu.tsx
+#: src/components/filter-bar.tsx
 #: src/features/map/map-filter-chip.tsx
 #: src/features/visualisation/filter-values.tsx
 msgid "Clear"
@@ -3195,7 +3221,6 @@ msgstr "Clear all"
 msgid "Clear filter"
 msgstr "Clear filter"
 
-#: src/features/series/series-page-filters.tsx
 #: src/features/visualisation/chart-card.tsx
 msgid "Clear filters"
 msgstr "Clear filters"
@@ -3330,10 +3355,6 @@ msgstr "Columns: {name}"
 #: src/features/visualisation/customise.tsx
 msgid "Combines each component's ratio, not the ratio of the totals."
 msgstr "Combines each component's ratio, not the ratio of the totals."
-
-#: src/features/shell/network-menu.tsx
-msgid "Coming soon"
-msgstr "Coming soon"
 
 #: src/ui/command.tsx
 msgid "Command palette"
@@ -3785,6 +3806,7 @@ msgstr "Could not read the series to save."
 #: src/features/series/copy-series-dialog.tsx
 #: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
+#: src/features/statistics/measure-series-card.tsx
 msgid "Could not read the series."
 msgstr "Could not read the series."
 
@@ -3811,6 +3833,10 @@ msgstr "Could not read the source's field."
 #: src/features/series/copy-series-dialog.tsx
 msgid "Could not read the unit of {sourceAttribute}."
 msgstr "Could not read the unit of {sourceAttribute}."
+
+#: src/features/drafts/use-draft-lock.ts
+msgid "Could not read your draft."
+msgstr "Could not read your draft."
 
 #: src/features/solve/solver-log.tsx
 msgid "Could not refresh the solver's output."
@@ -3858,6 +3884,10 @@ msgstr "Could not slice the time axis. Try again."
 #: src/features/runs/solve-form.tsx
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
+
+#: src/features/drafts/draft-lock.ts
+msgid "Could not take over editing. Try again."
+msgstr "Could not take over editing. Try again."
 
 #: src/features/components/import-dialog.tsx
 #: src/features/expressions/expression-problems.tsx
@@ -3933,10 +3963,6 @@ msgstr "Couldn't read the network."
 msgid "Couldn't read the statistics."
 msgstr "Couldn't read the statistics."
 
-#: src/features/statistics/statistics-tab.tsx
-msgid "Couldn't read the values."
-msgstr "Couldn't read the values."
-
 #: src/features/components/use-delete-components.ts
 msgid "Couldn't read what refers to {label}."
 msgstr "Couldn't read what refers to {label}."
@@ -3981,10 +4007,6 @@ msgstr "CSV (all columns)"
 #: src/features/components/export-menu.tsx
 msgid "CSV (shown columns)"
 msgstr "CSV (shown columns)"
-
-#: src/features/series/series-page-download.tsx
-msgid "CSV of the {count} matched"
-msgstr "CSV of the {count} matched"
 
 #: src/features/runs/run-controls.tsx
 msgid "Ctrl+S"
@@ -4392,11 +4414,12 @@ msgid "Done"
 msgstr "Done"
 
 #: src/features/networks/export-tray-row.tsx
-#: src/features/series/series-page-download.tsx
 msgid "Download"
 msgstr "Download"
 
+#: src/features/series/series-page-download.tsx
 #: src/features/series/series-panel.tsx
+#: src/features/statistics/measure-series-panel.tsx
 #: src/features/visualisation/chart-card-export.tsx
 msgid "Download CSV"
 msgstr "Download CSV"
@@ -4694,6 +4717,18 @@ msgstr "Edited"
 msgid "Edited in your draft"
 msgstr "Edited in your draft"
 
+#: src/features/drafts/reader-banner.tsx
+msgid "Editing in another tab"
+msgstr "Editing in another tab"
+
+#: src/features/drafts/draft-lock.ts
+msgid "Editing moved to another tab."
+msgstr "Editing moved to another tab."
+
+#: src/features/drafts/draft-lock.ts
+msgid "Edits this browser had not stored were not handed over."
+msgstr "Edits this browser had not stored were not handed over."
+
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Electrical"
@@ -4939,10 +4974,6 @@ msgstr "Export CSV"
 msgid "Export CSV for {name}"
 msgstr "Export CSV for {name}"
 
-#: src/features/components/components-page.tsx
-msgid "Export selected"
-msgstr "Export selected"
-
 #: src/features/networks/export-tray-row.tsx
 msgid "Exported"
 msgstr "Exported"
@@ -5053,6 +5084,10 @@ msgstr "Filter input"
 #: src/features/components/type-card.tsx
 msgid "Filter rows"
 msgstr "Filter rows"
+
+#: src/features/statistics/statistics-tab.tsx
+msgid "Filter the statistics"
+msgstr "Filter the statistics"
 
 #: src/features/shell/crumbs.tsx
 msgid "Filter versions"
@@ -5176,15 +5211,6 @@ msgstr "From calendar"
 msgid "From month"
 msgstr "From month"
 
-#: src/features/statistics/statistics-card.tsx
-msgid "From the solve"
-msgstr "From the solve"
-
-#. placeholder {0}: i18n.number(number)
-#: src/features/statistics/statistics-card.tsx
-msgid "From the solve of v{0}"
-msgstr "From the solve of v{0}"
-
 #: src/components/chart/time-window.tsx
 msgid "From time"
 msgstr "From time"
@@ -5208,14 +5234,10 @@ msgstr "Full"
 msgid "Full view"
 msgstr "Full view"
 
-#: src/features/visualisation/card-frame.tsx
-msgid "Full width"
-msgstr "Full width"
-
 #. placeholder {0}: sizing.rows
 #: src/features/visualisation/card-frame.tsx
-msgid "Full width · {0} rows"
-msgstr "Full width · {0} rows"
+msgid "Full width · {0, plural, one {# row} other {# rows}}"
+msgstr "Full width · {0, plural, one {# row} other {# rows}}"
 
 #: src/features/expressions/expression-editor.tsx
 msgctxt "a completion's kind"
@@ -5349,10 +5371,6 @@ msgstr "Greater than"
 #: src/features/visualisation/chart-filters.tsx
 msgid "Greater than or equal to"
 msgstr "Greater than or equal to"
-
-#: src/features/statistics/statistics-tab.tsx
-msgid "Group and filter the statistics"
-msgstr "Group and filter the statistics"
 
 #: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
@@ -6299,10 +6317,6 @@ msgstr "Move them to the latest version, or discard them."
 msgid "Move to {on}"
 msgstr "Move to {on}"
 
-#: src/features/shell/network-menu.tsx
-msgid "Move to project…"
-msgstr "Move to project…"
-
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Move your changes to {on}"
 msgstr "Move your changes to {on}"
@@ -6340,7 +6354,6 @@ msgstr "name"
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/projects/projects-table.tsx
 #: src/features/runs/option-rows.tsx
-#: src/features/series/series-page-filters.tsx
 #: src/features/visualisation/customise.tsx
 msgid "Name"
 msgstr "Name"
@@ -6354,6 +6367,14 @@ msgstr "Name {number}"
 msgid "name can't be written"
 msgstr "name can't be written"
 
+#: src/features/series/series-page-filters.tsx
+msgid "Name contains"
+msgstr "Name contains"
+
+#: src/features/series/series-page-filters.tsx
+msgid "Name contains {text}"
+msgstr "Name contains {text}"
+
 #: src/features/runs/utils.ts
 msgid "Name each option once."
 msgstr "Name each option once."
@@ -6361,6 +6382,14 @@ msgstr "Name each option once."
 #: src/features/runs/utils.ts
 msgid "Name each option."
 msgstr "Name each option."
+
+#: src/features/series/series-page-filters.tsx
+msgid "Name is"
+msgstr "Name is"
+
+#: src/features/series/series-page-filters.tsx
+msgid "Name is {text}"
+msgstr "Name is {text}"
 
 #: src/features/visualisation/customise.tsx
 msgid "Named by its formula"
@@ -6542,10 +6571,6 @@ msgid "No {noun} by this name"
 msgstr "No {noun} by this name"
 
 #: src/features/series/series-page.tsx
-msgid "No {noun} match"
-msgstr "No {noun} match"
-
-#: src/features/series/series-page.tsx
 msgid "No {noun} match."
 msgstr "No {noun} match."
 
@@ -6611,7 +6636,6 @@ msgstr "No constraints."
 msgid "No custom constraints."
 msgstr "No custom constraints."
 
-#: src/features/statistics/custom-statistics-summary.tsx
 #: src/features/statistics/custom-statistics.tsx
 msgid "No custom statistics"
 msgstr "No custom statistics"
@@ -6779,6 +6803,7 @@ msgstr "No unit into {unit}"
 msgid "No value"
 msgstr "No value"
 
+#: src/components/filter-bar.tsx
 #: src/features/visualisation/customise.tsx
 msgid "No value matches."
 msgstr "No value matches."
@@ -6790,6 +6815,11 @@ msgstr "No values"
 #: src/features/visualisation/filter-values.tsx
 msgid "No values on this network."
 msgstr "No values on this network."
+
+#: src/features/statistics/measure-series-card.tsx
+#: src/features/statistics/measure-series-panel.tsx
+msgid "No values over time."
+msgstr "No values over time."
 
 #: src/features/mcp-chart/mcp-chart-view.tsx
 msgid "No values to draw."
@@ -6821,7 +6851,6 @@ msgid "Nodes"
 msgstr "Nodes"
 
 #: src/features/component-panel/panel-control.tsx
-#: src/features/series/series-page.tsx
 msgid "none"
 msgstr "none"
 
@@ -6905,6 +6934,7 @@ msgstr "Not saved"
 #: src/features/component-panel/panel-control.tsx
 #: src/features/networks/network-facts.tsx
 #: src/features/series/series-page-filters.tsx
+#: src/features/statistics/built-in-table.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Not set"
 msgstr "Not set"
@@ -7074,7 +7104,6 @@ msgstr "Only a formula that varies over time has a trend."
 msgid "Only apps on this computer can connect. Install your AI client before you turn this on."
 msgstr "Only apps on this computer can connect. Install your AI client before you turn this on."
 
-#: src/features/component-panel/series-field.tsx
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-tray-row.tsx
 #: src/features/networks/quick-look.tsx
@@ -7085,8 +7114,8 @@ msgid "Open"
 msgstr "Open"
 
 #: src/features/component-panel/series-field.tsx
-msgid "Open {label}"
-msgstr "Open {label}"
+msgid "Open {label}, {stepsText}"
+msgstr "Open {label}, {stepsText}"
 
 #: src/features/history/compare-versions.tsx
 msgid "Open {name} {number}"
@@ -7279,12 +7308,6 @@ msgstr "Overview"
 msgid "Overwrite with mine"
 msgstr "Overwrite with mine"
 
-#. placeholder {0}: i18n.number(page.page)
-#. placeholder {1}: i18n.number(page.pages)
-#: src/features/series/series-page.tsx
-msgid "Page {0} of {1}"
-msgstr "Page {0} of {1}"
-
 #: src/features/visualisation/metric-card.tsx
 msgid "Page filter not applied: a run fact covers the whole network"
 msgstr "Page filter not applied: a run fact covers the whole network"
@@ -7304,10 +7327,6 @@ msgstr "Pagination"
 #: src/features/visualisation/markdown-card.tsx
 msgid "Paragraph"
 msgstr "Paragraph"
-
-#: src/features/series/series-page-filters.tsx
-msgid "Part of a name"
-msgstr "Part of a name"
 
 #: src/features/runs/run-tray-row.tsx
 msgid "partly converged"
@@ -7524,6 +7543,7 @@ msgid "Reading the file."
 msgstr "Reading the file."
 
 #: src/features/series/series-panel.tsx
+#: src/features/statistics/measure-series-panel.tsx
 msgid "Reading the series…"
 msgstr "Reading the series…"
 
@@ -7587,6 +7607,7 @@ msgstr "Refused changes"
 msgid "Refused: {0}"
 msgstr "Refused: {0}"
 
+#: src/features/drafts/use-draft-lock.ts
 #: src/features/networks/overview-header.tsx
 #: src/features/networks/refusal-notice.tsx
 #: src/features/statistics/custom-statistic-panel.tsx
@@ -7619,6 +7640,10 @@ msgstr "Remove series"
 #: src/features/series/remove-series-dialog.tsx
 msgid "Remove the {attribute} series of {component}?"
 msgstr "Remove the {attribute} series of {component}?"
+
+#: src/components/filter-bar.tsx
+msgid "Remove the {field} filter"
+msgstr "Remove the {field} filter"
 
 #: src/features/visualisation/chart-filters.tsx
 #: src/features/visualisation/page-filter.tsx
@@ -8125,6 +8150,10 @@ msgstr "Saving…"
 msgid "Search"
 msgstr "Search"
 
+#: src/components/filter-bar.tsx
+msgid "Search {field} values"
+msgstr "Search {field} values"
+
 #: src/features/visualisation/filter-values.tsx
 msgid "Search {plural}"
 msgstr "Search {plural}"
@@ -8168,6 +8197,7 @@ msgstr "Search networks"
 msgid "Search projects"
 msgstr "Search projects"
 
+#: src/components/filter-bar.tsx
 #: src/features/visualisation/customise.tsx
 msgid "Search values"
 msgstr "Search values"
@@ -8836,6 +8866,10 @@ msgstr "Still being worked out from the solve: {0}"
 msgid "Still being worked out from the solve…"
 msgstr "Still being worked out from the solve…"
 
+#: src/features/drafts/draft-lock.ts
+msgid "Still saving {network}. Try again."
+msgstr "Still saving {network}. Try again."
+
 #: src/features/networks/import-queue.tsx
 #: src/features/networks/import-tray-row.tsx
 msgid "Stop"
@@ -8998,6 +9032,11 @@ msgstr "Table"
 msgid "Table status"
 msgstr "Table status"
 
+#: src/features/drafts/take-over-button.tsx
+#: src/features/shell/crumbs.tsx
+msgid "Take over"
+msgstr "Take over"
+
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Taller"
 msgstr "Taller"
@@ -9103,6 +9142,20 @@ msgstr "The chart readout covers {value} to {last}"
 #: src/features/history/compare-versions.tsx
 msgid "The comparison could not be read."
 msgstr "The comparison could not be read."
+
+#: src/features/components/components-page.tsx
+msgid "The component can no longer open this series."
+msgstr "The component can no longer open this series."
+
+#: src/features/components/components-page.tsx
+#: src/features/inspector/component-inspector.tsx
+msgid "The component can no longer take a series."
+msgstr "The component can no longer take a series."
+
+#: src/features/components/components-page.tsx
+#: src/features/inspector/component-inspector.tsx
+msgid "The component is no longer available."
+msgstr "The component is no longer available."
 
 #: src/features/history/compare-versions.tsx
 msgid "The component types could not be read."
@@ -9224,6 +9277,14 @@ msgstr "The draft could not be discarded. It is still in this browser."
 msgid "The draft has changed. Check the changes, then discard again."
 msgstr "The draft has changed. Check the changes, then discard again."
 
+#: src/features/series/series-panel.tsx
+msgid "The draft holds this series on another time axis."
+msgstr "The draft holds this series on another time axis."
+
+#: src/features/series/series-panel.tsx
+msgid "The draft holds this series on another version."
+msgstr "The draft holds this series on another version."
+
 #: src/features/components/use-type-edit-scope.ts
 msgid "The draft kept changing while the components that name it were read."
 msgstr "The draft kept changing while the components that name it were read."
@@ -9303,6 +9364,10 @@ msgstr "The export is no longer on the server."
 #: src/features/networks/utils.ts
 msgid "The export ran out of memory."
 msgstr "The export ran out of memory."
+
+#: src/features/components/components-page.tsx
+msgid "The field no longer has a value in the draft."
+msgstr "The field no longer has a value in the draft."
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "The fields of the components the draft adds could not be read."
@@ -9412,6 +9477,14 @@ msgstr "The map didn't refresh"
 msgid "The network cannot be solved as it stands."
 msgstr "The network cannot be solved as it stands."
 
+#: src/features/components/components-page.tsx
+msgid "The network has no time axis."
+msgstr "The network has no time axis."
+
+#: src/features/components/components-page.tsx
+msgid "The network is still loading."
+msgstr "The network is still loading."
+
 #: src/features/series/load-series-dialog.tsx
 #: src/features/series/series-page.tsx
 msgid "The network moved to another version or time axis, so the file was cleared. Choose it again."
@@ -9494,6 +9567,7 @@ msgid "The series does not run along this network's time axis."
 msgstr "The series does not run along this network's time axis."
 
 #: src/features/components/components-page.tsx
+#: src/features/inspector/component-inspector.tsx
 msgid "The series was not added"
 msgstr "The series was not added"
 
@@ -9633,6 +9707,10 @@ msgid "The version was saved, but {name} now has a newer version, so nothing was
 msgstr "The version was saved, but {name} now has a newer version, so nothing was solved."
 
 #: src/features/runs/solve-form.tsx
+msgid "The version was saved, but the solve was not started. {why}"
+msgstr "The version was saved, but the solve was not started. {why}"
+
+#: src/features/runs/solve-form.tsx
 msgid "The version was saved, but whether the solve started could not be confirmed."
 msgstr "The version was saved, but whether the solve started could not be confirmed."
 
@@ -9663,6 +9741,27 @@ msgstr "These now hold a series, which the panel does not edit: {names}. Put bac
 #: src/features/history/compare-table.tsx
 msgid "These versions hold the same inputs."
 msgstr "These versions hold the same inputs."
+
+#: src/features/drafts/draft-lock.ts
+msgid "This browser could not check the project's networks. Try again."
+msgstr "This browser could not check the project's networks. Try again."
+
+#: src/features/drafts/draft-lock.ts
+msgid "This browser could not check whether another tab has {network} open. Try again."
+msgstr "This browser could not check whether another tab has {network} open. Try again."
+
+#: src/features/drafts/draft-lock.ts
+msgid "This browser could not read the drafts of {project}. Try again."
+msgstr "This browser could not read the drafts of {project}. Try again."
+
+#: src/features/drafts/draft-lock.ts
+msgid "This browser could not reserve {network}, so nothing was renamed. Try again."
+msgstr "This browser could not reserve {network}, so nothing was renamed. Try again."
+
+#: src/features/networks/network-menu.tsx
+#: src/features/networks/overview-header.tsx
+msgid "This browser could not reserve the name {to}, so the network was not renamed. Try again."
+msgstr "This browser could not reserve the name {to}, so the network was not renamed. Try again."
 
 #: src/features/components/use-saved-views.ts
 msgid "This browser did not save the view."
@@ -9741,9 +9840,17 @@ msgstr "This network has no snapshots."
 msgid "This network has one version"
 msgstr "This network has one version"
 
+#: src/features/drafts/draft-lock.ts
+msgid "This network is no longer open in this tab, so nothing was changed."
+msgstr "This network is no longer open in this tab, so nothing was changed."
+
 #: src/features/networks/quick-look.tsx
 msgid "This network no longer exists."
 msgstr "This network no longer exists."
+
+#: src/features/drafts/store.ts
+msgid "This network was renamed, so your change was not stored."
+msgstr "This network was renamed, so your change was not stored."
 
 #: src/features/map/map-page.tsx
 #: src/features/networks/network-card.tsx
@@ -9784,6 +9891,18 @@ msgstr "This solve's results are no longer kept"
 #: src/features/runs/solve-form.tsx
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
+
+#: src/features/components/components-page.tsx
+msgid "This tab cannot edit the network right now."
+msgstr "This tab cannot edit the network right now."
+
+#: src/features/drafts/reader-banner.tsx
+msgid "This tab could not start editing"
+msgstr "This tab could not start editing"
+
+#: src/features/drafts/draft-lock.ts
+msgid "This tab could not start editing the draft."
+msgstr "This tab could not start editing the draft."
 
 #: src/features/visualisation/table-settings.tsx
 msgid "This table already has this formula."
@@ -9853,7 +9972,6 @@ msgid "Time resolution"
 msgstr "Time resolution"
 
 #: src/features/component-panel/panel-control.tsx
-#: src/features/component-panel/series-field.tsx
 msgid "Time series"
 msgstr "Time series"
 
@@ -10083,6 +10201,10 @@ msgstr "Type {typed} to confirm"
 msgid "Type # and a space for a heading, or - and a space for a list"
 msgstr "Type # and a space for a heading, or - and a space for a list"
 
+#: src/features/series/series-page-values.tsx
+msgid "Type or paste to give {name} a series."
+msgstr "Type or paste to give {name} a series."
+
 #: src/ui/command.tsx
 msgid "Type to search."
 msgstr "Type to search."
@@ -10249,11 +10371,6 @@ msgstr "v{0} · {1}"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "v{0} · Current · {1}"
 msgstr "v{0} · Current · {1}"
-
-#. placeholder {0}: i18n.number(readOnly.version_number)
-#: src/features/statistics/statistics-card.tsx
-msgid "v{0} · read only"
-msgstr "v{0} · read only"
 
 #. placeholder {0}: i18n.number(current.data.version_number)
 #. placeholder {1}: i18n.number(current.data.version_number)
@@ -10568,6 +10685,10 @@ msgid "With == the total is held at the constant; a cap needs <=."
 msgstr "With == the total is held at the constant; a cap needs <=."
 
 #: src/features/series/series-page-filters.tsx
+msgid "with a series"
+msgstr "with a series"
+
+#: src/features/series/series-page-filters.tsx
 msgid "With a series"
 msgstr "With a series"
 
@@ -10579,13 +10700,13 @@ msgstr "with any {one}"
 msgid "with no {one}"
 msgstr "with no {one}"
 
-#: src/features/series/series-page-filters.tsx
-msgid "With or without"
-msgstr "With or without"
-
 #: src/features/statistics/utils.ts
 msgid "Withdrawal"
 msgstr "Withdrawal"
+
+#: src/features/series/series-page-filters.tsx
+msgid "without a series"
+msgstr "without a series"
 
 #: src/features/series/series-page-filters.tsx
 msgid "Without a series"

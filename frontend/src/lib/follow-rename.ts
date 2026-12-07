@@ -4,6 +4,8 @@ import {
 	useRouter,
 } from "@tanstack/react-router";
 
+export const NETWORK_OVERVIEW = "/projects/$project/networks/$name" as const;
+
 function sameSegment(a: string, b: string) {
 	try {
 		return decodeURIComponent(a) === decodeURIComponent(b);

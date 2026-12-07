@@ -17,6 +17,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from tz_ps_ports import set_log_context
 
 from tz_ps_conductor import (
+    InvalidConfigError,
     get_config,
     get_import_store,
     get_runner,
@@ -42,9 +43,11 @@ from tz_ps_http.errors import (
 )
 from tz_ps_http.mcp import (
     McpEncodingMiddleware,
+    McpListenerError,
     McpSettings,
     build_mcp_app,
     build_mcp_settings,
+    find_mcp_config_error,
     find_mcp_own_port,
     log_unserved_mcp,
     start_mcp_listener,
@@ -192,6 +195,9 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         # Logged here and not at start: get_warehouse() is what configures logging.
         log_telemetry_state(get_config(TelemetryConfig))
         log_unserved_mcp(get_config(HttpServerConfig).host)
+        config_error = find_mcp_config_error()
+        if config_error is not None:
+            _app.state.mcp_failure = str(config_error)
         own_address = _app.state.mcp_own_address
         _app.state.mcp_own_port = find_mcp_own_port() if own_address is None else own_address[1]
         # Also what registers the frameworks: discovering a solver imports its
@@ -199,9 +205,15 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         # vocabulary exists.
         await asyncio.to_thread(get_runner)
         if _app.state.mcp_own_address is not None:
-            listener = await start_mcp_listener(
-                *_app.state.mcp_own_address, chart_view=_app.state.mcp_chart_view
-            )
+            try:
+                listener = await start_mcp_listener(
+                    *_app.state.mcp_own_address, chart_view=_app.state.mcp_chart_view
+                )
+            except (InvalidConfigError, McpListenerError, OSError) as exc:
+                _app.state.mcp_failure = str(exc)
+        if _app.state.mcp_failure is not None:
+            _app.state.serves_mcp = False
+            logger.error("MCP is off, and the server starts without it: %s", _app.state.mcp_failure)
         yield
     except BaseException:
         if listener is not None:
@@ -307,11 +319,16 @@ def build_app(
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected)
     _set_openapi_description(app)
-    settings: McpSettings | None
+    settings: McpSettings | None = None
+    # A failure turns MCP off rather than stopping the server; the lifespan logs it.
+    app.state.mcp_failure = None
     if mcp is not None:
         settings = mcp if chart_view is None else replace(mcp, chart_view=chart_view)
-    else:
-        settings = build_mcp_settings(chart_view) if serves_mcp else None
+    elif serves_mcp:
+        try:
+            settings = build_mcp_settings(chart_view)
+        except (InvalidConfigError, OSError) as exc:
+            app.state.mcp_failure = str(exc)
     app.state.serves_mcp = settings is not None or mcp_own_address is not None
     app.state.mcp_own_address = mcp_own_address
     app.state.mcp_own_port = None

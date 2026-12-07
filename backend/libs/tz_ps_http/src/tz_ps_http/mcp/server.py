@@ -76,10 +76,9 @@ from tz_ps_http.mcp.tool_support import (
     validate_current_version,
 )
 from tz_ps_http.mcp.version_tools import add_version_tools
+from tz_ps_http.schemas import MAX_PAGE_LIMIT
 
 SERVER_NAME = "TZ Power System Conductor"
-MAX_COMPONENT_PAGE = 200
-"""As the HTTP component listing caps a page."""
 MAX_SERIES_SUMMARY_PAGE = 500
 """Bounds the size of one answer; the time a call takes grows with every series selected,
 whatever the page."""
@@ -117,14 +116,15 @@ class ListedNetwork(TypedDict):
     component_counts: dict[str, int]
 
 
-class ListedProject(TypedDict):
-    name: str
-    description: str
-    networks: list[ListedNetwork]
+class NetworkFacts(ListedNetwork):
+    project: str
 
 
-class NetworkListing(TypedDict):
-    projects: list[ListedProject]
+class NetworkPage(TypedDict):
+    total: int
+    offset: int
+    next_offset: int | None
+    networks: list[NetworkFacts]
 
 
 class ProjectSummary(TypedDict):
@@ -134,12 +134,11 @@ class ProjectSummary(TypedDict):
     network_count: int
 
 
-class ProjectList(TypedDict):
+class ProjectPage(TypedDict):
+    total: int
+    offset: int
+    next_offset: int | None
     projects: list[ProjectSummary]
-
-
-class NetworkFacts(ListedNetwork):
-    project: str
 
 
 class ComponentPage(TypedDict):
@@ -225,24 +224,40 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     takes_framework = _build_framework_choice(frameworks)
 
     @server.tool(annotations=READ_ONLY)
-    def list_networks(project: str | None = None, network: str | None = None) -> NetworkListing:
-        """List the projects and the networks in each, with no values.
+    def list_networks(
+        project: str | None = None,
+        network: str | None = None,
+        limit: Annotated[int, Field(ge=1, le=MAX_PAGE_LIMIT)] = 50,
+        offset: Annotated[int, Field(ge=0)] = 0,
+    ) -> Annotated[CallToolResult, NetworkPage]:
+        """Read one page of the networks of every project, by project then name, with no
+        values.
 
         ``project`` and ``network`` each keep only the names that hold the text, in any
-        case. A project with no network that matches ``network`` is left out.
+        case. ``total`` counts every network they keep; pass ``next_offset`` back as
+        ``offset`` while it is not null. A project with no network is not listed here;
+        list_projects lists it.
         """
-        return {"projects": _list_projects(project, network)}
+        with raise_refusals_as_tool_errors():
+            return cap.build_page_within_cap(
+                {}, "networks", _list_network_facts(project, network), offset, limit
+            )
 
     @server.tool(annotations=READ_ONLY)
-    def list_projects() -> ProjectList:
-        """List the projects, with how many networks each holds and none of those networks.
+    def list_projects(
+        limit: Annotated[int, Field(ge=1, le=MAX_PAGE_LIMIT)] = 50,
+        offset: Annotated[int, Field(ge=0)] = 0,
+    ) -> Annotated[CallToolResult, ProjectPage]:
+        """Read one page of the projects, by name, with how many networks each holds and
+        none of those networks.
 
-        list_networks lists the networks.
+        ``total`` counts every project; pass ``next_offset`` back as ``offset`` while it
+        is not null. list_networks lists the networks.
         """
         factory = Project.build_default_factory()
         with raise_refusals_as_tool_errors():
             projects = [_build_project_summary(record) for record in _list_records(factory)]
-        return {"projects": projects}
+            return cap.build_page_within_cap({}, "projects", projects, offset, limit)
 
     @server.tool(annotations=READ_ONLY)
     def get_network(project: str, network: str, version_id: str | None = None) -> NetworkFacts:
@@ -262,7 +277,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             )
         except (ProjectNotFoundError, NetworkNotFoundError, VersionNotFoundError) as exc:
             raise ToolError(str(exc)) from exc
-        return {"project": record.key.project, **_build_listed_network(record)}
+        return _build_network_facts(record)
 
     @server.tool(annotations=READ_ONLY)
     def list_components(
@@ -270,7 +285,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         network: str,
         type: str,
         name_prefix: str = "",
-        limit: Annotated[int, Field(ge=1, le=MAX_COMPONENT_PAGE)] = 50,
+        limit: Annotated[int, Field(ge=1, le=MAX_PAGE_LIMIT)] = 50,
         offset: Annotated[int, Field(ge=0)] = 0,
         version_id: str | None = None,
     ) -> Annotated[CallToolResult, ComponentPage]:
@@ -470,8 +485,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 to_name, version_id=saved.version_id
             )
         return {
-            "project": record.key.project,
-            **_build_listed_network(record),
+            **_build_network_facts(record),
             "source_project": project,
             "source_name": name,
             "source_version_id": str(source.version.version_id),
@@ -592,7 +606,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         return _build_import_state(current)
 
     add_edit_tools(server)
-    add_version_tools(server)
+    add_version_tools(server, cap)
     add_run_tools(server, cap)
     add_result_tools(server, cap)
     add_export_tools(server, settings.export_folder)
@@ -605,6 +619,10 @@ def _build_instructions(settings: McpSettings) -> str:
         "machine. Start with list_projects, then list_networks or get_network, and read "
         "a network's components with list_components before you change them, and its "
         "series with summarise_series, which answers statistics rather than values. "
+        "A listing answers one page: pass its next_offset back as offset until it is null. "
+        "When you show a listing to the user, name at most ten rows, say how many there "
+        "are from total, and offer the rest. Name every row when the user asks for all, "
+        "or the question needs them all. "
         "copy_component_values copies values and series between components on the "
         "server, so they never pass through you. "
         "To build a network: create_project, "
@@ -708,27 +726,22 @@ def _build_project_summary(record: ProjectRecord) -> ProjectSummary:
     }
 
 
-def _list_projects(project_text: str | None, network_text: str | None) -> list[ListedProject]:
+def _list_network_facts(project_text: str | None, network_text: str | None) -> list[NetworkFacts]:
     factory = Project.build_default_factory()
-    listed: list[ListedProject] = []
-    for record in _list_records(factory):
-        name = record.project.name
-        if not _is_match(name, project_text):
-            continue
-        networks = [
-            _build_listed_network(network_record)
-            for network_record in sorted(
-                factory.get(name).list_network_records(),
-                key=lambda network_record: network_record.key.name,
-            )
-            if _is_match(network_record.key.name, network_text)
-        ]
-        if network_text is not None and not networks:
-            continue
-        listed.append(
-            {"name": name, "description": record.project.description, "networks": networks}
+    return [
+        _build_network_facts(record)
+        for project_record in _list_records(factory)
+        if _is_match(project_record.project.name, project_text)
+        for record in sorted(
+            factory.get(project_record.project.name).list_network_records(),
+            key=lambda record: record.key.name,
         )
-    return listed
+        if _is_match(record.key.name, network_text)
+    ]
+
+
+def _build_network_facts(record: NetworkRecord) -> NetworkFacts:
+    return {"project": record.key.project, **_build_listed_network(record)}
 
 
 def _build_listed_network(record: NetworkRecord) -> ListedNetwork:

@@ -1141,6 +1141,32 @@ test("a second launch focuses the first window", async () => {
 	await app.close();
 });
 
+test("the Dock icon opens the main window again after it closes while Settings stays open", async () => {
+	test.skip(
+		process.platform !== "darwin",
+		"Only macOS keeps the app running with no main window",
+	);
+	// Arrange
+	const { app, page } = await launchOnFakeBackend({});
+	const home = page.url();
+	await openSettings(app);
+	const mainUrls = () =>
+		app.evaluate(({ BrowserWindow }) =>
+			BrowserWindow.getAllWindows()
+				.map((shown) => shown.webContents.getURL())
+				.filter((url) => !url.startsWith("file:")),
+		);
+	await page.close();
+	await expect.poll(mainUrls).toEqual([]);
+
+	// Act
+	await app.evaluate(({ app }) => app.emit("activate"));
+
+	// Assert
+	await expect.poll(mainUrls).toEqual([home]);
+	await app.close();
+});
+
 test("restarts a crashed backend and offers its log", async () => {
 	// Arrange
 	const { app, page, root, backendPids } = await launch();
@@ -2285,9 +2311,10 @@ function openedPaths(app: ElectronApplication) {
 	return app.evaluate(() => (globalThis as { opened?: string[] }).opened);
 }
 
-// Locks, and SQLite's -journal, -wal and -shm files, come and go with the backend that
-// holds them.
-const TRANSIENT_FILE = /(?:\.lock|-journal|-wal|-shm)$/;
+// Locks, SQLite's -journal, -wal and -shm files, and the record of the served URL come
+// and go with the backend that holds them.
+const TRANSIENT_FILE =
+	/(?:\.lock|-journal|-wal|-shm|served-url\.(?:json|tmp))$/;
 
 function listFiles(folder: string): string[] {
 	return readdirSync(folder, { recursive: true, encoding: "utf8" })
@@ -2938,7 +2965,7 @@ test("a folder other than the default says where the settings are kept, and Show
 	await app.close();
 });
 
-test("Let AI clients connect writes mcp.enabled, and turning it off removes the key", async () => {
+test("Let AI clients connect writes mcp.enabled, and turning it off writes it false", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({});
 	const settings = await openSettings(app, "AI clients");
@@ -2961,7 +2988,7 @@ test("Let AI clients connect writes mcp.enabled, and turning it off removes the 
 	await saveSettings(app, again);
 
 	// Assert
-	expect(readSettingsFile()).toEqual({});
+	expect(readSettingsFile()).toEqual({ mcp: { enabled: false } });
 	await app.close();
 });
 

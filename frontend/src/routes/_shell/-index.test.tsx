@@ -8,8 +8,10 @@ import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSnapshotWeightingsMockHandler,
+	getGetNetworkVersionResponseMock,
 	getListAllNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
+	getWriteNetworkTimestepsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectResponseMock,
@@ -21,9 +23,17 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { isActivityRead } from "@/test/activity";
+import { heardElsewhere } from "@/test/other-tabs";
 import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
@@ -34,6 +44,7 @@ import {
 	within,
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const minutesAgo = (minutes: number) =>
 	new Date(Date.now() - minutes * 60_000).toISOString();
@@ -1087,6 +1098,139 @@ test("Snapshots in Quick look opens Edit time axis for that network", async () =
 	expect(
 		await screen.findByRole("dialog", { name: "Edit time axis" }),
 	).toBeVisible();
+});
+
+test("Snapshots in Quick look writes nothing while another tab has the network open, and says so", async () => {
+	// Arrange
+	serveQuickLook();
+	let written = 0;
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			written += 1;
+			return getGetNetworkVersionResponseMock({ version_id: "v3" });
+		}),
+	);
+	holdElsewhere("conductor.draft/gb/base");
+	await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+	await userEvent.click(
+		await drawer.findByRole("button", { name: /^Snapshots/ }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+	await userEvent.click(await dialog.findByRole("button", { name: "None" }));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	expect(await dialog.findByText("Another tab has base open.")).toBeVisible();
+	expect(written).toBe(0);
+});
+
+test("a slow Quick look write answers another tab's Take over, hands the lock over once it lands, and is saved", async () => {
+	// Arrange
+	serveQuickLook();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let sent = false;
+	server.use(
+		getWriteNetworkTimestepsMockHandler(async () => {
+			sent = true;
+			await answered;
+			return getGetNetworkVersionResponseMock({ version_id: "v3" });
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+	await userEvent.click(
+		await drawer.findByRole("button", { name: /^Snapshots/ }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+	await userEvent.click(await dialog.findByRole("button", { name: "None" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Save time axis" }));
+	await waitFor(() => expect(sent).toBe(true));
+	const heard = heardElsewhere();
+	let taken = false;
+	void anotherTab()
+		.locks.request("conductor.draft/gb/base", () => {
+			taken = true;
+			return new Promise<void>(() => {});
+		})
+		.catch(() => undefined);
+
+	// Act
+	const taker = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => taker.close());
+	taker.postMessage({ kind: "release", key: "gb/base", id: "t1" });
+
+	// Assert
+	await waitFor(() =>
+		expect(heard).toContainEqual({
+			kind: "releasing",
+			key: "gb/base",
+			id: "t1",
+		}),
+	);
+	expect(taken).toBe(false);
+	await act(async () => answer());
+	expect(await screen.findByText("Time axis saved")).toBeVisible();
+	await waitFor(() => expect(taken).toBe(true));
+	expect(heard).toContainEqual({ kind: "released", key: "gb/base", id: "t1" });
+});
+
+test("a Quick look write whose lock another tab steals while it is sent is still reported as saved", async () => {
+	// Arrange
+	serveQuickLook();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let sent = false;
+	server.use(
+		getWriteNetworkTimestepsMockHandler(async () => {
+			sent = true;
+			await answered;
+			return getGetNetworkVersionResponseMock({ version_id: "v3" });
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+	await userEvent.click(
+		await drawer.findByRole("button", { name: /^Snapshots/ }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+	await userEvent.click(await dialog.findByRole("button", { name: "None" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Save time axis" }));
+	await waitFor(() => expect(sent).toBe(true));
+	const thief = anotherTab();
+	const heldWhileSent = (await navigator.locks.query()).held ?? [];
+
+	// Act
+	let stolen = false;
+	await act(async () => {
+		void thief.locks
+			.request("conductor.draft/gb/base", { steal: true }, () => {
+				stolen = true;
+				return new Promise<void>(() => {});
+			})
+			.catch(() => undefined);
+	});
+	await waitFor(() => expect(stolen).toBe(true));
+	await act(async () => answer());
+
+	// Assert
+	expect(heldWhileSent).toContainEqual(
+		expect.objectContaining({ name: "conductor.draft/gb/base" }),
+	);
+	expect(await screen.findByText("Time axis saved")).toBeVisible();
 });
 
 test("Make a copy in Quick look closes it and opens Make a copy for the network", async () => {

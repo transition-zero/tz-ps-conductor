@@ -57,6 +57,7 @@ import {
 	updateDraft,
 	type WriteOutcome,
 } from "@/features/drafts/store";
+import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 import {
 	stepIsCurrent,
 	useDraftUndo,
@@ -76,9 +77,9 @@ const NO_NAMES: ReadonlySet<string> = new Set();
 
 /**
  * The draft scope for one component type of a network. Undefined for an earlier
- * version, for custom constraints, before `rows` are read, or while they are of a
- * version the network has moved past. `fields` are those the host shows; `rows`, the
- * saved rows it shows and their version.
+ * version, in a reader, for custom constraints, before `rows` are read, or while they
+ * are of a version the network has moved past. `fields` are those the host shows;
+ * `rows`, the saved rows it shows and their version.
  */
 export function useTypeEditScope({
 	project,
@@ -100,6 +101,7 @@ export function useTypeEditScope({
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
+	const reads = useDraftAccessOf({ project, name }) === "reader";
 	const networkVersion = network.data?.version_id;
 	const { typeItems, componentType, description, tokens, incoming } =
 		useTypeReferences(framework, type);
@@ -122,6 +124,7 @@ export function useTypeEditScope({
 	return useMemo((): EditScope | undefined => {
 		if (
 			version !== undefined ||
+			reads ||
 			base === undefined ||
 			type === CUSTOM_CONSTRAINTS
 		)
@@ -755,6 +758,7 @@ export function useTypeEditScope({
 		};
 	}, [
 		version,
+		reads,
 		base,
 		networkVersion,
 		project,

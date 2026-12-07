@@ -7,6 +7,7 @@ import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/gener
 import {
 	type ReactNode,
 	useCallback,
+	useEffect,
 	useId,
 	useMemo,
 	useRef,
@@ -25,6 +26,7 @@ import type { EditScope } from "@/features/components/use-edit-scope";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import {
+	canStartSeries,
 	carrierColours,
 	draftOnlySeries,
 	gridFields,
@@ -38,6 +40,7 @@ import { seriesPart } from "@/features/drafts/record";
 import { seriesAt, seriesPartAt } from "@/features/drafts/series-draft";
 import { readDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { singular } from "@/features/drafts/utils";
@@ -46,13 +49,18 @@ import {
 	useInspector,
 } from "@/features/inspector/use-inspector";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { typeNoun, typeNounOne } from "@/features/networks/utils";
+import {
+	networkOverviewQueryOptions,
+	typeNoun,
+	typeNounOne,
+} from "@/features/networks/utils";
 import { seriesPageLink } from "@/features/shell/tab-links";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { trapTab } from "@/lib/trap-tab";
 import { Drawer, DrawerContent } from "@/ui/drawer";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
 import { Skeleton } from "@/ui/skeleton";
+import { toast } from "@/ui/toast";
 
 const NO_SERIES: TypeSeries = {};
 const NO_FIELDS: FieldDescription[] = [];
@@ -201,6 +209,13 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		[description.data, row, held],
 	);
 	const versionId = rows.data?.version_id;
+	const atRows = useQuery({
+		...networkOverviewQueryOptions(target.project, target.name, versionId),
+		enabled: versionId !== undefined,
+	});
+	const hasAxis =
+		atRows.data?.version_id === versionId &&
+		(atRows.data?.timesteps?.length ?? 0) > 0;
 	const scopeRows = useMemo(
 		() =>
 			items === undefined || versionId === undefined
@@ -293,7 +308,17 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	// The scope the form last had, kept while a refresh takes `scope` away, so the form
 	// stays mounted and keeps its input.
 	const [heldScope, setHeldScope] = useState<EditScope>();
+	const reads = useDraftAccess() === "reader";
+	if (reads && editRow !== undefined) setEditRow(undefined);
 	const panelScope = editRow === undefined ? undefined : (scope ?? heldScope);
+	const liveRowOf = (edited: DraftRow) =>
+		overlayRows(
+			readDraft(target.project, target.name),
+			target.type,
+			componentType ?? "",
+			items ?? [],
+			references,
+		).find((each) => each.key === edited.key);
 	if (panelScope !== heldScope) setHeldScope(panelScope);
 	const asking = useInspector((state) => state.asking !== null);
 	useBeforeUnload(unsaved);
@@ -306,6 +331,15 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		withResolver: true,
 		enableBeforeUnload: false,
 	});
+	// A reader has dropped the edit this guarded, so what waited on it goes ahead; a
+	// blocked navigation wins over a queued action, as with Discard.
+	useEffect(() => {
+		if (!reads) return;
+		if (blocker.status === "blocked") {
+			useInspector.setState({ unsaved: false, asking: null });
+			blocker.proceed?.();
+		} else useInspector.getState().discard();
+	}, [reads, blocker]);
 	// An Apply that lands calls the `leave` of the render that clicked it, so `leave`
 	// reads the blocker through a ref to see Back pressed while it waited.
 	const blockerRef = useRef(blocker);
@@ -491,15 +525,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 						one: typeNounOne(target.type) ?? singular(componentType ?? ""),
 						other: typeNoun(target.type),
 					}}
-					liveRow={(edited) =>
-						overlayRows(
-							readDraft(target.project, target.name),
-							target.type,
-							componentType ?? "",
-							items ?? [],
-							references,
-						).find((each) => each.key === edited.key)
-					}
+					liveRow={liveRowOf}
 					onOpenSeries={(edited, field) =>
 						void navigate(
 							seriesPageLink(target.project, target.name, null, target.type, {
@@ -508,6 +534,42 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 								component: edited.body.name,
 							}),
 						)
+					}
+					onAddSeries={
+						upToDate && stale === undefined && hasAxis
+							? (edited, field) => {
+									// The form keeps its input, with the reason, when the draft has
+									// since moved the row out of reach of a series.
+									const live = liveRowOf(edited);
+									const refusal =
+										live === undefined || live.status === "deleted"
+											? t`The component is no longer available.`
+											: canStartSeries(field, live)
+												? undefined
+												: t`The component can no longer take a series.`;
+									if (refusal !== undefined) {
+										toast.add({
+											title: t`The series was not added`,
+											description: refusal,
+											type: "warning",
+										});
+										return;
+									}
+									void navigate(
+										seriesPageLink(
+											target.project,
+											target.name,
+											null,
+											target.type,
+											{
+												attribute: field.name,
+												name: edited.body.name,
+												component: edited.body.name,
+											},
+										),
+									);
+								}
+							: undefined
 					}
 					onUnsavedChange={setUnsaved}
 					allGroups={allGroups}

@@ -198,7 +198,7 @@ test("a Ctrl-click on a column's series badge does not sort the column", async (
 	).toHaveAttribute("aria-sort", "none");
 });
 
-test("a page opened for one component shows its name in the Name box", async () => {
+test("a page opened for one component shows its name as a Name is chip", async () => {
 	// Arrange / Act
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators/series?attribute=p_max_pu&component=G2`,
@@ -208,43 +208,43 @@ test("a page opened for one component shows its name in the Name box", async () 
 	expect(
 		await screen.findByRole("region", { name: "Values of G2" }),
 	).toBeVisible();
-	expect(screen.getByRole("searchbox", { name: "Name" })).toHaveValue("G2");
+	expect(screen.getByRole("button", { name: "Name is G2" })).toBeVisible();
 });
 
-test("emptying the Name box drops the one-component filter", async () => {
+test("removing the Name is chip drops the one-component filter", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators/series?attribute=p_max_pu&component=G2`,
 	});
-	const box = await screen.findByRole("searchbox", { name: "Name" });
-	await waitFor(() => expect(box).toHaveValue("G2"));
+	await screen.findByRole("button", { name: "Name is G2" });
 
 	// Act
-	await user.clear(box);
+	await user.click(
+		screen.getByRole("button", { name: "Remove the Name is filter" }),
+	);
 
 	// Assert
 	await waitFor(() =>
 		expect(router.state.location.search).not.toHaveProperty("component"),
 	);
-	expect(box).toHaveValue("");
+	expect(screen.queryByRole("button", { name: /^Name is/ })).toBeNull();
 });
 
-test("Clear filters empties the Name box a one-component page filled", async () => {
+test("Clear removes the Name is chip a one-component page shows", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators/series?attribute=p_max_pu&component=G2`,
 	});
-	const box = await screen.findByRole("searchbox", { name: "Name" });
-	await waitFor(() => expect(box).toHaveValue("G2"));
+	await screen.findByRole("button", { name: "Name is G2" });
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Clear filters" }));
+	await user.click(screen.getByRole("button", { name: "Clear" }));
 
 	// Assert
 	await waitFor(() =>
 		expect(router.state.location.search).not.toHaveProperty("component"),
 	);
-	expect(box).toHaveValue("");
+	expect(screen.queryByRole("button", { name: /^Name is/ })).toBeNull();
 });

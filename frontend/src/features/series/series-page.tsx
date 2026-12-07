@@ -11,6 +11,7 @@ import {
 	useCallback,
 	useEffect,
 	useInsertionEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -47,7 +48,9 @@ import {
 	type SeriesDraft,
 	seriesAt,
 } from "@/features/drafts/series-draft";
+import { createIdOf } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
 import {
@@ -126,7 +129,11 @@ export interface SeriesPageProps {
 	version?: string;
 	type: string;
 	search: SeriesSetSearch;
-	onSearch: (search: SeriesSetSearch, replace?: boolean) => void;
+	// Applied to the latest search, so two changes in one render both land.
+	onSearch: (
+		update: (search: SeriesSetSearch) => SeriesSetSearch,
+		replace?: boolean,
+	) => void;
 }
 
 // The grid sits beside the chart while it is narrow enough: one component on board One,
@@ -151,7 +158,7 @@ export function SeriesPage({
 	search,
 	onSearch,
 }: SeriesPageProps) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	useShownSeriesPage();
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const framework = network.data?.framework ?? "";
@@ -282,9 +289,11 @@ export function SeriesPage({
 	forget.current = onSearch;
 	useEffect(() => {
 		if (!vanished) return;
-		const { attribute: _attribute, page: _page, ...rest } = search;
-		forget.current(dropEmpty(rest), true);
-	}, [vanished, search]);
+		forget.current(
+			({ attribute: _attribute, page: _page, ...rest }) => dropEmpty(rest),
+			true,
+		);
+	}, [vanished]);
 	const defaultName = defaultAttribute(inputs, (each) =>
 		Object.hasOwn(inputSeries, each),
 	);
@@ -306,21 +315,30 @@ export function SeriesPage({
 		rows.data !== undefined &&
 		rows.data.version_id !== network.data.version_id;
 	const readOnly = earlier || output || behind;
+	const access = useDraftAccess();
+	const reads = access === "reader";
+	const locked = readOnly || reads;
 	// An insertion effect, as it runs before any child's effects: a change of version can
 	// take the grid away, and its open editor commits as it unmounts.
 	const shownAxis = useMemo(() => axisFingerprint(timesteps), [timesteps]);
 	const shown = useRef<ShownPage>({
 		version: rows.data?.version_id,
 		axis: shownAxis,
-		editable: !readOnly,
+		editable: !locked,
 	});
 	useInsertionEffect(() => {
 		shown.current = {
 			version: rows.data?.version_id,
 			axis: shownAxis,
-			editable: !readOnly,
+			editable: !locked,
 		};
 	});
+	// Each time the tab becomes a reader, so a file read begun before it opens nothing
+	// once the tab writes again.
+	const demotions = useRef(0);
+	useInsertionEffect(() => {
+		if (reads) demotions.current += 1;
+	}, [reads]);
 	// Bound to the version it opened on, as its cells' indices are.
 	const chartStore = useState(createChartStore)[0];
 	const [timeWindow, setTimeWindow] = useState<ChartWindow | null>(null);
@@ -378,6 +396,10 @@ export function SeriesPage({
 			stepsOf(held, attribute, row.key) !== undefined,
 		[held, attribute],
 	);
+	const seriesCount =
+		attribute === undefined
+			? 0
+			: Object.keys(own(held, attribute) ?? {}).length;
 	const filters = useMemo(
 		() =>
 			description.data === undefined
@@ -395,12 +417,12 @@ export function SeriesPage({
 	);
 	const page = pageOf(matched, search.page);
 	const noun = typeNoun(type);
-	const go = (next: SeriesSetSearch, replace = false) =>
-		onSearch(dropEmpty(next), replace);
-	const refine = (change: Partial<SeriesSetSearch>, replace = false) => {
-		const { page: _page, ...kept } = search;
-		go({ ...kept, ...change }, replace);
-	};
+	const go = (
+		update: (search: SeriesSetSearch) => SeriesSetSearch,
+		replace = false,
+	) => onSearch((latest) => dropEmpty(update(latest)), replace);
+	const refine = (change: Partial<SeriesSetSearch>, replace = false) =>
+		go(({ page: _page, ...kept }) => ({ ...kept, ...change }), replace);
 	const [importing, setImporting] = useState(false);
 	// A slow read of an earlier drop must not replace a later drop.
 	const lastDrop = useRef<File>(undefined);
@@ -425,6 +447,11 @@ export function SeriesPage({
 		setImportSteps(timesteps);
 	// A file dropped or pasted on the page, which Import a sheet opens with.
 	const [sheet, setSheet] = useState<File>();
+	if (reads && (importing || sheet !== undefined || setting !== undefined)) {
+		setImporting(false);
+		setSheet(undefined);
+		setSetting(undefined);
+	}
 	const openSheet = (file: File) => {
 		setSheet(file);
 		setImporting(true);
@@ -454,7 +481,8 @@ export function SeriesPage({
 		index.data !== undefined &&
 		atRows.data !== undefined;
 	// A file on an editable page reaches Import a sheet, which says why one cannot fit.
-	const canImport = !readOnly && field !== undefined && loaded;
+	const canImport =
+		!locked && access === "writer" && field !== undefined && loaded;
 	// What the board takes as cell edits; a table it cannot take, or one pasted while no
 	// board shows, opens Import a sheet.
 	const boardPaste = useRef<((text: string) => boolean) | undefined>(undefined);
@@ -472,6 +500,21 @@ export function SeriesPage({
 	const networkFile = useNetworkFileDrop();
 	// The one component the filters leave, which a dropped column loads into.
 	const one = matched.length === 1 ? matched[0] : undefined;
+	const loadTarget = useRef<string | undefined>(undefined);
+	useInsertionEffect(() => {
+		loadTarget.current =
+			one === undefined || field === undefined
+				? undefined
+				: JSON.stringify([
+						project,
+						name,
+						type,
+						field.name,
+						one.key,
+						createIdOf(record, type, one.key) ?? null,
+					]);
+	});
+	if (reads && loading !== undefined) setLoading(undefined);
 	const currentVersion = network.data?.version_id ?? undefined;
 	useEffect(() => {
 		if (loading === undefined) return;
@@ -527,11 +570,24 @@ export function SeriesPage({
 							openSheet(only);
 							return;
 						}
+						// The read can outlast the page's editing, or the component it was for.
+						const demoted = demotions.current;
+						const at = shown.current;
+						const target = loadTarget.current;
 						void only.text().then((text) => {
-							if (lastDrop.current !== only) return;
+							const now = shown.current;
+							if (
+								lastDrop.current !== only ||
+								!now.editable ||
+								demotions.current !== demoted ||
+								loadTarget.current !== target
+							)
+								return;
+							// A column held at the version it was dropped on is cleared, with a word,
+							// once the page has moved on.
 							if (isOneColumn(text, axis))
 								setLoading({ file: only, version: rowsVersion });
-							else openSheet(only);
+							else if (now.version === at.version) openSheet(only);
 						});
 					},
 				}
@@ -567,19 +623,19 @@ export function SeriesPage({
 						{typeLabel(type)}
 					</Link>
 					<ChevronRight aria-hidden="true" className="size-3.5" />
-					<span aria-current="page" className="font-semibold text-foreground">
-						{t`Series`}
-					</span>
+					{field === undefined ? (
+						<span aria-current="page" className="font-semibold text-foreground">
+							{t`Series`}
+						</span>
+					) : (
+						<SeriesPageAttribute
+							inputs={pickable}
+							outputs={outputs}
+							chosen={field.name}
+							onChoose={(next) => refine({ attribute: next })}
+						/>
+					)}
 				</nav>
-				{field !== undefined && (
-					<SeriesPageAttribute
-						inputs={pickable}
-						outputs={outputs}
-						inputSeries={inputSeries}
-						chosen={field.name}
-						onChoose={(next) => refine({ attribute: next })}
-					/>
-				)}
 				{readOnly && rows.data !== undefined && (
 					<SeriesPageShown
 						project={project}
@@ -589,14 +645,24 @@ export function SeriesPage({
 					/>
 				)}
 				<span className="flex-1" />
+				{loaded && attribute !== undefined && (
+					<span className="text-foreground-secondary text-sm">
+						{t`${i18n.number(seriesCount)} series`}
+					</span>
+				)}
 				{!earlier &&
 					!output &&
+					!reads &&
 					field !== undefined &&
 					rows.data !== undefined && (
 						<>
 							<Button
-								variant="outline"
-								disabled={behind || !loaded || importSteps.length === 0}
+								disabled={
+									behind ||
+									!loaded ||
+									importSteps.length === 0 ||
+									access !== "writer"
+								}
 								onClick={() => setImporting(true)}
 							>
 								<Upload />
@@ -661,25 +727,21 @@ export function SeriesPage({
 					/>
 				)}
 			</div>
-			<div className="flex flex-wrap items-end gap-3">
+			<div className="flex flex-wrap items-center gap-3">
 				<SeriesPageFilters
+					key={type}
 					noun={noun}
 					filters={filters}
 					search={search}
 					seriesFilter={!output}
 					onChange={refine}
 				/>
-				<span className="flex-1" />
-				{loaded && (
+				{loaded && matched.length > 0 && (
 					<SeriesPagePager
-						noun={noun}
 						page={page}
 						matched={matched.length}
-						holding={
-							output ? undefined : matched.filter((row) => holds(row)).length
-						}
 						onPage={(next) =>
-							go({ ...search, page: next > 1 ? next : undefined })
+							go((latest) => ({ ...latest, page: next > 1 ? next : undefined }))
 						}
 					/>
 				)}
@@ -719,7 +781,7 @@ export function SeriesPage({
 					timesteps={timesteps}
 					saved={output ? outputSeries : savedSeries}
 					part={readOnly ? undefined : part}
-					editable={!readOnly}
+					editable={!locked}
 					noun={noun}
 					run={output ? (atRows.data?.results_run_id ?? null) : null}
 					store={chartStore}
@@ -741,7 +803,7 @@ export function SeriesPage({
 			)}
 			{/* Above the board, which a change of the page's rows remounts or takes away,
 			    so a refusal of what it sets is still told. */}
-			{!earlier && !output && (
+			{!earlier && !output && !reads && (
 				<SetCellsDialog
 					target={setCells}
 					onClose={() => setSetting(undefined)}
@@ -775,32 +837,19 @@ function seriesUnsaved(record: DraftRecord | undefined, type: string): boolean {
 function SeriesPageAttribute({
 	inputs,
 	outputs,
-	inputSeries,
 	chosen,
 	onChoose,
 }: {
 	inputs: readonly FieldDescription[];
 	outputs: readonly FieldDescription[];
-	inputSeries: TypeSeries;
 	chosen: string;
 	onChoose: (attribute: string) => void;
 }) {
-	const { t, i18n } = useLingui();
-	const items = [
-		...inputs.map((field) => {
-			const count = Object.keys(
-				Object.hasOwn(inputSeries, field.name)
-					? (inputSeries[field.name] ?? {})
-					: {},
-			).length;
-			const held = count === 0 ? t`none` : t`${i18n.number(count)} series`;
-			return { value: field.name, label: t`${field.name} · ${held}` };
-		}),
-		...outputs.map((field) => ({
-			value: field.name,
-			label: t`${field.name} · output`,
-		})),
-	];
+	const { t } = useLingui();
+	const items = [...inputs, ...outputs].map((field) => ({
+		value: field.name,
+		label: field.name,
+	}));
 	return (
 		<Select
 			value={chosen}
@@ -809,7 +858,11 @@ function SeriesPageAttribute({
 				if (next !== null && next !== chosen) onChoose(next);
 			}}
 		>
-			<SelectTrigger aria-label={t`Attribute`} className="min-w-55">
+			<SelectTrigger
+				aria-label={t`Attribute`}
+				aria-current="page"
+				className="h-7 border-transparent bg-transparent px-1.5 font-semibold text-foreground hover:border-border hover:bg-card"
+			>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>
@@ -857,62 +910,51 @@ function SeriesPageShown({
 }
 
 function SeriesPagePager({
-	noun,
 	page,
 	matched,
-	holding,
 	onPage,
 }: {
-	noun: string;
 	page: SetPage;
 	matched: number;
-	// Left out for an output, which every component holds.
-	holding: number | undefined;
 	onPage: (page: number) => void;
 }) {
 	const { t, i18n } = useLingui();
-	const label = noun.charAt(0).toUpperCase() + noun.slice(1);
-	const first = i18n.number(page.first + 1);
-	const last = i18n.number(page.first + page.rows.length);
 	const of = i18n.number(matched);
-	const range = t`${label} ${first} to ${last} of ${of}`;
-	const summary =
-		matched === 0
-			? t`No ${noun} match`
-			: holding === undefined
-				? range
-				: plural(holding, {
-						one: `${range} · # holds a series`,
-						other: `${range} · # hold a series`,
-					});
+	const label = (first: string, last: string) => t`${first}–${last} of ${of}`;
+	const shown = label(
+		i18n.number(page.first + 1),
+		i18n.number(page.first + page.rows.length),
+	);
+	const widest = label(of, of);
 	return (
-		<div className="flex items-center gap-2.5 text-foreground-secondary text-sm">
-			<span>{summary}</span>
-			{page.pages > 1 && (
-				<>
-					<Button
-						variant="outline"
-						size="icon-sm"
-						aria-label={t`Previous page`}
-						disabled={page.page === 1}
-						onClick={() => onPage(page.page - 1)}
-					>
-						<ChevronLeft />
-					</Button>
-					<span>
-						{t`Page ${i18n.number(page.page)} of ${i18n.number(page.pages)}`}
+		<div className="flex shrink-0 items-center gap-1.5 text-foreground-secondary text-sm">
+			{/* The twin is the widest label, so paging never resizes the filter bar. */}
+			<span className="me-1 grid text-end tabular-nums">
+				<span className="col-start-1 row-start-1">{shown}</span>
+				{widest !== shown && (
+					<span aria-hidden className="invisible col-start-1 row-start-1">
+						{widest}
 					</span>
-					<Button
-						variant="outline"
-						size="icon-sm"
-						aria-label={t`Next page`}
-						disabled={page.page === page.pages}
-						onClick={() => onPage(page.page + 1)}
-					>
-						<ChevronRight />
-					</Button>
-				</>
-			)}
+				)}
+			</span>
+			<Button
+				variant="outline"
+				size="icon-sm"
+				aria-label={t`Previous page`}
+				disabled={page.page === 1}
+				onClick={() => onPage(page.page - 1)}
+			>
+				<ChevronLeft />
+			</Button>
+			<Button
+				variant="outline"
+				size="icon-sm"
+				aria-label={t`Next page`}
+				disabled={page.page === page.pages}
+				onClick={() => onPage(page.page + 1)}
+			>
+				<ChevronRight />
+			</Button>
 		</div>
 	);
 }
@@ -1120,6 +1162,10 @@ function SeriesPageBoard({
 		[],
 	);
 	const grid = useRef<DataGridHandle>(null);
+	// Before the grid takes columns without editors, which an open editor would outlive.
+	useLayoutEffect(() => {
+		if (!editable) grid.current?.cancelEdit();
+	}, [editable]);
 	const start = timeWindow?.offset ?? 0;
 	const end = timeWindow
 		? timeWindow.offset + timeWindow.length

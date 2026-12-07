@@ -519,7 +519,7 @@ test("two names alike but for case are refused as listed twice, and nothing is a
 	expect(await stored()).toBeUndefined();
 });
 
-test("an add of two names, one of which another tab took meanwhile, adds neither and says so", async () => {
+test("an add of two names over another tab's write it has not heard of adds neither and says so", async () => {
 	// Arrange
 	await open();
 	const opened = await addInForm();
@@ -555,8 +555,8 @@ test("an add of two names, one of which another tab took meanwhile, adds neither
 
 	// Assert
 	expect(
-		await within(opened).findByText(
-			"CAP is already in use, so nothing was added.",
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
 		),
 	).toBeVisible();
 	expect((await stored())?.constraints).toEqual([theirs]);

@@ -172,6 +172,12 @@ const csvOf = (values: readonly number[]) =>
 const cellOf = (scope: Locator | Page, row: string, column: string) =>
 	scope.locator(`[row-id="${row}"] [col-id="${column}"]`);
 
+async function nameContains(page: Page, text: string) {
+	await page.getByRole("button", { name: "Add filter" }).click();
+	await page.getByRole("menuitem", { name: "Name contains" }).click();
+	await page.getByRole("textbox", { name: "Name contains" }).fill(text);
+}
+
 const chipOf = (page: Page, component: string) =>
 	cellOf(page, component, "p_max_pu").getByRole("button", {
 		name: /^Series · [\d,]+ steps$/,
@@ -708,7 +714,7 @@ test("a component added in the panel with a loaded series is saved in one versio
 		"Load CSV for Availability",
 	);
 	await loadInto(dialog, "Load into the form");
-	await expect(add.getByText("Time series · 24 steps")).toBeVisible();
+	await expect(add.getByText("24 steps", { exact: true })).toBeVisible();
 	await expectAccessible(page, add);
 	await add.getByRole("button", { name: "Add to draft" }).click();
 	await expect(chipOf(page, "Z3 wind")).toBeVisible();
@@ -730,7 +736,7 @@ test("Duplicate carries the source's series into the draft, and the copy reads b
 
 	// Act
 	const copy = await duplicate(page, "Z2 wind");
-	await expect(copy.getByText("Time series · 24 steps")).toBeVisible();
+	await expect(copy.getByText("24 steps", { exact: true })).toBeVisible();
 	await expect(copy.getByText("Copied from Z2 wind")).toBeVisible();
 	await copy.getByRole("button", { name: "Add to draft" }).click();
 	await expect(chipOf(page, "Z2 wind 2")).toBeVisible();
@@ -1042,9 +1048,7 @@ test("Open in the series panel opens the full page on its attribute and componen
 			url.searchParams.get("attribute") === "p_max_pu" &&
 			url.searchParams.get("name") === "Z2 wind",
 	);
-	await expect(
-		page.getByText("Generators 1 to 1 of 1 · 1 holds a series"),
-	).toBeVisible();
+	await expect(page.getByText("1–1 of 1")).toBeVisible();
 	await expect(pageCell(page, 0, "Z2 wind")).toHaveText(String(WIND[0]));
 	await expect(pageCell(page, 0, "Z1 gas")).toHaveCount(0);
 });
@@ -1067,9 +1071,7 @@ test("the column header's series count opens the full page on that attribute", a
 			url.searchParams.get("attribute") === "p_max_pu" &&
 			!url.searchParams.has("name"),
 	);
-	await expect(
-		page.getByText("Generators 1 to 2 of 2 · 1 holds a series"),
-	).toBeVisible();
+	await expect(page.getByText("1–2 of 2")).toBeVisible();
 	await expect(pageCell(page, 0, "Z2 wind")).toHaveText(String(WIND[0]));
 });
 
@@ -1150,22 +1152,16 @@ test("the full page shows 8 components at a time, pages to the rest, and its nam
 	await openSeriesPage(page, base);
 
 	// Act
-	await expect(
-		page.getByText("Generators 1 to 8 of 11 · 10 hold a series"),
-	).toBeVisible();
+	await expect(page.getByText("1–8 of 11")).toBeVisible();
 	await expect(pageCell(page, 0, "Z3 wind 9")).toHaveCount(0);
 	await page.getByRole("button", { name: "Next page" }).click();
-	await expect(
-		page.getByText("Generators 9 to 11 of 11 · 10 hold a series"),
-	).toBeVisible();
+	await expect(page.getByText("9–11 of 11")).toBeVisible();
 	await expect(pageCell(page, 1, "Z3 wind 9")).toHaveText(String(WIND[1]));
 	await expect(pageCell(page, 1, "Z2 wind")).toHaveCount(0);
-	await page.getByRole("searchbox", { name: "Name" }).fill("Z2");
+	await nameContains(page, "Z2");
 
 	// Assert
-	await expect(
-		page.getByText("Generators 1 to 1 of 1 · 1 holds a series"),
-	).toBeVisible();
+	await expect(page.getByText("1–1 of 1")).toBeVisible();
 	await expect(pageCell(page, 1, "Z2 wind")).toHaveText(String(WIND[1]));
 	await expect(pageCell(page, 1, "Z3 wind 9")).toHaveCount(0);
 });
@@ -1228,10 +1224,8 @@ test("a value typed into one series and a column dropped into another on the ful
 
 	// Act
 	await typePageValue(page, 2, "Z1 gas", "0.3");
-	await page.getByRole("searchbox", { name: "Name" }).fill("Z2 wind");
-	await expect(
-		page.getByText("Generators 1 to 1 of 1 · 1 holds a series"),
-	).toBeVisible();
+	await nameContains(page, "Z2 wind");
+	await expect(page.getByText("1–1 of 1")).toBeVisible();
 	const drop = await dragOver(
 		page.getByRole("main"),
 		"wind.csv",

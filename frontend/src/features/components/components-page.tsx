@@ -121,6 +121,7 @@ import {
 	readDraftRecord,
 } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { type BatchRefusal, sentCell, singular } from "@/features/drafts/utils";
@@ -160,6 +161,8 @@ import { toast } from "@/ui/toast";
 
 const NO_ROWS: ComponentBody[] = [];
 const NO_CONSTRAINTS: Constraint[] = [];
+// The selection bar keeps this many pixels clear of the window edge, on each side.
+const BAR_MARGIN = 16;
 const NO_HELD = {};
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: string[] = [];
@@ -337,6 +340,8 @@ export function ComponentsPageCard({
 		[],
 	);
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
+	const access = useDraftAccess();
+	const writes = access !== "earlier" && access !== "reader";
 	const framework = network.data?.framework ?? "";
 	const networkVersion = network.data?.version_id;
 	// Custom constraints are a list on the network, read with it, with no series.
@@ -416,6 +421,8 @@ export function ComponentsPageCard({
 	const loaded = description.data !== undefined && current !== undefined;
 	const showsGrid = !error && loaded;
 	const items = current?.items ?? NO_ROWS;
+	const itemsNow = useRef(items);
+	itemsNow.current = items;
 	const record = useDraftRecord(project, name, version === undefined);
 	const recordKey = draftKey(project, name);
 	const held = useSaveVersion(
@@ -728,7 +735,7 @@ export function ComponentsPageCard({
 		componentType,
 		tokens: typeItems === undefined ? undefined : tokens,
 		incoming,
-		enabled: version === undefined,
+		enabled: writes,
 		onDeleted: (deleted) => {
 			setTicked(NO_TICKS);
 			if (focusMovedOn(deleting.opener())) return;
@@ -771,8 +778,9 @@ export function ComponentsPageCard({
 	const expressionMarks = useConstraintMarks(
 		editing === undefined ? undefined : checkSource,
 	);
-	const deleteRows =
-		editing?.deleteRows === undefined
+	const deleteRows = !writes
+		? undefined
+		: editing?.deleteRows === undefined
 			? deleting.available
 				? deleting.start
 				: undefined
@@ -1028,6 +1036,21 @@ export function ComponentsPageCard({
 		withResolver: true,
 		enableBeforeUnload: false,
 	});
+	// A page that may no longer write has dropped the panel whose input this guarded,
+	// so what waited on it goes ahead; a blocked navigation wins, as with Discard.
+	const settleAsked = useEffectEvent(() => {
+		onPanelUnsaved(false);
+		if (blocker.status === "blocked") {
+			setAsking(undefined);
+			blocker.proceed();
+		} else if (asking !== undefined) {
+			setAsking(undefined);
+			showPanel(asking.next);
+		}
+	});
+	useEffect(() => {
+		if (!writes) settleAsked();
+	}, [writes]);
 	// Off the address as typed, with no step in history, so Back does not reopen it.
 	const takeOff = (keys: readonly string[]) => {
 		const { pathname, search } = router.history.location;
@@ -1054,48 +1077,84 @@ export function ComponentsPageCard({
 		else grid.current?.focus();
 	};
 	const requested = useRef(0);
+	const [addingSeries, setAddingSeries] = useState(false);
 	const startSeries = (next: PanelRequest, token: number) => {
-		// The form the switch replaces is gone at once, whatever follows, so nothing typed
-		// into it is lost when a write settles or the request ends early.
-		panelUnsaved.current = false;
-		setPanel(undefined);
-		focusPastPanel();
 		const target = next.series;
 		const latest =
 			target && draftRows.find((each) => tickId(each) === tickId(target.row));
-		if (
+		const gone =
 			target === undefined ||
 			latest === undefined ||
 			latest.status === "deleted" ||
-			current === undefined
-		)
-			return;
-		const reveal = () => {
-			if (requested.current === token)
-				showPanel({ series: { row: latest, field: target.field } }, false);
-		};
-		const held = stepsOf(series, target.field.name, latest.key) !== undefined;
-		if (held) {
-			if (opensSeries(latest, target.field)) reveal();
+			current === undefined;
+		const held =
+			!gone && stepsOf(series, target.field.name, latest.key) !== undefined;
+		const value = gone
+			? undefined
+			: fallbackOf(target.field, latest.body[target.field.name]);
+		const refusal = gone
+			? current === undefined
+				? t`The network is still loading.`
+				: t`The component is no longer available.`
+			: held
+				? opensSeries(latest, target.field)
+					? undefined
+					: t`The component can no longer open this series.`
+				: editing === undefined
+					? t`This tab cannot edit the network right now.`
+					: value === undefined
+						? t`The field no longer has a value in the draft.`
+						: !canStartSeries(target.field, latest)
+							? t`The component can no longer take a series.`
+							: axis === undefined
+								? t`The network is still loading.`
+								: axis.length === 0
+									? t`The network has no time axis.`
+									: undefined;
+		// The form stays, with the reason, when it asked for a series the row cannot take.
+		if (next.back !== undefined && refusal !== undefined) {
+			toast.add({
+				title: t`The series was not added`,
+				description: refusal,
+				type: "warning",
+			});
 			return;
 		}
-		const value = fallbackOf(target.field, latest.body[target.field.name]);
-		if (
-			editing === undefined ||
-			value === undefined ||
-			!canStartSeries(target.field, latest) ||
-			axis === undefined ||
-			axis.length === 0
-		)
+		// The other entry points close the panel for a row that is gone and leave it for
+		// one that cannot take a series.
+		if (!gone && refusal !== undefined) return;
+		// An add from the form leaves it, with what was typed, until the add lands.
+		if (next.back === undefined) {
+			panelUnsaved.current = false;
+			setPanel(undefined);
+			focusPastPanel();
+		}
+		if (gone) return;
+		if (next.back !== undefined && !held) setAddingSeries(true);
+		const reveal = () => {
+			if (requested.current === token)
+				showPanel(
+					{
+						series: { row: latest, field: target.field },
+						back: next.back,
+					},
+					false,
+				);
+		};
+		if (held) {
+			reveal();
 			return;
+		}
+		// The refusal above leaves a series not yet held with a value and an axis.
 		addSeries(
 			project,
 			name,
 			current.version,
 			{ type, attribute: target.field.name, component: latest.key },
-			axis,
-			value,
+			axis as string[],
+			value as NonNullable<typeof value>,
 			(outcome, skipped, reason, lost) => {
+				setAddingSeries(false);
 				const record = readDraftRecord(project, name);
 				const at = {
 					type,
@@ -1239,7 +1298,12 @@ export function ComponentsPageCard({
 					constraintPart(readDraftRecord(project, name)),
 					savedConstraints,
 				)
-			: overlayRows(readDraft(project, name), type, componentType, items);
+			: overlayRows(
+					readDraft(project, name),
+					type,
+					componentType,
+					itemsNow.current,
+				);
 	// Settled as the panel opens, so a form whose row the draft deletes meanwhile keeps
 	// its input, and Apply says the row is gone.
 	const [readOnlyAt, setReadOnlyAt] = useState<{
@@ -1364,7 +1428,8 @@ export function ComponentsPageCard({
 	// The open panel's last scope, kept while a refresh takes `editing` away, so the
 	// panel stays mounted and keeps its input.
 	const [heldScope, setHeldScope] = useState<EditScope>();
-	const panelScope = panel === undefined ? undefined : (editing ?? heldScope);
+	const panelScope =
+		panel === undefined || !writes ? undefined : (editing ?? heldScope);
 	if (panelScope !== heldScope) setHeldScope(panelScope);
 	const carriers = useQuery({
 		...referenceRowsQueryOptions(project, name, "carriers", panelScope?.base),
@@ -1381,22 +1446,46 @@ export function ComponentsPageCard({
 	const [askSeen, setAskSeen] = useState(false);
 	if (askedToAdd !== askSeen) {
 		setAskSeen(askedToAdd);
-		if (askedToAdd && panel === undefined && version === undefined) {
+		if (askedToAdd && panel === undefined && writes) {
 			openings.current += 1;
 			setPanel({ opened: openings.current });
 		}
 	}
 	useEffect(() => {
-		if (askedToAdd && version !== undefined) takeOff(["add"]);
+		if (askedToAdd && !writes) takeOff(["add"]);
 	});
 	const way = useAddWay((state) => state.way);
 	const [importing, setImporting] = useState(false);
 	const [dropped, setDropped] = useState<DroppedFiles>();
+	// A series panel, a constraint's cells and a constraint opened to view read, though
+	// a series panel's Back returns to the panel that edits; any other panel edits.
+	const editsInPanel =
+		panel !== undefined &&
+		panel.series === undefined &&
+		panel.cells === undefined &&
+		panel.source?.mode !== "view";
+	const backToEdit = panel?.series !== undefined && panel.back !== undefined;
+	if (
+		!writes &&
+		(editsInPanel || backToEdit || importing || dropped !== undefined)
+	) {
+		if (editsInPanel && constraints && panel.source?.mode === "edit") {
+			openings.current += 1;
+			setPanel({
+				...panel,
+				opened: openings.current,
+				source: { ...panel.source, mode: "view" },
+			});
+		} else if (editsInPanel) setPanel(undefined);
+		else if (backToEdit) setPanel({ ...panel, back: undefined });
+		setImporting(false);
+		setDropped(undefined);
+	}
 	const canImport = showsGrid && description.data !== undefined;
 	const canDrop = canImport && editing !== undefined;
 	const networkFile = useNetworkFileDrop();
 	useWindowDropHandler(
-		version !== undefined
+		!writes
 			? undefined
 			: {
 					label: (
@@ -1434,9 +1523,38 @@ export function ComponentsPageCard({
 	const openRow = (mode: PanelSource["mode"]) => (row: DraftRow) =>
 		requestPanel({ source: { mode, row } });
 	const onlyTicked = liveTicked.length === 1 ? liveTicked[0] : undefined;
-	const addsRows = version === undefined && editing !== undefined;
-	const barUp = showsGrid && editing !== undefined && liveTicked.length > 0;
+	const addsRows = writes && editing !== undefined;
+	const barUp = showsGrid && version === undefined && liveTicked.length > 0;
 	const [bar, setBar] = useState<HTMLDivElement | null>(null);
+	// Centred on the grid's card rather than the window, at its own width. It floats
+	// above the panels' footers, so a panel needs no room for it.
+	const [gridCard, setGridCard] = useState<HTMLElement | null>(null);
+	const [barPlace, setBarPlace] = useState<{ centre: number; max: number }>();
+	useLayoutEffect(() => {
+		if (!barUp || gridCard === null) return;
+		const place = () => {
+			const at = gridCard.getBoundingClientRect();
+			const room = document.documentElement.clientWidth;
+			const half = (bar?.offsetWidth ?? 0) / 2;
+			const centre = at.left + at.width / 2;
+			setBarPlace({
+				centre: Math.max(
+					half + BAR_MARGIN,
+					Math.min(centre, room - half - BAR_MARGIN),
+				),
+				max: room - 2 * BAR_MARGIN,
+			});
+		};
+		place();
+		const observer = new ResizeObserver(place);
+		observer.observe(gridCard);
+		if (bar) observer.observe(bar);
+		window.addEventListener("resize", place);
+		return () => {
+			observer.disconnect();
+			window.removeEventListener("resize", place);
+		};
+	}, [barUp, gridCard, bar]);
 	// Captured ahead of the grid, whose own Delete and Backspace clear the selected cells.
 	const deleteTicked = (event: ReactKeyboardEvent<HTMLDivElement>) => {
 		const target = event.target as HTMLElement;
@@ -1499,6 +1617,7 @@ export function ComponentsPageCard({
 					}
 					grid={
 						<TypeCard
+							ref={setGridCard}
 							aria-labelledby={title}
 							aria-busy={!error && !loaded}
 							onKeyDownCapture={deleteTicked}
@@ -1604,7 +1723,7 @@ export function ComponentsPageCard({
 										onExport={exportCsv}
 									/>
 								)}
-								{version === undefined && (
+								{writes && (
 									<AddMenu
 										ref={addTrigger}
 										noun={noun}
@@ -1674,9 +1793,11 @@ export function ComponentsPageCard({
 									editing={editing}
 									refusals={refusals}
 									ticked={ticked}
-									onTickedChange={setTicked}
+									onTickedChange={version === undefined ? setTicked : undefined}
 									shownTicked={shownTicked}
-									onShownTickedChange={setShownTicked}
+									onShownTickedChange={
+										version === undefined ? setShownTicked : undefined
+									}
 									noun={noun}
 									onEditRow={openRow("edit")}
 									onDuplicateRow={openRow("duplicate")}
@@ -1737,11 +1858,21 @@ export function ComponentsPageCard({
 									clearOf={barUp ? bar : undefined}
 								/>
 							)}
-							{showsGrid && editing !== undefined && (
+							{showsGrid && version === undefined && (
 								<SelectionBar
 									ref={setBar}
 									// Above the grid's foot and scrollbar, which stay put while it is up.
 									className="bottom-18"
+									style={
+										barPlace === undefined
+											? undefined
+											: {
+													left: barPlace.centre,
+													right: "auto",
+													translate: "-50% 0",
+													maxWidth: barPlace.max,
+												}
+									}
 									count={liveTicked.length}
 									onClear={() => {
 										setTicked(NO_TICKS);
@@ -1749,47 +1880,60 @@ export function ComponentsPageCard({
 										grid.current?.focus();
 									}}
 								>
-									<SelectionBarAction
-										disabled={onlyTicked === undefined}
-										onClick={() => {
-											if (onlyTicked !== undefined) openRow("edit")(onlyTicked);
-										}}
-									>
-										<PencilIcon />
-										{t`Edit`}
-									</SelectionBarAction>
-									<SelectionBarAction
-										disabled={onlyTicked === undefined}
-										onClick={() => {
-											if (onlyTicked !== undefined)
-												openRow("duplicate")(onlyTicked);
-										}}
-									>
-										<CopyIcon />
-										{t`Duplicate`}
-									</SelectionBarAction>
+									{writes && (
+										<>
+											<SelectionBarAction
+												disabled={
+													onlyTicked === undefined || editing === undefined
+												}
+												onClick={() => {
+													if (onlyTicked !== undefined)
+														openRow("edit")(onlyTicked);
+												}}
+											>
+												<PencilIcon />
+												{t`Edit`}
+											</SelectionBarAction>
+											<SelectionBarAction
+												disabled={
+													onlyTicked === undefined || editing === undefined
+												}
+												onClick={() => {
+													if (onlyTicked !== undefined)
+														openRow("duplicate")(onlyTicked);
+												}}
+											>
+												<CopyIcon />
+												{t`Duplicate`}
+											</SelectionBarAction>
+										</>
+									)}
 									<SelectionBarAction
 										disabled={shownColumnsWait}
 										onClick={exportTicked}
 									>
 										<DownloadIcon />
-										{t`Export selected`}
+										{t`Export`}
 									</SelectionBarAction>
-									<SelectionBarAction
-										variant="destructive"
-										disabled={
-											liveTicked.length === 0 || deleteRows === undefined
-										}
-										aria-busy={deleting.reading}
-										onClick={() => deleteRows?.(liveTicked)}
-									>
-										{deleting.reading ? (
-											<Loader2Icon className="animate-spin" />
-										) : (
-											<Trash2Icon />
-										)}
-										{t`Delete`}
-									</SelectionBarAction>
+									{writes && (
+										<SelectionBarAction
+											variant="destructive"
+											disabled={
+												liveTicked.length === 0 ||
+												deleteRows === undefined ||
+												editing === undefined
+											}
+											aria-busy={deleting.reading}
+											onClick={() => deleteRows?.(liveTicked)}
+										>
+											{deleting.reading ? (
+												<Loader2Icon className="animate-spin" />
+											) : (
+												<Trash2Icon />
+											)}
+											{t`Delete`}
+										</SelectionBarAction>
+									)}
 								</SelectionBar>
 							)}
 						</TypeCard>
@@ -1815,7 +1959,7 @@ export function ComponentsPageCard({
 									}}
 									className={cn(
 										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
-										barUp && "pb-28",
+										barUp && "max-md:pb-28",
 									)}
 								>
 									<SeriesPanel
@@ -1869,7 +2013,7 @@ export function ComponentsPageCard({
 									aria-labelledby={panelHeading}
 									className={cn(
 										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
-										barUp && "pb-28",
+										barUp && "max-md:pb-28",
 									)}
 									onKeyDown={(event) => {
 										if (
@@ -1906,7 +2050,7 @@ export function ComponentsPageCard({
 									}
 									className={cn(
 										"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none",
-										barUp && "pb-28",
+										barUp && "max-md:pb-28",
 									)}
 									onKeyDown={(event) => {
 										if (
@@ -1941,6 +2085,19 @@ export function ComponentsPageCard({
 													back: { mode: "edit", row },
 												})
 											}
+											onAddSeries={
+												editing === undefined ||
+												current === undefined ||
+												!axis?.length
+													? undefined
+													: (row, field) =>
+															requestPanel({
+																series: { row, field },
+																add: true,
+																back: { mode: "edit", row },
+															})
+											}
+											addingSeries={addingSeries}
 											writable={editing !== undefined}
 											noun={noun}
 											add={

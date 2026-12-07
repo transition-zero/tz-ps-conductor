@@ -18,7 +18,15 @@ import {
 	useRef,
 	useState,
 } from "react";
+import {
+	announceSaved,
+	holdHandover,
+	reserveDraft,
+	unreserved,
+	writeRefusal,
+} from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
+import { holdUnload } from "@/features/drafts/store";
 import { nameRefusal } from "@/features/forms/names";
 import {
 	type Refusal,
@@ -26,7 +34,7 @@ import {
 } from "@/features/networks/use-guarded-edit";
 import { useRenameNetwork } from "@/features/networks/use-rename-network";
 import { isApiNotFound, problemOf } from "@/lib/errors";
-import { useFollowRename } from "@/lib/follow-rename";
+import { NETWORK_OVERVIEW, useFollowRename } from "@/lib/follow-rename";
 import { removePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
@@ -53,6 +61,8 @@ export function OverviewHeader({
 	const networkPath = getGetNetworkQueryKey(project, name)[0];
 	const [renaming, setRenaming] = useState(false);
 	const [typed, setTyped] = useState<string>();
+	const [lockRefusal, setLockRefusal] = useState<string>();
+	const [describeRefusal, setDescribeRefusal] = useState<string>();
 	const title = useGuardedEdit(network);
 	const description = useGuardedEdit(network);
 
@@ -89,28 +99,78 @@ export function OverviewHeader({
 		return { message: problem?.detail ?? fallback };
 	};
 
+	function refuseHere(why: string): never {
+		setLockRefusal(why);
+		throw new Error(why);
+	}
+
 	const rename = async (to: string) => {
+		const done = await holdHandover(
+			project,
+			name,
+			async () => {
+				await renameNow(to);
+				return true;
+			},
+			false,
+		);
+		if (done === undefined) refuseHere(writeRefusal(project, name));
+	};
+
+	const renameNow = async (to: string) => {
 		const refused = nameRefusal(to, otherNames, taken(to));
 		if (refused !== undefined) {
 			setTyped(to);
 			throw new Error(refused);
 		}
-		const renamed = await title.save({ name: to }, (error) =>
-			refusalOf(error, t`Could not rename the network. Try again.`, to),
+		const reservation = await reserveDraft(project, name, to);
+		if (reservation === "taken")
+			refuseHere(
+				t`Another tab has a network named ${to} open, so this one was not renamed.`,
+			);
+		if (reservation === "refused")
+			refuseHere(
+				t`This browser could not reserve the name ${to}, so the network was not renamed. Try again.`,
+			);
+		setLockRefusal(undefined);
+		const renamed = await holdUnload(
+			(async () => {
+				let saved: Network;
+				try {
+					saved = await title.save({ name: to }, (error) =>
+						refusalOf(error, t`Could not rename the network. Try again.`, to),
+					);
+				} catch (error) {
+					reservation.cancel();
+					throw error;
+				}
+				description.follow(saved);
+				queryClient.setQueryData(
+					getGetNetworkQueryKey(project, saved.name),
+					saved,
+				);
+				setTyped(undefined);
+				if (saved.name !== to) reservation.cancel();
+				await moveDraftOnRename(
+					project,
+					name,
+					saved.name,
+					saved.name === to ? reservation : unreserved,
+					saved.version_id ?? undefined,
+				);
+				return saved;
+			})(),
 		);
-		description.follow(renamed);
-		queryClient.setQueryData(
-			getGetNetworkQueryKey(project, renamed.name),
-			renamed,
-		);
-		setTyped(undefined);
-		await moveDraftOnRename(project, name, renamed.name);
-		const overview = "/projects/$project/networks/$name" as const;
+		let followed = false;
 		await followRename(
-			{ to: overview, params: { project, name } },
-			{ to: overview, params: { project, name: renamed.name } },
-			() => onRenamed?.(renamed.name),
+			{ to: NETWORK_OVERVIEW, params: { project, name } },
+			{ to: NETWORK_OVERVIEW, params: { project, name: renamed.name } },
+			() => {
+				followed = true;
+				onRenamed?.(renamed.name);
+			},
 		);
+		if (!followed) reservation.cancel();
 		removePath(queryClient, networkPath);
 		queryClient.removeQueries({
 			queryKey: getListRunsQueryKey({ project, network: name }),
@@ -125,9 +185,24 @@ export function OverviewHeader({
 	};
 
 	const describe = async (text: string) => {
-		const updated = await description.save({ description: text }, (error) =>
-			refusalOf(error, t`Could not save the description. Try again.`),
+		setDescribeRefusal(undefined);
+		const updated = await holdHandover(
+			project,
+			name,
+			async () => {
+				const saved = await description.save({ description: text }, (error) =>
+					refusalOf(error, t`Could not save the description. Try again.`),
+				);
+				announceSaved(project, name);
+				return saved;
+			},
+			false,
 		);
+		if (updated === undefined) {
+			const why = writeRefusal(project, name);
+			setDescribeRefusal(why);
+			throw new Error(why);
+		}
 		title.follow(updated);
 		queryClient.setQueryData(getGetNetworkQueryKey(project, name), updated);
 		for (const queryKey of [
@@ -156,7 +231,9 @@ export function OverviewHeader({
 	}, [asked]);
 
 	const titleRefusal =
-		title.refusal ?? (typedRefusal ? { message: typedRefusal } : undefined);
+		title.refusal ??
+		(typedRefusal ? { message: typedRefusal } : undefined) ??
+		(lockRefusal ? { message: lockRefusal } : undefined);
 
 	return (
 		<section className="flex min-w-0 flex-col gap-1">
@@ -169,6 +246,7 @@ export function OverviewHeader({
 				onCancel={() => {
 					title.end();
 					setTyped(undefined);
+					setLockRefusal(undefined);
 				}}
 				aria-label={t`Network name`}
 				className="-ms-2"
@@ -182,6 +260,7 @@ export function OverviewHeader({
 						}
 						onChange={(event) => {
 							title.dismiss();
+							setLockRefusal(undefined);
 							setTyped(event.target.value);
 						}}
 					/>
@@ -198,9 +277,18 @@ export function OverviewHeader({
 				readOnly={readOnly}
 				onSubmit={describe}
 				onBegin={description.begin}
-				onCancel={description.end}
-				onType={description.dismiss}
-				refusal={description.refusal}
+				onCancel={() => {
+					description.end();
+					setDescribeRefusal(undefined);
+				}}
+				onType={() => {
+					description.dismiss();
+					setDescribeRefusal(undefined);
+				}}
+				refusal={
+					description.refusal ??
+					(describeRefusal ? { message: describeRefusal } : undefined)
+				}
 				reloaded={description.reloaded?.description}
 				onReload={description.reload}
 			/>

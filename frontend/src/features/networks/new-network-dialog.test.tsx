@@ -263,9 +263,11 @@ test("a created network's page opens while the read of that network is still in 
 	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
 
 	// Assert
-	expect(
-		await screen.findByRole("heading", { level: 1, name: "Zonal 2030" }),
-	).toBeVisible();
+	await waitFor(() =>
+		expect(
+			screen.getByRole("heading", { level: 1, name: "Zonal 2030" }),
+		).toBeVisible(),
+	);
 	expect(pathOf(router)).toBe("/projects/vn/networks/Zonal 2030");
 	release();
 });

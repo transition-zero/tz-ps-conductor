@@ -1678,7 +1678,7 @@ test("a name the draft still holds under an entry is left out, not dropped", asy
 	]);
 });
 
-test("an import adds no row whose name another tab's rename took meanwhile", async () => {
+test("an import over another tab's write it has not heard of adds no row and keeps that write", async () => {
 	// Arrange
 	await open();
 	const dialog = await upload(CSV);
@@ -1703,11 +1703,8 @@ test("an import adds no row whose name another tab's rename took meanwhile", asy
 	);
 
 	// Assert
-	const entries = (await stored())?.entries ?? [];
-	expect(entries).toContainEqual(theirs);
-	expect(
-		entries.filter((each) => each.op === "create").map((each) => each.name),
-	).toEqual(["New C"]);
+	await act(async () => draftsSettled());
+	expect((await stored())?.entries).toEqual([theirs]);
 });
 
 test("the dialog keeps its file while the network moves past the rows, and Import waits for them", async () => {

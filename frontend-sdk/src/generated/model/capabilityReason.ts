@@ -54,7 +54,7 @@
  */
 
 /**
- * Why the capability is or is not available, as a fixed slug to match on. `configured`: the server's configuration chose it. `git-not-installed`: the configuration named no storage kind and git is not on the path, so the server keeps one version of each network. `storage-keeps-no-measures`: the storage the server runs on has nowhere to keep a run's measures yet.
+ * Why the capability is or is not available, as a fixed slug to match on. `configured`: the server's configuration chose it. `git-not-installed`: the configuration named no storage kind and git is not on the path, so the server keeps one version of each network. `storage-keeps-no-measures`: the storage the server runs on has nowhere to keep a run's measures yet. `invalid-config`: the server could not start the capability as its configuration sets it, so it started without it; `detail` names the error.
  */
 export type CapabilityReason = typeof CapabilityReason[keyof typeof CapabilityReason];
 
@@ -63,4 +63,5 @@ export const CapabilityReason = {
   configured: 'configured',
   'git-not-installed': 'git-not-installed',
   'storage-keeps-no-measures': 'storage-keeps-no-measures',
+  'invalid-config': 'invalid-config',
 } as const;

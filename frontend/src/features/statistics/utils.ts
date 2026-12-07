@@ -82,6 +82,40 @@ export function measuresQueryOptions(runId: string, query: MeasureQuery) {
 	});
 }
 
+export interface MeasureSeries {
+	runId: string;
+	measure: string;
+	label: string;
+	unit: string;
+	keys: readonly string[];
+	// The row's value under each of `keys`; none is null, as a filter cannot pick a gap.
+	group: readonly string[];
+	filters: StatisticsFilters;
+	name: string;
+}
+
+export const measureSeriesQueryOptions = ({
+	runId,
+	measure,
+	keys,
+	group,
+	filters,
+}: MeasureSeries) =>
+	measuresQueryOptions(runId, {
+		measures: [measure],
+		group_by: [...keys],
+		filters: {
+			...filters,
+			...Object.fromEntries(keys.map((key, at) => [key, [group[at] ?? ""]])),
+		},
+		over_time: true,
+	});
+
+export const MEASURE_COLUMN = "measure:";
+
+export const measureColumnId = (measure: string) =>
+	`${MEASURE_COLUMN}${measure}`;
+
 export const BY_COMPONENT = "component";
 export const BY_COMPONENT_TYPE = "component_type";
 
@@ -91,8 +125,6 @@ const KEY_LABELS: Readonly<Record<string, MessageDescriptor>> = {
 	[BY_COMPONENT_TYPE]: msg`Component type`,
 	carrier: msg`Carrier`,
 	bus: msg`Bus`,
-	bus0: msg`Bus 0`,
-	bus1: msg`Bus 1`,
 	nodes: msg`Node`,
 	techs: msg`Tech`,
 };
@@ -101,6 +133,12 @@ export const keyLabel = (i18n: I18n, key: string) => {
 	const known = Object.hasOwn(KEY_LABELS, key) ? KEY_LABELS[key] : undefined;
 	return known === undefined ? inWords(key) : i18n._(known);
 };
+
+// A branch's ends: too fine to group or filter by, beside its own bus.
+const LEFT_OUT = new Set(["bus0", "bus1"]);
+
+export const offeredKeys = (measureKeys: readonly string[]) =>
+	measureKeys.filter((key) => !LEFT_OUT.has(key));
 
 export const groupings = (measureKeys: readonly string[]) => [
 	BY_COMPONENT,
@@ -132,7 +170,12 @@ export function grouping(
 
 export function cardGroupings(measureKeys: readonly string[]) {
 	const first = grouping(measureKeys, undefined);
-	return [...new Set([first, BY_COMPONENT_TYPE, ...measureKeys, BY_COMPONENT])];
+	return [...new Set([first, BY_COMPONENT_TYPE, ...measureKeys])];
+}
+
+export function tabGroupings(measureKeys: readonly string[]) {
+	const first = grouping(measureKeys, undefined);
+	return [...new Set([first, BY_COMPONENT_TYPE, BY_COMPONENT, ...measureKeys])];
 }
 
 /** The keys a grouping reads by: a component is named within its type. */
@@ -141,16 +184,95 @@ export const groupKeys = (grouped: string) =>
 
 export type StatisticsFilters = Record<string, string[]>;
 
+// A row's measure over time, open beside the table: the row by its value under each
+// of the grouping's keys.
+export interface StatisticsSeriesSearch {
+	measure: string;
+	row: string[];
+}
+
 export interface StatisticsSearch {
 	group?: string;
+	series?: StatisticsSeriesSearch;
+	filter?: StatisticsFilters;
+}
+
+const isSeriesSearch = (value: unknown): value is StatisticsSeriesSearch =>
+	typeof value === "object" &&
+	value !== null &&
+	"measure" in value &&
+	typeof value.measure === "string" &&
+	"row" in value &&
+	Array.isArray(value.row) &&
+	value.row.every((each) => typeof each === "string");
+
+/**
+ * The unit of the measure `series` names, when the table holds its row with a total
+ * and the measure runs over time: what a cell offers as a series.
+ */
+export function seriesUnit(
+	measures: RunMeasures,
+	keys: readonly string[],
+	{ measure, row }: StatisticsSeriesSearch,
+): string | undefined {
+	const held = measures.measures.find(({ name }) => name === measure);
+	if (
+		held === undefined ||
+		!held.dimensions.includes("time") ||
+		row.length !== keys.length
+	)
+		return undefined;
+	const found = held.rows.some(
+		({ group, total }) =>
+			total != null && keys.every((key, at) => group[key] === row[at]),
+	);
+	return found ? held.unit : undefined;
+}
+
+export const sameRow = (
+	series: MeasureSeries,
+	keys: readonly string[],
+	{ measure, row }: StatisticsSeriesSearch,
+) =>
+	series.measure === measure &&
+	series.keys.length === keys.length &&
+	series.keys.every((each, at) => each === keys[at]) &&
+	series.group.length === row.length &&
+	series.group.every((each, at) => each === row[at]);
+
+export const sameSeries = (
+	a: MeasureSeries | undefined,
+	b: MeasureSeries | undefined,
+) => JSON.stringify(a) === JSON.stringify(b);
+
+function filtersOf(value: unknown): StatisticsFilters | undefined {
+	if (typeof value !== "object" || value === null || Array.isArray(value))
+		return undefined;
+	const kept = Object.entries(value).filter(
+		(entry): entry is [string, string[]] =>
+			Array.isArray(entry[1]) &&
+			entry[1].length > 0 &&
+			entry[1].every((each) => typeof each === "string"),
+	);
+	return kept.length === 0 ? undefined : Object.fromEntries(kept);
 }
 
 export function validateStatisticsSearch(
 	search: Record<string, unknown>,
 ): StatisticsSearch {
-	return typeof search.group === "string" && search.group !== ""
-		? { group: search.group }
-		: {};
+	const group =
+		typeof search.group === "string" && search.group !== ""
+			? search.group
+			: undefined;
+	const filter = filtersOf(search.filter);
+	return {
+		...(group !== undefined && { group }),
+		...(filter !== undefined && { filter }),
+		...(group !== undefined &&
+			isSeriesSearch(search.series) && {
+				series: { measure: search.series.measure, row: search.series.row },
+			}),
+	};
 }
 
 type Group = (string | null)[];
