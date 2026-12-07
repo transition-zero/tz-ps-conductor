@@ -11,7 +11,10 @@ import {
 	queryRunMeasures,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { RUN_POLL_MS } from "@/features/runs/constants";
-import { isClientError } from "@/lib/errors";
+import { isClientError, problemOf } from "@/lib/errors";
+
+export const isResultsExpired = (error: unknown) =>
+	problemOf(error)?.type === "/problems/results-expired";
 
 // A Store's capacity is its energy capacity, in MWh, so it has none of the capacity measures.
 export function isOffered(measure: string, componentType: string) {
@@ -127,6 +130,11 @@ export function grouping(
 	);
 }
 
+export function cardGroupings(measureKeys: readonly string[]) {
+	const first = grouping(measureKeys, undefined);
+	return [...new Set([first, BY_COMPONENT_TYPE, ...measureKeys, BY_COMPONENT])];
+}
+
 /** The keys a grouping reads by: a component is named within its type. */
 export const groupKeys = (grouped: string) =>
 	grouped === BY_COMPONENT ? [BY_COMPONENT_TYPE, BY_COMPONENT] : [grouped];
@@ -192,3 +200,16 @@ export function tabulate({ group_by: keys, measures }: RunMeasures): {
 			})),
 	};
 }
+
+export type AddCustomStatisticPlace = "card" | "tab";
+
+export const ADD_CUSTOM_STATISTIC_PLACE = "data-add-custom-statistic";
+
+export const addCustomStatisticButton = (
+	place: AddCustomStatisticPlace | null,
+) =>
+	place === null
+		? null
+		: document.querySelector<HTMLElement>(
+				`[${ADD_CUSTOM_STATISTIC_PLACE}="${place}"]`,
+			);

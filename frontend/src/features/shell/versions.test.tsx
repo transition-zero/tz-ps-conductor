@@ -10,6 +10,7 @@ import {
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -58,6 +59,7 @@ function capabilities(networkHistory: boolean) {
 }
 
 beforeEach(() => {
+	overviewReads();
 	versions = TITLES.map((title, index) => version(index + 1, title));
 	versionReads = 0;
 	networkReads = 0;

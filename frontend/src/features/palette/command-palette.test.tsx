@@ -31,6 +31,7 @@ import {
 import { gridTestId } from "@/components/data-grid/testing";
 import { draftsSettled, updateDraft } from "@/features/drafts/store";
 import { arrange, NETWORK } from "@/test/components";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	fireEvent,
@@ -74,6 +75,7 @@ const PROJECTS = [
 );
 
 beforeEach(() => {
+	overviewReads();
 	server.use(
 		getGetProjectMockHandler(
 			({ params }) =>

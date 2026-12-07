@@ -51,6 +51,7 @@ import {
 	serveMap,
 	serveNetwork,
 } from "@/test/network-map";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	fireEvent,
@@ -162,6 +163,7 @@ let listed: URL[] = [];
 
 beforeEach(() => {
 	listed = serveNetwork({ fields: FIELDS, rows: ROWS });
+	overviewReads();
 	serveMap(SMALL);
 });
 

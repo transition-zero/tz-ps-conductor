@@ -4,6 +4,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { expect, test, vi } from "vitest";
 import { NETWORK, networkMap, serveMap } from "@/test/network-map";
+import { overviewReads } from "@/test/overview-reads";
 import { renderWithRouter, screen, within } from "@/test/render";
 import { server } from "@/test/server";
 
@@ -14,6 +15,7 @@ vi.mock("@/features/map/map-canvas", () => {
 
 test("a map chunk that fails to load leaves the Network card its counts, and the rest of the Overview", async () => {
 	// Arrange
+	overviewReads();
 	serveMap(networkMap({ buses: [{ name: "North", x: 10, y: 54 }] }));
 	server.use(
 		getGetNetworkMockHandler(() =>
