@@ -859,3 +859,28 @@ def test_a_keyed_retry_that_names_another_network_is_a_different_request(
     # Act, Assert
     with pytest.raises(IdempotencyConflictError):
         stored.run(base=NetworkRef(project=RUN_PROJECT, name="other"), idempotency_key="other-8")
+
+
+def test_a_keyed_retry_after_a_swap_of_two_network_names_answers_the_first_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """An inherited value comes in under the name its network has now, so the comparison must
+    not read it through the renames a second time: a name that one rename freed and another
+    took would move the value to a third network."""
+    # Arrange
+    stored = _store(workflows)
+    other = Network(name="other", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    other.project_name = RUN_PROJECT
+    other.add_component("Bus", "bus")
+    other.save(title="v1")
+    earlier = get_finished_run(stored.run(base=base))
+    started = get_finished_run(stored.run_from(earlier, "save", idempotency_key="swap-9"))
+    project = Project.get(RUN_PROJECT)
+    project.rename_network("other", "third")
+    project.rename_network(_NETWORK, "other")
+
+    # Act
+    retried = stored.run_from(earlier, "save", idempotency_key="swap-9")
+
+    # Assert
+    assert retried.run_id == started.run_id

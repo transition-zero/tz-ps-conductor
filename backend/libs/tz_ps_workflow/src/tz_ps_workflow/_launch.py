@@ -528,16 +528,22 @@ class _ValueComparison:
         """A ``NetworkRef`` the caller gives with no version is the same value whatever
         version the start pinned. One that names a version is part of the request, because a
         run from a step can ask for a version that is not the network's current one."""
-        if self._read_key(name, stored) != self._read_key(name, asked):
+        if all(_build_comparable_value(asked) != key for key in self._read_keys(name, stored)):
             return False
         version = _read_version(asked)
         return version is None or version == _read_version(stored)
 
-    def _read_key(self, name: str, value: object) -> object:
-        comparable = _build_comparable_value(value)
-        key = _read_network_key(value) if _is_network_value(self.graph, name) else None
+    def _read_keys(self, name: str, stored: object) -> tuple[object, ...]:
+        """The key the first start stored, and the key that network has now where a rename
+        moved it. Both, because a retry can name it either way, and an inherited value comes
+        in under the name it has now: reading that name through the renames again would move
+        it to the network that took the name this one left."""
+        comparable = _build_comparable_value(stored)
+        key = _read_network_key(stored) if _is_network_value(self.graph, name) else None
         current = None if key is None else self.timeline.find_current_key(key, as_of=self.as_of)
-        return comparable if current is None else (current.project, current.name)
+        if current is None:
+            return (comparable,)
+        return (comparable, (current.project, current.name))
 
 
 def _read_version(value: object) -> str | None:
