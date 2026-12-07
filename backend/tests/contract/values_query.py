@@ -1157,6 +1157,40 @@ def test_a_reference_through_a_step_answers_the_unit_of_the_attribute_it_reaches
     assert answer["unit"] == "kV"
 
 
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "sum(Generator.capital_cost)",
+        "mean(Generator.capital_cost)",
+        "max(abs(-Generator.capital_cost))",
+    ],
+)
+def test_a_function_that_keeps_its_argument_s_unit_answers_that_unit(
+    inputs: TestClient, expression: str
+) -> None:
+    # Act
+    answer = _answer(inputs, {"expression": expression})
+
+    # Assert
+    assert answer["unit"] == "currency/MW"
+
+
+def test_a_sum_over_components_keeps_the_unit_of_a_series(inputs: TestClient) -> None:
+    # Act
+    answer = _answer(inputs, {"expression": "sum(Generator.p_max_pu, over=components)"})
+
+    # Assert
+    assert answer["unit"] == "per unit"
+
+
+def test_a_sum_over_time_answers_no_unit(inputs: TestClient) -> None:
+    # Act
+    answer = _answer(inputs, {"expression": "sum(Generator.p_max_pu)"})
+
+    # Assert
+    assert answer["unit"] is None
+
+
 @pytest.mark.calliope
 def test_a_key_a_calliope_tech_node_inherits_from_its_tech_reads_as_the_engine_reads_it(
     client: TestClient,

@@ -17,6 +17,7 @@ from tz_ps_expression_sql import (
     build_aggregate_plan,
 )
 from tz_ps_expressions import (
+    COMPONENTS,
     Call,
     Comparison,
     Expression,
@@ -121,6 +122,8 @@ _IDENTITY_KEYS = (COMPONENT_KEY, COMPONENT_TYPE_KEY)
 _INHERITING_FRAMEWORKS = frozenset({"calliope"})
 """Where a component's attribute can come from another component, as a Calliope TechNode
 reads its Tech's, which storage does not."""
+
+_UNIT_KEEPING = frozenset({"sum", "mean", "min", "max", "abs"})
 
 
 ReadAggregate = Callable[[AggregatePlan], ExpressionAggregate]
@@ -931,6 +934,18 @@ def _find_unit(expression: Expression, values: VersionValues, framework: str) ->
     measure = _find_measure_call(expression, values.framework, with_built_ins=True)
     if measure is not None:
         return measure.unit
+    if isinstance(expression, Negation):
+        return _find_unit(expression.operand, values, framework)
+    if isinstance(expression, Call) and expression.function in _UNIT_KEEPING:
+        argument = expression.arguments[0]
+        # A sum over timesteps weights each by its hours, so MW becomes energy.
+        if (
+            expression.function == "sum"
+            and expression.over != COMPONENTS
+            and build_derived_shape(argument, values, values.framework).has_time
+        ):
+            return None
+        return _find_unit(argument, values, framework)
     if not isinstance(expression, Quantity):
         return None
     parameter = _find_parameter(_find_owner(expression, values), expression.attribute, framework)
