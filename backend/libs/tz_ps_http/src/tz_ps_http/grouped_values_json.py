@@ -41,25 +41,6 @@ def write_grouped_values_json(grouped: GroupedValues) -> bytes:
     return b"".join(written)
 
 
-def write_problem_json(problem: schemas.Error) -> bytes:
-    return problem.model_dump_json(exclude_unset=True).encode()
-
-
-def write_results_json(version_id: str, results: Sequence[tuple[bytes, bytes]]) -> bytes:
-    """``results`` holds each result's written values and problem, ``null`` for the absent."""
-    members = [
-        b'{"grouped_values":' + values + b',"problem":' + problem + b"}"
-        for values, problem in results
-    ]
-    return (
-        b'{"version_id":'
-        + json.dumps(version_id).encode()
-        + b',"results":['
-        + b",".join(members)
-        + b"]}"
-    )
-
-
 def _write_series_list(series: Sequence[GroupedSeries]) -> bytes:
     return b"[" + b",".join(_write_series(one) for one in series) + b"]"
 

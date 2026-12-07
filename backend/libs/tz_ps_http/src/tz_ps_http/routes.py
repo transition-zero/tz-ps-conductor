@@ -215,7 +215,7 @@ from tz_ps_conductor.release import get_release
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_read import NetworkSeriesRead
 from tz_ps_conductor.update_check import UpdatesConfig, find_newer_release
-from tz_ps_conductor.value_queries import MAX_BATCH_QUERIES, GroupedValuesResult, PlannedRead
+from tz_ps_conductor.value_queries import PlannedRead
 from tz_ps_conductor.version_comparison import (
     ComparedComponent,
     ComparedSeries,
@@ -253,11 +253,7 @@ from tz_ps_http.errors import (
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
 )
-from tz_ps_http.grouped_values_json import (
-    write_grouped_values_json,
-    write_problem_json,
-    write_results_json,
-)
+from tz_ps_http.grouped_values_json import write_grouped_values_json
 from tz_ps_http.measures import (
     build_run_measures,
     build_run_values_query,
@@ -270,7 +266,6 @@ from tz_ps_http.multipart import (
     open_file_part,
     open_leading_and_streamed_parts,
 )
-from tz_ps_http.problems import build_located_problem_body, log_problem
 from tz_ps_http.results import (
     build_component_outputs,
     build_constraint_results,
@@ -1127,67 +1122,6 @@ def query_network_values(
     written = Response(write_grouped_values_json(grouped), media_type="application/json")
     _set_etag(written, grouped.version_id)
     return written
-
-
-@router.post(
-    "/projects/{project}/networks/{name}/values:batch",
-    operation_id="query_network_values_batch",
-    response_model=schemas.GroupedValuesResults,
-    # A problem leaves out the members its document does not carry, as it does alone.
-    response_model_exclude_unset=True,
-    responses=schemas.build_problem_responses(404, 422),
-    tags=["networks"],
-    description=(
-        "Answers each of `queries` as `values:query` answers it alone, in order, from one "
-        "read of the version. A query refused alone answers its problem document in place "
-        f"of its values, and the others still answer. At most {MAX_BATCH_QUERIES} queries. "
-        "Writes nothing."
-    ),
-)
-def query_network_values_batch(
-    project: ProjectSegment,
-    name: NetworkNameSegment,
-    body: schemas.ValueQueryBatch,
-    projects: ProjectsDep,
-    request: Request,
-    version: VersionQuery = None,
-) -> Response:
-    batch = projects.get(project).read_grouped_values_batch(
-        name, [_build_value_query(query) for query in body.queries], version_id=version
-    )
-    _log_refusals(batch.results)
-    correlation_id = get_correlation_id(request)
-    results = [
-        _write_grouped_values_result(result, correlation_id, f"body.queries.{index}")
-        for index, result in enumerate(batch.results)
-    ]
-    written = Response(write_results_json(batch.version_id, results), media_type="application/json")
-    _set_etag(written, batch.version_id)
-    return written
-
-
-def _log_refusals(results: Sequence[GroupedValuesResult]) -> None:
-    for result in results:
-        if result.refusal is not None:
-            log_problem(result.refusal)
-
-
-def _write_grouped_values_result(
-    result: GroupedValuesResult, correlation_id: str, location: str
-) -> tuple[bytes, bytes]:
-    grouped, refusal = result.grouped, result.refusal
-    return (
-        b"null" if grouped is None else write_grouped_values_json(grouped),
-        b"null"
-        if refusal is None
-        else write_problem_json(_build_located_problem(refusal, correlation_id, location)),
-    )
-
-
-def _build_located_problem(refusal: Exception, correlation_id: str, location: str) -> schemas.Error:
-    return schemas.Error.model_validate(
-        build_located_problem_body(refusal, correlation_id, location)
-    )
 
 
 def _build_value_query(body: schemas.ValueQuery) -> ValueQuery:

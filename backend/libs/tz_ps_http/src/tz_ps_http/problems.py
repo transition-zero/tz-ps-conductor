@@ -486,11 +486,7 @@ class Problem:
         logger.log(level, "%s %s: %s", self.status, self.slug, detail)
 
     def build_document(self, detail: str, correlation_id: str, **members: Any) -> JSONResponse:
-        body = self.build_body(detail, correlation_id, **members)
-        return JSONResponse(status_code=self.status, content=body, media_type=PROBLEM_JSON)
-
-    def build_body(self, detail: str, correlation_id: str, **members: Any) -> dict[str, Any]:
-        return {
+        body = {
             "type": f"/problems/{self.slug}",
             "title": self.title,
             "status": self.status,
@@ -499,6 +495,7 @@ class Problem:
             "instance": f"urn:uuid:{correlation_id}",
             **members,
         }
+        return JSONResponse(status_code=self.status, content=body, media_type=PROBLEM_JSON)
 
 
 # Each of the four means one thing to a modeller: this server does not have the step.
@@ -805,36 +802,3 @@ def find_problem(error: Exception) -> Problem | None:
 
 def build_location(loc: tuple[Any, ...]) -> str:
     return ".".join(str(part) for part in loc)
-
-
-def build_located_problem_body(
-    error: Exception, correlation_id: str, location: str
-) -> dict[str, Any]:
-    """``error``'s problem document, with each location under ``body`` moved under
-    ``location``. An error no problem maps is raised again."""
-    problem = _get_problem(error)
-    members = problem.members(error)
-    if "errors" in members:
-        members["errors"] = [_build_moved_error(held, location) for held in members["errors"]]
-    return problem.build_body(problem.detail(error), correlation_id, **members)
-
-
-def log_problem(error: Exception) -> None:
-    """The line the problem's own response would log. An error no problem maps is raised
-    again."""
-    problem = _get_problem(error)
-    problem.log(problem.detail(error) if problem.log_detail is None else problem.log_detail(error))
-
-
-def _get_problem(error: Exception) -> Problem:
-    problem = find_problem(error)
-    if problem is None:
-        raise error
-    return problem
-
-
-def _build_moved_error(error: dict[str, Any], location: str) -> dict[str, Any]:
-    held: str = error["location"]
-    if held == "body" or held.startswith("body."):
-        return {**error, "location": location + held.removeprefix("body")}
-    return error

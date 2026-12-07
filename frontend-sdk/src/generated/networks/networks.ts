@@ -96,7 +96,6 @@ import type {
   GetNetworkSeriesParams,
   GetNetworkSnapshotWeightingsParams,
   GroupedValues,
-  GroupedValuesResults,
   ListAllNetworksParams,
   ListNetworkVersionsParams,
   Network,
@@ -117,7 +116,6 @@ import type {
   NetworkVersion,
   NetworkVersionComparison,
   NetworkVersionPage,
-  QueryNetworkValuesBatchParams,
   QueryNetworkValuesParams,
   SeriesCsvSelection,
   SeriesPatch,
@@ -127,7 +125,6 @@ import type {
   TimestepsSliceWrite,
   UpdateNetworkSeriesParams,
   ValueQuery,
-  ValueQueryBatch,
   VersionRestore,
   WriteNetworkSeriesItemParams
 } from '../model';
@@ -2042,103 +2039,6 @@ export const useQueryNetworkValues = <TError = ErrorType<Error>,
         TContext
       > => {
       return useMutation(getQueryNetworkValuesMutationOptions(options), queryClient);
-    }
-    export const getQueryNetworkValuesBatchUrl = (project: string,
-    name: string,
-    params?: QueryNetworkValuesBatchParams,) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/values:batch?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/values:batch`
-}
-
-/**
- * Answers each of `queries` as `values:query` answers it alone, in order,
- * from one read of the version. Writes nothing.
- *
- * A query refused alone, such as a formula the language refuses, a query
- * too large or a result the version does not hold, answers its problem
- * document in place of its values, and the others still answer.
- * @summary Answer several value queries from one read of the version.
- */
-export const queryNetworkValuesBatch = async (project: string,
-    name: string,
-    valueQueryBatch: ValueQueryBatch,
-    params?: QueryNetworkValuesBatchParams, options?: Parameters<typeof customFetch>[1]): Promise<GroupedValuesResults> => {
-
-  return customFetch<GroupedValuesResults>(getQueryNetworkValuesBatchUrl(project,name,params),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(valueQueryBatch)
-  }
-);}
-
-
-
-
-
-export const getQueryNetworkValuesBatchMutationKey = () => ['queryNetworkValuesBatch'] as const;
-
-export const getQueryNetworkValuesBatchMutationOptions = <TError = ErrorType<Error>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof queryNetworkValuesBatch>>, TError,QueryNetworkValuesBatchMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof queryNetworkValuesBatch>>, TError,QueryNetworkValuesBatchMutationVariables, TContext> => {
-
-const mutationKey = getQueryNetworkValuesBatchMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof queryNetworkValuesBatch>>, QueryNetworkValuesBatchMutationVariables> = (props) => {
-          const {project,name,data,params} = props ?? {};
-
-          return  queryNetworkValuesBatch(project,name,data,params,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type QueryNetworkValuesBatchMutationResult = NonNullable<Awaited<ReturnType<typeof queryNetworkValuesBatch>>>
-    export type QueryNetworkValuesBatchMutationBody = ValueQueryBatch
-    export type QueryNetworkValuesBatchMutationError = ErrorType<Error>
-    export type QueryNetworkValuesBatchMutationVariables = {project: string;name: string;data: ValueQueryBatch;params?: QueryNetworkValuesBatchParams}
-
-    /**
- * Answers each of `queries` as `values:query` answers it alone, in order,
- * from one read of the version. Writes nothing.
- *
- * A query refused alone, such as a formula the language refuses, a query
- * too large or a result the version does not hold, answers its problem
- * document in place of its values, and the others still answer.
- * @summary Answer several value queries from one read of the version.
- */
-export const useQueryNetworkValuesBatch = <TError = ErrorType<Error>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof queryNetworkValuesBatch>>, TError,QueryNetworkValuesBatchMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof queryNetworkValuesBatch>>,
-        TError,
-        QueryNetworkValuesBatchMutationVariables,
-        TContext
-      > => {
-      return useMutation(getQueryNetworkValuesBatchMutationOptions(options), queryClient);
     }
     export const getSliceNetworkTimestepsUrl = (project: string,
     name: string,) => {

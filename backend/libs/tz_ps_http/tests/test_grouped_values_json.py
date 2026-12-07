@@ -4,7 +4,7 @@ from dataclasses import asdict
 import numpy as np
 import pytest
 from tz_ps_http import schemas
-from tz_ps_http.grouped_values_json import write_grouped_values_json, write_results_json
+from tz_ps_http.grouped_values_json import write_grouped_values_json
 from tz_ps_models import (
     Aggregate,
     GroupedColumn,
@@ -68,17 +68,3 @@ def test_a_number_is_written_as_python_writes_it() -> None:
 
     # Assert
     assert b'"values":[0.1,1e+20,0.3333333333333333,5e-324]' in written
-
-
-def test_a_batch_writes_each_result_in_order() -> None:
-    # Act
-    written = write_results_json("v1", [(b"null", b'{"status":422}'), (b"{}", b"null")])
-
-    # Assert
-    assert json.loads(written) == {
-        "version_id": "v1",
-        "results": [
-            {"grouped_values": None, "problem": {"status": 422}},
-            {"grouped_values": {}, "problem": None},
-        ],
-    }

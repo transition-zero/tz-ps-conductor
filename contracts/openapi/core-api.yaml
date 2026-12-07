@@ -1942,46 +1942,6 @@ components:
           default: false
           description: Whether the groups left out combine into one more group.
 
-    ValueQueryBatch:
-      type: object
-      additionalProperties: false
-      required: [queries]
-      properties:
-        queries:
-          type: array
-          items: {$ref: '#/components/schemas/ValueQuery'}
-          description: >-
-            Each as `values:query` takes it. At most 64; more answer 422
-            (`/problems/validation-failed`).
-
-    GroupedValuesResults:
-      type: object
-      required: [version_id, results]
-      properties:
-        version_id: {type: string, description: The version every query read.}
-        results:
-          type: array
-          items: {$ref: '#/components/schemas/GroupedValuesResult'}
-          description: One for each query, in order.
-
-    GroupedValuesResult:
-      type: object
-      required: [grouped_values, problem]
-      properties:
-        grouped_values:
-          oneOf:
-            - $ref: '#/components/schemas/GroupedValues'
-            - type: 'null'
-          description: Null where `problem` says why the query answered none.
-        problem:
-          oneOf:
-            - $ref: '#/components/schemas/Error'
-            - type: 'null'
-          description: >-
-            The problem document the query answers when sent alone to
-            `values:query`, with each location in `errors` under
-            `body.queries.{index}`.
-
     GroupedValues:
       type: object
       required:
@@ -7274,55 +7234,6 @@ paths:
           description: |
             The formula reads a measure and this server keeps none
             (`/problems/measures-not-kept`).
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-
-  /projects/{project}/networks/{name}/values:batch:
-    parameters:
-      - $ref: '#/components/parameters/ProjectName'
-      - $ref: '#/components/parameters/NetworkName'
-    post:
-      tags: [networks]
-      operationId: query_network_values_batch
-      summary: Answer several value queries from one read of the version.
-      description: |
-        Answers each of `queries` as `values:query` answers it alone, in order,
-        from one read of the version. Writes nothing.
-
-        A query refused alone, such as a formula the language refuses, a query
-        too large or a result the version does not hold, answers its problem
-        document in place of its values, and the others still answer.
-      parameters:
-        - name: version
-          in: query
-          required: false
-          schema: {type: string}
-          description: The version to read. Left out, the current version.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/ValueQueryBatch'}
-      responses:
-        '200':
-          description: One result for each query.
-          headers:
-            ETag: {$ref: '#/components/headers/ETag'}
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/GroupedValuesResults'}
-        '404':
-          description: |
-            Project, network or version not found (`project-not-found`,
-            `network-not-found`, `version-not-found`).
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '422':
-          description: |
-            The body is not valid (`/problems/validation-failed`), such as more
-            than 64 queries.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

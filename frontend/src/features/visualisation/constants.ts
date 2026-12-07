@@ -17,8 +17,6 @@ export const NARROW_CARD = 28;
 export const FOLDED_CARD = 42;
 export const APPLIED_TINT = 1200;
 export const RUNNING_CHARTS = 2;
-// The server's MAX_BATCH_QUERIES: `values:batch` refuses a request that holds more.
-export const QUERIES_PER_BATCH = 64;
 // How long the value picker and the number box wait after the last change before they save.
 export const FILTER_PAUSE = 300;
 // How long the page waits after the last change to a dashboard before it saves, so a

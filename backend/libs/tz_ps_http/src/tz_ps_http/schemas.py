@@ -1677,26 +1677,6 @@ class GroupedValues(BaseModel):
     columns: list[GroupedColumn]
 
 
-class ValueQueryBatch(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    queries: list[ValueQuery]
-
-
-class GroupedValuesResult(BaseModel):
-    grouped_values: GroupedValues | None
-    """Null where ``problem`` says why the query answered none."""
-    problem: Error | None
-    """The problem document the query would answer alone, with each location under
-    ``body.queries.{index}``."""
-
-
-class GroupedValuesResults(BaseModel):
-    version_id: str
-    results: list[GroupedValuesResult]
-    """One for each query, in order."""
-
-
 class PreviewedComponent(BaseModel):
     component_type: str
     component: str
