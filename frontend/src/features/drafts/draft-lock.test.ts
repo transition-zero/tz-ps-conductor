@@ -2284,7 +2284,7 @@ test("a rename held with no claim whose lock is stolen while it reserves the new
 			releaseWrites();
 			return reserving;
 		},
-		true,
+		"moves",
 	);
 
 	// Act
@@ -2350,7 +2350,7 @@ test("a network made under a name renamed to and away from within its hold's ten
 				if (typeof reservation === "string") throw new Error(reservation);
 				await moveDraftOnRename("p", from, to, reservation);
 			},
-			true,
+			"moves",
 		);
 	}
 
@@ -3682,7 +3682,7 @@ test("a move held with no claim whose lock another tab steals while it fences is
 	const releaseWrites = holdIndexedDbWrites();
 	onTestFinished(releaseWrites);
 	const work = vi.fn(async () => "moved");
-	const held = holdNetwork("p", "n", work, true);
+	const held = holdNetwork("p", "n", work, "moves");
 	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
 
 	// Act
@@ -3712,7 +3712,7 @@ test("a move held with no claim whose lock another tab steals while it reads the
 	const releaseReads = holdIndexedDbReads();
 	onTestFinished(releaseReads);
 	const work = vi.fn(async () => "moved");
-	const held = holdNetwork("p", "n", work, true);
+	const held = holdNetwork("p", "n", work, "moves");
 	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
 
 	// Act
@@ -3743,7 +3743,7 @@ test("a claim this tab opens while a move held with no claim fences stays a read
 	await loadDraft("p", "n");
 	const releaseWrites = holdIndexedDbWrites();
 	onTestFinished(releaseWrites);
-	const held = holdNetwork("p", "n", async () => "moved", true);
+	const held = holdNetwork("p", "n", async () => "moved", "moves");
 	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
 	let releaseOther = () => {};
 	void anotherTab().locks.request(
@@ -3779,7 +3779,7 @@ test("a claim granted while a move held with no claim still runs, after another 
 			new Promise<string>((resolve) => {
 				finish = () => resolve("moved");
 			}),
-		true,
+		"moves",
 	);
 	await waitFor(() => expect(draftAccess("p", "n")).toBe("writer"));
 	let releaseOther = () => {};

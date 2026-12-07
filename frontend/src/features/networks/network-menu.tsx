@@ -75,7 +75,7 @@ export function NetworkMenu({
 	const { project, name } = network;
 
 	const rename = async (to: string) => {
-		const held = await holdNetwork(project, name, () => renameNow(to), true);
+		const held = await holdNetwork(project, name, () => renameNow(to), "moves");
 		return held.ran ? held.value : held.why;
 	};
 
@@ -124,7 +124,7 @@ export function NetworkMenu({
 	};
 
 	const remove = async () => {
-		const held = await holdNetwork(project, name, () => removeNow());
+		const held = await holdNetwork(project, name, () => removeNow(), "deletes");
 		return held.ran ? held.value : held.why;
 	};
 

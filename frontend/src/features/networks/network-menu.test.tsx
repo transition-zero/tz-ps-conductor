@@ -561,6 +561,28 @@ test("a delete from the list while another tab has the network open is not sent,
 	expect(deleted).toBe(0);
 });
 
+test("a delete from the list while a hidden tab has the network open is not sent, and says so", async () => {
+	// Arrange
+	let deleted = 0;
+	server.use(
+		getDeleteNetworkMockHandler(() => {
+			deleted += 1;
+		}),
+	);
+	holdElsewhere("conductor.present/gb/base/hidden");
+	await openItem("Delete…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete base?" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	expect(await dialog.findByText("Another tab has base open.")).toBeVisible();
+	expect(deleted).toBe(0);
+});
+
 test("a rename from the list holds the network's lock while it is sent", async () => {
 	// Arrange
 	let heldWhenSent: boolean | undefined;

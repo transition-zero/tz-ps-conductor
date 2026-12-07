@@ -103,14 +103,18 @@ export function DeleteNetworksBar({
 			const left = new Map<string, "open" | "busy" | "other">();
 			const settled = await Promise.allSettled(
 				chosen.map(async ({ project, name }) => {
-					const held = await holdNetwork(project, name, () =>
-						deleteNetwork.mutateAsync({ project, name }).then(
-							() => true,
-							(error: unknown) => {
-								if (!isApiNotFound(error)) throw error;
-								return false;
-							},
-						),
+					const held = await holdNetwork(
+						project,
+						name,
+						() =>
+							deleteNetwork.mutateAsync({ project, name }).then(
+								() => true,
+								(error: unknown) => {
+									if (!isApiNotFound(error)) throw error;
+									return false;
+								},
+							),
+						"deletes",
 					);
 					if (held.ran) return held.value;
 					left.set(`${project}/${name}`, held.reason);

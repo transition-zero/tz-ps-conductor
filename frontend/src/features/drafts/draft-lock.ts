@@ -1022,15 +1022,16 @@ function answerWhileHeld(key: string): () => void {
  * Runs `work`, a write on the network, as its writer. Where this tab claims the network
  * it runs as `holdHandover` does, and only while this tab still writes it. Elsewhere,
  * as from the project's list of networks, it holds the network's lock for the work's
- * length, and refuses while another tab holds it; with `movesDraft`, as a rename's
- * move does, it also fences the draft and writes it as the writer would. Without Web
- * Locks it runs.
+ * length, and refuses while another tab holds it. A move, as a rename's, also fences
+ * the draft and writes it as the writer would. A delete also refuses while another tab
+ * has the network open, as a hidden reader that holds no lock would become the writer
+ * of the deleted network. Without Web Locks it runs.
  */
 export async function holdNetwork<T>(
 	project: string,
 	network: string,
 	work: () => Promise<T>,
-	movesDraft = false,
+	how: "writes" | "moves" | "deletes" = "writes",
 ): Promise<Held<T>> {
 	const key = draftKey(project, network);
 	const manager = locks();
@@ -1077,13 +1078,18 @@ export async function holdNetwork<T>(
 	let stopAnswering = () => {};
 	const hold = async (lock: Lock | null): Promise<Held<T>> => {
 		if (lock === null) return elsewhere;
+		if (how === "deletes") {
+			const open = await openElsewhere(manager, [`${presenceName(key)}/`]);
+			if (open === undefined) return unchecked;
+			if (open) return elsewhere;
+		}
 		const end = answerWhileHeld(key);
 		const asked = holding.get(key);
 		stopAnswering = () => {
 			if (holding.get(key) === asked) holding.delete(key);
 		};
 		try {
-			if (!movesDraft) return { ran: true, value: await work() };
+			if (how !== "moves") return { ran: true, value: await work() };
 			let current = true;
 			const fenced = await takeDraftWrites(
 				project,
@@ -1155,6 +1161,27 @@ export async function holdNetwork<T>(
 	}
 }
 
+// Whether another tab holds or asks for a lock named with one of `prefixes`; undefined
+// where the browser could not say.
+async function openElsewhere(
+	manager: LockManager,
+	prefixes: readonly string[],
+): Promise<boolean | undefined> {
+	try {
+		const [{ held = [], pending = [] }, here] = await Promise.all([
+			manager.query(),
+			selfId(manager),
+		]);
+		return [...held, ...pending].some(
+			(each) =>
+				prefixes.some((prefix) => each.name?.startsWith(prefix)) &&
+				each.clientId !== here,
+		);
+	} catch {
+		return undefined;
+	}
+}
+
 /**
  * Runs `work`, a rename of the project, holding the lock of each network of it that has
  * a draft here, as `holdNetwork` does for a move; refuses while another tab has any of
@@ -1177,35 +1204,31 @@ export async function holdProject<T>(
 	}
 	if (manager === undefined)
 		return { ran: true, value: await work(new Set(networks)) };
-	const prefixes = [lockName(`${project}/`), presenceName(`${project}/`)];
-	try {
-		const [{ held = [], pending = [] }, here] = await Promise.all([
-			manager.query(),
-			selfId(manager),
-		]);
-		if (
-			[...held, ...pending].some(
-				(each) =>
-					prefixes.some((prefix) => each.name?.startsWith(prefix)) &&
-					each.clientId !== here,
-			)
-		)
-			return {
-				ran: false,
-				why: t`Another tab has a network of ${project} open.`,
-				reason: "open",
-			};
-	} catch {
+	const open = await openElsewhere(manager, [
+		lockName(`${project}/`),
+		presenceName(`${project}/`),
+	]);
+	if (open === undefined)
 		return {
 			ran: false,
 			why: t`This browser could not check the project's networks. Try again.`,
 			reason: "other",
 		};
-	}
+	if (open)
+		return {
+			ran: false,
+			why: t`Another tab has a network of ${project} open.`,
+			reason: "open",
+		};
 	const holdAll = async ([first, ...rest]: string[]): Promise<Held<T>> => {
 		if (first === undefined)
 			return { ran: true, value: await work(new Set(networks)) };
-		const held = await holdNetwork(project, first, () => holdAll(rest), true);
+		const held = await holdNetwork(
+			project,
+			first,
+			() => holdAll(rest),
+			"moves",
+		);
 		return held.ran ? held.value : held;
 	};
 	return holdAll(networks);
