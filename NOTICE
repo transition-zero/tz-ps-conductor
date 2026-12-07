@@ -11,6 +11,9 @@ is at 7 Bell Yard, London, WC2A 2JR.
 Licensed under the Apache License, Version 2.0. See the LICENSE file for the
 full terms.
 
+TransitionZero and the TransitionZero logo are trademarks of TransitionZero. The
+Apache License 2.0 does not grant permission to use them.
+
 tz_ps_pypsa/registry/pypsa.gen.json and the generated modules in tz_ps_pypsa/models/
 copy definitions from PyPSA v1.4.0: Copyright (c) 2015-2026 PyPSA contributors, MIT
 licence. The full text is in LICENSES/MIT.txt.

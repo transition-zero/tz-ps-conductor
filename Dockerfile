@@ -37,6 +37,9 @@ ARG VERSION=0.0.0+local
 RUN make -C backend release VERSION="$VERSION"
 
 FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+LABEL org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.source="https://github.com/transition-zero/tz-ps-conductor" \
+      org.opencontainers.image.vendor="TransitionZero"
 # The warehouse's database, and the only one the image installs: git (the default) or
 # postgresql. A postgresql image runs only with a config that names its
 # storage.warehouse_settings.url.
