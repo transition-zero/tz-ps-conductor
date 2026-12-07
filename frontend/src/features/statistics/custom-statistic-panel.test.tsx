@@ -1531,6 +1531,11 @@ test("going back with input asks first: Keep editing stays, and Discard leaves a
 	expect(
 		within(await panel()).getByRole("textbox", { name: "unit" }),
 	).toHaveValue("MWh");
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Discard your input?" }),
+		).toBeNull(),
+	);
 	// A blocked Back puts the window's history back with a step forward, which must land
 	// before the next Back.
 	await waitFor(() =>

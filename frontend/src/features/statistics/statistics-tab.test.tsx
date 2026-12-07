@@ -1438,6 +1438,27 @@ test("Enter on a series cell the grid's focus is on opens its card", async () =>
 	).toBeInTheDocument();
 });
 
+test("a pointer's click on a series button its hover opened keeps the card open", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads(OVER_TIME);
+	await open(`${NETWORK}/statistics`);
+	const button = await screen.findByRole("button", {
+		name: "Supply of wind over time",
+	});
+	await userEvent.hover(button);
+	await screen.findByRole("img", { name: "Supply of wind" });
+
+	// Act
+	fireEvent.click(button, { detail: 1 });
+
+	// Assert
+	await new Promise((done) => setTimeout(done, 400));
+	expect(
+		screen.getByRole("img", { name: "Supply of wind" }),
+	).toBeInTheDocument();
+});
+
 const WITH_GAPS: Fake = {
 	...PYPSA_RUN,
 	components: [
