@@ -93,9 +93,11 @@ Out of scope, and the milestone that adds it:
 - a read that fails after `Runner.cancel` recorded its cancel: no milestone yet.
   `Runner.cancel` reads the job to free the waiter before it stops the work
   (`backend/libs/tz_ps_runner/src/tz_ps_runner/runner.py:286`), so a failure of that read
-  leaves the executor's cancel and the handover discard undone, and the solve step ends
-  the run failed where the job record reads cancelled. The fix belongs to
-  `tz_ps_runner`, which no part of this milestone changes.
+  leaves the executor's cancel and the handover discard undone. The solve step logs the
+  failure and keeps the solve, and its next poll asks for the cancel again, which
+  completes both. The solve keeps running until one of those asks succeeds. The fix that
+  makes the runner's own call whole belongs to `tz_ps_runner`, which no part of this
+  milestone changes.
 
 ### What this epic takes from other milestones
 

@@ -46,7 +46,7 @@ class _GatedSolver(PyPSASolver):
     def solve(self, request: SolveRequest) -> NetworkHandover:
         try:
             self.started.set()
-            self.released.wait(timeout=RUN_SECONDS)
+            wait_until(self.released.is_set, "the test to open the solver's gate")
             # Without this the gate opens at the teardown of the fixture, and this solver then
             # starts a real solve while the test clears the dependencies it reads.
             if request.cancellation.is_cancelled():
