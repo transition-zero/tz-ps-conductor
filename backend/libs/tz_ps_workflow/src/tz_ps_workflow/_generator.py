@@ -50,7 +50,7 @@ from tz_ps_workflow._value_code import build_string_literal, build_value_code
 from tz_ps_workflow.errors import MalformedNameError
 
 # PEP 263: Python reads a first-line comment that matches this as the file's encoding.
-_ENCODING_DECLARATION: Final = re.compile(r"^[ \t\f]*#.*?coding[:=][ \t]*[-\w.]+")
+_ENCODING_DECLARATION: Final = re.compile(r"^[ \t\f]*#.*?coding[:=][ \t]*[-_.a-zA-Z0-9]+")
 
 _WriteCall = Callable[[StepCall], WrittenCall]
 """Which call form the generated text gives each argument in."""

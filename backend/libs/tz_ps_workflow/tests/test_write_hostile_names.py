@@ -187,7 +187,9 @@ def test_write_refuses_a_file_name_that_would_break_the_header_line(
         "coding=latin-1.py",
         "-*- coding: utf-8 -*-.py",
         "coding: no_such_codec.py",
+        "coding: utf-7é.py",
     ],
+    ids=ascii,
 )
 def test_write_refuses_a_file_name_that_python_reads_as_an_encoding_declaration(
     tmp_path: Path, file_name: str
@@ -202,6 +204,22 @@ def test_write_refuses_a_file_name_that_python_reads_as_an_encoding_declaration(
 
     # Assert
     assert list(folder.iterdir()) == []
+
+
+# Python takes an encoding name only when it starts with an ASCII letter, digit, "-", "_"
+# or ".", so these headers stay ordinary comments.
+@pytest.mark.parametrize("file_name", ["coding: é.py", "coding: ﬁle.py"], ids=ascii)
+def test_write_takes_a_file_name_that_python_reads_as_a_comment(
+    tmp_path: Path, file_name: str
+) -> None:
+    # Arrange
+    path = tmp_path / file_name
+
+    # Act
+    _start_workflow().write(path)
+
+    # Assert
+    assert Workflow.load_module(path) is not None
 
 
 def test_load_module_refuses_a_header_that_is_an_encoding_declaration(tmp_path: Path) -> None:
