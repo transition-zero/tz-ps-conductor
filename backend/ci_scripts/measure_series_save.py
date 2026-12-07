@@ -167,31 +167,29 @@ def _build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     report = commands.add_parser("report")
     report.add_argument("file", type=Path)
-    report.add_argument(
-        "--targets", default=",".join(str(target) for target in _DEFAULT_TARGET_MEGABYTES)
-    )
+    report.add_argument("--targets", type=_parse_targets, default=_DEFAULT_TARGET_MEGABYTES)
     report.add_argument("--git-only", action="store_true")
-    report.add_argument("--read-repeats", type=int, default=_DEFAULT_READ_REPEATS)
+    report.add_argument("--read-repeats", type=_parse_positive_int, default=_DEFAULT_READ_REPEATS)
     _add_sheet_arguments(report)
     run = commands.add_parser("run")
     run.add_argument("file", type=Path)
-    run.add_argument("--target-megabytes", type=float, required=True)
-    run.add_argument("--read-repeats", type=int, default=_DEFAULT_READ_REPEATS)
+    run.add_argument("--target-megabytes", type=_parse_positive_float, required=True)
+    run.add_argument("--read-repeats", type=_parse_positive_int, default=_DEFAULT_READ_REPEATS)
     _add_sheet_arguments(run)
     digest = commands.add_parser("digest")
     digest.add_argument("file", type=Path)
-    digest.add_argument("--target-megabytes", type=float, required=True)
+    digest.add_argument("--target-megabytes", type=_parse_positive_float, required=True)
     digest.add_argument("--warehouse", default="git", choices=_WAREHOUSE_NAMES)
     _add_sheet_arguments(digest)
     return parser
 
 
 def _add_sheet_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--generators", type=_parse_counts, default=_DEFAULT_GENERATOR_COUNTS)
     parser.add_argument(
-        "--generators", default=",".join(str(count) for count in _DEFAULT_GENERATOR_COUNTS)
+        "--changed-values", type=_parse_positive_int, default=_DEFAULT_CHANGED_VALUES
     )
-    parser.add_argument("--changed-values", type=int, default=_DEFAULT_CHANGED_VALUES)
-    parser.add_argument("--import-megabytes", type=float, default=None)
+    parser.add_argument("--import-megabytes", type=_parse_positive_float, default=None)
 
 
 @dataclass(frozen=True)
@@ -203,7 +201,7 @@ class Measured:
 def run_measurements(arguments: argparse.Namespace) -> Measured:
     by_target: dict[str, dict[str, Any]] = {}
     digests: list[dict[str, Any]] = []
-    for target in _parse_targets(arguments.targets):
+    for target in arguments.targets:
         found = _measure_in_child(arguments, target)
         label = _build_target_text(found)
         by_target[label] = found
@@ -246,11 +244,26 @@ def build_report(measured: Measured) -> str:
 
 
 def _parse_targets(given: str) -> tuple[float, ...]:
-    return tuple(float(target) for target in given.split(",") if target)
+    return tuple(_parse_positive_float(target) for target in given.split(",") if target)
 
 
 def _parse_counts(given: str) -> tuple[int, ...]:
-    return tuple(int(count) for count in given.split(",") if count)
+    return tuple(_parse_positive_int(count) for count in given.split(",") if count)
+
+
+def _parse_positive_int(given: str) -> int:
+    """A count of zero or less would slice the generators from the end, or median no run."""
+    found = int(given)
+    if found < 1:
+        raise argparse.ArgumentTypeError(f"{given} must be 1 or more")
+    return found
+
+
+def _parse_positive_float(given: str) -> float:
+    found = float(given)
+    if found <= 0:
+        raise argparse.ArgumentTypeError(f"{given} must be above zero")
+    return found
 
 
 def _build_megabytes_text(count: float) -> str:
@@ -288,7 +301,7 @@ def _build_sheet_arguments(arguments: argparse.Namespace, target: float) -> list
         "--target-megabytes",
         str(target),
         "--generators",
-        arguments.generators,
+        ",".join(str(count) for count in arguments.generators),
         "--changed-values",
         str(arguments.changed_values),
     ]
@@ -430,7 +443,7 @@ def _build_bytes_text(count: int) -> str:
 
 def _measure(arguments: argparse.Namespace) -> dict[str, Any]:
     imported_at = _build_import_megabytes(arguments)
-    counts = _parse_counts(arguments.generators)
+    counts = arguments.generators
     with _open_project(WarehouseKind.GIT) as (project, warehouse, root):
         imported = _measure_import(warehouse, root, arguments.file, imported_at)
         _set_target(arguments.target_megabytes)
@@ -438,6 +451,8 @@ def _measure(arguments: argparse.Namespace) -> dict[str, Any]:
         plan = ReadPlan(names, arguments.read_repeats, _find_grouped_chart(project))
         after_import = _measure_reads(project, plan, _READ_NAMES_AFTER_IMPORT)
         saves = _measure_saves(project, root, names, counts, arguments.changed_values)
+        # The answers run before the reads so that both passes time a warm read.
+        answers = _read_answers(project, names)
         return {
             "target_megabytes": arguments.target_megabytes,
             "import_megabytes": imported_at,
@@ -446,15 +461,15 @@ def _measure(arguments: argparse.Namespace) -> dict[str, Any]:
             "reads_after_import": after_import,
             "saves": [vars(save) for save in saves],
             "partitions_after_saves": [vars(found) for found in _list_partitions(root)],
-            "store_after_saves_bytes": _calculate_store_bytes(root),
-            **_read_answers(project, names),
+            "store_after_saves_bytes": _read_store_bytes(root),
+            **answers,
             "reads": _measure_reads(project, plan, _READ_NAMES),
         }
 
 
 def _measure_digest(arguments: argparse.Namespace) -> dict[str, Any]:
     kind = WarehouseKind[arguments.warehouse.upper()]
-    counts = _parse_counts(arguments.generators)
+    counts = arguments.generators
     imported_at = _build_import_megabytes(arguments)
     with _open_project(kind) as (project, warehouse, _):
         _set_target(imported_at)
@@ -466,7 +481,7 @@ def _measure_digest(arguments: argparse.Namespace) -> dict[str, Any]:
             "target_megabytes": arguments.target_megabytes,
             "import_megabytes": imported_at,
             "warehouse": kind.value,
-            "values_held": _calculate_values_held(project, _GENERATORS),
+            "values_held": _read_value_count(project, _GENERATORS),
             "series_digest": _hash_series_values(project, _GENERATORS),
         }
 
@@ -478,7 +493,7 @@ def _measure_import(
     seconds = _measure_seconds(lambda: _import_network(warehouse, file))
     return {
         "import_seconds": seconds,
-        "store_after_import_bytes": _calculate_store_bytes(root),
+        "store_after_import_bytes": _read_store_bytes(root),
         "partitions_after_import": [vars(found) for found in _list_partitions(root)],
     }
 
@@ -487,14 +502,14 @@ def _read_answers(project: Project, names: Sequence[str]) -> dict[str, Any]:
     return {
         "generators_holding_the_series": len(names),
         "chart_number": _read_chart_number_or_reason(project, _GENERATORS),
-        "values_held": _calculate_values_held(project, _GENERATORS),
+        "values_held": _read_value_count(project, _GENERATORS),
         "series_digest": _hash_series_values(project, _GENERATORS),
     }
 
 
-def _read_chart_number_or_reason(project: Project, address: SeriesSelection) -> float | str:
+def _read_chart_number_or_reason(project: Project, selection: SeriesSelection) -> float | str:
     try:
-        return _read_chart_number(project, address)
+        return _read_chart_number(project, selection)
     except Exception as refusal:
         return _build_refusal_text(refusal)
 
@@ -509,22 +524,22 @@ def _build_import_megabytes(arguments: argparse.Namespace) -> float:
     return float(arguments.target_megabytes if given is None else given)
 
 
-def _read_chart_number(project: Project, address: SeriesSelection) -> float:
-    answered = project.read_grouped_values(_NETWORK, _build_query(address))
+def _read_chart_number(project: Project, selection: SeriesSelection) -> float:
+    answered = project.read_grouped_values(_NETWORK, _build_query(selection))
     found = answered.series[0].values[0]
     if found is None:
-        raise RuntimeError(f"{address.chart_expression} answered no number")
+        raise RuntimeError(f"{selection.chart_expression} answered no number")
     return float(found)
 
 
-def _calculate_values_held(project: Project, address: SeriesSelection) -> int:
-    index = _read_index(project, address)
+def _read_value_count(project: Project, selection: SeriesSelection) -> int:
+    index = _read_index(project, selection)
     return sum(series.length for series in index.series)
 
 
-def _read_index(project: Project, address: SeriesSelection) -> SeriesIndex:
+def _read_index(project: Project, selection: SeriesSelection) -> SeriesIndex:
     return project.get_series_index(
-        _NETWORK, url_tokens=(address.url_token,), attributes=(address.attribute,)
+        _NETWORK, url_tokens=(selection.url_token,), attributes=(selection.attribute,)
     )
 
 
@@ -553,8 +568,8 @@ def _import_network(warehouse: Warehouse, file: Path) -> None:
     warehouse.networks.add(model, "import")
 
 
-def _list_names(project: Project, address: SeriesSelection) -> list[str]:
-    index = _read_index(project, address)
+def _list_names(project: Project, selection: SeriesSelection) -> list[str]:
+    index = _read_index(project, selection)
     return sorted(series.identity.component_name for series in index.series)
 
 
@@ -591,26 +606,26 @@ def _build_body(
 
 
 def _read_values(
-    project: Project, address: SeriesSelection, names: Sequence[str]
+    project: Project, selection: SeriesSelection, names: Sequence[str]
 ) -> dict[str, list[float]]:
     read = project.read_series(
         _NETWORK,
-        url_tokens=(address.url_token,),
-        attributes=(address.attribute,),
+        url_tokens=(selection.url_token,),
+        attributes=(selection.attribute,),
         component_names=names,
     )
     body = json.loads(b"".join(read.iterate_json()))
-    series = body["series"][address.url_token][address.attribute]
+    series = body["series"][selection.url_token][selection.attribute]
     return {name: list(series[name]) for name in names}
 
 
-def _hash_series_values(project: Project, address: SeriesSelection) -> str:
+def _hash_series_values(project: Project, selection: SeriesSelection) -> str:
     """The order is the component names, so two layouts of the same values digest the same."""
     digest = hashlib.sha256()
-    names = _list_names(project, address)
+    names = _list_names(project, selection)
     for start in range(0, len(names), _DIGEST_BATCH):
         batch = names[start : start + _DIGEST_BATCH]
-        held = _read_values(project, address, batch)
+        held = _read_values(project, selection, batch)
         for name in batch:
             digest.update(json.dumps([name, held[name]], separators=(",", ":")).encode("utf-8"))
     return digest.hexdigest()
@@ -620,7 +635,7 @@ def _measure_one_save(
     project: Project, root: Path, body: bytes, count: int, changed_values: int
 ) -> Save:
     before_commit = _read_current_commit(root)
-    before_bytes = _calculate_store_bytes(root)
+    before_bytes = _read_store_bytes(root)
     written: list[int] = []
     seconds = _measure_seconds(lambda: written.append(_write_sheet(project, body)))
     after_commit = _read_current_commit(root)
@@ -631,7 +646,7 @@ def _measure_one_save(
         values_asked_to_change=count * changed_values,
         series_written=written[0],
         seconds=seconds,
-        store_growth_bytes=_calculate_store_bytes(root) - before_bytes,
+        store_growth_bytes=_read_store_bytes(root) - before_bytes,
         parquet_files_rewritten=len(rewritten),
         parquet_groups_rewritten=_count_groups_written(rewritten),
         parquet_bytes_rewritten=sum(sizes.get(path, 0) for path in rewritten),
@@ -639,8 +654,7 @@ def _measure_one_save(
 
 
 def _count_groups_written(paths: Sequence[str]) -> int:
-    """How many groups the files belong to. A group written as several files counts once, so
-    a count below the file count is the split this target brings."""
+    """A group written as several files counts once, so a file count above this is a split."""
     groups = set()
     for path in paths:
         matched = _PARTITION.search(path)
@@ -692,10 +706,10 @@ def _build_grouped_read(project: Project, chart: GroupedChart | None) -> Callabl
 
 
 def _find_grouped_chart(project: Project) -> GroupedChart | None:
-    """The largest carrier whose generators the Visualisation tab's grouped chart can read.
-    The engine answers a grouped chart on a grid and keeps its cell limit, so a carrier above
-    some size is refused. None means no carrier fits. The search runs the chosen query once,
-    on the version the import left, which is one run more than any other read gets there."""
+    """The engine answers a grouped chart on a grid and keeps its cell limit, so a carrier
+    above some size is refused, and None means no carrier of this network fits. The search
+    runs the chosen query once, on the version the import left, which is one run more than
+    any other read gets there."""
     for carrier, count in _list_carriers_by_size(project):
         if _can_answer(project, _build_carrier_chart_query(carrier)):
             return GroupedChart(carrier, count)
@@ -739,22 +753,22 @@ def _can_answer(project: Project, query: ValueQuery) -> bool:
 
 
 def _read_one_series(
-    project: Project, address: SeriesSelection, name: str, version_id: VersionId | None
+    project: Project, selection: SeriesSelection, name: str, version_id: VersionId | None
 ) -> int:
     read = project.read_series(
         _NETWORK,
         version_id=version_id,
-        url_tokens=(address.url_token,),
-        attributes=(address.attribute,),
+        url_tokens=(selection.url_token,),
+        attributes=(selection.attribute,),
         component_names=(name,),
     )
     return sum(len(chunk) for chunk in read.iterate_json())
 
 
-def _build_query(address: SeriesSelection) -> ValueQuery:
+def _build_query(selection: SeriesSelection) -> ValueQuery:
     """This query names no group, so it compiles to storage and keeps no cell limit, whatever
     the files hold."""
-    return ValueQuery(expression=address.chart_expression)
+    return ValueQuery(expression=selection.chart_expression)
 
 
 def _measure_seconds(work: Callable[[], Any]) -> float:
@@ -789,7 +803,7 @@ def _list_partitions(root: Path) -> list[Partition]:
         matched = _PARTITION.search(path)
         if matched is not None:
             held.setdefault(matched.group(1), _PartitionTally()).add_file(size, matched.group(2))
-    partitions = [found.build(name) for name, found in held.items()]
+    partitions = [found.build_partition(name) for name, found in held.items()]
     return sorted(partitions, key=lambda partition: partition.bytes, reverse=True)
 
 
@@ -806,7 +820,7 @@ class _PartitionTally:
         if found is not None:
             self.groups.add(found.group)
 
-    def build(self, name: str) -> Partition:
+    def build_partition(self, name: str) -> Partition:
         return Partition(name, len(self.groups), self.files, self.bytes)
 
 
@@ -854,7 +868,7 @@ def _run_git(root: Path, *arguments: str) -> str:
     return finished.stdout
 
 
-def _calculate_store_bytes(root: Path) -> int:
+def _read_store_bytes(root: Path) -> int:
     return sum(path.stat().st_size for path in (root / ".git").rglob("*") if path.is_file())
 
 

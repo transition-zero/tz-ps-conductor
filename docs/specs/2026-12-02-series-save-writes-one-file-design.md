@@ -41,8 +41,9 @@ issue).
 group_count = clamp(ceil(value_count * BYTES_PER_VALUE / TARGET_FILE_BYTES), 1, series_count)
 ```
 
-`BYTES_PER_VALUE` is 8, measured over the partitions this change writes. `TARGET_FILE_BYTES`
-was 32 MB, the middle of the 16 MB to 64 MB the owner asked for. #3082 lowered it to 6 MB,
+`BYTES_PER_VALUE` is 8, the width of one float64 value, so the target counts value bytes
+and not stored bytes. `TARGET_FILE_BYTES` was 32 MB, the middle of the 16 MB to 64 MB the
+owner asked for. #3082 lowered it to 6 MB,
 and `docs/specs/2026-12-06-smaller-series-files-design.md` says why.
 
 `group_count` is a function of the partition's series count and its value count. A
@@ -62,7 +63,7 @@ was the 16 MB to 64 MB unit the owner asked for. #3082 lowered the target below 
 so an import now writes a group of about the mean size as one file. A save copies the
 unchanged series of each group it rewrites through one partitioned `COPY`. That `COPY` holds
 at most `partitioned_write_max_open_files` files open, so a save over more groups than that
-writes several files for some of them (#3155). The group is what a save carries or writes
+can write several files for some of them (#3155). The group is what a save carries or writes
 again, whichever it is. The count is there because
 two counts give the same groups for different series: a file written under one count holds
 other rows than the same group under another count, so a save reads the count from the name
