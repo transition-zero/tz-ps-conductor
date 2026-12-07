@@ -7,6 +7,7 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	type ReactNode,
 	type Ref,
 	type RefObject,
 	useCallback,
@@ -52,6 +53,7 @@ import {
 	cellText,
 	reverts as revertsStep,
 } from "@/features/series/cell-edits";
+import { NARROW_FOOTER } from "@/features/series/constants";
 import { CopySeriesDialog } from "@/features/series/copy-series-dialog";
 import { LoadSeriesDialog } from "@/features/series/load-series-dialog";
 import { removeSeriesFromDraft } from "@/features/series/remove-series";
@@ -67,6 +69,7 @@ import {
 	SeriesValueEditor,
 	type SeriesValueRow,
 } from "@/features/series/series-value-editor";
+import { useNarrow } from "@/features/series/use-narrow";
 import { SeriesValueEditingContext } from "@/features/series/use-series-value-editing";
 import { useSeriesValues } from "@/features/series/use-series-values";
 import {
@@ -137,6 +140,8 @@ export interface SeriesPanelProps {
 	onClose: () => void;
 	onBack?: () => void;
 }
+
+export type SeriesField = Pick<FieldDescription, "name" | "unit">;
 
 const NO_LABELS: readonly string[] = [];
 
@@ -641,101 +646,38 @@ function SeriesPanelBody({
 }) {
 	const { t } = useLingui();
 	const container = useContext(PopupContainer);
-	const editable = writes !== undefined;
-	// Before the grid takes columns without editors, which an open editor would outlive.
-	useLayoutEffect(() => {
-		if (!editable) grid.current?.cancelEdit();
-	}, [editable, grid]);
-	const [goTo, setGoTo] = useState<{ rowId: string; colId: string }>();
-	// The first step of the bucket under the pointer, the one its readout dates.
-	const [hovered, setHovered] = useState<number | null>(null);
-	const hover = useCallback((from: number | null) => setHovered(from), []);
-	useEffect(() => {
-		if (hovered !== null) grid.current?.scrollToRow(String(hovered));
-	}, [hovered, grid]);
-	const viewport = useRef<HTMLDivElement>(null);
-	const above = useRef<HTMLDivElement>(null);
-	const [gridHeight, setGridHeight] = useState(MIN_GRID_HEIGHT);
 	const footer = useRef<HTMLDivElement>(null);
-	const [narrow, setNarrow] = useState(false);
-	useLayoutEffect(() => {
-		const bar = footer.current;
-		if (bar === null) return;
-		// jsdom has no layout and measures 0: keep the wide default there.
-		const update = () =>
-			setNarrow(bar.clientWidth > 0 && bar.clientWidth < NARROW_FOOTER);
-		update();
-		const watch = new ResizeObserver(update);
-		watch.observe(bar);
-		return () => watch.disconnect();
-	}, []);
-	// The grid fills what the statistics and chart leave, and keeps a usable height in a
-	// short panel, which then scrolls.
-	useLayoutEffect(() => {
-		const view = viewport.current;
-		const top = above.current;
-		if (view === null || top === null) return;
-		const updateGridHeight = () =>
-			setGridHeight(
-				Math.max(
-					MIN_GRID_HEIGHT,
-					view.clientHeight - top.offsetHeight - BODY_SPACING,
-				),
-			);
-		updateGridHeight();
-		const watch = new ResizeObserver(updateGridHeight);
-		watch.observe(view);
-		watch.observe(top);
-		return () => watch.disconnect();
-	}, []);
+	const narrow = useNarrow(footer, NARROW_FOOTER);
 	return (
 		<>
-			<ScrollArea viewportRef={viewport} className="min-h-0 flex-1">
-				<div className="flex flex-col gap-3 px-4 py-3.5">
-					<div ref={above} className="flex flex-col gap-3">
-						{writes !== undefined && (
-							<SeriesProblems
-								component={component}
-								cells={bad}
-								labels={labels}
-								elsewhere={elsewhere}
-								onGoTo={({ index }) =>
-									setGoTo({ rowId: String(index), colId: VALUE })
-								}
-							/>
-						)}
-						<SeriesPanelStatistics statistics={statistics} narrow={narrow} />
-						<SeriesChart
-							title={title}
-							unit={field.unit}
-							labels={labels}
-							series={chartSeries}
-							height={200}
-							compactReadout
-							onWindowChange={(window) =>
-								grid.current?.scrollToRow(String(window?.offset ?? 0))
-							}
-							onHover={hover}
-						/>
-					</div>
-					<div style={{ height: gridHeight }} className="flex flex-col">
-						<SeriesPanelValues
-							ref={grid}
-							field={field}
-							labels={labels}
-							values={values}
-							cells={cells}
-							saved={saved}
-							replacement={replacement}
-							fallback={fallback}
-							writes={writes}
-							focusCell={goTo}
-							onFocusCellUsed={() => setGoTo(undefined)}
-							hovered={hovered}
-						/>
-					</div>
-				</div>
-			</ScrollArea>
+			<SeriesPanelContent
+				title={title}
+				field={field}
+				labels={labels}
+				values={values}
+				statistics={statistics}
+				chartSeries={chartSeries}
+				grid={grid}
+				narrow={narrow}
+				cells={cells}
+				saved={saved}
+				replacement={replacement}
+				fallback={fallback}
+				writes={writes}
+				problems={
+					writes === undefined
+						? undefined
+						: (goTo) => (
+								<SeriesProblems
+									component={component}
+									cells={bad}
+									labels={labels}
+									elsewhere={elsewhere}
+									onGoTo={({ index }) => goTo(index)}
+								/>
+							)
+				}
+			/>
 			<div
 				ref={footer}
 				className="flex shrink-0 flex-wrap items-center gap-2 border-t px-4 py-3"
@@ -830,11 +772,118 @@ function SeriesPanelBody({
 	);
 }
 
-const VALUE = "value";
+export interface SeriesPanelContentProps {
+	title: string;
+	field: SeriesField;
+	labels: readonly string[];
+	values: readonly (ExtendedFloat | undefined)[];
+	statistics: SeriesStatistics;
+	chartSeries: Parameters<typeof SeriesChart>[0]["series"];
+	grid: RefObject<DataGridHandle | null>;
+	narrow: boolean;
+	cells?: SeriesCells;
+	saved?: readonly ExtendedFloat[];
+	replacement?: Float64Array;
+	fallback?: ExtendedFloat;
+	// Absent where the series is read-only.
+	writes?: SeriesWrites;
+	// Drawn above the statistics, with a way to focus a step's value.
+	problems?: (goTo: (index: number) => void) => ReactNode;
+}
 
-// Below this footer width, the statistics show two tiles and Copy from… moves into
-// Load's menu.
-const NARROW_FOOTER = 384;
+export function SeriesPanelContent({
+	title,
+	field,
+	labels,
+	values,
+	statistics,
+	chartSeries,
+	grid,
+	narrow,
+	cells,
+	saved,
+	replacement,
+	fallback,
+	writes,
+	problems,
+}: SeriesPanelContentProps) {
+	const editable = writes !== undefined;
+	// Before the grid takes columns without editors, which an open editor would outlive.
+	useLayoutEffect(() => {
+		if (!editable) grid.current?.cancelEdit();
+	}, [editable, grid]);
+	const [goTo, setGoTo] = useState<{ rowId: string; colId: string }>();
+	// The first step of the bucket under the pointer, the one its readout dates.
+	const [hovered, setHovered] = useState<number | null>(null);
+	const hover = useCallback((from: number | null) => setHovered(from), []);
+	useEffect(() => {
+		if (hovered !== null) grid.current?.scrollToRow(String(hovered));
+	}, [hovered, grid]);
+	const viewport = useRef<HTMLDivElement>(null);
+	const above = useRef<HTMLDivElement>(null);
+	const [gridHeight, setGridHeight] = useState(MIN_GRID_HEIGHT);
+	// The grid fills what the statistics and chart leave, and keeps a usable height in a
+	// short panel, which then scrolls.
+	useLayoutEffect(() => {
+		const view = viewport.current;
+		const top = above.current;
+		if (view === null || top === null) return;
+		const updateGridHeight = () =>
+			setGridHeight(
+				Math.max(
+					MIN_GRID_HEIGHT,
+					view.clientHeight - top.offsetHeight - BODY_SPACING,
+				),
+			);
+		updateGridHeight();
+		const watch = new ResizeObserver(updateGridHeight);
+		watch.observe(view);
+		watch.observe(top);
+		return () => watch.disconnect();
+	}, []);
+	return (
+		<ScrollArea viewportRef={viewport} className="min-h-0 flex-1">
+			<div className="flex flex-col gap-3 px-4 py-3.5">
+				<div ref={above} className="flex flex-col gap-3">
+					{problems?.((index) =>
+						setGoTo({ rowId: String(index), colId: VALUE }),
+					)}
+					<SeriesPanelStatistics statistics={statistics} narrow={narrow} />
+					<SeriesChart
+						title={title}
+						unit={field.unit}
+						labels={labels}
+						series={chartSeries}
+						height={200}
+						compactReadout
+						onWindowChange={(window) =>
+							grid.current?.scrollToRow(String(window?.offset ?? 0))
+						}
+						onHover={hover}
+					/>
+				</div>
+				<div style={{ height: gridHeight }} className="flex flex-col">
+					<SeriesPanelValues
+						ref={grid}
+						field={field}
+						labels={labels}
+						values={values}
+						cells={cells}
+						saved={saved}
+						replacement={replacement}
+						fallback={fallback}
+						writes={writes}
+						focusCell={goTo}
+						onFocusCellUsed={() => setGoTo(undefined)}
+						hovered={hovered}
+					/>
+				</div>
+			</div>
+		</ScrollArea>
+	);
+}
+
+const VALUE = "value";
 
 const NO_CELLS: SeriesCells = {};
 
@@ -852,7 +901,7 @@ export function SeriesPanelValues({
 	hovered = null,
 	ref,
 }: {
-	field: FieldDescription;
+	field: SeriesField;
 	labels: readonly string[];
 	values: readonly (ExtendedFloat | undefined)[];
 	// The draft's typed cells, by timestep index.
@@ -1170,7 +1219,7 @@ function SeriesPanelValueCell({
 
 const rowIdOf = (row: SeriesValueRow) => row.id;
 
-function SeriesPanelLoading() {
+export function SeriesPanelLoading() {
 	return (
 		<div aria-busy className="flex min-h-0 flex-1 flex-col gap-3 px-4 py-3.5">
 			<Skeleton className="h-28 shrink-0 rounded-lg" />

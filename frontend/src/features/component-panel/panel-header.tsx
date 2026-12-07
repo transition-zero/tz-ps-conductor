@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { TooltipButton } from "@/components/tooltip-button";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
+import { cn } from "@/lib/utils";
 import { ArrowLeftIcon, XIcon } from "@/ui/icons";
 
 export function PanelHeader({
@@ -18,7 +19,7 @@ export function PanelHeader({
 	closeDisabled,
 	onBack,
 }: {
-	glyph: string;
+	glyph?: string;
 	title: string;
 	savedAs?: string;
 	subtitle?: string;
@@ -50,14 +51,21 @@ export function PanelHeader({
 				)}
 				<div className="flex min-w-0 flex-col">
 					<div className="flex min-w-0 items-center gap-2">
-						<ComponentGlyph glyph={glyph} className="size-4" />
+						{glyph !== undefined && (
+							<ComponentGlyph glyph={glyph} className="size-4" />
+						)}
 						<h2 id={headingId} className="truncate text-base font-semibold">
 							{title}
 						</h2>
 						{tag}
 					</div>
 					{subtitle !== undefined ? (
-						<p className="flex min-w-0 ps-6 text-foreground-secondary text-xs">
+						<p
+							className={cn(
+								"flex min-w-0 text-foreground-secondary text-xs",
+								glyph !== undefined && "ps-6",
+							)}
+						>
 							<span className="truncate">{subtitle}</span>
 							{subtitleEnd !== undefined && (
 								<span className="shrink-0 whitespace-pre">{` · ${subtitleEnd}`}</span>

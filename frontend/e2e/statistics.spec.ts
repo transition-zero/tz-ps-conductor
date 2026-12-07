@@ -134,9 +134,11 @@ test("a solved network's statistics are read on the Overview card by carrier, a 
 	await expect(
 		page.getByRole("heading", { level: 1, name: "Statistics" }),
 	).toBeVisible();
-	await expect(page.getByRole("combobox", { name: "Group by" })).toHaveText(
-		/^Carrier/,
-	);
+	await expect(
+		page
+			.getByRole("group", { name: "Group by" })
+			.getByRole("button", { name: "Carrier" }),
+	).toHaveAttribute("aria-pressed", "true");
 	const tabGas = page
 		.getByRole("grid", { name: "Built-in statistics" })
 		.getByRole("row")
