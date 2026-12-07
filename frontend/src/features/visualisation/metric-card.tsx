@@ -8,6 +8,7 @@ import { FieldHelp } from "@/features/forms/field-help";
 import { metricQuery } from "@/features/visualisation/cards";
 import { TREND_POINTS } from "@/features/visualisation/constants";
 import type { MetricCard as MetricCardContent } from "@/features/visualisation/model";
+import { useMetricValue } from "@/features/visualisation/use-metric-value";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import { usePageFilter } from "@/features/visualisation/use-page-filter";
 import { answeredNumber } from "@/features/visualisation/utils";
@@ -41,16 +42,7 @@ export function MetricCard({ network, card, label, actions }: MetricCardProps) {
 		enabled: source.kind === "run_fact" && runId != null,
 	});
 	const paged = pageConditions(conditions);
-	const reduced =
-		pageWindow && source.kind === "formula" && source.aggregate !== "count"
-			? { offset: pageWindow.offset, limit: pageWindow.length }
-			: undefined;
-	const number = metricQuery(card, { time: reduced });
-	const body = number && { ...number, ...paged };
-	const value = useQuery({
-		...valuesQueryOptions(network.project, network.name, network, body ?? {}),
-		enabled: near && body !== undefined,
-	});
+	const value = useMetricValue(network, card, near);
 	const period = network.timesteps ?? [];
 	const course =
 		card.trend && period.length > 1

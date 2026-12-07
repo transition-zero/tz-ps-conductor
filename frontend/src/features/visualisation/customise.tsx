@@ -52,6 +52,7 @@ import {
 	AGGREGATES,
 	authored,
 	type ChartSettings,
+	currentChoice,
 	divides,
 	type Formula,
 	formulaChoice,
@@ -410,9 +411,7 @@ function CustomiseOptions({
 	const picked = choices
 		.flatMap(({ items }) => items)
 		.find(({ formula }) => formula.id === value?.id);
-	// A statistic edited since the card saved it is read from the formula the card holds.
-	const current =
-		picked?.formula.expression === value?.expression ? picked : undefined;
+	const current = currentChoice(picked, value);
 	const none = { value: NONE, label: t`None` };
 	const pie = settings.type === "pie";
 	const axesOf = (shape: Shape, types: readonly string[], asPie = pie) => {
@@ -810,9 +809,7 @@ export function CustomiseValueField({
 	onPick: (choice: ValueChoice) => void;
 }) {
 	const { t, i18n } = useLingui();
-	// A statistic edited since the card saved it is read from the formula the card holds.
-	const current =
-		picked?.formula.expression === value?.expression ? picked : undefined;
+	const current = currentChoice(picked, value);
 	const written =
 		value !== null && plainAttribute(value.expression) === undefined;
 	const shownUnit = value?.unit ?? current?.formula.unit ?? unit;

@@ -23,6 +23,7 @@ import {
 import { unfilterable } from "@/features/visualisation/filters";
 import type { MetricCard } from "@/features/visualisation/model";
 import { useFormulaDraft } from "@/features/visualisation/use-formula-draft";
+import { useMetricValue } from "@/features/visualisation/use-metric-value";
 import {
 	AGGREGATES,
 	readsResults,
@@ -104,6 +105,7 @@ export function MetricSettings({
 		`${id}-value`,
 		`${formula?.component_type}/${value?.id ?? ""}`,
 	);
+	const answer = useMetricValue(network, card).data;
 	if (formula && draft.writing !== undefined)
 		return (
 			<CustomiseFormulaDraft
@@ -119,6 +121,18 @@ export function MetricSettings({
 					readOnly
 						? undefined
 						: (expression, name) => {
+								if (expression === draft.writing) {
+									change({
+										source: {
+											...formula,
+											value: {
+												...formula.value,
+												name: writtenFormula(expression, name).name,
+											},
+										},
+									});
+									return;
+								}
 								const [only, ...more] = typesRead(expression);
 								const moved =
 									only !== undefined &&
@@ -235,6 +249,7 @@ export function MetricSettings({
 							value={value}
 							choices={choices}
 							picked={picked}
+							unit={answer?.unit}
 							draft={draft}
 							readOnly={readOnly}
 							onPick={(choice) => setFormula({ value: choice.formula })}
