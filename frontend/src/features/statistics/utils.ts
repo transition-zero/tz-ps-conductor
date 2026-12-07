@@ -130,6 +130,11 @@ export function grouping(
 	);
 }
 
+export function cardGroupings(measureKeys: readonly string[]) {
+	const first = grouping(measureKeys, undefined);
+	return [...new Set([first, BY_COMPONENT_TYPE, ...measureKeys, BY_COMPONENT])];
+}
+
 /** The keys a grouping reads by: a component is named within its type. */
 export const groupKeys = (grouped: string) =>
 	grouped === BY_COMPONENT ? [BY_COMPONENT_TYPE, BY_COMPONENT] : [grouped];
@@ -195,3 +200,16 @@ export function tabulate({ group_by: keys, measures }: RunMeasures): {
 			})),
 	};
 }
+
+export type AddCustomStatisticPlace = "card" | "tab";
+
+export const ADD_CUSTOM_STATISTIC_PLACE = "data-add-custom-statistic";
+
+export const addCustomStatisticButton = (
+	place: AddCustomStatisticPlace | null,
+) =>
+	place === null
+		? null
+		: document.querySelector<HTMLElement>(
+				`[${ADD_CUSTOM_STATISTIC_PLACE}="${place}"]`,
+			);

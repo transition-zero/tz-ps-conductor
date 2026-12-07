@@ -84,6 +84,25 @@ export function componentTypeLink(
 			});
 }
 
+export function statisticsLink(
+	project: string,
+	name: string,
+	version: string | null,
+	group?: string,
+) {
+	return version === null
+		? linkOptions({
+				to: "/projects/$project/networks/$name/statistics",
+				params: { project, name },
+				search: { group },
+			})
+		: linkOptions({
+				to: "/projects/$project/networks/$name/versions/$version/statistics",
+				params: { project, name, version },
+				search: { group },
+			});
+}
+
 // The page filter stays in the address as the dashboard, the card and the version change.
 const keptPage = (search: Record<string, unknown>) => pageSearch(search);
 

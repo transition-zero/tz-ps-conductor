@@ -21,6 +21,7 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useNewNetwork } from "@/features/networks/use-new-network";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -86,6 +87,7 @@ const NETWORKS = [
 ];
 
 beforeEach(() => {
+	overviewReads();
 	useNewNetwork.getState().close();
 	sent = undefined;
 	server.use(

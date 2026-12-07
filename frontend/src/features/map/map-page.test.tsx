@@ -39,6 +39,7 @@ import {
 	serveMap,
 	serveNetwork,
 } from "@/test/network-map";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	fireEvent,
@@ -3009,6 +3010,7 @@ test("Only shows just that type", async () => {
 
 test("the toggles are not remembered: the map shows every type on the next visit", async () => {
 	// Arrange
+	overviewReads();
 	serveMap(AURELIA);
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/map`,
