@@ -902,7 +902,7 @@ test("while another grouping is read, the table shown says it is updating", asyn
 	expect(table().closest("[aria-busy]")).toHaveAttribute("aria-busy", "false");
 });
 
-test("a filter whose values cannot be read says so, and Try again inside its popover reads them, by keyboard", async () => {
+test("a filter whose values cannot be read says so, and Try again inside its popover reads them, by keyboard, and hands focus to the search", async () => {
 	// Arrange
 	setUpPypsa();
 	let failing = true;
@@ -941,6 +941,9 @@ test("a filter whose values cannot be read says so, and Try again inside its pop
 				.map((each) => each.closest("label")?.textContent),
 		).toEqual(["battery", "gas", "wind"]),
 	);
+	expect(
+		popover.getByRole("searchbox", { name: "Search carrier values" }),
+	).toHaveFocus();
 });
 
 test("a filter whose values are still worked out says so, not that there are none", async () => {
@@ -1497,18 +1500,34 @@ test("an address naming a series under a grouping the framework does not offer d
 	);
 });
 
-test("while the table is read again under new filters, the open series offers no download, whose values would be the last filters'", async () => {
+test("while the table and then the series are read again under new filters, the open series offers no download, and then shows the filtered series", async () => {
 	// Arrange
 	setUpPypsa();
-	let release = () => {};
-	const held = new Promise<void>((done) => {
-		release = done;
+	let releaseTable = () => {};
+	const tableHeld = new Promise<void>((done) => {
+		releaseTable = done;
+	});
+	let releaseSeries = () => {};
+	const seriesHeld = new Promise<void>((done) => {
+		releaseSeries = done;
 	});
 	server.use(
 		getQueryRunMeasuresMockHandler(async ({ request }) => {
 			const query = (await request.json()) as MeasureQuery;
-			if (query.filters?.bus !== undefined && !query.over_time) await held;
-			return OVER_TIME(query);
+			if (query.filters?.bus === undefined) return OVER_TIME(query);
+			if (!query.over_time) {
+				await tableHeld;
+				return OVER_TIME(query);
+			}
+			await seriesHeld;
+			const answered = OVER_TIME(query);
+			return {
+				...answered,
+				measures: answered.measures.map((measure) => ({
+					...measure,
+					rows: measure.rows.map((row) => ({ ...row, values: [7, 9] })),
+				})),
+			};
 		}),
 	);
 	await open(`${NETWORK}/statistics?group=carrier`);
@@ -1520,12 +1539,22 @@ test("while the table is read again under new filters, the open series offers no
 
 	// Act
 	await choose("bus", "Z1");
+	await userEvent.keyboard("{Escape}");
 
 	// Assert
 	await waitFor(() =>
 		expect(panel.queryByRole("button", { name: "Download CSV" })).toBeNull(),
 	);
-	release();
+	releaseTable();
+	await waitFor(() =>
+		expect(tableText().slice(1)).toContainEqual(["wind", "1,843", "4,000"]),
+	);
+	expect(panel.queryByRole("button", { name: "Download CSV" })).toBeNull();
+	releaseSeries();
+	const values = within(
+		await panel.findByRole("grid", { name: "Values of supply" }),
+	);
+	expect(await values.findByText("9")).toBeInTheDocument();
 	expect(
 		await panel.findByRole("button", { name: "Download CSV" }),
 	).toBeVisible();

@@ -342,7 +342,10 @@ function StatisticsTabTable({
 	if (!updating && kept !== resolved && !sameSeries(kept, resolved))
 		setKept(resolved);
 	const opened = updating
-		? kept !== undefined && series !== undefined && sameRow(kept, keys, series)
+		? kept !== undefined &&
+			series !== undefined &&
+			askedGroup === shown &&
+			sameRow(kept, keys, series)
 			? kept
 			: undefined
 		: resolved;
@@ -561,7 +564,18 @@ function StatisticsTabFilter({
 		note = (
 			<p className="flex flex-wrap items-center gap-x-2 px-3 py-1.5 text-muted-foreground">
 				{t`Couldn't read the ${label} values.`}
-				<Button variant="link" size="xs" onClick={() => void taken.refetch()}>
+				<Button
+					variant="link"
+					size="xs"
+					onClick={async (event) => {
+						// Some browsers drop focus to the page when this button goes with the
+						// failure; it belongs in the list it brought back.
+						const picker = event.currentTarget.closest("[role=dialog]");
+						const answered = await taken.refetch();
+						if (!answered.isError)
+							picker?.querySelector<HTMLElement>("input")?.focus();
+					}}
+				>
 					{t`Try again`}
 				</Button>
 			</p>
