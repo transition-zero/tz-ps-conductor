@@ -102,6 +102,7 @@ from tz_ps_conductor.grouped_values import (
     validate_read_size,
     validate_value_query,
 )
+from tz_ps_conductor.planned_reads import PlannedReads
 
 _COUNT = "count"
 
@@ -131,12 +132,14 @@ def read_grouped_values(
     values: VersionValues,
     query: ValueQuery,
     read_aggregate: ReadAggregate,
+    plans: PlannedReads[PlannedRead],
 ) -> GroupedValues:
     validate_value_query(query)
+    source = _Source(stored, values, plans)
     if not query.expressions:
-        return _read_one_formula(stored, values, query, read_aggregate)
+        return _read_one_formula(source, query, read_aggregate)
     answers = [
-        _read_one_of_several(stored, values, query, position, read_aggregate)
+        _read_one_of_several(source, query, position, read_aggregate)
         for position in range(len(query.expressions))
     ]
     keys, laid_out = build_shared_groups(
@@ -164,38 +167,73 @@ def read_grouped_values(
     )
 
 
+class _Source(NamedTuple):
+    """The version a request reads, and the plans already made of it."""
+
+    stored: NetworkDocument
+    values: VersionValues
+    plans: PlannedReads[PlannedRead]
+
+
+class PlannedRead(NamedTuple):
+    """A formula planned against one version, before storage reads anything. ``query`` is
+    the request with a window over an answer with no time axis already applied to the
+    plan."""
+
+    query: ValueQuery
+    compiled: AggregatePlan | None
+    grouped: _GroupedRead | None
+    unit: str | None
+    has_result_reference: bool
+    ignored_page_keys: tuple[str, ...]
+
+    def can_be_kept(self) -> bool:
+        """A measure backfill adds rows to a version's run values under the same id, and
+        the plan lists the components those rows name."""
+        plan = self.compiled if self.grouped is None else self.grouped.plan
+        return plan is not None and not any(leaf.is_measure for leaf in plan.stored)
+
+
 def _read_one_of_several(
-    stored: NetworkDocument,
-    values: VersionValues,
-    query: ValueQuery,
-    position: int,
-    read_aggregate: ReadAggregate,
+    source: _Source, query: ValueQuery, position: int, read_aggregate: ReadAggregate
 ) -> GroupedValues:
     alone = replace(query, expression=query.expressions[position], expressions=())
     try:
-        return _read_one_formula(stored, values, alone, read_aggregate)
+        return _read_one_formula(source, alone, read_aggregate)
     except InvalidFormulaError as refusal:
         raise InvalidFormulaError(refusal.problems, f"expressions.{position}") from refusal
 
 
 def _read_one_formula(
-    stored: NetworkDocument,
-    values: VersionValues,
-    query: ValueQuery,
-    read_aggregate: ReadAggregate,
+    source: _Source, query: ValueQuery, read_aggregate: ReadAggregate
 ) -> GroupedValues:
+    stored, values, plans = source
+    if not query.expression and query.filter is not None:
+        return _read_filter_count(stored, values, query)
+    planned = plans.find_read(stored, query, lambda: _plan_formula(stored, values, query))
+    return _read_planned(stored.record, planned, read_aggregate)
+
+
+def _read_filter_count(
+    stored: NetworkDocument, values: VersionValues, query: ValueQuery
+) -> GroupedValues:
+    assert query.filter is not None, "a count of a filter reads the filter's keys"
     record = stored.record
     framework = record.framework_name
-    if not query.expression and query.filter is not None:
-        kept = _read_kept_names(query.filter, values, framework)
-        component_type = query.filter.component_type
-        paged, ignored = _read_names_the_page_keeps(
-            component_type, query.page_conditions, values, framework
-        )
-        counted = _build_filter_count(
-            component_type, kept if paged is None else kept & paged, values, query, record
-        )
-        return replace(counted, ignored_page_keys=tuple(sorted(ignored)))
+    kept = _read_kept_names(query.filter, values, framework)
+    component_type = query.filter.component_type
+    paged, ignored = _read_names_the_page_keeps(
+        component_type, query.page_conditions, values, framework
+    )
+    counted = _build_filter_count(
+        component_type, kept if paged is None else kept & paged, values, query, record
+    )
+    return replace(counted, ignored_page_keys=tuple(sorted(ignored)))
+
+
+def _plan_formula(stored: NetworkDocument, values: VersionValues, query: ValueQuery) -> PlannedRead:
+    record = stored.record
+    framework = record.framework_name
     expression, shape = _parse_checked(query.expression, values)
     # A window over an answer with no time axis narrows the snapshots the formula reads.
     is_windowed = not shape.has_time and query.time != TimeWindow()
@@ -227,36 +265,45 @@ def _read_one_formula(
     )
     if compiled is None and grouped is None:
         raise _build_unanswerable(expression, values, query)
+    return PlannedRead(
+        query,
+        compiled,
+        grouped,
+        None if query.aggregate is Aggregate.COUNT else _find_unit(expression, values, framework),
+        is_solved and has_result_reference(expression, values, values.framework),
+        page.list_ignored_keys(),
+    )
+
+
+def _read_planned(
+    record: NetworkRecord, planned: PlannedRead, read_aggregate: ReadAggregate
+) -> GroupedValues:
+    query = planned.query
     try:
-        if compiled is not None:
+        if planned.compiled is not None:
             groups, component_types, varies_over_time = _read_aggregate_groups(
-                compiled, query, read_aggregate
+                planned.compiled, query, read_aggregate
             )
         else:
-            assert grouped is not None, "one of the two reads answers the request"
+            assert planned.grouped is not None, "one of the two reads answers the request"
             groups, component_types, varies_over_time = _read_grouped_plan(
-                grouped, query, read_aggregate
+                planned.grouped, query, read_aggregate
             )
     except AggregateOutOfMemoryError as refusal:
         raise _build_out_of_memory(refusal) from refusal
     run_id = record.metadata.get(RESULTS_RUN_ID)
-    is_count = query.aggregate is Aggregate.COUNT
     return GroupedValues(
         version_id=record.version.version_id,
-        results_run_id=run_id
-        if isinstance(run_id, str)
-        and is_solved
-        and has_result_reference(expression, values, values.framework)
-        else None,
+        results_run_id=run_id if isinstance(run_id, str) and planned.has_result_reference else None,
         expression=query.expression,
-        unit=None if is_count else _find_unit(expression, values, framework),
+        unit=planned.unit,
         varies_over_time=varies_over_time,
         component_types=component_types,
         aggregate=query.aggregate,
         time=groups.time,
         keys=groups.keys,
         series=groups.series,
-        ignored_page_keys=page.list_ignored_keys(),
+        ignored_page_keys=planned.ignored_page_keys,
     )
 
 

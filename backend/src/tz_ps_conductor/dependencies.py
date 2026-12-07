@@ -80,6 +80,7 @@ from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagi
 from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 from tz_ps_conductor.network_file_formats import discover_network_file_formats
 from tz_ps_conductor.parsed_networks import ParsedNetworks
+from tz_ps_conductor.planned_reads import PlannedReads
 from tz_ps_conductor.root_lock import RootLock
 from tz_ps_conductor.series_patch import SeriesStagingSpace
 from tz_ps_conductor.telemetry import stop_telemetry
@@ -87,6 +88,7 @@ from tz_ps_conductor.visible_memory import read_visible_memory_bytes
 
 if TYPE_CHECKING:
     from tz_ps_conductor.network_exports import NetworkExports
+    from tz_ps_conductor.value_queries import PlannedRead
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +110,7 @@ _runner: Runner | None = None
 _persistence: Persistence | None = None
 _object_store: ObjectStore | None = None
 _parsed_networks: ParsedNetworks | None = None
+_planned_reads: PlannedReads[PlannedRead] | None = None
 _root_lock: RootLock | None = None
 _network_file_formats: tuple[NetworkFileFormat, ...] | None = None
 
@@ -328,6 +331,15 @@ def get_parsed_networks() -> ParsedNetworks:
         return _parsed_networks
 
 
+def get_planned_reads() -> PlannedReads[PlannedRead]:
+    """One per process, so a page of charts asked again plans none of its formulas."""
+    global _planned_reads
+    with _lock:
+        if _planned_reads is None:
+            _planned_reads = PlannedReads()
+        return _planned_reads
+
+
 def get_series_staging_space() -> SeriesStagingSpace:
     return SeriesStagingSpace(get_object_store(), get_config(StorageConfig).duckdb_limits)
 
@@ -374,7 +386,7 @@ def get_export_space() -> ExportSpace:
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _object_store, _frameworks_discovered, _network_file_formats
-    global _parsed_networks
+    global _parsed_networks, _planned_reads
     with _lock:
         try:
             stop_runner()
@@ -389,6 +401,7 @@ def clear_dependencies() -> None:
                 _sections = None
                 _object_store = None
                 _parsed_networks = None
+                _planned_reads = None
 
 
 def build_logging_config() -> LoggingConfig:

@@ -18,6 +18,7 @@ from tz_ps_datawarehouse import AggregateOutOfMemoryError, ExpressionAggregate, 
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_statement
+from tz_ps_expressions import parse_derived_value
 from tz_ps_models import (
     Aggregate,
     BuiltIn,
@@ -4260,3 +4261,66 @@ def test_curtailment_by_carrier_leaves_out_a_generator_whose_availability_is_fla
         "solar",
         "wind",
     }
+
+
+def _count_parses(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    parsed: list[str] = []
+
+    def _parse(text: str) -> Any:
+        parsed.append(text)
+        return parse_derived_value(text)
+
+    monkeypatch.setattr(value_queries, "parse_derived_value", _parse)
+    return parsed
+
+
+def test_a_query_asked_again_parses_its_formula_once(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    query = ValueQuery(expression="Generator.p_nom", group_by=("carrier",))
+    project = Project.get(PROJECT)
+    parsed = _count_parses(monkeypatch)
+
+    # Act
+    first = project.read_grouped_values(NETWORK, query)
+    second = project.read_grouped_values(NETWORK, query)
+
+    # Assert
+    assert parsed == ["Generator.p_nom"]
+    assert second == first
+
+
+def test_a_query_asked_again_after_an_edit_answers_the_new_version(inputs: TestClient) -> None:
+    # Arrange
+    query = ValueQuery(expression="Generator.p_nom", group_by=("carrier",))
+    project = Project.get(PROJECT)
+    before = project.read_grouped_values(NETWORK, query)
+    added = {"component_type": "Generator", "name": "g5", "carrier": "gas", "bus": "b1"}
+    for response in add_components(inputs, ({**added, "p_nom": 7.0},)):
+        _expect_ok(response)
+
+    # Act
+    after = project.read_grouped_values(NETWORK, query)
+
+    # Assert
+    gas = after.keys[0].values.index("gas")
+    assert after.version_id != before.version_id
+    assert after.series[0].values[gas] == pytest.approx(17.0)
+
+
+def test_a_formula_that_reads_a_measure_is_planned_on_every_request(
+    solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A measure backfill adds rows to the version's run values under the same id."""
+    # Arrange
+    query = ValueQuery(expression="supply(Generator)", group_by=("carrier",))
+    project = Project.get(PROJECT)
+    parsed = _count_parses(monkeypatch)
+
+    # Act
+    project.read_grouped_values(NETWORK, query)
+    project.read_grouped_values(NETWORK, query)
+
+    # Assert
+    assert parsed == ["supply(Generator)", "supply(Generator)"]

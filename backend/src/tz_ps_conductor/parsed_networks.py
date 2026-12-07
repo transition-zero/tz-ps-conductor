@@ -10,7 +10,7 @@ LARGEST_CACHED_NETWORK_COMPONENTS = 60_000
 about 110 MB once parsed, so this bounds the one entry at about 150 MB. A network whose
 components each hold many values costs more for each component than that."""
 
-_VersionKey = tuple[str, str, str, str]
+VersionKey = tuple[str, str, str, str]
 
 
 class ParsedNetworks:
@@ -35,10 +35,10 @@ class ParsedNetworks:
 
     def __init__(self, largest_components: int = LARGEST_CACHED_NETWORK_COMPONENTS) -> None:
         self._largest_components = largest_components
-        self._held: tuple[_VersionKey, NetworkModel] | None = None
+        self._held: tuple[VersionKey, NetworkModel] | None = None
 
     def read_model(self, stored: NetworkDocument) -> NetworkModel:
-        key = _build_key(stored)
+        key = build_version_key(stored)
         found = self._find_model(key)
         if found is not None:
             return found
@@ -50,7 +50,7 @@ class ParsedNetworks:
             self._held = (key, model)
         return model
 
-    def _find_model(self, key: _VersionKey | None) -> NetworkModel | None:
+    def _find_model(self, key: VersionKey | None) -> NetworkModel | None:
         # Read once: a second read could answer what another request has since written.
         held = self._held
         if key is None or held is None or held[0] != key:
@@ -63,7 +63,7 @@ class ParsedNetworks:
         return count <= self._largest_components
 
 
-def _build_key(stored: NetworkDocument) -> _VersionKey | None:
+def build_version_key(stored: NetworkDocument) -> VersionKey | None:
     """None for a document that holds a part of its version, which no key separates from
     the whole of it."""
     if stored.component_total is not None:

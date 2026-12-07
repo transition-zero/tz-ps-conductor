@@ -7,7 +7,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
@@ -110,6 +110,7 @@ from tz_ps_conductor.dependencies import (
     build_network_exports,
     get_export_executor,
     get_parsed_networks,
+    get_planned_reads,
     get_series_staging_space,
     get_warehouse,
 )
@@ -137,6 +138,7 @@ from tz_ps_conductor.expression_checks import (
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
 from tz_ps_conductor.parsed_networks import ParsedNetworks
+from tz_ps_conductor.planned_reads import PlannedReads
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_patch import (
     SeriesChangeStaging,
@@ -148,7 +150,7 @@ from tz_ps_conductor.series_patch import (
 )
 from tz_ps_conductor.series_read import NetworkSeriesRead, build_selection
 from tz_ps_conductor.timestep_slices import build_kept_indices
-from tz_ps_conductor.value_queries import read_grouped_values
+from tz_ps_conductor.value_queries import PlannedRead, read_grouped_values
 from tz_ps_conductor.version_comparison import VersionComparison, build_version_comparison
 from tz_ps_conductor.views import NetworkViews, copy_views
 
@@ -182,7 +184,9 @@ class Project:
 
     @classmethod
     def build_default_factory(cls) -> ProjectFactory:
-        return ProjectFactory(get_warehouse(), get_series_staging_space(), get_parsed_networks())
+        return ProjectFactory(
+            get_warehouse(), get_series_staging_space(), get_parsed_networks(), get_planned_reads()
+        )
 
     @classmethod
     def create(cls, name: str, description: str = "") -> Project:
@@ -991,6 +995,7 @@ class Project:
             lambda plan: self._warehouse.networks.read_expression_aggregate(
                 key, plan, version_id=read_at
             ),
+            self._projects.planned_reads,
         )
 
     def read_reference_preview(
@@ -2209,6 +2214,7 @@ class ProjectFactory:
     warehouse: Warehouse
     staging_space: SeriesStagingSpace
     parsed_networks: ParsedNetworks
+    planned_reads: PlannedReads[PlannedRead] = field(default_factory=PlannedReads)
 
     def has_project(self, name: str) -> bool:
         return self.warehouse.projects.exists(name)
