@@ -1182,7 +1182,9 @@ class WorkflowRunCreate(BaseModel):
     values: Annotated[dict[str, JsonValue], AfterValidator(_validate_no_reserved_value_name)] = {}
     solve_params: dict[str, dict[str, JsonValue]] | None = None
     up_to: str | None = None
-    from_run_id: str | None = None
+    # The lookup takes this id as the body gives it, where a step key meets the graph first,
+    # so a text column of PostgreSQL would be the first to refuse a NUL in it.
+    from_run_id: StorableText | None = None
     from_step_key: str | None = None
 
     @model_validator(mode="after")

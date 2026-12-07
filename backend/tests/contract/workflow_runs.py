@@ -227,6 +227,16 @@ def test_a_value_named_self_is_refused_not_a_500(client: TestClient) -> None:
     assert answered.status_code == 422, answered.text
 
 
+def test_a_start_from_a_run_id_that_holds_a_nul_character_is_refused(client: TestClient) -> None:
+    """The id reaches the store as the body gives it, and a text column of PostgreSQL cannot
+    hold NUL, so the schema refuses it before the lookup."""
+    _store_workflow(client)
+
+    answered = _start(client, {"from_run_id": "\x00", "from_step_key": "save"})
+
+    assert answered.status_code == 422, answered.text
+
+
 def test_an_empty_idempotency_key_is_refused_by_the_header_guard(client: TestClient) -> None:
     """The store raises EmptyIdempotencyKeyError, which no problem type maps, so an empty
     header must never reach it. `Header(min_length=1)` is what stops it."""
