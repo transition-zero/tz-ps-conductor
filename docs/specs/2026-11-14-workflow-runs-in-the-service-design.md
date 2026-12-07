@@ -529,7 +529,10 @@ This refines decision 29 of #956.
 **Decided:** B, by Claude, and the stop of each run by the owner (2026-12-04). The beat alone
 was not safe: the step of a run went on here while the next process replayed it. A deploy
 continues each run at once, and the beat stays while work that this part cannot stop still runs
-here, so no workflow has two processes. `discard_beat` is named by the verb table's `discard_`
+here, so no workflow has two processes for `takeover_seconds` after the last beat. Nothing writes
+the beat after the stop, and another process deletes a beat older than that limit. A solve that
+outlives the limit loses the guarantee: the next process replays the step while the solve still
+runs here. `discard_beat` is named by the verb table's `discard_`
 row: absence is not a fault, so a second stop is not an error.
 
 ### 6. What a cancel stops — **Decided**

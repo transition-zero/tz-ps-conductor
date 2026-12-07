@@ -254,6 +254,9 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     # The first beat comes before any run this process owns, or another process could
     # read the run's owner as stopped.
     runtime.heartbeats.record_beat(executor_id, time.time())
+    # Before the launch, because the launch recovers interrupted workflows at once, and a
+    # stop in this process refuses every run until this call.
+    _start_the_workflow_runs(runtime)
     _dbos = DBOS(config=_dbos_config(runtime.system_database_url, executor_id))
     DBOS.listen_queues(_list_listened_queues(runtime, executor_id))
     DBOS.launch()
@@ -292,13 +295,14 @@ def _stop_the_work_of_this_process(runtime: DurableRuntime, dbos: DBOS | None) -
     takes over every workflow of an executor whose beat has gone, so work that still runs
     here would run a second time there."""
     executor_id = DBOS.executor_id
-    running = _stop_the_workflow_runs(runtime, executor_id)
+    _stop_the_workflow_runs(runtime, executor_id)
     # Plain destroy: destroy_registry=True would drop solve_durably's registration,
     # leaving a later start_durable_runtime() with nothing to recover interrupted work into.
     DBOS.destroy()
     # Again, because the destroy is what ends the dispatch: the run queue could start a run
-    # between the first stop and the destroy.
-    running += _stop_the_workflow_runs(runtime, executor_id)
+    # between the first stop and the destroy. The later answer replaces the earlier one: a
+    # run of the first answer that ended during the destroy holds no work now.
+    running = _stop_the_workflow_runs(runtime, executor_id)
     if not running and not _list_other_running_workflows(dbos, executor_id):
         _discard_the_beat(runtime, executor_id)
 
@@ -324,6 +328,12 @@ def _list_other_running_workflows(dbos: DBOS | None, executor_id: str) -> list[s
             executor_id,
         )
     return running
+
+
+def _start_the_workflow_runs(runtime: DurableRuntime) -> None:
+    workflow_runs = runtime.workflow_runs
+    if workflow_runs is not None:
+        workflow_runs.start_runs()
 
 
 def _stop_the_workflow_runs(runtime: DurableRuntime, executor_id: str) -> list[str]:

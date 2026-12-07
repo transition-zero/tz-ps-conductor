@@ -145,6 +145,9 @@ class _ActiveRun:
             output = await self._run_step_function(step_key, invocation)
         except StepNotRecordedError:
             raise
+        except WorkflowRunStoppedError:
+            # No record: the run keeps the records it has, and another process continues it.
+            raise
         except asyncio.CancelledError:
             self.report.record_step_cancelled(step_key)
             raise
@@ -304,6 +307,7 @@ class _RunInThisProcess:
     wait: Future[object] | None = None
     threads: int = 0
     is_stopping: bool = False
+    has_left_the_engine: bool = False
 
 
 class _RunsInThisProcess:
@@ -313,18 +317,32 @@ class _RunsInThisProcess:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._by_run_id: dict[str, _RunInThisProcess] = {}
+        self._is_stopping_this_process = False
+
+    def start_each(self) -> None:
+        with self._lock:
+            self._is_stopping_this_process = False
 
     @contextmanager
     def set_run(self, run_id: str) -> Iterator[None]:
         run = _RunInThisProcess()
         with self._lock:
+            if self._is_stopping_this_process:
+                raise WorkflowRunStoppedError(run_id)
             self._by_run_id[run_id] = run
         try:
             yield
         finally:
-            with self._lock:
+            self._leave(run_id, run)
+
+    def _leave(self, run_id: str, run: _RunInThisProcess) -> None:
+        """A run that still holds a thread stays, so a stop reads it as work of this process;
+        the end of that thread takes it out."""
+        with self._lock:
+            run.has_left_the_engine = True
+            if run.threads == 0:
                 self._by_run_id.pop(run_id, None)
-            run.left.set()
+                run.left.set()
 
     @contextmanager
     def set_step_wait(
@@ -345,16 +363,26 @@ class _RunsInThisProcess:
             self._set_wait(run_id, None)
 
     def add_a_thread(self, run_id: str) -> None:
+        """Raises for a run that stops, because the stop already chose whether to cancel the
+        wait on this run: a thread started after that choice would run on while the stop
+        reports the run as stopped."""
         with self._lock:
             run = self._by_run_id.get(run_id)
-            if run is not None:
-                run.threads += 1
+            if run is None:
+                return
+            if run.is_stopping:
+                raise WorkflowRunStoppedError(run_id)
+            run.threads += 1
 
     def remove_a_thread(self, run_id: str) -> None:
         with self._lock:
             run = self._by_run_id.get(run_id)
-            if run is not None:
-                run.threads -= 1
+            if run is None:
+                return
+            run.threads -= 1
+            if run.threads == 0 and run.has_left_the_engine:
+                self._by_run_id.pop(run_id, None)
+                run.left.set()
 
     def is_stopping(self, run_id: str) -> bool:
         with self._lock:
@@ -379,9 +407,11 @@ class _RunsInThisProcess:
         ]
 
     def _set_each_run_stopping(self) -> list[Future[object]]:
-        """The mark comes first, so a run between two steps raises at its next step. The mark
-        is per run, because the runtime can start again in this process."""
+        """The mark comes first, so a run between two steps raises at its next step. A run is
+        marked as well as the process, because a stop must reach a run this process already
+        holds, and ``start_each`` lets the runtime start again here."""
         with self._lock:
+            self._is_stopping_this_process = True
             waits = []
             for run in self._by_run_id.values():
                 run.is_stopping = True
@@ -414,6 +444,17 @@ def set_run_in_this_process(run_id: str) -> AbstractContextManager[None]:
 def stop_runs_in_this_process(timeout_seconds: float) -> list[str]:
     """Carries out the ``WorkflowRuns.stop_runs`` contract."""
     return _RUNS.stop_each(timeout_seconds)
+
+
+def start_runs_in_this_process() -> None:
+    """Carries out the ``WorkflowRuns.start_runs`` contract."""
+    _RUNS.start_each()
+
+
+async def run_in_a_thread(run_id: str, work: Callable[[], T]) -> T:
+    """The thread work of a step the engine awaits, such as the solve step, goes through here.
+    A step that runs in a thread of its own is already counted."""
+    return await _run_in_a_thread(run_id, work)
 
 
 async def _run_in_a_thread(run_id: str, work: Callable[[], T]) -> T:
