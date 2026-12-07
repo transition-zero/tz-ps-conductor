@@ -1,4 +1,18 @@
 {
+ "curtailed_links": {
+  "min(curtailment())": {
+   "is_held": true,
+   "value": -20.0
+  },
+  "sum(where(curtailment() < 0, curtailment()))": {
+   "is_held": true,
+   "value": -43.5
+  },
+  "sum(where(curtailment(Generator) < 0, curtailment(Generator)))": {
+   "is_held": true,
+   "value": -20.0
+  }
+ },
  "default": {
   "max((((2 - Generator.p) / abs(Generator.efficiency)) / where((Generator.efficiency > 0 or Generator.p_max_pu > 0.4), (supply(Generator) / Generator.marginal_cost))))": {
    "end": 137,
@@ -787,6 +801,10 @@
    "is_held": true,
    "value": 93.72
   },
+  "mean(where(1 > 0, where(Generator['g1'].p_max_pu > 0, 1, 2), 3))": {
+   "is_held": false,
+   "value": null
+  },
   "mean(where(1 > 2, 1))": {
    "is_held": false,
    "value": null
@@ -1369,6 +1387,16 @@
    "is_held": true,
    "value": -163.5
   },
+  "sum(1 / min(Generator.p, over=time) + Generator[name in ('g1', 'g3')].p_nom)": {
+   "end": 7,
+   "position": 6,
+   "refusal": "zero"
+  },
+  "sum(1 / where(1 > 0, 0, where(1 < 0, 1)))": {
+   "end": 7,
+   "position": 6,
+   "refusal": "zero"
+  },
   "sum(2)": {
    "is_held": true,
    "value": 2.0
@@ -1710,6 +1738,10 @@
    "is_held": true,
    "value": 163.5
   },
+  "sum(sum(Generator['g0'].p, over=time))": {
+   "is_held": true,
+   "value": 85.0
+  },
   "sum(sum(supply(Generator), over=time) / optimal_capacity(Generator))": {
    "is_held": true,
    "value": 2.185
@@ -1870,6 +1902,10 @@
    "is_held": true,
    "value": Infinity
   },
+  "sum(where(1 > 2, objective(), 7))": {
+   "is_held": true,
+   "value": 7.0
+  },
   "sum(where(Generator.bus.marginal_price > 40, Generator.bus.marginal_price, 0))": {
    "is_held": true,
    "value": 210.0
@@ -1989,6 +2025,11 @@
    "is_held": true,
    "value": 244.14285714285714
   },
+  "sum(where(Generator.p > 0, sum(1 / Generator.p, over=time), 0))": {
+   "end": 34,
+   "position": 33,
+   "refusal": "zero"
+  },
   "sum(where(Generator.p > 0, sum(Generator.p), Generator.p_nom))": {
    "is_held": true,
    "value": 3206.5
@@ -2022,6 +2063,10 @@
    "value": 857.5
   },
   "sum(where(Generator.p > 100, Generator.p))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(where(Generator.p > 100, sum(1 / Generator.p, over=time), 0))": {
    "is_held": true,
    "value": 0.0
   },
@@ -2212,6 +2257,10 @@
    "is_held": true,
    "value": 7.458333333333333
   },
+  "mean(Generator['g0'].p)": {
+   "is_held": true,
+   "value": 11.25
+  },
   "mean(revenue(Generator))": {
    "is_held": true,
    "value": 55.125
@@ -2223,6 +2272,10 @@
   "mean(where(revenue(Generator) > 1, Generator.p))": {
    "is_held": true,
    "value": 12.25
+  },
+  "mean(where(revenue(Generator['g0']) > 1, Generator['g0'].p, Generator['g0'].p))": {
+   "is_held": true,
+   "value": 11.25
   }
  },
  "no_objective": {
@@ -2241,6 +2294,10 @@
   "sum(Generator.p / objective())": {
    "is_held": true,
    "value": 0.0
+  },
+  "sum(where(1 > 2, objective(), 7))": {
+   "is_held": true,
+   "value": 7.0
   },
   "sum(where(objective() > 100, Generator.p))": {
    "is_held": true,

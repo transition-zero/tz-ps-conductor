@@ -537,6 +537,43 @@ def _validate_same_answer_at_zero_weight(
     return BothPaths(_UnweightedSource(), connection, "zero_weight").validate_same_answer
 
 
+class _CurtailedLinkSource(ConformanceSource):
+    """Links declare the two attributes ``curtailment`` reads besides ``p``, so the
+    built-in with no selection reads a generator part and a link part. The link named g0
+    shares a generator's name and must read its own numbers. The link named ``line``
+    stores no ``p`` series, so each of its cells is a gap."""
+
+    _LINK_FACTS: Final = {
+        "Link.p_max_pu": AttributeFacts(AttributeKind.INPUT, True),
+        "Link.p_nom_opt": AttributeFacts(AttributeKind.RESULT, False),
+    }
+    _LINK_CONSTANTS: Final = {
+        ("Link", "g0", "p_max_pu"): 0.5,
+        ("Link", "g0", "p_nom_opt"): 1.0,
+        ("Link", "line", "p_max_pu"): 1.0,
+        ("Link", "line", "p_nom_opt"): 11.0,
+    }
+
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
+        found = self._LINK_FACTS.get(f"{component_type}.{attribute}")
+        return found if found is not None else super().find_attribute(component_type, attribute)
+
+    def _find_value(
+        self, component_type: str, name: str | None, attribute: str, is_over_time: bool
+    ) -> list[float] | float | None:
+        found = self._LINK_CONSTANTS.get((component_type, name or "", attribute))
+        if found is not None:
+            return found
+        return super()._find_value(component_type, name, attribute, is_over_time)
+
+
+@pytest.fixture(name="validate_same_answer_with_curtailed_links")
+def _validate_same_answer_with_curtailed_links(
+    connection: duckdb.DuckDBPyConnection,
+) -> Callable[[str], None]:
+    return BothPaths(_CurtailedLinkSource(), connection, "curtailed_links").validate_same_answer
+
+
 @pytest.fixture(name="read_statement")
 def _read_statement(
     source: ConformanceSource, connection: duckdb.DuckDBPyConnection

@@ -3956,17 +3956,18 @@ def test_a_measure_with_no_selection_keeps_whole_each_type_that_lacks_the_page_k
     assert answer["ignored_page_keys"] == ["p_nom_extendable"]
 
 
+@pytest.mark.parametrize("built_in", ["curtailment()", "capacity_factor()"])
 def test_a_page_condition_narrows_a_built_in_called_with_no_selection(
-    client: TestClient, solved: str
+    client: TestClient, solved: str, built_in: str
 ) -> None:
-    """``capacity_factor()`` is worked out for every type that holds a supply and a
-    capacity. Each of those types holds a carrier, and only the solar generator's is
-    solar."""
+    """``curtailment()`` is worked out for generators and for links, and
+    ``capacity_factor()`` for every type that holds a supply and a capacity. Each of those
+    types holds a carrier, and only the solar generator's is solar."""
     # Act
     answer = _answer(
         client,
         {
-            "expression": "capacity_factor()",
+            "expression": built_in,
             "group_by": ["component"],
             "page_conditions": _page(("carrier", "in", ["solar"])),
         },
@@ -3976,26 +3977,6 @@ def test_a_page_condition_narrows_a_built_in_called_with_no_selection(
     assert answer["keys"][0]["values"] == ["sa_solar"]
     assert answer["component_types"] == ["Generator"]
     assert answer["ignored_page_keys"] == []
-
-
-def test_a_built_in_whose_formula_differs_by_type_is_refused_with_no_selection(
-    client: TestClient, solved: str
-) -> None:
-    """``curtailment()`` has one formula for generators and another for links, and one
-    statement reads one formula."""
-    # Act
-    response = _query(
-        client,
-        {
-            "expression": "curtailment()",
-            "group_by": ["component"],
-            "page_conditions": _page(("carrier", "in", ["solar"])),
-        },
-    )
-
-    # Assert
-    problem = _assert_problem(response, 422, "invalid-derived-values")
-    assert "2 component types" in problem["errors"][0]["message"]
 
 
 def test_a_page_condition_leaves_a_built_in_of_one_named_component_as_it_is(

@@ -59,6 +59,7 @@ COMPILED = [
     "mean(abs(where(Generator.p > 0, opex(Generator))) * 2)",
     "sum(mean(opex(Generator), over=time))",
     "sum(mean(opex(Generator), over=components))",
+    "sum(curtailment())",
 ]
 
 REFUSED = [
@@ -68,7 +69,6 @@ REFUSED = [
     ("sum(Generator.p) + 1", "answers one number only"),
     ("objective()", "answers one number only"),
     ("count(Generator.p > 0)", "answers one number only"),
-    ("sum(curtailment())", "curtailment with no selection reads 2 component types"),
     (
         "sum(where(Generator.p and Generator.p_nom, Generator.p))",
         "and, or and not join conditions alone",
@@ -91,12 +91,12 @@ def test_a_formula_outside_the_subset_names_what_stops_it(text: str, reason: str
 
 
 def test_the_refused_part_is_located_in_the_formula() -> None:
-    text = "sum(Generator.p + curtailment())"
+    text = "sum(Generator.p_nom + where(Generator.p and Generator.p_nom, 1))"
 
     found = find_unsupported_part(parse_derived_value(text), FRAMEWORK)
 
     assert found is not None
-    assert text[found.position : found.end] == "curtailment()"
+    assert text[found.position : found.end] == "Generator.p"
 
 
 @pytest.mark.parametrize("text", ["sum()", "mean()", "max()", "min()"])

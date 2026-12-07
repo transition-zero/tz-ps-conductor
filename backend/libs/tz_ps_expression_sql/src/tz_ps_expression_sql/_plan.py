@@ -87,10 +87,9 @@ _OBJECTIVE = "objective"
 
 _TOTAL_TIMESTEP_WEIGHT = "total_timestep_weight"
 
-_NEVER = "false"
-"""The condition of a formula that reads a number the version does not hold. Every cell of
-such a formula is a gap, so the statement reads no row at all: a sum then answers 0 and
-holds it, and every other reduction holds nothing, as the engine answers them."""
+_GAP = "(CAST(NULL AS DOUBLE))"
+"""A number the version does not hold. It is a gap in each cell that reads it, and it does
+not reach a branch of a ``where`` that does not read it."""
 
 _COMPARATORS = {
     Comparator.EQUAL: "=",
@@ -277,6 +276,13 @@ class DivisorCheck:
     is_in_reduction: bool = False
     """Whether a reduction written in the formula holds the division, which then reads
     the whole horizon, where the rest of the formula reads the window alone."""
+    selections: tuple[str, ...] = ()
+    """Each condition of a ``where`` branch around the reduction that holds the division.
+    A branch takes the whole reduced value, so the division refuses in every cell of a
+    value that one cell of the branch selects."""
+    selected_over: str | None = None
+    """The axis that reduction removes, as ``ReducedLeaf.over`` names it: the check judges
+    ``selections`` over each value the reduction keeps."""
 
 
 @dataclass(frozen=True)
@@ -778,18 +784,42 @@ def _build_either_where(condition: _Built, chosen: _Built, otherwise: _Built) ->
     """A ``where`` with its own otherwise value: every cell the condition holds a value
     for answers, one branch or the other, so nothing is left out."""
     hours = calculate_hours(Operator.ADD, chosen.hours, otherwise.hours)
-    weighting = _build_combined_weighting(chosen.weighting, otherwise.weighting)
+    has_branch_time = chosen.has_time or otherwise.has_time
     return _Built(
-        f"(CASE WHEN {condition.sql} THEN {chosen.sql} ELSE {otherwise.sql} END)",
+        _build_case(condition.sql, chosen.sql, otherwise.sql),
         condition.hours if hours is None else hours,
-        condition.weighting if weighting is None else weighting,
+        # As in a where with no otherwise value: a branch over time keeps its own
+        # weighting, even one that has no name and counts 1 at every timestep.
+        _build_combined_weighting(chosen.weighting, otherwise.weighting)
+        if has_branch_time
+        else condition.weighting,
         has_time=condition.has_time or chosen.has_time or otherwise.has_time,
         aliases=condition.aliases | chosen.aliases | otherwise.aliases,
         conditions=_build_joined_conditions(
-            condition.conditions, chosen.conditions, otherwise.conditions
+            condition.conditions,
+            _build_scoped_conditions(chosen.conditions, (condition.sql, *condition.conditions)),
+            _build_scoped_conditions(
+                otherwise.conditions, (f"NOT ({condition.sql})", *condition.conditions)
+            ),
         ),
         once=_build_either_once(condition, chosen, otherwise),
     )
+
+
+def _build_scoped_conditions(conditions: Sequence[str], held: Sequence[str]) -> tuple[str, ...]:
+    """Each condition of one branch, in force only in the cells ``held`` gives that branch."""
+    return tuple(f"(NOT ({' AND '.join(held)}) OR {condition})" for condition in conditions)
+
+
+def _build_stacked_targets(
+    stacked: tuple[ComponentKey, ...],
+    components: Sequence[ComponentKey],
+    targets: Sequence[str | None],
+) -> tuple[tuple[ComponentKey, ...], list[str | None]]:
+    """Every stacked row, and what each one reads: its own target where the row is one of
+    ``components``, and nothing on another type's row."""
+    reached = dict(zip(components, targets, strict=True))
+    return stacked, [reached.get(key) for key in stacked]
 
 
 def _build_row(
@@ -840,6 +870,12 @@ class _Walk:
     """How many of ``in_force`` enclose the reduction being built. They decide which of
     its divisions refuse, but leave none of its own cells out."""
     is_in_reduction: bool = False
+    reduced_over: str | None = None
+    """The axis the innermost reduction being built removes."""
+    stacked: tuple[ComponentKey, ...] | None = None
+    """The rows of every type a built-in of several types stacks, while one type's part of
+    it is built. Each leaf of that part covers all of them and holds no value for another
+    type's row, so the statement names each row by its type and its name."""
     reads: set[str] = field(default_factory=set)
     """Every leaf the statement joins one value per component from, which is every leaf
     that may be read on the left."""
@@ -900,6 +936,10 @@ class _Walk:
 
     def _add_divisor(self, division: _Division, node: Operation) -> None:
         covered = division.aliases.union(*(held.aliases for held in self.in_force))
+        around, inside = (
+            self.in_force[: self.in_force_floor],
+            self.in_force[self.in_force_floor :],
+        )
         self.divisors.append(
             DivisorCheck(
                 f"divisor_{len(self.divisors)}",
@@ -908,12 +948,14 @@ class _Walk:
                 covered,
                 self._build_covered_components(covered),
                 _build_joined_conditions(
-                    tuple(held for force in self.in_force for held in force.conditions),
+                    tuple(held for force in inside for held in force.conditions),
                     division.conditions,
                 ),
                 node.position,
                 node.operator_end,
                 is_in_reduction=self.is_in_reduction,
+                selections=_build_joined_conditions(*(force.conditions for force in around)),
+                selected_over=self.reduced_over,
             )
         )
 
@@ -922,7 +964,11 @@ class _Walk:
         nothing and its check reads nothing, as the engine's alignment leaves it."""
         if not self.has_components:
             return None
-        leaves: list[StoredLeaf | GivenLeaf] = [*self.stored, *self.given]
+        leaves: list[StoredLeaf | GivenLeaf | ReducedLeaf] = [
+            *self.stored,
+            *self.given,
+            *(leaf for leaf in self.reduced if leaf.is_by_component and leaf.has_components),
+        ]
         matched = [leaf.components for leaf in leaves if leaf.alias in aliases]
         if not matched:
             return tuple(self.components)
@@ -950,9 +996,9 @@ class _Walk:
 
     def _build_call(self, node: Call) -> _Built:
         if node.function == _OBJECTIVE:
-            return self._build_given_number(self.facts.objective, node)
+            return self._build_given_number(self.facts.objective)
         if node.function == _TOTAL_TIMESTEP_WEIGHT:
-            return self._build_given_number(self._calculate_total_timestep_weight(), node)
+            return self._build_given_number(self._calculate_total_timestep_weight())
         if node.function == _ABSOLUTE:
             built = self.build(node.arguments[0])
             once = None if built.once is None else f"(sign({built.sql}) * {built.once})"
@@ -976,7 +1022,7 @@ class _Walk:
         self._validate_reduced_sum(node, built)
         reduction = _Reduction(
             node.function,
-            _find_removed_axis(node.over, built),
+            _find_removed_axis(node.over, built, inner),
             _build_counted(value, built.sql),
             (*conditions, *_build_counting_conditions(node, value, built.sql)),
         )
@@ -1032,6 +1078,16 @@ class _Walk:
     def _build_inside(
         self, value: Expression, inner: _Alignment, node: Call | None = None
     ) -> tuple[_Built, tuple[str, ...]]:
+        held_over = self.reduced_over
+        self.reduced_over = TIME if node is None else node.over
+        try:
+            return self._build_inside_axis(value, inner, node)
+        finally:
+            self.reduced_over = held_over
+
+    def _build_inside_axis(
+        self, value: Expression, inner: _Alignment, node: Call | None
+    ) -> tuple[_Built, tuple[str, ...]]:
         """``value`` built over ``inner``'s own component axis, with the conditions it
         states. The leaves stay in the plan's one list, so two reductions that read the
         same value read one leaf. A branch around the reduction keeps none of its cells
@@ -1081,11 +1137,38 @@ class _Walk:
         assert formula is not None, "the gate refuses a call of anything else"
         if formula.is_generic:
             return self._build_generic(formula.name, node)
-        (expansion,) = list_built_in_expansions(self.facts.framework, node)
-        built = self.build(expansion)
+        expansions = list_built_in_expansions(self.facts.framework, node)
+        built = (
+            self.build(expansions[0])
+            if len(expansions) == 1
+            else self._build_stacked(expansions, node)
+        )
         if not formula.is_energy or not built.has_time:
             return built
         return self._build_energy(built)
+
+    def _build_stacked(self, expansions: Sequence[Expression], node: Call) -> _Built:
+        """Each type's part of a built-in, on its own rows. A row reads the one part its
+        type answers, and every leaf is read on the left, so a part holds no cell on
+        another type's row and takes none away from it."""
+        stacked = self.axes.read_axis(node)
+        assert stacked is not None, "a built-in of several types has a component axis"
+        held = self.stacked
+        self.stacked = stacked
+        try:
+            parts = [self.build(expansion) for expansion in expansions]
+        finally:
+            self.stacked = held
+        fallbacks = self._list_fallback_aliases()
+        self.branch_only.extend(_BranchOnly(part.aliases - fallbacks) for part in parts)
+        return _Built(
+            f"coalesce({', '.join(part.sql for part in parts)})",
+            parts[0].hours,
+            parts[0].weighting,
+            has_time=any(part.has_time for part in parts),
+            aliases=frozenset().union(*(part.aliases for part in parts)),
+            conditions=_build_joined_conditions(*(part.conditions for part in parts)),
+        )
 
     def _build_generic(self, name: str, node: Call) -> _Built:
         """A generic built-in is a quotient the core works out rather than the language: a
@@ -1111,7 +1194,7 @@ class _Walk:
             divided = _calculate_generic(supplied, self._read_supplied_capacity(selection))
         else:
             divided = _calculate_generic(self._read_measure_total(REVENUE, selection), supplied)
-        return self._build_given_number(divided, node)
+        return self._build_given_number(divided)
 
     def _read_measure_total(self, name: str, selection: Selection) -> float | None:
         """One named component's measure added up over the horizon, None where that
@@ -1183,16 +1266,11 @@ class _Walk:
         name = self.facts.energy_weighting_name
         return float(self.facts.build_snapshot_weighting(name).sum())
 
-    def _build_given_number(self, value: float | None, node: Expression) -> _Built:
-        """One number of the whole version, read before the statement runs. A version that
-        holds none makes every cell of the formula a gap, which the never-held condition
-        says; the number still stands in the SQL, because a division by it is refused over
-        the cells it is taken in, and that condition leaves every one of them out."""
+    def _build_given_number(self, value: float | None) -> _Built:
+        """One number of the whole version, read before the statement runs, or a gap where
+        the version holds none."""
         if value is None:
-            self.conditions.append(_NEVER)
-            return _Built(
-                "(CAST('0.0' AS DOUBLE))", None, None, has_time=False, conditions=(_NEVER,)
-            )
+            return _Built(_GAP, None, None, has_time=False)
         return _Built(self._encode_number(value), None, None, has_time=False)
 
     def _build_where(self, node: Call) -> _Built:
@@ -1223,7 +1301,7 @@ class _Walk:
         if not held:
             self.conditions.append(sql)
             return
-        self.conditions.append(f"(NOT ({' AND '.join(held)}) OR {sql})")
+        self.conditions.extend(_build_scoped_conditions((sql,), held))
 
     def _build_branch(
         self, node: Expression, aliases: frozenset[str], held: tuple[str, ...]
@@ -1384,10 +1462,10 @@ class _Walk:
         makes every cell a gap."""
         cells = self.facts.read_measure(measure, selection)
         if len(cells.values) != 1:
-            return self._build_given_number(None, node)
+            return self._build_given_number(None)
         numbers = _build_row(cells.values[0], cells.is_held[0])
         if not measure.is_over_time:
-            return self._build_given_number(numbers[0], node)
+            return self._build_given_number(numbers[0])
         built = self._build_measure_cell(measure, self._add_by_timestep(numbers))
         if measure.name != _OPEX or not self.is_in_mean:
             return built
@@ -1440,6 +1518,8 @@ class _Walk:
         names = tuple(self.facts.list_matches(node))
         components = tuple(ComponentKey(name, node.component_type) for name in names)
         owner, targets = self._read_targets(node, names)
+        if self.stacked is not None:
+            components, targets = _build_stacked_targets(self.stacked, components, targets)
         attribute = find_solved_attribute(self.facts, owner, node.attribute)
         facts = self.facts.find_attribute(owner, attribute)
         assert facts is not None, "the check refuses an attribute the type does not declare"
@@ -1468,14 +1548,14 @@ class _Walk:
         makes every cell a gap, as it does for the engine."""
         names = tuple(self.facts.list_matches(node))
         if len(names) != 1:
-            return self._build_given_number(None, node)
+            return self._build_given_number(None)
         owner, targets = self._read_targets(node, names)
         attribute = find_solved_attribute(self.facts, owner, node.attribute)
         facts = self.facts.find_attribute(owner, attribute)
         assert facts is not None, "the check refuses an attribute the type does not declare"
         if not facts.is_over_time:
             values, is_held = self.facts.read_values(owner, attribute, list(targets), False)
-            return self._build_given_number(_build_row(values[0], is_held[0])[0], node)
+            return self._build_given_number(_build_row(values[0], is_held[0])[0])
         values, is_held = self.facts.read_values(owner, attribute, list(targets), True)
         alias = self._add_by_timestep(_build_row(values[0], is_held[0]))
         name = OBJECTIVE_WEIGHTING if (owner, attribute) == PRICE else self._read_energy_weighting()
@@ -1567,7 +1647,8 @@ def _list_read_names(leaf: StoredLeaf) -> list[str]:
     """A leaf a step reads holds the target's series, so the names to read are the
     components the step reaches, not the ones it starts from."""
     if leaf.targets is None:
-        return [key.name for key in leaf.components]
+        owner = (leaf.component_type or "").strip().lower()
+        return [key.name for key in leaf.components if key.component_type.lower() == owner]
     return [name for name in leaf.targets if name is not None]
 
 
@@ -1605,7 +1686,13 @@ def _build_combined_once(operator: Operator, left: _Built, right: _Built) -> str
 def _build_either_once(condition: _Built, chosen: _Built, otherwise: _Built) -> str | None:
     if chosen.once is None and otherwise.once is None:
         return None
-    return f"(CASE WHEN {condition.sql} THEN {_read_once(chosen)} ELSE {_read_once(otherwise)} END)"
+    return _build_case(condition.sql, _read_once(chosen), _read_once(otherwise))
+
+
+def _build_case(condition: str, chosen: str, otherwise: str) -> str:
+    """A condition that is a gap answers a gap, where a plain ``ELSE`` would read it as
+    false and take the otherwise value."""
+    return f"(CASE WHEN {condition} THEN {chosen} WHEN NOT ({condition}) THEN {otherwise} END)"
 
 
 def _build_combined_weighting(left: str | None, right: str | None) -> str | None:
@@ -1631,12 +1718,15 @@ def build_reduced_once_column(alias: str) -> str:
     return f"{alias}_once"
 
 
-def _find_removed_axis(over: str | None, built: _Built) -> str | None:
+def _find_removed_axis(over: str | None, built: _Built, inner: _Alignment) -> str | None:
     """The axis a reduction removes, as the value it reads holds that axis. A reduction over
     the components of a value with no time axis answers one number for the whole version, so
-    it removes both axes however the formula writes it. A plan that kept ``components``
-    there would read a timestep column its own cells do not hold."""
+    it removes both axes however the formula writes it, and so does a reduction over time of
+    a value with no component axis. A plan that kept the written axis there would join on a
+    column its own cells do not hold."""
     if over == COMPONENTS and not built.has_time:
+        return None
+    if over == TIME and not inner.has_components:
         return None
     return over
 

@@ -180,14 +180,14 @@ def _find_unsupported_built_in(node: Call, framework: Framework) -> UnsupportedP
     A generic built-in is worked out by the core rather than from its formula, but the
     formula still gives the shape and the measures it reads, which is what stops it.
     """
-    expansions = list_built_in_expansions(framework, node)
-    if len(expansions) != 1:
-        return _build_part(
-            f"{node.function} with no selection reads {len(expansions)} component types, "
-            f"{_NOT_YET}",
-            node,
-        )
-    found = _find_unsupported_operand(expansions[0], framework)
+    found = next(
+        (
+            refused
+            for expansion in list_built_in_expansions(framework, node)
+            if (refused := _find_unsupported_operand(expansion, framework)) is not None
+        ),
+        None,
+    )
     return None if found is None else _build_part(found.reason, node)
 
 

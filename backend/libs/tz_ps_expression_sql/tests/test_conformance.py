@@ -703,3 +703,101 @@ def test_a_reduction_over_the_components_of_a_static_value_answers_one_number(
     # Assert
     assert is_held and expected_held, "each formula of a pair answers a number"
     assert answer == pytest.approx(expected)
+
+
+SCOPED_FORMULAS = [
+    "sum(sum(Generator['g0'].p, over=time))",
+    "sum(where(1 > 2, objective(), 7))",
+    "mean(where(1 > 0, where(Generator['g1'].p_max_pu > 0, 1, 2), 3))",
+    "sum(where(Generator.p > 100, sum(1 / Generator.p, over=time), 0))",
+]
+"""Each part of a formula keeps to its own cells.
+
+- A sum over time of one named series has no component axis left, so it is one number: 85.
+- A branch that is not taken cannot take a gap from a missing objective to the other.
+- A condition that is a gap at every timestep leaves a gap, and never takes ``else``.
+- A division inside a reduction refuses only where a branch selects that reduction, and
+  here no timestep selects it.
+"""
+
+
+@pytest.mark.parametrize("text", SCOPED_FORMULAS)
+def test_each_part_of_a_formula_keeps_to_its_own_cells(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
+SCOPED_REFUSALS = [
+    "sum(1 / where(1 > 0, 0, where(1 < 0, 1)))",
+    "sum(where(Generator.p > 0, sum(1 / Generator.p, over=time), 0))",
+    "sum(1 / min(Generator.p, over=time) + Generator[name in ('g1', 'g3')].p_nom)",
+]
+"""A division refuses from its own cells, at the operator that divides.
+
+- A branch condition inside the divisor applies only where that branch answers, so the
+  taken branch's 0 refuses.
+- A branch selects the sum over time for g0 at the second timestep, and that sum divides
+  by g0's ``p`` of 0 at the third.
+- A filter outside the division does not hide g0's minimum of 0.
+"""
+
+
+@pytest.mark.parametrize("text", SCOPED_REFUSALS)
+def test_a_division_refuses_from_its_own_cells(
+    text: str,
+    read_captured_answer: Callable[[str], tuple[float | None, bool]],
+    read_statement: Callable[[str], tuple[float | None, bool]],
+) -> None:
+    with pytest.raises(DivisionByZeroError) as captured:
+        read_captured_answer(text)
+
+    with pytest.raises(DivisionByZeroError) as found:
+        read_statement(text)
+
+    assert (found.value.position, found.value.end) == (
+        captured.value.position,
+        captured.value.end,
+    )
+
+
+def test_a_missing_objective_in_a_branch_not_taken_leaves_the_other_branch(
+    validate_same_answer_without_an_objective: Callable[[str], None],
+) -> None:
+    validate_same_answer_without_an_objective("sum(where(1 > 2, objective(), 7))")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "mean(Generator['g0'].p)",
+        "mean(where(revenue(Generator['g0']) > 1, Generator['g0'].p, Generator['g0'].p))",
+    ],
+)
+def test_two_branches_over_time_keep_their_own_weighting(
+    text: str, validate_same_answer_without_an_energy_weighting: Callable[[str], None]
+) -> None:
+    """Both branches read the same power series, so both formulas answer 11.25, its plain
+    mean. The condition reads money, and its weighting must not reach the branches."""
+    validate_same_answer_without_an_energy_weighting(text)
+
+
+CURTAILED_LINK_FORMULAS = [
+    "sum(where(curtailment() < 0, curtailment()))",
+    "sum(where(curtailment(Generator) < 0, curtailment(Generator)))",
+    "min(curtailment())",
+]
+"""``curtailment`` with no selection stacks the generator rows and the link rows, each
+worked out by its own type's formula.
+
+Below zero, g2 curtails -20 at the second timestep. The link g0 curtails ``0.5 * 1.0 - p``
+at each timestep, weighted by 1, 2, 1 and 3: -1.5, -5, -3.5 and -13.5, so -23.5 in all.
+The generators alone answer -20, and the two types together -43.5. The least cell is
+still g2's -20."""
+
+
+@pytest.mark.parametrize("text", CURTAILED_LINK_FORMULAS)
+def test_a_built_in_of_several_types_stacks_each_type_s_own_rows(
+    text: str, validate_same_answer_with_curtailed_links: Callable[[str], None]
+) -> None:
+    validate_same_answer_with_curtailed_links(text)

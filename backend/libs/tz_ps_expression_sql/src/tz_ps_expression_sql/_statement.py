@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
+from tz_ps_expressions import COMPONENTS, TIME
 from tz_ps_models import ComponentKey
 
 from tz_ps_expression_sql._plan import (
@@ -608,13 +609,45 @@ def _build_divisor_cells(
         components, divisor.components, parameters, is_typed=_has_typed_leaf(leaves)
     )
     weights = _build_divisor_weights(plan, divisor)
-    sources = _build_sources(
-        leaves, components, _has_time(leaves) or bool(shared), shared, weights, scalars
-    )
+    has_time = _has_time(leaves) or bool(shared)
+    sources = _build_sources(leaves, components, has_time, shared, weights, scalars)
+    if divisor.selections:
+        return f"{held}, {_build_selected_divisor_cells(divisor, sources, leaves, has_time)}"
     return (
         f"{held}, {divisor.alias}_cells AS (SELECT ({divisor.sql}) AS {_VALUE} "
         f"FROM {sources}{_build_where(_list_divided_conditions(divisor))})"
     )
+
+
+def _build_selected_divisor_cells(
+    divisor: DivisorCheck, sources: str, leaves: Sequence[_ComponentLeaf], has_time: bool
+) -> str:
+    """A division inside a reduction that a branch takes whole: each value the reduction
+    keeps is selected where any of its cells is, before the division's own conditions
+    narrow the cells."""
+    partition = _build_selection_partition(divisor.selected_over, leaves, has_time)
+    selected = " AND ".join(f"({condition})" for condition in divisor.selections)
+    kept = " AND ".join(f"({condition})" for condition in _list_divided_conditions(divisor))
+    return (
+        f"{divisor.alias}_cells AS (SELECT {_VALUE} FROM (SELECT ({divisor.sql}) AS {_VALUE}, "
+        f"({kept}) AS is_kept, bool_or({selected}) OVER ({partition}) AS is_selected "
+        f"FROM {sources}) WHERE is_kept AND is_selected)"
+    )
+
+
+def _build_selection_partition(
+    over: str | None, leaves: Sequence[_ComponentLeaf], has_time: bool
+) -> str:
+    """The cells one reduced value reads: a component's cells where the reduction removes
+    time, a timestep's where it removes the components, and every cell otherwise."""
+    if over == TIME and leaves:
+        named = ", ".join(
+            _list_component_columns(leaves[0]) if _has_typed_leaf(leaves) else [_COMPONENT]
+        )
+        return f"PARTITION BY {named}"
+    if over == COMPONENTS and has_time:
+        return f"PARTITION BY {_TIMESTEP}"
+    return ""
 
 
 def _build_divisor_weights(plan: AggregatePlan, divisor: DivisorCheck) -> str:
@@ -629,6 +662,11 @@ def _list_divided_conditions(divisor: DivisorCheck) -> list[str]:
     return [*divisor.conditions, f"({divisor.dividend}) IS NOT NULL"]
 
 
+def _list_scalar_divided_conditions(divisor: DivisorCheck) -> list[str]:
+    """A check that reads no cell judges a branch's selection as one more condition."""
+    return [*divisor.selections, *_list_divided_conditions(divisor)]
+
+
 def _build_scalar_divisor_cells(divisor: DivisorCheck) -> str:
     """A division between two numbers reads no component, so it is one cell of its own
     whatever the formula's own components are, and the engine refuses it the same way. Its
@@ -636,7 +674,7 @@ def _build_scalar_divisor_cells(divisor: DivisorCheck) -> str:
     division on the joined path above, so they go in a WHERE with no table under it."""
     return (
         f"{divisor.alias}_cells AS (SELECT ({divisor.sql}) AS {_VALUE}"
-        f"{_build_where(_list_divided_conditions(divisor))})"
+        f"{_build_where(_list_scalar_divided_conditions(divisor))})"
     )
 
 
