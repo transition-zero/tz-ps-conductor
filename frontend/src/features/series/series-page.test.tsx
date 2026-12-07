@@ -310,6 +310,31 @@ test("Name is keeps the one component of that exact name, beside a Name contains
 	expect(screen.getByRole("button", { name: "Name contains G" })).toBeVisible();
 });
 
+test.each([
+	["Name contains", "name", "Name contains G1"],
+	["Name is", "component", "Name is G1"],
+])(
+	"%s sends text typed just before Enter and focuses its chip",
+	async (menu, param, chip) => {
+		// Arrange
+		const user = userEvent.setup();
+		countReads();
+		const { router } = await open();
+		await user.click(screen.getByRole("button", { name: "Add filter" }));
+		await user.click(await screen.findByRole("menuitem", { name: menu }));
+		await user.type(await screen.findByRole("textbox", { name: menu }), "G1");
+
+		// Act
+		await user.keyboard("{Enter}");
+
+		// Assert
+		await waitFor(() => expect(searchOf(router).get(param)).toBe("G1"));
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: chip })).toHaveFocus(),
+		);
+	},
+);
+
 test("closing a name chip's popover with nothing typed takes the chip away and focuses Add filter", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -342,6 +367,7 @@ test("a name chip reopens its text on a click, and Remove takes its filter away"
 	expect(
 		await screen.findByRole("textbox", { name: "Name contains" }),
 	).toHaveValue("G1");
+	expect(screen.getByRole("dialog", { name: "Name contains" })).toBeVisible();
 	await user.keyboard("{Escape}");
 	await user.click(
 		screen.getByRole("button", { name: "Remove the Name contains filter" }),
@@ -544,6 +570,58 @@ test("closing a picker puts focus on its chip, or on Add filter when the chip go
 		expect(
 			screen.getByRole("button", { name: "carrier is wind" }),
 		).toHaveFocus(),
+	);
+});
+
+test("Escape from the Add filter menu returns focus to Add filter", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	await user.click(screen.getByRole("button", { name: "Add filter" }));
+	await screen.findByRole("menuitem", { name: "carrier" });
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Add filter" })).toHaveFocus(),
+	);
+});
+
+const EVERY_FILTER = `${PAGE}?attribute=p_max_pu&name=G&component=G02&series=with&filter=${encodeURIComponent('{"bus":["Z1"],"carrier":["solar"]}')}`;
+
+test("with every filter in use, removing a chip puts focus on Add filter once it returns", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open(EVERY_FILTER);
+	expect(screen.queryByRole("button", { name: "Add filter" })).toBeNull();
+
+	// Act
+	await user.click(
+		screen.getByRole("button", { name: "Remove the carrier filter" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Add filter" })).toHaveFocus(),
+	);
+});
+
+test("with every filter in use, Clear puts focus on Add filter once it returns", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open(EVERY_FILTER);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Clear" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Add filter" })).toHaveFocus(),
 	);
 });
 

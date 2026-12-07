@@ -47,7 +47,23 @@ export function SeriesPageFilters({
 	// The chip whose picker is open, which stays while it has no value.
 	const [open, setOpen] = useState<string>();
 	const add = useRef<HTMLButtonElement>(null);
-	const away = () => add.current;
+	const picked = useRef(false);
+	const refocus = useRef(false);
+	// Add filter is not drawn while every filter is in use, so focus waits for it.
+	const focusAdd = () => {
+		if (add.current) add.current.focus();
+		else refocus.current = true;
+	};
+	const away = () => {
+		if (!add.current) refocus.current = true;
+		return add.current;
+	};
+	useEffect(() => {
+		if (refocus.current && add.current) {
+			refocus.current = false;
+			add.current.focus();
+		}
+	});
 	const chosen = search.filter ?? {};
 	const series = seriesFilter ? search.series : undefined;
 	const held = (key: string) => (chosen[key]?.length ?? 0) > 0;
@@ -101,7 +117,7 @@ export function SeriesPageFilters({
 					onRemove={() => {
 						setOpen(undefined);
 						onChange({ name: undefined });
-						away()?.focus();
+						focusAdd();
 					}}
 				/>
 			)}
@@ -117,7 +133,7 @@ export function SeriesPageFilters({
 					onRemove={() => {
 						setOpen(undefined);
 						onChange({ component: undefined });
-						away()?.focus();
+						focusAdd();
 					}}
 				/>
 			)}
@@ -131,7 +147,7 @@ export function SeriesPageFilters({
 					onRemove={() => {
 						setOpen(undefined);
 						onChange({ series: undefined });
-						away()?.focus();
+						focusAdd();
 					}}
 				/>
 			)}
@@ -149,7 +165,7 @@ export function SeriesPageFilters({
 						onRemove={() => {
 							setOpen(undefined);
 							setKeys(key, []);
-							away()?.focus();
+							focusAdd();
 						}}
 					/>
 				);
@@ -169,10 +185,22 @@ export function SeriesPageFilters({
 						<PlusIcon />
 						{t`Add filter`}
 					</DropdownMenuTrigger>
-					{/* Focus goes to the chip's picker that the pick opens, not back here. */}
-					<DropdownMenuContent finalFocus={false}>
+					{/* A pick hands focus to the chip's picker it opens; Escape comes back here. */}
+					<DropdownMenuContent
+						finalFocus={() => {
+							const handed = picked.current;
+							picked.current = false;
+							return !handed;
+						}}
+					>
 						{addable.map(({ key, label }) => (
-							<DropdownMenuItem key={key} onClick={() => setOpen(key)}>
+							<DropdownMenuItem
+								key={key}
+								onClick={() => {
+									picked.current = true;
+									setOpen(key);
+								}}
+							>
 								{label}
 							</DropdownMenuItem>
 						))}
@@ -187,7 +215,7 @@ export function SeriesPageFilters({
 					onClick={() => {
 						setOpen(undefined);
 						// Clear goes with what it clears, so focus would fall to the page.
-						add.current?.focus();
+						focusAdd();
 						onChange({
 							name: undefined,
 							component: undefined,
@@ -234,14 +262,32 @@ function SeriesPageFiltersName({
 			setTyped(held);
 		}
 	}, [held]);
+	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => {
 		if (typed === held) return;
-		const timer = setTimeout(() => {
+		timer.current = setTimeout(() => {
 			sent.current = typed;
 			latest.current(typed || undefined);
 		}, TYPING_MS);
-		return () => clearTimeout(timer);
+		return () => clearTimeout(timer.current);
 	}, [typed, held]);
+	// The chip lives on the URL's value, so a new one stays open until the URL has it.
+	const [closing, setClosing] = useState(false);
+	useEffect(() => {
+		if (closing && held === typed) {
+			setClosing(false);
+			onOpenChange(false);
+		}
+	}, [closing, held, typed, onOpenChange]);
+	// Closing sends the text at once, as a chip left empty goes with it.
+	const close = () => {
+		clearTimeout(timer.current);
+		if (typed === held) return onOpenChange(false);
+		sent.current = typed;
+		onChange(typed || undefined);
+		if (typed === "") onOpenChange(false);
+		else setClosing(true);
+	};
 	return (
 		<SeriesPageFiltersChip
 			label={typed === "" ? label : named(typed)}
@@ -249,14 +295,7 @@ function SeriesPageFiltersName({
 			open={open}
 			goes={typed === ""}
 			away={away}
-			onOpenChange={(next) => {
-				// Closing sends the text at once, as a chip left empty goes with it.
-				if (!next && typed !== held) {
-					sent.current = typed;
-					onChange(typed || undefined);
-				}
-				onOpenChange(next);
-			}}
+			onOpenChange={(next) => (next ? onOpenChange(true) : close())}
 			onRemove={onRemove}
 		>
 			<div className="p-2">
@@ -267,7 +306,7 @@ function SeriesPageFiltersName({
 					value={typed}
 					onChange={(event) => setTyped(event.target.value)}
 					onKeyDown={(event) => {
-						if (event.key === "Enter") onOpenChange(false);
+						if (event.key === "Enter") close();
 					}}
 				/>
 			</div>
@@ -312,6 +351,7 @@ function SeriesPageFiltersChip({
 				</PopoverTrigger>
 				<PopoverContent
 					align="start"
+					aria-label={field}
 					finalFocus={goes ? away : true}
 					className="gap-0 p-0"
 				>
