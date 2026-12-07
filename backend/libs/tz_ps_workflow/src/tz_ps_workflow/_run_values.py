@@ -115,6 +115,26 @@ def build_run_from_values(
     return {**kept, **given}
 
 
+def build_inherited_values_as_stored(
+    graph: WorkflowGraph, earlier: Mapping[str, JsonValue]
+) -> dict[str, JsonValue]:
+    """Each value of ``earlier`` in the form a run of ``graph`` records it: read through the
+    type this version gives the variable, then written back. A retry compares what it asks
+    for against what the first start stored, so a value this version refuses stays as the
+    earlier run wrote it rather than raising here."""
+    return {name: _build_value_as_stored(graph, name, value) for name, value in earlier.items()}
+
+
+def _build_value_as_stored(graph: WorkflowGraph, name: str, value: JsonValue) -> JsonValue:
+    variable = graph.find_variable(name)
+    if variable is None:
+        return value
+    try:
+        return _serialize_value(variable, _parse_earlier_value(variable, value))
+    except (WorkflowError, ValidationError):
+        return value
+
+
 def serialize_run_values(
     graph: WorkflowGraph, values: Mapping[str, object]
 ) -> dict[str, JsonValue]:

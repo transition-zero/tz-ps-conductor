@@ -8,7 +8,7 @@ from types import ModuleType
 import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunInProgressError
-from tz_ps_models import NetworkRef, WorkflowRunStatus
+from tz_ps_models import NetworkRef, RecordResult, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import (
     EarlierRunNotStoredError,
@@ -28,6 +28,8 @@ from tz_ps_conductor.dependencies import get_workflow_run_store
 _NAME = "raise-gas"
 
 _NETWORK = "base"
+
+_RENAMED_PROJECT = "run-project-2"
 
 _OTHER_STEPS = """\
 from tz_ps_conductor import Network
@@ -620,3 +622,129 @@ def test_a_run_from_a_step_keeps_the_version_that_the_earlier_run_pinned(
 
     # Assert
     assert run.values["base"] == pinned
+
+
+def _build_with_numeric_text_step_mw() -> Workflow:
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        .add_variable("step_mw", str, default="20")
+        .add_step("load", load, Var("base"))
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def _mark_the_outputs_deleted(run_id: str) -> None:
+    store = get_workflow_run_store()
+    used_at = store.get(run_id).outputs_used_at
+    assert store.mark_outputs_deleted(run_id, used_at) is RecordResult.APPLIED
+
+
+def test_a_keyed_retry_after_a_sweep_of_the_earlier_outputs_answers_the_first_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A retry asks for the run the key holds, so a sweep of the outputs it reused does not
+    refuse it. The sweep takes the continuation's own outputs first, because a run from a step
+    holds the outputs it reuses until its own go."""
+    # Arrange
+    stored = _store(workflows)
+    earlier = get_finished_run(stored.run(base=base))
+    started = get_finished_run(stored.run_from(earlier, "save", idempotency_key="swept-1"))
+    _mark_the_outputs_deleted(started.run_id)
+    _mark_the_outputs_deleted(earlier.run_id)
+
+    # Act
+    retried = stored.run_from(earlier, "save", idempotency_key="swept-1")
+
+    # Assert
+    assert retried.run_id == started.run_id
+
+
+def test_a_keyed_retry_that_names_a_start_this_version_lost_answers_the_first_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """The comparison reads the start key the caller gave, and not the graph, as the stop key
+    comparison does: a save between a start and its retry is not a change the caller made."""
+    # Arrange
+    first = _store(workflows)
+    earlier = get_finished_run(first.run(base=base))
+    started = get_finished_run(first.run_from(earlier, "save", idempotency_key="start-3"))
+    workflows.save(
+        _build_without_a_save(), title="Second", expected_version_id=first.version.version_id
+    )
+
+    # Act
+    retried = workflows.open(_NAME).run_from(earlier, "save", idempotency_key="start-3")
+
+    # Assert
+    assert retried.run_id == started.run_id
+
+
+def test_a_run_from_a_step_by_a_builder_records_no_stored_version(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """The builder's own code runs, so the run names no version: a record that named the
+    earlier run's version would say that the stored code ran."""
+    # Arrange
+    stored = _store(workflows)
+    earlier = get_finished_run(stored.run(base=base))
+
+    # Act
+    run = get_finished_run(stored.workflow.run_from(earlier, "save"))
+
+    # Assert
+    assert get_workflow_run_store().get(run.run_id).request.workflow_version_id is None
+
+
+def test_a_keyed_retry_of_a_converted_inherited_value_answers_the_first_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """The first start reads an inherited value through this version's type and stores what it
+    read, so the comparison must read the earlier value the same way."""
+    # Arrange
+    first = workflows.add(_build_with_numeric_text_step_mw(), title="First")
+    earlier = get_finished_run(first.run(base=base))
+    second = workflows.save(_build(), title="Second", expected_version_id=first.version.version_id)
+    started = get_finished_run(second.run_from(earlier, "save", idempotency_key="inherit-4"))
+    assert get_workflow_run_store().get(started.run_id).request.values["step_mw"] == 20.0
+
+    # Act
+    retried = second.run_from(earlier, "save", idempotency_key="inherit-4")
+
+    # Assert
+    assert retried.run_id == started.run_id
+
+
+def test_a_run_from_a_step_of_a_run_made_under_an_earlier_project_name_is_allowed(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A run keeps the project name it started under, and a rename does not rewrite it, so the
+    name alone does not say which project the earlier run belongs to."""
+    # Arrange
+    stored = _store(workflows)
+    earlier = get_finished_run(stored.run(base=base))
+    Project.get(RUN_PROJECT).rename(_RENAMED_PROJECT)
+    moved = ProjectWorkflows.get(_RENAMED_PROJECT).open(_NAME)
+
+    # Act
+    run = get_finished_run(moved.run_from(earlier, "save"))
+
+    # Assert
+    assert get_workflow_run_store().get(run.run_id).request.project == _RENAMED_PROJECT
+
+
+def test_a_run_from_a_step_of_a_run_of_the_project_that_freed_this_name_is_refused(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A new project can take the name a rename freed and hold a workflow of the same name.
+    Its workflow reuses no outputs of the runs the earlier project made under that name."""
+    # Arrange
+    stored = _store(workflows)
+    earlier = get_finished_run(stored.run(base=base))
+    Project.get(RUN_PROJECT).rename(_RENAMED_PROJECT)
+    Project.create(RUN_PROJECT)
+    again = ProjectWorkflows.get(RUN_PROJECT).add(_build(), title="First")
+
+    # Act, Assert
+    with pytest.raises(EarlierRunOfAnotherWorkflowError):
+        again.run_from(earlier, "save")

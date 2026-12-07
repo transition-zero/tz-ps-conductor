@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from typing import Final
 
 from tz_ps_workflow._graph import (
     ConditionStep,
@@ -12,6 +13,8 @@ from tz_ps_workflow._graph import (
 )
 from tz_ps_workflow._step_keys import is_pass_number, parse_step_key
 from tz_ps_workflow.errors import StepKeyNotFoundError, TypeMismatchError
+
+_START_ROLE: Final = "the run starts from"
 
 
 def validate_stop_key(graph: WorkflowGraph, up_to: object) -> str | None:
@@ -25,17 +28,28 @@ def validate_stop_key(graph: WorkflowGraph, up_to: object) -> str | None:
 
 def validate_start_key(graph: WorkflowGraph, step_key: object) -> str:
     """The same check as ``validate_stop_key``."""
-    return _validate_step_key(graph, step_key, "the run starts from")
+    return _validate_step_key(graph, step_key, _START_ROLE)
+
+
+def read_start_key(step_key: object) -> str:
+    """The type check of a start key, with no check against the graph: a retry under a key the
+    store already holds compares the key the caller gave and reads no graph."""
+    return _read_key(step_key, _START_ROLE)
+
+
+def _read_key(step_key: object, role: str) -> str:
+    if not isinstance(step_key, str):
+        raise TypeMismatchError(f"{role} {step_key!r}, which is not a str")
+    return step_key
 
 
 def _validate_step_key(graph: WorkflowGraph, step_key: object, role: str) -> str:
-    if not isinstance(step_key, str):
-        raise TypeMismatchError(f"{role} {step_key!r}, which is not a str")
-    if not _holds_row(graph.steps, parse_step_key(step_key)):
+    key = _read_key(step_key, role)
+    if not _holds_row(graph.steps, parse_step_key(key)):
         raise StepKeyNotFoundError(
-            f"the workflow {graph.name!r} has no step, loop or pass with the key {step_key!r}"
+            f"the workflow {graph.name!r} has no step, loop or pass with the key {key!r}"
         )
-    return step_key
+    return key
 
 
 def _holds_row(steps: Iterable[Step], parts: Sequence[str]) -> bool:
