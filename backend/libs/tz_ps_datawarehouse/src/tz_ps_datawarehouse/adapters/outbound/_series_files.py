@@ -62,7 +62,7 @@ class GroupPlan:
     def find_group(self, identity: SeriesIdentity) -> int | None:
         return self.groups.get(identity)
 
-    def find_group_or_zero(self, identity: SeriesIdentity) -> int:
+    def get_group_or_zero(self, identity: SeriesIdentity) -> int:
         """A series the plan does not name goes in group 0, where a partition of one
         group puts every series."""
         group = self.find_group(identity)

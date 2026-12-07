@@ -126,12 +126,12 @@ class TestTheGroupAWriteUses:
     def test_a_series_the_plan_names_keeps_its_group(self) -> None:
         plan = GroupPlan(groups={_GAS_SERIES: 2}, counts={("Generator", "p_max_pu"): 3})
 
-        assert plan.find_group_or_zero(_GAS_SERIES) == 2
+        assert plan.get_group_or_zero(_GAS_SERIES) == 2
 
     def test_a_series_the_plan_does_not_name_goes_in_group_zero(self) -> None:
         plan = GroupPlan(groups={_GAS_SERIES: 2}, counts={("Generator", "p_max_pu"): 3})
 
-        assert plan.find_group_or_zero(SeriesIdentity("Generator", "wind", "p_max_pu")) == 0
+        assert plan.get_group_or_zero(SeriesIdentity("Generator", "wind", "p_max_pu")) == 0
 
 
 class TestTheGroupPlanOfADocument:

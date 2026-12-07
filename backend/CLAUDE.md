@@ -1130,6 +1130,9 @@ above and stand as they are.
 - **`get_framework_or_fallback` keeps `get_`.** It answers a generic framework rather than
   raising. The name says the fallback, so no caller is surprised. Do not read it as
   licence for a second `get_` that answers `None`.
+- **`GroupPlan.get_group_or_zero` keeps `get_` for the same reason.** A series the plan
+  does not name goes in group 0, which the name says, and `find_group` beside it is the
+  one that answers `None`.
 - **`RunResult.attribute(name)` keeps a noun name.** It reads one solved scalar and raises
   `UnknownAttributeError` when the run produced none, so it behaves as a `get_`. Do not
   read it as licence for a second noun-named call.

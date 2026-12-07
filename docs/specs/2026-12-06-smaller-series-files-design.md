@@ -59,7 +59,8 @@ issue's machine ran under a load average of 8 to 12. The issue measured the dial
 is the size a group of a partition is aimed at. It was 32 MB. It is now 6 MB.
 
 One other thing changes, the open-file limit a save sets, which **A save holds open every
-file it writes** below covers. `calculate_group_count` already takes the group count from the
+file it writes** below covers. `calculate_group_count` already takes the group count from
+the
 partition's size, so a smaller target splits a partition into more groups, each holding
 fewer series. A change of `k` components still reaches about `g * (1 - (1 - 1/g)^k)` of the
 `g` groups. Each group now holds about a fifth of the series it held. No reader
@@ -425,10 +426,9 @@ git store by 677.9 MB. The same save on the code before #3155 wrote those 143 gr
 1,236 files. Neither figure holds a time: **A save holds open every file it writes** says
 why one timing each separates nothing. That run digests to the same values as every other
 target, so for the values no sheet wrote it answers what the same import and saves answer at
-every other target. Both
-digests are taken after the fourth save, so neither is compared against the version the
-import left. Two partitions that first save also rewrites, the load and the storage unit
-ones, are not digested at all.
+every other target. Both digests are taken after the fourth save, so neither is compared
+against the version the import left. Two partitions that first save also rewrites, the load
+and the storage unit ones, are not digested at all.
 
 ## A save holds open every file it writes
 
@@ -455,6 +455,13 @@ holds. Measured on macOS under a soft limit of 256: a save of 300 groups raised 
 ... Too many open files` at a limit of 256, and wrote one file for each group at 248. The
 limit also never goes below DuckDB's own 100, so a save is never worse off than it was
 without one.
+
+The budget is for each save, not for the process. Two saves of two different networks run
+at the same time, because the record lock covers one network, so each one asks for up to
+half the soft limit and the two together can take every descriptor. The code before this
+change had the same shape at DuckDB's own 100 writers for each save. A budget shared over
+the process, a counter every `COPY` takes its writers from, is about 20 lines and a test,
+and it chooses a convention, so it belongs to the owner.
 
 What the limit guarantees is narrow. It covers the groups the partitioned `COPY` rewrites.
 An import takes the other write path (`_series_view.write_partitions`), which writes one

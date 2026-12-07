@@ -717,7 +717,7 @@ def _calculate_open_files(group_plan: GroupPlan, identities: Collection[SeriesId
 def _calculate_files_to_write(group_plan: GroupPlan, identities: Collection[SeriesIdentity]) -> int:
     return len(
         {
-            (identity.component_type, identity.attribute, group_plan.find_group_or_zero(identity))
+            (identity.component_type, identity.attribute, group_plan.get_group_or_zero(identity))
             for identity in identities
         }
     )
@@ -725,7 +725,8 @@ def _calculate_files_to_write(group_plan: GroupPlan, identities: Collection[Seri
 
 def _read_descriptor_budget() -> int:
     """Half of this process's descriptors, which leaves the rest for the source parquet,
-    the database, git and the files the caller holds."""
+    the database, git and the files the caller holds. One save's share: two saves at once
+    each take half."""
     if resource is None:
         return sys.maxsize
     soft, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
