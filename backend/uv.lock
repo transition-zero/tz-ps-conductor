@@ -3784,6 +3784,7 @@ name = "tz-ps-conductor-backend"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "anyio" },
     { name = "numpy" },
     { name = "opentelemetry-api" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
@@ -3864,6 +3865,7 @@ registry = [
 
 [package.metadata]
 requires-dist = [
+    { name = "anyio", specifier = ">=4.14" },
     { name = "numpy", specifier = ">=2" },
     { name = "opentelemetry-api", specifier = ">=1.45.1,<1.46" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.45.1,<1.46" },

@@ -22,6 +22,7 @@ from operator import attrgetter
 from typing import Annotated, Any, Final, NamedTuple, TypeVar, override
 from urllib.parse import quote
 
+import anyio
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from fastapi import Body as RequestBody
 from fastapi.exceptions import RequestValidationError
@@ -71,6 +72,7 @@ from tz_ps_models import (
     FilterCondition,
     FilterOperator,
     Framework,
+    GroupedValues,
     GroupLimit,
     HeldSeries,
     ImportOutcome,
@@ -198,6 +200,7 @@ from tz_ps_conductor.dependencies import (
     get_object_store,
     get_parsed_networks,
     get_planned_reads,
+    get_read_limiter,
     get_workflow_run_store,
 )
 from tz_ps_conductor.errors import (
@@ -358,6 +361,7 @@ def build_projects_dependency(
 
 
 ProjectsDep = Annotated[ProjectFactory, Depends(build_projects_dependency)]
+ReadLimiterDep = Annotated[anyio.CapacityLimiter, Depends(get_read_limiter)]
 ImportStoreDep = Annotated[ImportStore, Depends(get_import_store_dependency)]
 ImportStagingSpaceDep = Annotated[ImportStagingSpace, Depends(get_import_staging_space_dependency)]
 ImportExecutorDep = Annotated[ImportExecutor, Depends(get_import_executor_dependency)]
@@ -1110,16 +1114,25 @@ def _build_draft_network(
         "nothing."
     ),
 )
-def query_network_values(
+async def query_network_values(
     project: ProjectSegment,
     name: NetworkNameSegment,
     body: schemas.ValueQuery,
     projects: ProjectsDep,
+    read_limiter: ReadLimiterDep,
     version: VersionQuery = None,
 ) -> Response:
     query = _build_value_query(body)
-    grouped = projects.get(project).read_grouped_values(name, query, version_id=version)
-    written = Response(write_grouped_values_json(grouped), media_type="application/json")
+
+    def read() -> GroupedValues:
+        return projects.get(project).read_grouped_values(name, query, version_id=version)
+
+    # Async, so a read waits for its slot holding no thread; a sync route would hold one.
+    grouped = await anyio.to_thread.run_sync(read, limiter=read_limiter)
+    written = Response(
+        await anyio.to_thread.run_sync(write_grouped_values_json, grouped),
+        media_type="application/json",
+    )
     _set_etag(written, grouped.version_id)
     return written
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Annotated, Any, Literal, TypedDict
 
+import anyio
 from mcp.server import MCPServer
 from mcp.server.apps import Apps, client_supports_apps
 from mcp.server.mcpserver import Context
@@ -21,6 +22,7 @@ from tz_ps_models import (
 
 from tz_ps_conductor import Project
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.dependencies import get_read_limiter
 from tz_ps_http import schemas
 from tz_ps_http.mcp.errors import McpError
 from tz_ps_http.mcp.tool_support import (
@@ -87,7 +89,7 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         annotations=READ_ONLY,
         meta={"ui": {"resourceUri": CHART_VIEW_URI}} if has_view else None,
     )
-    def show_chart(
+    async def show_chart(
         project: str,
         network: str,
         expression: str,
@@ -150,46 +152,53 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         bucketed period's buckets, not every timestep, and only the largest groups of a
         limited key: say so.
         """
-        held = as_version_id(version_id)
-        with raise_refusals_as_tool_errors():
-            by_time = bool(group_by) and group_by[0] == TIME_KEY
-            if chart_type == "pie" and (len(group_by) != 1 or by_time):
-                raise McpError(
-                    "a pie draws one slice for each group of one key; send one group_by key "
-                    "that is not time, or another chart_type"
+
+        def draw() -> CallToolResult:
+            held = as_version_id(version_id)
+            with raise_refusals_as_tool_errors():
+                by_time = bool(group_by) and group_by[0] == TIME_KEY
+                if chart_type == "pie" and (len(group_by) != 1 or by_time):
+                    raise McpError(
+                        "a pie draws one slice for each group of one key; send one group_by key "
+                        "that is not time, or another chart_type"
+                    )
+                owner = Project.get(project)
+                record = owner.get_network_record(network, version_id=held)
+                query = ValueQuery(
+                    expression=expression,
+                    group_by=tuple(group_by),
+                    aggregate=Aggregate(aggregate),
+                    over_time=over_time,
+                    time=_build_window(len(record.timesteps), max_points)
+                    if by_time
+                    else TimeWindow(),
+                    limits=_build_limits(group_by),
+                    split_by_sign=chart_type in _STACKED and aggregate == "sum",
                 )
-            owner = Project.get(project)
-            record = owner.get_network_record(network, version_id=held)
-            query = ValueQuery(
-                expression=expression,
-                group_by=tuple(group_by),
-                aggregate=Aggregate(aggregate),
-                over_time=over_time,
-                time=_build_window(len(record.timesteps), max_points) if by_time else TimeWindow(),
-                limits=_build_limits(group_by),
-                split_by_sign=chart_type in _STACKED and aggregate == "sum",
-            )
-            grouped = owner.read_grouped_values(
-                network, query, version_id=record.version.version_id
-            )
-            data: ChartData = {
-                "project": owner.name,
-                "name": network,
-                "chart_type": chart_type,
-                "group_by": list(group_by),
-                "values": _serialize_grouped_values(grouped),
-                "bucket_labels": _list_bucket_labels(grouped, record.timesteps),
-                "carriers": _list_carriers(owner, network, record.framework_name, grouped),
-                "notes": _list_notes(grouped),
-                "client_shows_view": has_view and client_supports_apps(ctx),
-            }
-            size = calculate_response_bytes(data)
-            if size > cap.max_bytes:
-                raise McpError(
-                    f"the chart's numbers are {size} bytes, over the {cap.max_bytes} a "
-                    "response may hold; send a smaller max_points or fewer group_by keys"
+                grouped = owner.read_grouped_values(
+                    network, query, version_id=record.version.version_id
                 )
-        return build_result(data)
+                data: ChartData = {
+                    "project": owner.name,
+                    "name": network,
+                    "chart_type": chart_type,
+                    "group_by": list(group_by),
+                    "values": _serialize_grouped_values(grouped),
+                    "bucket_labels": _list_bucket_labels(grouped, record.timesteps),
+                    "carriers": _list_carriers(owner, network, record.framework_name, grouped),
+                    "notes": _list_notes(grouped),
+                    "client_shows_view": has_view and client_supports_apps(ctx),
+                }
+                size = calculate_response_bytes(data)
+                if size > cap.max_bytes:
+                    raise McpError(
+                        f"the chart's numbers are {size} bytes, over the {cap.max_bytes} a "
+                        "response may hold; send a smaller max_points or fewer group_by keys"
+                    )
+            return build_result(data)
+
+        # Async, so the chart waits for its read slot holding no thread.
+        return await anyio.to_thread.run_sync(draw, limiter=get_read_limiter())
 
 
 def _build_window(timestep_count: int, max_points: int) -> TimeWindow:

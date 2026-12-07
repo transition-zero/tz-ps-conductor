@@ -15,6 +15,7 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar, cast
 
+import anyio
 import tz_ps_datawarehouse as datawarehouse
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
@@ -111,6 +112,7 @@ _persistence: Persistence | None = None
 _object_store: ObjectStore | None = None
 _parsed_networks: ParsedNetworks | None = None
 _planned_reads: PlannedReads[PlannedRead] | None = None
+_read_limiter: anyio.CapacityLimiter | None = None
 _root_lock: RootLock | None = None
 _network_file_formats: tuple[NetworkFileFormat, ...] | None = None
 
@@ -340,6 +342,21 @@ def get_planned_reads() -> PlannedReads[PlannedRead]:
         return _planned_reads
 
 
+def get_read_limiter() -> anyio.CapacityLimiter:
+    """One per process. A caller awaits a slot before a value query's storage reads, so
+    a read with no free slot waits without holding a thread."""
+    global _read_limiter
+    with _lock:
+        if _read_limiter is None:
+            _read_limiter = build_read_limiter(get_config(StorageConfig))
+        return _read_limiter
+
+
+def build_read_limiter(storage: StorageConfig) -> anyio.CapacityLimiter:
+    slots = storage.read_memory_budget_bytes // storage.duckdb_memory_limit_bytes
+    return anyio.CapacityLimiter(max(1, slots))
+
+
 def get_series_staging_space() -> SeriesStagingSpace:
     return SeriesStagingSpace(get_object_store(), get_config(StorageConfig).duckdb_limits)
 
@@ -386,7 +403,7 @@ def get_export_space() -> ExportSpace:
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _object_store, _frameworks_discovered, _network_file_formats
-    global _parsed_networks, _planned_reads
+    global _parsed_networks, _planned_reads, _read_limiter
     with _lock:
         try:
             stop_runner()
@@ -402,6 +419,7 @@ def clear_dependencies() -> None:
                 _object_store = None
                 _parsed_networks = None
                 _planned_reads = None
+                _read_limiter = None
 
 
 def build_logging_config() -> LoggingConfig:

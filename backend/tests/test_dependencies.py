@@ -56,6 +56,7 @@ from tz_ps_conductor.dependencies import (
     clear_dependencies,
     get_config,
     get_persistence,
+    get_read_limiter,
     get_runner,
     get_warehouse,
     start_root_lock,
@@ -1130,3 +1131,37 @@ def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(
 
     assert dependencies._sections is None
     assert dependencies._frameworks_discovered is False
+
+
+@pytest.mark.parametrize(
+    ("budget", "slots"), [(3_500, 3), (999, 1)], ids=["divided", "at-least-one"]
+)
+def test_the_read_limit_is_the_read_budget_over_the_duckdb_cap(
+    monkeypatch: pytest.MonkeyPatch,
+    write_config: WriteConfig,
+    tmp_path: Path,
+    budget: int,
+    slots: int,
+) -> None:
+    # Arrange
+    storage = {"duckdb_memory_limit_bytes": 1_000, "read_memory_budget_bytes": budget}
+    _use_config(monkeypatch, write_config, tmp_path, {"storage": storage})
+
+    # Act
+    limiter = get_read_limiter()
+
+    # Assert
+    assert limiter.total_tokens == slots
+
+
+def test_the_default_read_budget_runs_four_reads_at_once(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    # Arrange
+    _use_config(monkeypatch, write_config, tmp_path, {})
+
+    # Act
+    limiter = get_read_limiter()
+
+    # Assert
+    assert limiter.total_tokens == 4

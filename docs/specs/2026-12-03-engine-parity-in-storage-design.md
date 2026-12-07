@@ -946,6 +946,33 @@ read the link's own curtailment, and answered 300.5.
 `sum(Generator.p_nom) + objective()` on an unsolved network stored nothing before because
 the write failed. Now the write succeeds and the figure holds no value.
 
+## 18. Value queries wait for a read slot
+
+The page sends one `values:query` request for each card, at most 6 at once. Before this,
+it sent the queries of a screen in one `values:batch` request, and the server answered
+them in turn, so each card waited for the slowest card. The batch is removed.
+
+**Decided (owner, 2026-12-07): a limit inside the API process, not a DBOS queue.** This is
+option 1 of issue #3013.
+
+- **The budget is `storage.read_memory_budget_bytes`, 4 GiB by default.** The number of
+  value queries that read at once is the budget divided by
+  `storage.duckdb_memory_limit_bytes`, and never fewer than 1. At the default 1 GiB cap,
+  4 read at once.
+- **A query with no free slot waits for one, with no time limit.** The wait never refuses it.
+- **A waiting query holds no thread.** The route is async. It awaits the
+  `anyio.CapacityLimiter` that `get_read_limiter` holds, then runs the read in a thread.
+  A sync route that held a `threading.Semaphore` would hold a thread from FastAPI's pool
+  for each waiting query, and a page of slow cards would use all of them.
+- **The slot covers the whole value query:** the document read, the plan, each statement
+  and the fold that follows. A route can only wait without a thread before the read
+  starts, so the slot cannot open and close around each statement. The fold of the hourly
+  year of `Demo/elec 3` peaked at 6.7 to 8 GB of process memory, far past the 1 GiB
+  statement cap, so the slot bounds it too.
+- **The MCP chart tool takes the same slot,** because it runs the same value query.
+- **The JSON write runs in a thread of the default pool, outside the slot.** It reads no
+  storage, and on the event loop it would stop every other request while it writes.
+
 ## What this part leaves to a later one
 
 - The two wrong answers above, once the owner settles what the first one should answer.

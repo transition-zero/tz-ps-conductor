@@ -29,6 +29,7 @@ DEFAULT_ROOT_PATH = "~/tz-ps-conductor"
 STATE_DIRECTORY = "state"
 OBJECT_STORE_DIRECTORY = "objects"
 JOBS_DATABASE = "jobs"
+DEFAULT_READ_MEMORY_BUDGET_BYTES = 4 * 1024**3
 
 
 class WarehouseKind(StrEnum):
@@ -66,6 +67,11 @@ class StorageConfig(Config):
     """How much memory a query over a version's parquet may use before it writes to
     disk instead. Lower it on a small machine; a query then takes longer rather than
     failing."""
+
+    read_memory_budget_bytes: int = DEFAULT_READ_MEMORY_BUDGET_BYTES
+    """How much memory the value queries' storage reads may use at once. Divided by
+    ``duckdb_memory_limit_bytes``, it is how many run at once, never fewer than one; a
+    further read waits for a free one."""
 
     @model_validator(mode="before")
     @classmethod

@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import json
 import shutil
+import threading
 from collections.abc import Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+import anyio
 import duckdb
 import pytest
 import yaml
@@ -57,7 +60,7 @@ from tests.steps.api_client import (
     put,
     use_storage,
 )
-from tests.support.waits import wait_until
+from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_conductor import (
     Network,
     Project,
@@ -4478,3 +4481,106 @@ def test_a_value_query_writes_its_numbers_without_a_python_object_for_each(
     # Assert
     assert len(_series(answer)) == 4
     assert listed == []
+
+
+_HELD_QUERIES = (
+    {"expression": _AVAILABLE, "group_by": ["bus"], "over_time": "sum"},
+    {"expression": _AVAILABLE, "group_by": ["carrier"], "over_time": "sum"},
+    {"expression": _AVAILABLE, "aggregate": "max", "time": {"offset": 1, "limit": 2}},
+)
+
+
+@dataclass
+class _HeldReads:
+    """Each storage read of a value query waits for ``release``."""
+
+    release: threading.Event = field(default_factory=threading.Event)
+    running: int = 0
+    peak: int = 0
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def enter(self) -> None:
+        with self.lock:
+            self.running += 1
+            self.peak = max(self.peak, self.running)
+
+    def leave(self) -> None:
+        with self.lock:
+            self.running -= 1
+
+
+def _hold_storage_reads(monkeypatch: pytest.MonkeyPatch) -> _HeldReads:
+    held = _HeldReads()
+    networks = get_warehouse().networks
+    read = type(networks).read_expression_aggregate
+
+    def hold(self: Any, key: NetworkKey, plan: AggregatePlan, **options: Any) -> Any:
+        held.enter()
+        try:
+            held.release.wait(TIMEOUT_SECONDS)
+            return read(self, key, plan, **options)
+        finally:
+            held.leave()
+
+    monkeypatch.setattr(type(networks), "read_expression_aggregate", hold)
+    return held
+
+
+def _set_read_limit(monkeypatch: pytest.MonkeyPatch, slots: int) -> anyio.CapacityLimiter:
+    limiter = anyio.CapacityLimiter(slots)
+    monkeypatch.setattr(dependencies, "_read_limiter", limiter)
+    return limiter
+
+
+def _count_pool_threads(client: TestClient) -> float:
+    """The threads the server's event loop has borrowed from its default pool."""
+    assert client.portal is not None
+    return client.portal.call(
+        lambda: anyio.to_thread.current_default_thread_limiter().borrowed_tokens
+    )
+
+
+def test_no_more_reads_run_at_once_than_the_read_limit_and_a_further_read_waits_then_answers(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    limiter = _set_read_limit(monkeypatch, 2)
+    held = _hold_storage_reads(monkeypatch)
+
+    # Act
+    with ThreadPoolExecutor(len(_HELD_QUERIES)) as pool:
+        sent = [pool.submit(_query, inputs, body) for body in _HELD_QUERIES]
+        wait_until(
+            lambda: held.running == 2 and limiter.statistics().tasks_waiting == 1,
+            "two reads running and one waiting for a slot",
+        )
+        held.release.set()
+        statuses = [answer.result().status_code for answer in sent]
+
+    # Assert
+    assert held.peak == 2
+    assert statuses == [200, 200, 200]
+
+
+def test_a_value_query_holds_no_thread_from_the_pool_while_it_waits_for_its_read_slot(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    limiter = _set_read_limit(monkeypatch, 1)
+    held = _hold_storage_reads(monkeypatch)
+    before = _count_pool_threads(inputs)
+
+    # Act
+    with ThreadPoolExecutor(2) as pool:
+        sent = [pool.submit(_query, inputs, body) for body in _HELD_QUERIES[:2]]
+        wait_until(
+            lambda: held.running == 1 and limiter.statistics().tasks_waiting == 1,
+            "one read running and one waiting for a slot",
+        )
+        waiting = _count_pool_threads(inputs)
+        held.release.set()
+        statuses = [answer.result().status_code for answer in sent]
+
+    # Assert
+    assert waiting == before
+    assert statuses == [200, 200]
