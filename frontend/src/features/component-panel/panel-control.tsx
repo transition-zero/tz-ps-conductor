@@ -46,7 +46,8 @@ export interface PanelControlProps {
 	compact?: boolean;
 	multiline?: boolean;
 	autoFocus?: boolean;
-	// Drawn inside the control's box at its end, such as an action on the field.
+	// Drawn inside the control's box at its end, such as an action on the field, a little
+	// below centre to clear the floating label's strip.
 	end?: ReactNode;
 }
 
@@ -149,7 +150,9 @@ export function PanelControl({
 						className="text-muted-foreground text-sm"
 					>{t`Not set`}</span>
 				)}
-				{end !== undefined && <span className="ms-auto flex">{end}</span>}
+				{end !== undefined && (
+					<span className="ms-auto flex translate-y-0.5">{end}</span>
+				)}
 				{!readOnly && !required && text !== "" && (
 					<Button
 						type="button"
@@ -221,7 +224,9 @@ export function PanelControl({
 				)}
 			/>
 			{end !== undefined && (
-				<InputGroupAddon align="inline-end">{end}</InputGroupAddon>
+				<InputGroupAddon align="inline-end" className="translate-y-0.5">
+					{end}
+				</InputGroupAddon>
 			)}
 		</InputGroup>
 	);

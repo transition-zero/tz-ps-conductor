@@ -28,7 +28,8 @@ export function SeriesField({
 	return (
 		<div
 			className={cn(
-				"flex items-center gap-2 rounded-lg border px-3",
+				// Clear of the floating label's strip over the top edge.
+				"flex items-center gap-2 rounded-lg border px-3 pt-1",
 				BOXED,
 				loaded && "bg-warning/10",
 			)}
