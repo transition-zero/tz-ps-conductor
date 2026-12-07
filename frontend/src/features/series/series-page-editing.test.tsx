@@ -21,6 +21,7 @@ import { arrange, field, NETWORK } from "@/test/components";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -28,6 +29,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -453,6 +455,38 @@ test("an earlier version's cells take no edit and offer no Add series", async ()
 	// Assert
 	expect(screen.queryByRole("textbox", { name: /^p_max_pu of G2/ })).toBeNull();
 	expect(screen.queryByRole("button", { name: /^Add series/ })).toBeNull();
+});
+
+test("a reader shows and copies the writer's draft, but its cells take no edit and it offers no Add series or Import a sheet", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { G2: { "0": "0.5" } } } },
+	});
+	holdElsewhere("conductor.draft/gb/zonal");
+	await open();
+	await screen.findByText("Editing in another tab");
+	await waitFor(() => expect(cell(0, "G2")).toHaveTextContent("0.5"));
+
+	// Act
+	await user.click(cell(0, "G2"));
+	const copied: Record<string, string> = {};
+	fireEvent.copy(document.activeElement ?? document.body, {
+		clipboardData: {
+			setData: (type: string, text: string) => {
+				copied[type] = text;
+			},
+		},
+	});
+	await user.dblClick(cell(1, "G2"));
+
+	// Assert
+	expect(copied["text/plain"]).toBe("0.5");
+	expect(screen.queryByRole("textbox", { name: /^p_max_pu of G2/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Add series/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Import a sheet" })).toBeNull();
 });
 
 test("an output's cells take no edit", async () => {
@@ -989,13 +1023,13 @@ test("a paste onto a create another tab took away says so once the draft refuses
 	// Assert
 	expect(
 		await screen.findByText(
-			"A component the change wrote to has gone from the draft, so it was not made.",
+			"Another tab changed this draft, so your change was not stored.",
 		),
 	).toBeVisible();
 	expect(screen.queryByText(/^Pasted into/)).toBeNull();
 });
 
-test("a paste writes a cell it left alone where another tab's whole series now shows another value", async () => {
+test("a paste over another tab's whole series it has not heard of writes nothing, and says so", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -1014,9 +1048,12 @@ test("a paste writes a cell it left alone where another tab's whole series now s
 	await user.paste("0.2\n0.5");
 
 	// Assert
-	expect(await storedCells()).toEqual({
-		generators: { p_max_pu: { G2: { "0": "0.2", "1": "0.5" } } },
-	});
+	expect(
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
+		),
+	).toBeVisible();
+	expect(await storedCells()).toEqual({});
 });
 
 test("Revert puts the saved values back under a whole series the draft replaces", async () => {
@@ -1169,7 +1206,7 @@ test("Set selected cells writes nothing once another tab removes a series it was
 	// Assert
 	expect(
 		await screen.findByText(
-			"Another tab changed which components hold a series, so the change was not made.",
+			"Another tab changed this draft, so your change was not stored.",
 		),
 	).toBeVisible();
 	const after = (await stored()) as {
@@ -1208,7 +1245,7 @@ test.each([
 		// Assert
 		expect(
 			await screen.findByText(
-				"Another tab changed which components hold a series, so the change was not made.",
+				"Another tab changed this draft, so your change was not stored.",
 			),
 		).toBeVisible();
 		const after = (await stored()) as Record<string, unknown>;
@@ -1219,7 +1256,7 @@ test.each([
 	},
 );
 
-test("a paste of the values this tab shows selects them once the draft writes them over another tab's series", async () => {
+test("a paste over another tab's series it has not heard of writes nothing, and says so", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -1234,11 +1271,12 @@ test("a paste of the values this tab shows selects them once the draft writes th
 	await user.paste("0.2\n0.4");
 
 	// Assert
-	expect(await storedCells()).toEqual({
-		generators: { p_max_pu: { G2: { "0": "0.2", "1": "0.4" } } },
-	});
-	await waitFor(() => expect(inRange(1, "G2")).toBe(true));
-	expect(inRange(0, "G2")).toBe(true);
+	expect(
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
+		),
+	).toBeVisible();
+	expect(await storedCells()).toEqual({});
 });
 
 test("a paste over another tab's draft on another version says the draft moved, before this tab reads it", async () => {
@@ -1254,7 +1292,7 @@ test("a paste over another tab's draft on another version says the draft moved, 
 	// Assert
 	expect(
 		await screen.findByText(
-			"The draft moved to another version, so the change was not made.",
+			"Another tab changed this draft, so your change was not stored.",
 		),
 	).toBeVisible();
 });
@@ -1329,7 +1367,7 @@ test.each<
 		// Assert
 		expect(
 			await screen.findByText(
-				"The draft moved to another version, so the change was not made.",
+				"Another tab changed this draft, so your change was not stored.",
 			),
 		).toBeVisible();
 	},
@@ -1357,7 +1395,7 @@ test("Set selected cells writes nothing once another tab takes back a series the
 	// Assert
 	expect(
 		await screen.findByText(
-			"Another tab changed which components hold a series, so the change was not made.",
+			"Another tab changed this draft, so your change was not stored.",
 		),
 	).toBeVisible();
 	const after = (await stored()) as Record<string, unknown>;
@@ -1386,7 +1424,7 @@ test("Add series keeps a saved series another tab brought back", async () => {
 	// Assert
 	expect(
 		await screen.findByText(
-			"Another tab changed which components hold a series, so the change was not made.",
+			"Another tab changed this draft, so your change was not stored.",
 		),
 	).toBeVisible();
 	const after = (await stored()) as Record<string, unknown>;
@@ -1554,7 +1592,7 @@ test.each<
 		// Assert
 		expect(
 			await screen.findByText(
-				"Another tab changed which components hold a series, so the change was not made.",
+				"Another tab changed this draft, so your change was not stored.",
 			),
 		).toBeVisible();
 		const after = (await stored()) as Record<string, unknown>;
@@ -1600,7 +1638,7 @@ test.each([
 		// Assert
 		expect(
 			await screen.findByText(
-				"A component the change wrote to has gone from the draft, so it was not made.",
+				"Another tab changed this draft, so your change was not stored.",
 			),
 		).toBeVisible();
 		expect(await storedCells()).toEqual({});
@@ -1782,7 +1820,7 @@ test("Set selected cells opened before the page moved to another version writes 
 	expect(await stored()).toBeUndefined();
 });
 
-test("a paste of the static value a step showed is written once another tab changes that static value", async () => {
+test("a paste over another tab's change to the static value it has not heard of writes nothing, and says so", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	const cells = { generators: { p_max_pu: { G1: { "0": "0.9" } } } };
@@ -1811,9 +1849,12 @@ test("a paste of the static value a step showed is written once another tab chan
 	await user.paste("0.5");
 
 	// Assert
-	expect(await storedCells()).toEqual({
-		generators: { p_max_pu: { G1: { "0": "0.9", "1": "0.5" } } },
-	});
+	expect(
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
+		),
+	).toBeVisible();
+	expect(await storedCells()).toEqual(cells);
 });
 
 test("a whole series the draft puts in place shows each step it changes as an edit", async () => {

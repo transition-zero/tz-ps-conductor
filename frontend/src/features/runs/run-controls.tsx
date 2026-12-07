@@ -4,7 +4,9 @@ import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useRef, useState } from "react";
 import { ON_MAC } from "@/features/drafts/constants";
+import { writesNetwork } from "@/features/drafts/draft-lock";
 import { readDraftRecord } from "@/features/drafts/store";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
@@ -62,8 +64,13 @@ export function RunControls({
 		return () => document.removeEventListener("keydown", onKey);
 	});
 	const { drafted, stale, unsavable, openSave } = useSolveGate(project, name);
+	const access = useDraftAccess();
+	const writer = access === "writer";
+	const reads = access === "reader";
+	if (reads && solving) setSolving(false);
 	useSaveShortcut(
 		() => openSave(false),
+		() => writer && writesNetwork(project, name),
 		() => readDraftRecord(project, name) !== undefined,
 	);
 	return (
@@ -111,7 +118,7 @@ export function RunControls({
 						)}
 					</Link>
 				))}
-			{stale ? null : drafted ? (
+			{stale || (drafted && !writer) ? null : drafted ? (
 				<>
 					<Tooltip>
 						<TooltipTrigger
@@ -139,6 +146,7 @@ export function RunControls({
 			) : isInFlight(run) ? (
 				<Button
 					variant="outline"
+					disabled={!writer}
 					onClick={() =>
 						useCancelSolve.getState().open({ project, name, runId: run.id })
 					}
@@ -146,7 +154,7 @@ export function RunControls({
 					{t`Cancel solve`}
 				</Button>
 			) : (
-				<Button onClick={() => setSolving(true)}>
+				<Button disabled={!writer} onClick={() => setSolving(true)}>
 					<PlayIcon className="fill-current" />
 					{t`Solve`}
 				</Button>

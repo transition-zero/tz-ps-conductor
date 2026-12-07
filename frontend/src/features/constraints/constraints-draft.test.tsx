@@ -37,6 +37,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 const PAGE = `${NETWORK}/components/custom_constraints`;
@@ -531,6 +532,127 @@ test("an earlier version offers no Add, no Edit… and no cell edits", async () 
 	expect(
 		screen.queryByRole("textbox", { name: "Description of gas_cap" }),
 	).not.toBeInTheDocument();
+});
+
+test("a reader offers no Add, no Add a row, no Edit… and no cell edits", async () => {
+	// Arrange
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	await open();
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	expect(
+		screen.queryByRole("button", { name: "Add custom constraint" }),
+	).not.toBeInTheDocument();
+	expect(
+		screen.queryByRole("button", { name: "Add a row" }),
+	).not.toBeInTheDocument();
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: cell("gas_cap", "name"),
+	});
+	expect(
+		within(await screen.findByRole("menu")).queryByRole("menuitem", {
+			name: "Edit…",
+		}),
+	).toBeNull();
+	await userEvent.keyboard("{Escape}");
+	fireEvent.doubleClick(cell("gas_cap", "description"));
+	expect(
+		screen.queryByRole("textbox", { name: "Description of gas_cap" }),
+	).not.toBeInTheDocument();
+});
+
+test("a reader ticks rows, and the selection bar offers neither Duplicate nor Delete", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	holdElsewhere("conductor.draft/gb/zonal");
+	await open();
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await user.click(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("gas_cap")),
+	);
+
+	// Assert
+	const bar = within(screen.getByRole("toolbar", { name: "Selected" }));
+	expect(bar.getByText("1 selected")).toBeVisible();
+	expect(bar.queryByRole("button", { name: "Duplicate" })).toBeNull();
+	expect(bar.queryByRole("button", { name: "Delete" })).toBeNull();
+});
+
+test("an earlier version offers no ticks", async () => {
+	// Act
+	await open(`${NETWORK}/versions/v3/components/custom_constraints`);
+
+	// Assert
+	expect(
+		screen.queryByTestId(gridTestId.selectionColumnCheckbox("gas_cap")),
+	).toBeNull();
+});
+
+test("an edit panel open when another tab takes the network over stays a view once this tab takes it back", async () => {
+	// Arrange
+	await open();
+	await openPanelOn("gas_cap");
+	let release = () => {};
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() =>
+					new Promise<void>((resolve) => {
+						release = resolve;
+					}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await act(async () => release());
+	await waitFor(() =>
+		expect(screen.queryByText("Editing in another tab")).toBeNull(),
+	);
+
+	// Assert
+	expect(screen.queryByRole("form", { name: "Edit gas_cap" })).toBeNull();
+	expect(screen.getByRole("region", { name: /^gas_cap/ })).toBeVisible();
+});
+
+test("an open cell editor closes when another tab takes the network over, and writes nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.dblClick(cell("gas_cap", "description"));
+	const input = await screen.findByRole("textbox", {
+		name: "Description of gas_cap",
+	});
+	await user.type(input, " more");
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("textbox", { name: "Description of gas_cap" }),
+		).toBeNull(),
+	);
+	expect(await screen.findByText("Editing in another tab")).toBeVisible();
+	expect(await stored()).toBeUndefined();
 });
 
 const RAISE_Z1 = {
@@ -1099,7 +1221,7 @@ test("Duplicate opens with the expression focused, and Add focuses the new row, 
 	await waitFor(() => expect(added).toHaveFocus());
 });
 
-test("a rename Apply replayed where another tab took the name, in another case, is refused and says so", async () => {
+test("a rename Apply over another tab's write it has not heard of is refused and says so", async () => {
 	// Arrange
 	await open();
 	await openPanelOn("gas_cap");
@@ -1116,7 +1238,7 @@ test("a rename Apply replayed where another tab took the name, in another case, 
 	// Assert
 	expect(
 		await screen.findByText(
-			"gas_cap was not changed: GAS_MAX is already in use.",
+			"Another tab changed this draft, so your change was not stored.",
 		),
 	).toBeVisible();
 	expect((await stored())?.constraints).toEqual([
@@ -1124,7 +1246,7 @@ test("a rename Apply replayed where another tab took the name, in another case, 
 	]);
 });
 
-test("an add replayed where another tab took the name is refused and says so", async () => {
+test("an add over another tab's write it has not heard of is refused and says so", async () => {
 	// Arrange
 	await open();
 	await addInPanel();
@@ -1141,8 +1263,8 @@ test("an add replayed where another tab took the name is refused and says so", a
 
 	// Assert
 	expect(
-		await within(panel()).findByText(
-			"CAP is already in use, so nothing was added.",
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
 		),
 	).toBeVisible();
 	expect((await stored())?.constraints).toEqual([
@@ -1150,7 +1272,7 @@ test("an add replayed where another tab took the name is refused and says so", a
 	]);
 });
 
-test("a cell rename replayed where another tab took the name, in another case, is refused and says so", async () => {
+test("a cell rename over another tab's write it has not heard of is refused and says so", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -1166,7 +1288,7 @@ test("a cell rename replayed where another tab took the name, in another case, i
 	// Assert
 	expect(
 		await screen.findByText(
-			"wind_share was not changed: WIND_MIN is already in use.",
+			"Another tab changed this draft, so your change was not stored.",
 		),
 	).toBeVisible();
 	expect((await stored())?.constraints).toEqual([
@@ -1187,7 +1309,7 @@ async function editDescriptionInCell(
 	await user.type(box, `${text}{Enter}`);
 }
 
-test("an Apply this browser would not store, replayed by a later write where another tab took the name meanwhile, says so", async () => {
+test("an Apply this browser would not store is refused with a later write over another tab's write it has not heard of, and says so", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -1213,11 +1335,13 @@ test("an Apply this browser would not store, replayed by a later write where ano
 
 	// Assert
 	expect(
-		await screen.findByText("gas_cap was not changed: CAP is already in use."),
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
+		),
 	).toBeVisible();
 });
 
-test("a cell rename this browser would not store, replayed by a later write where another tab took the name meanwhile, says so", async () => {
+test("a cell rename this browser would not store is refused with a later write over another tab's write it has not heard of, and says so", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -1238,12 +1362,12 @@ test("a cell rename this browser would not store, replayed by a later write wher
 	// Assert
 	expect(
 		await screen.findByText(
-			"wind_share was not changed: WIND_MIN is already in use.",
+			"Another tab changed this draft, so your change was not stored.",
 		),
 	).toBeVisible();
 });
 
-test("a paste this browser would not store, replayed by a later write where another tab made its expression multi-line meanwhile, says so", async () => {
+test("a paste this browser would not store is refused with a later write over another tab's write it has not heard of, and says so", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -1270,12 +1394,12 @@ test("a paste this browser would not store, replayed by a later write where anot
 	// Assert
 	expect(
 		await screen.findByText(
-			"wind_share was not changed: expression spans several lines",
+			"Another tab changed this draft, so your change was not stored.",
 		),
 	).toBeVisible();
 });
 
-test("an add this browser would not store, replayed by a later write where another tab took its name meanwhile, says so", async () => {
+test("an add this browser would not store is refused with a later write over another tab's write it has not heard of, and says so", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -1303,7 +1427,9 @@ test("an add this browser would not store, replayed by a later write where anoth
 
 	// Assert
 	expect(
-		await screen.findByText("cap was not added: CAP is already in use."),
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
+		),
 	).toBeVisible();
 });
 
@@ -1488,7 +1614,7 @@ test("a saved row whose name a stale draft also adds is not deleted in its place
 	expect((await stored())?.constraints).toEqual([STALE_ADD]);
 });
 
-test("a paste onto a row another tab deleted is listed as not written", async () => {
+test("a paste over another tab's delete it has not heard of writes nothing, and says so", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -1512,22 +1638,14 @@ test("a paste onto a row another tab deleted is listed as not written", async ()
 	await user.paste("first");
 
 	// Assert
-	expect(await screen.findByText("1 cell not written")).toBeVisible();
-	expect(screen.queryByText("Pasted into 1 cell")).not.toBeInTheDocument();
-	expect(screen.queryByText(/was not changed/)).not.toBeInTheDocument();
 	expect(
-		within(screen.getByRole("list", { name: "Not written" })).getByText(
-			"Deleted",
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
 		),
 	).toBeVisible();
+	expect(screen.queryByText("Pasted into 1 cell")).not.toBeInTheDocument();
 	expect((await stored())?.constraints).toEqual([
-		{
-			op: "delete",
-			type: "custom_constraints",
-			name: "wind_share",
-			cascade: false,
-			referrers: [],
-		},
+		expect.objectContaining({ op: "delete", name: "wind_share" }),
 	]);
 });
 
@@ -1570,7 +1688,7 @@ test("a paste counts only the cells it changed, not one whose value another tab 
 	]);
 });
 
-test("a paste replayed over another tab's draft counts only the cells the replay changed, and offers no Undo the replay replaced", async () => {
+test("a paste over another tab's draft it has not heard of writes nothing, and says so", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -1592,25 +1710,15 @@ test("a paste replayed over another tab's draft counts only the cells the replay
 	await user.paste("first\nsecond");
 
 	// Assert
-	const toast = (await screen.findByText("Pasted into 1 cell")).closest(
-		"[data-slot=toast]",
-	) as HTMLElement;
-	expect(screen.queryByText("Pasted into 2 cells")).not.toBeInTheDocument();
-	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(
-		within(toast).queryByRole("button", { name: "Undo" }),
-	).not.toBeInTheDocument();
-	expect((await stored())?.constraints).toEqual([
-		theirs,
-		update(
-			"wind_share",
-			{ description: "first" },
-			{ description: "At least 40% of demand from wind" },
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
 		),
-	]);
+	).toBeVisible();
+	expect((await stored())?.constraints).toEqual([theirs]);
 });
 
-test("a paste on an added row that another tab renamed lands on that row by its id", async () => {
+test("a paste on an added row another tab renamed, before this tab hears of it, writes nothing", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	storeDraft([], [COAL]);
@@ -1630,15 +1738,14 @@ test("a paste on an added row that another tab renamed lands on that row by its 
 	await user.paste("No coal");
 
 	// Assert
-	await waitFor(async () =>
-		expect((await stored())?.constraints).toEqual([
-			{
-				...COAL,
-				name: "coal_zero",
-				body: { ...COAL.body, description: "No coal" },
-			},
-		]),
-	);
+	expect(
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
+		),
+	).toBeVisible();
+	expect((await stored())?.constraints).toEqual([
+		{ ...COAL, name: "coal_zero" },
+	]);
 });
 
 test("a paste on an added row that another tab replaced with an add of its name changes neither", async () => {
@@ -1666,12 +1773,11 @@ test("a paste on an added row that another tab replaced with an add of its name 
 	await user.paste("No coal");
 
 	// Assert
-	expect(await screen.findByText("1 cell not written")).toBeInTheDocument();
 	expect(
-		within(screen.getByRole("list", { name: "Not written" })).getByText(
-			"It was removed in another tab.",
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
 		),
-	).toBeInTheDocument();
+	).toBeVisible();
 	expect((await stored())?.constraints).toEqual([theirs]);
 });
 
@@ -1731,6 +1837,8 @@ test("Shift+F10 on a name opens its menu, and Edit… from the keyboard focuses 
 
 	// Act
 	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+	const menu = await screen.findByRole("menu");
+	await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
 	const edit = await screen.findByRole("menuitem", { name: "Edit…" });
 	act(() => edit.focus());
 	await userEvent.keyboard("{Enter}");
@@ -1764,6 +1872,35 @@ test("a name of U+FEFF alone, which the API takes, is taken", async () => {
 		expect((await stored())?.constraints).toMatchObject([
 			{ op: "create", name: "\ufeff" },
 		]),
+	);
+});
+
+test("a rename Apply over another tab's write it has not heard of leaves the filter as it was", async () => {
+	// Arrange
+	await open();
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"gas",
+	);
+	await openPanelOn("gas_cap");
+	const name = within(panel()).getByLabelText("Name");
+	await userEvent.clear(name);
+	await userEvent.type(name, "gas_max");
+	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	anotherTabAdds("GAS_MAX");
+
+	// Act
+	await userEvent.click(apply);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
+		),
+	).toBeVisible();
+	expect(screen.getByRole("searchbox", { name: "Filter rows" })).toHaveValue(
+		"gas",
 	);
 });
 
@@ -2053,11 +2190,9 @@ test("an Add in a panel not yet stored leaves the main Add adding a row", async 
 	expect(held).toHaveAttribute("aria-busy", "true");
 });
 
-test("a paste onto rows another tab deleted says so in one toast, not one a cell", async () => {
+test("a paste onto rows the draft deletes says so in one toast, not one a cell", async () => {
 	// Arrange
 	const user = userEvent.setup();
-	await open();
-	await user.click(cell("wind_share", "description"));
 	storeDraft(
 		[],
 		["wind_share", "gas_cap"].map((name) => ({
@@ -2068,6 +2203,8 @@ test("a paste onto rows another tab deleted says so in one toast, not one a cell
 			referrers: [],
 		})),
 	);
+	await open();
+	await user.click(cell("wind_share", "description"));
 
 	// Act
 	await user.paste("first\nsecond");
@@ -2143,11 +2280,9 @@ test("a rename Apply this browser would not store leaves the filter as it was", 
 	);
 });
 
-test("a paste every cell of which a replay refuses leaves no cells selected", async () => {
+test("a paste every cell of which is refused leaves no cells selected", async () => {
 	// Arrange
 	const user = userEvent.setup();
-	await open();
-	await user.click(cell("wind_share", "description"));
 	storeDraft(
 		[],
 		["wind_share", "gas_cap"].map((name) => ({
@@ -2158,6 +2293,8 @@ test("a paste every cell of which a replay refuses leaves no cells selected", as
 			referrers: [],
 		})),
 	);
+	await open();
+	await user.click(cell("wind_share", "description"));
 
 	// Act
 	await user.paste("first\nsecond");
@@ -2247,11 +2384,9 @@ test("a paste stored after the page is left says nothing there", async () => {
 	expect(screen.queryByText(/Pasted into/)).not.toBeInTheDocument();
 });
 
-test("a paste a replay refuses in part selects only the cells it wrote", async () => {
+test("a paste refused in part selects only the cells it wrote", async () => {
 	// Arrange
 	const user = userEvent.setup();
-	await open();
-	await user.click(cell("wind_share", "description"));
 	storeDraft(
 		[],
 		[
@@ -2264,6 +2399,8 @@ test("a paste a replay refuses in part selects only the cells it wrote", async (
 			},
 		],
 	);
+	await open();
+	await user.click(cell("wind_share", "description"));
 
 	// Act
 	await user.paste("first\nsecond");

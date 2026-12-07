@@ -1031,7 +1031,7 @@ describe("a multi-line expression", () => {
 		expect(box).toHaveValue("sum(Generator.p_nom) <= 1");
 	});
 
-	test("saved from the form in another tab takes no write planned against its one line", async () => {
+	test("saved from the form in another tab this tab has not heard of takes no write, and says so", async () => {
 		// Arrange
 		const user = userEvent.setup();
 		arrangeWith([WIND, GAS]);
@@ -1053,10 +1053,11 @@ describe("a multi-line expression", () => {
 		await user.paste("sum(Generator.p_nom) <= 1");
 
 		// Assert
-		expect(await screen.findByText("1 cell not written")).toBeVisible();
-		expect(screen.getByRole("list", { name: "Not written" })).toHaveTextContent(
-			"gas_capexpression spans several lines",
-		);
+		expect(
+			await screen.findByText(
+				"Another tab changed this draft, so your change was not stored.",
+			),
+		).toBeVisible();
 		expect((await stored())?.constraints).toEqual([fromForm]);
 	});
 

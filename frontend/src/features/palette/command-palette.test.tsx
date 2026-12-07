@@ -29,8 +29,10 @@ import {
 	vi,
 } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { draftsSettled, updateDraft } from "@/features/drafts/store";
+import { emptyDraft } from "@/features/drafts/draft";
+import { DRAFT_STORE } from "@/features/drafts/store";
 import { arrange, NETWORK } from "@/test/components";
+import { storeInIndexedDb } from "@/test/indexed-db";
 import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
@@ -2427,29 +2429,27 @@ test("picking a component opens its type's table with its name cell focused and 
 test("in a network, the search finds the names the draft gives, not the saved ones, and opens the row the table shows", async () => {
 	// Arrange
 	arrangeComponents();
-	act(() => {
-		updateDraft("gb", "zonal", "v7", (draft) => ({
-			...draft,
-			entries: [
-				{ op: "create", type: "buses", name: "NI East", body: {} },
-				{
-					op: "delete",
-					type: "buses",
-					name: "NI North",
-					cascade: false,
-					referrers: [],
-				},
-				{
-					op: "update",
-					type: "buses",
-					name: "NI South",
-					patch: { name: "NI Down" },
-					before: { name: "NI South" },
-				},
-			],
-		}));
+	storeInIndexedDb("conductor", DRAFT_STORE, "gb/zonal", {
+		...emptyDraft("v7"),
+		series: {},
+		entries: [
+			{ op: "create", type: "buses", name: "NI East", body: {} },
+			{
+				op: "delete",
+				type: "buses",
+				name: "NI North",
+				cascade: false,
+				referrers: [],
+			},
+			{
+				op: "update",
+				type: "buses",
+				name: "NI South",
+				patch: { name: "NI Down" },
+				before: { name: "NI South" },
+			},
+		],
 	});
-	await act(async () => draftsSettled());
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("button", { name: "Search" });
 	const dialog = await openWithKeys();
@@ -2484,13 +2484,11 @@ test("in a network, the search finds the names the draft gives, not the saved on
 test("in a network with no lines, a line the draft creates is found", async () => {
 	// Arrange
 	arrangeComponents();
-	act(() => {
-		updateDraft("gb", "zonal", "v7", (draft) => ({
-			...draft,
-			entries: [{ op: "create", type: "lines", name: "NI East", body: {} }],
-		}));
+	storeInIndexedDb("conductor", DRAFT_STORE, "gb/zonal", {
+		...emptyDraft("v7"),
+		series: {},
+		entries: [{ op: "create", type: "lines", name: "NI East", body: {} }],
 	});
-	await act(async () => draftsSettled());
 	await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("button", { name: "Search" });
 	const dialog = await openWithKeys();

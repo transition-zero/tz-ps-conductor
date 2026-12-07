@@ -121,6 +121,7 @@ import {
 	readDraftRecord,
 } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { type BatchRefusal, sentCell, singular } from "@/features/drafts/utils";
@@ -337,6 +338,8 @@ export function ComponentsPageCard({
 		[],
 	);
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
+	const access = useDraftAccess();
+	const writes = access !== "earlier" && access !== "reader";
 	const framework = network.data?.framework ?? "";
 	const networkVersion = network.data?.version_id;
 	// Custom constraints are a list on the network, read with it, with no series.
@@ -728,7 +731,7 @@ export function ComponentsPageCard({
 		componentType,
 		tokens: typeItems === undefined ? undefined : tokens,
 		incoming,
-		enabled: version === undefined,
+		enabled: writes,
 		onDeleted: (deleted) => {
 			setTicked(NO_TICKS);
 			if (focusMovedOn(deleting.opener())) return;
@@ -771,8 +774,9 @@ export function ComponentsPageCard({
 	const expressionMarks = useConstraintMarks(
 		editing === undefined ? undefined : checkSource,
 	);
-	const deleteRows =
-		editing?.deleteRows === undefined
+	const deleteRows = !writes
+		? undefined
+		: editing?.deleteRows === undefined
 			? deleting.available
 				? deleting.start
 				: undefined
@@ -1028,6 +1032,21 @@ export function ComponentsPageCard({
 		withResolver: true,
 		enableBeforeUnload: false,
 	});
+	// A page that may no longer write has dropped the panel whose input this guarded,
+	// so what waited on it goes ahead; a blocked navigation wins, as with Discard.
+	const settleAsked = useEffectEvent(() => {
+		onPanelUnsaved(false);
+		if (blocker.status === "blocked") {
+			setAsking(undefined);
+			blocker.proceed();
+		} else if (asking !== undefined) {
+			setAsking(undefined);
+			showPanel(asking.next);
+		}
+	});
+	useEffect(() => {
+		if (!writes) settleAsked();
+	}, [writes]);
 	// Off the address as typed, with no step in history, so Back does not reopen it.
 	const takeOff = (keys: readonly string[]) => {
 		const { pathname, search } = router.history.location;
@@ -1364,7 +1383,8 @@ export function ComponentsPageCard({
 	// The open panel's last scope, kept while a refresh takes `editing` away, so the
 	// panel stays mounted and keeps its input.
 	const [heldScope, setHeldScope] = useState<EditScope>();
-	const panelScope = panel === undefined ? undefined : (editing ?? heldScope);
+	const panelScope =
+		panel === undefined || !writes ? undefined : (editing ?? heldScope);
 	if (panelScope !== heldScope) setHeldScope(panelScope);
 	const carriers = useQuery({
 		...referenceRowsQueryOptions(project, name, "carriers", panelScope?.base),
@@ -1381,22 +1401,46 @@ export function ComponentsPageCard({
 	const [askSeen, setAskSeen] = useState(false);
 	if (askedToAdd !== askSeen) {
 		setAskSeen(askedToAdd);
-		if (askedToAdd && panel === undefined && version === undefined) {
+		if (askedToAdd && panel === undefined && writes) {
 			openings.current += 1;
 			setPanel({ opened: openings.current });
 		}
 	}
 	useEffect(() => {
-		if (askedToAdd && version !== undefined) takeOff(["add"]);
+		if (askedToAdd && !writes) takeOff(["add"]);
 	});
 	const way = useAddWay((state) => state.way);
 	const [importing, setImporting] = useState(false);
 	const [dropped, setDropped] = useState<DroppedFiles>();
+	// A series panel, a constraint's cells and a constraint opened to view read, though
+	// a series panel's Back returns to the panel that edits; any other panel edits.
+	const editsInPanel =
+		panel !== undefined &&
+		panel.series === undefined &&
+		panel.cells === undefined &&
+		panel.source?.mode !== "view";
+	const backToEdit = panel?.series !== undefined && panel.back !== undefined;
+	if (
+		!writes &&
+		(editsInPanel || backToEdit || importing || dropped !== undefined)
+	) {
+		if (editsInPanel && constraints && panel.source?.mode === "edit") {
+			openings.current += 1;
+			setPanel({
+				...panel,
+				opened: openings.current,
+				source: { ...panel.source, mode: "view" },
+			});
+		} else if (editsInPanel) setPanel(undefined);
+		else if (backToEdit) setPanel({ ...panel, back: undefined });
+		setImporting(false);
+		setDropped(undefined);
+	}
 	const canImport = showsGrid && description.data !== undefined;
 	const canDrop = canImport && editing !== undefined;
 	const networkFile = useNetworkFileDrop();
 	useWindowDropHandler(
-		version !== undefined
+		!writes
 			? undefined
 			: {
 					label: (
@@ -1434,8 +1478,8 @@ export function ComponentsPageCard({
 	const openRow = (mode: PanelSource["mode"]) => (row: DraftRow) =>
 		requestPanel({ source: { mode, row } });
 	const onlyTicked = liveTicked.length === 1 ? liveTicked[0] : undefined;
-	const addsRows = version === undefined && editing !== undefined;
-	const barUp = showsGrid && editing !== undefined && liveTicked.length > 0;
+	const addsRows = writes && editing !== undefined;
+	const barUp = showsGrid && version === undefined && liveTicked.length > 0;
 	const [bar, setBar] = useState<HTMLDivElement | null>(null);
 	// Captured ahead of the grid, whose own Delete and Backspace clear the selected cells.
 	const deleteTicked = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -1604,7 +1648,7 @@ export function ComponentsPageCard({
 										onExport={exportCsv}
 									/>
 								)}
-								{version === undefined && (
+								{writes && (
 									<AddMenu
 										ref={addTrigger}
 										noun={noun}
@@ -1674,9 +1718,11 @@ export function ComponentsPageCard({
 									editing={editing}
 									refusals={refusals}
 									ticked={ticked}
-									onTickedChange={setTicked}
+									onTickedChange={version === undefined ? setTicked : undefined}
 									shownTicked={shownTicked}
-									onShownTickedChange={setShownTicked}
+									onShownTickedChange={
+										version === undefined ? setShownTicked : undefined
+									}
 									noun={noun}
 									onEditRow={openRow("edit")}
 									onDuplicateRow={openRow("duplicate")}
@@ -1737,7 +1783,7 @@ export function ComponentsPageCard({
 									clearOf={barUp ? bar : undefined}
 								/>
 							)}
-							{showsGrid && editing !== undefined && (
+							{showsGrid && version === undefined && (
 								<SelectionBar
 									ref={setBar}
 									// Above the grid's foot and scrollbar, which stay put while it is up.
@@ -1749,25 +1795,34 @@ export function ComponentsPageCard({
 										grid.current?.focus();
 									}}
 								>
-									<SelectionBarAction
-										disabled={onlyTicked === undefined}
-										onClick={() => {
-											if (onlyTicked !== undefined) openRow("edit")(onlyTicked);
-										}}
-									>
-										<PencilIcon />
-										{t`Edit`}
-									</SelectionBarAction>
-									<SelectionBarAction
-										disabled={onlyTicked === undefined}
-										onClick={() => {
-											if (onlyTicked !== undefined)
-												openRow("duplicate")(onlyTicked);
-										}}
-									>
-										<CopyIcon />
-										{t`Duplicate`}
-									</SelectionBarAction>
+									{writes && (
+										<>
+											<SelectionBarAction
+												disabled={
+													onlyTicked === undefined || editing === undefined
+												}
+												onClick={() => {
+													if (onlyTicked !== undefined)
+														openRow("edit")(onlyTicked);
+												}}
+											>
+												<PencilIcon />
+												{t`Edit`}
+											</SelectionBarAction>
+											<SelectionBarAction
+												disabled={
+													onlyTicked === undefined || editing === undefined
+												}
+												onClick={() => {
+													if (onlyTicked !== undefined)
+														openRow("duplicate")(onlyTicked);
+												}}
+											>
+												<CopyIcon />
+												{t`Duplicate`}
+											</SelectionBarAction>
+										</>
+									)}
 									<SelectionBarAction
 										disabled={shownColumnsWait}
 										onClick={exportTicked}
@@ -1775,21 +1830,25 @@ export function ComponentsPageCard({
 										<DownloadIcon />
 										{t`Export selected`}
 									</SelectionBarAction>
-									<SelectionBarAction
-										variant="destructive"
-										disabled={
-											liveTicked.length === 0 || deleteRows === undefined
-										}
-										aria-busy={deleting.reading}
-										onClick={() => deleteRows?.(liveTicked)}
-									>
-										{deleting.reading ? (
-											<Loader2Icon className="animate-spin" />
-										) : (
-											<Trash2Icon />
-										)}
-										{t`Delete`}
-									</SelectionBarAction>
+									{writes && (
+										<SelectionBarAction
+											variant="destructive"
+											disabled={
+												liveTicked.length === 0 ||
+												deleteRows === undefined ||
+												editing === undefined
+											}
+											aria-busy={deleting.reading}
+											onClick={() => deleteRows?.(liveTicked)}
+										>
+											{deleting.reading ? (
+												<Loader2Icon className="animate-spin" />
+											) : (
+												<Trash2Icon />
+											)}
+											{t`Delete`}
+										</SelectionBarAction>
+									)}
 								</SelectionBar>
 							)}
 						</TypeCard>
