@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { DataGridHandle } from "@/components/data-grid";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
@@ -13,6 +13,10 @@ import { BuiltInTable } from "@/features/statistics/built-in-table";
 import { CustomStatisticsSummary } from "@/features/statistics/custom-statistics-summary";
 import { ResultsExpired } from "@/features/statistics/results-expired";
 import { useBuiltInStatistics } from "@/features/statistics/use-built-in-statistics";
+import {
+	takeReturnFocus,
+	useReturnFocus,
+} from "@/features/statistics/use-return-focus";
 import { cardGroupings, keyLabel } from "@/features/statistics/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -48,6 +52,19 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 	const versions = useNetworkVersions(project, name);
 	const readOnly = useReadOnlyVersion();
 	const grid = useRef<DataGridHandle>(null);
+	const openTable = useRef<HTMLAnchorElement>(null);
+	// Add is only on the tab, so the focus it would take after a delete or a discard
+	// comes here.
+	const request = useReturnFocus((state) => state.request);
+	useEffect(() => {
+		if (
+			request?.kind !== "add" ||
+			request.project !== project ||
+			request.network !== name
+		)
+			return;
+		takeReturnFocus(openTable.current, request);
+	}, [request, project, name]);
 
 	const link = statisticsLink(project, name, version ?? null, ready?.shown);
 	const fileVersion =
@@ -146,7 +163,13 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 					aria-busy={updating}
 					className={cn("transition-opacity", updating && "opacity-60")}
 				>
-					<BuiltInTable ref={grid} measures={view.measures} className="h-72" />
+					<BuiltInTable
+						ref={grid}
+						measures={view.measures}
+						runId={built.runId}
+						framework={network.framework}
+						className="h-72"
+					/>
 				</div>
 			);
 		body = (
@@ -220,6 +243,7 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 						</Button>
 					)}
 					<Link
+						ref={openTable}
 						{...link}
 						className="inline-flex items-center gap-1 whitespace-nowrap px-1.5 font-medium text-brand text-sm underline-offset-4 hover:underline"
 					>
@@ -230,9 +254,11 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 			}
 		>
 			{body}
-			<CardContent className="pt-0">
-				{summary(built.stage !== "unsolved")}
-			</CardContent>
+			{(network.derived_values ?? []).length > 0 && (
+				<CardContent className="pt-0">
+					{summary(built.stage !== "unsolved")}
+				</CardContent>
+			)}
 		</CardShell>
 	);
 }

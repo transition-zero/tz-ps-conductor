@@ -228,7 +228,14 @@ function StatisticsTabTable({
 				aria-busy={updating}
 				className={cn("transition-opacity", updating && "opacity-60")}
 			>
-				<BuiltInTable ref={grid} measures={view.measures} className="h-128" />
+				<BuiltInTable
+					ref={grid}
+					measures={view.measures}
+					runId={runId}
+					filters={filters}
+					framework={network.framework}
+					className="h-128"
+				/>
 			</div>
 		);
 	return (

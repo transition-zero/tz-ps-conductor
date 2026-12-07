@@ -14,3 +14,38 @@ export function shownNumber(i18n: I18n, value: number): string {
 export function unboundedAsNumber(value: unknown): unknown {
 	return value === "Infinity" || value === "-Infinity" ? Number(value) : value;
 }
+
+// Not compact notation: en-GB writes a million as "m", which reads as milli beside a unit.
+export const summaryNumber = (i18n: I18n, value: number) =>
+	i18n.number(
+		value,
+		Math.abs(value) >= 1000
+			? { maximumFractionDigits: 0 }
+			: { maximumSignificantDigits: 4 },
+	);
+
+// A value this many times smaller than its column's largest magnitude is solver noise.
+const NOISE = 1e-9;
+
+/**
+ * A formatter for one column: every value rounded to the same decimals, four
+ * significant digits of the column's largest magnitude, and solver noise as 0.
+ */
+export function columnNumber(
+	i18n: I18n,
+	values: Iterable<number | null | undefined>,
+) {
+	let largest = 0;
+	for (const value of values)
+		if (typeof value === "number" && Number.isFinite(value))
+			largest = Math.max(largest, Math.abs(value));
+	const digits =
+		largest === 0
+			? 0
+			: Math.min(10, Math.max(0, 3 - Math.floor(Math.log10(largest))));
+	const options = { maximumFractionDigits: digits };
+	// Below this a value rounds to zero, and a negative one would read as -0.
+	const zero = Math.max(largest * NOISE, 0.5 * 10 ** -digits);
+	return (value: number) =>
+		i18n.number(Math.abs(value) < zero ? 0 : value, options);
+}

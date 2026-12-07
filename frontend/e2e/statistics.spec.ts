@@ -84,7 +84,11 @@ test("a solved network's statistics are read on the Overview card by carrier, a 
 	).toBeVisible();
 
 	// Act
-	await card.getByRole("button", { name: "Add custom statistic" }).click();
+	await card.getByRole("link", { name: "Open table" }).click();
+	await page
+		.getByRole("region", { name: "Custom statistics" })
+		.getByRole("button", { name: "Add custom statistic" })
+		.click();
 	const panel = page.getByRole("dialog", { name: "Add custom statistic" });
 	await panel.getByRole("textbox", { name: "name" }).fill("Gas supply");
 	await panel
@@ -94,6 +98,14 @@ test("a solved network's statistics are read on the Overview card by carrier, a 
 
 	// Assert
 	await expect(panel).toBeHidden();
+	await expect(page.getByRole("article", { name: "Gas supply" })).toContainText(
+		figure(200),
+	);
+
+	// Act
+	await page.goto(`/projects/${project}/networks/${network}`);
+
+	// Assert
 	const list = card.getByRole("list", { name: "Custom statistics" });
 	const row = list.getByRole("listitem").filter({ hasText: "Gas supply" });
 	await expect(row).toContainText(figure(200));
