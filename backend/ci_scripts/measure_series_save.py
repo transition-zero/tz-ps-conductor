@@ -3,10 +3,16 @@
 Usage:
 
 - ``measure_series_save.py report <file> [--targets 32,8,6,4,1] [--generators 1,5,23,200]``
-  runs ``run`` for each target in a child process of its own, and prints one Markdown
-  report.
-- ``measure_series_save.py run <file> --target-megabytes M`` imports the file, saves each
-  sheet, reads the six reads, and prints one JSON object.
+  runs ``run`` for each target in a child process of its own, then ``digest`` for each
+  target on the non-versioned backend, and prints one Markdown report. ``--git-only``
+  leaves the second pass out.
+- ``measure_series_save.py run <file> --target-megabytes M`` imports the file, reads the
+  five reads the import's layout answers, saves each sheet, reads the six reads again, and
+  prints one JSON object.
+- ``measure_series_save.py digest <file> --target-megabytes M [--warehouse non_versioned]``
+  imports the file, saves each sheet and prints a digest of every value the generator
+  partition then holds. Two runs that print the same digest hold the same values for the
+  same series in the same order.
 
 The target is ``_series_files.TARGET_FILE_BYTES``, the size a group is aimed at, which
 decides how many groups a partition is split into and so how much a save rewrites. A
@@ -21,14 +27,15 @@ Each save sends whole series, as the Import a sheet dialog does, and changes
 leaves out the HTTP layer. Each save is timed once, so a difference of a few hundred
 milliseconds between two targets says more about the machine's load than about the files.
 
-One MB is 1,048,576 bytes everywhere in this script, as in ``TARGET_FILE_BYTES``. A file
-the save wrote with the bytes it already held is not in the written count, because a tree
-diff sees the blob and not the write.
+One MB is 1,048,576 bytes everywhere in this script, as in ``TARGET_FILE_BYTES``. The
+save's file, group and byte counts come from a tree diff of the two commits, so a file the
+save wrote with the bytes it already held is in none of them.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import statistics
@@ -78,6 +85,11 @@ _DEFAULT_GENERATOR_COUNTS = (1, 5, 23, 200)
 _DEFAULT_CHANGED_VALUES = 3
 _DEFAULT_READ_REPEATS = 3
 _MEGABYTE = 1024 * 1024
+_DIGEST_BATCH = 200
+"""How many series one read of the digest holds at once, which bounds its memory."""
+
+_WAREHOUSE_NAMES = ("git", "non_versioned")
+
 _CURRENT_REFS = "refs/tz-ps-warehouse/networks/**/current"
 _PARTITION = re.compile(r"(component_type=[^/]+/attribute=[^/]+)/([^/]+\.parquet)$")
 _READ_NAMES = (
@@ -88,6 +100,8 @@ _READ_NAMES = (
     "one_load_series",
     "load_chart_query",
 )
+_READ_NAMES_AFTER_IMPORT = tuple(name for name in _READ_NAMES if name != "older_version")
+"""The import leaves one version, so an older version is not there to read yet."""
 
 
 @dataclass(frozen=True)
@@ -98,6 +112,7 @@ class Save:
     seconds: float
     store_growth_bytes: int
     parquet_files_rewritten: int
+    parquet_groups_rewritten: int
     parquet_bytes_rewritten: int
 
 
@@ -112,7 +127,10 @@ class Partition:
 def main() -> None:
     arguments = _build_parser().parse_args()
     if arguments.command == "report":
-        print(build_report(arguments))
+        print(build_report(run_measurements(arguments)))
+        return
+    if arguments.command == "digest":
+        print(json.dumps(_measure_digest(arguments), indent=2))
         return
     print(json.dumps(_measure(arguments), indent=2))
 
@@ -125,11 +143,20 @@ def _build_parser() -> argparse.ArgumentParser:
     report.add_argument(
         "--targets", default=",".join(str(target) for target in _DEFAULT_TARGET_MEGABYTES)
     )
+    report.add_argument("--git-only", action="store_true")
     _add_shared_arguments(report)
     run = commands.add_parser("run")
     run.add_argument("file", type=Path)
     run.add_argument("--target-megabytes", type=float, required=True)
     _add_shared_arguments(run)
+    digest = commands.add_parser("digest")
+    digest.add_argument("file", type=Path)
+    digest.add_argument("--target-megabytes", type=float, required=True)
+    digest.add_argument("--warehouse", default="git", choices=_WAREHOUSE_NAMES)
+    digest.add_argument(
+        "--generators", default=",".join(str(count) for count in _DEFAULT_GENERATOR_COUNTS)
+    )
+    digest.add_argument("--changed-values", type=int, default=_DEFAULT_CHANGED_VALUES)
     return parser
 
 
@@ -142,23 +169,53 @@ def _add_shared_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--import-megabytes", type=float, default=None)
 
 
-def build_report(arguments: argparse.Namespace) -> str:
-    measured = {}
+@dataclass(frozen=True)
+class Measured:
+    by_target: dict[str, dict[str, Any]]
+    digests: list[dict[str, Any]]
+
+
+def run_measurements(arguments: argparse.Namespace) -> Measured:
+    by_target: dict[str, dict[str, Any]] = {}
+    digests: list[dict[str, Any]] = []
     for target in _parse_targets(arguments.targets):
         found = _measure_in_child(arguments, target)
-        measured[_spell_target(found)] = found
+        label = _build_target_text(found)
+        by_target[label] = found
+        digests.append(
+            {
+                "label": label,
+                "warehouse": WarehouseKind.GIT.value,
+                "values_held": found["values_held"],
+                "series_digest": found["series_digest"],
+            }
+        )
+        if not arguments.git_only:
+            digests.append({"label": label, **_digest_in_child(arguments, target)})
+    return Measured(by_target, digests)
+
+
+def build_report(measured: Measured) -> str:
+    by_target = measured.by_target
     return "\n\n".join(
         [
             _build_partition_table(
-                measured, "partitions_after_import", "The partitions the import wrote"
+                by_target, "partitions_after_import", "The partitions the import wrote"
             ),
             _build_partition_table(
-                measured, "partitions_after_saves", "The partitions after every save"
+                by_target, "partitions_after_saves", "The partitions after every save"
             ),
-            _build_save_table(measured),
-            _build_read_table(measured),
-            _build_store_table(measured),
-            _build_answer_table(measured),
+            _build_save_table(by_target),
+            _build_read_table(
+                by_target,
+                "reads_after_import",
+                _READ_NAMES_AFTER_IMPORT,
+                "The reads on the layout the import left",
+            ),
+            _build_read_table(by_target, "reads", _READ_NAMES, "The reads after every save"),
+            _build_store_table(by_target),
+            _build_answer_table(by_target),
+            _build_digest_table(measured.digests),
         ]
     )
 
@@ -171,16 +228,16 @@ def _parse_counts(given: str) -> tuple[int, ...]:
     return tuple(int(count) for count in given.split(",") if count)
 
 
-def _spell_megabytes(count: float) -> str:
+def _build_megabytes_text(count: float) -> str:
     return f"{count:g} MB"
 
 
-def _spell_target(found: dict[str, Any]) -> str:
-    target = _spell_megabytes(found["target_megabytes"])
+def _build_target_text(found: dict[str, Any]) -> str:
+    target = _build_megabytes_text(found["target_megabytes"])
     imported = found["import_megabytes"]
     if imported == found["target_megabytes"]:
         return target
-    return f"{_spell_megabytes(imported)} to {target}"
+    return f"{_build_megabytes_text(imported)} to {target}"
 
 
 def _measure_in_child(arguments: argparse.Namespace, target: float) -> dict[str, Any]:
@@ -203,9 +260,35 @@ def _measure_in_child(arguments: argparse.Namespace, target: float) -> dict[str,
     finished = subprocess.run(command, capture_output=True, text=True, check=False)
     if finished.returncode != 0:
         raise RuntimeError(
-            f"{_spell_megabytes(target)} failed: {finished.stdout}\n{finished.stderr}"
+            f"{_build_megabytes_text(target)} failed: {finished.stdout}\n{finished.stderr}"
         )
     # Each child's own numbers reach the standard error stream, so a later failure keeps them.
+    sys.stderr.write(finished.stdout)
+    return dict(json.loads(finished.stdout))
+
+
+def _digest_in_child(arguments: argparse.Namespace, target: float) -> dict[str, Any]:
+    """The same import and the same saves on the non-versioned backend, which keeps the
+    partition files git holds as blobs, so its digest is the cross-backend check."""
+    command = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "digest",
+        str(arguments.file),
+        "--target-megabytes",
+        str(target),
+        "--warehouse",
+        "non_versioned",
+        "--generators",
+        arguments.generators,
+        "--changed-values",
+        str(arguments.changed_values),
+    ]
+    finished = subprocess.run(command, capture_output=True, text=True, check=False)
+    if finished.returncode != 0:
+        raise RuntimeError(
+            f"{_build_megabytes_text(target)} digest failed: {finished.stdout}\n{finished.stderr}"
+        )
     sys.stderr.write(finished.stdout)
     return dict(json.loads(finished.stdout))
 
@@ -221,7 +304,7 @@ def _build_partition_table(measured: dict[str, dict[str, Any]], key: str, title:
             rows.append(
                 f"| {label} | `{partition['name']}` | {partition['groups']} "
                 f"| {partition['files']} "
-                f"| {_spell_bytes(partition['bytes'])} | {_spell_bytes(int(mean))} |"
+                f"| {_build_bytes_text(partition['bytes'])} | {_build_bytes_text(int(mean))} |"
             )
     return f"## {title}\n\n" + "\n".join(rows)
 
@@ -229,28 +312,45 @@ def _build_partition_table(measured: dict[str, dict[str, Any]], key: str, title:
 def _build_save_table(measured: dict[str, dict[str, Any]]) -> str:
     rows = [
         "| Target | Generators | Values asked to change | Series written | Time "
-        "| Partition files written | Bytes written | Store growth |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Groups written | Partition files written | Parquet bytes added or changed "
+        "| Store growth |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for label, found in measured.items():
         for save in found["saves"]:
             rows.append(
                 f"| {label} | {save['generators']} | {save['values_asked_to_change']} "
                 f"| {save['series_written']} "
-                f"| {save['seconds']:.2f} s | {save['parquet_files_rewritten']} "
-                f"| {_spell_bytes(save['parquet_bytes_rewritten'])} "
-                f"| {_spell_bytes(save['store_growth_bytes'])} |"
+                f"| {save['seconds']:.2f} s | {save['parquet_groups_rewritten']} "
+                f"| {save['parquet_files_rewritten']} "
+                f"| {_build_bytes_text(save['parquet_bytes_rewritten'])} "
+                f"| {_build_bytes_text(save['store_growth_bytes'])} |"
             )
     return "## Each save\n\n" + "\n".join(rows)
 
 
-def _build_read_table(measured: dict[str, dict[str, Any]]) -> str:
+def _build_read_table(
+    measured: dict[str, dict[str, Any]], key: str, wanted: Sequence[str], title: str
+) -> str:
     header = "| Read | " + " | ".join(measured) + " |"
     rows = [header, "| --- " * (len(measured) + 1) + "|"]
-    for name in _READ_NAMES:
-        cells = " | ".join(_spell_read(found["reads"][name]) for found in measured.values())
+    for name in wanted:
+        cells = " | ".join(_build_read_text(found[key][name]) for found in measured.values())
         rows.append(f"| {name} | {cells} |")
-    return "## The six reads\n\n" + "\n".join(rows)
+    return f"## {title}\n\n" + "\n".join(rows)
+
+
+def _build_digest_table(digests: Sequence[dict[str, Any]]) -> str:
+    rows = [
+        "| Target | Warehouse | Values held | Digest of every value |",
+        "| --- | --- | --- | --- |",
+    ]
+    for found in digests:
+        rows.append(
+            f"| {found['label']} | {found['warehouse']} | {found['values_held']} "
+            f"| `{found['series_digest'][:16]}` |"
+        )
+    return "## Every target answers the same values\n\n" + "\n".join(rows)
 
 
 def _build_store_table(measured: dict[str, dict[str, Any]]) -> str:
@@ -263,9 +363,9 @@ def _build_store_table(measured: dict[str, dict[str, Any]]) -> str:
         grown = found["store_after_saves_bytes"] - found["store_after_import_bytes"]
         rows.append(
             f"| {label} | {found['import_seconds']:.1f} s "
-            f"| {_spell_bytes(found['store_after_import_bytes'])} "
-            f"| {_spell_bytes(found['store_after_saves_bytes'])} "
-            f"| {_spell_bytes(grown)} |"
+            f"| {_build_bytes_text(found['store_after_import_bytes'])} "
+            f"| {_build_bytes_text(found['store_after_saves_bytes'])} "
+            f"| {_build_bytes_text(grown)} |"
         )
     return "## The import and the git store\n\n" + "\n".join(rows)
 
@@ -283,33 +383,55 @@ def _build_answer_table(measured: dict[str, dict[str, Any]]) -> str:
     return "## What each target answers\n\n" + "\n".join(rows)
 
 
-def _spell_read(read: dict[str, Any]) -> str:
+def _build_read_text(read: dict[str, Any]) -> str:
     if read["error"] is not None:
         return str(read["error"])
     return f"{read['seconds']:.2f} s"
 
 
-def _spell_bytes(count: int) -> str:
+def _build_bytes_text(count: int) -> str:
     return f"{count / _MEGABYTE:.1f} MB"
 
 
 def _measure(arguments: argparse.Namespace) -> dict[str, Any]:
     imported_at = _read_import_megabytes(arguments)
     counts = _parse_counts(arguments.generators)
-    with _open_project() as (project, warehouse, root):
+    with _open_project(WarehouseKind.GIT) as (project, warehouse, root):
         imported = _measure_import(warehouse, root, arguments.file, imported_at)
         _series_files.TARGET_FILE_BYTES = int(arguments.target_megabytes * _MEGABYTE)
         names = _list_names(project, _GENERATORS)
+        after_import = _measure_reads(
+            project, names, arguments.read_repeats, _READ_NAMES_AFTER_IMPORT
+        )
         saves = _measure_saves(project, root, names, counts, arguments.changed_values)
         return {
             "target_megabytes": arguments.target_megabytes,
             "import_megabytes": imported_at,
             **imported,
+            "reads_after_import": after_import,
             "saves": [vars(save) for save in saves],
             "partitions_after_saves": [vars(found) for found in _list_partitions(root)],
             "store_after_saves_bytes": _calculate_store_bytes(root),
             **_read_answers(project, names),
-            "reads": _measure_reads(project, names, arguments.read_repeats),
+            "reads": _measure_reads(project, names, arguments.read_repeats, _READ_NAMES),
+        }
+
+
+def _measure_digest(arguments: argparse.Namespace) -> dict[str, Any]:
+    """Import and save under one target on one backend, then digest every value the
+    generator partition holds."""
+    kind = WarehouseKind[arguments.warehouse.upper()]
+    counts = _parse_counts(arguments.generators)
+    with _open_project(kind) as (project, warehouse, _):
+        _series_files.TARGET_FILE_BYTES = int(arguments.target_megabytes * _MEGABYTE)
+        _import_network(warehouse, arguments.file)
+        names = _list_names(project, _GENERATORS)
+        _write_sheets(project, names, counts, arguments.changed_values)
+        return {
+            "target_megabytes": arguments.target_megabytes,
+            "warehouse": kind.value,
+            "values_held": _calculate_values_held(project, _GENERATORS),
+            "series_digest": _hash_series_values(project, _GENERATORS),
         }
 
 
@@ -317,7 +439,7 @@ def _measure_import(
     warehouse: Warehouse, root: Path, file: Path, megabytes: float
 ) -> dict[str, Any]:
     _series_files.TARGET_FILE_BYTES = int(megabytes * _MEGABYTE)
-    seconds = _time(lambda: _import_network(warehouse, file))
+    seconds = _measure_seconds(lambda: _import_network(warehouse, file))
     return {
         "import_seconds": seconds,
         "store_after_import_bytes": _calculate_store_bytes(root),
@@ -330,15 +452,15 @@ def _read_answers(project: Project, names: Sequence[str]) -> dict[str, Any]:
         "generators_holding_the_series": len(names),
         "chart_number": _read_chart_number_or_reason(project, _GENERATORS),
         "values_held": _calculate_values_held(project, _GENERATORS),
+        "series_digest": _hash_series_values(project, _GENERATORS),
     }
 
 
 def _read_chart_number_or_reason(project: Project, address: SeriesSelection) -> float | str:
-    """A refusal here leaves its reason in the report, so it does not cost the whole run."""
     try:
         return _read_chart_number(project, address)
     except Exception as refusal:
-        return _spell_refusal(refusal)
+        return _build_refusal_text(refusal)
 
 
 def _read_import_megabytes(arguments: argparse.Namespace) -> float:
@@ -347,10 +469,11 @@ def _read_import_megabytes(arguments: argparse.Namespace) -> float:
 
 
 def _read_chart_number(project: Project, address: SeriesSelection) -> float:
-    """A smoke check over every file of the partition, and no proof that the values are the
-    same: a sum reads the same number for two different sets of values."""
     answered = project.read_grouped_values(_NETWORK, _build_query(address))
-    return float(answered.series[0].values[0] or 0.0)
+    found = answered.series[0].values[0]
+    if found is None:
+        raise RuntimeError(f"{address.chart_expression} answered no number")
+    return float(found)
 
 
 def _calculate_values_held(project: Project, address: SeriesSelection) -> int:
@@ -365,10 +488,10 @@ def _read_index(project: Project, address: SeriesSelection) -> SeriesIndex:
 
 
 @contextmanager
-def _open_project() -> Iterator[tuple[Project, Warehouse, Path]]:
+def _open_project(kind: WarehouseKind) -> Iterator[tuple[Project, Warehouse, Path]]:
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        storage = StorageConfig(warehouse_kind=WarehouseKind.GIT, root_path=str(root))
+        storage = StorageConfig(warehouse_kind=kind, root_path=str(root))
         persistence = build_persistence(
             WarehouseDependencies(storage=storage, object_store=build_object_store(storage))
         )
@@ -389,9 +512,9 @@ def _import_network(warehouse: Warehouse, file: Path) -> None:
     warehouse.networks.add(model, "import")
 
 
-def _list_names(project: Project, address: SeriesSelection) -> tuple[str, ...]:
+def _list_names(project: Project, address: SeriesSelection) -> list[str]:
     index = _read_index(project, address)
-    return tuple(sorted(series.identity.component_name for series in index.series))
+    return sorted(series.identity.component_name for series in index.series)
 
 
 def _measure_saves(
@@ -409,26 +532,48 @@ def _measure_saves(
     return saves
 
 
+def _write_sheets(
+    project: Project, names: Sequence[str], counts: Sequence[int], changed_values: int
+) -> None:
+    for position, count in enumerate(counts):
+        _write_sheet(project, _build_body(project, names[:count], changed_values, position))
+
+
 def _build_body(
     project: Project, names: Sequence[str], changed_values: int, position: int
 ) -> bytes:
-    held = _read_values(project, names)
+    held = _read_values(project, _GENERATORS, names)
     for values in held.values():
         for index in range(min(changed_values, len(values))):
             values[index] = 0.1 + 0.01 * position + 0.001 * index
     return json.dumps({_GENERATORS.url_token: {_GENERATORS.attribute: held}}).encode("utf-8")
 
 
-def _read_values(project: Project, names: Sequence[str]) -> dict[str, list[float]]:
+def _read_values(
+    project: Project, address: SeriesSelection, names: Sequence[str]
+) -> dict[str, list[float]]:
     read = project.read_series(
         _NETWORK,
-        url_tokens=(_GENERATORS.url_token,),
-        attributes=(_GENERATORS.attribute,),
+        url_tokens=(address.url_token,),
+        attributes=(address.attribute,),
         component_names=names,
     )
     body = json.loads(b"".join(read.iterate_json()))
-    series = body["series"][_GENERATORS.url_token][_GENERATORS.attribute]
+    series = body["series"][address.url_token][address.attribute]
     return {name: list(series[name]) for name in names}
+
+
+def _hash_series_values(project: Project, address: SeriesSelection) -> str:
+    """One digest of every value a partition holds, hashed in the order of the component
+    names, so the same values under two layouts give the same digest."""
+    digest = hashlib.sha256()
+    names = _list_names(project, address)
+    for start in range(0, len(names), _DIGEST_BATCH):
+        batch = names[start : start + _DIGEST_BATCH]
+        held = _read_values(project, address, batch)
+        for name in batch:
+            digest.update(json.dumps([name, held[name]], separators=(",", ":")).encode("utf-8"))
+    return digest.hexdigest()
 
 
 def _measure_one_save(
@@ -437,7 +582,7 @@ def _measure_one_save(
     before_commit = _read_current_commit(root)
     before_bytes = _calculate_store_bytes(root)
     written: list[int] = []
-    seconds = _time(lambda: written.append(_write_sheet(project, body)))
+    seconds = _measure_seconds(lambda: written.append(_write_sheet(project, body)))
     after_commit = _read_current_commit(root)
     rewritten = _list_written_files(root, before_commit, after_commit)
     sizes = _read_blob_sizes(root, after_commit)
@@ -448,8 +593,22 @@ def _measure_one_save(
         seconds=seconds,
         store_growth_bytes=_calculate_store_bytes(root) - before_bytes,
         parquet_files_rewritten=len(rewritten),
+        parquet_groups_rewritten=_count_groups_written(rewritten),
         parquet_bytes_rewritten=sum(sizes.get(path, 0) for path in rewritten),
     )
+
+
+def _count_groups_written(paths: Sequence[str]) -> int:
+    """How many groups the files belong to. A group written as several files counts once, so
+    a count below the file count is the split this target brings."""
+    groups = set()
+    for path in paths:
+        matched = _PARTITION.search(path)
+        if matched is None:
+            continue
+        found = _series_files.find_group_file(matched.group(2))
+        groups.add((matched.group(1), None if found is None else found.group))
+    return len(groups)
 
 
 def _write_sheet(project: Project, body: bytes) -> int:
@@ -458,10 +617,12 @@ def _write_sheet(project: Project, body: bytes) -> int:
 
 
 def _measure_reads(
-    project: Project, names: Sequence[str], repeats: int
+    project: Project, names: Sequence[str], repeats: int, wanted: Sequence[str]
 ) -> dict[str, dict[str, Any]]:
     reads = _build_reads(project, names)
-    return {read_name: _time_or_report(read, repeats) for read_name, read in reads.items()}
+    return {
+        read_name: _measure_seconds_or_report(reads[read_name], repeats) for read_name in wanted
+    }
 
 
 def _build_reads(project: Project, names: Sequence[str]) -> dict[str, Callable[[], Any]]:
@@ -491,21 +652,18 @@ def _read_one_series(project: Project, address: SeriesSelection, name: str, vers
 
 
 def _build_query(address: SeriesSelection) -> ValueQuery:
-    """A chart that groups by carrier reads the same files through the engine, where the
-    cell limit refuses a year of hourly series for 8,623 generators whatever the files
-    hold."""
+    """The engine's cell limit refuses a chart that groups a year of hourly series for 8,623
+    generators, whatever the files hold, so this expression compiles to storage instead."""
     return ValueQuery(expression=address.chart_expression)
 
 
-def _time(work: Callable[[], Any]) -> float:
+def _measure_seconds(work: Callable[[], Any]) -> float:
     started = time.perf_counter()
     work()
     return time.perf_counter() - started
 
 
-def _time_or_report(work: Callable[[], Any], repeats: int) -> dict[str, Any]:
-    """A read that fails leaves its reason in the report, so one refusal does not cost the
-    whole run."""
+def _measure_seconds_or_report(work: Callable[[], Any], repeats: int) -> dict[str, Any]:
     times: list[float] = []
     for _ in range(repeats):
         started = time.perf_counter()
@@ -514,29 +672,29 @@ def _time_or_report(work: Callable[[], Any], repeats: int) -> dict[str, Any]:
         except Exception as refusal:
             return {
                 "seconds": time.perf_counter() - started,
-                "error": _spell_refusal(refusal),
+                "error": _build_refusal_text(refusal),
                 "runs": times,
             }
         times.append(time.perf_counter() - started)
     return {"seconds": statistics.median(times), "error": None, "runs": times}
 
 
-def _spell_refusal(refusal: Exception) -> str:
+def _build_refusal_text(refusal: Exception) -> str:
     return f"{type(refusal).__name__}: {refusal}"
 
 
 def _list_partitions(root: Path) -> list[Partition]:
-    held: dict[str, _Held] = {}
+    held: dict[str, _PartitionTally] = {}
     for path, size in _read_blob_sizes(root, _read_current_commit(root)).items():
         matched = _PARTITION.search(path)
         if matched is not None:
-            held.setdefault(matched.group(1), _Held()).add(size, matched.group(2))
+            held.setdefault(matched.group(1), _PartitionTally()).add(size, matched.group(2))
     partitions = [found.build(name) for name, found in held.items()]
     return sorted(partitions, key=lambda partition: partition.bytes, reverse=True)
 
 
 @dataclass
-class _Held:
+class _PartitionTally:
     files: int = 0
     bytes: int = 0
     groups: set[int] = field(default_factory=set)
@@ -563,9 +721,8 @@ def _read_blob_sizes(root: Path, commit: str) -> dict[str, int]:
 
 
 def _list_written_files(root: Path, before: str, after: str) -> list[str]:
-    """The partition files the save added or changed. The network document changes at every
-    save, whatever it changes, so it is not what this measures, and a deleted file is not a
-    written one: a save can store a group as fewer files than the import did."""
+    """The partition files the save added or changed. A deleted file is not a written one: a
+    save can store a group as fewer files than the import did."""
     output = _run_git(
         root,
         "diff-tree",
