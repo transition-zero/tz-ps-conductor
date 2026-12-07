@@ -6,7 +6,7 @@ Epic: #2236. Its `## Decisions` section holds the settled decisions this design 
 
 In `frontend-next/`, a network's **Overview** tab (`/projects/$project/networks/$name`, and `versions/$version` for an earlier version) stops being a "Coming soon" placeholder. A modeller who opens a network sees, on one page:
 
-- its **name and description**, edited in place. The header has no actions: one ⋯ in the tab bar holds Rename…, Make a copy…, Move to project…, Export netCDF and Delete…; (Export now works: see `2026-11-28-network-export-in-frontend-design.md`.)
+- its **name and description**, edited in place. The header has no actions: one ⋯ in the tab bar holds Rename…, Make a copy…, Move to project…, Export netCDF and Delete…; (Export now works: see `2026-11-28-network-export-in-frontend-design.md`.) (Move to project… is now hidden, not disabled, until #1145 lands.)
 - a **Network** card with a still preview of the network's map, the bus and branch counts, and Open map (epic #2489);
 - its **constraints**, custom and global, read-only;
 - its **version history**: the last 3 versions and a count, with Open history; on an earlier version, that version with up to two older and two newer around it;
@@ -115,7 +115,7 @@ From the design prototype, 1440 wide, then Composer's mockups with this epic's d
    - The card is hidden on a server without history, as #1571's Design change 4.
    - Pictures 1, 3.
 9. **No Draft badge, Draft row or draft history row** until drafts exist, as #1571's Design change 6 and #1684's Design change 3.
-10. **One ⋯, in the tab bar, holds the network's actions; the Overview header has none** (decision 9, revised by the owner on 18 Nov 2026). On the current version it holds Rename…, Make a copy…, Move to project…, Export netCDF and Delete…; on an earlier version, Make a copy… and Export netCDF. Rename… on another tab opens the Overview with its title open for editing. **Move to project… is disabled, with "Coming soon",** until #1145. Picture 8. (Export now works: see `2026-11-28-network-export-in-frontend-design.md`.)
+10. **One ⋯, in the tab bar, holds the network's actions; the Overview header has none** (decision 9, revised by the owner on 18 Nov 2026). On the current version it holds Rename…, Make a copy…, Move to project…, Export netCDF and Delete…; on an earlier version, Make a copy… and Export netCDF. Rename… on another tab opens the Overview with its title open for editing. **Move to project… is disabled, with "Coming soon",** until #1145. Picture 8. (Export now works: see `2026-11-28-network-export-in-frontend-design.md`.) (Move to project… is now hidden, not disabled, until #1145 lands.)
 11. **Loading and error states,** which the design does not draw:
    - what the route already loaded (name, description, counts, time axis) draws at once;
    - each card with its own read draws a skeleton of its own shape;
