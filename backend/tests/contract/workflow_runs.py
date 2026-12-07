@@ -217,6 +217,16 @@ def test_a_value_named_for_a_run_keyword_is_refused_not_a_500(client: TestClient
     assert answered.status_code == 422, answered.text
 
 
+def test_a_value_named_self_is_refused_not_a_500(client: TestClient) -> None:
+    """`self` is the bound parameter of the run call the route makes, so a body value of that
+    name collides with it exactly as a keyword's name does."""
+    _store_workflow(client)
+
+    answered = _start(client, {"values": {"self": 1}})
+
+    assert answered.status_code == 422, answered.text
+
+
 def test_an_empty_idempotency_key_is_refused_by_the_header_guard(client: TestClient) -> None:
     """The store raises EmptyIdempotencyKeyError, which no problem type maps, so an empty
     header must never reach it. `Header(min_length=1)` is what stops it."""

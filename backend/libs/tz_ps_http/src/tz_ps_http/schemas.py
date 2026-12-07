@@ -1154,9 +1154,10 @@ class WorkflowRun(BaseModel):
     finished_at: datetime | None
 
 
-# The route expands `values` as keywords beside these three, so a value of any of these
-# names would collide and raise TypeError before any validation could answer for it.
-_RUN_KEYWORDS: Final = frozenset({"solve_params", "idempotency_key", "up_to"})
+# The route expands `values` as keywords beside these three and the workflow the call is
+# bound to, so a value of any of these names would collide and raise TypeError before any
+# validation could answer for it.
+_RUN_KEYWORDS: Final = frozenset({"self", "solve_params", "idempotency_key", "up_to"})
 
 
 def _validate_no_reserved_value_name(values: dict[str, JsonValue]) -> dict[str, JsonValue]:

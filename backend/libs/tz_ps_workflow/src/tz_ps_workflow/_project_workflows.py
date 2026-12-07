@@ -97,6 +97,7 @@ class StoredWorkflow:
             solve_params,
             up_to,
             project=self.key.project,
+            workflow_name=self.key.name,
             workflow_version_id=self.version.version_id,
         )
         return run_workflow_from(

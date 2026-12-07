@@ -6,14 +6,15 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from pydantic import JsonValue
-from tz_ps_datawarehouse import IdempotencyConflictError, RunNameSpan, WorkflowRunStore
-from tz_ps_datawarehouse.renames import RenameTimeline, build_rename_timeline, list_name_spans
+from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunStore
+from tz_ps_datawarehouse.renames import RenameTimeline, build_rename_timeline
 from tz_ps_models import (
     NetworkKey,
     NetworkRef,
     RecordResult,
     RequiredStep,
     StepRecord,
+    WorkflowKey,
     WorkflowRunRecord,
     WorkflowRunRequest,
     WorkflowRunStatus,
@@ -80,18 +81,20 @@ class RunArguments:
 
 @dataclass(frozen=True)
 class RunFromArguments:
-    """``project`` and ``workflow_version_id`` name the stored workflow the caller opened, and
-    are ``None`` for a run of a builder. The project is the check that the earlier run is a
-    run of that workflow, which may be of another project's workflow of the same name, and it
-    is the project the run itself runs in; a run of a builder runs in the project of the run
-    it continues. The version is the one the new run records, and a run of a builder records
-    none, because the code that runs is the builder's."""
+    """``project`` and ``workflow_name`` are the key of the stored workflow the caller opened,
+    and are ``None`` for a run of a builder. They are the check that the earlier run is a run
+    of that workflow, and ``project`` is also the project the run itself runs in; a run of a
+    builder runs in the project of the run it continues. The name is the name the workflow is
+    stored under, which a move leaves behind in the code of the versions it took, so it is not
+    the name the graph holds. The version is the one the new run records, and a run of a
+    builder records none, because the code that runs is the builder's."""
 
     step_key: object
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework | None
     up_to: str | None
     project: str | None = None
+    workflow_name: str | None = None
     workflow_version_id: str | None = None
 
 
@@ -121,7 +124,7 @@ def run_workflow_from(
         retried = _build_retry_arguments(record, project, solve_params, arguments, earlier_values)
         _validate_retry_matches(held, graph, retried, idempotency_key)
         return _build_handle(store, held)
-    _validate_same_workflow(record, graph, arguments.project)
+    _validate_same_workflow(record, graph, arguments)
     _validate_the_earlier_run_is_stored(record, arguments.workflow_version_id)
     _validate_the_earlier_run_ended(record)
     _record_the_earlier_outputs_used(store, record.run_id)
@@ -192,11 +195,21 @@ def _build_network_under_its_current_name(
 ) -> JsonValue:
     if not isinstance(value, Mapping):
         return value
-    key = NetworkKey(project=str(value.get("project")), name=str(value.get("name")))
-    current = timeline.find_current_key(key, as_of=as_of)
+    key = _read_network_key(value)
+    current = None if key is None else timeline.find_current_key(key, as_of=as_of)
     if current is None:
         return value
     return {**value, "project": current.project, "name": current.name}
+
+
+def _read_network_key(value: object) -> NetworkKey | None:
+    """The network a value names, in the two forms the comparison meets it: the ``NetworkRef``
+    a caller gives, and the JSON object a start stored."""
+    if isinstance(value, NetworkRef):
+        return NetworkKey(project=value.project, name=value.name)
+    if isinstance(value, Mapping) and {"project", "name"} <= set(value):
+        return NetworkKey(project=str(value["project"]), name=str(value["name"]))
+    return None
 
 
 def _get_earlier_project(record: WorkflowRunRecord) -> str:
@@ -213,40 +226,44 @@ def _get_earlier_project(record: WorkflowRunRecord) -> str:
 
 
 def _validate_same_workflow(
-    record: WorkflowRunRecord, graph: WorkflowGraph, project: str | None
+    record: WorkflowRunRecord, graph: WorkflowGraph, arguments: RunFromArguments
 ) -> None:
-    """Two projects can each hold a workflow of one name, so the name alone is not the
-    workflow."""
+    """A name is not a workflow: two projects can each hold one of the same name, a move
+    writes the new name into no version it took, and it frees the old name for the next
+    workflow. A version id is the workflow, because a move keeps every one of them and a
+    workflow that takes a freed name has its own."""
     request = record.request
-    if request.workflow_name == graph.name and (
-        project is None or _is_run_of_the_project(record, project)
-    ):
+    if _is_run_of_this_workflow(record, graph, arguments):
         return
     raise EarlierRunOfAnotherWorkflowError(
         f"the earlier run {record.run_id!r} is a run of the workflow "
-        f"{request.workflow_name!r} of the project {request.project!r}, and a run from a "
-        f"step reuses the outputs of a run of {graph.name!r} of {project!r}"
+        f"{request.workflow_name!r} of the project {request.project!r} at the version "
+        f"{request.workflow_version_id!r}, and a run from a step reuses the outputs of a run "
+        f"of a version of {graph.name!r} of {arguments.project!r}"
     )
 
 
-def _is_run_of_the_project(record: WorkflowRunRecord, project: str) -> bool:
-    """A run keeps the project name it started under, and a rename writes that name again
-    nowhere, so one span of each earlier name holds the window in which its runs belong to
-    this project. A project that takes a name a rename freed gets none of those runs."""
-    warehouse = get_warehouse()
-    spans = list_name_spans(
-        warehouse.projects.list_aliases(), warehouse.networks.list_aliases(), project
-    )
-    return any(_is_run_inside(span, record) for span in spans)
+def _is_run_of_this_workflow(
+    record: WorkflowRunRecord, graph: WorkflowGraph, arguments: RunFromArguments
+) -> bool:
+    """A run of a builder names no version, and a builder is no stored workflow, so the name
+    is all there is to compare. ``_validate_the_earlier_run_is_stored`` is what refuses a run
+    of a builder to a start of a stored version."""
+    key = _build_workflow_key(arguments)
+    version_id = record.request.workflow_version_id
+    if key is None or version_id is None:
+        return record.request.workflow_name == graph.name
+    return version_id in _list_version_ids(key)
 
 
-def _is_run_inside(span: RunNameSpan, record: WorkflowRunRecord) -> bool:
-    created_at = record.created_at
-    if record.request.project != span.project:
-        return False
-    if span.created_from is not None and created_at < span.created_from:
-        return False
-    return span.created_before is None or created_at < span.created_before
+def _build_workflow_key(arguments: RunFromArguments) -> WorkflowKey | None:
+    if arguments.project is None or arguments.workflow_name is None:
+        return None
+    return WorkflowKey(arguments.project, arguments.workflow_name)
+
+
+def _list_version_ids(key: WorkflowKey) -> set[str]:
+    return {version.version_id for version in get_warehouse().workflows.list_versions(key)}
 
 
 def _record_the_earlier_outputs_used(store: WorkflowRunStore, run_id: str) -> None:
@@ -459,9 +476,10 @@ def _validate_retry_matches(
     the graph, because a save between a start and its retry is not a change the caller
     made."""
     first = _find_first_graph(held, graph, arguments)
-    stored_values = _build_stored_values_now(first, held)
+    comparison = _ValueComparison(first, _build_rename_timeline(), held.created_at)
+    stored_values = held.request.values
     differs = any(
-        not _is_same_value(stored_values[name], value)
+        not comparison.is_same(name, stored_values[name], value)
         for name, value in _build_asked_values(first, arguments).items()
         if name in stored_values
     )
@@ -480,19 +498,6 @@ def _find_first_graph(
     return load_stored_run(held, get_object_store()).graph
 
 
-def _build_stored_values_now(graph: WorkflowGraph, held: WorkflowRunRecord) -> dict[str, JsonValue]:
-    """The values the first start stored, with each network under the name it has now, as the
-    values a retry asks for are: a rename since that start moved the network, and not the
-    request the caller makes."""
-    timeline = _build_rename_timeline()
-    return {
-        name: _build_network_under_its_current_name(timeline, value, held.created_at)
-        if _is_network_value(graph, name)
-        else value
-        for name, value in held.request.values.items()
-    }
-
-
 def _build_asked_values(graph: WorkflowGraph, arguments: RunArguments) -> dict[str, object]:
     """Every value the request asks for, the earlier run's included: a retry that leaves out
     what the first start gave asks to inherit another value, not for the same one. An
@@ -509,14 +514,30 @@ def _build_asked_values(graph: WorkflowGraph, arguments: RunArguments) -> dict[s
     return {**inherited, **arguments.values}
 
 
-def _is_same_value(stored: object, asked: object) -> bool:
-    """A ``NetworkRef`` the caller gives with no version is the same value whatever version
-    the start pinned. One that names a version is part of the request, because a run from a
-    step can ask for a version that is not the network's current one."""
-    if _build_comparable_value(stored) != _build_comparable_value(asked):
-        return False
-    version = _read_version(asked)
-    return version is None or version == _read_version(stored)
+@dataclass(frozen=True)
+class _ValueComparison:
+    """Compares one value the first start stored with the value a retry asks for. Each
+    network reads under the name it has now, on both sides: a rename after that start moved
+    the network, and the caller names it either way."""
+
+    graph: WorkflowGraph
+    timeline: RenameTimeline
+    as_of: datetime
+
+    def is_same(self, name: str, stored: object, asked: object) -> bool:
+        """A ``NetworkRef`` the caller gives with no version is the same value whatever
+        version the start pinned. One that names a version is part of the request, because a
+        run from a step can ask for a version that is not the network's current one."""
+        if self._read_key(name, stored) != self._read_key(name, asked):
+            return False
+        version = _read_version(asked)
+        return version is None or version == _read_version(stored)
+
+    def _read_key(self, name: str, value: object) -> object:
+        comparable = _build_comparable_value(value)
+        key = _read_network_key(value) if _is_network_value(self.graph, name) else None
+        current = None if key is None else self.timeline.find_current_key(key, as_of=self.as_of)
+        return comparable if current is None else (current.project, current.name)
 
 
 def _read_version(value: object) -> str | None:

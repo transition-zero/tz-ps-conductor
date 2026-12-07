@@ -31,6 +31,8 @@ _NETWORK = "base"
 
 _RENAMED_PROJECT = "run-project-2"
 
+_MOVED_NAME = "raise-gas-moved"
+
 _OTHER_STEPS = """\
 from tz_ps_conductor import Network
 from tz_ps_workflow import step
@@ -784,3 +786,76 @@ def test_a_keyed_retry_after_a_save_that_changes_a_variable_type_answers_the_fir
 
     # Assert
     assert retried.run_id == started.run_id
+
+
+def test_a_run_from_a_step_of_a_run_made_under_an_earlier_workflow_name_is_allowed(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A move keeps every version of a workflow, and the run records the name of its own
+    moment, so the earlier run of a workflow that moved since names the name it had then."""
+    # Arrange
+    stored = _store(workflows)
+    earlier = get_finished_run(stored.run(base=base))
+    moved = workflows.save(
+        _build(_MOVED_NAME),
+        title="Second",
+        expected_version_id=stored.version.version_id,
+        moved_from=_NAME,
+    )
+
+    # Act
+    run = get_finished_run(moved.run_from(earlier, "save"))
+
+    # Assert
+    assert get_workflow_run_store().get(run.run_id).request.from_run_id == earlier.run_id
+
+
+def test_a_run_from_a_step_of_a_run_of_the_workflow_that_freed_this_name_is_refused(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A new workflow can take the name a rename freed, and it reuses no outputs of the runs
+    that the workflow which held that name made."""
+    # Arrange
+    stored = _store(workflows)
+    earlier = get_finished_run(stored.run(base=base))
+    workflows.rename(_NAME, to_name=_MOVED_NAME, expected_version_id=stored.version.version_id)
+    again = workflows.add(_build(), title="First")
+
+    # Act, Assert
+    with pytest.raises(EarlierRunOfAnotherWorkflowError):
+        again.run_from(earlier, "save")
+
+
+def test_a_keyed_retry_that_names_a_network_a_rename_moved_answers_the_first_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """The caller names the network as it stood at the first start, and that start stored the
+    name of its own moment, so one rename between the two is not another request."""
+    # Arrange
+    stored = _store(workflows)
+    started = get_finished_run(stored.run(base=base, idempotency_key="named-7"))
+    Project.get(RUN_PROJECT).rename_network(_NETWORK, "base-moved")
+
+    # Act
+    retried = stored.run(base=base, idempotency_key="named-7")
+
+    # Assert
+    assert retried.run_id == started.run_id
+
+
+def test_a_keyed_retry_that_names_another_network_is_a_different_request(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """One name for each network on both sides of the comparison, and no more: a retry that
+    names a network the first start did not run is another request."""
+    # Arrange
+    stored = _store(workflows)
+    other = Network(name="other", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    other.project_name = RUN_PROJECT
+    other.add_component("Bus", "bus")
+    other.save(title="v1")
+    get_finished_run(stored.run(base=base, idempotency_key="other-8"))
+
+    # Act, Assert
+    with pytest.raises(IdempotencyConflictError):
+        stored.run(base=NetworkRef(project=RUN_PROJECT, name="other"), idempotency_key="other-8")
