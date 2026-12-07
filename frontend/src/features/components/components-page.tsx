@@ -1122,20 +1122,13 @@ export function ComponentsPageCard({
 		// The other entry points close the panel for a row that is gone and leave it for
 		// one that cannot take a series.
 		if (!gone && refusal !== undefined) return;
-		// The form the switch replaces is gone at once, so nothing typed into it is lost
-		// when a write settles or the request ends early.
-		panelUnsaved.current = false;
-		setPanel(undefined);
-		focusPastPanel();
+		// An add from the form leaves it, with what was typed, until the add lands.
+		if (next.back === undefined) {
+			panelUnsaved.current = false;
+			setPanel(undefined);
+			focusPastPanel();
+		}
 		if (gone) return;
-		const reopen = () => {
-			if (requested.current !== token || next.back === undefined) return;
-			const row = draftRowsNow().find(
-				(each) => tickId(each) === tickId(latest),
-			);
-			if (row !== undefined && row.status !== "deleted")
-				showPanel({ source: { ...next.back, row } }, false);
-		};
 		const reveal = () => {
 			if (requested.current === token)
 				showPanel(
@@ -1179,7 +1172,6 @@ export function ComponentsPageCard({
 						description: t`This browser would not store the draft, so the series was left out.`,
 						type: "warning",
 					});
-					reopen();
 					return;
 				}
 				// A taken-back edit settles "changed" too, so the toast follows the cause.
@@ -1204,7 +1196,6 @@ export function ComponentsPageCard({
 						type: "warning",
 					});
 				if (held && opensSeries(latest, target.field)) reveal();
-				else reopen();
 			},
 			createIdOf(readDraftRecord(project, name), type, latest.key),
 		);

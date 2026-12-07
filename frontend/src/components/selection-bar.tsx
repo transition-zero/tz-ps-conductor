@@ -29,7 +29,7 @@ export function SelectionBar({
 			ref={ref}
 			role="toolbar"
 			data-slot="selection-bar"
-			style={style}
+			style={{ maxWidth: "calc(100vw - 2rem)", ...style }}
 			aria-label={t`Selected`}
 			onKeyDown={(event) => {
 				if (event.key !== "Escape") return;

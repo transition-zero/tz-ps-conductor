@@ -386,26 +386,37 @@ test("Add series on a form whose row the draft has since deleted keeps the form 
 	expect((await stored())?.values).toBeUndefined();
 });
 
-test("an Add series the draft refuses reopens the form it came from", async () => {
+test("an Add series the draft refuses leaves the form open with what was typed", async () => {
 	// Arrange
 	const user = await open();
 	const edit = await openEdit(user, "Z1 gas");
+	await user.type(edit.getByRole("textbox", { name: /p_nom/ }), "7");
+	const typed = (
+		edit.getByRole("textbox", { name: /p_nom/ }) as HTMLInputElement
+	).value;
 	const recover = refuseIndexedDbWrites();
 
 	// Act
 	await user.click(
 		edit.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
 	);
+	await user.click(await screen.findByRole("button", { name: "Discard" }));
 
 	// Assert
 	expect(await screen.findByText("The series was not added")).toBeVisible();
+	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
 	expect(
-		await screen.findByRole("form", { name: "Edit Z1 gas" }),
-	).toBeVisible();
+		(
+			within(screen.getByRole("form", { name: "Edit Z1 gas" })).getByRole(
+				"textbox",
+				{ name: /p_nom/ },
+			) as HTMLInputElement
+		).value,
+	).toBe(typed);
 	recover();
 });
 
-test("an Add series the draft refuses does not reopen the form of a row the draft deleted meanwhile", async () => {
+test("an Add series the draft refuses leaves the form open when the draft deleted the row meanwhile", async () => {
 	// Arrange
 	const user = await open();
 	const edit = await openEdit(user, "Z1 gas");
@@ -434,11 +445,11 @@ test("an Add series the draft refuses does not reopen the form of a row the draf
 	// Assert
 	expect(await screen.findByText("The series was not added")).toBeVisible();
 	await act(async () => draftsSettled());
-	expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull();
+	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBeVisible();
 	recover();
 });
 
-test("an Add series the draft refuses does not reopen the form of a row a newer version no longer holds", async () => {
+test("an Add series the draft refuses leaves the form open when a newer version no longer holds the row", async () => {
 	// Arrange
 	const { user, queryClient } = await openWithClient();
 	const edit = await openEdit(user, "Z1 gas");
@@ -471,7 +482,7 @@ test("an Add series the draft refuses does not reopen the form of a row a newer 
 
 	// Assert
 	expect(await screen.findByText("The series was not added")).toBeVisible();
-	expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull();
+	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBeVisible();
 	recover();
 });
 
