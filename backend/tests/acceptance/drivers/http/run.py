@@ -4,7 +4,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-import httpx
+import httpx2
 from pydantic import JsonValue
 
 from tests.acceptance.drivers.http.api import HttpDriver, expect
@@ -32,7 +32,7 @@ class HttpRunDriver(HttpDriver):
     def __init__(self, base_url: str) -> None:
         super().__init__(base_url)
         self._run: dict[str, Any] | None = None
-        self._refusal: httpx.Response | None = None
+        self._refusal: httpx2.Response | None = None
         self._results: dict[str, Any] | None = None
         self._network_path = ""
 
@@ -49,13 +49,13 @@ class HttpRunDriver(HttpDriver):
         if _is_refused_weighting(response):
             self._refusal = response
             return
-        expect(response, httpx.codes.ACCEPTED)
+        expect(response, httpx2.codes.ACCEPTED)
         path = f"/runs/{response.json()['id']}"
         ended: dict[str, Any] = {}
 
         def has_ended() -> bool:
             read = self._send("GET", path)
-            expect(read, httpx.codes.OK)
+            expect(read, httpx2.codes.OK)
             ended.update(read.json())
             return ended["status"] in _RUN_ENDED
 
@@ -120,7 +120,7 @@ class HttpRunDriver(HttpDriver):
         media_type = response.headers.get("content-type")
         problem = response.json()
         if (
-            response.status_code != httpx.codes.UNPROCESSABLE_ENTITY
+            response.status_code != httpx2.codes.UNPROCESSABLE_ENTITY
             or media_type != _PROBLEM_JSON
             or problem.get("type") != _REFUSED_DERIVED_VALUES
         ):
@@ -188,7 +188,7 @@ class HttpRunDriver(HttpDriver):
     def _get_results(self) -> dict[str, Any]:
         if self._results is None:
             response = self._send("GET", f"/runs/{self._get_run()['id']}/results")
-            expect(response, httpx.codes.OK)
+            expect(response, httpx2.codes.OK)
             self._results = response.json()
         return self._results
 
@@ -202,7 +202,7 @@ class HttpRunDriver(HttpDriver):
                 "over_time": True,
             },
         )
-        expect(response, httpx.codes.OK)
+        expect(response, httpx2.codes.OK)
         rows: list[dict[str, Any]] = response.json()["measures"][0]["rows"]
         if len(rows) != 1:
             raise AssertionError(
@@ -236,13 +236,13 @@ class HttpRunDriver(HttpDriver):
 
     def _get_derived_result(self, expression: str) -> dict[str, Any]:
         """The network holds the derived value, and the run works it out from its results."""
-        expect(self._write_derived_value(expression), httpx.codes.OK)
+        expect(self._write_derived_value(expression), httpx2.codes.OK)
         response = self._send("GET", f"/runs/{self._get_run()['id']}/derived-values")
-        expect(response, httpx.codes.OK)
+        expect(response, httpx2.codes.OK)
         (result,) = response.json()["derived_values"]
         return dict(result)
 
-    def _write_derived_value(self, expression: str) -> httpx.Response:
+    def _write_derived_value(self, expression: str) -> httpx2.Response:
         return self._send(
             "PUT",
             f"{self._network_path}/derived-values",
@@ -263,9 +263,9 @@ class HttpRunDriver(HttpDriver):
         return [float(value) for value in values]
 
 
-def _is_refused_weighting(response: httpx.Response) -> bool:
+def _is_refused_weighting(response: httpx2.Response) -> bool:
     return (
-        response.status_code == httpx.codes.UNPROCESSABLE_ENTITY
+        response.status_code == httpx2.codes.UNPROCESSABLE_ENTITY
         and response.headers.get("content-type") == _PROBLEM_JSON
         and response.json().get("type") == _REFUSED_WEIGHTING
     )

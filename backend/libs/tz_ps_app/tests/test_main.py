@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import ipaddress
 import json
+import logging
 import os
 import re
 import signal
@@ -684,6 +685,28 @@ def test_closing_stdin_stops_serve_and_dbos_cleanly(
     assert "INFO uvicorn.error Application shutdown complete." in written
 
 
+def test_serve_records_its_url_while_it_runs_and_removes_it_when_it_stops(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    served = start_serve(root, "--port", "0", "--stop-on-stdin-close")
+    url = _read_listening_url(served)
+    record = root / "state" / "served-url.json"
+    assert json.loads(record.read_text(encoding="utf-8")) == {
+        "url": url,
+        "pid": served.process.pid,
+    }
+    assert served.process.stdin is not None
+
+    # Act
+    served.process.stdin.close()
+    served.process.wait(timeout=_SHUTDOWN_TIMEOUT_SECONDS)
+
+    # Assert
+    assert not record.exists()
+
+
 @contextlib.contextmanager
 def _freeze(server: PostgresServer) -> Iterator[None]:
     # The postmaster first, so it forks no backend after its children are listed.
@@ -1034,3 +1057,19 @@ def test_backfill_measures_names_each_run_that_failed_and_exits_1(
     # Assert
     assert exit_info.value.code == app_main.BACKFILL_FAILED_EXIT_CODE
     assert "run-1 gained no measures: OSError: disk full" in capsys.readouterr().err
+
+
+def test_a_served_url_that_cannot_be_recorded_is_logged_not_raised(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    state = tmp_path / "state"
+    # A file in the state folder's place, which mkdir cannot make a folder of.
+    state.write_text("", encoding="utf-8")
+
+    # Act
+    with caplog.at_level(logging.WARNING, logger="tz_ps_app.__main__"):
+        app_main._write_served_url_or_warn(state, "http://127.0.0.1:61234/")
+
+    # Assert
+    assert "was not recorded" in caplog.text

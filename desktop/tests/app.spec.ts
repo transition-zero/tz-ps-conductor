@@ -2285,9 +2285,10 @@ function openedPaths(app: ElectronApplication) {
 	return app.evaluate(() => (globalThis as { opened?: string[] }).opened);
 }
 
-// Locks, and SQLite's -journal, -wal and -shm files, come and go with the backend that
-// holds them.
-const TRANSIENT_FILE = /(?:\.lock|-journal|-wal|-shm)$/;
+// Locks, SQLite's -journal, -wal and -shm files, and the record of the served URL come
+// and go with the backend that holds them.
+const TRANSIENT_FILE =
+	/(?:\.lock|-journal|-wal|-shm|served-url\.(?:json|tmp))$/;
 
 function listFiles(folder: string): string[] {
 	return readdirSync(folder, { recursive: true, encoding: "utf8" })
@@ -2938,7 +2939,7 @@ test("a folder other than the default says where the settings are kept, and Show
 	await app.close();
 });
 
-test("Let AI clients connect writes mcp.enabled, and turning it off removes the key", async () => {
+test("Let AI clients connect writes mcp.enabled, and turning it off writes it false", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({});
 	const settings = await openSettings(app, "AI clients");
@@ -2961,7 +2962,7 @@ test("Let AI clients connect writes mcp.enabled, and turning it off removes the 
 	await saveSettings(app, again);
 
 	// Assert
-	expect(readSettingsFile()).toEqual({});
+	expect(readSettingsFile()).toEqual({ mcp: { enabled: false } });
 	await app.close();
 });
 
