@@ -61,10 +61,8 @@ holds one part of `PART_VALUE_COUNT` values and writes a file for each part. At 
 target of #2969 an import wrote a group as about four files, and the group, not the file,
 was the 16 MB to 64 MB unit the owner asked for. #3082 lowered the target below one part,
 so an import now writes a group of about the mean size as one file. A save copies the
-unchanged series of each group it rewrites through one partitioned `COPY`. That `COPY`
-looks for an idle writer to close once it holds `partitioned_write_max_open_files` files
-open, so a save over more groups than that can write several files for some of them
-(#3155). The group is what a save carries or writes again, whichever it is. The count is
+unchanged series of each group it rewrites through one partitioned `COPY`, which holds a
+writer open for each file that plan asks for, so each group is one file (#3155). The group is what a save carries or writes again, whichever it is. The count is
 there because two counts give the same groups for different series: a file written under
 one count holds other rows than the same group under another count, so a save reads the
 count from the name and carries no file of another count.

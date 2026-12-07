@@ -126,10 +126,17 @@ machine's load than about the files.
 The groups, files and parquet bytes come from a tree diff of the two commits, and a file
 the save rewrote with the bytes it already held is in none of them. The groups column
 counts the distinct groups those files belong to. Store growth is measured apart from
-them, as the size of the `.git` directory before and after the save. Up to 84 groups a
-save wrote one file for each group. The two saves that wrote more groups than DuckDB holds
-files open wrote more files than groups, which is the 4 MB and 1 MB rows at 200
-generators. **A save over more than 100 groups can split them** below measures that.
+them, as the size of the `.git` directory before and after the save.
+
+**Two cells of this table are the behaviour before #3155.** The run that filled it left
+DuckDB's open-file limit at its default of 100, so the two saves over more groups than that
+wrote more files than groups: 136 files for 112 groups at 4 MB, and 349 for 170 at 1 MB.
+The save now holds open one writer for each file its plan asks for, so each of those groups
+is one file. A single-save run at 4 MB measured 112 files for 112 groups, and the paired
+runs under **A save holds open every file it writes** measure the same change at 143
+groups. Every other cell of this table is a save of 84 groups or fewer, which the default
+limit already held, so the limit does not move it. A new run of the whole table needs a
+machine with nothing else on it, and nobody has run one.
 
 The import and the whole store:
 
@@ -207,7 +214,8 @@ Four limits of this evidence.
    less, so the gap to this Mac is at least 5.5 bytes. No run measures that gap at 6 MB.
    The jump at 4 MB shows the cost does not move the same way at every target.
 2. The test imports and then reads, so these figures are for the layout an import leaves.
-   No figure covers the fragmented layout of the section below.
+   Every save measured here leaves one file for each group, so no figure covers a
+   partition of split files.
 3. One run of the memory test in a Linux container would add one Linux figure. It costs a
    copy of the repository and a `uv sync` for Linux, which is about 20 minutes, and it
    measures a container's accounting rather than the CI runner's, so it would leave Windows
@@ -327,9 +335,8 @@ the script, about 40 lines, and a new run of every measurement above.
   1.337 s against 1.334 s after the saves; and one generator's series at the oldest version,
   0.168 s against 0.163 s, which only the reads after the saves cover.
 
-None of this covers the layout the first save after the upgrade leaves. A partition that
-save splits reads about 40 percent slower, which **A save over more than 100 groups can
-split them** measures.
+The first save after the upgrade leaves one file for each group, as **A save holds open
+every file it writes** measures, so no read here is of a split partition.
 
 The owner therefore has a trade to weigh: a sheet of 23 generators writes 77.6 MB rather
 than 258.5 MB, and two chart reads measure about 3 percent slower.
@@ -400,86 +407,62 @@ more than one group at the new target changes its count and does not carry. The 
 series save on a network stored under the old target rewrites each of those whole, once.
 
 Measured by importing `elec.nc` under the old 32 MB target and saving under the new 6 MB
-one. A sheet of one generator took 9.78 s. It rewrote all 143 groups as 1,242 files and
-647.7 MB, and grew the git store by 649.4 MB. The three later saves of that run took 2.99 s,
-3.72 s and 6.84 s. The same saves on a network imported at 6 MB took 2.49 s, 3.19 s and
+one. A sheet of one generator took 9.38 s. It rewrote all 143 groups as 143 files and
+675.5 MB, and grew the git store by 677.9 MB. The same save on the code before #3155 took
+14.83 s and wrote those 143 groups as 1,236 files. The same saves on a network imported at 6 MB took 2.49 s, 3.19 s and
 6.17 s. That run digests to the same values as every other target, so for the values no
 sheet wrote it answers what the same import and saves answer at every other target. Both
 digests are taken after the fourth save, so neither is compared against the version the
 import left. Two partitions that first save also rewrites, the load and the storage unit
 ones, are not digested at all.
 
-## A save over more than 100 groups can split them
+## A save holds open every file it writes
 
 `partitioned_write_max_open_files` is where DuckDB looks for an idle writer to close
-before it opens another, and that is 100 by default in the pinned DuckDB 1.5.6. Nothing in
-the repository sets it. A save writes one partitioned `COPY` for the whole version
-(`_series_codec.py`), so the 100 counts the groups of every partition that save rewrites,
-not of one partition. A group whose writer closes and which the `COPY` comes back to gets a
-second file. At 200 generators:
+before it opens another, and that is 100 by default in the pinned DuckDB 1.5.6. A save
+writes one partitioned `COPY` for the whole version (`_series_codec.py`), so that 100
+counts the groups of every partition the save rewrites, not of one partition. A group whose
+writer closes and which the `COPY` comes back to gets a second file, and no later save
+joins the two back: a save carries a group as it is stored, several files and all
+(`is_laid_out_in_groups` accepts them), so a partition nobody edits would keep its split
+files for good.
 
-| Target | Groups the save wrote | Files the save wrote |
-| --- | --- | --- |
-| 32 MB | 19 | 19 |
-| 8 MB | 71 | 71 |
-| 6 MB | 84 | 84 |
-| 4 MB | 112 | 136 |
-| 1 MB | 170 | 349 |
+**The save therefore sets the limit to the number of files its group plan asks for**
+(`_calculate_files_to_write`), which is one writer for each group of each partition it
+writes. #3155 raised this, and this change answers it, because the two belong together: at
+the old 32 MB target `elec.nc` holds 29 groups in all, so no save of it could pass 100, and
+at 6 MB it holds 143.
 
-Both counts come from the same tree diff, so a split shows as a file count above the group
-count, and a split file whose bytes did not change is in neither count. Up to 84 groups
-each save wrote one file for each group. At 112 groups it wrote 136 files, so the split
-began between those two counts, which holds DuckDB's 100. Whether a save past 100 splits
-anything depends on the order DuckDB closes its writers in, so these are measurements and
-not a rule. The first save after the target changes is the same effect at its worst, and
-the section above measures it.
+Measured by importing `elec.nc` under the old 32 MB target and saving under the new 6 MB
+one, which is the save that rewrites the most groups. Both rows are one command each, run
+back to back on this machine, and the second ran with the limit left at DuckDB's default.
 
-**On this network the first save after the upgrade does split files.** At 32 MB `elec.nc`
-holds 29 groups in all, so no save could pass 100. At 6 MB it holds 143, and the first
-save after the upgrade rewrote every one of them as 1,242 files, and split all three
-partitions: 1,083 files for the load partition's 34 groups, 106 for the generator
-partition's 97, and 53 for the storage unit partition's 12. The three later saves of that
-run rewrite most of the generator groups as one file each, and leave the other two
-partitions as they are. On this network the target counts value bytes, and ZSTD stored a 6
-MB group as about 4.3 MB, so its 100 groups hold about 600 MB of values and about 430 MB
-of files. Those two sizes are not a threshold for another network, because a group count
-is rounded up, capped at the partition's series count, and left with empty groups by the
-hash. A later save reaches the limit only when one sheet changes more than 100 groups, and
-a save that changes a partition's series or their lengths rewrites that partition whole.
+| The save | Seconds | Groups it wrote | Files it wrote | `Load/p_set` after the four saves |
+| --- | --- | --- | --- | --- |
+| With the limit set | 9.38 | 143 | 143 | 34 files for 34 groups |
+| With the default limit | 14.83 | 143 | 1,236 | 1,085 files for 34 groups |
 
-**No save of one partition of this network as it stands can pass the limit.** At 6 MB its
-largest partition holds 97 groups, under DuckDB's 100. The count rises with the partition's
-value count, so a save would have to add about 265 series of a year of hourly values to that
-partition to reach 100 groups. Past that, the limit is reached only by the first save
-after the upgrade, which rewrites every partition whose group count changes, or by a sheet
-that reaches more than 100 groups over several partitions.
+Both runs digest to `ea968c1c65206346`, as every target in **Every target answers the same
+values** does, so the limit changes no value. The group and file counts come from a tree
+diff of the two commits, so a split shows as a file count above the group count, and a file
+the save rewrote with the bytes it already held is in neither count.
 
-**A split group stays split.** A save carries a group as it is stored, several files and
-all (`is_laid_out_in_groups` accepts them). It is written again as one file only by a save
-that changes one of that group's series, or by one that rewrites the whole partition
-because it fails another of the carry checks above. A partition nobody edits therefore
-keeps its split files for good. After the save measured above, `Load/p_set` holds 1,083
-files for 34 groups and `StorageUnit/inflow` 53 for 12.
+**The limit costs no measured memory.** Peak resident memory over the whole command, which
+imports the file and then saves four sheets, was 4.37 GiB with the limit set and 4.48 GiB
+with the default, from `/usr/bin/time -l` on the two runs above. The import sets that peak,
+not the save. One run each cannot separate 112 MB from the machine, so this says the limit
+did not raise peak memory, and not that it lowered it.
 
-A read of such a partition costs about 40 percent more. After the four saves of the
-upgrade command, one load's `p_set` takes 0.37 s and the chart over the load partition
-1.90 s, each the median of three runs. The same two reads after the four saves of the paired
-6 MB command, on a layout that save left unsplit, take 0.270 s and 1.334 s over nine runs.
-The two sides come from different commands with different repeat counts, and no command
-times a read straight after the first save alone, so the gap describes those two runs and
-not the cost of the split files alone.
+`test_warehouse_memory.py` does not cover this. Its largest case holds 1,142 series of
+8,760 values, which is 13 groups at the 6 MB target, so its save never opens more than 13
+files and never reaches the limit. The 19.2 bytes for each value that **Why 6 MB** rests on
+is therefore unaffected by the limit.
 
-This change fixes neither case, because neither is a tuning of this constant. Two fixes
-exist.
-
-- Set `partitioned_write_max_open_files` above the largest group count a save can reach.
-  That is one line beside the flush threshold in `_series_codec.py`, and it costs write
-  memory, which `backend/CLAUDE.md` pins on a measurement.
-- Write one `COPY` for each group rather than one for the version. That is about 20 lines in
-  `StoredSeries.write` plus a test, and it trades the write's parallelism.
-
-Each needs a new run of the memory tests and of this script. Which one to take is the
-owner's call, and #3155 holds it.
+**No test reproduces the split.** A split needs tens of millions of rows: 101 groups of
+2,000 values, a flush threshold scaled down to 32 rows, and three hash-scattered series in
+each group each wrote one file for every group. `test_series_codec.py` covers the limit the
+save sets, that a save with no plan sets none, and the file count a plan asks for. The
+split itself is covered by this script and by the table above.
 
 ## The measurement
 
@@ -524,8 +507,8 @@ lives. To measure a target again:
 - A save that reaches most groups of a partition. At 200 generators the save writes 99
   percent of the generator partition's bytes at 32 MB. It writes 88 percent at 6 MB and 31
   percent at 1 MB.
-- The split files a save over more than 100 groups can leave, which the section above
-  measures and sizes.
+- What a split partition costs a read. No save now leaves one, so the question is only
+  about a partition an older release split, which this change does not join back.
 - A read difference of about 60 ms or less on a single-series read. Two commands measured
   the same such read 56 ms apart, and three runs of it spanned 66 ms, so no table above
   separates a gap that size from the machine.

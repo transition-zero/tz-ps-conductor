@@ -82,10 +82,21 @@ def _calculate_files_to_write(group_plan: GroupPlan, identities: Collection[Seri
     """
     return len(
         {
-            (identity.component_type, identity.attribute, group_plan.find_group(identity))
+            (
+                identity.component_type,
+                identity.attribute,
+                _find_written_group(group_plan, identity),
+            )
             for identity in identities
         }
     )
+
+
+def _find_written_group(group_plan: GroupPlan, identity: SeriesIdentity) -> int:
+    """The group the ``COPY`` writes this series to, which is 0 for a series the plan
+    does not name, as the ``coalesce`` in ``_build_grouped_rows_query`` makes it."""
+    group = group_plan.find_group(identity)
+    return 0 if group is None else group
 
 
 _IDENTITY_COLUMNS = ("component_type", "component_name", "attribute")

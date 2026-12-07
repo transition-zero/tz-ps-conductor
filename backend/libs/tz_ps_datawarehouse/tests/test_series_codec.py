@@ -785,7 +785,7 @@ class TestTheOpenFilesOfASave:
     """DuckDB closes an idle writer once a partitioned ``COPY`` holds
     ``partitioned_write_max_open_files`` files open, 100 by default, and writes a second
     file for a group whose rows arrive again. On the PyPSA-Eur network a save over 143
-    groups wrote them as 1,242 files, which no later save joins back (#3155).
+    groups wrote them as 1,236 files, which no later save joins back (#3155).
 
     No test here reproduces that split: it takes tens of millions of rows.
     ``backend/ci_scripts/measure_series_save.py`` measures it, and
@@ -845,11 +845,15 @@ class TestTheFileCountOfAPlan:
 
         assert _calculate_files_to_write(plan, list(plan.groups)) == 3
 
-    def test_a_plan_that_holds_none_of_the_series_counts_one_file(self) -> None:
-        """A series the plan does not name goes in its partition's one file."""
-        plan = GroupPlan(groups={}, counts={})
+    def test_a_series_the_plan_does_not_name_shares_group_zero(self) -> None:
+        """``_build_grouped_rows_query`` coalesces such a series into group 0, so it is not
+        a file of its own."""
+        plan = GroupPlan(
+            groups={SeriesIdentity("Generator", "wind", "p"): 0},
+            counts={("Generator", "p"): 1},
+        )
 
-        assert _calculate_files_to_write(plan, [_GAS_P]) == 1
+        assert _calculate_files_to_write(plan, [_GAS_P, *plan.groups]) == 1
 
 
 def _record_the_statements(monkeypatch: pytest.MonkeyPatch) -> list[str]:
