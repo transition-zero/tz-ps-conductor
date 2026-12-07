@@ -8,7 +8,13 @@ from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import ObjectKey, RecordResult, WorkflowRunRecord, WorkflowRunStatus
 from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder, set_log_context
 
-from tz_ps_workflow._engine import EngineModule, EngineRun, run_to_end
+from tz_ps_workflow._engine import (
+    EngineModule,
+    EngineRun,
+    run_to_end,
+    set_run_in_this_process,
+    stop_runs_in_this_process,
+)
 from tz_ps_workflow._recording_runs import build_recording_run_finder
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run_ends import set_run_end
@@ -42,19 +48,25 @@ class WorkflowEngine:
         self._object_store = object_store
 
     def run(self, run_id: str, recorder: StepRecorder) -> None:
-        store = self._store
-        with set_log_context(workflow_run=run_id):
-            record = _read_record(store, run_id)
-            if record.status.is_terminal:
-                return
-            try:
-                stored = load_stored_run(record, self._object_store)
-                _run_stored(stored, store, self._object_store, recorder)
-            except StepNotRecordedError:
-                raise
-            except Exception as fault:
-                # An escape would leave the run queued or running for good.
-                _record_fault(store, record, fault)
+        """Held for the whole call, so a stop of this process reaches a run whose stored code
+        it has not loaded yet."""
+        with set_log_context(workflow_run=run_id), set_run_in_this_process(run_id):
+            record = _read_record(self._store, run_id)
+            if not record.status.is_terminal:
+                self._run_from_record(record, recorder)
+
+    def _run_from_record(self, record: WorkflowRunRecord, recorder: StepRecorder) -> None:
+        try:
+            stored = load_stored_run(record, self._object_store)
+            _run_stored(stored, self._store, self._object_store, recorder)
+        except StepNotRecordedError:
+            raise
+        except Exception as fault:
+            # An escape would leave the run queued or running for good.
+            _record_fault(self._store, record, fault)
+
+    def stop_runs(self, timeout_seconds: float) -> list[str]:
+        return stop_runs_in_this_process(timeout_seconds)
 
     def discard_unused_outputs(self, unused_since: datetime) -> list[str]:
         """Each run this sweep marked deleted, one whose objects it could not list or
