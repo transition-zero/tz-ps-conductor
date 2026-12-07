@@ -56,9 +56,10 @@ _MACOS_WRITE_BYTES_FOR_EACH_ADDED_VALUE = 20
 """Raise it only with a new measurement in ``_MEASURED_MACOS_WRITE_BYTES_FOR_EACH_ADDED_VALUE``."""
 
 _MEASURED_READ_BYTES_FOR_EACH_ADDED_VALUE = 13.5
-"""The highest of nine runs on Linux, three for each kind, which measured 9.7 to 13.5 bytes.
-The model's own copy is 8 of them. Before the read placed each part of DuckDB's answer
-straight into an array, it measured about 140."""
+"""The highest of nine runs on Linux, three for each kind, which measured 9.7 to 13.5 bytes
+under the 32 MB group target; no Linux run measured the 6 MB target. The model's own copy is
+8 of them. Before the read placed each part of DuckDB's answer straight into an array, it
+measured about 140."""
 
 _READ_BYTES_FOR_EACH_ADDED_VALUE = 16
 """Raise it only with a new measurement in ``_MEASURED_READ_BYTES_FOR_EACH_ADDED_VALUE``."""

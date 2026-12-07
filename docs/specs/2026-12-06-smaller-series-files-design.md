@@ -4,8 +4,12 @@ Issue #3082. The owner's recommendation in that issue is option A of decision 1,
 document records what it means in the code. Option D, which answers a save before the
 write to storage finishes, is #3083 and is not part of this change.
 
-Every figure below comes from the four commands of the measurement script listed here and
-from the memory test at each target. One machine made them all, an Apple M-series Mac with
+Every figure below comes from the four commands of the measurement script listed here,
+from the memory test at each target, and from the three runs named in **A save holds open
+every file it writes**. Those three are one `report elec.nc --targets 6
+--import-megabytes 32` with the open-file limit set, the same command with the limit taken
+out of the source, and an earlier run of the first. `/usr/bin/time -l` wrapped the first
+two. One machine made them all, an Apple M-series Mac with
 other work on it. Each script command is `uv run python ci_scripts/measure_series_save.py
 report elec.nc` with the options named.
 
@@ -54,7 +58,8 @@ issue's machine ran under a load average of 8 to 12. The issue measured the dial
 `backend/libs/tz_ps_datawarehouse/src/tz_ps_datawarehouse/adapters/outbound/_series_files.py`
 is the size a group of a partition is aimed at. It was 32 MB. It is now 6 MB.
 
-Nothing else changes. `calculate_group_count` already takes the group count from the
+One other thing changes, the open-file limit a save sets, which **A save holds open
+every file it writes** below covers. `calculate_group_count` already takes the group count from the
 partition's size, so a smaller target splits a partition into more groups, each holding
 fewer series. A change of `k` components still reaches about `g * (1 - (1 - 1/g)^k)` of the
 `g` groups. Each group now holds about a fifth of the series it held. No reader
@@ -357,7 +362,8 @@ than 258.5 MB, and two chart reads measure about 3 percent slower.
   of each other. Its chart over the whole generator partition takes 3.26 s after the saves
   against 2.85 s to 2.92 s at the others, and 3.01 s against 2.78 s to 2.81 s on the
   import's layout. Its import takes 12.4 s against 8.3 s. It stores the generator
-  partition as 577 groups, over the 100 a save can write as one file each. No command that
+  partition as 577 groups, which is over the descriptor budget a save of 577 open writers
+  would need on a machine whose soft limit is 256. No command that
   measured the grouped chart reached 1 MB inside the two hours a background run is given,
   so that read has no 1 MB figure. Nothing here measures the memory it holds.
 
@@ -428,41 +434,62 @@ joins the two back: a save carries a group as it is stored, several files and al
 files for good.
 
 **The save therefore sets the limit to the number of files its group plan asks for**
-(`_calculate_files_to_write`), which is one writer for each group of each partition it
-writes. #3155 raised this, and this change answers it, because the two belong together: at
-the old 32 MB target `elec.nc` holds 29 groups in all, so no save of it could pass 100, and
-at 6 MB it holds 143.
+(`_calculate_open_files`), which is one writer for each group of each partition the `COPY`
+rewrites. #3155 raised this, and this change answers it, because the two belong together:
+at the old 32 MB target `elec.nc` holds 29 groups in all, so no save of it could pass 100,
+and at 6 MB it holds 143.
+
+The limit is bounded at both ends. Each open writer holds a file descriptor, so a plan
+larger than this process's descriptor budget keeps the budget instead and splits some
+groups, rather than failing the save. The budget is half of the `RLIMIT_NOFILE` soft limit,
+which leaves the rest for the source parquet, the database, git and the files the caller
+holds. Measured on macOS under a soft limit of 256: a save of 300 groups raised `IOException
+... Too many open files` at a limit of 256, and wrote one file for each group at 248. The
+limit also never goes below DuckDB's own 100, so a save is never worse off than it was
+without one.
+
+What the limit guarantees is narrow. It covers the groups the partitioned `COPY` rewrites.
+An import takes the other write path (`_series_view.write_partitions`), which writes one
+file for each part of a group, so the 6 MB import of `elec.nc` leaves 98 files for 97
+generator groups. A partition an older release split stays split until a save rewrites that
+group.
 
 Measured by importing `elec.nc` under the old 32 MB target and saving under the new 6 MB
 one, which is the save that rewrites the most groups. Both rows are one command each, run
 back to back on this machine, and the second ran with the limit left at DuckDB's default.
 
-| The save | Seconds | Groups it wrote | Files it wrote | `Load/p_set` after the four saves |
-| --- | --- | --- | --- | --- |
-| With the limit set | 9.38 | 143 | 143 | 34 files for 34 groups |
-| With the default limit | 14.83 | 143 | 1,236 | 1,085 files for 34 groups |
+| The save | Groups it wrote | Files it wrote | `Load/p_set` after the four saves |
+| --- | --- | --- | --- |
+| With the limit set | 143 | 143 | 34 files for 34 groups |
+| With the default limit | 143 | 1,236 | 1,085 files for 34 groups |
 
 Both runs digest to `ea968c1c65206346`, as every target in **Every target answers the same
 values** does, so the limit changes no value. The group and file counts come from a tree
 diff of the two commits, so a split shows as a file count above the group count, and a file
-the save rewrote with the bytes it already held is in neither count.
+the save rewrote with the bytes it already held is in neither count. Neither row carries a
+time. The two commands took 9.38 s and 14.83 s, and an earlier run of the same save at the
+default limit took 9.78 s, so one timing each separates nothing from the machine.
 
-**The limit costs no measured memory.** Peak resident memory over the whole command, which
-imports the file and then saves four sheets, was 4.37 GiB with the limit set and 4.48 GiB
-with the default, from `/usr/bin/time -l` on the two runs above. The import sets that peak,
-not the save. One run each cannot separate 112 MB from the machine, so this says the limit
-did not raise peak memory, and not that it lowered it.
+**Nothing here measures the save's own peak memory.** Peak resident memory over the whole
+command, which imports the file and then saves four sheets, was 4.37 GiB with the limit set
+and 4.48 GiB with the default, from `/usr/bin/time -l` on the two runs above. The import
+sets that peak, not the save, and one run each cannot separate 112 MB from the machine. To
+measure the save alone, sample the resident memory of a child process that runs one save,
+as `test_warehouse_memory.py` does.
 
 `test_warehouse_memory.py` does not cover this. Its largest case holds 1,142 series of
 8,760 values, which is 13 groups at the 6 MB target, so its save never opens more than 13
 files and never reaches the limit. The 19.2 bytes for each value that **Why 6 MB** rests on
 is therefore unaffected by the limit.
 
-**No test reproduces the split.** A split needs tens of millions of rows: 101 groups of
-2,000 values, a flush threshold scaled down to 32 rows, and three hash-scattered series in
-each group each wrote one file for every group. `test_series_codec.py` covers the limit the
-save sets, that a save with no plan sets none, and the file count a plan asks for. The
-split itself is covered by this script and by the table above.
+A test reproduces the split. `test_series_codec.py` saves 101 groups of three series each
+with DuckDB held to one thread and the flush threshold cut to 32 rows, and counts the files
+the save leaves: 101 with the limit set, 104 without it. The one thread is what makes it
+small enough to run in a second. Several larger shapes on the default thread count did not
+split: 101 groups of 2,000 values, and the same with three hash-scattered series in each
+group. The same file also covers the limit the save sets, that a save with no plan sets
+none, the file count a plan asks for, the descriptor bound and the floor at DuckDB's own
+default.
 
 ## The measurement
 
@@ -507,8 +534,9 @@ lives. To measure a target again:
 - A save that reaches most groups of a partition. At 200 generators the save writes 99
   percent of the generator partition's bytes at 32 MB. It writes 88 percent at 6 MB and 31
   percent at 1 MB.
-- What a split partition costs a read. No save now leaves one, so the question is only
-  about a partition an older release split, which this change does not join back.
+- What a split partition costs a read. A save leaves one only when its plan asks for more
+  open writers than the descriptor budget allows, so the question is chiefly about a
+  partition an older release split, which this change does not join back.
 - A read difference of about 60 ms or less on a single-series read. Two commands measured
   the same such read 56 ms apart, and three runs of it spanned 66 ms, so no table above
   separates a gap that size from the machine.

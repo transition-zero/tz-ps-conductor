@@ -18,6 +18,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     StoredSeries,
     VersionToWrite,
     _calculate_files_to_write,
+    _calculate_open_files,
     build_version_to_write,
     parse_stored_network,
 )
@@ -782,21 +783,12 @@ class TestStoredSeriesCompression:
 
 
 class TestTheOpenFilesOfASave:
-    """DuckDB closes an idle writer once a partitioned ``COPY`` holds
-    ``partitioned_write_max_open_files`` files open, 100 by default, and writes a second
-    file for a group whose rows arrive again. On the PyPSA-Eur network a save over 143
-    groups wrote them as 1,236 files, which no later save joins back (#3155).
-
-    No test here reproduces that split: it takes tens of millions of rows.
-    ``backend/ci_scripts/measure_series_save.py`` measures it, and
-    ``docs/specs/2026-12-06-smaller-series-files-design.md`` holds both counts.
-    """
-
-    def test_a_save_lets_duckdb_hold_every_file_of_its_plan_open(
+    def test_a_save_over_more_groups_than_duckdb_holds_open_writes_one_file_for_each_group(
         self, dataset: StoredSeries, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # Arrange
-        statements = _record_the_statements(monkeypatch)
+        monkeypatch.setattr(f"{_CODEC}._PARTITION_FLUSH_ROWS", _FLUSH_ROWS)
+        _hold_the_write_to_one_thread(monkeypatch)
         parent, plan, series_values = _build_parent_over_many_groups(tmp_path)
         changed, *carried = series_values
 
@@ -808,13 +800,11 @@ class TestTheOpenFilesOfASave:
         )
 
         # Assert
-        assert f"SET partitioned_write_max_open_files = {_MANY_GROUPS}" in statements
+        assert len(dataset.list_files()) == _MANY_GROUPS
 
     def test_a_save_with_no_plan_leaves_the_limit_alone(
         self, dataset: StoredSeries, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Without a plan every series of a partition goes in one file, so the ``COPY``
-        opens one writer for each partition and the default limit of 100 is above it."""
         # Arrange
         statements = _record_the_statements(monkeypatch)
         parent, _, series_values = _build_parent_over_many_groups(tmp_path)
@@ -831,8 +821,8 @@ class TestTheOpenFilesOfASave:
         assert not [one for one in statements if "partitioned_write_max_open_files" in one]
 
 
-class TestTheFileCountOfAPlan:
-    def test_each_group_of_each_partition_is_one_file(self) -> None:
+class TestTheOpenFileLimit:
+    def test_a_plan_asks_for_one_writer_for_each_file_it_writes(self) -> None:
         plan = GroupPlan(
             groups={
                 SeriesIdentity("Generator", "gas", "p"): 0,
@@ -846,8 +836,6 @@ class TestTheFileCountOfAPlan:
         assert _calculate_files_to_write(plan, list(plan.groups)) == 3
 
     def test_a_series_the_plan_does_not_name_shares_group_zero(self) -> None:
-        """``_build_grouped_rows_query`` coalesces such a series into group 0, so it is not
-        a file of its own."""
         plan = GroupPlan(
             groups={SeriesIdentity("Generator", "wind", "p"): 0},
             counts={("Generator", "p"): 1},
@@ -855,29 +843,62 @@ class TestTheFileCountOfAPlan:
 
         assert _calculate_files_to_write(plan, [_GAS_P, *plan.groups]) == 1
 
+    def test_a_plan_above_the_budget_keeps_the_budget(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Each open writer holds a file descriptor, so a plan the process has no
+        descriptors for splits some groups rather than losing the save."""
+        # Arrange
+        monkeypatch.setattr(f"{_CODEC}._calculate_descriptor_budget", lambda: 120)
+        plan = _build_plan_over_groups(300)
+
+        # Act, Assert
+        assert _calculate_open_files(plan, list(plan.groups)) == 120
+
+    def test_the_limit_never_goes_under_duckdbs_own(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """DuckDB opens 100 without being told, so a small budget must not make a save
+        worse off than no limit at all."""
+        # Arrange
+        monkeypatch.setattr(f"{_CODEC}._calculate_descriptor_budget", lambda: 8)
+        plan = _build_plan_over_groups(300)
+
+        # Act, Assert
+        assert _calculate_open_files(plan, list(plan.groups)) == 100
+
 
 def _record_the_statements(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Every statement the write runs, in order, taken by wrapping the connection it
-    opens."""
+    """Every statement the write runs, in order."""
     statements: list[str] = []
-    for name in ("open_series_connection", "_open_connection"):
-        monkeypatch.setattr(
-            f"tz_ps_datawarehouse.adapters.outbound._series_codec.{name}",
-            _build_recording_opener(
-                getattr(_series_codec, name),
-                statements,  # noqa: B023
-            ),
-        )
+    _wrap_the_openers(monkeypatch, lambda connection: _RecordingConnection(connection, statements))
     return statements
 
 
-def _build_recording_opener(opener: Any, statements: list[str]) -> Callable[..., Any]:
-    @contextmanager
-    def open_and_record(*arguments: Any, **keywords: Any) -> Iterator[Any]:
-        with opener(*arguments, **keywords) as connection:
-            yield _RecordingConnection(connection, statements)
+def _hold_the_write_to_one_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    """DuckDB's partitioned write splits its rows over its threads, and one thread leaves
+    the rows of each group spread over the whole stream, as a hash over thousands does."""
 
-    return open_and_record
+    def hold(connection: Any) -> Any:
+        connection.execute("SET threads = 1")
+        return connection
+
+    _wrap_the_openers(monkeypatch, hold)
+
+
+def _wrap_the_openers(monkeypatch: pytest.MonkeyPatch, wrap: Callable[[Any], Any]) -> None:
+    for name in ("open_series_connection", "_open_connection"):
+        monkeypatch.setattr(
+            f"{_CODEC}.{name}",
+            _build_wrapping_opener(getattr(_series_codec, name), wrap),
+        )
+
+
+def _build_wrapping_opener(opener: Any, wrap: Callable[[Any], Any]) -> Callable[..., Any]:
+    @contextmanager
+    def open_and_wrap(*arguments: Any, **keywords: Any) -> Iterator[Any]:
+        with opener(*arguments, **keywords) as connection:
+            yield wrap(connection)
+
+    return open_and_wrap
 
 
 class _RecordingConnection:
@@ -893,12 +914,19 @@ class _RecordingConnection:
         return getattr(self._connection, name)
 
 
+_CODEC = "tz_ps_datawarehouse.adapters.outbound._series_codec"
+
 _MANY_GROUPS = 101
 """One more group than DuckDB holds open by default."""
 
 _SERIES_FOR_EACH_GROUP = 3
+"""A group takes rows at several points of the ``COPY``, so a group whose writer closed
+takes rows again."""
 
 _VALUES_FOR_EACH_SERIES = 50
+
+_FLUSH_ROWS = 32
+"""The shipped threshold is 122,880 rows, which a test of this size never reaches."""
 
 
 def _build_parent_over_many_groups(
@@ -906,16 +934,21 @@ def _build_parent_over_many_groups(
 ) -> tuple[StoredSeries, GroupPlan, list[SeriesIdentity]]:
     """A parent stored in one file, as a partition stored under a larger target is, and a
     plan that asks for more groups than DuckDB holds open."""
+    plan = _build_plan_over_groups(_MANY_GROUPS)
     series_values = {
-        SeriesIdentity("Generator", f"generator_{number}", "p"): np.arange(
-            _VALUES_FOR_EACH_SERIES, dtype=np.float64
-        )
-        for number in range(_MANY_GROUPS * _SERIES_FOR_EACH_GROUP)
+        identity: np.arange(_VALUES_FOR_EACH_SERIES, dtype=np.float64) for identity in plan.groups
     }
-    plan = GroupPlan(
-        groups={identity: number % _MANY_GROUPS for number, identity in enumerate(series_values)},
-        counts={("Generator", "p"): _MANY_GROUPS},
-    )
     parent = StoredSeries(tmp_path / "parent", DuckdbLimits.build_default(tmp_path))
     parent.write(series_values)
     return parent, plan, list(series_values)
+
+
+def _build_plan_over_groups(groups: int) -> GroupPlan:
+    identities = [
+        SeriesIdentity("Generator", f"generator_{number}", "p")
+        for number in range(groups * _SERIES_FOR_EACH_GROUP)
+    ]
+    return GroupPlan(
+        groups={identity: number % groups for number, identity in enumerate(identities)},
+        counts={("Generator", "p"): groups},
+    )

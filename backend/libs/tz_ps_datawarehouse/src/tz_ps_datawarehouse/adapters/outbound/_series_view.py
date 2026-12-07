@@ -96,7 +96,7 @@ def _build_series_by_group(
 ) -> dict[int, list[SeriesIdentity]]:
     grouped: dict[int, list[SeriesIdentity]] = {}
     for identity in identities:
-        group = group_plan.find_group(identity) or 0 if group_plan is not None else 0
+        group = group_plan.find_group_or_zero(identity) if group_plan is not None else 0
         grouped.setdefault(group, []).append(identity)
     return grouped
 

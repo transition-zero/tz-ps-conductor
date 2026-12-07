@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
@@ -12,6 +13,11 @@ from pathlib import Path, PurePosixPath
 from shutil import copytree, rmtree
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Generic, NamedTuple, Protocol, TypeVar
+
+try:
+    import resource
+except ImportError:  # Windows has no descriptor limit of this kind.
+    resource = None  # type: ignore[assignment]
 from urllib.parse import unquote
 
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
@@ -68,35 +74,13 @@ _PARAMETERS = "parameters"
 
 _PARTITION_BY = ("component_type", "attribute")
 
+_DUCKDB_OPEN_FILES = 100
+"""DuckDB's own default for ``partitioned_write_max_open_files``, which the limit never
+goes below, so a save is never worse off than it was without one."""
+
 _PARTITION_FLUSH_ROWS = 122_880
 """DuckDB's own parquet row group size. The default, 524,288 rows, holds four times as many
 rows of each partition in each thread before it writes them."""
-
-
-def _calculate_files_to_write(group_plan: GroupPlan, identities: Collection[SeriesIdentity]) -> int:
-    """How many files this ``COPY`` writes, which is how many writers it must hold open.
-
-    DuckDB closes an idle writer once a ``COPY`` holds ``partitioned_write_max_open_files``
-    of them, 100 by default, and writes another file for that group when rows of it arrive
-    again, which no later save joins back (#3155).
-    """
-    return len(
-        {
-            (
-                identity.component_type,
-                identity.attribute,
-                _find_written_group(group_plan, identity),
-            )
-            for identity in identities
-        }
-    )
-
-
-def _find_written_group(group_plan: GroupPlan, identity: SeriesIdentity) -> int:
-    """The group the ``COPY`` writes this series to, which is 0 for a series the plan
-    does not name, as the ``coalesce`` in ``_build_grouped_rows_query`` makes it."""
-    group = group_plan.find_group(identity)
-    return 0 if group is None else group
 
 
 _IDENTITY_COLUMNS = ("component_type", "component_name", "attribute")
@@ -464,8 +448,8 @@ class StoredSeries:
                 partition_by.append(SERIES_GROUP_COLUMN)
             connection.execute(f"SET partitioned_write_flush_threshold = {_PARTITION_FLUSH_ROWS}")
             if group_plan:
-                files = _calculate_files_to_write(group_plan, [*series_values, *copied])
-                connection.execute(f"SET partitioned_write_max_open_files = {files}")
+                open_files = _calculate_open_files(group_plan, [*series_values, *copied])
+                connection.execute(f"SET partitioned_write_max_open_files = {open_files}")
             connection.execute(
                 f"COPY ({rows_to_write}) "
                 f"TO {encode_sql_literal(self.location.as_posix())} "
@@ -722,6 +706,40 @@ def _open_connection(
 
 
 _GROUP_PLAN = "series_group_plan"
+
+
+def _calculate_open_files(group_plan: GroupPlan, identities: Collection[SeriesIdentity]) -> int:
+    """One writer for each file the ``COPY`` writes, bounded by the descriptors this
+    process may open.
+
+    DuckDB closes an idle writer once the ``COPY`` holds this many files open, and writes
+    another file for a group whose rows arrive again, which no later save joins back
+    (#3155). Each open writer holds a descriptor, so a plan above the budget keeps the
+    budget and splits some groups rather than losing the save: measured on macOS, a save
+    of 300 groups under a soft limit of 256 raised ``Too many open files`` at a limit of
+    256 and wrote one file for each group at 248."""
+    files = _calculate_files_to_write(group_plan, identities)
+    return max(_DUCKDB_OPEN_FILES, min(files, _calculate_descriptor_budget()))
+
+
+def _calculate_files_to_write(group_plan: GroupPlan, identities: Collection[SeriesIdentity]) -> int:
+    return len(
+        {
+            (identity.component_type, identity.attribute, group_plan.find_group_or_zero(identity))
+            for identity in identities
+        }
+    )
+
+
+def _calculate_descriptor_budget() -> int:
+    """Half of this process's descriptors, which leaves the rest for the source parquet,
+    the database, git and the files the caller holds."""
+    if resource is None:
+        return sys.maxsize
+    soft, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft == resource.RLIM_INFINITY:
+        return sys.maxsize
+    return soft // 2
 
 
 def _create_group_plan_table(
