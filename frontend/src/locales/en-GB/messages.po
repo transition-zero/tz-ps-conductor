@@ -2736,7 +2736,7 @@ msgstr "Between the file's values"
 msgid "Between the source's values"
 msgstr "Between the source's values"
 
-#: src/features/constraints/constants.ts
+#: src/features/constraints/constraint-fields.ts
 #: src/features/constraints/use-global-constraint-results.ts
 msgid "Binding"
 msgstr "Binding"
@@ -4153,7 +4153,7 @@ msgstr "Derived values added"
 msgid "Derived values removed"
 msgstr "Derived values removed"
 
-#: src/features/constraints/constants.ts
+#: src/features/constraints/constraint-fields.ts
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/history/compare-table.tsx
 #: src/features/networks/new-network-fields.tsx
@@ -4391,7 +4391,7 @@ msgstr "dropped"
 msgid "dropped with the series removal"
 msgstr "dropped with the series removal"
 
-#: src/features/constraints/constants.ts
+#: src/features/constraints/constraint-fields.ts
 msgid "Dual"
 msgstr "Dual"
 
@@ -4787,7 +4787,7 @@ msgstr "Exporting"
 msgid "Exporting {title}"
 msgstr "Exporting {title}"
 
-#: src/features/constraints/constants.ts
+#: src/features/constraints/constraint-fields.ts
 #: src/features/history/compare-table.tsx
 #: src/features/visualisation/customise.tsx
 msgid "Expression"
@@ -8242,7 +8242,7 @@ msgstr "Skip"
 msgid "Skip setup"
 msgstr "Skip setup"
 
-#: src/features/constraints/constants.ts
+#: src/features/constraints/constraint-fields.ts
 #: src/features/constraints/use-global-constraint-results.ts
 msgid "Slack"
 msgstr "Slack"
@@ -9927,7 +9927,7 @@ msgid "V{staleOn} · Draft behind"
 msgstr "V{staleOn} · Draft behind"
 
 #: src/components/set-cells-dialog.tsx
-#: src/features/constraints/constants.ts
+#: src/features/constraints/constraint-fields.ts
 #: src/features/constraints/use-global-constraint-results.ts
 #: src/features/runs/option-rows.tsx
 #: src/features/visualisation/customise.tsx

@@ -63,7 +63,7 @@ import {
 	breaksInCell,
 	isExpressionField,
 	isMultilineField,
-} from "@/features/constraints/constants";
+} from "@/features/constraints/constraint-fields";
 import type { ExpressionMarks } from "@/features/constraints/use-constraint-marks";
 import type { DraftRow } from "@/features/drafts/draft";
 import {

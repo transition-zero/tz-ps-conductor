@@ -10,7 +10,7 @@ import {
 	shownDefault,
 	unboundedAsGlyph,
 } from "@/features/components/utils";
-import { breaksInCell } from "@/features/constraints/constants";
+import { breaksInCell } from "@/features/constraints/constraint-fields";
 import type { DraftRow } from "@/features/drafts/draft";
 
 export function ValueEditor({

@@ -45,7 +45,7 @@ import {
 	breaksInCell,
 	isExpressionField,
 	isMultilineField,
-} from "@/features/constraints/constants";
+} from "@/features/constraints/constraint-fields";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
 	axisFingerprint,

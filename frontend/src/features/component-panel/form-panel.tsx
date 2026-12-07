@@ -53,7 +53,7 @@ import {
 import {
 	isExpressionField,
 	isMultilineField,
-} from "@/features/constraints/constants";
+} from "@/features/constraints/constraint-fields";
 import { useConstraintCheckContext } from "@/features/constraints/use-constraint-check-context";
 import type { DraftRow } from "@/features/drafts/draft";
 import { componentPart, seriesPart } from "@/features/drafts/record";

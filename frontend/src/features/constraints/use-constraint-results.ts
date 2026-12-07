@@ -4,10 +4,8 @@ import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/c
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { createElement, useEffect, useMemo, useRef } from "react";
 import type { DataGridCellProps, DataGridColumn } from "@/components/data-grid";
-import {
-	RESULT_FIGURES,
-	resultFigureHints,
-} from "@/features/constraints/constants";
+import { RESULT_FIGURES } from "@/features/constraints/constants";
+import { resultFigureHints } from "@/features/constraints/constraint-fields";
 import { ConstraintResultFigure } from "@/features/constraints/constraint-result-figure";
 import {
 	type Figures,

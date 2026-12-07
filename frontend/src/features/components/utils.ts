@@ -31,8 +31,8 @@ import type { EditScope } from "@/features/components/use-edit-scope";
 import {
 	CUSTOM_CONSTRAINTS,
 	GLOBAL_CONSTRAINTS,
-	spansLines,
 } from "@/features/constraints/constants";
+import { spansLines } from "@/features/constraints/constraint-fields";
 import {
 	type Attributes,
 	type Draft,

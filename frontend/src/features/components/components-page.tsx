@@ -91,10 +91,8 @@ import {
 	clashOf,
 	constraintRows,
 } from "@/features/constraints/constraint-draft";
-import {
-	ConstraintCheckContext,
-	useConstraintCheckSource,
-} from "@/features/constraints/use-constraint-check-context";
+import { ConstraintCheckContext } from "@/features/constraints/use-constraint-check-context";
+import { useConstraintCheckSource } from "@/features/constraints/use-constraint-check-source";
 import { useConstraintEditScope } from "@/features/constraints/use-constraint-edit-scope";
 import { useConstraintMarks } from "@/features/constraints/use-constraint-marks";
 import { useConstraintResults } from "@/features/constraints/use-constraint-results";
