@@ -17,8 +17,8 @@ of turning MCP on.
 |---|---|---|---|---|
 | **Turn MCP on** | Settings → AI clients | `mcp.enabled` in `~/tz-ps-conductor/config.json` | `mcp.enabled` in `~/tz-ps-conductor/config.json` | `mcp.enabled` in `/data/config.json` |
 | **MCP address** | `http://127.0.0.1:<port>/api/mcp`, the app's own port | `http://127.0.0.1:8080/api/mcp` | `http://127.0.0.1:8080/api/mcp` | `http://127.0.0.1:8081/api/mcp` |
-| **Data folder** | `~/tz-ps-conductor` | `<checkout>/.context/tz_ps_composer` | `~/tz-ps-conductor` | the folder you mount at `/data` |
-| **Import folder** | `~/tz-ps-conductor/mcp-imports` | `<checkout>/.context/tz_ps_composer/mcp-imports` | `~/tz-ps-conductor/mcp-imports` | `<mounted folder>/mcp-imports` |
+| **Data folder** | `~/tz-ps-conductor` | `<checkout>/.context/tz_ps_conductor` | `~/tz-ps-conductor` | the folder you mount at `/data` |
+| **Import folder** | `~/tz-ps-conductor/mcp-imports` | `<checkout>/.context/tz_ps_conductor/mcp-imports` | `~/tz-ps-conductor/mcp-imports` | `<mounted folder>/mcp-imports` |
 
 The data folder is the default. A config that sets `storage.root_path` moves it, and the
 import folder with it. `mcp.import_folder` moves the import folder alone. The client
@@ -50,7 +50,7 @@ The file holds `{"port": <port>}`, and the address is `http://127.0.0.1:<port>/a
 ### `make dev`
 
 `make dev` starts the API on `127.0.0.1:8080` and the frontend on `:5173`. It keeps its
-data in the checkout, in `.context/tz_ps_composer`. It takes every other setting from
+data in the checkout, in `.context/tz_ps_conductor`. It takes every other setting from
 `~/tz-ps-conductor/config.json`, so set `mcp.enabled` there as for `serve` below, and
 restart `make dev`.
 
@@ -74,7 +74,8 @@ restart `serve`:
 `serve` listens on `127.0.0.1:8080` unless `http_server` says otherwise, so the address is
 `http://127.0.0.1:8080/api/mcp`. MCP is served only on a loopback host (`127.0.0.1`,
 `localhost` or `::1`). With any other `http_server.host`, MCP stays off and the server logs
-a warning at start-up.
+a warning at start-up. If MCP cannot start, for example because `enabled` is the string
+`"true"` and not `true`, the server starts without it and logs the error.
 
 ### Docker image
 
@@ -191,7 +192,9 @@ If you installed Conductor with `pip` or `uv`, its own bridge needs no Node.js: 
 `"command": "tz-ps-conductor", "args": ["mcp", "--url", "<address>"]`. Without `--url` it
 finds the address that the running Conductor recorded in its data folder, so it finds the
 desktop app's port too. Add `"--root", "<folder>"` when Conductor keeps its data in a
-folder other than the default.
+folder other than the default. `make dev` and `make serve` record no address, so for them
+the bridge uses the configured host and port, `127.0.0.1:8080` unless you changed it. If
+you changed it, pass `"--url", "http://127.0.0.1:<port>"`.
 
 ## 3. Check it works
 

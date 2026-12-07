@@ -191,3 +191,23 @@ def test_the_proxy_ignores_a_record_whose_process_has_ended(
 
     # Assert
     assert seen == ["http://127.0.0.1:8080/api/mcp"]
+
+
+def test_the_proxy_on_its_own_port_reads_no_storage_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    seen: list[str] = []
+    document = {
+        "mcp": {"enabled": True, "own_port": True},
+        "storage": {"warehouse_kind": "NOT_A_KIND"},
+    }
+    monkeypatch.setenv(ENV_VAR, json.dumps(document))
+    clear_dependencies()
+    monkeypatch.setattr("tz_ps_app.__main__.run_proxy", lambda url: seen.append(url))
+
+    # Act
+    main(["mcp"])
+
+    # Assert
+    assert seen == ["http://127.0.0.1:8081/api/mcp"]

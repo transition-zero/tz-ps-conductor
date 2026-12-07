@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
-from tz_ps_http.mcp import find_served_url, write_served_url
+from tz_ps_http.mcp import discard_served_url, find_served_url, write_served_url
 
 
 def test_a_written_record_is_found_while_its_process_runs(tmp_path: Path) -> None:
@@ -40,3 +41,19 @@ def test_a_record_that_does_not_name_a_url_and_a_process_is_not_found(
 
     # Assert
     assert found is None
+
+
+def test_a_record_that_cannot_be_removed_is_logged_not_raised(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    state = tmp_path / "state"
+    # A folder in the record's place, which unlink cannot remove.
+    (state / "served-url.json" / "inner").mkdir(parents=True)
+
+    # Act
+    with caplog.at_level(logging.WARNING, logger="tz_ps_http.mcp.served_url"):
+        discard_served_url(state)
+
+    # Assert
+    assert "was not removed" in caplog.text

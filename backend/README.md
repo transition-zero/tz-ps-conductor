@@ -457,7 +457,7 @@ in `WAREHOUSE_URL`; with one, the document names it:
 make serve DATABASE=postgresql WAREHOUSE_URL=postgresql+asyncpg://composer@localhost/composer
 ```
 
-With no `TZ_PS_CONDUCTOR_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`
+With no `TZ_PS_CONDUCTOR_CONFIG` set, `make serve` stores under `.context/tz_ps_conductor`
 in this checkout instead of the shared `~/tz-ps-conductor`. Two checkouts either side of a
 change to a stored vocabulary cannot read each other's records, so sharing one folder
 across worktrees breaks whichever one is behind. It passes that folder as `tz-ps-http
@@ -469,9 +469,9 @@ After `make install` you can start a server directly. `--root` picks the same st
 `make serve` would:
 
 ```bash
-uv run tz-ps-http --root ../.context/tz_ps_composer                     # the API alone
-uv run python -m tz_ps_http --root ../.context/tz_ps_composer           # the same
-uv run tz-ps-conductor serve --root ../.context/tz_ps_composer --no-open # the API and the frontend `make bundle` last built
+uv run tz-ps-http --root ../.context/tz_ps_conductor                     # the API alone
+uv run python -m tz_ps_http --root ../.context/tz_ps_conductor           # the same
+uv run tz-ps-conductor serve --root ../.context/tz_ps_conductor --no-open # the API and the frontend `make bundle` last built
 ```
 
 `uvicorn tz_ps_http.app:app` serves the API too, but takes its address from uvicorn's

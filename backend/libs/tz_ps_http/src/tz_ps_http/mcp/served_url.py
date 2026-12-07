@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 
 from tz_ps_datawarehouse import StorageConfig
 
 from tz_ps_conductor import get_config
+
+logger = logging.getLogger(__name__)
 
 SERVED_URL_FILENAME = "served-url.json"
 
@@ -30,7 +33,11 @@ def write_served_url(state_path: Path, url: str) -> None:
 
 
 def discard_served_url(state_path: Path) -> None:
-    (state_path / SERVED_URL_FILENAME).unlink(missing_ok=True)
+    record = state_path / SERVED_URL_FILENAME
+    try:
+        record.unlink(missing_ok=True)
+    except OSError as exc:
+        logger.warning("the record of the served URL, %s, was not removed: %s", record, exc)
 
 
 def find_served_url(state_path: Path) -> str | None:

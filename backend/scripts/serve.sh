@@ -34,7 +34,7 @@ esac
 # --root keeps the default config file's other settings, so its mcp.enabled applies.
 arguments=()
 if [[ -z "${TZ_PS_CONDUCTOR_CONFIG:-}" ]]; then
-  arguments=(--root "$(cd .. && pwd)/.context/tz_ps_composer")
+  arguments=(--root "$(cd .. && pwd)/.context/tz_ps_conductor")
   if [[ "$database" == postgresql ]]; then
     if [[ -z "${WAREHOUSE_URL:-}" ]]; then
       echo "DATABASE=postgresql needs WAREHOUSE_URL=postgresql+asyncpg://user@host/name" >&2

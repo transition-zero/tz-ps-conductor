@@ -277,7 +277,7 @@ class _ReportingServer(uvicorn.Server):
         address, port = self.servers[0].sockets[0].getsockname()[:2]
         url = build_url(address, port)
         # Before the report, so a reader of the report finds the record.
-        write_served_url(self._state_path, url)
+        _write_served_url_or_warn(self._state_path, url)
         print(f"Serving Conductor at {url}", flush=True)
         print(json.dumps({"event": "listening", "url": url}), flush=True)
         if self._open_browser:
@@ -288,6 +288,15 @@ class _ReportingServer(uvicorn.Server):
         # First, so no client finds a server that is stopping.
         discard_served_url(self._state_path)
         await super().shutdown(sockets)
+
+
+def _write_served_url_or_warn(state_path: Path, url: str) -> None:
+    """The record only helps the MCP bridge find this server, so a failure must not stop
+    one that already listens."""
+    try:
+        write_served_url(state_path, url)
+    except OSError as exc:
+        logger.warning("the served URL was not recorded in %s: %s", state_path, exc)
 
 
 def _detach_stdin() -> int:
@@ -382,15 +391,14 @@ def run_mcp_proxy(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     """Holds no storage root: it only forwards to the server that holds one."""
     base_url = args.url
     if base_url is None:
-        http_server = get_config(HttpServerConfig)
-        served_url = find_served_url(build_state_path(args.root))
         if is_mcp_on_its_own_port():
             base_url = build_url("127.0.0.1", MCP_OWN_PORT)
-        elif served_url is not None:
+        elif (served_url := find_served_url(build_state_path(args.root))) is not None:
             base_url = served_url
-        elif http_server.port == 0:
-            parser.error("the config asks the OS for a port, so pass --url")
         else:
+            http_server = get_config(HttpServerConfig)
+            if http_server.port == 0:
+                parser.error("the config asks the OS for a port, so pass --url")
             base_url = build_url(http_server.host, http_server.port)
     try:
         run_proxy(build_mcp_url(base_url))

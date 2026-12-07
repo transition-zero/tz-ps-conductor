@@ -16,7 +16,7 @@ from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_conductor.seed import DEMO_DATA_ENTRY_POINT_GROUP
 
 _SERVE = BACKEND / "scripts" / "serve.sh"
-_CHECKOUT_ROOT = BACKEND.parent / ".context" / "tz_ps_composer"
+_CHECKOUT_ROOT = BACKEND.parent / ".context" / "tz_ps_conductor"
 _WAREHOUSE_URL = "postgresql+asyncpg://composer@db-host/composer"
 _FAKE_INDEX = "https://index.invalid/simple/"
 _RESTORE_LOCKED_HIGHS = " --reinstall-package highspy --reinstall-package highspy-extras"
