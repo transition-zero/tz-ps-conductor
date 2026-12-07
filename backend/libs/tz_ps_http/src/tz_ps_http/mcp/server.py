@@ -57,6 +57,8 @@ from tz_ps_http.mcp.errors import (
 )
 from tz_ps_http.mcp.export_tools import add_export_tools
 from tz_ps_http.mcp.paths import validate_path_in_folder
+from tz_ps_http.mcp.prompts import add_prompts
+from tz_ps_http.mcp.reference_resources import FRAMEWORKS_URI, add_reference_resources
 from tz_ps_http.mcp.result_tools import add_result_tools
 from tz_ps_http.mcp.run_tools import add_run_tools
 from tz_ps_http.mcp.time_axis import TimeCsv, TimeSpan, read_timesteps
@@ -610,6 +612,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     add_run_tools(server, cap)
     add_result_tools(server, cap)
     add_export_tools(server, settings.export_folder)
+    add_reference_resources(server)
+    add_prompts(server, settings.import_folder)
     return server
 
 
@@ -619,6 +623,10 @@ def _build_instructions(settings: McpSettings) -> str:
         "machine. Start with list_projects, then list_networks or get_network, and read "
         "a network's components with list_components before you change them, and its "
         "series with summarise_series, which answers statistics rather than values. "
+        f"Before you write a component, read its type under {FRAMEWORKS_URI}/<framework>/"
+        "component-types: its fields, units, defaults and references, for the framework "
+        "version this server runs. The methods and constraint-vocabulary resources there "
+        "say what solve_network and update_constraints accept. "
         "A listing answers one page: pass its next_offset back as offset until it is null. "
         "When you show a listing to the user, name at most ten rows, say how many there "
         "are from total, and offer the rest. Name every row when the user asks for all, "

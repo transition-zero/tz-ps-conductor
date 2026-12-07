@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import anyio
 import pytest
@@ -25,6 +25,8 @@ from tz_ps_testing.solved_handover import write_solved_handover
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import clear_dependencies, get_warehouse
 from tz_ps_conductor.seed import SEED_ENV_VAR
+
+T = TypeVar("T")
 
 _ENDED = ("succeeded", "failed", "cancelled")
 _HANG_SECONDS = 600
@@ -128,6 +130,18 @@ def tools(mcp_settings: McpSettings) -> dict[str, Tool]:
             return {tool.name: tool for tool in (await client.list_tools()).tools}
 
     return anyio.run(read)
+
+
+@pytest.fixture
+def ask_mcp(mcp_settings: McpSettings) -> Callable[[Callable[[Client], Awaitable[T]]], T]:
+    def ask(question: Callable[[Client], Awaitable[T]]) -> T:
+        async def run() -> T:
+            async with Client(build_mcp_server(mcp_settings)) as client:
+                return await question(client)
+
+        return anyio.run(run)
+
+    return ask
 
 
 @pytest.fixture

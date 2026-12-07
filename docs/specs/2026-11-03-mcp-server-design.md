@@ -24,7 +24,6 @@ composer in this process, so there is one writer of the storage root.
 
 - Hosting the endpoint for other people. Conductor has no authentication. A remote
   client waits on that.
-- MCP resources and prompts for the framework description. That is a later part.
 - Paged result reads. That is a later part.
 
 ## Decisions
@@ -292,6 +291,35 @@ same `display` data the UI reads, and tell the client to ask the user which they
 when an edit could be either. `list_components` answers `advanced` and `listed_under` for
 the type it reads.
 
+### Reference material
+
+The client models against the framework version this server runs, not the newest one it
+knows. #1424 serves the framework description as resources, one template for each body,
+under `conductor://frameworks/{framework}/`, for every framework the server registers:
+
+| Resource | The same JSON as |
+|---|---|
+| `component-types` | `GET /api/frameworks/{framework}/component-types?descriptions=true` |
+| `component-types/{component_type}` | `GET …/component-types/{type}?descriptions=true` |
+| `component-types/{component_type}/standard-types` | `GET …/component-types/{type}/standard-types` |
+| `methods` | `GET …/methods?descriptions=true`, each method with its solve options |
+| `constraint-vocabulary` | `GET …/constraint-vocabulary` |
+
+The resources and the routes build each body with the same functions,
+`tz_ps_http.framework_bodies`, so the two cannot drift. A resource takes a component type
+by any spelling, where the route takes only its url token. An unknown framework or type is
+refused with the framework's own message. The server's instructions send the client to a
+type's resource before it writes a component of that type.
+
+Three prompts carry the workflows a client most often gets wrong: `build_network_from_csvs`,
+`explain_solve` and `import_network_file`. Each names the tools in order and links to the
+docs of the PyPSA version installed, `https://docs.pypsa.org/v<version>/`. A prompt is text
+built in memory: the server fetches nothing to render it.
+
+The resources and prompts read only what an installed build carries. The ported PyPSA
+notebooks under `docs/examples` and their `COVERAGE.md` are not in the wheel, the image or
+the desktop app, so the server neither reads nor links them.
+
 ### The import folder
 
 A tool reads a file, a network file or a timestep CSV, only from the import folder. The
@@ -366,7 +394,8 @@ left is never read under.
   proxy's two failure messages. `test_edit_networks.py` covers the edit, history, copy
   and summary tools and the Advanced fields instructions. `test_solve_networks.py`,
   `test_read_results.py` and `test_export_results.py` cover the run, result and export
-  tools.
+  tools. `test_mcp_reference.py` checks each framework resource against its route, and
+  the prompts' arguments and links.
 - The frontend's `use-follow-network.test.tsx` and `version-history.test.tsx` check that
   an open tab shows a new version within one poll, with and without a draft, and that
   nothing is polled with MCP off.
@@ -387,7 +416,6 @@ says clients can connect once the saved settings apply.
 
 - A switch in the frontend that turns MCP on and off while Conductor runs, with no
   restart. Until then `mcp.enabled` and a restart are the switch.
-- Framework resources and prompts.
 - A measurement, in a real client, of how many tokens a full page of each exact read
   costs. The two caps are estimates until then.
 - The complete definitions of the custom constraints at a pinned version, which a safe
