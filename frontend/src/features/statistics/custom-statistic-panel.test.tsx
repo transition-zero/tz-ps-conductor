@@ -1486,9 +1486,12 @@ test("a save keeps the tab's filters", async () => {
 	setUp();
 	await openTab();
 	await userEvent.click(
-		await screen.findByRole("combobox", { name: "Carrier" }),
+		await screen.findByRole("button", { name: "Add filter" }),
 	);
-	await userEvent.click(await screen.findByRole("option", { name: "wind" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "carrier" }),
+	);
+	await userEvent.click(await screen.findByRole("checkbox", { name: "wind" }));
 	await userEvent.keyboard("{Escape}");
 	const dialog = await addFromTab();
 	await fill(dialog, SOLAR);
@@ -1502,9 +1505,9 @@ test("a save keeps the tab's filters", async () => {
 	await within(
 		screen.getByRole("region", { name: "Custom statistics" }),
 	).findByRole("article", { name: "Solar output" });
-	expect(screen.getByRole("combobox", { name: "Carrier" })).toHaveTextContent(
-		"wind",
-	);
+	expect(
+		screen.getByRole("button", { name: "carrier is wind" }),
+	).toBeInTheDocument();
 });
 
 test("going back with input asks first: Keep editing stays, and Discard leaves and closes the panel", async () => {

@@ -6,6 +6,7 @@ import type {
 	RunMeasures,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { useMemo } from "react";
 import {
 	BY_COMPONENT_TYPE,
 	grouping,
@@ -13,6 +14,7 @@ import {
 	isResultsExpired,
 	measureLabel,
 	measuresQueryOptions,
+	offeredKeys,
 	type StatisticsFilters,
 } from "@/features/statistics/utils";
 import { problemOf } from "@/lib/errors";
@@ -63,7 +65,11 @@ export function useBuiltInStatistics(
 		...getGetFrameworkConstraintVocabularyQueryOptions(network.framework),
 		enabled: available,
 	});
-	const measureKeys = vocabulary.data?.measure_keys;
+	const held = vocabulary.data?.measure_keys;
+	const measureKeys = useMemo(
+		() => (held === undefined ? undefined : offeredKeys(held)),
+		[held],
+	);
 	const shown =
 		measureKeys === undefined ? undefined : grouping(measureKeys, group);
 	const measures = useQuery({

@@ -285,9 +285,40 @@ async function open(location: string) {
 
 const tabs = () => within(screen.getByRole("navigation", { name: "Network" }));
 
+const groupBy = () => within(screen.getByRole("group", { name: "Group by" }));
+
+const groupings = () =>
+	groupBy()
+		.getAllByRole("button")
+		.map((each) => each.textContent);
+
+const grouped = () =>
+	groupBy()
+		.getAllByRole("button")
+		.find((each) => each.getAttribute("aria-pressed") === "true")?.textContent;
+
+const filterChip = (label: string) =>
+	within(screen.getByLabelText("Filter the statistics")).queryByRole("button", {
+		name: new RegExp(`^${label}( is .*)?$`),
+	});
+
+async function openFilter(label: string) {
+	const chip = filterChip(label);
+	if (chip) {
+		await userEvent.click(chip);
+		return;
+	}
+	await userEvent.click(screen.getByRole("button", { name: "Add filter" }));
+	await userEvent.click(await screen.findByRole("menuitem", { name: label }));
+}
+
 async function choose(label: string, option: string) {
-	await userEvent.click(screen.getByRole("combobox", { name: label }));
-	await userEvent.click(await screen.findByRole("option", { name: option }));
+	if (label === "Group by") {
+		await userEvent.click(groupBy().getByRole("button", { name: option }));
+		return;
+	}
+	await openFilter(label);
+	await userEvent.click(await screen.findByRole("checkbox", { name: option }));
 }
 
 test("Statistics sits between Components and Visualisation, and opens grouped by carrier with each measure and its unit", async () => {
@@ -327,9 +358,7 @@ test("Statistics sits between Components and Visualisation, and opens grouped by
 		run: "run-1",
 		query: { group_by: ["carrier"], filters: {} },
 	});
-	expect(screen.getByRole("combobox", { name: "Group by" })).toHaveTextContent(
-		"Carrier",
-	);
+	expect(grouped()).toBe("Carrier");
 });
 
 test("an earlier version's Statistics reads that version's solve", async () => {
@@ -382,11 +411,7 @@ test("a grouping the framework does not offer falls back to its default", async 
 	await open(`${NETWORK}/statistics?group=techs`);
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			screen.getByRole("combobox", { name: "Group by" }),
-		).toHaveTextContent("Carrier"),
-	);
+	await waitFor(() => expect(grouped()).toBe("Carrier"));
 	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
 	expect(reads.map(({ query }) => query.group_by)).toEqual([["carrier"]]);
 });
@@ -400,11 +425,7 @@ test("a grouping Calliope does not offer falls back to its tech", async () => {
 	await open(`${NETWORK}/statistics?group=carrier`);
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			screen.getByRole("combobox", { name: "Group by" }),
-		).toHaveTextContent("Tech"),
-	);
+	await waitFor(() => expect(grouped()).toBe("Tech"));
 	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
 	expect(reads.map(({ query }) => query.group_by)).toEqual([["techs"]]);
 });
@@ -419,18 +440,14 @@ test("a framework with no keys of its own groups by component type", async () =>
 	await open(`${NETWORK}/statistics?group=carrier`);
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			screen.getByRole("combobox", { name: "Group by" }),
-		).toHaveTextContent("Component type"),
-	);
+	await waitFor(() => expect(grouped()).toBe("Component type"));
 	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
 	expect(reads.map(({ query }) => query.group_by)).toEqual([
 		["component_type"],
 	]);
 });
 
-test("Group by offers component, component type and each of PyPSA's keys, and Component groups by type and name", async () => {
+test("Group by offers PyPSA's carrier, component type, component and bus, and Component groups by type and name", async () => {
 	// Arrange
 	setUpPypsa();
 	const reads = recordReads();
@@ -438,21 +455,11 @@ test("Group by offers component, component type and each of PyPSA's keys, and Co
 	await waitFor(() => expect(tableText()).toHaveLength(4));
 
 	// Act
-	await userEvent.click(screen.getByRole("combobox", { name: "Group by" }));
-	const offered = (await screen.findAllByRole("option")).map(
-		(option) => option.textContent,
-	);
-	await userEvent.click(screen.getByRole("option", { name: "Component" }));
+	const offered = groupings();
+	await userEvent.click(groupBy().getByRole("button", { name: "Component" }));
 
 	// Assert
-	expect(offered).toEqual([
-		"Component",
-		"Component type",
-		"Carrier",
-		"Bus",
-		"Bus 0",
-		"Bus 1",
-	]);
+	expect(offered).toEqual(["Carrier", "Component type", "Component", "Bus"]);
 	await waitFor(() =>
 		expect(tableText()).toEqual([
 			["component_type", "component", "optimal_capacity", "supply"],
@@ -472,21 +479,22 @@ test("a filter keeps only the components holding the values chosen under its key
 	const reads = recordReads();
 	await open(`${NETWORK}/statistics?group=bus`);
 	await waitFor(() => expect(tableText()).toHaveLength(3));
-	expect(
-		screen
-			.getAllByRole("combobox")
-			.map((each) => each.getAttribute("aria-label")),
-	).toEqual(["Group by", "Component type", "Carrier", "Bus", "Bus 0", "Bus 1"]);
 
 	// Act
-	await userEvent.click(screen.getByRole("combobox", { name: "Carrier" }));
-	const offered = (await screen.findAllByRole("option")).map(
-		(option) => option.textContent,
+	await userEvent.click(screen.getByRole("button", { name: "Add filter" }));
+	const keys = (await screen.findAllByRole("menuitem")).map(
+		(each) => each.textContent,
 	);
-	await userEvent.click(screen.getByRole("option", { name: "wind" }));
+	await userEvent.click(screen.getByRole("menuitem", { name: "carrier" }));
+	const offered = (await screen.findAllByRole("checkbox")).map(
+		(each) =>
+			each.getAttribute("aria-label") ?? each.closest("label")?.textContent,
+	);
+	await userEvent.click(screen.getByRole("checkbox", { name: "wind" }));
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
+	expect(keys).toEqual(["component_type", "carrier", "bus"]);
 	expect(offered).toEqual(["battery", "gas", "wind"]);
 	await waitFor(() =>
 		expect(tableText()).toEqual([
@@ -499,9 +507,7 @@ test("a filter keeps only the components holding the values chosen under its key
 		group_by: ["bus"],
 		filters: { carrier: ["wind"] },
 	});
-	expect(screen.getByRole("combobox", { name: "Carrier" })).toHaveTextContent(
-		"wind",
-	);
+	expect(screen.getByRole("button", { name: "carrier is wind" })).toBeVisible();
 });
 
 test("filters under two keys both hold, and clearing one keeps the other", async () => {
@@ -512,9 +518,9 @@ test("filters under two keys both hold, and clearing one keeps the other", async
 	await waitFor(() => expect(tableText()).toHaveLength(5));
 
 	// Act
-	await choose("Carrier", "wind");
+	await choose("carrier", "wind");
 	await userEvent.keyboard("{Escape}");
-	await choose("Bus", "Z1");
+	await choose("bus", "Z1");
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(reads.at(-1)?.query.filters).toEqual({
@@ -527,7 +533,7 @@ test("filters under two keys both hold, and clearing one keeps the other", async
 			["Generator", "Z1 wind", "1,843", "4,000"],
 		]),
 	);
-	await choose("Carrier", "wind");
+	await choose("carrier", "wind");
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
@@ -541,9 +547,7 @@ test("filters under two keys both hold, and clearing one keeps the other", async
 			["Store", "Z1 battery", "—", "300"],
 		]),
 	);
-	expect(screen.getByRole("combobox", { name: "Carrier" })).toHaveTextContent(
-		"Any",
-	);
+	expect(filterChip("carrier")).toBeNull();
 });
 
 test("Calliope groups by tech at first, and offers its node and tech", async () => {
@@ -560,7 +564,7 @@ test("Calliope groups by tech at first, and offers its node and tech", async () 
 			["pv", "20", "34"],
 		]),
 	);
-	await choose("Node", "region2");
+	await choose("nodes", "region2");
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
@@ -571,10 +575,7 @@ test("Calliope groups by tech at first, and offers its node and tech", async () 
 			["pv", "8", "14"],
 		]),
 	);
-	await userEvent.click(screen.getByRole("combobox", { name: "Group by" }));
-	expect(
-		(await screen.findAllByRole("option")).map((option) => option.textContent),
-	).toEqual(["Component", "Component type", "Node", "Tech"]);
+	expect(groupings()).toEqual(["Tech", "Component type", "Component", "Node"]);
 });
 
 test("Export CSV writes each total unformatted, in the table's order, under each key's and measure's id with its unit", async () => {
@@ -850,7 +851,7 @@ test("a filter that leaves a measure without a total keeps its column, in the ta
 	await waitFor(() => expect(tableText()).toHaveLength(4));
 
 	// Act
-	await choose("Carrier", "battery");
+	await choose("carrier", "battery");
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(tableText()).toEqual([
@@ -901,7 +902,7 @@ test("while another grouping is read, the table shown says it is updating", asyn
 	expect(table().closest("[aria-busy]")).toHaveAttribute("aria-busy", "false");
 });
 
-test("a filter whose values cannot be read says so, and Try again beside it reads them, by keyboard", async () => {
+test("a filter whose values cannot be read says so, and Try again inside its popover reads them, by keyboard", async () => {
 	// Arrange
 	setUpPypsa();
 	let failing = true;
@@ -912,37 +913,32 @@ test("a filter whose values cannot be read says so, and Try again beside it read
 	);
 	await open(`${NETWORK}/statistics?group=bus`);
 	await waitFor(() => expect(tableText()).toHaveLength(3));
-	const carrier = screen.getByRole("combobox", { name: "Carrier" });
-	carrier.focus();
+	await userEvent.click(screen.getByRole("button", { name: "Add filter" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "carrier" }),
+	);
 
 	// Act
-	await userEvent.keyboard("{ArrowDown}");
-	const listbox = await screen.findByRole("listbox");
-	expect(
-		await within(listbox).findByText("Couldn't read the values."),
-	).toBeVisible();
-	await userEvent.keyboard("{Escape}");
-	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
-	await waitFor(() => expect(carrier).toHaveFocus());
-	await userEvent.tab();
-	const retry = screen.getByRole("button", { name: "Try again" });
-	expect(retry).toHaveFocus();
-	expect(retry).toHaveAccessibleDescription(
-		"Couldn't read the Carrier values.",
+	const popover = within(
+		await screen.findByRole("dialog", { name: "carrier" }),
 	);
+	expect(
+		await popover.findByText("Couldn't read the carrier values."),
+	).toBeVisible();
+	const retry = popover.getByRole("button", { name: "Try again" });
+	retry.focus();
 	failing = false;
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
 	await waitFor(() =>
-		expect(screen.queryByRole("button", { name: "Try again" })).toBeNull(),
+		expect(popover.queryByRole("button", { name: "Try again" })).toBeNull(),
 	);
-	await userEvent.click(carrier);
 	await waitFor(() =>
 		expect(
-			within(screen.getByRole("listbox"))
-				.getAllByRole("option")
-				.map((option) => option.textContent),
+			popover
+				.getAllByRole("checkbox")
+				.map((each) => each.closest("label")?.textContent),
 		).toEqual(["battery", "gas", "wind"]),
 	);
 });
@@ -959,14 +955,16 @@ test("a filter whose values are still worked out says so, not that there are non
 	await waitFor(() => expect(tableText()).toHaveLength(3));
 
 	// Act
-	await userEvent.click(screen.getByRole("combobox", { name: "Carrier" }));
-	const listbox = await screen.findByRole("listbox");
+	await openFilter("carrier");
+	const popover = within(
+		await screen.findByRole("dialog", { name: "carrier" }),
+	);
 
 	// Assert
 	expect(
-		await within(listbox).findByText("Still being worked out from the solve…"),
+		await popover.findByText("Still being worked out from the solve…"),
 	).toBeVisible();
-	expect(within(listbox).queryByText("No values")).toBeNull();
+	expect(popover.queryByText("No values")).toBeNull();
 });
 
 test("a background read that fails keeps the table shown and says so, until a read answers again", async () => {
@@ -1045,16 +1043,16 @@ test("a key a component holds blank is offered as a filter named Not set", async
 	await waitFor(() => expect(tableText().length).toBeGreaterThan(1));
 
 	// Act
-	await userEvent.click(screen.getByRole("combobox", { name: "Carrier" }));
-	const blank = await screen.findByRole("option", { name: "Not set" });
+	await openFilter("carrier");
+	const blank = await screen.findByRole("checkbox", { name: "Not set" });
 	const offered = screen
-		.getAllByRole("option")
-		.map((option) => option.textContent);
+		.getAllByRole("checkbox")
+		.map((each) => each.closest("label")?.textContent);
 	await userEvent.click(blank);
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
-	expect(offered).toEqual(["—", "battery", "gas", "wind"]);
+	expect(offered).toEqual(["battery", "gas", "wind", "Not set"]);
 	await waitFor(() =>
 		expect(reads.at(-1)?.query.filters).toEqual({ carrier: [""] }),
 	);
@@ -1070,14 +1068,15 @@ test("components that do not hold the grouping's key are one row, first, shown b
 	// Arrange
 	setUpPypsa();
 	recordReads((query) => answer(WITH_LINE, query));
-	await open(`${NETWORK}/statistics?group=bus0`);
+	await open(`${NETWORK}/statistics?group=bus`);
 
 	// Act
 	await waitFor(() =>
 		expect(tableText()).toEqual([
-			["bus0", "optimal_capacity", "supply"],
-			["—", "3,293", "8,300"],
-			["Z1", "100", "—"],
+			["bus", "optimal_capacity", "supply"],
+			["—", "100", "—"],
+			["Z1", "2,693", "6,800"],
+			["Z2", "600", "1,500"],
 		]),
 	);
 	await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
@@ -1085,9 +1084,10 @@ test("components that do not hold the grouping's key are one row, first, shown b
 	// Assert
 	await waitFor(() => expect(downloads).toHaveLength(1));
 	expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
-		'"bus0","optimal_capacity [MW]","supply [MWh]"',
-		'"","3292.6","8300"',
-		'"Z1","100",""',
+		'"bus","optimal_capacity [MW]","supply [MWh]"',
+		'"","100",""',
+		'"Z1","2692.6","6800"',
+		'"Z2","600","1500"',
 	]);
 });
 
@@ -1362,13 +1362,55 @@ test("Escape in the series panel closes it", async () => {
 	);
 });
 
+test("opening a series puts it in the address, and picking another grouping closes the panel", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads(OVER_TIME);
+	const { router } = await open(`${NETWORK}/statistics`);
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Supply of wind over time" }),
+	);
+	await screen.findByRole("region", { name: "wind" });
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({
+			group: "carrier",
+			series: { measure: "supply", row: ["wind"] },
+		}),
+	);
+
+	// Act
+	await choose("Group by", "Bus");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "wind" })).toBeNull(),
+	);
+	expect(router.state.location.search).toEqual({ group: "bus" });
+});
+
+test("an address naming a series opens its panel", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads(OVER_TIME);
+	const series = encodeURIComponent(
+		JSON.stringify({ measure: "supply", row: ["wind"] }),
+	);
+
+	// Act
+	await open(`${NETWORK}/statistics?group=carrier&series=${series}`);
+
+	// Assert
+	const panel = within(await screen.findByRole("region", { name: "wind" }));
+	expect(panel.getByText("supply · MWh")).toBeInTheDocument();
+});
+
 test("a row's series is read under the tab's filters and every key of the row, a component by its type and name", async () => {
 	// Arrange
 	setUpPypsa();
 	const reads = recordReads(OVER_TIME);
 	await open(`${NETWORK}/statistics?group=component`);
 	await waitFor(() => expect(tableText()).toHaveLength(5));
-	await choose("Carrier", "wind");
+	await choose("carrier", "wind");
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() => expect(tableText()).toHaveLength(3));
 
@@ -1411,7 +1453,7 @@ test("while the table is read again under new filters, its rows offer no series,
 	await screen.findByRole("button", { name: "Supply of Z1 over time" });
 
 	// Act
-	await choose("Carrier", "wind");
+	await choose("carrier", "wind");
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
@@ -1452,7 +1494,7 @@ test("a range of the table copies with its headers, each value unrounded", async
 	);
 });
 
-test("Enter on a series cell the grid's focus is on opens its card", async () => {
+test("Enter on a series cell the grid's focus is on opens its series panel", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	setUpPypsa();
@@ -1465,12 +1507,10 @@ test("Enter on a series cell the grid's focus is on opens its card", async () =>
 	await user.keyboard("{Enter}");
 
 	// Assert
-	expect(
-		await screen.findByRole("img", { name: "Supply of wind" }),
-	).toBeInTheDocument();
+	expect(await screen.findByRole("region", { name: "wind" })).toBeVisible();
 });
 
-test("a pointer's click on a series button its hover opened keeps the card open", async () => {
+test("a pointer's click on a series button its hover opened opens the series panel", async () => {
 	// Arrange
 	setUpPypsa();
 	recordReads(OVER_TIME);
@@ -1485,10 +1525,7 @@ test("a pointer's click on a series button its hover opened keeps the card open"
 	fireEvent.click(button, { detail: 1 });
 
 	// Assert
-	await new Promise((done) => setTimeout(done, 400));
-	expect(
-		screen.getByRole("img", { name: "Supply of wind" }),
-	).toBeInTheDocument();
+	expect(await screen.findByRole("region", { name: "wind" })).toBeVisible();
 });
 
 const WITH_GAPS: Fake = {

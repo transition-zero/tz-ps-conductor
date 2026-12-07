@@ -5,14 +5,22 @@ import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	type Dispatch,
 	type ReactNode,
+	type RefObject,
 	type SetStateAction,
 	useCallback,
 	useEffect,
 	useId,
+	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
 import { type DataGridHandle, inGridPopup } from "@/components/data-grid";
+import {
+	FilterBar,
+	type FilterBarChipControls,
+	type FilterBarFilter,
+	FilterBarValues,
+} from "@/components/filter-bar";
 import { GridBesidePanel } from "@/features/components/grid-beside-panel";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
@@ -27,11 +35,15 @@ import {
 } from "@/features/statistics/use-built-in-statistics";
 import {
 	BY_COMPONENT_TYPE,
-	groupings,
+	groupKeys,
 	keyLabel,
 	type MeasureSeries,
+	measureLabel,
 	measuresQueryOptions,
 	type StatisticsFilters,
+	type StatisticsSearch,
+	type StatisticsSeriesSearch,
+	tabGroupings,
 } from "@/features/statistics/utils";
 import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -45,14 +57,8 @@ import {
 	EmptyTitle,
 } from "@/ui/empty";
 import { Download, Sigma } from "@/ui/icons";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
+import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
 export interface StatisticsTabProps {
 	project: string;
@@ -60,7 +66,9 @@ export interface StatisticsTabProps {
 	// An earlier version, read only; the current one when undefined.
 	version?: string;
 	group: string | undefined;
+	series: StatisticsSeriesSearch | undefined;
 	onGroupChange: (group: string) => void;
+	onSeriesChange: (search: StatisticsSearch) => void;
 }
 
 export function StatisticsTab({
@@ -68,14 +76,16 @@ export function StatisticsTab({
 	name,
 	version,
 	group,
+	series,
 	onGroupChange,
+	onSeriesChange,
 }: StatisticsTabProps) {
 	const { t } = useLingui();
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	if (isApiNotFound(network.error)) throw notFound();
 	return (
 		<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28">
-			<h1 className="font-semibold text-2xl">{t`Statistics`}</h1>
+			{network.data === undefined && <StatisticsTabHeading />}
 			{network.data !== undefined ? (
 				<>
 					<StatisticsTabBuiltIn
@@ -83,7 +93,9 @@ export function StatisticsTab({
 						network={network.data}
 						earlier={version !== undefined}
 						group={group}
+						series={series}
 						onGroupChange={onGroupChange}
+						onSeriesChange={onSeriesChange}
 					/>
 					<CustomStatistics
 						key={`${project}/${name}/${network.data.version_id}/${network.data.results_run_id}/custom`}
@@ -100,6 +112,16 @@ export function StatisticsTab({
 			) : (
 				<StatisticsTabLoading />
 			)}
+		</div>
+	);
+}
+
+function StatisticsTabHeading({ children }: { children?: ReactNode }) {
+	const { t } = useLingui();
+	return (
+		<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+			<h1 className="font-semibold text-2xl">{t`Statistics`}</h1>
+			{children}
 		</div>
 	);
 }
@@ -137,16 +159,25 @@ function StatisticsTabBuiltIn({
 	network,
 	earlier,
 	group,
+	series,
 	onGroupChange,
+	onSeriesChange,
 }: {
 	network: Network;
 	earlier: boolean;
 	group: string | undefined;
+	series: StatisticsSeriesSearch | undefined;
 	onGroupChange: (group: string) => void;
+	onSeriesChange: (search: StatisticsSearch) => void;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const [filters, setFilters] = useState<StatisticsFilters>({});
 	const built = useBuiltInStatistics(network, { group, filters });
+	const ready = built.stage === "ready" ? built : undefined;
+	const grid = useRef<DataGridHandle>(null);
+	const readOnly = useReadOnlyVersion();
+	const version =
+		earlier && readOnly !== null ? `-v${readOnly.version_number}` : "";
 	let content: ReactNode;
 	if (built.stage === "unsolved")
 		content = (
@@ -179,57 +210,128 @@ function StatisticsTabBuiltIn({
 				built={built}
 				filters={filters}
 				onFiltersChange={setFilters}
-				onGroupChange={onGroupChange}
+				grid={grid}
+				series={series}
+				onSeriesChange={(next) =>
+					onSeriesChange({ group: built.shown, series: next })
+				}
 			/>
 		);
 	return (
-		<section
-			aria-label={t`Built-in statistics`}
-			className="flex flex-col gap-3"
-		>
-			{content}
-		</section>
+		<>
+			<StatisticsTabHeading>
+				{ready !== undefined && (
+					<>
+						<div className="flex flex-wrap items-center gap-2">
+							<span
+								aria-hidden="true"
+								className="text-foreground-secondary text-xs"
+							>
+								{t`Group by`}
+							</span>
+							<ToggleGroup
+								size="xs"
+								className="max-w-full flex-wrap"
+								aria-label={t`Group by`}
+								value={[ready.shown]}
+								onValueChange={(next) => {
+									const [chosen] = next;
+									if (chosen !== undefined) onGroupChange(chosen);
+								}}
+							>
+								{tabGroupings(ready.measureKeys).map((each) => (
+									<ToggleGroupItem key={each} value={each}>
+										{keyLabel(i18n, each)}
+									</ToggleGroupItem>
+								))}
+							</ToggleGroup>
+						</div>
+						<Button
+							variant="outline"
+							className="ms-auto"
+							disabled={!ready.exportable}
+							onClick={() =>
+								grid.current?.exportCsv({
+									fileName: `${network.name}${version}-statistics-by-${ready.shown}`,
+									allColumns: true,
+								})
+							}
+						>
+							<Download data-icon="inline-start" />
+							{t`Export CSV`}
+						</Button>
+					</>
+				)}
+			</StatisticsTabHeading>
+			<section
+				aria-label={t`Built-in statistics`}
+				className="flex flex-col gap-3"
+			>
+				{content}
+			</section>
+		</>
 	);
 }
 
 function StatisticsTabTable({
 	network,
 	earlier,
-	built: { runId, measureKeys, shown, view, updating, exportable, notes },
+	built: { runId, measureKeys, shown, view, updating, notes },
 	filters,
 	onFiltersChange,
-	onGroupChange,
+	grid,
+	series,
+	onSeriesChange,
 }: {
 	network: Network;
 	earlier: boolean;
 	built: Extract<BuiltInStatistics, { stage: "ready" }>;
 	filters: StatisticsFilters;
 	onFiltersChange: Dispatch<SetStateAction<StatisticsFilters>>;
-	onGroupChange: (group: string) => void;
+	grid: RefObject<DataGridHandle | null>;
+	series: StatisticsSeriesSearch | undefined;
+	onSeriesChange: (series: StatisticsSeriesSearch | undefined) => void;
 }) {
 	const { t, i18n } = useLingui();
-	const grid = useRef<DataGridHandle>(null);
-	const readOnly = useReadOnlyVersion();
-	const [opened, setOpened] = useState<{
-		series: MeasureSeries;
-		key: number;
-	}>();
+	const keys = groupKeys(shown);
+	const unit =
+		view.kind === "table" && series !== undefined
+			? view.measures.measures.find(({ name }) => name === series.measure)?.unit
+			: undefined;
+	const opened: MeasureSeries | undefined =
+		series === undefined ||
+		unit === undefined ||
+		series.row.length !== keys.length
+			? undefined
+			: {
+					runId,
+					measure: series.measure,
+					label: measureLabel(i18n, series.measure),
+					unit,
+					keys,
+					group: series.row,
+					filters,
+					name: series.row
+						.map((each) => (each === "" ? t`Not set` : each))
+						.join(" · "),
+				};
+	const openedKey =
+		opened === undefined ? undefined : JSON.stringify([series, filters]);
+	const latestChange = useRef(onSeriesChange);
+	useLayoutEffect(() => {
+		latestChange.current = onSeriesChange;
+	});
 	const openSeries = useCallback(
-		(series: MeasureSeries) =>
-			setOpened((was) => ({ series, key: (was?.key ?? 0) + 1 })),
+		({ measure, group }: MeasureSeries) =>
+			latestChange.current({ measure, row: [...group] }),
 		[],
 	);
+	const close = () => onSeriesChange(undefined);
 	const panelCard = useRef<HTMLElement>(null);
 	const panelHeading = useId();
 	useEffect(() => {
-		if (opened !== undefined) panelCard.current?.focus();
-	}, [opened]);
-	const offered = groupings(measureKeys).map((value) => ({
-		value,
-		label: keyLabel(i18n, value),
-	}));
-	const version =
-		earlier && readOnly !== null ? `-v${readOnly.version_number}` : "";
+		if (openedKey !== undefined) panelCard.current?.focus();
+	}, [openedKey]);
 	let body: ReactNode;
 	if (view.kind === "expired")
 		body = <ResultsExpired error={view.error} earlier={earlier} />;
@@ -263,6 +365,7 @@ function StatisticsTabTable({
 								filters={updating ? null : filters}
 								framework={network.framework}
 								onSeriesOpen={openSeries}
+								seriesOnCellClick
 								className="min-h-0 flex-1"
 							/>
 						</div>
@@ -281,15 +384,15 @@ function StatisticsTabTable({
 									)
 										return;
 									event.preventDefault();
-									setOpened(undefined);
+									close();
 								}}
 								className="max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none"
 							>
 								<MeasureSeriesPanel
-									key={opened.key}
-									series={opened.series}
+									key={openedKey}
+									series={opened}
 									headingId={panelHeading}
-									onClose={() => setOpened(undefined)}
+									onClose={close}
 								/>
 							</Card>
 						)
@@ -299,56 +402,35 @@ function StatisticsTabTable({
 		);
 	return (
 		<>
-			<div className="flex flex-wrap items-end gap-3">
-				<search
-					aria-label={t`Group and filter the statistics`}
-					className="flex flex-1 flex-wrap items-end gap-3"
-				>
-					<StatisticsTabField label={t`Group by`}>
-						<Select
-							value={shown}
-							items={offered}
-							onValueChange={(next) => next !== null && onGroupChange(next)}
-						>
-							<SelectTrigger aria-label={t`Group by`} className="min-w-40">
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								{offered.map(({ value, label }) => (
-									<SelectItem key={value} value={value}>
-										{label}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-					</StatisticsTabField>
-					{[BY_COMPONENT_TYPE, ...measureKeys].map((key) => (
-						<StatisticsTabFilter
-							key={key}
-							runId={runId}
-							filterKey={key}
-							chosen={filters[key] ?? []}
-							onChange={(values) =>
+			<div className="flex">
+				<FilterBar
+					label={t`Filter the statistics`}
+					onClear={() => onFiltersChange({})}
+					filters={() =>
+						[BY_COMPONENT_TYPE, ...measureKeys].map((key): FilterBarFilter => {
+							const chosen = filters[key] ?? [];
+							const change = (values: string[]) =>
 								onFiltersChange(({ [key]: _left, ...others }) =>
 									values.length === 0 ? others : { ...others, [key]: values },
-								)
-							}
-						/>
-					))}
-				</search>
-				<Button
-					variant="outline"
-					disabled={!exportable}
-					onClick={() =>
-						grid.current?.exportCsv({
-							fileName: `${network.name}${version}-statistics-by-${shown}`,
-							allColumns: true,
+								);
+							return {
+								key,
+								label: key,
+								held: chosen.length > 0,
+								remove: () => change([]),
+								chip: (controls) => (
+									<StatisticsTabFilter
+										runId={runId}
+										filterKey={key}
+										chosen={chosen}
+										onChange={change}
+										{...controls}
+									/>
+								),
+							};
 						})
 					}
-				>
-					<Download data-icon="inline-start" />
-					{t`Export CSV`}
-				</Button>
+				/>
 			</div>
 			<div
 				role="status"
@@ -371,41 +453,20 @@ function StatisticsTabTable({
 	);
 }
 
-function StatisticsTabField({
-	label,
-	children,
-}: {
-	label: string;
-	children: ReactNode;
-}) {
-	return (
-		<div className="flex flex-col gap-1">
-			<span
-				aria-hidden="true"
-				className="font-medium text-foreground-secondary text-xs"
-			>
-				{label}
-			</span>
-			{children}
-		</div>
-	);
-}
-
 function StatisticsTabFilter({
 	runId,
 	filterKey,
 	chosen,
 	onChange,
-}: {
+	...controls
+}: FilterBarChipControls & {
 	runId: string;
 	filterKey: string;
 	chosen: readonly string[];
 	onChange: (values: string[]) => void;
 }) {
-	const { t, i18n } = useLingui();
-	const [open, setOpen] = useState(false);
-	const [opened, setOpened] = useState(false);
-	const asked = opened || chosen.length > 0;
+	const { t } = useLingui();
+	const asked = controls.open || chosen.length > 0;
 	// Shares its key with the table grouped by this key, whose failure is the table's.
 	const taken = useQuery({
 		...measuresQueryOptions(runId, { group_by: [filterKey], filters: {} }),
@@ -419,71 +480,37 @@ function StatisticsTabFilter({
 				rows.flatMap(({ group }) => group[filterKey] ?? []),
 			),
 		]),
-	].sort((a, b) => a.localeCompare(b));
-	const shownValue = (value: string) => (value === "" ? "—" : value);
-	const label = keyLabel(i18n, filterKey);
-	const failedId = useId();
-	let note: string | null = null;
-	if (failed) note = t`Couldn't read the values.`;
-	else if (taken.isPending) note = t`Loading…`;
+	].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)));
+	const label = filterKey;
+	let note: ReactNode;
+	if (failed)
+		note = (
+			<p className="flex flex-wrap items-center gap-x-2 px-3 py-1.5 text-muted-foreground">
+				{t`Couldn't read the ${label} values.`}
+				<Button variant="link" size="xs" onClick={() => void taken.refetch()}>
+					{t`Try again`}
+				</Button>
+			</p>
+		);
+	else if (taken.isPending)
+		note = <p className="px-3 py-1.5 text-muted-foreground">{t`Loading…`}</p>;
 	else if (values.length === 0)
-		note = taken.data?.measures_computing.length
-			? t`Still being worked out from the solve…`
-			: t`No values`;
+		note = (
+			<p className="px-3 py-1.5 text-muted-foreground">
+				{taken.data?.measures_computing.length
+					? t`Still being worked out from the solve…`
+					: t`No values`}
+			</p>
+		);
 	return (
-		<StatisticsTabField label={label}>
-			<div className="flex items-center gap-1">
-				<Select
-					multiple
-					value={[...chosen]}
-					open={open}
-					onOpenChange={(next) => {
-						setOpen(next);
-						if (next) setOpened(true);
-					}}
-					items={values.map((value) => ({ value, label: shownValue(value) }))}
-					onValueChange={(next: string[]) => onChange(next)}
-				>
-					<SelectTrigger aria-label={label} className="min-w-35">
-						<SelectValue>
-							{(picked: string[]) =>
-								picked.length === 0 ? t`Any` : picked.map(shownValue).join(", ")
-							}
-						</SelectValue>
-					</SelectTrigger>
-					<SelectContent>
-						{values.map((value) => (
-							<SelectItem
-								key={value}
-								value={value}
-								aria-label={value === "" ? t`Not set` : undefined}
-							>
-								{shownValue(value)}
-							</SelectItem>
-						))}
-						{note !== null && (
-							<p className="px-2 py-1.5 text-sm text-muted-foreground">
-								{note}
-							</p>
-						)}
-					</SelectContent>
-				</Select>
-				{failed && (
-					<>
-						<span id={failedId} className="sr-only">
-							{t`Couldn't read the ${label} values.`}
-						</span>
-						<Button
-							variant="link"
-							size="xs"
-							aria-describedby={failedId}
-							onClick={() => void taken.refetch()}
-						>
-							{t`Try again`}
-						</Button>
-					</>
-				)}
-			</div>
-		</StatisticsTabField>
+		<FilterBarValues
+			field={label}
+			options={values}
+			values={chosen}
+			valueLabel={(value) => (value === "" ? t`Not set` : value)}
+			note={note}
+			onChange={onChange}
+			{...controls}
+		/>
 	);
 }

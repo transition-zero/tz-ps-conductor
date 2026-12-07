@@ -114,8 +114,11 @@ export interface BuiltInTableProps {
 	// null while the table is read again, when they may not be, and rows offer no series.
 	filters?: StatisticsFilters | null;
 	framework: string;
-	// Opens a row's measure over time in full; without it, its card opens on a click too.
+	// Opens a row's measure over time in full from its chart button; without it, a click
+	// opens the button's card.
 	onSeriesOpen?: (series: MeasureSeries) => void;
+	// A plain click anywhere in the cell opens it too.
+	seriesOnCellClick?: boolean;
 	className?: string;
 	ref?: Ref<DataGridHandle>;
 }
@@ -126,6 +129,7 @@ export function BuiltInTable({
 	filters = NO_FILTERS,
 	framework,
 	onSeriesOpen,
+	seriesOnCellClick = false,
 	className,
 	ref,
 }: BuiltInTableProps) {
@@ -183,6 +187,7 @@ export function BuiltInTable({
 						),
 						exportHeader: seriesHeader(name, unit === "" ? null : unit),
 						numeric: true,
+						nameAtStart: true,
 						filter: "number",
 						minWidth: 160,
 						sortingOrder: ["desc", "asc", null],
@@ -193,24 +198,25 @@ export function BuiltInTable({
 							value === null ? "—" : shown(value),
 						...(dimensions.includes("time") && {
 							cellRenderer: MeasureCell,
-							...(onSeriesOpen && {
-								openOnClick: true,
-								onOpen: (row: StatisticsRow) => {
-									const series = seriesOf(
-										current.current,
-										name,
-										row,
-										t`Not set`,
-									);
-									if (series !== undefined) onSeriesOpen(series);
-								},
-							}),
+							...(onSeriesOpen &&
+								seriesOnCellClick && {
+									openOnClick: true,
+									onOpen: (row: StatisticsRow) => {
+										const series = seriesOf(
+											current.current,
+											name,
+											row,
+											t`Not set`,
+										);
+										if (series !== undefined) onSeriesOpen(series);
+									},
+								}),
 						}),
 					};
 				},
 			),
 		],
-		[table, i18n, t, descriptions, onSeriesOpen],
+		[table, i18n, t, descriptions, onSeriesOpen, seriesOnCellClick],
 	);
 	const source = useMemo(
 		(): SeriesSource => ({

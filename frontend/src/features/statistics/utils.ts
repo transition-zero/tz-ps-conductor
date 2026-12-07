@@ -133,6 +133,13 @@ export const keyLabel = (i18n: I18n, key: string) => {
 	return known === undefined ? inWords(key) : i18n._(known);
 };
 
+// A branch's ends: too fine to group or filter by, beside its own bus.
+const LEFT_OUT = new Set(["bus0", "bus1"]);
+
+/** The framework's measure keys the statistics offer. */
+export const offeredKeys = (measureKeys: readonly string[]) =>
+	measureKeys.filter((key) => !LEFT_OUT.has(key));
+
 export const groupings = (measureKeys: readonly string[]) => [
 	BY_COMPONENT,
 	BY_COMPONENT_TYPE,
@@ -161,14 +168,15 @@ export function grouping(
 	);
 }
 
-// Groupings too fine for the card's short table; the tab still offers them.
-const LEFT_OFF_CARD = new Set([BY_COMPONENT, "bus0", "bus1"]);
-
 export function cardGroupings(measureKeys: readonly string[]) {
 	const first = grouping(measureKeys, undefined);
-	return [...new Set([first, BY_COMPONENT_TYPE, ...measureKeys])].filter(
-		(key) => !LEFT_OFF_CARD.has(key),
-	);
+	return [...new Set([first, BY_COMPONENT_TYPE, ...measureKeys])];
+}
+
+/** The card's groupings, and Component after Component type, which the card's short table leaves out. */
+export function tabGroupings(measureKeys: readonly string[]) {
+	const first = grouping(measureKeys, undefined);
+	return [...new Set([first, BY_COMPONENT_TYPE, BY_COMPONENT, ...measureKeys])];
 }
 
 /** The keys a grouping reads by: a component is named within its type. */
@@ -177,16 +185,41 @@ export const groupKeys = (grouped: string) =>
 
 export type StatisticsFilters = Record<string, string[]>;
 
+// A row's measure over time, open beside the table: the row by its value under each
+// of the grouping's keys.
+export interface StatisticsSeriesSearch {
+	measure: string;
+	row: string[];
+}
+
 export interface StatisticsSearch {
 	group?: string;
+	series?: StatisticsSeriesSearch;
 }
+
+const isSeriesSearch = (value: unknown): value is StatisticsSeriesSearch =>
+	typeof value === "object" &&
+	value !== null &&
+	"measure" in value &&
+	typeof value.measure === "string" &&
+	"row" in value &&
+	Array.isArray(value.row) &&
+	value.row.every((each) => typeof each === "string");
 
 export function validateStatisticsSearch(
 	search: Record<string, unknown>,
 ): StatisticsSearch {
-	return typeof search.group === "string" && search.group !== ""
-		? { group: search.group }
-		: {};
+	const group =
+		typeof search.group === "string" && search.group !== ""
+			? search.group
+			: undefined;
+	return {
+		...(group !== undefined && { group }),
+		...(group !== undefined &&
+			isSeriesSearch(search.series) && {
+				series: { measure: search.series.measure, row: search.series.row },
+			}),
+	};
 }
 
 type Group = (string | null)[];

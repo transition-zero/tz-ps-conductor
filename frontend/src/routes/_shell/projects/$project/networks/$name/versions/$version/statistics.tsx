@@ -27,7 +27,7 @@ export const Route = createFileRoute(
 	},
 	component: function VersionStatistics() {
 		const { project, name, version } = Route.useParams();
-		const { group } = Route.useSearch();
+		const { group, series } = Route.useSearch();
 		const navigate = Route.useNavigate();
 		return (
 			<StatisticsTab
@@ -35,8 +35,12 @@ export const Route = createFileRoute(
 				name={name}
 				version={version}
 				group={group}
+				series={series}
 				onGroupChange={(next) =>
 					navigate({ search: { group: next }, resetScroll: false })
+				}
+				onSeriesChange={(next) =>
+					navigate({ search: next, resetScroll: false })
 				}
 			/>
 		);

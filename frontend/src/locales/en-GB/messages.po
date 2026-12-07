@@ -1139,6 +1139,10 @@ msgstr "{failedCount} failed"
 msgid "{field} {name}"
 msgstr "{field} {name}"
 
+#: src/components/filter-bar.tsx
+msgid "{field} is {shownValues}"
+msgstr "{field} is {shownValues}"
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{field} names {dangling}, which is not in {on}"
 msgstr "{field} names {dangling}, which is not in {on}"
@@ -1158,10 +1162,6 @@ msgstr "{field}: {mine} (kept) · {on} has {theirs}"
 #: src/features/visualisation/filter-values.tsx
 msgid "{fieldLabel} values"
 msgstr "{fieldLabel} values"
-
-#: src/features/series/series-page-filters.tsx
-msgid "{fieldName} is {shownValues}"
-msgstr "{fieldName} is {shownValues}"
 
 #: src/features/visualisation/customise.tsx
 msgid "{filters, plural, one {# filter on} other {# filters on}}"
@@ -2412,7 +2412,7 @@ msgstr "Add each as a new {one} under the next free name"
 msgid "Add files"
 msgstr "Add files"
 
-#: src/features/series/series-page-filters.tsx
+#: src/components/filter-bar.tsx
 #: src/features/visualisation/chart-filters.tsx
 msgid "Add filter"
 msgstr "Add filter"
@@ -2665,10 +2665,6 @@ msgstr "Another tab is editing this draft."
 #: src/features/drafts/draft-lock.ts
 msgid "Another tab is taking over editing."
 msgstr "Another tab is taking over editing."
-
-#: src/features/statistics/statistics-tab.tsx
-msgid "Any"
-msgstr "Any"
 
 #: src/features/series/copy-series-dialog.tsx
 msgid "Any attribute"
@@ -3219,8 +3215,8 @@ msgid "Choose one"
 msgstr "Choose one"
 
 #: src/components/data-grid/range-menu.tsx
+#: src/components/filter-bar.tsx
 #: src/features/map/map-filter-chip.tsx
-#: src/features/series/series-page-filters.tsx
 #: src/features/visualisation/filter-values.tsx
 msgid "Clear"
 msgstr "Clear"
@@ -3974,10 +3970,6 @@ msgstr "Couldn't read the network."
 #: src/features/statistics/use-built-in-statistics.ts
 msgid "Couldn't read the statistics."
 msgstr "Couldn't read the statistics."
-
-#: src/features/statistics/statistics-tab.tsx
-msgid "Couldn't read the values."
-msgstr "Couldn't read the values."
 
 #: src/features/components/use-delete-components.ts
 msgid "Couldn't read what refers to {label}."
@@ -5101,6 +5093,10 @@ msgstr "Filter input"
 msgid "Filter rows"
 msgstr "Filter rows"
 
+#: src/features/statistics/statistics-tab.tsx
+msgid "Filter the statistics"
+msgstr "Filter the statistics"
+
 #: src/features/shell/crumbs.tsx
 msgid "Filter versions"
 msgstr "Filter versions"
@@ -5383,10 +5379,6 @@ msgstr "Greater than"
 #: src/features/visualisation/chart-filters.tsx
 msgid "Greater than or equal to"
 msgstr "Greater than or equal to"
-
-#: src/features/statistics/statistics-tab.tsx
-msgid "Group and filter the statistics"
-msgstr "Group and filter the statistics"
 
 #: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
@@ -6819,7 +6811,7 @@ msgstr "No unit into {unit}"
 msgid "No value"
 msgstr "No value"
 
-#: src/features/series/series-page-filters.tsx
+#: src/components/filter-bar.tsx
 #: src/features/visualisation/customise.tsx
 msgid "No value matches."
 msgstr "No value matches."
@@ -7657,7 +7649,7 @@ msgstr "Remove series"
 msgid "Remove the {attribute} series of {component}?"
 msgstr "Remove the {attribute} series of {component}?"
 
-#: src/features/series/series-page-filters.tsx
+#: src/components/filter-bar.tsx
 msgid "Remove the {field} filter"
 msgstr "Remove the {field} filter"
 
@@ -8166,9 +8158,9 @@ msgstr "Saving…"
 msgid "Search"
 msgstr "Search"
 
-#: src/features/series/series-page-filters.tsx
-msgid "Search {fieldName} values"
-msgstr "Search {fieldName} values"
+#: src/components/filter-bar.tsx
+msgid "Search {field} values"
+msgstr "Search {field} values"
 
 #: src/features/visualisation/filter-values.tsx
 msgid "Search {plural}"
@@ -8213,7 +8205,7 @@ msgstr "Search networks"
 msgid "Search projects"
 msgstr "Search projects"
 
-#: src/features/series/series-page-filters.tsx
+#: src/components/filter-bar.tsx
 #: src/features/visualisation/customise.tsx
 msgid "Search values"
 msgstr "Search values"

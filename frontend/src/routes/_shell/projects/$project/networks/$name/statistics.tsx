@@ -8,15 +8,19 @@ export const Route = createFileRoute(
 	validateSearch: validateStatisticsSearch,
 	component: function Statistics() {
 		const { project, name } = Route.useParams();
-		const { group } = Route.useSearch();
+		const { group, series } = Route.useSearch();
 		const navigate = Route.useNavigate();
 		return (
 			<StatisticsTab
 				project={project}
 				name={name}
 				group={group}
+				series={series}
 				onGroupChange={(next) =>
 					navigate({ search: { group: next }, resetScroll: false })
+				}
+				onSeriesChange={(next) =>
+					navigate({ search: next, resetScroll: false })
 				}
 			/>
 		);

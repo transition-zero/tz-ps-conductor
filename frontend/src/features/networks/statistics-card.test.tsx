@@ -620,6 +620,54 @@ test("Group by regroups the table, and Open table opens the tab at that grouping
 	).toHaveAttribute("href", `${NETWORK}/statistics?group=bus`);
 });
 
+test("a series button opens the Statistics tab at the card's grouping, with that row's series beside the table", async () => {
+	// Arrange
+	const overTime = (query: MeasureQuery): RunMeasures => {
+		const answered = answer(PYPSA_RUN, query);
+		return {
+			...answered,
+			timesteps: query.over_time
+				? ["2030-01-01T00:00:00Z", "2030-01-01T01:00:00Z"]
+				: [],
+			measures: answered.measures
+				.filter(({ name }) => query.measures?.includes(name) ?? true)
+				.map((measure) =>
+					measure.name === "supply"
+						? {
+								...measure,
+								dimensions: ["components", "time"],
+								rows: measure.rows.map((row) => ({
+									...row,
+									values: query.over_time ? [2000, 3500] : null,
+								})),
+							}
+						: measure,
+				),
+		};
+	};
+	setUp({ respond: overTime });
+	const { router } = await open();
+	await waitFor(() => expect(tableText()).toHaveLength(3));
+
+	// Act
+	await userEvent.click(
+		within(table()).getByRole("button", { name: "Supply of wind over time" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/statistics`),
+	);
+	expect(router.state.location.search).toEqual({
+		group: "carrier",
+		series: { measure: "supply", row: ["wind"] },
+	});
+	const panel = within(await screen.findByRole("region", { name: "wind" }));
+	expect(
+		await panel.findByRole("grid", { name: "Values of supply" }),
+	).toBeInTheDocument();
+});
+
 test("Export CSV writes the table the card shows", async () => {
 	// Arrange
 	setUp();

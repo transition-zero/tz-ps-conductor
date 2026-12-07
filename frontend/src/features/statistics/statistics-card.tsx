@@ -1,7 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import type { DataGridHandle } from "@/components/data-grid";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { statisticsLink } from "@/features/shell/tab-links";
@@ -14,7 +20,11 @@ import {
 	takeReturnFocus,
 	useReturnFocus,
 } from "@/features/statistics/use-return-focus";
-import { cardGroupings, keyLabel } from "@/features/statistics/utils";
+import {
+	cardGroupings,
+	keyLabel,
+	type MeasureSeries,
+} from "@/features/statistics/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -58,6 +68,18 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 	}, [request, project, name]);
 
 	const link = statisticsLink(project, name, version ?? null, ready?.shown);
+	const navigate = useNavigate();
+	const shownGroup = ready?.shown;
+	const openSeries = useCallback(
+		({ measure, group }: MeasureSeries) =>
+			void navigate(
+				statisticsLink(project, name, version ?? null, shownGroup, {
+					measure,
+					row: [...group],
+				}),
+			),
+		[navigate, project, name, version, shownGroup],
+	);
 	const fileVersion =
 		earlier && readOnly !== null ? `-v${readOnly.version_number}` : "";
 
@@ -140,6 +162,7 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 						measures={view.measures}
 						runId={built.runId}
 						framework={network.framework}
+						onSeriesOpen={openSeries}
 						className="h-72"
 					/>
 				</div>
