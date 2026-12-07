@@ -1677,6 +1677,10 @@ msgstr "{notSent, plural, one {The # below was not sent.} other {The # below wer
 msgid "{number} {noun}"
 msgstr "{number} {noun}"
 
+#: src/features/series/series-page.tsx
+msgid "{of}–{of} of {of}"
+msgstr "{of}–{of} of {of}"
+
 #: src/features/series/fit.ts
 msgid "{offAxis, plural, one {# row is not on the network's timesteps, so it is left out.} other {# rows are not on the network's timesteps, so they are left out.}}"
 msgstr "{offAxis, plural, one {# row is not on the network's timesteps, so it is left out.} other {# rows are not on the network's timesteps, so they are left out.}}"

@@ -863,9 +863,16 @@ function SeriesPagePager({
 	const first = i18n.number(page.first + 1);
 	const last = i18n.number(page.first + page.rows.length);
 	const of = i18n.number(matched);
+	// The widest label the pager can show, so paging never resizes the filter bar.
+	const widest = t`${of}–${of} of ${of}`;
 	return (
-		<div className="flex items-center gap-1.5 text-foreground-secondary text-sm">
-			<span className="me-1 tabular-nums">{t`${first}–${last} of ${of}`}</span>
+		<div className="flex shrink-0 items-center gap-1.5 text-foreground-secondary text-sm">
+			<span
+				className="me-1 text-end tabular-nums"
+				style={{ minWidth: `${widest.length}ch` }}
+			>
+				{t`${first}–${last} of ${of}`}
+			</span>
 			<Button
 				variant="outline"
 				size="icon-sm"

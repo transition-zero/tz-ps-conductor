@@ -212,6 +212,24 @@ test("Next page shows the last 2 and reads only their series", async () => {
 	expect(screen.getByRole("button", { name: "Previous page" })).toBeEnabled();
 });
 
+test("the pager's label keeps its width from the first page to the last", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	const first = screen.getByText("1–8 of 10");
+
+	// Act
+	const before = first.style.minWidth;
+	await user.click(screen.getByRole("button", { name: "Next page" }));
+	const last = await screen.findByText("9–10 of 10");
+
+	// Assert
+	expect(before).toBe("11ch");
+	expect(last.style.minWidth).toBe(before);
+	expect(last).toHaveClass("tabular-nums");
+});
+
 test("a component with no series reads as its static value, and its line is dashed", async () => {
 	// Arrange
 	countReads();
