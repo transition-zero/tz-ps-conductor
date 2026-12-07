@@ -1141,6 +1141,32 @@ test("a second launch focuses the first window", async () => {
 	await app.close();
 });
 
+test("the Dock icon opens the main window again after it closes while Settings stays open", async () => {
+	test.skip(
+		process.platform !== "darwin",
+		"Only macOS keeps the app running with no main window",
+	);
+	// Arrange
+	const { app, page } = await launchOnFakeBackend({});
+	const home = page.url();
+	await openSettings(app);
+	const mainUrls = () =>
+		app.evaluate(({ BrowserWindow }) =>
+			BrowserWindow.getAllWindows()
+				.map((shown) => shown.webContents.getURL())
+				.filter((url) => !url.startsWith("file:")),
+		);
+	await page.close();
+	await expect.poll(mainUrls).toEqual([]);
+
+	// Act
+	await app.evaluate(({ app }) => app.emit("activate"));
+
+	// Assert
+	await expect.poll(mainUrls).toEqual([home]);
+	await app.close();
+});
+
 test("restarts a crashed backend and offers its log", async () => {
 	// Arrange
 	const { app, page, root, backendPids } = await launch();

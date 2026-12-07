@@ -1104,6 +1104,11 @@ function run(): void {
 		buildMenu();
 		window = createWindow();
 		app.on("second-instance", () => showWindow());
+		app.on("activate", () => {
+			if (window === undefined) {
+				showWindow();
+			}
+		});
 		supervisor.start();
 		// Unpackaged, the app is a developer's checkout, with nothing to update to.
 		if (app.isPackaged || github !== undefined) {
