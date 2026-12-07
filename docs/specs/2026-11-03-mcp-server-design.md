@@ -70,9 +70,11 @@ Off by default. `mcp.enabled` defaults to false. There is no `serve --mcp` flag:
 setting is the switch. It takes only a JSON boolean (`StrictBool`), so a string such as
 `"on"` cannot turn on a server that has no sign-in.
 
-A failure of MCP never stops the server. An `mcp` section that does not validate, an
+Four failures of MCP do not stop the server: an `mcp` section that does not validate, an
 import or export folder that overlaps one the server uses, a default folder the server
-cannot make, and port 8081 already taken each turn MCP off. The lifespan logs the error, and the server starts without MCP.
+cannot make, and port 8081 already taken. Each turns MCP off. The lifespan logs the
+error, and the server starts without MCP. Any other error while MCP starts still stops
+the server.
 
 `make dev` and `make serve` read it from the default config file. `serve.sh` passes the
 checkout's storage folder as `tz-ps-http --root`, which lays it over
