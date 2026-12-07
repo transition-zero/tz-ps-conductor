@@ -115,7 +115,6 @@ export function NetworkMenu({
 						t`Could not rename the network. Try again.`
 					);
 				}
-				await renameInLists(queryClient, { project, from: name, to: renamed });
 				if (renamed !== to) reservation.cancel();
 				await moveDraftOnRename(
 					project,
@@ -124,6 +123,7 @@ export function NetworkMenu({
 					renamed === to ? reservation : unreserved,
 					version,
 				);
+				await renameInLists(queryClient, { project, from: name, to: renamed });
 				removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 				queryClient.removeQueries({
 					queryKey: getListRunsQueryKey({ project, network: name }),

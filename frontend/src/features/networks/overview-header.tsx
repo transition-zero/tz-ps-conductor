@@ -137,8 +137,6 @@ export function OverviewHeader({
 		const { beginSave, endSave } = useRenameNetwork.getState();
 		const saving = { project, from: name, to };
 		beginSave(saving);
-		// Cleared after the navigation, so the crumb reads the saved name until the URL
-		// carries it.
 		try {
 			const renamed = await holdUnload(
 				(async () => {
@@ -157,11 +155,6 @@ export function OverviewHeader({
 						saved,
 					);
 					setTyped(undefined);
-					await renameInLists(queryClient, {
-						project,
-						from: name,
-						to: saved.name,
-					});
 					if (saved.name !== to) reservation.cancel();
 					await moveDraftOnRename(
 						project,
@@ -170,6 +163,13 @@ export function OverviewHeader({
 						saved.name === to ? reservation : unreserved,
 						saved.version_id ?? undefined,
 					);
+					// After the draft move: a list that names the new name offers a link to
+					// a page that can write a second draft under it.
+					await renameInLists(queryClient, {
+						project,
+						from: name,
+						to: saved.name,
+					});
 					return saved;
 				})(),
 			);
@@ -195,6 +195,8 @@ export function OverviewHeader({
 			])
 				void queryClient.invalidateQueries({ queryKey });
 		} finally {
+			// After the navigation, so the crumb reads the name being saved until the URL
+			// carries it.
 			endSave(saving);
 		}
 	};

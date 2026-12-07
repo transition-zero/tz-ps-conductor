@@ -1,36 +1,41 @@
 import { expect, test } from "vitest";
-import { useRenameNetwork } from "@/features/networks/use-rename-network";
-
-const nameBeingSaved = (project: string, from: string) =>
-	useRenameNetwork
-		.getState()
-		.saves.find((save) => save.project === project && save.from === from)?.to;
+import {
+	useNameBeingSaved,
+	useRenameNetwork,
+} from "@/features/networks/use-rename-network";
+import { act, renderHook } from "@/test/render";
 
 test("a rename of each network keeps its own name while both save", () => {
 	// Arrange
-	const { beginSave, endSave } = useRenameNetwork.getState();
 	const slow = { project: "gb", from: "zonal", to: "zonal-2030" };
 	const next = { project: "gb", from: "solved", to: "solved-2030" };
-	beginSave(slow);
-	beginSave(next);
+	const zonal = renderHook(() => useNameBeingSaved("gb", "zonal"));
+	const solved = renderHook(() => useNameBeingSaved("gb", "solved"));
+	const { beginSave, endSave } = useRenameNetwork.getState();
+	act(() => {
+		beginSave(slow);
+		beginSave(next);
+	});
 
 	// Act
-	endSave(slow);
+	act(() => endSave(slow));
 
 	// Assert
-	expect(nameBeingSaved("gb", "zonal")).toBeUndefined();
-	expect(nameBeingSaved("gb", "solved")).toBe("solved-2030");
+	expect(zonal.result.current).toBeUndefined();
+	expect(solved.result.current).toBe("solved-2030");
 });
 
-test("a rename that ends clears the name it saved", () => {
+test("a network no rename saves has no name being saved", () => {
 	// Arrange
-	const { beginSave, endSave } = useRenameNetwork.getState();
 	const save = { project: "gb", from: "zonal", to: "zonal-2030" };
-	beginSave(save);
+	const { result } = renderHook(() => useNameBeingSaved("gb", "zonal"));
+	const { beginSave, endSave } = useRenameNetwork.getState();
+	act(() => beginSave(save));
+	expect(result.current).toBe("zonal-2030");
 
 	// Act
-	endSave(save);
+	act(() => endSave(save));
 
 	// Assert
-	expect(useRenameNetwork.getState().saves).toEqual([]);
+	expect(result.current).toBeUndefined();
 });

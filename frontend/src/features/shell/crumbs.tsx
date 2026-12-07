@@ -288,7 +288,6 @@ function NetworkList({
 }: {
 	project: string;
 	name: string;
-	// The rows carry the stored name, which the rename writes in before the URL moves.
 	savingTo?: string;
 	query: string;
 }) {

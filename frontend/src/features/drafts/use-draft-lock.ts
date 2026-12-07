@@ -18,6 +18,7 @@ import {
 } from "@/features/drafts/draft-lock";
 import { draftKey, rereadDraft } from "@/features/drafts/store";
 import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
+import { renameInLists } from "@/features/networks/rename-in-lists";
 import { NETWORK_OVERVIEW, useFollowRename } from "@/lib/follow-rename";
 import { invalidatePath, removePath } from "@/lib/query-client";
 import { toast } from "@/ui/toast";
@@ -149,6 +150,8 @@ export function useDraftLock(
 			// Renamed back to the name this tab is on, so no new page claims it.
 			if (to === network) busy = false;
 			if (to === network && !ended) renewDraftClaim(project, network);
+			if (to !== network)
+				await renameInLists(queryClient, { project, from: network, to });
 			for (const queryKey of [
 				getListAllNetworksQueryKey(),
 				getListNetworksQueryKey(project),

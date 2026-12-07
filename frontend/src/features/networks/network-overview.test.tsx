@@ -1013,6 +1013,42 @@ test("a reader that follows a rename reads the project's networks again", async 
 	});
 });
 
+test("a reader that follows a rename names the new name in the list it holds", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	const { router, queryClient } = await renderWithRouter({
+		initialLocation: NETWORK,
+	});
+	await screen.findByText("Great Britain in 20 zones.");
+	const list = getListNetworksQueryKey("gb");
+	await queryClient.fetchQuery({
+		queryKey: list,
+		queryFn: () => page(summaries),
+	});
+	listsStopAnswering();
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	current = { ...current, name: "zonal-2030" };
+
+	// Act
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2030",
+		),
+	);
+	expect(
+		queryClient
+			.getQueryData<{ items: { name: string }[] }>(list)
+			?.items.map((item) => item.name),
+	).toContain("zonal-2030");
+});
+
 test("a reader that follows a rename drops the old name's runs and reads the new name's", async () => {
 	// Arrange
 	void anotherTab().locks.request(
