@@ -141,8 +141,10 @@ class AggregateStatement:
     ``cell_count`` is how many held cells each number combines, which a caller that folds
     several of these numbers into one divides a mean by. On the one row of a plan that
     states its own reduction it counts the cells that reduction read, so a sum of nothing
-    tells itself apart from a true zero. ``negative`` is the part of the
-    number its cells below zero make, and is null where the plan does not split by sign.
+    tells itself apart from a true zero. Where the plan splits by sign, ``answer`` is the
+    part of the number its cells above zero make and ``negative`` the part below zero, each
+    summed on its own, so a small part is not lost in a large one of the other sign.
+    ``negative`` is null where the plan does not split.
     """
 
     sql: str
@@ -991,7 +993,7 @@ def _build_answered(plan: AggregatePlan, folded: StoredLeaf | None = None) -> st
     grouped = f"{_GROUP}, {_TIMESTEP}" if is_by_step else _GROUP
     return (
         f"SELECT {_GROUP} AS {GROUP_COLUMN}, {step}, "
-        f"{_build_combined(grouping.aggregate, _build_counted_columns(plan))} AS {ANSWER_COLUMN}, "
+        f"{_build_grouped_figure(plan, grouping)} AS {ANSWER_COLUMN}, "
         f"true AS {HELD_COLUMN}, count(*) AS {COUNT_COLUMN}, "
         f"{_build_negative(grouping)} AS {NEGATIVE_COLUMN} "
         f"FROM {_CELLS} GROUP BY {grouped}"
@@ -1210,17 +1212,21 @@ def _build_stepped(plan: AggregatePlan, grouping: AggregateGrouping) -> str:
     """Each group's figure at each timestep, which the reduction above reads. A mean over
     the components is taken here, because the mean over time of the sums is not the mean
     over time of the means."""
-    combined = _build_combined(grouping.aggregate, _build_counted_columns(plan))
-    columns = [_GROUP, _TIMESTEP, f"({combined}) AS {_FIGURE}"]
+    columns = [_GROUP, _TIMESTEP, f"({_build_grouped_figure(plan, grouping)}) AS {_FIGURE}"]
     if grouping.is_split_by_sign:
         columns.append(f"({_build_negative(grouping)}) AS {_NEGATIVE_FIGURE}")
     return f"SELECT {', '.join(columns)} FROM {_CELLS} GROUP BY {_GROUP}, {_TIMESTEP}"
 
 
+def _build_grouped_figure(plan: AggregatePlan, grouping: AggregateGrouping) -> str:
+    if grouping.is_split_by_sign:
+        return f"sum(CASE WHEN {_VALUE} > 0 THEN {_VALUE} ELSE 0 END)"
+    return _build_combined(grouping.aggregate, _build_counted_columns(plan))
+
+
 def _build_negative(grouping: AggregateGrouping) -> str:
     """The part of a group's number its cells below zero make, which a caller shows apart
-    from the rest. The whole number stays in ``answer``, so the two fold together however
-    many groups the caller puts into one."""
+    from the part above zero."""
     if not grouping.is_split_by_sign:
         return "NULL::DOUBLE"
     return f"sum(CASE WHEN {_VALUE} < 0 THEN {_VALUE} ELSE 0 END)"

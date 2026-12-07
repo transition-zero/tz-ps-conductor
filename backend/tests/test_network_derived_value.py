@@ -16,6 +16,7 @@ from tz_ps_models import (
 from tz_ps_models.expressions import Cells
 from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
 
+import tz_ps_conductor.network as network_module
 from tests.support.waits import wait_until
 from tz_ps_conductor import grouped_values
 from tz_ps_conductor.derived_value_results import build_network_values
@@ -113,6 +114,26 @@ def test_calculate_derived_value_gives_the_cells_of_the_saved_network(
     # Assert
     saved = Project.get(_PROJECT).calculate_derived_values(_NETWORK, derived_values=[derived_value])
     assert _build_comparable(cells) == _build_comparable(saved.results[0].cells)
+
+
+def test_calculate_derived_value_on_a_network_built_in_memory_reads_no_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nothing below the composition root reads config, so a bad storage section cannot
+    refuse a formula over a network no project holds."""
+    # Arrange
+    network = _build_wind_network()
+
+    def read_no_config(*_: object) -> None:
+        raise AssertionError("the formula read the config")
+
+    monkeypatch.setattr(network_module, "get_config", read_no_config)
+
+    # Act
+    cells = network.calculate_derived_value("Generator['gas'].marginal_cost")
+
+    # Assert
+    assert cells.values.tolist() == [[60.0] * _HOURS]
 
 
 @pytest.mark.parametrize(

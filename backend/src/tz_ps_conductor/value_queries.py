@@ -4,11 +4,12 @@ answers it in storage, and the key values of the rows that plan answers."""
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import NamedTuple
 
 import numpy as np
+import numpy.typing as npt
 from tz_ps_datawarehouse import AggregateCells, AggregateOutOfMemoryError, ExpressionAggregate
 from tz_ps_expression_sql import (
     AggregateGrouping,
@@ -633,7 +634,7 @@ def _read_grouped_plan(
         return _read_counted_plan(found, query, read_aggregate)
     has_time = _holds_a_time_axis(plan, grouping)
     read = _build_read_axis(plan, grouping)
-    answered = _read_answered(found, read_aggregate, read)
+    answered = _read_answered(found, query, read_aggregate)
     cells = Cells(
         answered.numbers,
         answered.is_held,
@@ -643,9 +644,7 @@ def _read_grouped_plan(
         plan.hours if has_time else None,
         Weighting(plan.weighting_name, read.weighting) if has_time else None,
     )
-    groups = build_grouped_values(
-        cells, found.key_values, query, answered.build_pre_combined(query, read)
-    )
+    groups = build_grouped_values(cells, found.key_values, query, answered.build_pre_combined(read))
     if grouping.over_time is not None:
         groups = groups._replace(time=_build_reduced_time(plan, grouping.over_time))
     return groups, found.component_types, plan.has_time
@@ -698,35 +697,36 @@ def _holds_a_time_axis(plan: AggregatePlan, grouping: AggregateGrouping) -> bool
 
 class _Answered(NamedTuple):
     """The grid of one number for each group and timestep that storage answered, with the
-    cells behind each number and the part of it below zero."""
+    cells behind each number where a mean divides by them, and the part of it below zero
+    where the query splits by sign. None where the query reads neither."""
 
     numbers: FloatGrid
     is_held: HeldGrid
-    counts: FloatGrid
-    negative: FloatGrid
+    counts: FloatGrid | None
+    negative: FloatGrid | None
 
-    def build_pre_combined(self, query: ValueQuery, read: _ReadAxis) -> PreCombined:
-        return PreCombined(
-            self.counts, self.negative if query.split_by_sign else None, read.timestep_count
-        )
+    def build_pre_combined(self, read: _ReadAxis) -> PreCombined:
+        return PreCombined(self.counts, self.negative, read.timestep_count)
 
 
 def _read_answered(
-    found: _GroupedRead, read_aggregate: ReadAggregate, read: _ReadAxis
+    found: _GroupedRead, query: ValueQuery, read_aggregate: ReadAggregate
 ) -> _Answered:
     grouping = found.plan.grouping
     assert grouping is not None, "a grouped read carries its grouping"
+    read = _build_read_axis(found.plan, grouping)
     validate_read_size(grouping.count, read.width)
-    answered = _build_empty_answer(grouping.count, read.width)
+    answered = _build_empty_answer(query, grouping.count, read.width)
     _set_cells(answered, _read_aggregate(found.plan, read_aggregate).cells, read.offset)
     return answered
 
 
-def _build_empty_answer(group_count: int, width: int) -> _Answered:
+def _build_empty_answer(query: ValueQuery, group_count: int, width: int) -> _Answered:
+    """A mean reaches storage as a sum, so the query and not the plan says it divides."""
     shape = (group_count, width)
-    return _Answered(
-        np.zeros(shape), np.zeros(shape, dtype=np.bool_), np.zeros(shape), np.zeros(shape)
-    )
+    counts = np.zeros(shape) if query.aggregate is Aggregate.MEAN else None
+    negative = np.zeros(shape) if query.split_by_sign else None
+    return _Answered(np.zeros(shape), np.zeros(shape, dtype=np.bool_), counts, negative)
 
 
 def _set_cells(answered: _Answered, cells: AggregateCells, offset: int) -> None:
@@ -742,8 +742,10 @@ def _set_cells(answered: _Answered, cells: AggregateCells, offset: int) -> None:
     columns = np.zeros_like(rows) if cells.timestep is None else cells.timestep - offset
     answered.numbers[rows, columns] = cells.values
     answered.is_held[rows, columns] = cells.is_held
-    answered.counts[rows, columns] = cells.counts
-    if cells.negative is not None:
+    if answered.counts is not None:
+        answered.counts[rows, columns] = cells.counts
+    if answered.negative is not None:
+        assert cells.negative is not None, "a split read answers the part below zero"
         answered.negative[rows, columns] = cells.negative
 
 
@@ -754,15 +756,33 @@ def _read_counted_plan(
     that hold a cell, and the groups fold into the query's own by adding those counts up:
     a component holds one combination of the keys, so no component is counted twice.
     """
-    grouping = found.plan.grouping
-    assert grouping is not None, "a grouped read carries its grouping"
-    answered = _read_answered(found, read_aggregate, _build_read_axis(found.plan, grouping))
-    cells = Cells(answered.numbers, answered.is_held, None, ())
-    groups = build_grouped_values(cells, found.key_values, replace(query, aggregate=Aggregate.SUM))
-    types = found.component_types if answered.numbers.any() else ()
-    if found.plan.components or found.key_values:
-        return groups, types, False
-    return groups._replace(series=(GroupedSeries((), (0.0,)),)), types, False
+    answered = _read_answered(found, query, read_aggregate)
+    counted = answered.is_held.any(axis=1)
+    types = found.component_types if counted.any() else ()
+    summed = replace(query, aggregate=Aggregate.SUM)
+    if not found.key_values:
+        return _build_unkeyed_count(answered, summed), types, False
+    cells = Cells(answered.numbers[counted], answered.is_held[counted], None, ())
+    key_values = _list_counted_key_values(found.key_values, counted)
+    return build_grouped_values(cells, key_values, summed), types, False
+
+
+def _build_unkeyed_count(answered: _Answered, summed: ValueQuery) -> Groups:
+    """A count of no component answers 0, not a gap."""
+    groups = build_grouped_values(Cells(answered.numbers, answered.is_held, None, ()), {}, summed)
+    if answered.is_held.any():
+        return groups
+    return groups._replace(series=(GroupedSeries((), (0.0,)),))
+
+
+def _list_counted_key_values(
+    key_values: Mapping[str, tuple[str | None, ...]], counted: npt.NDArray[np.bool_]
+) -> dict[str, tuple[str | None, ...]]:
+    """A group no component adds to holds no key, as a count of components gives none."""
+    return {
+        key: tuple(label for label, is_counted in zip(labels, counted, strict=True) if is_counted)
+        for key, labels in key_values.items()
+    }
 
 
 def _validate_keys_of_references(

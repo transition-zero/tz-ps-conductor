@@ -1074,7 +1074,7 @@ class Project:
 
         def read_aggregate(plan: AggregatePlan) -> AggregateCells:
             assert values is not None, "a preview with no values answers before it reads a plan"
-            return build_held_aggregate_reader(values, self._projects.staging_space.limits)(plan)
+            return self._projects.build_held_aggregate_reader(values)(plan)
 
         matched, components, cells, problem = build_reference_preview(
             reference, mode, values, record.framework_name, limit, read_aggregate
@@ -2212,6 +2212,9 @@ class ProjectFactory:
 
     def has_project(self, name: str) -> bool:
         return self.warehouse.projects.exists(name)
+
+    def build_held_aggregate_reader(self, values: VersionValues) -> ReadCells:
+        return build_held_aggregate_reader(values, self.staging_space.limits)
 
     def create(self, name: str, description: str = "") -> Project:
         record = self.warehouse.projects.create(ProjectModel(name=name, description=description))

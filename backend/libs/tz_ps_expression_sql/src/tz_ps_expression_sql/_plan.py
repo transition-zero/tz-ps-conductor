@@ -167,6 +167,9 @@ class StoredLeaf:
     the warehouse must cover are the targets, not the components. The statement maps one
     to the other, which is what keeps a step from reading a row for every pair.
     """
+    is_selected: bool = False
+    """Whether a selection names this measure leaf's components, so that a reader of the
+    rows needs only ``components`` and not every component that holds the measure."""
 
 
 @dataclass(frozen=True)
@@ -608,7 +611,7 @@ def _build_alignment(root: Expression, facts: AggregateFacts, axes: _MeasureAxes
     several types, and the name alone otherwise. A formula can therefore pair by type and
     name in one operation and by name alone in the next.
     """
-    components = _read_axis(root, facts, axes)
+    components = axes.read_axis(root)
     if components is None:
         return _Alignment([], False)
     return _Alignment(list(components), True)
@@ -624,10 +627,10 @@ def _read_axis(
         case Quantity() | Selection():
             return _read_reference_axis(node, facts)
         case Negation(operand=operand) | LogicalNot(operand=operand):
-            return _read_axis(operand, facts, axes)
+            return axes.read_axis(operand)
         case Operation() | Comparison() | LogicalOperation():
-            left = _read_axis(node.left, facts, axes)
-            return _build_aligned_axis(left, _read_axis(node.right, facts, axes))
+            left = axes.read_axis(node.left)
+            return _build_aligned_axis(left, axes.read_axis(node.right))
         case Call():
             return _read_call_axis(node, facts, axes)
         case _:
@@ -650,14 +653,12 @@ def _read_call_axis(
     """A reduction over the components, or over both axes, leaves one value the components
     around it share, so it names none of its own."""
     if node.function in INNER_REDUCTIONS:
-        return _read_axis(node.arguments[0], facts, axes) if node.over == TIME else None
+        return axes.read_axis(node.arguments[0]) if node.over == TIME else None
     if is_measure(facts.framework, node.function):
         return _read_measure_call_axis(node, facts, axes)
     if _is_built_in(facts.framework, node.function):
         return _read_built_in_axis(node, facts, axes)
-    return _build_all_aligned_axis(
-        [_read_axis(argument, facts, axes) for argument in node.arguments]
-    )
+    return _build_all_aligned_axis([axes.read_axis(argument) for argument in node.arguments])
 
 
 def _read_measure_call_axis(
@@ -686,7 +687,7 @@ def _read_built_in_axis(
     if formula.is_generic:
         return _read_generic_axis(node, facts, axes)
     expansions = list_built_in_expansions(facts.framework, node)
-    return _build_stacked_axis([_read_axis(held, facts, axes) for held in expansions])
+    return _build_stacked_axis([axes.read_axis(held) for held in expansions])
 
 
 def _read_generic_axis(
@@ -1360,6 +1361,7 @@ class _Walk:
                 components,
                 is_measure=True,
                 is_over_time=measure.is_over_time,
+                is_selected=selection is not None,
             )
         )
         built = self._build_measure_cell(measure, alias)

@@ -62,22 +62,24 @@ class PreCombined(NamedTuple):
     a group of components and not one component.
 
     ``counts`` is how many held cells each value adds up, so a mean of several rows
-    divides by the cells they counted and not by the rows. ``negative`` is the part of
+    divides by the cells they counted and not by the rows; None where the aggregate is not
+    a mean. ``negative`` is the part of
     each value its cells below zero make, which ``split_by_sign`` shows apart from the
-    rest; None where the query does not split.
+    rest; None where the query does not split. Where it splits, each value is the part its
+    cells above zero make.
 
     ``timestep_count`` is the horizon, where the statement read the query's time window
     alone and the cells therefore hold one column for each timestep of that window rather
     than one for each timestep of the horizon. None where they hold the horizon.
     """
 
-    counts: FloatGrid
+    counts: FloatGrid | None
     negative: FloatGrid | None
     timestep_count: int | None = None
 
     def build_window(self, window: slice) -> PreCombined:
         return PreCombined(
-            self.counts[:, window],
+            None if self.counts is None else self.counts[:, window],
             None if self.negative is None else self.negative[:, window],
             self.timestep_count,
         )
@@ -85,7 +87,8 @@ class PreCombined(NamedTuple):
     def build_rows(self, kept: npt.NDArray[np.bool_] | npt.NDArray[np.int64]) -> PreCombined:
         """The rows ``kept`` names, as a mask or as an order."""
         return PreCombined(
-            self.counts[kept], None if self.negative is None else self.negative[kept]
+            None if self.counts is None else self.counts[kept],
+            None if self.negative is None else self.negative[kept],
         )
 
 
@@ -425,10 +428,11 @@ def _build_combined(
             case Aggregate.SUM if query.split_by_sign:
                 assert parts is not None, "a split answers its negative part"
                 negative = np.add.reduceat(parts, starts)
-                combined = np.add.reduceat(np.where(is_held, values, 0.0), starts) - negative
+                combined = np.add.reduceat(_build_positive(values, is_held, pre), starts)
             case Aggregate.SUM:
                 combined = np.add.reduceat(np.where(is_held, values, 0.0), starts)
             case Aggregate.MEAN:
+                assert counts is not None, "a mean reads the cells behind each row"
                 summed = np.add.reduceat(np.where(is_held, values, 0.0), starts)
                 combined = summed / np.add.reduceat(counts, starts)
             case Aggregate.MAX:
@@ -438,18 +442,25 @@ def _build_combined(
     return combined, held, negative
 
 
+def _build_positive(values: FloatGrid, is_held: HeldGrid, pre: PreCombined | None) -> FloatGrid:
+    """A row storage combined already answers its part above zero."""
+    if pre is not None:
+        return np.where(is_held, values, 0.0)
+    return np.where(is_held & (values > 0), values, 0.0)
+
+
 def _build_parts(
     values: FloatGrid,
     is_held: HeldGrid,
     order: npt.NDArray[np.int64],
     query: ValueQuery,
     pre: PreCombined | None,
-) -> tuple[FloatGrid, FloatGrid | None]:
-    """How many cells each row counts, and the part of it below zero. A row that is one
-    component counts one cell and carries its own value below zero; one that storage
-    already combined carries both."""
+) -> tuple[FloatGrid | None, FloatGrid | None]:
+    """How many cells each row counts, where a mean divides by them, and the part of it
+    below zero. A row that is one component counts one cell and carries its own value below
+    zero; one that storage already combined carries both."""
     if pre is None:
-        counts = is_held.astype(np.float64)
+        counts = is_held.astype(np.float64) if query.aggregate is Aggregate.MEAN else None
         negative = np.where(is_held & (values < 0), values, 0.0) if query.split_by_sign else None
         return counts, negative
     windowed = pre.build_rows(order)

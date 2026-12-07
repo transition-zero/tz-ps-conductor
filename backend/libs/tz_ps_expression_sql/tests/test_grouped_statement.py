@@ -161,8 +161,7 @@ def test_a_group_answers_the_part_of_its_figure_below_zero(
     source: ConformanceSource, connection: duckdb.DuckDBPyConnection
 ) -> None:
     """``p_max_pu - 0.6`` is below zero for g0 at the third timestep and for g2 at the
-    first two. The whole figure stays in the answer, so the two fold together however many
-    groups a caller puts into one."""
+    first two. The answer holds the part above zero, summed apart from the part below."""
     # Act
     rows = _build_rows(source, connection, "Generator.p_max_pu - 0.6", "sum", is_split_by_sign=True)
 
@@ -178,7 +177,7 @@ def test_a_group_answers_the_part_of_its_figure_below_zero(
         (2, 3),
     ]
     assert [value for _, _, value, _, _, _ in rows] == pytest.approx(
-        [0.4, 0.4, -0.1, 0.4, -0.15, 0.1, 0.6, 0.6]
+        [0.4, 0.4, 0.0, 0.4, 0.2, 0.2, 0.6, 0.6]
     )
     assert [negative for *_, negative in rows] == pytest.approx(
         [0.0, 0.0, -0.1, 0.0, -0.35, -0.1, 0.0, 0.0]

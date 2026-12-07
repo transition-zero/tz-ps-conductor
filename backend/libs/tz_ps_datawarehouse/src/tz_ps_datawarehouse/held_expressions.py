@@ -25,7 +25,7 @@ from tz_ps_expression_sql import (
     build_series_components,
 )
 from tz_ps_expressions import VersionValues
-from tz_ps_models import Measure, SeriesSelection
+from tz_ps_models import Cells, Measure, SeriesSelection
 
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.expression_cells import ReadCells
@@ -179,30 +179,50 @@ def _read_series_rows(plan: AggregatePlan, values: VersionValues) -> list[_Value
 
 
 def _read_measure_rows(leaves: Sequence[StoredLeaf], values: VersionValues) -> list[_ValueRows]:
+    by_name = _build_leaves_by_name(leaves)
     return [
         rows
-        for measure in _list_measures(leaves, values)
-        for rows in _read_one_measure_rows(measure, values)
+        for measure in _list_measures(by_name, values)
+        for rows in _read_one_measure_rows(measure, by_name[measure.name], values)
     ]
 
 
-def _list_measures(leaves: Sequence[StoredLeaf], values: VersionValues) -> list[Measure]:
-    names = sorted({leaf.name for leaf in leaves})
-    found = (values.framework.find_measure(name) for name in names)
+def _build_leaves_by_name(leaves: Sequence[StoredLeaf]) -> dict[str, list[StoredLeaf]]:
+    by_name: dict[str, list[StoredLeaf]] = {}
+    for leaf in leaves:
+        by_name.setdefault(leaf.name, []).append(leaf)
+    return by_name
+
+
+def _list_measures(by_name: Mapping[str, object], values: VersionValues) -> list[Measure]:
+    found = (values.framework.find_measure(name) for name in sorted(by_name))
     return [measure for measure in found if measure is not None]
 
 
-def _read_one_measure_rows(measure: Measure, values: VersionValues) -> list[_ValueRows]:
-    """A read with no selection names only the components the run wrote a row for, and
-    leaves a timestep it wrote none at as a gap, which the statement reads as one."""
-    cells = values.read_measure(measure, None)
-    assert cells.components is not None, "a measure read with no selection names its rows"
+def _read_one_measure_rows(
+    measure: Measure, leaves: Sequence[StoredLeaf], values: VersionValues
+) -> list[_ValueRows]:
+    """Only the components the run wrote a row for, with a timestep it wrote none at left
+    as a gap, which the statement reads as one."""
+    cells = _read_measure_cells(measure, leaves, values)
+    assert cells.components is not None, "a measure read names the rows it holds"
     return [
         _ValueRows((component_type, name, measure.name), cells.values[row])
         for row, (component_type, name) in enumerate(
             zip(cells.component_types, cells.components, strict=True)
         )
     ]
+
+
+def _read_measure_cells(
+    measure: Measure, leaves: Sequence[StoredLeaf], values: VersionValues
+) -> Cells:
+    """Each leaf joins its rows through its own components, so a measure every leaf of
+    which a selection narrows reads only those components."""
+    if not all(leaf.is_selected for leaf in leaves):
+        return values.read_measure(measure, None)
+    keys = {(key.component_type, key.name) for leaf in leaves for key in leaf.components}
+    return values.read_written_measure(measure, sorted(keys))
 
 
 def _create_views(connection: duckdb.DuckDBPyConnection, rows: ExpressionRows) -> None:

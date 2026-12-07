@@ -12,7 +12,12 @@ from enum import StrEnum
 from typing import Any
 
 import numpy as np
-from tz_ps_expression_sql import UnsupportedPart, build_aggregate_plan
+from tz_ps_expression_sql import (
+    AggregatePlan,
+    UnsupportedPart,
+    build_aggregate_plan,
+    build_grouped_plan,
+)
 from tz_ps_expressions import (
     MAX_EXPRESSION_CELLS,
     Expression,
@@ -49,6 +54,7 @@ from tz_ps_models.network import NetworkModel, list_component_keys
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.expression_cells import ReadCells, read_expression_cells
 from tz_ps_datawarehouse.held_expressions import build_held_aggregate_reader
+from tz_ps_datawarehouse.warehouse import AggregateCell
 
 logger = logging.getLogger(__name__)
 
@@ -140,8 +146,9 @@ def _find_version_values(
 
     The warehouse stores a component the framework's own model refuses, such as a Load
     with no bus, so the model this parse builds can be refused for a document the write
-    accepts. A figure is never worth failing a write for, so the version stores no figure
-    and the filling job answers it later.
+    accepts. A figure is never worth failing a write for, so the version stores a figure
+    with no value, which the filling job does not answer again until the figure's
+    definition changes.
     """
     try:
         return build_version_values(
@@ -341,12 +348,12 @@ def _calculate_figure_value(
         return _build_grouped_figure(
             figure, read_expression_cells(plan, read_aggregate), source, digest
         )
-    if plan.reduction is None:
+    found = _read_one_number(plan, read_aggregate)
+    if found is None:
         # A scalar figure's own expression reduces every axis (decision 17 of #2801), so
         # a declaration that does not is a fault in the registry, not in this version.
         logger.warning("figure %r answers a grid rather than one number", figure.name)
         return StoredFigure(None, 0, digest)
-    found = read_aggregate(plan).read_one()
     if found.value is None or not found.is_held:
         return StoredFigure(None, found.cell_count, digest)
     if not math.isfinite(found.value):
@@ -357,6 +364,17 @@ def _calculate_figure_value(
         )
         return StoredFigure(None, 0, digest)
     return StoredFigure(found.value, found.cell_count, digest)
+
+
+def _read_one_number(plan: AggregatePlan, read_aggregate: ReadCells) -> AggregateCell | None:
+    """The one number a formula answers, None where it answers a grid. Arithmetic over
+    reductions that each reduce every axis states no reduction of its own, and still
+    leaves no axis."""
+    if plan.reduction is not None:
+        return read_aggregate(plan).read_one()
+    if plan.has_components or plan.has_time:
+        return None
+    return read_aggregate(build_grouped_plan(plan, "sum", (), 1)).read_one()
 
 
 def _build_grouped_figure(

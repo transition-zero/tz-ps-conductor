@@ -37,6 +37,7 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.paths import REPOSITORY
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
 
+import tz_ps_conductor.project as project_module
 from tests.steps.api_client import (
     NETWORK,
     PROJECT,
@@ -54,7 +55,7 @@ from tests.steps.api_client import (
     use_storage,
 )
 from tests.support.waits import wait_until
-from tz_ps_conductor import Network, Project, grouped_values, value_queries
+from tz_ps_conductor import Network, Project, derived_value_results, grouped_values, value_queries
 from tz_ps_conductor.dependencies import clear_dependencies, get_warehouse, start_runner
 from tz_ps_conductor.errors import InvalidValueQueryError
 
@@ -270,6 +271,17 @@ def _answer_in_storage(
     answer = _answer(client, body)
     assert answered, "no statement answered the request"
     return answer
+
+
+def _refuse_series_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both ways a series reaches the process: a formula's input read and a result read.
+    A statement in storage reads its own inputs through neither."""
+
+    def read_nothing(*_: object) -> None:
+        raise AssertionError("a series was read into memory")
+
+    monkeypatch.setattr(derived_value_results, "read_version_series", read_nothing)
+    monkeypatch.setattr(project_module, "read_version_series", read_nothing)
 
 
 def _answer(client: TestClient, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -806,11 +818,40 @@ def test_a_count_is_worked_out_in_storage(
     assert _series(answer) == [([], [2.0, 1.0, 1.0])]
 
 
+def test_a_count_by_a_key_leaves_out_a_group_no_component_adds_to(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the two wind generators cost more than 10, so gas and solar hold no cell."""
+    # Arrange
+    formula = "where(Generator.marginal_cost > 10, Generator.p_max_pu)"
+    body = {"expression": formula, "aggregate": "count", "group_by": ["carrier"]}
+
+    # Act
+    answer = _answer_in_storage(inputs, body, monkeypatch)
+
+    # Assert
+    assert [key["values"] for key in answer["keys"]] == [["wind"]]
+    assert _series(answer) == [([], [2.0])]
+
+
+def test_a_count_with_no_key_of_components_that_hold_no_cell_answers_zero(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    body = {"expression": "where(Generator.p_max_pu < 0, Generator.p_max_pu)", "aggregate": "count"}
+
+    # Act
+    answer = _answer_in_storage(inputs, body, monkeypatch)
+
+    # Assert
+    assert _series(answer) == [([], [0.0])]
+
+
 def test_a_sign_split_is_worked_out_in_storage(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Storage answers each group's whole figure and the part of it below zero beside it,
-    and the caller takes the part above zero as the difference. Over the four snapshots
+    """Storage answers each group's part above zero and its part below zero, each summed on
+    its own. Over the four snapshots
     the cells above zero add up to 0, 0, 12 and 30, and those below to -15, -14, -10 and
     -15; the mean over snapshots that weigh 1, 2, 3 and 2 reduces each part.
     """
@@ -862,12 +903,8 @@ def test_a_grouped_formula_reads_no_series_into_memory(
 ) -> None:
     """Storage answers each group where the values sit, so nothing reads a series into the
     process that serves the request."""
-
     # Arrange
-    def read_nothing(*_: object) -> None:
-        raise AssertionError("a series was read into memory")
-
-    monkeypatch.setattr(Project, "_read_result_series", read_nothing)
+    _refuse_series_reads(monkeypatch)
 
     # Act
     response = _query(inputs, {"expression": _AVAILABLE, "group_by": ["carrier"]})
@@ -1025,10 +1062,7 @@ def test_a_scalar_formula_reads_no_series_into_memory(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
-    def read_nothing(*_: object) -> None:
-        raise AssertionError("a series was read into memory")
-
-    monkeypatch.setattr(Project, "_read_result_series", read_nothing)
+    _refuse_series_reads(monkeypatch)
 
     # Act
     response = _query(inputs, {"expression": f"sum({_AVAILABLE})"})
@@ -1043,11 +1077,7 @@ def test_a_formula_no_plan_answers_is_refused_before_any_series_is_read(
     """The refusal comes from the plan alone, so nothing is read to decide it."""
     # Arrange
     monkeypatch.setattr(value_queries, "build_aggregate_plan", _refuse_every_plan)
-
-    def read_nothing(*_: object) -> None:
-        raise AssertionError("a series was read")
-
-    monkeypatch.setattr(Project, "_read_result_series", read_nothing)
+    _refuse_series_reads(monkeypatch)
 
     # Act
     response = _query(inputs, {"expression": _AVAILABLE})
@@ -1319,6 +1349,23 @@ _REDUCED_FORMULAS = {
 """The formula of each shape, and whether the request splits its figure by sign. A split
 needs the aggregate sum, so a shape that names another aggregate drops the split."""
 
+_SHAPES_THE_CALLER_REDUCES = frozenset(
+    {
+        "a-count-of-cells",
+        "two-keys",
+        "a-limit-that-collapses-groups",
+        "two-keys-and-two-limits",
+        "two-keys-and-a-mean-of-cells",
+        "two-keys-and-a-max-of-cells",
+        "a-mean-of-cells-and-a-limit-that-collapses-groups",
+        "a-window",
+        "a-time-key",
+        "buckets",
+    }
+)
+"""The shapes whose time axis the statement leaves to the caller even when it may reduce:
+each needs a row for each timestep, or folds rows that one number each cannot stand for."""
+
 
 def _list_reduction_cases() -> list[Any]:
     return [
@@ -1327,6 +1374,7 @@ def _list_reduction_cases() -> list[Any]:
             shape.values[1],
             formula.values[0],
             formula.values[1],
+            shape.id not in _SHAPES_THE_CALLER_REDUCES,
             id=f"{formula.id}-{shape.id}",
         )
         for shape in _REDUCED_SHAPES
@@ -1335,7 +1383,8 @@ def _list_reduction_cases() -> list[Any]:
 
 
 @pytest.mark.parametrize(
-    ("fixture", "shape", "formula", "is_split_by_sign"), _list_reduction_cases()
+    ("fixture", "shape", "formula", "is_split_by_sign", "is_reduced_in_storage"),
+    _list_reduction_cases(),
 )
 def test_a_statement_that_reduces_over_time_answers_what_the_caller_answers(
     request: pytest.FixtureRequest,
@@ -1344,6 +1393,7 @@ def test_a_statement_that_reduces_over_time_answers_what_the_caller_answers(
     shape: Mapping[str, Any],
     formula: str,
     is_split_by_sign: bool,
+    is_reduced_in_storage: bool,
 ) -> None:
     """The statement reduces over time for one shape of request, and the caller reduces
     every other shape. Two implementations of one rule stay in step only while a test
@@ -1364,11 +1414,18 @@ def test_a_statement_that_reduces_over_time_answers_what_the_caller_answers(
         body["split_by_sign"] = True
 
     # Act
-    in_storage = _answer_in_storage(client, body, monkeypatch)
+    first_plans = _record_statements(monkeypatch)
+    in_storage = _answer(client, body)
+    reductions_in_storage = [_read_over_time(plan) for plan in first_plans]
     monkeypatch.setattr(value_queries, "_find_statement_reduction", _reduce_in_the_caller)
-    in_the_caller = _answer_in_storage(client, body, monkeypatch)
+    second_plans = _record_statements(monkeypatch)
+    in_the_caller = _answer(client, body)
 
     # Assert
+    assert reductions_in_storage
+    assert any(reductions_in_storage) is is_reduced_in_storage
+    assert second_plans
+    assert not any(_read_over_time(plan) for plan in second_plans)
     assert in_storage["time"] == in_the_caller["time"]
     assert in_storage["varies_over_time"] == in_the_caller["varies_over_time"]
     assert in_storage["keys"] == in_the_caller["keys"]
@@ -1401,6 +1458,10 @@ def test_a_limit_that_collapses_groups_reads_the_cells_behind_a_mean_over_time(
     # Assert
     assert _series(in_storage) == [([], pytest.approx([28.25, 9.375]))]
     _assert_same_series(in_storage, in_the_caller)
+
+
+def _read_over_time(plan: AggregatePlan) -> str | None:
+    return None if plan.grouping is None else plan.grouping.over_time
 
 
 def _reduce_in_the_caller(plan: AggregatePlan, query: ValueQuery) -> None:

@@ -130,6 +130,31 @@ def test_split_by_sign_sums_each_sign_inside_a_time_step_before_time_reduces() -
     assert grouped.series == (GroupedSeries((), (6.0,), (-4.0,)),)
 
 
+def test_split_by_sign_keeps_a_small_positive_part_beside_a_large_negative_one() -> None:
+    """1 + -1e17 rounds to -1e17, so a positive part worked out from the net sum reads 0."""
+    # Arrange
+    cells = _build_cells([[1.0], [-1e17]], hours=1)
+    query = ValueQuery("x", split_by_sign=True)
+
+    # Act
+    grouped = build_grouped_values(cells, {}, query)
+
+    # Assert
+    assert grouped.series == (GroupedSeries((), (1.0,), (-1e17,)),)
+
+
+def test_split_by_sign_answers_no_positive_part_for_a_negative_infinity() -> None:
+    # Arrange
+    cells = _build_cells([[-np.inf]], hours=1)
+    query = ValueQuery("x", split_by_sign=True)
+
+    # Act
+    grouped = build_grouped_values(cells, {}, query)
+
+    # Assert
+    assert grouped.series == (GroupedSeries((), (0.0,), (-np.inf,)),)
+
+
 def test_a_window_that_ends_mid_bucket_reduces_only_the_window() -> None:
     # Arrange
     cells = _build_cells([[1.0, 2.0, 4.0, 8.0, 16.0, 32.0]], weights=[1.0, 1.0, 3.0, 1.0, 2.0, 1.0])
@@ -281,10 +306,10 @@ def test_a_mean_of_rows_storage_combined_divides_by_their_cells_not_by_their_row
 
 
 def test_a_sign_split_of_rows_storage_combined_adds_the_parts_it_answered() -> None:
-    """Each row carries its whole figure and the part of it below zero, so folding two
-    rows adds each part: 10 and -4 make 6 above zero and -4 below."""
+    """Each row carries the part of its figure above zero and the part below, so folding
+    two rows adds each part: 10 and 2 above zero make 12."""
     # Arrange
-    cells = _build_cells([[6.0], [-1.0]])
+    cells = _build_cells([[10.0], [2.0]])
     query = ValueQuery("x", group_by=("carrier",), split_by_sign=True)
     carriers = {"carrier": ("wind", "wind")}
 

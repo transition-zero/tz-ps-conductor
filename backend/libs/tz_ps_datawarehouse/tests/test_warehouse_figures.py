@@ -184,6 +184,31 @@ class TestTheWriteThatStoresAFigure:
         assert stored["dispatch"]["value"] == 2.0 * count
         assert stored["availability"]["value"] == 0.5 * count
 
+    def test_a_figure_that_adds_two_sums_stores_their_total(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse, declare: Callable[..., None]
+    ) -> None:
+        """Each sum reduces every axis, so the arithmetic over them is one number too."""
+        # Arrange
+        declare(
+            Figure(
+                name="doubled",
+                expression="sum(Generator.p_nom) + sum(Generator.p_nom)",
+                unit="MW",
+                is_result_figure=False,
+            )
+        )
+        projects.create(ProjectModel(name="other"))
+        network = _build_network(count=1, is_solved=False)
+
+        # Act
+        networks.add(network.model_copy(update={"project_name": "other"}), "two sums")
+
+        # Assert
+        stored = json.loads(
+            str(networks.get_record(NetworkKey("other", KEY.name)).metadata["figure:doubled"])
+        )
+        assert stored["value"] == 100.0
+
     def test_a_figure_carries_the_hash_of_the_expression_it_was_worked_out_from(
         self, warehouse: NetworkWarehouse
     ) -> None:

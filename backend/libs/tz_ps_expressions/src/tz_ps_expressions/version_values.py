@@ -25,6 +25,7 @@ from tz_ps_models.run_result import OBJECTIVE, OBJECTIVE_CONSTANT
 from tz_ps_models.run_values import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
+    RunValueGroup,
     RunValuesQuery,
     RunValueTable,
 )
@@ -267,14 +268,28 @@ class VersionValues:
         return [(str(group.group[0]), str(group.group[1])) for group in table.groups]
 
     def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
-        filters: dict[str, frozenset[str]] = {}
-        names: list[str] | None = None
-        if selection is not None:
-            names = self.list_matches(selection)
-            filters = {
-                COMPONENT_TYPE_KEY: frozenset({selection.component_type}),
-                COMPONENT_KEY: frozenset(names),
-            }
+        if selection is None:
+            return self._build_measure_cells(measure, self._read_measure_groups(measure, {}))
+        names = self.list_matches(selection)
+        filters = _build_name_filters(selection.component_type, frozenset(names))
+        groups = self._read_measure_groups(measure, filters)
+        keys = [(selection.component_type, name) for name in names]
+        return self._build_measure_cells(measure, groups, keys)
+
+    def read_written_measure(
+        self, measure: Measure, components: Sequence[tuple[str, str]]
+    ) -> Cells:
+        """Of ``components``, each as its type and name, only those the run wrote a row
+        for, as a read with no selection names only those."""
+        groups: dict[tuple[str, str], RunValueGroup] = {}
+        for component_type, names in _build_names_by_type(components).items():
+            filters = _build_name_filters(component_type, names)
+            groups.update(self._read_measure_groups(measure, filters))
+        return self._build_measure_cells(measure, groups)
+
+    def _read_measure_groups(
+        self, measure: Measure, filters: dict[str, frozenset[str]]
+    ) -> dict[tuple[str, str], RunValueGroup]:
         table = self._read_run_values(
             RunValuesQuery(
                 names=frozenset({measure.name}),
@@ -283,25 +298,40 @@ class VersionValues:
                 is_over_time=measure.is_over_time,
             )
         )
-        by_key = {(str(group.group[0]), str(group.group[1])): group for group in table.groups}
-        if names is None:
-            types = [kind for kind, _ in by_key]
-            names = [name for _, name in by_key]
-        else:
-            assert selection is not None
-            types = [selection.component_type] * len(names)
+        return {(str(group.group[0]), str(group.group[1])): group for group in table.groups}
+
+    def _build_measure_cells(
+        self,
+        measure: Measure,
+        groups: dict[tuple[str, str], RunValueGroup],
+        keys: Sequence[tuple[str, str]] | None = None,
+    ) -> Cells:
+        rows = list(groups) if keys is None else list(keys)
         width = self.timestep_count if measure.is_over_time else 1
-        values = np.zeros((len(names), width))
-        is_held = np.zeros((len(names), width), dtype=np.bool_)
-        for row, key in enumerate(zip(types, names, strict=True)):
-            group = by_key.get(key)
+        values = np.zeros((len(rows), width))
+        is_held = np.zeros((len(rows), width), dtype=np.bool_)
+        for row, key in enumerate(rows):
+            group = groups.get(key)
             if group is None:
                 continue
             # A timestep no component of the group holds a row for reads None, which
             # numpy stores as NaN. Holding it would count a cell the run never wrote.
             values[row] = group.total if group.values is None else group.values[self._window]
             is_held[row] = ~np.isnan(values[row])
-        return Cells(values, is_held, tuple(names), tuple(types), measure.is_over_time)
+        names = tuple(name for _, name in rows)
+        types = tuple(component_type for component_type, _ in rows)
+        return Cells(values, is_held, names, types, measure.is_over_time)
+
+
+def _build_name_filters(component_type: str, names: frozenset[str]) -> dict[str, frozenset[str]]:
+    return {COMPONENT_TYPE_KEY: frozenset({component_type}), COMPONENT_KEY: names}
+
+
+def _build_names_by_type(components: Sequence[tuple[str, str]]) -> dict[str, frozenset[str]]:
+    by_type: dict[str, set[str]] = {}
+    for component_type, name in components:
+        by_type.setdefault(component_type, set()).add(name)
+    return {component_type: frozenset(names) for component_type, names in by_type.items()}
 
 
 def _build_lookup_model(document: Mapping[str, Any], network: NetworkModel | None) -> NetworkModel:

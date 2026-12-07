@@ -395,11 +395,16 @@ def test_a_zero_divisor_refuses_the_formula_both_ways(
     read_captured_answer: Callable[[str], tuple[float | None, bool]],
     read_statement: Callable[[str], tuple[float | None, bool]],
 ) -> None:
-    with pytest.raises(DivisionByZeroError):
+    with pytest.raises(DivisionByZeroError) as captured:
         read_captured_answer(text)
 
-    with pytest.raises(DivisionByZeroError):
+    with pytest.raises(DivisionByZeroError) as found:
         read_statement(text)
+
+    assert (found.value.position, found.value.end) == (
+        captured.value.position,
+        captured.value.end,
+    )
 
 
 INNER_REDUCTION_FORMULAS = [

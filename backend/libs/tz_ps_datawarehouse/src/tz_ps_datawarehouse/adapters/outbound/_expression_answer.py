@@ -76,15 +76,27 @@ def _build_cells(
     found: Columns, is_held: npt.NDArray[np.bool_], kept: npt.NDArray[np.bool_]
 ) -> AggregateCells:
     values, has_value = _read_numbers(found[ANSWER_COLUMN])
-    negative = found.get(NEGATIVE_COLUMN)
     return AggregateCells(
         group=_read_axis(found[GROUP_COLUMN], kept),
         timestep=_read_axis(found[TIMESTEP_COLUMN], kept),
         values=np.where(is_held[kept] & has_value[kept], values[kept], 0.0),
         is_held=is_held[kept],
         counts=np.asarray(found[COUNT_COLUMN], dtype=np.int64)[kept],
-        negative=None if negative is None else _read_numbers(negative)[0][kept],
+        negative=_read_split(found.get(NEGATIVE_COLUMN), kept),
     )
+
+
+def _read_split(
+    column: npt.NDArray[Any] | None, kept: npt.NDArray[np.bool_]
+) -> npt.NDArray[np.float64] | None:
+    """A plan that does not split by sign answers null in every row, and the caller reads
+    None for it rather than a column of zeros."""
+    if column is None:
+        return None
+    numbers, present = _read_numbers(column)
+    if not present[kept].any():
+        return None
+    return numbers[kept]
 
 
 def _read_axis(

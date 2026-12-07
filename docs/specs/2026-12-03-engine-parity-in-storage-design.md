@@ -894,6 +894,33 @@ over time itself, and no row for each timestep crosses to this process.
 **Several formulas in one request are each answered in storage.** `validate_answer_size`
 bounds the numbers they answer together, as it bounds one formula's answer.
 
+## 17. What the review of this part changed
+
+**A built-in with no selection whose formula differs by type answers.** `curtailment()`
+has one formula for generators and another for links. The plan builds each type's part
+over that type's components alone, and the statement joins the parts, so each component
+reads its own type's formula. On the conformance fixture with a curtailed link,
+`sum(where(curtailment() < 0, curtailment()))` answers -43.5, as `main` does: -20 from the
+generators and -23.5 from the link.
+
+**A split by sign sums each sign on its own.** `main` summed the cells above zero apart
+from the cells below zero. This part took the part above zero as the whole sum less the
+part below, and that loses a small part in a large one: a group of 1 and -1e17 read 0
+above zero. Storage now answers the part above zero in `answer` and the part below zero
+in `negative`, and the caller adds each part on its own.
+
+**A count leaves out what no component adds to.** A count by carrier of a formula that
+only wind generators hold a cell for answers wind alone, as `main` does, and not a gap
+for gas and solar. A count with no key of components that hold no cell answers 0.
+
+**A calculation in memory reads only the components a selection names.** A measure every
+leaf of which names its components reads those components alone from the run values. A
+measure read with no selection still reads every component that holds it.
+
+**A network no project holds reads no config to work a formula out.** It runs its
+statement at the default DuckDB memory cap, spilling under the system's temporary folder.
+A network a project holds runs at its project factory's limits.
+
 ## What this part leaves to a later one
 
 - The two wrong answers above, once the owner settles what the first one should answer.
@@ -908,10 +935,8 @@ bounds the numbers they answer together, as it bounds one formula's answer.
   before it answers. Take care: the two reads build the record by different code, so a
   comparison of `created_at` must be shown not to differ by itself on each adapter, or
   every value query would refuse. About 20 lines and a test for each adapter.
-- **Two reads the planner makes before either guard.** A plan reads a named component's
-  whole series, and a calculation on a network held in memory reads a measure for every
-  component before the selection narrows it. Both grow with the network and not with the
-  request.
+- **A read the planner makes before either guard.** A plan reads a named component's
+  whole series, which grows with the horizon and not with the request.
 - **A malformed run-values file answers 500 rather than a problem.** The warehouse refuses
   two shapes of stored measure rows that the deleted engine read another way, with
   `MisindexedMeasureError` and `MisindexedSeriesError`. One is a component that holds a

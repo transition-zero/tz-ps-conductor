@@ -334,8 +334,3 @@ Link.p_nom_opt` pair the generator and the link of one name.
   time.
 - **A stricter reader for a misindexed or a short series.** See decision 9.
 - **A figure worked out at a write,** which epic #2801 sizes.
-- **A built-in with no selection whose formula differs by type.** `curtailment()` has one
-  formula for generators and another for links, and a plan reads one formula, so the call
-  is refused by name. `capacity_factor()` is one formula over every type, so it answers.
-  About 100 to 150 lines in the planner and the statement, to answer each type's formula
-  and join their rows.
