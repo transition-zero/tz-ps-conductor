@@ -89,17 +89,18 @@ def test_a_slice_of_a_stored_network_decides_its_warning_before_the_write(
 
 
 class _TolledFramework(StubFramework):
-    def __init__(self, part_year_cost: str | None) -> None:
+    def __init__(self, money_weighting_name: str | None, part_year_cost: str | None) -> None:
         super().__init__("acme-fw")
+        self._money_weighting_name = money_weighting_name
         self._part_year_cost = part_year_cost
 
     @property
     def snapshot_weighting_names(self) -> tuple[str, ...]:
-        return ("objective", "toll_hours")
+        return ("toll_hours",)
 
     @property
     def money_weighting_name(self) -> str | None:
-        return "toll_hours"
+        return self._money_weighting_name
 
     @property
     def part_year_cost_attribute(self) -> str | None:
@@ -110,7 +111,9 @@ def test_a_slice_of_a_stored_network_warns_by_the_weighting_its_framework_names(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
-    monkeypatch.setitem(framework_registry._frameworks, "acme-fw", _TolledFramework("p_max_pu"))
+    monkeypatch.setitem(
+        framework_registry._frameworks, "acme-fw", _TolledFramework("toll_hours", "p_max_pu")
+    )
     project = Project.create("acme")
     network = Network("baseline", "acme-fw")
     network.timesteps = _TIMESTEPS
@@ -126,11 +129,20 @@ def test_a_slice_of_a_stored_network_warns_by_the_weighting_its_framework_names(
     assert sliced.part_year_investment == PartYearInvestment(3.0, "toll_hours")
 
 
+@pytest.mark.parametrize(
+    ("money_weighting_name", "part_year_cost"), [("toll_hours", None), (None, "p_max_pu")]
+)
 def test_a_slice_of_a_network_whose_framework_charges_no_part_of_a_year_reads_no_document(
     monkeypatch: pytest.MonkeyPatch,
+    money_weighting_name: str | None,
+    part_year_cost: str | None,
 ) -> None:
     # Arrange
-    monkeypatch.setitem(framework_registry._frameworks, "acme-fw", _TolledFramework(None))
+    monkeypatch.setitem(
+        framework_registry._frameworks,
+        "acme-fw",
+        _TolledFramework(money_weighting_name, part_year_cost),
+    )
     project = Project.create("acme")
     network = Network("baseline", "acme-fw")
     network.timesteps = _TIMESTEPS

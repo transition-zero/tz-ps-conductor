@@ -227,18 +227,19 @@ def test_a_network_with_no_investment_cost_charges_none() -> None:
     assert network.find_part_year_investment() is None
 
 
-def test_a_framework_with_no_money_weighting_charges_no_part_of_a_year() -> None:
-    network = _build_investing_network("Unweighted")
-
-    assert network.find_part_year_investment() is None
-
-
 def _is_zero_refused(network: NetworkModel) -> bool:
     try:
         network.validate_money_weighting()
     except InvalidSnapshotWeightingsError:
         return True
     return False
+
+
+def test_a_framework_with_no_money_weighting_gets_no_money_rule() -> None:
+    network = _build_investing_network("Unweighted")
+
+    assert network.find_part_year_investment() is None
+    assert not _is_zero_refused(network)
 
 
 def test_the_money_rules_read_the_weighting_the_framework_names() -> None:

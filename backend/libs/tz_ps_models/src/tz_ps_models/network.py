@@ -838,9 +838,10 @@ class NetworkModel(NamedModel):
         year and a component holds its ``part_year_cost_attribute``, which the solve then
         charges for those hours only. None unless the framework declares both."""
         framework = self._find_framework()
-        name = None if framework is None else framework.money_weighting_name
-        cost = None if framework is None else framework.part_year_cost_attribute
-        if name is None or cost is None:
+        if framework is None or (name := framework.money_weighting_name) is None:
+            return None
+        cost = framework.part_year_cost_attribute
+        if cost is None:
             return None
         hours = sum(self.build_snapshot_weightings()[name])
         if hours >= HOURS_IN_A_YEAR or math.isclose(hours, HOURS_IN_A_YEAR):
@@ -859,10 +860,9 @@ class NetworkModel(NamedModel):
         where the framework refuses one. A network may hold one, so only a solve makes this
         check."""
         framework = self._find_framework()
-        if framework is None or not framework.is_zero_money_weighting_refused:
+        if framework is None or (name := framework.money_weighting_name) is None:
             return
-        name = framework.money_weighting_name
-        if name is None:
+        if not framework.is_zero_money_weighting_refused:
             return
         held = self.build_snapshot_weightings()[name]
         if problems := list_zero_weighting_problems(name, held, self.timesteps):
