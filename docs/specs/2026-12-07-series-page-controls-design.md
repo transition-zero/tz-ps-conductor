@@ -14,25 +14,28 @@ Mockups: option B on the design canvas `https://claude.ai/artifact/TvnXjge91B48f
    a button showing only the attribute's name. Its list shows names only, with no counts.
    At the right: the count of the attribute's series (`1,944 series`), then **Import a
    sheet** (primary, filled) and **Download CSV** (primary, outlined).
-2. **Filter row.** One white bar that grows to fill the row: a search icon and the name box,
-   a divider, a chip per filter set, **Add filter**, and **Clear** at the bar's right end,
-   shown only once a name or a filter is set. To the bar's right: the pager, `1–8 of 1,210`
-   with its previous and next buttons, without the type's noun.
+2. **Filter row.** One white bar that grows to fill the row: a chip per filter set,
+   **Add filter**, and **Clear** at the bar's right end, shown only once a filter is set.
+   There is no always-shown name box. To the bar's right: the pager, `1–8 of 1,210` with
+   its previous and next buttons, without the type's noun. The pager reserves the width of
+   its widest label, so the bar does not resize while paging.
 3. **Chart card header.** The attribute name and the date range, unchanged.
 
 ## Building a filter
 
-- With nothing set the bar holds the name box and Add filter.
-- Add filter opens a menu of the fields the page filters on today: **Series** (on input
-  attributes) and each filterable field. A field already used leaves the menu.
+- With nothing set the bar holds only Add filter.
+- Add filter opens a menu that lists **Name contains** (the `name` param, a substring) and
+  **Name is** (the `component` param, an exact name) first, then **Series** (on input
+  attributes) and each filterable field. Both name filters may be set at once. A filter
+  already used leaves the menu.
 - Picking a field adds its chip and opens its values at once: a checklist of the field's
   keys (the labels the current filters use: Not set, Yes, No), or for Series the choice of
   with or without a series.
 - A chip reads `<field> is <values>` (`Series` reads `with a series` / `without a series`).
   Clicking it reopens its values; its × removes the filter. A chip whose values are all
   cleared is removed when its picker closes.
-- Clear removes the name and every filter, as Clear filters does today.
-- The URL search keeps its current shape (`name`, `filter`, `series`), so links still open.
+- Clear removes every filter, the name filters included.
+- The URL search keeps its current shape (`name`, `component`, `filter`, `series`), so links still open.
 
 ## Actions
 
