@@ -9,11 +9,13 @@ test at each target. One machine made them all, an Apple M-series Mac with other
 Each script command is `uv run python ci_scripts/measure_series_save.py report elec.nc` with
 the options named.
 
-- The save, import, store, file and read figures: `--targets 32,8,6,4,1`. This command ran
-  a revision of the script that had no grouped chart read, so its read tables hold five
-  reads and not six.
+- The save, import, store, file and read figures: `--targets 32,8,6,4,1`.
 - The paired read table: `--targets 32,6 --read-repeats 9`.
 - The first save after the target changes: `--targets 6 --import-megabytes 32`.
+
+The first three ran a revision of the script that had no grouped chart read, so each of
+their read tables holds one read fewer than the committed script measures. The paired
+table also leaves out the index read after the saves, which that run measured.
 - The grouped chart read, and every other read again, on the committed script:
   `--targets 32,8,6,4,1`. It reached the first four targets before a two-hour limit stopped
   it.
@@ -73,18 +75,19 @@ the time a read takes.
 measured target from 32 MB down to 5 MB keeps the limit, and 4 MB is the only measured
 target that breaks it. Nothing measures a target between two measured ones, and the cost
 does not fall as the target falls, so nothing here says where the limit starts to fail.
-Among the measured targets that keep it, a smaller one
-writes fewer bytes for a sheet that reaches part of a partition, and 6 MB is the smallest
-this change takes. 6 MB holds 19.2 bytes for each value against the 24 the test allows.
-5 MB passes too, at 19.5 bytes, and nothing here measures what its saves write. Taking 5 MB
-would put the shipped number one measured step from the jump of 8 bytes at 4 MB, which
-nothing explains.
+Among the measured targets that keep it, a smaller one writes fewer bytes for a sheet that
+reaches part of a partition, and 6 MB is the smallest this change takes. 6 MB holds 19.2
+bytes for each value against the 24 the test allows. 5 MB passes too, at 19.5 bytes, and
+nothing here measures what its saves write. Taking 5 MB would put the shipped number one
+measured step from the jump of 8 bytes at 4 MB, which nothing explains.
 
 **A second bound is the import's own layout, and it holds only for a write that copies
 nothing.** Such a write, which an import is, gives DuckDB one million values at a time,
 `PART_VALUE_COUNT`. It writes a file for each part (`_series_view._write_group`).
-`PART_VALUE_COUNT * BYTES_PER_VALUE` is 8,000,000 bytes. Above that target, an imported
-group of about the mean size lands in two files, a full one and a small one. A save does
+`PART_VALUE_COUNT * BYTES_PER_VALUE` is 8,000,000 bytes. A target above that leaves room
+for a group of more than one part, and on this network the mean group at 8 MB takes two
+files, a full one and a small one. Whether it does depends on the partition: a group count
+is rounded up, so a partition can hold groups under one part at any target. A save does
 not work this way. It copies the unchanged series of each group it rewrites through one
 partitioned `COPY` (`_series_codec.py`), which decides the file count itself. This
 bound is a reason not to go above 8,000,000 bytes. It does not choose 6 MB.
@@ -119,12 +122,12 @@ machine's load than about the files.
 | 1 MB | 200 | 4.59 s | 170 | 349 | 120.9 MB | 122.3 MB |
 
 The groups, files and parquet bytes come from a tree diff of the two commits, and a file
-the save rewrote with the bytes it already held is in none of them. The groups column counts
-the distinct groups those files belong to. Store growth is measured apart from them, as the
-size of the `.git` directory before and after the save. A save wrote one file for each group
-it rewrote until it rewrote more than about 100, which is why the 4 MB and 1 MB rows at 200
-generators hold more files than groups. **A save over more than 100 groups can split them**
-below measures that.
+the save rewrote with the bytes it already held is in none of them. The groups column
+counts the distinct groups those files belong to. Store growth is measured apart from
+them, as the size of the `.git` directory before and after the save. Up to 84 groups a
+save wrote one file for each group, and at 112 it wrote more files than groups, which is
+why the 4 MB and 1 MB rows at 200 generators do. **A save over more than 100 groups can
+split them** below measures that.
 
 The import and the whole store:
 
@@ -168,11 +171,13 @@ at all.
 
 ### What a read holds
 
-The test reads a whole version into arrays twice, once of 115 series and once of 1,142,
-each of 8,760 timesteps, in a child process of its own. Each child reports its peak RSS less
-the RSS it started with. The test subtracts the small read's growth from the large read's
-and divides by the values between them, and it reports the median of three such pairs. That
-figure, in bytes for each added value:
+The test writes a synthetic network and reads the whole version back into arrays, twice,
+once of 115 series and once of 1,142, each of 8,760 timesteps, in a child process of its
+own. Each child takes its baseline RSS after it has built the warehouse, warmed up and
+collected garbage, and reports its sampled peak beside it. The test subtracts the small
+read's growth from the large read's, divides by the values between them, and reports the
+median of three such pairs. The figures are therefore the fixture's own layout at that
+target, in bytes for each added value:
 
 | Target | GIT | NON_VERSIONED |
 | --- | --- | --- |
@@ -201,14 +206,16 @@ Four limits of this evidence.
    4 MB shows the cost does not move the same way at every target.
 2. The test imports and then reads, so these figures are for the layout an import leaves.
    No figure covers the fragmented layout of the section below.
-3. One run of the memory test in a Linux container would close that gap. It costs a copy
-   of the repository and a `uv sync` for Linux, which is about 20 minutes, and it measures
-   a container's accounting rather than the CI runner's. Nobody has run it.
+3. One run of the memory test in a Linux container would add one Linux figure. It costs a
+   copy of the repository and a `uv sync` for Linux, which is about 20 minutes, and it
+   measures a container's accounting rather than the CI runner's, so it would leave Windows
+   and both runners unmeasured. Nobody has run it.
 4. The memory tests run nightly and not on a pull request (owner, 2026-11-05).
    `backend-tests.yml` runs them only for a caller that passes `memory: true`, which the
    nightly does, on Linux, Windows and macOS. This branch's CI therefore reads none of
-   these figures. The nightly jobs are the first to run the test on the 6 MB layout, and they
-   prove that the limit holds on each system, never what the figure is.
+   these figures. The nightly jobs are the first to run the test on the 6 MB layout, and each
+   proves only that its own runner keeps the limit on this fixture, never what the figure
+   is.
 
 ### What each read costs
 
@@ -284,9 +291,12 @@ values both run before the timers that follow the saves. The grouped chart has o
 more than the others on the import's layout, because the carrier search runs the chosen
 query there. It has none after the saves, because that search runs once.
 
-**No read is more than 93 ms slower at 6 MB than at 32 MB, and that 93 ms is 3 percent of
-the read.** The two chart reads carry it, and every pair of figures below comes from one
-command, so the two sides of each share a machine and a layout.
+**No median in the tables above is more than 93 ms slower at 6 MB than at 32 MB, and that
+93 ms is 3 percent of the read.** The two chart reads carry it. Both sides of every pair
+below come from one command, so they share this machine and one procedure. A command takes
+its targets one after another in a child process each, so nothing holds the machine's load
+equal between the two sides, and the layouts differ by the file counts this change is
+about.
 
 - The Visualisation tab's grouped chart, read on the layout the import leaves, takes
   2.729 s at 32 MB against 2.822 s at 6 MB. That is the 93 ms. Its three runs on each side
@@ -340,10 +350,10 @@ than 258.5 MB, and two chart reads measure about 3 percent slower.
 
 ### Every target answers the same values
 
-Each target holds 75,537,480 values in 8,623 series. The script reads every value of the
-generator partition back, in the order of the component names, and hashes them. All five
-targets answer the same digest, `ea968c1c65206346`, and so does the same import and the
-same saves on the `NON_VERSIONED` backend:
+The generator partition holds 75,537,480 values in 8,623 series at every target. The
+script reads every one of them back, in the order of the component names, and hashes them.
+All five targets answer the same digest, `ea968c1c65206346`, and so does the same import
+and the same saves on the `NON_VERSIONED` backend:
 
 | Target | GIT | NON_VERSIONED |
 | --- | --- | --- |
@@ -355,26 +365,33 @@ same saves on the `NON_VERSIONED` backend:
 
 Two digests are comparable when the two runs took the same file and the same sheet
 sequence, which is how the upgrade below is compared against this table. A different sheet
-sequence stores different values and digests differently. A read therefore answers the same
-values for the same series in the same order, at every file count, and on either backend
-that stores parquet. Two bounds on that. The digest covers the generator partition alone,
-and it is taken after the last sheet, so for a value that a sheet wrote it proves only the
-last write. The 600 values the four sheets write are the only ones in that class, out of
-75,537,480. A chart over the whole
-partition answers 4474956405.4778 to 4474956405.4781. Those last digits differ because a sum
-over more files adds the same numbers in another order. That is why the digest, and not
-the sum, is the check.
+sequence stores different values and digests differently. A read therefore answers the
+same values for the same series in the same order, at every file count, and on either
+backend that stores parquet. Three bounds on that. The digest covers the generator
+partition alone. It is taken after the last sheet, so for a value that a sheet wrote it
+carries only the last write, and the four sheets write 600 distinct values of the
+75,537,480, in 687 assignments. And it compares two runs against each other, not either
+run against a value the document states, so it shows that two layouts answer alike and not
+that either is right. A chart over the whole partition answers 4474956405.4778 to
+4474956405.4781. Those last digits differ because a sum over more files adds the same
+numbers in another order. That is why the digest, and not the sum, is the check.
 
 ## The first save after the target changes
 
-A save carries a parent's file only when the parent's stored group count is the count the
-new target asks for (`_series_carry.build_carry_plan`). `calculate_group_count` caps the
-count at the partition's series count, so a partition already at that cap under both
-targets keeps its count and carries as before. Every other partition large enough to hold
-more than one group at the new target changes its count, and a partition whose files carry
-no group in their names is written whole as well. Every partition whose count changes does
-not carry. The first series save on a network stored under the old target rewrites each of
-those whole, once.
+`_series_carry.build_carry_plan` decides what a save keeps, and a change of the target
+reaches one of its checks: a partition laid out in groups carries only when its stored
+count is the count the new target asks for, and its stored groups are the groups the new
+plan assigns. The plan's other checks do not move with the target. They are the same series
+in the partition, each of the same length, and no series of the document long enough to
+move into a file.
+
+Two kinds of partition therefore carry through the change. One is a partition already at
+the cap `calculate_group_count` puts on the count, its series count, under both targets.
+The other is a partition stored before #2969, whose files hold no group in their names:
+`holds_no_group_file` makes it one carry unit of its own, so a save that changes none of
+its series keeps its files whatever the target says. Every other partition large enough for
+more than one group at the new target changes its count and does not carry. The first
+series save on a network stored under the old target rewrites each of those whole, once.
 
 Measured by importing `elec.nc` under the old 32 MB target and saving under the new 6 MB
 one. A sheet of one generator took 9.78 s. It rewrote all 143 groups as 1,242 files and
@@ -419,15 +436,17 @@ groups by the hash. A later save reaches the limit only when one sheet changes m
 groups, and a save that changes a partition's series or their lengths rewrites that
 partition whole.
 
-**No save of one partition of this network can pass the limit.** At 6 MB its largest
-partition holds 97 groups, under DuckDB's 100. Only the first save after the upgrade,
-which rewrites every partition whose group count changes, or a sheet that reaches more
-than 100 groups over several partitions, passes the limit.
+**No save of one partition of this network as it stands can pass the limit.** At 6 MB its
+largest partition holds 97 groups, under DuckDB's 100, and a save that adds series to that
+partition would raise the count. Past that, the limit is reached only by the first save
+after the upgrade, which rewrites every partition whose group count changes, or by a sheet
+that reaches more than 100 groups over several partitions.
 
 **A split group stays split.** A save carries a group as it is stored, several files and
-all (`is_laid_out_in_groups` accepts them). Only a save that changes one of that group's
-series writes it again as one file. A partition nobody edits therefore keeps its split files
-for good. After the save measured above, `Load/p_set` holds 1,083 files for 34 groups and
+all (`is_laid_out_in_groups` accepts them). It is written again as one file only by a save
+that changes one of that group's series, or by one that rewrites the whole partition because
+it fails another of the carry checks above. A partition nobody edits therefore keeps its
+split files for good. After the save measured above, `Load/p_set` holds 1,083 files for 34 groups and
 `StorageUnit/inflow` 53 for 12.
 
 A read of such a partition costs about 40 percent more. After the four saves of the
@@ -497,8 +516,8 @@ lives. To measure a target again:
 - A read difference of about 60 ms or less on a single-series read. Two commands measured
   the same such read 56 ms apart, and three runs of it spanned 66 ms, so no table above
   separates a gap that size from the machine.
-- The git store still grows at every save, because each rewritten file is a new blob. This
-  change makes the file smaller, not the blob reusable.
+- The git store still grows by each rewritten file whose bytes are new, because that file
+  is a new blob. This change makes the file smaller, not the blob reusable.
 - No upper bound on how many groups one partition is split into. The count rises with the
   partition's value count and is bounded only by its series count, so a larger partition
   holds more groups until that cap. A cap of its own belongs with the first network that

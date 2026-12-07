@@ -30,9 +30,9 @@ test. ``docs/specs/2026-12-06-smaller-series-files-design.md`` holds the measure
 
 BYTES_PER_VALUE = 8
 """The width of one float64 value, which is what the target counts. A stored file holds
-fewer bytes than that, because ZSTD compresses it. Only the group count reads this, so a
-file of another size loses nothing. A file carries the count it was written under, so a save
-never reads a stored file as a group of a count that it did not come from."""
+fewer bytes than that, because ZSTD compresses it. A file carries the count it was written
+under, so a save never reads a stored file as a group of a count that it did not come
+from."""
 
 _Pair = tuple[str, str]
 

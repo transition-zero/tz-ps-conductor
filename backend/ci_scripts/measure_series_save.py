@@ -3,9 +3,9 @@
 Usage:
 
 - ``measure_series_save.py report <file> [--targets 32,8,6,4,1] [--generators 1,5,23,200]``
-  runs ``run`` for each target in a child process of its own, then ``digest`` for each
-  target on the non-versioned backend, and prints one Markdown report. ``--git-only``
-  leaves the second pass out.
+  takes each target in turn, running ``run`` in a child process of its own and then
+  ``digest`` in another on the non-versioned backend, and prints one Markdown report.
+  ``--git-only`` leaves each second child out.
 - ``measure_series_save.py run <file> --target-megabytes M`` imports the file, reads the
   six reads the import's layout answers, saves each sheet, reads the seven reads again,
   and prints one JSON object.
@@ -37,6 +37,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 import statistics
 import subprocess
@@ -48,7 +49,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from tz_ps_datawarehouse import (
     StorageConfig,
@@ -85,16 +86,18 @@ _NETWORK = "measured"
 class SeriesSelection:
     url_token: str
     attribute: str
-    chart_expression: str
+    chart_formula: str
+    """What the chart draws for one component, which a chart read then sums."""
 
 
-_GENERATORS = SeriesSelection("generators", "p_max_pu", "sum(Generator.p_nom * Generator.p_max_pu)")
-_LOADS = SeriesSelection("loads", "p_set", "sum(Load.p_set)")
+_GENERATORS = SeriesSelection("generators", "p_max_pu", "Generator.p_nom * Generator.p_max_pu")
+_LOADS = SeriesSelection("loads", "p_set", "Load.p_set")
 _DEFAULT_TARGET_MEGABYTES = (32, 8, 6, 4, 1)
 _DEFAULT_GENERATOR_COUNTS = (1, 5, 23, 200)
 _DEFAULT_CHANGED_VALUES = 3
 _DEFAULT_READ_REPEATS = 3
 _MEGABYTE = 1024 * 1024
+_Number = TypeVar("_Number", int, float)
 _DIGEST_BATCH = 200
 """How many series one read of the digest holds at once, which bounds its memory."""
 
@@ -244,15 +247,25 @@ def build_report(measured: Measured) -> str:
 
 
 def _parse_targets(given: str) -> tuple[float, ...]:
-    return tuple(_parse_positive_float(target) for target in given.split(",") if target)
+    return _validate_is_not_empty(
+        tuple(_parse_positive_float(target) for target in given.split(",") if target), given
+    )
 
 
 def _parse_counts(given: str) -> tuple[int, ...]:
-    return tuple(_parse_positive_int(count) for count in given.split(",") if count)
+    return _validate_is_not_empty(
+        tuple(_parse_positive_int(count) for count in given.split(",") if count), given
+    )
+
+
+def _validate_is_not_empty(found: tuple[_Number, ...], given: str) -> tuple[_Number, ...]:
+    if not found:
+        raise argparse.ArgumentTypeError(f"{given!r} names no value")
+    return found
 
 
 def _parse_positive_int(given: str) -> int:
-    """A count of zero or less would slice the generators from the end, or median no run."""
+    """A sheet of no generators writes nothing, and no read repeat medians an empty list."""
     found = int(given)
     if found < 1:
         raise argparse.ArgumentTypeError(f"{given} must be 1 or more")
@@ -260,9 +273,10 @@ def _parse_positive_int(given: str) -> int:
 
 
 def _parse_positive_float(given: str) -> float:
+    """A target under one byte would divide by zero where the group count is worked out."""
     found = float(given)
-    if found <= 0:
-        raise argparse.ArgumentTypeError(f"{given} must be above zero")
+    if not math.isfinite(found) or int(found * _MEGABYTE) < 1:
+        raise argparse.ArgumentTypeError(f"{given} must be a finite size of one byte or more")
     return found
 
 
@@ -442,7 +456,7 @@ def _build_bytes_text(count: int) -> str:
 
 
 def _measure(arguments: argparse.Namespace) -> dict[str, Any]:
-    imported_at = _build_import_megabytes(arguments)
+    imported_at = _parse_import_megabytes(arguments)
     counts = arguments.generators
     with _open_project(WarehouseKind.GIT) as (project, warehouse, root):
         imported = _measure_import(warehouse, root, arguments.file, imported_at)
@@ -470,7 +484,7 @@ def _measure(arguments: argparse.Namespace) -> dict[str, Any]:
 def _measure_digest(arguments: argparse.Namespace) -> dict[str, Any]:
     kind = WarehouseKind[arguments.warehouse.upper()]
     counts = arguments.generators
-    imported_at = _build_import_megabytes(arguments)
+    imported_at = _parse_import_megabytes(arguments)
     with _open_project(kind) as (project, warehouse, _):
         _set_target(imported_at)
         _import_network(warehouse, arguments.file)
@@ -519,16 +533,16 @@ def _set_target(megabytes: float) -> None:
     _series_files.TARGET_FILE_BYTES = int(megabytes * _MEGABYTE)
 
 
-def _build_import_megabytes(arguments: argparse.Namespace) -> float:
+def _parse_import_megabytes(arguments: argparse.Namespace) -> float:
     given = arguments.import_megabytes
     return float(arguments.target_megabytes if given is None else given)
 
 
 def _read_chart_number(project: Project, selection: SeriesSelection) -> float:
-    answered = project.read_grouped_values(_NETWORK, _build_query(selection))
+    answered = project.read_grouped_values(_NETWORK, _build_chart_query(selection))
     found = answered.series[0].values[0]
     if found is None:
-        raise RuntimeError(f"{selection.chart_expression} answered no number")
+        raise RuntimeError(f"{selection.chart_formula} answered no number")
     return float(found)
 
 
@@ -648,12 +662,12 @@ def _measure_one_save(
         seconds=seconds,
         store_growth_bytes=_read_store_bytes(root) - before_bytes,
         parquet_files_rewritten=len(rewritten),
-        parquet_groups_rewritten=_count_groups_written(rewritten),
+        parquet_groups_rewritten=_calculate_groups_written(rewritten),
         parquet_bytes_rewritten=sum(sizes.get(path, 0) for path in rewritten),
     )
 
 
-def _count_groups_written(paths: Sequence[str]) -> int:
+def _calculate_groups_written(paths: Sequence[str]) -> int:
     """A group written as several files counts once, so a file count above this is a split."""
     groups = set()
     for path in paths:
@@ -684,7 +698,8 @@ def _measure_reads(
 def _build_reads(project: Project, plan: ReadPlan) -> dict[str, Callable[[], Any]]:
     oldest = min(project.list_versions(_NETWORK), key=lambda version: version.version_number)
     loads = _list_names(project, _LOADS)
-    grouped = _build_grouped_read(project, plan.grouped_chart)
+    chart = plan.grouped_chart
+    grouped = None if chart is None else _build_grouped_read(project, chart)
     return {
         "one_series": lambda: _read_one_series(project, _GENERATORS, plan.names[0], None),
         "series_index": lambda: project.get_series_index(_NETWORK),
@@ -698,9 +713,7 @@ def _build_reads(project: Project, plan: ReadPlan) -> dict[str, Callable[[], Any
     }
 
 
-def _build_grouped_read(project: Project, chart: GroupedChart | None) -> Callable[[], Any] | None:
-    if chart is None:
-        return None
+def _build_grouped_read(project: Project, chart: GroupedChart) -> Callable[[], Any]:
     query = _build_carrier_chart_query(chart.carrier)
     return lambda: project.read_grouped_values(_NETWORK, query)
 
@@ -717,8 +730,7 @@ def _find_grouped_chart(project: Project) -> GroupedChart | None:
 
 
 def _list_carriers_by_size(project: Project) -> list[tuple[str, int]]:
-    """Each carrier the generators hold, with its generator count, the largest first. A
-    count of a filter reads the filter's keys and no series values."""
+    """A count over a filter reads the filter's keys and no series values."""
     answered = project.read_grouped_values(_NETWORK, _build_carrier_count_query())
     counted = zip(answered.keys[0].values, answered.series[0].values, strict=True)
     found = [(int(count or 0), carrier) for carrier, count in counted if carrier is not None]
@@ -735,7 +747,7 @@ def _build_carrier_count_query() -> ValueQuery:
 
 def _build_carrier_chart_query(carrier: str) -> ValueQuery:
     return ValueQuery(
-        expression=_GENERATORS.chart_expression.removeprefix("sum(").removesuffix(")"),
+        expression=_GENERATORS.chart_formula,
         group_by=(_CARRIER,),
         filter=ValueFilter(
             component_type="Generator",
@@ -765,10 +777,10 @@ def _read_one_series(
     return sum(len(chunk) for chunk in read.iterate_json())
 
 
-def _build_query(selection: SeriesSelection) -> ValueQuery:
+def _build_chart_query(selection: SeriesSelection) -> ValueQuery:
     """This query names no group, so it compiles to storage and keeps no cell limit, whatever
     the files hold."""
-    return ValueQuery(expression=selection.chart_expression)
+    return ValueQuery(expression=f"sum({selection.chart_formula})")
 
 
 def _measure_seconds(work: Callable[[], Any]) -> float:
