@@ -130,9 +130,14 @@ export function grouping(
 	);
 }
 
+// Groupings too fine for the card's short table; the tab still offers them.
+const LEFT_OFF_CARD = new Set([BY_COMPONENT, "bus0", "bus1"]);
+
 export function cardGroupings(measureKeys: readonly string[]) {
 	const first = grouping(measureKeys, undefined);
-	return [...new Set([first, BY_COMPONENT_TYPE, ...measureKeys, BY_COMPONENT])];
+	return [...new Set([first, BY_COMPONENT_TYPE, ...measureKeys])].filter(
+		(key) => !LEFT_OFF_CARD.has(key),
+	);
 }
 
 /** The keys a grouping reads by: a component is named within its type. */

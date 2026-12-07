@@ -496,6 +496,12 @@ msgstr "{0} no longer exists."
 msgid "{0} of {1}"
 msgstr "{0} of {1}"
 
+#. placeholder {0}: props.label
+#. placeholder {1}: props.name
+#: src/features/statistics/measure-series-card.tsx
+msgid "{0} of {1} over time"
+msgstr "{0} of {1} over time"
+
 #. placeholder {0}: i18n.number(count.set)
 #. placeholder {1}: i18n.number(count.total)
 #: src/features/component-panel/grouped-fields.tsx
@@ -1315,7 +1321,7 @@ msgstr "{label} · {words}"
 msgid "{label} ({numbered})"
 msgstr "{label} ({numbered})"
 
-#: src/features/statistics/built-in-table.tsx
+#: src/features/statistics/measure-series-card.tsx
 msgid "{label} ({unit})"
 msgstr "{label} ({unit})"
 
@@ -1388,6 +1394,10 @@ msgstr "{label} not"
 #: src/features/components/value-editor.tsx
 msgid "{label} of {component}"
 msgstr "{label} of {component}"
+
+#: src/features/statistics/measure-series-card.tsx
+msgid "{label} of {name}"
+msgstr "{label} of {name}"
 
 #: src/features/visualisation/chart-filters.tsx
 msgid "{label} operator"
@@ -3805,6 +3815,7 @@ msgstr "Could not read the series to save."
 #: src/features/series/copy-series-dialog.tsx
 #: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
+#: src/features/statistics/measure-series-card.tsx
 msgid "Could not read the series."
 msgstr "Could not read the series."
 
@@ -5207,15 +5218,6 @@ msgstr "From calendar"
 #: src/components/chart/time-window.tsx
 msgid "From month"
 msgstr "From month"
-
-#: src/features/statistics/statistics-card.tsx
-msgid "From the solve"
-msgstr "From the solve"
-
-#. placeholder {0}: i18n.number(number)
-#: src/features/statistics/statistics-card.tsx
-msgid "From the solve of v{0}"
-msgstr "From the solve of v{0}"
 
 #: src/components/chart/time-window.tsx
 msgid "From time"
@@ -6646,7 +6648,6 @@ msgstr "No constraints."
 msgid "No custom constraints."
 msgstr "No custom constraints."
 
-#: src/features/statistics/custom-statistics-summary.tsx
 #: src/features/statistics/custom-statistics.tsx
 msgid "No custom statistics"
 msgstr "No custom statistics"
@@ -6827,6 +6828,10 @@ msgstr "No values"
 msgid "No values on this network."
 msgstr "No values on this network."
 
+#: src/features/statistics/measure-series-card.tsx
+msgid "No values over time."
+msgstr "No values over time."
+
 #: src/features/mcp-chart/mcp-chart-view.tsx
 msgid "No values to draw."
 msgstr "No values to draw."
@@ -6940,6 +6945,7 @@ msgstr "Not saved"
 #: src/features/component-panel/panel-control.tsx
 #: src/features/networks/network-facts.tsx
 #: src/features/series/series-page-filters.tsx
+#: src/features/statistics/built-in-table.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Not set"
 msgstr "Not set"
@@ -10375,11 +10381,6 @@ msgstr "v{0} · {1}"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "v{0} · Current · {1}"
 msgstr "v{0} · Current · {1}"
-
-#. placeholder {0}: i18n.number(readOnly.version_number)
-#: src/features/statistics/statistics-card.tsx
-msgid "v{0} · read only"
-msgstr "v{0} · read only"
 
 #. placeholder {0}: i18n.number(current.data.version_number)
 #. placeholder {1}: i18n.number(current.data.version_number)
