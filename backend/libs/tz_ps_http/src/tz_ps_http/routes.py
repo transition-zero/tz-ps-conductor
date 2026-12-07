@@ -72,7 +72,6 @@ from tz_ps_models import (
     FilterCondition,
     FilterOperator,
     Framework,
-    GroupedValues,
     GroupLimit,
     HeldSeries,
     ImportOutcome,
@@ -200,7 +199,8 @@ from tz_ps_conductor.dependencies import (
     get_object_store,
     get_parsed_networks,
     get_planned_reads,
-    get_read_limiter,
+    get_read_budget,
+    get_read_limits,
     get_workflow_run_store,
 )
 from tz_ps_conductor.errors import (
@@ -214,11 +214,12 @@ from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesVa
 from tz_ps_conductor.parsed_networks import ParsedNetworks
 from tz_ps_conductor.planned_reads import PlannedReads
 from tz_ps_conductor.project import run_in_project
+from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_read import NetworkSeriesRead
 from tz_ps_conductor.update_check import UpdatesConfig, find_newer_release
-from tz_ps_conductor.value_queries import PlannedRead
+from tz_ps_conductor.value_queries import PlannedRead, PlannedValues
 from tz_ps_conductor.version_comparison import (
     ComparedComponent,
     ComparedSeries,
@@ -356,12 +357,15 @@ def build_projects_dependency(
     staging_space: SeriesStagingSpaceDep,
     parsed_networks: Annotated[ParsedNetworks, Depends(get_parsed_networks)],
     planned_reads: Annotated[PlannedReads[PlannedRead], Depends(get_planned_reads)],
+    read_limits: Annotated[ReadLimits, Depends(get_read_limits)],
 ) -> ProjectFactory:
-    return Project.build_factory(warehouse, staging_space, parsed_networks, planned_reads)
+    return Project.build_factory(
+        warehouse, staging_space, parsed_networks, planned_reads, read_limits
+    )
 
 
 ProjectsDep = Annotated[ProjectFactory, Depends(build_projects_dependency)]
-ReadLimiterDep = Annotated[anyio.CapacityLimiter, Depends(get_read_limiter)]
+ReadBudgetDep = Annotated[ReadBudget, Depends(get_read_budget)]
 ImportStoreDep = Annotated[ImportStore, Depends(get_import_store_dependency)]
 ImportStagingSpaceDep = Annotated[ImportStagingSpace, Depends(get_import_staging_space_dependency)]
 ImportExecutorDep = Annotated[ImportExecutor, Depends(get_import_executor_dependency)]
@@ -1119,16 +1123,20 @@ async def query_network_values(
     name: NetworkNameSegment,
     body: schemas.ValueQuery,
     projects: ProjectsDep,
-    read_limiter: ReadLimiterDep,
+    read_budget: ReadBudgetDep,
     version: VersionQuery = None,
 ) -> Response:
     query = _build_value_query(body)
 
-    def read() -> GroupedValues:
-        return projects.get(project).read_grouped_values(name, query, version_id=version)
+    def read_plan() -> tuple[Project, PlannedValues]:
+        owner = projects.get(project)
+        return owner, owner.read_value_plan(name, query, version_id=version)
 
-    # Async, so a read waits for its slot holding no thread; a sync route would hold one.
-    grouped = await anyio.to_thread.run_sync(read, limiter=read_limiter)
+    owner, planned = await anyio.to_thread.run_sync(read_plan)
+    # Async, so a read waits for its bytes holding no thread; a sync route would hold one.
+    grouped = await read_budget.run_read(
+        planned.reservation_bytes, lambda: owner.read_planned_values(planned)
+    )
     written = Response(
         await anyio.to_thread.run_sync(write_grouped_values_json, grouped),
         media_type="application/json",

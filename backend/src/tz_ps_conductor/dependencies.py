@@ -15,7 +15,6 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar, cast
 
-import anyio
 import tz_ps_datawarehouse as datawarehouse
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
@@ -82,6 +81,7 @@ from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, con
 from tz_ps_conductor.network_file_formats import discover_network_file_formats
 from tz_ps_conductor.parsed_networks import ParsedNetworks
 from tz_ps_conductor.planned_reads import PlannedReads
+from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
 from tz_ps_conductor.root_lock import RootLock
 from tz_ps_conductor.series_patch import SeriesStagingSpace
 from tz_ps_conductor.telemetry import stop_telemetry
@@ -112,7 +112,8 @@ _persistence: Persistence | None = None
 _object_store: ObjectStore | None = None
 _parsed_networks: ParsedNetworks | None = None
 _planned_reads: PlannedReads[PlannedRead] | None = None
-_read_limiter: anyio.CapacityLimiter | None = None
+_read_limits: ReadLimits | None = None
+_read_budget: ReadBudget | None = None
 _root_lock: RootLock | None = None
 _network_file_formats: tuple[NetworkFileFormat, ...] | None = None
 
@@ -342,19 +343,27 @@ def get_planned_reads() -> PlannedReads[PlannedRead]:
         return _planned_reads
 
 
-def get_read_limiter() -> anyio.CapacityLimiter:
-    """One per process. A caller awaits a slot before a value query's storage reads, so
-    a read with no free slot waits without holding a thread."""
-    global _read_limiter
+def get_read_limits() -> ReadLimits:
+    global _read_limits
     with _lock:
-        if _read_limiter is None:
-            _read_limiter = build_read_limiter(get_config(StorageConfig))
-        return _read_limiter
+        if _read_limits is None:
+            _read_limits = build_read_limits(get_config(StorageConfig))
+        return _read_limits
 
 
-def build_read_limiter(storage: StorageConfig) -> anyio.CapacityLimiter:
-    slots = storage.read_memory_budget_bytes // storage.duckdb_memory_limit_bytes
-    return anyio.CapacityLimiter(max(1, slots))
+def build_read_limits(storage: StorageConfig) -> ReadLimits:
+    return ReadLimits(storage.read_memory_budget_bytes, storage.duckdb_memory_limit_bytes)
+
+
+def get_read_budget() -> ReadBudget:
+    """One per process. A value query waits here for its bytes before its storage reads, so
+    a read that does not fit waits without holding a thread."""
+    global _read_budget
+    limits = get_read_limits()
+    with _lock:
+        if _read_budget is None:
+            _read_budget = ReadBudget(limits.budget_bytes)
+        return _read_budget
 
 
 def get_series_staging_space() -> SeriesStagingSpace:
@@ -403,7 +412,7 @@ def get_export_space() -> ExportSpace:
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _object_store, _frameworks_discovered, _network_file_formats
-    global _parsed_networks, _planned_reads, _read_limiter
+    global _parsed_networks, _planned_reads, _read_limits, _read_budget
     with _lock:
         try:
             stop_runner()
@@ -419,7 +428,8 @@ def clear_dependencies() -> None:
                 _object_store = None
                 _parsed_networks = None
                 _planned_reads = None
-                _read_limiter = None
+                _read_limits = None
+                _read_budget = None
 
 
 def build_logging_config() -> LoggingConfig:
@@ -540,7 +550,11 @@ def _build_import_steps() -> ImportSteps:
     store = get_import_store()
     return NetworkImports(
         projects=Project.build_factory(
-            get_warehouse(), get_series_staging_space(), get_parsed_networks(), get_planned_reads()
+            get_warehouse(),
+            get_series_staging_space(),
+            get_parsed_networks(),
+            get_planned_reads(),
+            get_read_limits(),
         ),
         store=store,
         staging=get_import_staging_space(),
@@ -555,7 +569,11 @@ def build_network_exports(executor: ExportExecutor) -> NetworkExports:
 
     return NetworkExports(
         projects=Project.build_factory(
-            get_warehouse(), get_series_staging_space(), get_parsed_networks(), get_planned_reads()
+            get_warehouse(),
+            get_series_staging_space(),
+            get_parsed_networks(),
+            get_planned_reads(),
+            get_read_limits(),
         ),
         networks=get_warehouse().networks,
         store=get_export_store(),

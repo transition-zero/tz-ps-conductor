@@ -60,7 +60,7 @@ from tz_ps_models.expressions import (
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.errors import QueryTooLargeError, RunValuesNotHeldError
-from tz_ps_conductor.grouped_values import validate_read_size
+from tz_ps_conductor.read_limits import ReadLimits, calculate_read_numbers
 from tz_ps_conductor.series_patch import (
     SeriesChangeStaging,
     SeriesStagingSpace,
@@ -125,12 +125,13 @@ def build_derived_value_results(
     framework_name: str,
     values: VersionValues | None,
     read_aggregate: ReadCells,
+    limits: ReadLimits,
 ) -> tuple[DerivedValueResult, ...]:
     """Each derived value's cells, or the problem that leaves it with none; one problem
     never costs another derived value its cells. ``values`` None is a framework whose
     derived values cannot be calculated yet."""
     return tuple(
-        _build_result(index, held, framework_name, values, read_aggregate)
+        _build_result(index, held, framework_name, values, read_aggregate, limits)
         for index, held in enumerate(derived_values)
     )
 
@@ -141,6 +142,7 @@ def _build_result(
     framework_name: str,
     values: VersionValues | None,
     read_aggregate: ReadCells,
+    limits: ReadLimits,
 ) -> DerivedValueResult:
     if values is None:
         message = f"Derived values can't be calculated on {framework_name} yet."
@@ -148,7 +150,7 @@ def _build_result(
     try:
         expression = parse_derived_value(held.expression)
         return DerivedValueResult(
-            held, read_derived_value_cells(expression, values, read_aggregate)
+            held, read_derived_value_cells(expression, values, read_aggregate, limits)
         )
     except (ConstraintSyntaxError, ConstraintCheckError, DivisionByZeroError) as refusal:
         problem = ConstraintProblem(
@@ -165,7 +167,7 @@ def _build_result(
 
 
 def read_derived_value_cells(
-    expression: Expression, values: VersionValues, read_aggregate: ReadCells
+    expression: Expression, values: VersionValues, read_aggregate: ReadCells, limits: ReadLimits
 ) -> Cells:
     """``expression`` worked out where the version keeps its values, as one value for each
     component and each timestep.
@@ -180,7 +182,7 @@ def read_derived_value_cells(
     if isinstance(plan, UnsupportedPart):
         raise ConstraintCheckError(plan.reason, plan.position, plan.end)
     if plan.reduction is None:
-        validate_read_size(*calculate_grid_shape(plan))
+        limits.validate_read_size(calculate_read_numbers(*calculate_grid_shape(plan)))
     return read_expression_cells(plan, read_aggregate)
 
 
@@ -271,6 +273,7 @@ def build_reference_preview(
     framework_name: str,
     limit: int,
     read_aggregate: ReadCells,
+    limits: ReadLimits,
 ) -> tuple[int, tuple[tuple[str, str], ...], Cells | None, ConstraintProblem | None]:
     """The matches, the first ``limit`` of them, the cells of the first ``limit``
     components and timesteps where the mode reads a value, and the problem in its place.
@@ -298,7 +301,7 @@ def build_reference_preview(
     shown = tuple((first.component_type, name) for name in names[:limit])
     cells = None
     if isinstance(first, Quantity) and _has_value(first, mode, values):
-        cells = _build_first_cells(first, names[:limit], values, limit, read_aggregate)
+        cells = _build_first_cells(first, names[:limit], values, limit, read_aggregate, limits)
     return len(names), shown, cells, None
 
 
@@ -321,6 +324,7 @@ def _build_first_cells(
     values: VersionValues,
     limit: int,
     read_aggregate: ReadCells,
+    limits: ReadLimits,
 ) -> Cells:
     """Only the first components are read, by naming them in the selection."""
     if not is_one_name(quantity.filters):
@@ -336,7 +340,7 @@ def _build_first_cells(
                 ),
             ),
         )
-    cells = read_derived_value_cells(quantity, values, read_aggregate)
+    cells = read_derived_value_cells(quantity, values, read_aggregate, limits)
     weighting = cells.weighting
     return replace(
         cells,

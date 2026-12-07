@@ -4,7 +4,8 @@ answers it in storage, and the key values of the rows that plan answers."""
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
 from typing import NamedTuple
 
@@ -100,10 +101,10 @@ from tz_ps_conductor.grouped_values import (
     build_shared_groups,
     build_time_window,
     validate_answer_size,
-    validate_read_size,
     validate_value_query,
 )
 from tz_ps_conductor.planned_reads import PlannedReads
+from tz_ps_conductor.read_limits import ReadLimits, calculate_read_numbers
 
 _COUNT = "count"
 
@@ -128,21 +129,32 @@ _COMPARISONS = frozenset(
 ReadAggregate = Callable[[AggregatePlan], ExpressionAggregate]
 
 
-def read_grouped_values(
+def read_value_plan(
     stored: NetworkDocument,
     values: VersionValues,
     query: ValueQuery,
-    read_aggregate: ReadAggregate,
     plans: PlannedReads[PlannedRead],
-) -> GroupedValues:
+    limits: ReadLimits,
+) -> PlannedValues:
+    """Plans every formula of ``query`` against ``stored``, before storage reads anything,
+    and refuses a read or an answer too large to make."""
     validate_value_query(query)
     source = _Source(stored, values, plans)
-    if not query.expressions:
-        return _read_one_formula(source, query, read_aggregate)
+    formulas = tuple(
+        _build_planned_formula(source, alone, position)
+        for position, alone in _list_formula_queries(query)
+    )
+    numbers = sum(_calculate_formula_numbers(formula) for formula in formulas)
+    limits.validate_read_size(numbers)
+    return PlannedValues(source, query, formulas, limits.calculate_reservation_bytes(numbers))
+
+
+def read_grouped_values(planned: PlannedValues, read_aggregate: ReadAggregate) -> GroupedValues:
     answers = [
-        _read_one_of_several(source, query, position, read_aggregate)
-        for position in range(len(query.expressions))
+        _read_formula(planned.source, formula, read_aggregate) for formula in planned.formulas
     ]
+    if not planned.query.expressions:
+        return answers[0]
     keys, laid_out = build_shared_groups(
         [Groups(answer.time, answer.keys, answer.series) for answer in answers]
     )
@@ -195,24 +207,90 @@ class PlannedRead(NamedTuple):
         return plan is not None and not any(leaf.is_measure for leaf in plan.stored)
 
 
-def _read_one_of_several(
-    source: _Source, query: ValueQuery, position: int, read_aggregate: ReadAggregate
-) -> GroupedValues:
-    alone = replace(query, expression=query.expressions[position], expressions=())
+class _PlannedFormula(NamedTuple):
+    """One formula of a query. ``position`` is its place in ``expressions``, None for a
+    query of one formula, and ``planned`` None is a count of a filter, which reads no
+    formula."""
+
+    position: int | None
+    query: ValueQuery
+    planned: PlannedRead | None
+
+
+class PlannedValues(NamedTuple):
+    """A value query planned against one version, and the bytes its read holds while it
+    runs."""
+
+    source: _Source
+    query: ValueQuery
+    formulas: tuple[_PlannedFormula, ...]
+    reservation_bytes: int
+
+    @property
+    def record(self) -> NetworkRecord:
+        return self.source.stored.record
+
+
+def _list_formula_queries(query: ValueQuery) -> list[tuple[int | None, ValueQuery]]:
+    if not query.expressions:
+        return [(None, query)]
+    return [
+        (position, replace(query, expression=expression, expressions=()))
+        for position, expression in enumerate(query.expressions)
+    ]
+
+
+def _build_planned_formula(
+    source: _Source, query: ValueQuery, position: int | None
+) -> _PlannedFormula:
+    with _locate_formula(position):
+        if not query.expression and query.filter is not None:
+            return _PlannedFormula(position, query, None)
+        stored, values, plans = source
+        planned = plans.find_read(stored, query, lambda: _build_formula_plan(stored, values, query))
+        if planned.grouped is not None:
+            _validate_grouped_answer_size(planned.grouped, planned.query)
+        return _PlannedFormula(position, query, planned)
+
+
+@contextmanager
+def _locate_formula(position: int | None) -> Iterator[None]:
     try:
-        return _read_one_formula(source, alone, read_aggregate)
+        yield
     except InvalidFormulaError as refusal:
+        if position is None:
+            raise
         raise InvalidFormulaError(refusal.problems, f"expressions.{position}") from refusal
 
 
-def _read_one_formula(
-    source: _Source, query: ValueQuery, read_aggregate: ReadAggregate
+def _validate_grouped_answer_size(found: _GroupedRead, query: ValueQuery) -> None:
+    validate_answer_size(
+        _calculate_answer_groups(found, query), _calculate_answer_columns(found.plan, query)
+    )
+
+
+def _calculate_formula_numbers(formula: _PlannedFormula) -> int:
+    """The numbers this process holds for the formula's rows: none for a count of a filter,
+    one for a single aggregate, and the grouped read's arrays otherwise."""
+    planned = formula.planned
+    if planned is None:
+        return 0
+    if planned.grouped is None:
+        return 1
+    grouping = planned.grouped.plan.grouping
+    assert grouping is not None, "a grouped read carries its grouping"
+    return calculate_read_numbers(
+        grouping.count, _build_read_axis(planned.grouped.plan, grouping).width
+    )
+
+
+def _read_formula(
+    source: _Source, formula: _PlannedFormula, read_aggregate: ReadAggregate
 ) -> GroupedValues:
-    stored, values, plans = source
-    if not query.expression and query.filter is not None:
-        return _read_filter_count(stored, values, query)
-    planned = plans.find_read(stored, query, lambda: _build_formula_plan(stored, values, query))
-    return _read_planned(stored.record, planned, read_aggregate)
+    with _locate_formula(formula.position):
+        if formula.planned is None:
+            return _read_filter_count(source.stored, source.values, formula.query)
+        return _read_planned(source.stored.record, formula.planned, read_aggregate)
 
 
 def _read_filter_count(
@@ -527,9 +605,9 @@ def _find_grouped_plan(
     The formula states no reduction of its own here: the query reduces it, over the
     components of each group and then over time. Storage combines the components of a group
     and answers one row for each group and timestep, so the rows grow with the groups and
-    with the horizon, and ``validate_read_size`` bounds them. Where the query needs no row
-    for each timestep, ``_find_statement_reduction`` has storage reduce over time as well,
-    and the rows then grow with the groups alone.
+    with the horizon, and ``ReadLimits.validate_read_size`` bounds them. Where the query
+    needs no row for each timestep, ``_find_statement_reduction`` has storage reduce over
+    time as well, and the rows then grow with the groups alone.
 
     Each row also carries how many cells it counts and the part of it below zero, so a
     caller that folds several rows into one group still answers the mean of their cells
@@ -751,7 +829,7 @@ class _ReadAxis(NamedTuple):
     """The timesteps the answered arrays hold, and the horizon's weighting over those same
     timesteps. A statement that reads a time window answers that window alone, so the arrays
     hold no column for a timestep nothing read, and the request allocates what
-    ``validate_read_size`` counts.
+    ``ReadLimits.validate_read_size`` counts.
 
     ``offset`` is where the arrays start in the horizon, because the statement names each
     answered timestep by its place there. ``timestep_count`` is the horizon itself, which
@@ -810,10 +888,6 @@ def _read_answered(
     grouping = found.plan.grouping
     assert grouping is not None, "a grouped read carries its grouping"
     read = _build_read_axis(found.plan, grouping)
-    validate_answer_size(
-        _calculate_answer_groups(found, query), _calculate_answer_columns(found.plan, query)
-    )
-    validate_read_size(grouping.count, read.width)
     answered = _build_empty_answer(query, grouping.count, read.width)
     for plan in _build_bucket_slices(found.plan):
         _set_cells(answered, _read_aggregate(plan, read_aggregate).cells, read)

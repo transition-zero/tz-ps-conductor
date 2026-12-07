@@ -18,7 +18,7 @@ from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys
 
 import tz_ps_conductor.network as network_module
 from tests.support.waits import wait_until
-from tz_ps_conductor import grouped_values
+from tz_ps_conductor import dependencies
 from tz_ps_conductor.derived_value_results import build_network_values
 from tz_ps_conductor.errors import (
     DerivedValuesNotSupportedError,
@@ -28,6 +28,7 @@ from tz_ps_conductor.errors import (
 from tz_ps_conductor.expression_checks import has_result_reference
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
+from tz_ps_conductor.read_limits import BYTES_PER_HELD_NUMBER, ReadLimits
 
 _PROJECT: Final = "Demo"
 _NETWORK: Final = "wind"
@@ -327,7 +328,8 @@ def test_a_derived_value_too_large_to_read_leaves_the_others_their_cells(
     a derived value the language refuses does. The request does not fail, and the derived
     values beside it keep their numbers."""
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_READ_NUMBERS", 1)
+    largest_one = ReadLimits(1_000 + BYTES_PER_HELD_NUMBER, 1_000)
+    monkeypatch.setattr(dependencies, "_read_limits", largest_one)
     small = DerivedValue(name="one", expression="1")
     large = DerivedValue(name="each", expression="Generator.p_max_pu")
 

@@ -138,6 +138,7 @@ from tz_ps_conductor.network_file_formats import (
     validate_framework_has_a_reader,
 )
 from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
+from tz_ps_conductor.read_limits import ReadLimits
 from tz_ps_conductor.timestep_slices import build_kept_indices
 
 if TYPE_CHECKING:
@@ -572,7 +573,13 @@ class Network:
         # Before the result check, so that a misspelt attribute is refused as a name.
         validate_expression_names(parsed, self._model)
         self._validate_results_are_held(parsed, values, expression)
-        return read_derived_value_cells(parsed, values, self._build_held_reader(values))
+        return read_derived_value_cells(
+            parsed, values, self._build_held_reader(values), self._read_limits
+        )
+
+    @property
+    def _read_limits(self) -> ReadLimits:
+        return ReadLimits() if self._projects is None else self._projects.read_limits
 
     def _build_held_reader(self, values: VersionValues) -> ReadCells:
         if self._projects is None:

@@ -72,6 +72,7 @@ from tz_ps_conductor import (
 from tz_ps_conductor.dependencies import clear_dependencies, get_warehouse, start_runner
 from tz_ps_conductor.errors import InvalidValueQueryError
 from tz_ps_conductor.planned_reads import PlannedReads
+from tz_ps_conductor.read_limits import BYTES_PER_HELD_NUMBER, ReadBudget, ReadLimits
 
 _CONTRACT = yaml.safe_load(
     (REPOSITORY / "contracts" / "openapi" / "core-api.yaml").read_text(encoding="utf-8")
@@ -1879,7 +1880,7 @@ def test_a_group_for_each_component_with_no_time_key_answers_past_the_read_cap(
     """
     # Arrange
     generators, snapshots = 4, len(_SNAPSHOTS)
-    monkeypatch.setattr(grouped_values, "MAX_READ_NUMBERS", generators * snapshots - 1)
+    _set_largest_read(monkeypatch, generators * snapshots - 1)
     body = {"expression": _AVAILABLE, "group_by": ["component"]}
 
     # Act
@@ -2263,7 +2264,7 @@ def test_a_read_of_more_numbers_than_the_cap_is_refused_before_it_runs(
     cap refuses it before any statement runs."""
     # Arrange
     generators, snapshots = 4, len(_SNAPSHOTS)
-    monkeypatch.setattr(grouped_values, "MAX_READ_NUMBERS", generators * snapshots - 1)
+    _set_largest_read(monkeypatch, generators * snapshots - 1)
     answered = _record_statements(monkeypatch)
 
     # Act
@@ -2281,7 +2282,7 @@ def test_a_time_window_narrows_what_the_read_cap_counts(
     horizon. The same read the cap refuses unwindowed answers inside a window."""
     # Arrange
     generators, snapshots = 4, len(_SNAPSHOTS)
-    monkeypatch.setattr(grouped_values, "MAX_READ_NUMBERS", generators * snapshots - 1)
+    _set_largest_read(monkeypatch, generators * snapshots - 1)
     body = {"expression": _AVAILABLE, "group_by": ["time", "component"]}
 
     # Act
@@ -4366,7 +4367,7 @@ def test_buckets_narrow_what_the_read_cap_counts(
     bucket, and the cap counts those rather than the timesteps under them."""
     # Arrange
     generators, snapshots = 4, len(_SNAPSHOTS)
-    monkeypatch.setattr(grouped_values, "MAX_READ_NUMBERS", generators * snapshots - 1)
+    _set_largest_read(monkeypatch, generators * snapshots - 1)
     window = {"offset": 0, "limit": snapshots, "bucket_starts": [0, 2]}
 
     # Act
@@ -4526,10 +4527,20 @@ def _hold_storage_reads(monkeypatch: pytest.MonkeyPatch) -> _HeldReads:
     return held
 
 
-def _set_read_limit(monkeypatch: pytest.MonkeyPatch, slots: int) -> anyio.CapacityLimiter:
-    limiter = anyio.CapacityLimiter(slots)
-    monkeypatch.setattr(dependencies, "_read_limiter", limiter)
-    return limiter
+_DUCKDB_LIMIT_BYTES = 1_000_000
+"""The DuckDB limit a read reserves in these tests, far above what a test's few numbers
+add to it."""
+
+
+def _set_read_budget(monkeypatch: pytest.MonkeyPatch, total_bytes: int) -> ReadBudget:
+    budget = ReadBudget(total_bytes)
+    monkeypatch.setattr(dependencies, "_read_limits", ReadLimits(total_bytes, _DUCKDB_LIMIT_BYTES))
+    monkeypatch.setattr(dependencies, "_read_budget", budget)
+    return budget
+
+
+def _set_largest_read(monkeypatch: pytest.MonkeyPatch, numbers: int) -> None:
+    _set_read_budget(monkeypatch, _DUCKDB_LIMIT_BYTES + numbers * BYTES_PER_HELD_NUMBER)
 
 
 def _count_pool_threads(client: TestClient) -> float:
@@ -4540,19 +4551,19 @@ def _count_pool_threads(client: TestClient) -> float:
     )
 
 
-def test_no_more_reads_run_at_once_than_the_read_limit_and_a_further_read_waits_then_answers(
+def test_no_more_reads_run_at_once_than_the_read_budget_holds_and_a_further_read_waits(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
-    limiter = _set_read_limit(monkeypatch, 2)
+    budget = _set_read_budget(monkeypatch, 2 * _DUCKDB_LIMIT_BYTES + 10_000)
     held = _hold_storage_reads(monkeypatch)
 
     # Act
     with ThreadPoolExecutor(len(_HELD_QUERIES)) as pool:
         sent = [pool.submit(_query, inputs, body) for body in _HELD_QUERIES]
         wait_until(
-            lambda: held.running == 2 and limiter.statistics().tasks_waiting == 1,
-            "two reads running and one waiting for a slot",
+            lambda: held.running + budget.waiting_reads == len(_HELD_QUERIES),
+            "every read running or waiting for its bytes",
         )
         held.release.set()
         statuses = [answer.result().status_code for answer in sent]
@@ -4562,11 +4573,39 @@ def test_no_more_reads_run_at_once_than_the_read_limit_and_a_further_read_waits_
     assert statuses == [200, 200, 200]
 
 
-def test_a_value_query_holds_no_thread_from_the_pool_while_it_waits_for_its_read_slot(
+def test_a_read_of_more_numbers_takes_more_of_the_read_budget(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The budget holds two DuckDB limits and ten numbers more, so a read of sixteen
+    numbers waits beside a read of a few."""
     # Arrange
-    limiter = _set_read_limit(monkeypatch, 1)
+    budget = _set_read_budget(monkeypatch, 2 * _DUCKDB_LIMIT_BYTES + 10 * BYTES_PER_HELD_NUMBER)
+    held = _hold_storage_reads(monkeypatch)
+    each_snapshot = {"expression": _AVAILABLE, "group_by": ["time", "component"]}
+
+    # Act
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(_query, inputs, _HELD_QUERIES[0])
+        wait_until(lambda: held.running == 1, "the first read running")
+        second = pool.submit(_query, inputs, each_snapshot)
+        wait_until(
+            lambda: held.running == 2 or budget.waiting_reads == 1, "the second read's start"
+        )
+        running_while_waiting = held.running
+        held.release.set()
+        statuses = [first.result().status_code, second.result().status_code]
+
+    # Assert
+    assert running_while_waiting == 1
+    assert statuses == [200, 200]
+
+
+def test_a_value_query_holds_no_thread_from_the_pool_while_it_waits_for_its_bytes(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The read that runs holds one thread; the read that waits holds none."""
+    # Arrange
+    budget = _set_read_budget(monkeypatch, _DUCKDB_LIMIT_BYTES + 10_000)
     held = _hold_storage_reads(monkeypatch)
     before = _count_pool_threads(inputs)
 
@@ -4574,13 +4613,13 @@ def test_a_value_query_holds_no_thread_from_the_pool_while_it_waits_for_its_read
     with ThreadPoolExecutor(2) as pool:
         sent = [pool.submit(_query, inputs, body) for body in _HELD_QUERIES[:2]]
         wait_until(
-            lambda: held.running == 1 and limiter.statistics().tasks_waiting == 1,
-            "one read running and one waiting for a slot",
+            lambda: held.running == 1 and budget.waiting_reads == 1,
+            "one read running and one waiting for its bytes",
         )
         waiting = _count_pool_threads(inputs)
         held.release.set()
         statuses = [answer.result().status_code for answer in sent]
 
     # Assert
-    assert waiting == before
+    assert waiting == before + 1
     assert statuses == [200, 200]

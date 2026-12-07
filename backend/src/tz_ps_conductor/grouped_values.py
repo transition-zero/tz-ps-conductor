@@ -34,13 +34,6 @@ MAX_ANSWER_NUMBERS = 60_000_000
 This one is sized by what a caller does with the answer and not by what the read costs:
 the HTTP routes write each number from an array, but a browser parses every one of them."""
 
-MAX_READ_NUMBERS = 30_000_000
-"""The numbers one read may hold, which is its groups times the timesteps it reads.
-
-The process holds about 42 bytes for each one, measured over a million answered rows, so
-this figure stands for about 1 GB. It bounds one request and not the requests at once, which
-the engine parity design records."""
-
 _MAX_KEYS = 3
 
 _MAX_KEYS_OF_SEVERAL = 2
@@ -166,25 +159,6 @@ def _calculate_column_count(columns: int, negative: FloatGrid | None) -> int:
     """A split by sign answers the part below zero beside the whole figure, so the caller
     holds each column twice."""
     return columns * (2 if negative is not None else 1)
-
-
-def validate_read_size(group_count: int, timestep_count: int) -> None:
-    """Refuses a read too large for the process, before it builds anything.
-
-    ``timestep_count`` is how many timesteps the caller holds a number for, which is a
-    column of its arrays: the buckets where the statement folds them, the window where the
-    query names one, 1 where the statement reduces the time axis away itself, and the whole
-    horizon otherwise. It counts one number
-    for each row this process holds, so a formula of many divisions holds more than it says,
-    and it does not bound what the statement groups inside DuckDB, which DuckDB's own memory
-    limit bounds."""
-    numbers = max(group_count, 1) * timestep_count
-    if numbers > MAX_READ_NUMBERS:
-        raise QueryTooLargeError(
-            f"the read holds {numbers:,} numbers, more than the {MAX_READ_NUMBERS:,} one "
-            "query may read; group by a key of fewer values, or filter the components the "
-            "formula reads"
-        )
 
 
 def build_grouped_values(

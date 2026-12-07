@@ -946,7 +946,7 @@ read the link's own curtailment, and answered 300.5.
 `sum(Generator.p_nom) + objective()` on an unsolved network stored nothing before because
 the write failed. Now the write succeeds and the figure holds no value.
 
-## 18. Value queries wait for a read slot
+## 18. Value queries wait for room in the read budget
 
 The page sends one `values:query` request for each card, at most 6 at once. Before this,
 it sent the queries of a screen in one `values:batch` request, and the server answered
@@ -955,23 +955,41 @@ them in turn, so each card waited for the slowest card. The batch is removed.
 **Decided (owner, 2026-12-07): a limit inside the API process, not a DBOS queue.** This is
 option 1 of issue #3013.
 
-- **The budget is `storage.read_memory_budget_bytes`, 4 GiB by default.** The number of
-  value queries that read at once is the budget divided by
-  `storage.duckdb_memory_limit_bytes`, and never fewer than 1. At the default 1 GiB cap,
-  4 read at once.
-- **A query with no free slot waits for one, with no time limit.** The wait never refuses it.
-- **A waiting query holds no thread.** The route is async. It awaits the
-  `anyio.CapacityLimiter` that `get_read_limiter` holds, then runs the read in a thread.
-  A sync route that held a `threading.Semaphore` would hold a thread from FastAPI's pool
-  for each waiting query, and a page of slow cards would use all of them.
-- **The slot covers the whole value query:** the document read, the plan, each statement
-  and the fold that follows. A route can only wait without a thread before the read
-  starts, so the slot cannot open and close around each statement. The fold of the hourly
-  year of `Demo/elec 3` peaked at 6.7 to 8 GB of process memory, far past the 1 GiB
-  statement cap, so the slot bounds it too.
-- **The MCP chart tool takes the same slot,** because it runs the same value query.
-- **The JSON write runs in a thread of the default pool, outside the slot.** It reads no
-  storage, and on the event loop it would stop every other request while it writes.
+- **The budget is `storage.read_memory_budget_bytes`, 6 GiB by default.** The config
+  refuses a budget that is not larger than `storage.duckdb_memory_limit_bytes`, because
+  no read could run in it.
+- **Each value query reserves the DuckDB limit and 150 bytes for each number it reads.**
+  The numbers are its groups times the columns it holds, as `validate_read_size` counted
+  them, summed over the formulas of a query of several.
+  `BYTES_PER_HELD_NUMBER` in `read_limits.py` is the 150. It was measured in one process,
+  with no JSON write, on the hourly `Load.p_set` of the 3,000 buses of `Demo/elec 3`,
+  split by sign as the card asks. Above the 1 GiB DuckDB limit, the process held 117, 145
+  and 133 bytes for each number over 6.6, 13.1 and 26.3 million numbers.
+- **A query that alone needs more than the budget is refused with `422 query-too-large`,
+  before it waits.** `ReadLimits.validate_read_size` replaces `MAX_READ_NUMBERS`, and the
+  limit is (budget minus the DuckDB limit) divided by 150. At the defaults that is
+  35,791,394 numbers, or 4,085 groups over an hourly year. `MAX_ANSWER_NUMBERS` stays at
+  60,000,000.
+- **A query waits until its bytes are free, with no time limit.** The wait never refuses
+  it. Queries start in the order they asked, so a small query that would fit never starts
+  ahead of a large one that waits, and the large one is never starved.
+- **A waiting query holds no thread.** The route is async. It plans the query in a thread
+  of the default pool, with no reservation, and the plan says how many numbers the read
+  holds. It then awaits `ReadBudget.run_read`, which waits on the event loop and runs the
+  read in a thread once the bytes are free. A sync route that held a semaphore would hold
+  a thread from FastAPI's pool for each waiting query.
+- **The reservation covers the storage reads and the fold that follows,** not the
+  document read and the plan, because the route needs the plan to know the size. The plan
+  holds the parsed model, which `ParsedNetworks` shares between the requests of one
+  version.
+- **The MCP chart tool takes the same path,** because it runs the same value query.
+- **The JSON write runs in a thread of the default pool, outside the reservation.** It
+  reads no storage, and on the event loop it would stop every other request while it
+  writes.
+
+At the defaults, five small queries read at once, because each reserves a little more than
+the 1 GiB DuckDB limit. The hourly year of `Load.p_set` by bus reserves about 4.7 GiB, so
+one small query reads beside it.
 
 ## What this part leaves to a later one
 
@@ -980,8 +998,8 @@ option 1 of issue #3013.
   timestep.** Section 14 says why: the caller's fold needs the cells. A statement that
   answered a mean's numerator and its denominator apart would reach the fold into `other`,
   but not the rank of a key over the rows of another key, which needs the cells of each
-  timestep. So a chart of a mean by two keys reads the grid, and `validate_read_size` bounds
-  it at 2,853 groups on an hourly year.
+  timestep. So a chart of a mean by two keys reads the grid, and
+  `ReadLimits.validate_read_size` bounds it at 4,085 groups on an hourly year.
 - **A check that both reads of a request met one network.** `ExpressionAggregate` carries
   the record the statement read, so the caller can compare it with the document's record
   before it answers. Take care: the two reads build the record by different code, so a

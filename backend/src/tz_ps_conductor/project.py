@@ -111,6 +111,7 @@ from tz_ps_conductor.dependencies import (
     get_export_executor,
     get_parsed_networks,
     get_planned_reads,
+    get_read_limits,
     get_series_staging_space,
     get_warehouse,
 )
@@ -139,6 +140,7 @@ from tz_ps_conductor.network import Network
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
 from tz_ps_conductor.parsed_networks import ParsedNetworks
 from tz_ps_conductor.planned_reads import PlannedReads
+from tz_ps_conductor.read_limits import ReadLimits
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_patch import (
     SeriesChangeStaging,
@@ -150,7 +152,12 @@ from tz_ps_conductor.series_patch import (
 )
 from tz_ps_conductor.series_read import NetworkSeriesRead, build_selection
 from tz_ps_conductor.timestep_slices import build_kept_indices
-from tz_ps_conductor.value_queries import PlannedRead, read_grouped_values
+from tz_ps_conductor.value_queries import (
+    PlannedRead,
+    PlannedValues,
+    read_grouped_values,
+    read_value_plan,
+)
 from tz_ps_conductor.version_comparison import VersionComparison, build_version_comparison
 from tz_ps_conductor.views import NetworkViews, copy_views
 
@@ -179,15 +186,21 @@ class Project:
         staging_space: SeriesStagingSpace,
         parsed_networks: ParsedNetworks | None = None,
         planned_reads: PlannedReads[PlannedRead] | None = None,
+        read_limits: ReadLimits | None = None,
     ) -> ProjectFactory:
         held = ParsedNetworks() if parsed_networks is None else parsed_networks
         planned = PlannedReads[PlannedRead]() if planned_reads is None else planned_reads
-        return ProjectFactory(warehouse, staging_space, held, planned)
+        limits = ReadLimits() if read_limits is None else read_limits
+        return ProjectFactory(warehouse, staging_space, held, planned, limits)
 
     @classmethod
     def build_default_factory(cls) -> ProjectFactory:
         return ProjectFactory(
-            get_warehouse(), get_series_staging_space(), get_parsed_networks(), get_planned_reads()
+            get_warehouse(),
+            get_series_staging_space(),
+            get_parsed_networks(),
+            get_planned_reads(),
+            get_read_limits(),
         )
 
     @classmethod
@@ -950,6 +963,7 @@ class Project:
                 record.framework_name,
                 values,
                 self._build_aggregate_reader(key, record.version.version_id),
+                self._projects.read_limits,
             ),
         )
 
@@ -966,8 +980,16 @@ class Project:
         self, name: str, query: ValueQuery, *, version_id: VersionId | None = None
     ) -> GroupedValues:
         """``query.expression`` worked out on ``version_id``, by default the current version,
-        then grouped and reduced over time as ``query`` says. A formula of inputs alone
-        answers on any version.
+        then grouped and reduced over time as ``query`` says: ``read_value_plan``, then
+        ``read_planned_values``. Raises what both raise."""
+        return self.read_planned_values(self.read_value_plan(name, query, version_id=version_id))
+
+    def read_value_plan(
+        self, name: str, query: ValueQuery, *, version_id: VersionId | None = None
+    ) -> PlannedValues:
+        """How storage answers ``query`` on ``version_id``, by default the current version,
+        and the bytes the read holds while it runs. A formula of inputs alone answers on any
+        version.
 
         Storage works every formula out. A request for one number whose formula states its
         own reduction compiles to one aggregate. A request that asks for no time axis, no
@@ -976,8 +998,8 @@ class Project:
         timestep, which this process holds as one number for each. A count of a filter reads
         no formula, only the filter's keys.
 
-        ``grouped_values`` bounds both: ``validate_read_size`` the rows a statement
-        answers, and ``validate_answer_size`` the numbers the caller receives.
+        The plan refuses a read larger than the factory's ``ReadLimits`` allow, and an
+        answer of more numbers than ``grouped_values`` allows.
 
         Raises InvalidFormulaError for a formula the language refuses,
         NetworkNotSolvedError for one reading a result the version does not hold,
@@ -989,15 +1011,20 @@ class Project:
         values = self._build_version_values(stored)
         if values is None:
             raise DerivedValuesNotSupportedError(stored.record.framework_name)
-        read_at = stored.record.version.version_id
+        return read_value_plan(
+            stored, values, query, self._projects.planned_reads, self._projects.read_limits
+        )
+
+    def read_planned_values(self, planned: PlannedValues) -> GroupedValues:
+        """Reads the version the plan was made on, whatever a save does meanwhile. Raises
+        InvalidFormulaError for a division by zero and QueryTooLargeError for a statement
+        DuckDB cannot fit."""
+        record = planned.record
         return read_grouped_values(
-            stored,
-            values,
-            query,
+            planned,
             lambda plan: self._warehouse.networks.read_expression_aggregate(
-                key, plan, version_id=read_at
+                record.key, plan, version_id=record.version.version_id
             ),
-            self._projects.planned_reads,
         )
 
     def read_reference_preview(
@@ -1038,6 +1065,7 @@ class Project:
             record.framework_name,
             limit,
             self._build_aggregate_reader(key, record.version.version_id),
+            self._projects.read_limits,
         )
         return ReferencePreview(
             record, matched, components, min(limit, len(record.timesteps)), cells, problem
@@ -1084,7 +1112,13 @@ class Project:
             return self._projects.build_held_aggregate_reader(values)(plan)
 
         matched, components, cells, problem = build_reference_preview(
-            reference, mode, values, record.framework_name, limit, read_aggregate
+            reference,
+            mode,
+            values,
+            record.framework_name,
+            limit,
+            read_aggregate,
+            self._projects.read_limits,
         )
         return ReferencePreview(
             record, matched, components, min(limit, len(record.timesteps)), cells, problem
@@ -2217,6 +2251,7 @@ class ProjectFactory:
     staging_space: SeriesStagingSpace
     parsed_networks: ParsedNetworks
     planned_reads: PlannedReads[PlannedRead] = field(default_factory=PlannedReads)
+    read_limits: ReadLimits = field(default_factory=ReadLimits)
 
     def has_project(self, name: str) -> bool:
         return self.warehouse.projects.exists(name)

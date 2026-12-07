@@ -52,6 +52,7 @@ from tz_ps_pypsa import PyPSAFramework
 from tz_ps_conductor.derived_value_results import read_derived_value_cells
 from tz_ps_conductor.expression_checks import list_derived_value_problems
 from tz_ps_conductor.network import Network
+from tz_ps_conductor.read_limits import ReadLimits
 
 
 def _declare(monkeypatch: pytest.MonkeyPatch, *held: Figure) -> None:
@@ -144,7 +145,9 @@ def limits(tmp_path: Path) -> DuckdbLimits:
 
 
 def _calculate(expression: Expression, values: VersionValues, limits: DuckdbLimits) -> Cells:
-    return read_derived_value_cells(expression, values, build_held_aggregate_reader(values, limits))
+    return read_derived_value_cells(
+        expression, values, build_held_aggregate_reader(values, limits), ReadLimits()
+    )
 
 
 def _build_values(network: Network) -> VersionValues:
