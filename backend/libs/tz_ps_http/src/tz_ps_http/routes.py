@@ -214,6 +214,7 @@ from tz_ps_conductor.release import get_release
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_read import NetworkSeriesRead
 from tz_ps_conductor.update_check import UpdatesConfig, find_newer_release
+from tz_ps_conductor.value_queries import MAX_BATCH_QUERIES, GroupedValuesResult
 from tz_ps_conductor.version_comparison import (
     ComparedComponent,
     ComparedSeries,
@@ -263,6 +264,7 @@ from tz_ps_http.multipart import (
     open_file_part,
     open_leading_and_streamed_parts,
 )
+from tz_ps_http.problems import build_located_problem_body, log_problem
 from tz_ps_http.results import (
     build_component_outputs,
     build_constraint_results,
@@ -1114,8 +1116,80 @@ def query_network_values(
     response: Response,
     version: VersionQuery = None,
 ) -> schemas.GroupedValues:
+    query = _build_value_query(body)
+    grouped = projects.get(project).read_grouped_values(name, query, version_id=version)
+    _set_etag(response, grouped.version_id)
+    return schemas.GroupedValues.model_validate(asdict(grouped))
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/values:batch",
+    operation_id="query_network_values_batch",
+    response_model=schemas.GroupedValuesResults,
+    # A problem leaves out the members its document does not carry, as it does alone.
+    response_model_exclude_unset=True,
+    responses=schemas.build_problem_responses(404, 422),
+    tags=["networks"],
+    description=(
+        "Answers each of `queries` as `values:query` answers it alone, in order, from one "
+        "read of the version. A query refused alone answers its problem document in place "
+        f"of its values, and the others still answer. At most {MAX_BATCH_QUERIES} queries. "
+        "Writes nothing."
+    ),
+)
+def query_network_values_batch(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.ValueQueryBatch,
+    projects: ProjectsDep,
+    request: Request,
+    response: Response,
+    version: VersionQuery = None,
+) -> schemas.GroupedValuesResults:
+    batch = projects.get(project).read_grouped_values_batch(
+        name, [_build_value_query(query) for query in body.queries], version_id=version
+    )
+    _set_etag(response, batch.version_id)
+    _log_refusals(batch.results)
+    correlation_id = get_correlation_id(request)
+    return schemas.GroupedValuesResults(
+        version_id=batch.version_id,
+        results=[
+            _build_grouped_values_result(result, correlation_id, f"body.queries.{index}")
+            for index, result in enumerate(batch.results)
+        ],
+    )
+
+
+def _log_refusals(results: Sequence[GroupedValuesResult]) -> None:
+    for result in results:
+        if result.refusal is not None:
+            log_problem(result.refusal)
+
+
+def _build_grouped_values_result(
+    result: GroupedValuesResult, correlation_id: str, location: str
+) -> schemas.GroupedValuesResult:
+    grouped, refusal = result.grouped, result.refusal
+    return schemas.GroupedValuesResult(
+        grouped_values=None
+        if grouped is None
+        else schemas.GroupedValues.model_validate(asdict(grouped)),
+        problem=None
+        if refusal is None
+        else _build_located_problem(refusal, correlation_id, location),
+    )
+
+
+def _build_located_problem(refusal: Exception, correlation_id: str, location: str) -> schemas.Error:
+    return schemas.Error.model_validate(
+        build_located_problem_body(refusal, correlation_id, location)
+    )
+
+
+def _build_value_query(body: schemas.ValueQuery) -> ValueQuery:
     window = body.time or schemas.TimeWindow()
-    query = ValueQuery(
+    return ValueQuery(
         expression=body.expression,
         group_by=tuple(body.group_by),
         aggregate=body.aggregate,
@@ -1137,9 +1211,6 @@ def query_network_values(
         page_conditions=_build_filter_conditions(body.page_conditions),
         expressions=tuple(body.expressions or ()),
     )
-    grouped = projects.get(project).read_grouped_values(name, query, version_id=version)
-    _set_etag(response, grouped.version_id)
-    return schemas.GroupedValues.model_validate(asdict(grouped))
 
 
 def _build_filter_conditions(

@@ -3,10 +3,7 @@ import type {
 	Run,
 	ValueQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
-import {
-	getGetNetworkResponseMock,
-	getQueryNetworkValuesMockHandler,
-} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetNetworkResponseMock } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetRunResponseMock } from "@tz-ps-conductor/sdk/generated/runs/runs.faker";
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import axe from "axe-core";
@@ -15,6 +12,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RunSummary } from "@/features/visualisation/run-summary";
 import { renderWithQuery, screen, userEvent } from "@/test/render";
 import { server } from "@/test/server";
+import { answerEachQuery } from "@/test/values";
 
 let run: Run;
 let bodies: ValueQuery[];
@@ -48,8 +46,8 @@ beforeEach(() => {
 	bodies = [];
 	server.use(
 		getGetRunMockHandler(({ params }) => ({ ...run, id: String(params.id) })),
-		getQueryNetworkValuesMockHandler(async ({ request }) => {
-			bodies.push((await request.clone().json()) as ValueQuery);
+		answerEachQuery((body) => {
+			bodies.push(body);
 			throw HttpResponse.json(null, { status: 500 });
 		}),
 	);
