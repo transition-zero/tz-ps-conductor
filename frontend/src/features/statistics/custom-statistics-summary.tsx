@@ -9,6 +9,8 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { type ReactNode, useId } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { AddCustomStatistic } from "@/features/statistics/add-custom-statistic";
+import { CustomStatisticActions } from "@/features/statistics/custom-statistic-actions";
 import { cellText, isNotSolved } from "@/features/statistics/derived-values";
 import { useDerivedValueResults } from "@/features/statistics/use-derived-value-results";
 import { Skeleton } from "@/ui/skeleton";
@@ -30,6 +32,15 @@ export function CustomStatisticsSummary({
 	const { t } = useLingui();
 	const headingId = useId();
 	const saved = network.derived_values ?? [];
+	const actions = earlier
+		? undefined
+		: (name: string) => (
+				<CustomStatisticActions
+					network={network}
+					statistic={name}
+					place="card"
+				/>
+			);
 	let body: ReactNode;
 	if (saved.length === 0)
 		body = (
@@ -41,16 +52,37 @@ export function CustomStatisticsSummary({
 		body = (
 			<List>
 				{saved.map((statistic) => (
-					<Row key={statistic.name} statistic={statistic} />
+					<Row
+						key={statistic.name}
+						statistic={statistic}
+						actions={actions?.(statistic.name)}
+					/>
 				))}
 			</List>
 		);
-	else body = <Values network={network} link={link} earlier={earlier} />;
+	else
+		body = (
+			<Values
+				network={network}
+				link={link}
+				earlier={earlier}
+				actions={actions}
+			/>
+		);
 	return (
 		<section aria-labelledby={headingId} className="flex flex-col gap-2">
-			<h3 id={headingId} className="font-semibold text-sm">
-				{t`Custom statistics`}
-			</h3>
+			<div className="flex min-h-8 items-center justify-between gap-2">
+				<h3 id={headingId} className="font-semibold text-sm">
+					{t`Custom statistics`}
+				</h3>
+				{!earlier && (
+					<AddCustomStatistic
+						project={network.project}
+						name={network.name}
+						place="card"
+					/>
+				)}
+			</div>
 			{body}
 		</section>
 	);
@@ -60,10 +92,12 @@ function Values({
 	network,
 	link,
 	earlier,
+	actions,
 }: {
 	network: Network;
 	link: LinkOptions;
 	earlier: boolean;
+	actions: ((name: string) => ReactNode) | undefined;
 }) {
 	const { t } = useLingui();
 	const saved = network.derived_values ?? [];
@@ -74,13 +108,12 @@ function Values({
 		probeFailed,
 	} = useDerivedValueResults(network);
 	const computing = measuresComputing || refreshing || probeFailed;
-	if (results.data === undefined) {
+	// An earlier version has no actions to keep in place, so it shows nothing until read.
+	if (earlier && results.data === undefined) {
 		if (isNotSolved(results.error))
 			return (
 				<p className="text-foreground-secondary text-sm">
-					{earlier
-						? t`No solve wrote this version's results.`
-						: t`Solve the network to see its value.`}
+					{t`No solve wrote this version's results.`}
 				</p>
 			);
 		if (results.error)
@@ -106,6 +139,44 @@ function Values({
 	const outcomes = new Map(
 		(results.data?.derived_values ?? []).map((each) => [each.name, each]),
 	);
+	// A save that leaves the results key as it was leaves the old outcome under the new text.
+	const outcomeOf = ({ name, expression }: DerivedValue) => {
+		const outcome = outcomes.get(name);
+		return outcome?.expression === expression ? outcome : undefined;
+	};
+	const failed = results.error && (
+		<ReadFailed
+			title={t`Couldn't read the custom statistics.`}
+			error={results.error}
+			onRetry={() => void results.refetch()}
+		/>
+	);
+	let notice: ReactNode = null;
+	// No values to show beside the rows.
+	let withheld = false;
+	// A refetch that says the network is not solved leaves the old data in place.
+	if (isNotSolved(results.error)) {
+		withheld = true;
+		notice = (
+			<p className="text-foreground-secondary text-sm">
+				{earlier
+					? t`No solve wrote this version's results.`
+					: t`Solve the network to see its value.`}
+			</p>
+		);
+	} else if (results.data === undefined) {
+		if (results.error) {
+			withheld = true;
+			notice = failed;
+		} else if (!computing) {
+			withheld = true;
+			notice = (
+				<div role="status" aria-label={t`Loading custom statistics`}>
+					<Skeleton className="h-4 w-40 bg-foreground/8" />
+				</div>
+			);
+		}
+	} else notice = failed || null;
 	const mayChange =
 		computing &&
 		[...outcomes.values()].some(
@@ -113,23 +184,28 @@ function Values({
 		);
 	return (
 		<>
-			{results.error && results.data !== undefined && (
-				<ReadFailed
-					title={t`Couldn't read the custom statistics.`}
-					error={results.error}
-					onRetry={() => void results.refetch()}
-				/>
-			)}
+			{notice}
 			<List>
 				{saved.map((statistic) => (
-					<Row key={statistic.name} statistic={statistic}>
-						<Outcome
-							unit={statistic.unit ?? ""}
-							outcome={outcomes.get(statistic.name)}
-							timesteps={results.data?.timesteps ?? []}
-							computing={computing}
-							link={link}
-						/>
+					<Row
+						key={statistic.name}
+						statistic={statistic}
+						actions={actions?.(statistic.name)}
+					>
+						{!withheld && (
+							<Outcome
+								unit={statistic.unit ?? ""}
+								outcome={outcomeOf(statistic)}
+								timesteps={results.data?.timesteps ?? []}
+								computing={
+									computing ||
+									(results.isFetching &&
+										outcomes.has(statistic.name) &&
+										!outcomeOf(statistic))
+								}
+								link={link}
+							/>
+						)}
 					</Row>
 				))}
 			</List>
@@ -163,9 +239,11 @@ function List({ children }: { children: ReactNode }) {
 
 function Row({
 	statistic: { name, expression },
+	actions,
 	children,
 }: {
 	statistic: DerivedValue;
+	actions?: ReactNode;
 	children?: ReactNode;
 }) {
 	return (
@@ -180,6 +258,7 @@ function Row({
 				{expression}
 			</code>
 			<div className="max-w-1/3 shrink-0 text-end tabular-nums">{children}</div>
+			{actions}
 		</li>
 	);
 }

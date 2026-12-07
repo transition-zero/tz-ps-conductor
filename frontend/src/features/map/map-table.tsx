@@ -210,8 +210,10 @@ export function MapTable({
 		enabled: open,
 	});
 	// Read only while the table is open.
-	const { types, description, typeItems, componentType, tokens } =
-		useTypeReferences(open ? "pypsa" : "", type);
+	const { types, description, typeItems, tokens } = useTypeReferences(
+		open ? "pypsa" : "",
+		type,
+	);
 	const live = useDraft(
 		project,
 		name,
@@ -295,16 +297,15 @@ export function MapTable({
 		description.data === undefined ||
 		(drafted && typeItems === undefined) ||
 		seriesIndex.data === undefined;
-	// The views' identity columns and statistics need the types on every version.
+	// The views' identity columns need the types on every version.
 	const viewsReady = !loading && !error && typeItems !== undefined;
 	const {
 		shownFields,
 		shownSeries,
 		listed: chosen,
-		columnFields,
 		visible,
 		choose,
-		shownOutputs,
+		outputValues,
 		picker,
 		axis,
 		axisError,
@@ -314,7 +315,6 @@ export function MapTable({
 		version: pinned,
 		framework: "pypsa",
 		type,
-		componentType,
 		description: description.data,
 		typeItems,
 		fields,
@@ -573,14 +573,14 @@ export function MapTable({
 									ref={registerGrid}
 									type={type}
 									label={typeLabel(type)}
-									fields={columnFields}
+									fields={shownFields}
 									visible={visible}
 									rows={listed}
 									series={shownSeries}
 									draftSeries={draftSeries}
 									timesteps={axis}
 									timestepsFailed={axisError !== undefined}
-									outputs={shownOutputs}
+									outputs={outputValues}
 									identity={IDENTITY}
 									editing={editing}
 									rowMenuItems={rowMenuItems}

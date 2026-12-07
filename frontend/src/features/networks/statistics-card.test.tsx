@@ -632,16 +632,20 @@ test("each custom statistic is listed with its expression, a figure shows its va
 	await open();
 
 	// Assert
-	const list = await within(await card()).findByRole("list", {
-		name: "Custom statistics",
-	});
-	const rows = within(list).getAllByRole("listitem");
-	expect(rows.map((row) => row.textContent)).toEqual([
-		`Wind share${WIND_SHARE.expression}42.5%`,
-		`Capacity by component${BY_COMPONENT.expression}4 componentsMW`,
-		`System price${OVER_TIME.expression}2 values£/MWh`,
-		`Dispatch${BOTH.expression}4 components · 2 timestepsMW`,
-	]);
+	const rowsOf = async () =>
+		within(
+			within(await card()).getByRole("list", { name: "Custom statistics" }),
+		).getAllByRole("listitem");
+	await within(await card()).findByRole("list", { name: "Custom statistics" });
+	await waitFor(async () =>
+		expect((await rowsOf()).map((row) => row.textContent)).toEqual([
+			`Wind share${WIND_SHARE.expression}42.5%`,
+			`Capacity by component${BY_COMPONENT.expression}4 componentsMW`,
+			`System price${OVER_TIME.expression}2 values£/MWh`,
+			`Dispatch${BOTH.expression}4 components · 2 timestepsMW`,
+		]),
+	);
+	const rows = await rowsOf();
 	expect(
 		within(rows[1] as HTMLElement).getByRole("link", { name: "4 components" }),
 	).toHaveAttribute("href", `${NETWORK}/statistics?group=carrier`);
