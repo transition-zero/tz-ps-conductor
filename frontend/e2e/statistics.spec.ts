@@ -80,7 +80,7 @@ test("a solved network's statistics are read on the Overview card by carrier, a 
 		0,
 	);
 	await expect(
-		built.getByRole("columnheader", { name: /^Optimal capacity/ }),
+		built.getByRole("columnheader", { name: /^optimal_capacity/ }),
 	).toBeVisible();
 
 	// Act

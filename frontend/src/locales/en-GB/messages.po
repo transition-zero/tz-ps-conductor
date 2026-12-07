@@ -5234,13 +5234,13 @@ msgid "From month"
 msgstr "From month"
 
 #: src/features/statistics/statistics-card.tsx
-msgid "From the solve"
-msgstr "From the solve"
+#~ msgid "From the solve"
+#~ msgstr "From the solve"
 
 #. placeholder {0}: i18n.number(number)
 #: src/features/statistics/statistics-card.tsx
-msgid "From the solve of v{0}"
-msgstr "From the solve of v{0}"
+#~ msgid "From the solve of v{0}"
+#~ msgstr "From the solve of v{0}"
 
 #: src/components/chart/time-window.tsx
 msgid "From time"
@@ -6976,6 +6976,7 @@ msgstr "Not saved"
 #: src/features/component-panel/panel-control.tsx
 #: src/features/networks/network-facts.tsx
 #: src/features/series/series-page-filters.tsx
+#: src/features/statistics/built-in-table.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Not set"
 msgstr "Not set"
@@ -10385,8 +10386,8 @@ msgstr "v{0} · Current · {1}"
 
 #. placeholder {0}: i18n.number(readOnly.version_number)
 #: src/features/statistics/statistics-card.tsx
-msgid "v{0} · read only"
-msgstr "v{0} · read only"
+#~ msgid "v{0} · read only"
+#~ msgstr "v{0} · read only"
 
 #. placeholder {0}: i18n.number(current.data.version_number)
 #. placeholder {1}: i18n.number(current.data.version_number)

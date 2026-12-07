@@ -4,6 +4,7 @@ import { useContext, useMemo, useState } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import { SeriesChart } from "@/features/series/series-chart";
 import {
+	measuresComputing,
 	measuresQueryOptions,
 	type StatisticsFilters,
 } from "@/features/statistics/utils";
@@ -22,11 +23,9 @@ export interface MeasureSeriesCardProps {
 	// The row's value under each of `keys`; none is null, as a filter cannot pick a gap.
 	group: readonly string[];
 	filters: StatisticsFilters;
-	// What the row is called: its values under `keys`, joined.
 	name: string;
 }
 
-/** The series icon in an over-time measure's cell, whose hover reads that row's series alone. */
 export function MeasureSeriesCard(props: MeasureSeriesCardProps) {
 	const { t } = useLingui();
 	const container = useContext(PopupContainer);
@@ -39,6 +38,8 @@ export function MeasureSeriesCard(props: MeasureSeriesCardProps) {
 					<button
 						type="button"
 						aria-label={t`${props.label} of ${props.name} over time`}
+						// The grid's Enter on the cell clicks its control, which hover cannot answer.
+						onClick={() => setOpen((was) => !was)}
 						className="-my-1.5 flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
 					/>
 				}
@@ -98,7 +99,9 @@ function SeriesBody({
 			{read.isError ? (
 				<p className="text-destructive text-xs">{t`Could not read the series.`}</p>
 			) : series === undefined || read.data === undefined ? (
-				read.isPending || read.isFetching ? (
+				read.isPending ||
+				read.isFetching ||
+				measuresComputing(read.data, read.error, measure) ? (
 					<Skeleton shimmer className="h-34 w-63.5 bg-foreground/10" />
 				) : (
 					<p className="text-foreground-secondary text-xs">{t`No values over time.`}</p>

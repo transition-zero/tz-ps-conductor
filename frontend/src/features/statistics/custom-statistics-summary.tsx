@@ -46,7 +46,6 @@ export function CustomStatisticsSummary({
 					place="card"
 				/>
 			);
-	if (saved.length === 0) return null;
 	let body: ReactNode;
 	if (!solved)
 		body = (

@@ -29,8 +29,9 @@ const NO_FILTERS: StatisticsFilters = {};
 export interface BuiltInTableProps {
 	measures: RunMeasures;
 	runId: string;
-	// The filters the table was read with, which a row's series is read with too.
-	filters?: StatisticsFilters;
+	// The filters the rows shown were read with, which a row's series is read with too;
+	// null while the table is read again, when they may not be, and rows offer no series.
+	filters?: StatisticsFilters | null;
 	framework: string;
 	className?: string;
 	ref?: Ref<DataGridHandle>;
@@ -99,6 +100,8 @@ export function BuiltInTable({
 						minWidth: 160,
 						sortingOrder: ["desc", "asc", null],
 						valueGetter: ({ data }) => data?.totals[at] ?? null,
+						// A copy, as the CSV does, takes the value rather than its rounding.
+						exportValue: (row) => row.totals[at] ?? null,
 						valueFormatter: ({ value }) =>
 							value === null ? "—" : shown(value),
 						...(dimensions.includes("time") && {
@@ -107,7 +110,8 @@ export function BuiltInTable({
 								valueFormatted,
 							}: DataGridCellProps<StatisticsRow>) => {
 								const group = data?.group ?? [];
-								const named = group.every((each) => each !== null);
+								const named =
+									filters !== null && group.every((each) => each !== null);
 								return (
 									<span className="flex items-center justify-end gap-1">
 										{valueFormatted}
@@ -119,8 +123,10 @@ export function BuiltInTable({
 												unit={unit}
 												keys={table.keys}
 												group={group as string[]}
-												filters={filters}
-												name={group.join(" · ")}
+												filters={filters ?? {}}
+												name={group
+													.map((each) => (each === "" ? t`Not set` : each))
+													.join(" · ")}
 											/>
 										)}
 									</span>
@@ -131,7 +137,7 @@ export function BuiltInTable({
 				},
 			),
 		],
-		[table, i18n, descriptions, runId, filters],
+		[table, t, i18n, descriptions, runId, filters],
 	);
 	// The grid fills a flex column; a height on the grid alone loses to its flex basis.
 	return (
@@ -141,6 +147,7 @@ export function BuiltInTable({
 				aria-label={t`Built-in statistics`}
 				look="sheet"
 				compact
+				cellRange
 				fitContent
 				columns={columns}
 				rows={table.rows}

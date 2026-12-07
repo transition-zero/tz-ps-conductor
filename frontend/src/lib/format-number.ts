@@ -42,7 +42,7 @@ export function columnNumber(
 	const digits =
 		largest === 0
 			? 0
-			: Math.min(10, Math.max(0, 3 - Math.floor(Math.log10(largest))));
+			: Math.min(20, Math.max(0, 3 - Math.floor(Math.log10(largest))));
 	const options = { maximumFractionDigits: digits };
 	// Below this a value rounds to zero, and a negative one would read as -0.
 	const zero = Math.max(largest * NOISE, 0.5 * 10 ** -digits);

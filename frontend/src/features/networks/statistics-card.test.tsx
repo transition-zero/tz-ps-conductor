@@ -525,7 +525,7 @@ test("the Statistics card sits between the Network and Constraints cards", async
 	).toEqual(["Network", "Statistics", "Constraints", "Version history"]);
 });
 
-test("PyPSA's table opens grouped by carrier, with each measure and its unit and the solve it comes from", async () => {
+test("PyPSA's table opens grouped by carrier, with each measure, under no subtitle", async () => {
 	// Arrange
 	const { reads } = setUp();
 
@@ -544,9 +544,7 @@ test("PyPSA's table opens grouped by carrier, with each measure and its unit and
 		run: "run-1",
 		query: { group_by: ["carrier"], filters: {} },
 	});
-	expect(
-		within(await card()).getByText(/^From the solve of v7 · /),
-	).toBeVisible();
+	expect(within(await card()).queryByText(/^From the solve/)).toBeNull();
 });
 
 test("Calliope's table opens grouped by tech, and Group by offers its keys", async () => {
@@ -1049,7 +1047,7 @@ test.each(FRAMEWORKS)(
 			]),
 		);
 		expect(body.queryByRole("grid")).toBeNull();
-		expect(body.getByText(/^From the solve of v7 · /)).toBeVisible();
+		expect(body.queryByText(/^From the solve/)).toBeNull();
 	},
 );
 
@@ -1065,8 +1063,8 @@ test.each(FRAMEWORKS)(
 
 		// Assert
 		const body = within(await card());
-		expect(await body.findByText("v3 · read only")).toBeVisible();
 		await waitFor(() => expect(tableText()).toHaveLength(3));
+		expect(body.queryByText(/read only/)).toBeNull();
 		await waitFor(() => expect(tableText()[0]?.[0]).toBe(firstColumn));
 		expect(reads.map(({ run }) => run)).toEqual(["run-3"]);
 		expect(body.getByRole("link", { name: "Open table" })).toHaveAttribute(

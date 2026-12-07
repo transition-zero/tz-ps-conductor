@@ -232,7 +232,7 @@ function StatisticsTabTable({
 					ref={grid}
 					measures={view.measures}
 					runId={runId}
-					filters={filters}
+					filters={updating ? null : filters}
 					framework={network.framework}
 					className="h-128"
 				/>
