@@ -1074,21 +1074,41 @@ export function ComponentsPageCard({
 	};
 	const requested = useRef(0);
 	const startSeries = (next: PanelRequest, token: number) => {
-		// The form the switch replaces is gone at once, whatever follows, so nothing typed
-		// into it is lost when a write settles or the request ends early.
-		panelUnsaved.current = false;
-		setPanel(undefined);
-		focusPastPanel();
 		const target = next.series;
 		const latest =
 			target && draftRows.find((each) => tickId(each) === tickId(target.row));
-		if (
+		const gone =
 			target === undefined ||
 			latest === undefined ||
 			latest.status === "deleted" ||
-			current === undefined
+			current === undefined;
+		const held =
+			!gone && stepsOf(series, target.field.name, latest.key) !== undefined;
+		const value = gone
+			? undefined
+			: fallbackOf(target.field, latest.body[target.field.name]);
+		// The form stays when the live row cannot take a series.
+		if (
+			!gone &&
+			(held
+				? !opensSeries(latest, target.field)
+				: editing === undefined ||
+					value === undefined ||
+					!canStartSeries(target.field, latest) ||
+					axis === undefined ||
+					axis.length === 0)
 		)
 			return;
+		// The form the switch replaces is gone at once, so nothing typed into it is lost
+		// when a write settles or the request ends early.
+		panelUnsaved.current = false;
+		setPanel(undefined);
+		focusPastPanel();
+		if (gone) return;
+		const reopen = () => {
+			if (requested.current === token && next.back !== undefined)
+				showPanel({ source: { ...next.back, row: latest } }, false);
+		};
 		const reveal = () => {
 			if (requested.current === token)
 				showPanel(
@@ -1099,20 +1119,11 @@ export function ComponentsPageCard({
 					false,
 				);
 		};
-		const held = stepsOf(series, target.field.name, latest.key) !== undefined;
 		if (held) {
-			if (opensSeries(latest, target.field)) reveal();
+			reveal();
 			return;
 		}
-		const value = fallbackOf(target.field, latest.body[target.field.name]);
-		if (
-			editing === undefined ||
-			value === undefined ||
-			!canStartSeries(target.field, latest) ||
-			axis === undefined ||
-			axis.length === 0
-		)
-			return;
+		if (value === undefined || axis === undefined) return;
 		addSeries(
 			project,
 			name,
@@ -1141,6 +1152,7 @@ export function ComponentsPageCard({
 						description: t`This browser would not store the draft, so the series was left out.`,
 						type: "warning",
 					});
+					reopen();
 					return;
 				}
 				// A taken-back edit settles "changed" too, so the toast follows the cause.
@@ -1165,6 +1177,7 @@ export function ComponentsPageCard({
 						type: "warning",
 					});
 				if (held && opensSeries(latest, target.field)) reveal();
+				else reopen();
 			},
 			createIdOf(readDraftRecord(project, name), type, latest.key),
 		);
@@ -1489,24 +1502,31 @@ export function ComponentsPageCard({
 	const [bar, setBar] = useState<HTMLDivElement | null>(null);
 	// Centred on the grid's card rather than the window, at its own width. It floats
 	// above the panels' footers, so a panel needs no room for it.
-	const gridCard = useRef<HTMLElement>(null);
+	const [gridCard, setGridCard] = useState<HTMLElement | null>(null);
 	const [barCentre, setBarCentre] = useState<number>();
 	useLayoutEffect(() => {
-		const card = gridCard.current;
-		if (!barUp || card === null) return;
+		if (!barUp || gridCard === null) return;
 		const place = () => {
-			const at = card.getBoundingClientRect();
-			setBarCentre(at.left + at.width / 2);
+			const at = gridCard.getBoundingClientRect();
+			const half = (bar?.offsetWidth ?? 0) / 2;
+			const centre = at.left + at.width / 2;
+			setBarCentre(
+				Math.max(
+					half + 16,
+					Math.min(centre, document.documentElement.clientWidth - half - 16),
+				),
+			);
 		};
 		place();
 		const observer = new ResizeObserver(place);
-		observer.observe(card);
+		observer.observe(gridCard);
+		if (bar) observer.observe(bar);
 		window.addEventListener("resize", place);
 		return () => {
 			observer.disconnect();
 			window.removeEventListener("resize", place);
 		};
-	}, [barUp]);
+	}, [barUp, gridCard, bar]);
 	// Captured ahead of the grid, whose own Delete and Backspace clear the selected cells.
 	const deleteTicked = (event: ReactKeyboardEvent<HTMLDivElement>) => {
 		const target = event.target as HTMLElement;
@@ -1569,7 +1589,7 @@ export function ComponentsPageCard({
 					}
 					grid={
 						<TypeCard
-							ref={gridCard}
+							ref={setGridCard}
 							aria-labelledby={title}
 							aria-busy={!error && !loaded}
 							onKeyDownCapture={deleteTicked}
@@ -1822,6 +1842,8 @@ export function ComponentsPageCard({
 													left: barCentre,
 													right: "auto",
 													translate: "-50% 0",
+													maxWidth: "calc(100vw - 2rem)",
+													overflowX: "auto",
 												}
 									}
 									count={liveTicked.length}
@@ -1908,7 +1930,10 @@ export function ComponentsPageCard({
 										event.preventDefault();
 										closeSeries();
 									}}
-									className="max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none"
+									className={cn(
+										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
+										barUp && "max-md:pb-28",
+									)}
 								>
 									<SeriesPanel
 										key={panel.opened}
@@ -1959,7 +1984,10 @@ export function ComponentsPageCard({
 									ref={cellsCard}
 									tabIndex={-1}
 									aria-labelledby={panelHeading}
-									className="max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none"
+									className={cn(
+										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
+										barUp && "max-md:pb-28",
+									)}
 									onKeyDown={(event) => {
 										if (
 											event.key !== "Escape" ||
@@ -1993,7 +2021,10 @@ export function ComponentsPageCard({
 									aria-labelledby={
 										panelMode.kind === "view" ? panelHeading : undefined
 									}
-									className="max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none"
+									className={cn(
+										"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none",
+										barUp && "max-md:pb-28",
+									)}
 									onKeyDown={(event) => {
 										if (
 											panelMode.kind !== "view" ||

@@ -1583,7 +1583,7 @@ test("the name selects its text only the first time it takes focus", async () =>
 	expect(names).toHaveValue("New generator 1x");
 });
 
-test("a selection bar leaves the panel's footer where it was", async () => {
+test("the panel gets no padding for the selection bar", async () => {
 	// Arrange
 	await open();
 	await openPanel();
@@ -1598,6 +1598,23 @@ test("a selection bar leaves the panel's footer where it was", async () => {
 	expect(
 		screen.getByRole("form", { name: "Add generators" }).closest("section"),
 	).not.toHaveClass("pb-28");
+});
+
+test("a stacked panel keeps room for the selection bar under it", async () => {
+	// Arrange
+	await open();
+	await openPanel();
+
+	// Act
+	await userEvent.click(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas")),
+	);
+
+	// Assert
+	await screen.findByRole("toolbar", { name: "Selected" });
+	expect(
+		screen.getByRole("form", { name: "Add generators" }).closest("section"),
+	).toHaveClass("max-md:pb-28");
 });
 
 test("a field whose name holds brackets is read and written under its own name", async () => {

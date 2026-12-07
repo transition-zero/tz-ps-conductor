@@ -1264,7 +1264,7 @@ export function FormPanel({
 												type="button"
 												aria-label={t`Add series for ${field.name} of ${editRow.body.name}`}
 												onClick={() => onAddSeries(editRow, field)}
-												className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border-strong bg-card px-2 text-foreground text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+												className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border-strong bg-card px-2 text-foreground text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
 											>
 												<PlusIcon className="size-3" />
 												{t`Add series`}

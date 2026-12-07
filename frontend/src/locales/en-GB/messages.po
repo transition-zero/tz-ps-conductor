@@ -7136,8 +7136,8 @@ msgid "Open"
 msgstr "Open"
 
 #: src/features/component-panel/series-field.tsx
-msgid "Open {label}"
-msgstr "Open {label}"
+msgid "Open {label}, {stepsText}"
+msgstr "Open {label}, {stepsText}"
 
 #: src/features/history/compare-versions.tsx
 msgid "Open {name} {number}"

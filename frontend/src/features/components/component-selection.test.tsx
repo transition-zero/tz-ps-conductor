@@ -126,6 +126,80 @@ function deleted(name: string) {
 	});
 }
 
+test("the selection bar stays centred on the grid's card when a window resize lays the panel beside it", async () => {
+	// Arrange
+	let wide = false;
+	const listeners = new Set<() => void>();
+	vi.spyOn(window, "matchMedia").mockImplementation(
+		(query) =>
+			({
+				matches: wide && query === "(min-width: 48rem)",
+				media: query,
+				addEventListener: (_: string, listener: () => void) =>
+					listeners.add(listener),
+				removeEventListener: (_: string, listener: () => void) =>
+					listeners.delete(listener),
+			}) as unknown as MediaQueryList,
+	);
+	vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+		function (this: HTMLElement) {
+			const card = this.hasAttribute("aria-busy");
+			return {
+				left: card ? (wide ? 100 : 0) : 0,
+				width: card ? (wide ? 600 : 400) : 0,
+			} as DOMRect;
+		},
+	);
+	vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(
+		1000,
+	);
+	await open();
+	await tick("Z1 gas");
+	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
+	expect(screen.getByRole("toolbar", { name: "Selected" })).toHaveStyle({
+		left: "200px",
+	});
+
+	// Act
+	wide = true;
+	act(() => {
+		for (const listener of listeners) listener();
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("toolbar", { name: "Selected" })).toHaveStyle({
+			left: "400px",
+		}),
+	);
+});
+
+test("the selection bar stays inside the window when the grid's card is narrower than it", async () => {
+	// Arrange
+	vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+		function (this: HTMLElement) {
+			return this.hasAttribute("aria-busy")
+				? ({ left: 0, width: 100 } as DOMRect)
+				: ({ left: 0, width: 0 } as DOMRect);
+		},
+	);
+	vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(300);
+	vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(
+		1000,
+	);
+	await open();
+
+	// Act
+	await tick("Z1 gas");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("toolbar", { name: "Selected" })).toHaveStyle({
+			left: "166px",
+		}),
+	);
+});
+
 test("ticking rows brings up the selection bar with its count and actions", async () => {
 	// Arrange
 	await open();

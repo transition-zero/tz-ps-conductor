@@ -284,7 +284,7 @@ test("clicking a marker opens the inspector of its largest component", async () 
 	});
 });
 
-test("a field held as a time series shows a Time series badge in place of its static value", async () => {
+test("a field held as a time series shows the series chip in place of its static value", async () => {
 	// Arrange
 	server.use(
 		getGetNetworkSeriesIndexMockHandler({
@@ -332,7 +332,7 @@ test("a series removal in a draft resting on another version does not hide the s
 	).toHaveTextContent("Time series");
 });
 
-test("a field only the draft holds as a series shows a Time series badge in place of its static value", async () => {
+test("a field only the draft holds as a series shows the series chip in place of its static value", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 		baseVersion: "v2",
@@ -3561,7 +3561,7 @@ describe("editing", () => {
 
 		// Act
 		await userEvent.click(
-			aside.getByRole("button", { name: "Open Nominal voltage" }),
+			aside.getByRole("button", { name: "Open Nominal voltage, 8,760 steps" }),
 		);
 
 		// Assert
@@ -3575,9 +3575,20 @@ describe("editing", () => {
 		).toEqual({ attribute: "v_nom", name: "North", component: "North" });
 	});
 
+	const serveTimesteps = (timesteps: string[]) =>
+		getGetNetworkMockHandler(({ params, request }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+				framework: "pypsa",
+				timesteps,
+			}),
+		);
+
 	test("a field with a static value has Add series in Edit, which opens that component's series on the Components tab", async () => {
 		// Arrange
 		server.use(
+			serveTimesteps(["2030-01-01T00:00:00", "2030-01-01T01:00:00"]),
 			getGetFrameworkComponentTypeMockHandler(({ params }) => ({
 				component_type: String(params.type),
 				url_token: String(params.type),
@@ -3617,6 +3628,40 @@ describe("editing", () => {
 		expect(
 			Object.fromEntries(new URLSearchParams(router.history.location.search)),
 		).toEqual({ attribute: "v_nom", name: "North", component: "North" });
+	});
+
+	test("a field with a static value has no Add series in Edit while the network has no timesteps", async () => {
+		// Arrange
+		server.use(
+			serveTimesteps([]),
+			getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+				component_type: String(params.type),
+				url_token: String(params.type),
+				fields: (FIELDS[String(params.type)] ?? []).map((each) =>
+					each.name === "v_nom"
+						? { ...each, series_support: "optional" }
+						: each,
+				),
+				display: {
+					glyph: "link",
+					rank: 0,
+					visibility: "always",
+					section: { slug: "other", rank: 0 },
+					parent: null,
+				},
+				port_families: [],
+				referenced_by: [],
+			})),
+		);
+		await openMap();
+		click("buses", named("buses", "North"));
+		const aside = within(await editor("North"));
+
+		// Assert
+		await aside.findByRole("textbox", { name: /^v_nom$/ });
+		expect(
+			aside.queryByRole("button", { name: /^Add series for v_nom/ }),
+		).toBeNull();
 	});
 
 	test("Apply to draft writes the draft and keeps the form open on it, and Undo takes it and the form back", async () => {

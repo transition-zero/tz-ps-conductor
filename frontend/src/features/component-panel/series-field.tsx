@@ -25,6 +25,7 @@ export function SeriesField({
 	onRemove?: () => void;
 }) {
 	const { t } = useLingui();
+	const stepsText = seriesStepsLabel(steps);
 	return (
 		<div
 			className={cn(
@@ -37,13 +38,13 @@ export function SeriesField({
 			{onOpen === undefined ? (
 				<SeriesChipFace
 					text={seriesLabel(steps)}
-					short={seriesStepsLabel(steps)}
+					short={stepsText}
 					draft={loaded}
 				/>
 			) : (
 				<SeriesChipButton
-					label={t`Open ${label}`}
-					short={seriesStepsLabel(steps)}
+					label={t`Open ${label}, ${stepsText}`}
+					short={stepsText}
 					draft={loaded}
 					onOpen={onOpen}
 				/>

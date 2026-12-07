@@ -48,7 +48,11 @@ import {
 	useInspector,
 } from "@/features/inspector/use-inspector";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { typeNoun, typeNounOne } from "@/features/networks/utils";
+import {
+	networkOverviewQueryOptions,
+	typeNoun,
+	typeNounOne,
+} from "@/features/networks/utils";
 import { seriesPageLink } from "@/features/shell/tab-links";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { trapTab } from "@/lib/trap-tab";
@@ -203,6 +207,13 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		[description.data, row, held],
 	);
 	const versionId = rows.data?.version_id;
+	const atRows = useQuery({
+		...networkOverviewQueryOptions(target.project, target.name, versionId),
+		enabled: versionId !== undefined,
+	});
+	const hasAxis =
+		atRows.data?.version_id === versionId &&
+		(atRows.data?.timesteps?.length ?? 0) > 0;
 	const scopeRows = useMemo(
 		() =>
 			items === undefined || versionId === undefined
@@ -522,14 +533,23 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 							}),
 						)
 					}
-					onAddSeries={(edited, field) =>
-						void navigate(
-							seriesPageLink(target.project, target.name, null, target.type, {
-								attribute: field.name,
-								name: edited.body.name,
-								component: edited.body.name,
-							}),
-						)
+					onAddSeries={
+						upToDate && stale === undefined && hasAxis
+							? (edited, field) =>
+									void navigate(
+										seriesPageLink(
+											target.project,
+											target.name,
+											null,
+											target.type,
+											{
+												attribute: field.name,
+												name: edited.body.name,
+												component: edited.body.name,
+											},
+										),
+									)
+							: undefined
 					}
 					onUnsavedChange={setUnsaved}
 					allGroups={allGroups}

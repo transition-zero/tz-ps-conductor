@@ -12,7 +12,7 @@ import {
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { renameComponent } from "@/features/drafts/draft";
+import { renameComponent, revertField } from "@/features/drafts/draft";
 import { removeSeries } from "@/features/drafts/series-draft";
 import {
 	DRAFT_STORE,
@@ -202,7 +202,9 @@ test("Edit shows a field holding a series with its steps and Open, which shows t
 	expect(edit.queryByText(/Series are not edited here/)).toBeNull();
 
 	// Act
-	await user.click(edit.getByRole("button", { name: "Open P max pu" }));
+	await user.click(
+		edit.getByRole("button", { name: "Open P max pu, 3 steps" }),
+	);
 
 	// Assert
 	const series = await screen.findByRole("region", { name: "Z2 wind" });
@@ -219,7 +221,9 @@ test("a series panel opened from Edit loses its Back when another tab takes the 
 	// Arrange
 	const user = await open();
 	const edit = await openEdit(user, "Z2 wind");
-	await user.click(edit.getByRole("button", { name: "Open P max pu" }));
+	await user.click(
+		edit.getByRole("button", { name: "Open P max pu, 3 steps" }),
+	);
 	const series = await screen.findByRole("region", { name: "Z2 wind" });
 	expect(within(series).getByRole("button", { name: "Back" })).toBeVisible();
 
@@ -262,11 +266,18 @@ test("Edit offers Add series on a field with only a static value, which opens th
 });
 
 test("Edit offers no Add series on a field that takes no series, one with no value, or one that already holds a series", async () => {
-	// Arrange / Act
+	// Arrange
 	const user = await open();
 	const edit = await openEdit(user, "Z2 wind");
 
+	// Act
+	await user.type(
+		edit.getByRole("searchbox", { name: "Add a field" }),
+		"p_min_pu",
+	);
+
 	// Assert
+	expect(edit.getByRole("textbox", { name: /p_min_pu/ })).toBeVisible();
 	expect(
 		edit.queryByRole("button", { name: /^Add series for p_nom/ }),
 	).toBeNull();
@@ -276,6 +287,68 @@ test("Edit offers no Add series on a field that takes no series, one with no val
 	expect(
 		edit.queryByRole("button", { name: /^Add series for p_min_pu/ }),
 	).toBeNull();
+});
+
+test("Add series on a form whose value the draft has since undone leaves the form open and adds nothing", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { p_min_pu: 0.2 },
+				before: {},
+			},
+		],
+		series: {},
+	});
+	const user = await open();
+	const edit = await openEdit(user, "Z1 gas");
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) =>
+			revertField(draft, { type: "generators", name: "Z1 gas" }, "p_min_pu"),
+		);
+	});
+	await waitFor(async () =>
+		expect(
+			(await stored())?.entries?.every(
+				(entry) =>
+					(entry as { patch?: Record<string, unknown> }).patch?.p_min_pu ===
+					undefined,
+			),
+		).toBe(true),
+	);
+
+	// Act
+	await user.click(
+		edit.getByRole("button", { name: "Add series for p_min_pu of Z1 gas" }),
+	);
+
+	// Assert
+	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBeVisible();
+	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
+	expect((await stored())?.values).toBeUndefined();
+});
+
+test("an Add series the draft refuses reopens the form it came from", async () => {
+	// Arrange
+	const user = await open();
+	const edit = await openEdit(user, "Z1 gas");
+	const recover = refuseIndexedDbWrites();
+
+	// Act
+	await user.click(
+		edit.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("The series was not added")).toBeVisible();
+	expect(
+		await screen.findByRole("form", { name: "Edit Z1 gas" }),
+	).toBeVisible();
+	recover();
 });
 
 test("a series panel opened from a chip has no Back", async () => {
@@ -875,7 +948,9 @@ test("after the series is removed from Edit's Open, Edit shows the field's own v
 	// Arrange
 	const user = await open();
 	const edit = await openEdit(user, "Z2 wind");
-	await user.click(edit.getByRole("button", { name: "Open P max pu" }));
+	await user.click(
+		edit.getByRole("button", { name: "Open P max pu, 3 steps" }),
+	);
 	const series = within(await screen.findByRole("region", { name: "Z2 wind" }));
 	await series.findByRole("grid");
 	await user.click(series.getByRole("button", { name: "Remove series" }));
@@ -1018,7 +1093,9 @@ test("a duplicate takes the draft's series values whose time axis was recorded w
 
 async function removeSeriesInEdit(user: Awaited<ReturnType<typeof open>>) {
 	const edit = await openEdit(user, "Z2 wind");
-	await user.click(edit.getByRole("button", { name: "Open P max pu" }));
+	await user.click(
+		edit.getByRole("button", { name: "Open P max pu, 3 steps" }),
+	);
 	const series = within(await screen.findByRole("region", { name: "Z2 wind" }));
 	await series.findByRole("grid");
 	await user.click(series.getByRole("button", { name: "Remove series" }));

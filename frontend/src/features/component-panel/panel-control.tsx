@@ -151,7 +151,7 @@ export function PanelControl({
 					>{t`Not set`}</span>
 				)}
 				{end !== undefined && (
-					<span className="ms-auto flex translate-y-0.5">{end}</span>
+					<span className="ms-auto flex translate-y-1">{end}</span>
 				)}
 				{!readOnly && !required && text !== "" && (
 					<Button
@@ -224,7 +224,7 @@ export function PanelControl({
 				)}
 			/>
 			{end !== undefined && (
-				<InputGroupAddon align="inline-end" className="translate-y-0.5">
+				<InputGroupAddon align="inline-end" className="translate-y-1">
 					{end}
 				</InputGroupAddon>
 			)}
