@@ -125,6 +125,10 @@ _INHERITING_FRAMEWORKS = frozenset({"calliope"})
 reads its Tech's, which storage does not."""
 
 _UNIT_KEEPING = frozenset({"sum", "mean", "min", "max", "abs"})
+_UNIT_CHANGING_HOURS = {"sum": 0, "mean": 1}
+"""What each reduction over time must not be given, as ``find_derived_hours`` counts it: a
+sum weights a power by its hours into an energy, and a mean divides an energy by them into
+a power."""
 
 
 ReadAggregate = Callable[[AggregatePlan], ExpressionAggregate]
@@ -205,6 +209,8 @@ def _read_one_formula(
         )
         return replace(counted, ignored_page_keys=tuple(sorted(ignored)))
     expression, shape = _parse_checked(query.expression, values)
+    # A filter, a page or a window narrows what is read, never the unit.
+    unit = _find_query_unit(expression, query, values, framework)
     # A window over an answer with no time axis narrows the snapshots the formula reads.
     is_windowed = not shape.has_time and query.time != TimeWindow()
     if is_windowed:
@@ -259,7 +265,6 @@ def _read_one_formula(
             # Its traceback's frames hold the grid, which must go before the lock does.
             raise refusal.with_traceback(None)  # noqa: B904
     run_id = record.metadata.get(RESULTS_RUN_ID)
-    is_count = query.aggregate is Aggregate.COUNT
     return GroupedValues(
         version_id=record.version.version_id,
         results_run_id=run_id
@@ -268,7 +273,7 @@ def _read_one_formula(
         and has_result_reference(expression, values, values.framework)
         else None,
         expression=query.expression,
-        unit=None if is_count else _find_unit(expression, values, framework),
+        unit=unit,
         varies_over_time=varies_over_time,
         component_types=component_types,
         aggregate=query.aggregate,
@@ -941,6 +946,28 @@ def find_formula_unit(text: str, values: VersionValues, framework: str) -> str |
     return _find_unit(expression, values, framework)
 
 
+def _find_query_unit(
+    expression: Expression, query: ValueQuery, values: VersionValues, framework: str
+) -> str | None:
+    if query.aggregate is Aggregate.COUNT:
+        return None
+    if query.over_time is not None and _is_unit_changed(query.over_time, expression, values):
+        return None
+    return _find_unit(expression, values, framework)
+
+
+def _is_unit_changed(reduction: str, reduced: Expression, values: VersionValues) -> bool:
+    """Whether ``reduction`` over time answers ``reduced`` in another unit than its own."""
+    changed = _UNIT_CHANGING_HOURS.get(reduction)
+    if changed is None:
+        return False
+    try:
+        return find_derived_hours(reduced, values, values.framework) == changed
+    except ConstraintCheckError:
+        # A formula narrowed after its check can leave two sides no component in common.
+        return True
+
+
 def _find_unit(expression: Expression, values: VersionValues, framework: str) -> str | None:
     measure = _find_measure_call(expression, values.framework, with_built_ins=True)
     if measure is not None:
@@ -949,11 +976,8 @@ def _find_unit(expression: Expression, values: VersionValues, framework: str) ->
         return _find_unit(expression.operand, values, framework)
     if isinstance(expression, Call) and expression.function in _UNIT_KEEPING:
         argument = expression.arguments[0]
-        # A sum over timesteps weights each by its hours, so a power becomes an energy.
-        if (
-            expression.function == "sum"
-            and expression.over != COMPONENTS
-            and find_derived_hours(argument, values, values.framework) not in (None, 1)
+        if expression.over != COMPONENTS and _is_unit_changed(
+            expression.function, argument, values
         ):
             return None
         return _find_unit(argument, values, framework)

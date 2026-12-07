@@ -2661,6 +2661,32 @@ test("a metric's formula over another component drops the filter its old compone
 	});
 });
 
+test("a unit given to a metric's written formula is saved with it", async () => {
+	// Arrange
+	const panel = await writeMetricFormula();
+	await userEvent.type(
+		await within(panel).findByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom / 1000",
+	);
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Unit" }),
+		"GW",
+	);
+
+	// Act
+	const apply = within(panel).getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Assert
+	await pastSavePause();
+	expect(savedCard("capacity")).toMatchObject({
+		source: {
+			value: { expression: "Generator.p_nom / 1000", unit: "GW" },
+		},
+	});
+});
+
 test("Escape from a metric's formula gives the focus back to Value", async () => {
 	// Arrange
 	const panel = await writeMetricFormula();
@@ -6377,6 +6403,39 @@ test("a written formula's column opens again in Edit formula, and the edit repla
 			},
 		],
 	});
+});
+
+test("a unit given to a written formula's column is saved with it, and Edit formula shows it again", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit Cost per efficiency" }),
+	);
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Unit" }),
+		"currency",
+	);
+
+	// Act
+	const apply = screen.getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Assert
+	await pastSavePause();
+	expect(savedCard("table")).toMatchObject({
+		columns: [{}, {}, { ...RATIO, unit: "currency" }],
+	});
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit Cost per efficiency" }),
+	);
+	expect(await screen.findByRole("textbox", { name: "Unit" })).toHaveValue(
+		"currency",
+	);
 });
 
 test("Edit formula refuses a formula another column already has, and keeps Apply off", async () => {

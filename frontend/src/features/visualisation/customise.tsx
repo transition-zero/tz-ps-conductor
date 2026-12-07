@@ -629,7 +629,7 @@ function CustomiseOptions({
 										value.expression,
 										`${id}-edit`,
 										givenName(value),
-										value.unit ?? "",
+										authored(value) ? (value.unit ?? "") : "",
 									)
 								}
 							>

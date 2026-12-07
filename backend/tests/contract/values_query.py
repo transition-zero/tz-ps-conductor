@@ -433,16 +433,18 @@ def test_a_formula_with_no_keys_answers_what_the_language_sums_and_averages(
 
 
 @pytest.mark.parametrize(
-    "body",
+    ("body", "unit"),
     [
-        pytest.param({"group_by": ["carrier"]}, id="by-carrier"),
-        pytest.param({"group_by": ["time", "carrier"]}, id="by-time-and-carrier"),
-        pytest.param({"group_by": ["component"], "over_time": "mean"}, id="by-component-mean"),
-        pytest.param({"group_by": ["control"]}, id="by-a-key-with-a-default"),
+        pytest.param({"group_by": ["carrier"]}, "MWh", id="by-carrier"),
+        pytest.param({"group_by": ["time", "carrier"]}, "MWh", id="by-time-and-carrier"),
+        pytest.param(
+            {"group_by": ["component"], "over_time": "mean"}, None, id="by-component-mean"
+        ),
+        pytest.param({"group_by": ["control"]}, "MWh", id="by-a-key-with-a-default"),
     ],
 )
 def test_a_plain_measure_answers_what_the_engine_answers_for_the_same_formula(
-    client: TestClient, solved: str, body: dict[str, Any]
+    client: TestClient, solved: str, body: dict[str, Any], unit: str | None
 ) -> None:
     # Act
     measure = _answer(client, {"expression": "supply(Generator)", **body})
@@ -451,7 +453,7 @@ def test_a_plain_measure_answers_what_the_engine_answers_for_the_same_formula(
     # Assert
     assert measure["keys"] == engine["keys"]
     assert measure["time"] == engine["time"]
-    assert measure["unit"] == "MWh"
+    assert measure["unit"] == unit
     assert _series(measure) == [
         (groups, pytest.approx(values)) for groups, values in _series(engine)
     ]
@@ -1162,6 +1164,7 @@ def test_a_reference_through_a_step_answers_the_unit_of_the_attribute_it_reaches
     [
         "sum(Generator.capital_cost)",
         "mean(Generator.capital_cost)",
+        "min(Generator.capital_cost)",
         "max(abs(-Generator.capital_cost))",
     ],
 )
@@ -1189,6 +1192,8 @@ def test_a_sum_over_components_keeps_the_unit_of_a_series(inputs: TestClient) ->
         ("sum(Generator.capital_cost)", "currency/MW"),
         ("sum(supply(Generator))", "MWh"),
         ("sum(Generator.p_max_pu)", None),
+        ("mean(Generator.p_max_pu)", "per unit"),
+        ("mean(supply(Generator))", None),
         ("Generator.p_max_pu * 2", None),
         ("sum(Generator.", None),
     ],
@@ -1208,12 +1213,28 @@ def test_the_check_answers_the_unit_a_values_query_would(
     assert checked["unit"] == unit
 
 
-def test_a_sum_over_time_answers_no_unit(inputs: TestClient) -> None:
+def test_a_reduction_over_time_answers_a_unit_only_where_it_keeps_one(
+    client: TestClient, solved: str
+) -> None:
+    """Weighting by hours turns a power into an energy under a sum, and an energy into a
+    power under a mean, whether the formula or the query's ``over_time`` reduces."""
+    # Arrange
+    cases: list[tuple[dict[str, Any], str | None]] = [
+        ({"expression": "sum(Generator.p)"}, None),
+        ({"expression": "mean(Generator.p)"}, "MW"),
+        ({"expression": "sum(supply(Generator))"}, "MWh"),
+        ({"expression": "mean(supply(Generator))"}, None),
+        ({"expression": "Generator.p", "over_time": "sum"}, None),
+        ({"expression": "Generator.p", "over_time": "mean"}, "MW"),
+        ({"expression": "supply(Generator)", "over_time": "sum"}, "MWh"),
+        ({"expression": "supply(Generator)", "over_time": "mean"}, None),
+    ]
+
     # Act
-    answer = _answer(inputs, {"expression": "sum(Generator.p_max_pu)"})
+    units = [_answer(client, body)["unit"] for body, _ in cases]
 
     # Assert
-    assert answer["unit"] is None
+    assert units == [unit for _, unit in cases]
 
 
 @pytest.mark.calliope
@@ -2231,6 +2252,38 @@ def _page(*conditions: tuple[str, str, Sequence[str | None]]) -> list[dict[str, 
     return [
         {"key": key, "operator": operator, "values": values} for key, operator, values in conditions
     ]
+
+
+_PRODUCT = "sum(Generator.p_nom * Generator.marginal_cost)"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            {"expression": _PRODUCT, "filter": _filter(("carrier", "in", ["coal"]))}, id="filter"
+        ),
+        pytest.param(
+            {"expression": _PRODUCT, "page_conditions": _page(("carrier", "in", ["coal"]))},
+            id="page",
+        ),
+        pytest.param(
+            {
+                "expression": 'sum(Generator[carrier = "wind"].p_nom * Generator.marginal_cost)',
+                "filter": _filter(("carrier", "in", ["gas"])),
+            },
+            id="selection",
+        ),
+    ],
+)
+def test_a_sum_of_a_product_narrowed_until_its_sides_share_no_component_answers_no_unit(
+    filtered_network: TestClient, body: Mapping[str, Any]
+) -> None:
+    # Act
+    answer = _answer(filtered_network, body)
+
+    # Assert
+    assert answer["unit"] is None
 
 
 def test_a_page_condition_and_a_filter_that_matches_any_keep_what_meets_both(

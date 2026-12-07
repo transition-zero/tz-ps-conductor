@@ -2033,6 +2033,28 @@ test("a unit given to a written formula labels the chart over the server's, and 
 	);
 });
 
+test("Edit formula on a built-in value leaves the Unit field empty, so a changed expression takes the unit worked out for it", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/^Curtailment/);
+
+	// Act
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Assert
+	expect(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+	).toHaveValue("curtailment(Generator)");
+	expect(within(popover).getByRole("textbox", { name: "Unit" })).toHaveValue(
+		"",
+	);
+});
+
 test("the Unit field's placeholder is the unit the check works out, and No unit where it works out none", async () => {
 	// Arrange
 	server.use(
