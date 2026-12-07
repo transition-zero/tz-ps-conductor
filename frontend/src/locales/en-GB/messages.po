@@ -336,20 +336,10 @@ msgstr "{0} · {1} avg"
 msgid "{0} · {1} kV"
 msgstr "{0} · {1} kV"
 
-#. placeholder {0}: field.name
-#: src/features/series/series-page.tsx
-msgid "{0} · {held}"
-msgstr "{0} · {held}"
-
 #. placeholder {0}: source.name
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
 msgstr "{0} · copy"
-
-#. placeholder {0}: field.name
-#: src/features/series/series-page.tsx
-msgid "{0} · output"
-msgstr "{0} · output"
 
 #. placeholder {0}: i18n.number(statistics.nan)
 #. placeholder {1}: i18n.number(statistics.infinite)
@@ -540,8 +530,8 @@ msgstr "{0} removed"
 msgid "{0} replaced"
 msgstr "{0} replaced"
 
-#. placeholder {0}: i18n.number(count)
 #. placeholder {0}: i18n.number(counted)
+#. placeholder {0}: i18n.number(seriesCount)
 #: src/features/components/component-grid.tsx
 #: src/features/series/series-page.tsx
 msgid "{0} series"
@@ -1166,6 +1156,10 @@ msgstr "{field}: {mine} (kept) · {on} has {theirs}"
 msgid "{fieldLabel} values"
 msgstr "{fieldLabel} values"
 
+#: src/features/series/series-page-filters.tsx
+msgid "{fieldName} is {shownValues}"
+msgstr "{fieldName} is {shownValues}"
+
 #: src/features/visualisation/customise.tsx
 msgid "{filters, plural, one {# filter on} other {# filters on}}"
 msgstr "{filters, plural, one {# filter on} other {# filters on}}"
@@ -1181,6 +1175,10 @@ msgstr "{first} and {second} both name {target}."
 #: src/features/series/import-sheet-dialog.tsx
 msgid "{first} goes to {target} too. Each {one} takes one column."
 msgstr "{first} goes to {target} too. Each {one} takes one column."
+
+#: src/features/series/series-page.tsx
+msgid "{first}–{last} of {of}"
+msgstr "{first}–{last} of {of}"
 
 #: src/features/networks/utils.ts
 msgid "{framework} could not write this network to a file."
@@ -1261,10 +1259,6 @@ msgstr "{held} is already in use."
 msgid "{held}, or {each}"
 msgstr "{held}, or {each}"
 
-#: src/features/series/series-page.tsx
-msgid "{holding, plural, one {{range} · # holds a series} other {{range} · # hold a series}}"
-msgstr "{holding, plural, one {{range} · # holds a series} other {{range} · # hold a series}}"
-
 #: src/features/series/fit.ts
 msgid "{hours}-hourly"
 msgstr "{hours}-hourly"
@@ -1333,10 +1327,6 @@ msgstr "{label} ({unit})"
 #: src/features/visualisation/filters.ts
 msgid "{label} {compared}"
 msgstr "{label} {compared}"
-
-#: src/features/series/series-page.tsx
-msgid "{label} {first} to {last} of {of}"
-msgstr "{label} {first} to {last} of {of}"
 
 #: src/features/visualisation/filters.ts
 msgid "{label} {phrase}"
@@ -1715,8 +1705,8 @@ msgid "{only}: {before} → {after}"
 msgstr "{only}: {before} → {after}"
 
 #: src/features/series/series-page-values.tsx
-msgid "{onStatic, plural, one {# pasted cell on a column with no series left out.} other {# pasted cells on a column with no series left out.}}"
-msgstr "{onStatic, plural, one {# pasted cell on a column with no series left out.} other {# pasted cells on a column with no series left out.}}"
+msgid "{onStatic, plural, one {# pasted cell on a column with no static value left out.} other {# pasted cells on a column with no static value left out.}}"
+msgstr "{onStatic, plural, one {# pasted cell on a column with no static value left out.} other {# pasted cells on a column with no static value left out.}}"
 
 #: src/features/history/use-section-text.ts
 msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
@@ -2414,6 +2404,7 @@ msgstr "Add each as a new {one} under the next free name"
 msgid "Add files"
 msgstr "Add files"
 
+#: src/features/series/series-page-filters.tsx
 #: src/features/visualisation/chart-filters.tsx
 msgid "Add filter"
 msgstr "Add filter"
@@ -2432,7 +2423,6 @@ msgstr "Add option"
 
 #: src/features/component-panel/form-panel.tsx
 #: src/features/components/component-grid.tsx
-#: src/features/series/series-page-values.tsx
 msgid "Add series"
 msgstr "Add series"
 
@@ -2443,11 +2433,6 @@ msgstr "Add series"
 #: src/features/components/component-grid.tsx
 msgid "Add series for {0} of {1}"
 msgstr "Add series for {0} of {1}"
-
-#. placeholder {0}: row.body.name
-#: src/features/series/series-page-values.tsx
-msgid "Add series for {attribute} of {0}"
-msgstr "Add series for {attribute} of {0}"
 
 #: src/features/visualisation/card-editor.tsx
 msgid "Add to {dashboardName}"
@@ -2646,6 +2631,10 @@ msgstr "Another tab changed this draft, so your change was not stored."
 msgid "Another tab changed which components hold a series, so the change was not made."
 msgstr "Another tab changed which components hold a series, so the change was not made."
 
+#: src/features/series/series-page-values.tsx
+msgid "Another tab cleared the static value this change started from, so it was not made."
+msgstr "Another tab cleared the static value this change started from, so it was not made."
+
 #: src/features/drafts/draft-lock.ts
 msgid "Another tab has {network} open."
 msgstr "Another tab has {network} open."
@@ -2669,7 +2658,6 @@ msgstr "Another tab is editing this draft."
 msgid "Another tab is taking over editing."
 msgstr "Another tab is taking over editing."
 
-#: src/features/series/series-page-filters.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Any"
 msgstr "Any"
@@ -3224,6 +3212,7 @@ msgstr "Choose one"
 
 #: src/components/data-grid/range-menu.tsx
 #: src/features/map/map-filter-chip.tsx
+#: src/features/series/series-page-filters.tsx
 #: src/features/visualisation/filter-values.tsx
 msgid "Clear"
 msgstr "Clear"
@@ -3236,7 +3225,6 @@ msgstr "Clear all"
 msgid "Clear filter"
 msgstr "Clear filter"
 
-#: src/features/series/series-page-filters.tsx
 #: src/features/visualisation/chart-card.tsx
 msgid "Clear filters"
 msgstr "Clear filters"
@@ -4031,10 +4019,6 @@ msgstr "CSV (all columns)"
 msgid "CSV (shown columns)"
 msgstr "CSV (shown columns)"
 
-#: src/features/series/series-page-download.tsx
-msgid "CSV of the {count} matched"
-msgstr "CSV of the {count} matched"
-
 #: src/features/runs/run-controls.tsx
 msgid "Ctrl+S"
 msgstr "Ctrl+S"
@@ -4441,10 +4425,10 @@ msgid "Done"
 msgstr "Done"
 
 #: src/features/networks/export-tray-row.tsx
-#: src/features/series/series-page-download.tsx
 msgid "Download"
 msgstr "Download"
 
+#: src/features/series/series-page-download.tsx
 #: src/features/series/series-panel.tsx
 #: src/features/visualisation/chart-card-export.tsx
 msgid "Download CSV"
@@ -6397,7 +6381,6 @@ msgstr "name"
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/projects/projects-table.tsx
 #: src/features/runs/option-rows.tsx
-#: src/features/series/series-page-filters.tsx
 #: src/features/visualisation/customise.tsx
 msgid "Name"
 msgstr "Name"
@@ -6411,6 +6394,14 @@ msgstr "Name {number}"
 msgid "name can't be written"
 msgstr "name can't be written"
 
+#: src/features/series/series-page-filters.tsx
+msgid "Name contains"
+msgstr "Name contains"
+
+#: src/features/series/series-page-filters.tsx
+msgid "Name contains {text}"
+msgstr "Name contains {text}"
+
 #: src/features/runs/utils.ts
 msgid "Name each option once."
 msgstr "Name each option once."
@@ -6418,6 +6409,14 @@ msgstr "Name each option once."
 #: src/features/runs/utils.ts
 msgid "Name each option."
 msgstr "Name each option."
+
+#: src/features/series/series-page-filters.tsx
+msgid "Name is"
+msgstr "Name is"
+
+#: src/features/series/series-page-filters.tsx
+msgid "Name is {text}"
+msgstr "Name is {text}"
 
 #: src/features/visualisation/customise.tsx
 msgid "Named by its formula"
@@ -6597,10 +6596,6 @@ msgstr "No {kinds} named {name}."
 #: src/features/series/import-sheet-columns.tsx
 msgid "No {noun} by this name"
 msgstr "No {noun} by this name"
-
-#: src/features/series/series-page.tsx
-msgid "No {noun} match"
-msgstr "No {noun} match"
 
 #: src/features/series/series-page.tsx
 msgid "No {noun} match."
@@ -6836,6 +6831,7 @@ msgstr "No unit into {unit}"
 msgid "No value"
 msgstr "No value"
 
+#: src/features/series/series-page-filters.tsx
 #: src/features/visualisation/customise.tsx
 msgid "No value matches."
 msgstr "No value matches."
@@ -6878,7 +6874,6 @@ msgid "Nodes"
 msgstr "Nodes"
 
 #: src/features/component-panel/panel-control.tsx
-#: src/features/series/series-page.tsx
 msgid "none"
 msgstr "none"
 
@@ -7335,12 +7330,6 @@ msgstr "Overview"
 msgid "Overwrite with mine"
 msgstr "Overwrite with mine"
 
-#. placeholder {0}: i18n.number(page.page)
-#. placeholder {1}: i18n.number(page.pages)
-#: src/features/series/series-page.tsx
-msgid "Page {0} of {1}"
-msgstr "Page {0} of {1}"
-
 #: src/features/visualisation/metric-card.tsx
 msgid "Page filter not applied: a run fact covers the whole network"
 msgstr "Page filter not applied: a run fact covers the whole network"
@@ -7360,10 +7349,6 @@ msgstr "Pagination"
 #: src/features/visualisation/markdown-card.tsx
 msgid "Paragraph"
 msgstr "Paragraph"
-
-#: src/features/series/series-page-filters.tsx
-msgid "Part of a name"
-msgstr "Part of a name"
 
 #: src/features/runs/run-tray-row.tsx
 msgid "partly converged"
@@ -7676,6 +7661,10 @@ msgstr "Remove series"
 #: src/features/series/remove-series-dialog.tsx
 msgid "Remove the {attribute} series of {component}?"
 msgstr "Remove the {attribute} series of {component}?"
+
+#: src/features/series/series-page-filters.tsx
+msgid "Remove the {field} filter"
+msgstr "Remove the {field} filter"
 
 #: src/features/visualisation/chart-filters.tsx
 #: src/features/visualisation/page-filter.tsx
@@ -8182,6 +8171,10 @@ msgstr "Saving…"
 msgid "Search"
 msgstr "Search"
 
+#: src/features/series/series-page-filters.tsx
+msgid "Search {fieldName} values"
+msgstr "Search {fieldName} values"
+
 #: src/features/visualisation/filter-values.tsx
 msgid "Search {plural}"
 msgstr "Search {plural}"
@@ -8225,6 +8218,7 @@ msgstr "Search networks"
 msgid "Search projects"
 msgstr "Search projects"
 
+#: src/features/series/series-page-filters.tsx
 #: src/features/visualisation/customise.tsx
 msgid "Search values"
 msgstr "Search values"
@@ -10197,6 +10191,10 @@ msgstr "Type {typed} to confirm"
 msgid "Type # and a space for a heading, or - and a space for a list"
 msgstr "Type # and a space for a heading, or - and a space for a list"
 
+#: src/features/series/series-page-values.tsx
+msgid "Type or paste to give {name} a series."
+msgstr "Type or paste to give {name} a series."
+
 #: src/ui/command.tsx
 msgid "Type to search."
 msgstr "Type to search."
@@ -10682,6 +10680,10 @@ msgid "With == the total is held at the constant; a cap needs <=."
 msgstr "With == the total is held at the constant; a cap needs <=."
 
 #: src/features/series/series-page-filters.tsx
+msgid "with a series"
+msgstr "with a series"
+
+#: src/features/series/series-page-filters.tsx
 msgid "With a series"
 msgstr "With a series"
 
@@ -10693,13 +10695,13 @@ msgstr "with any {one}"
 msgid "with no {one}"
 msgstr "with no {one}"
 
-#: src/features/series/series-page-filters.tsx
-msgid "With or without"
-msgstr "With or without"
-
 #: src/features/statistics/utils.ts
 msgid "Withdrawal"
 msgstr "Withdrawal"
+
+#: src/features/series/series-page-filters.tsx
+msgid "without a series"
+msgstr "without a series"
 
 #: src/features/series/series-page-filters.tsx
 msgid "Without a series"

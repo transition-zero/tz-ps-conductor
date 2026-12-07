@@ -400,64 +400,73 @@ test("a cell that is not a number turns red, is listed with Go to, and keeps Sav
 	await waitFor(() => expect(document.activeElement).toBe(cell(2, "G3")));
 });
 
-test("Add series starts a static component's series from its static value, in the draft", async () => {
+test("typing into a static component's column gives it a series of its static value with the typed step, and one Undo takes both back", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
 
 	// Act
-	await user.click(
-		screen.getByRole("button", { name: "Add series for p_max_pu of G1" }),
-	);
+	await typeInto(user, 1, "G1", "0.42");
 
 	// Assert
-	const values = (await stored())?.values as
-		| Record<string, Record<string, Record<string, Float64Array>>>
-		| undefined;
-	expect(Array.from(values?.generators?.p_max_pu?.G1 ?? [])).toEqual([
-		0.5, 0.5, 0.5,
-	]);
-	await waitFor(() =>
-		expect(
-			screen.queryByRole("button", { name: "Add series for p_max_pu of G1" }),
-		).toBeNull(),
-	);
+	const after = (await stored()) as { values?: unknown; series?: unknown };
+	expect(plain(after.values)).toEqual({
+		generators: { p_max_pu: { G1: [0.5, 0.5, 0.5] } },
+	});
+	expect(after.series).toEqual({
+		generators: { p_max_pu: { G1: { "1": "0.42" } } },
+	});
+	await waitFor(() => expect(cell(1, "G1")).toHaveTextContent("0.42"));
+	expect(cell(0, "G1")).toHaveTextContent("0.5");
+	await waitFor(() => expect(cell(0, "G1")).not.toHaveAttribute("title"));
+	expect(screen.queryByRole("button", { name: /^Add series/ })).toBeNull();
 
 	// Act
-	await typeInto(user, 1, "G1", "0.25");
-
-	// Assert
-	await waitFor(() => expect(cell(1, "G1")).toHaveTextContent("0.25"));
-
-	// Act
-	await undo(user);
 	await undo(user);
 
 	// Assert
 	expect(await stored()).toBeUndefined();
-	expect(
-		await screen.findByRole("button", {
-			name: "Add series for p_max_pu of G1",
-		}),
-	).toBeVisible();
+	await waitFor(() => expect(cell(1, "G1")).toHaveTextContent("0.5"));
+	expect(cell(1, "G1")).toHaveAttribute(
+		"title",
+		"Type or paste to give G1 a series.",
+	);
 });
 
-test("an earlier version's cells take no edit and offer no Add series", async () => {
+test("a static component's faded cell says typing or pasting gives it a series", async () => {
 	// Arrange
-	const user = userEvent.setup();
-	await open(
-		`${NETWORK}/versions/v3/components/generators/series?attribute=p_max_pu`,
-	);
+	await open();
 
 	// Act
-	await user.dblClick(cell(1, "G2"));
+	const shown = cell(0, "G1");
 
 	// Assert
-	expect(screen.queryByRole("textbox", { name: /^p_max_pu of G2/ })).toBeNull();
-	expect(screen.queryByRole("button", { name: /^Add series/ })).toBeNull();
+	expect(shown).toHaveAttribute("title", "Type or paste to give G1 a series.");
+	expect(cell(0, "G1")).toHaveAccessibleDescription(
+		"Type or paste to give G1 a series.",
+	);
+	expect(cell(0, "G2")).not.toHaveAttribute("title");
 });
 
-test("a reader shows and copies the writer's draft, but its cells take no edit and it offers no Add series or Import a sheet", async () => {
+test.each(["G1", "G2"])(
+	"an earlier version's cell of %s takes no edit and offers no series by typing",
+	async (component) => {
+		// Arrange
+		const user = userEvent.setup();
+		await open(
+			`${NETWORK}/versions/v3/components/generators/series?attribute=p_max_pu`,
+		);
+
+		// Act
+		await user.dblClick(cell(1, component));
+
+		// Assert
+		expect(screen.queryByRole("textbox", { name: /^p_max_pu of/ })).toBeNull();
+		expect(screen.queryAllByTitle(/^Type or paste/)).toEqual([]);
+	},
+);
+
+test("a reader shows and copies the writer's draft, but its cells take no edit and it offers no series by typing or Import a sheet", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -485,7 +494,7 @@ test("a reader shows and copies the writer's draft, but its cells take no edit a
 	// Assert
 	expect(copied["text/plain"]).toBe("0.5");
 	expect(screen.queryByRole("textbox", { name: /^p_max_pu of G2/ })).toBeNull();
-	expect(screen.queryByRole("button", { name: /^Add series/ })).toBeNull();
+	expect(screen.queryAllByTitle(/^Type or paste/)).toEqual([]);
 	expect(screen.queryByRole("button", { name: "Import a sheet" })).toBeNull();
 });
 
@@ -504,6 +513,44 @@ test("an output's cells take no edit", async () => {
 	expect(screen.queryByRole("textbox", { name: /^p of G2/ })).toBeNull();
 });
 
+test("an output's faded column takes no typing and says nothing on hover", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: {
+			generators: [
+				generator("G1", { bus: "Z1", p_max_pu: 0.5 }),
+				generator("G2", { bus: "Z1" }),
+				generator("G3", { bus: "Z2", p_max_pu: 0.4 }),
+			],
+		},
+		series: { generators: { p_max_pu: { G2: 3, G3: 3 } } },
+		outputs: {
+			generators: {
+				status: "succeeded",
+				values: { G1: { p: 3 } },
+				series: { G2: { p: 3 }, G3: { p: 3 } },
+			} satisfies ComponentOutputs,
+		},
+		resultsRunId: "run-1",
+		timesteps: LABELS,
+	});
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators/series?attribute=p`,
+	});
+	await waitFor(() => expect(cell(0, "G2")).toHaveTextContent("0.2"));
+
+	// Act
+	await user.dblClick(cell(1, "G1"));
+	await user.keyboard("9{Enter}");
+
+	// Assert
+	expect(screen.queryByRole("textbox", { name: /^p of G1/ })).toBeNull();
+	expect(screen.queryAllByTitle(/^Type or paste/)).toEqual([]);
+	expect(await stored()).toBeUndefined();
+});
+
 test("axe finds nothing on an edited page", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -513,7 +560,7 @@ test("axe finds nothing on an edited page", async () => {
 	});
 	await renderWithRouter({ initialLocation: PAGE });
 	await waitFor(() => expect(cell(1, "G2")).toHaveTextContent("x"));
-	await screen.findByRole("button", { name: "Add series for p_max_pu of G1" });
+	await screen.findAllByTitle("Type or paste to give G1 a series.");
 
 	// Act
 	const results = await axe.run(document.body);
@@ -572,7 +619,7 @@ test("a draft resting on another version takes no write from the page", async ()
 	expect(cell(0, "G2")).toHaveTextContent("0.2");
 });
 
-test("Add series over a removal replaces it, and Undo brings the removal back", async () => {
+test("typing over a removal gives a series of the static value in its place, and Undo brings the removal back", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -583,21 +630,23 @@ test("Add series over a removal replaces it, and Undo brings the removal back", 
 	});
 	await renderWithRouter({ initialLocation: PAGE });
 
+	await waitFor(() => expect(cell(2, "G2")).toHaveTextContent("0.8"));
+
 	// Act
-	await user.click(
-		await screen.findByRole("button", {
-			name: "Add series for p_max_pu of G3",
-		}),
-	);
+	await typeInto(user, 0, "G3", "0.3");
 
 	// Assert
 	const after = (await stored()) as {
 		values?: Record<string, Record<string, Record<string, Float64Array>>>;
+		series?: unknown;
 		seriesRemoved?: unknown;
 	};
 	expect(Array.from(after.values?.generators?.p_max_pu?.G3 ?? [])).toEqual([
 		0.4, 0.4, 0.4,
 	]);
+	expect(after.series).toEqual({
+		generators: { p_max_pu: { G3: { "0": "0.3" } } },
+	});
 	expect(after).not.toHaveProperty("seriesRemoved");
 
 	// Act
@@ -609,7 +658,7 @@ test("Add series over a removal replaces it, and Undo brings the removal back", 
 	});
 });
 
-test("Clear, Fill down and Set over a range with a static column leave that column alone", async () => {
+test("Clear and Fill down over a range with a static column leave that column alone", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -617,31 +666,83 @@ test("Clear, Fill down and Set over a range with a static column leave that colu
 
 	// Act
 	await user.keyboard("{Control>}d{/Control}");
-	await user.keyboard("{Delete}");
-	const menu = await rangeMenu(user, 2, "G2");
-	await user.click(
-		within(menu).getByRole("menuitem", { name: "Set selected cells…" }),
-	);
-	const dialog = await screen.findByRole("dialog", {
-		name: "Set selected cells",
-	});
 
 	// Assert
-	expect(dialog).toHaveTextContent("the 3 selected cells");
-	await user.type(
-		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
-		"0.7",
-	);
-	await user.click(within(dialog).getByRole("button", { name: "Set" }));
 	expect(await storedCells()).toEqual({
-		generators: { p_max_pu: { G2: { "0": "0.7", "1": "0.7", "2": "0.7" } } },
+		generators: { p_max_pu: { G2: { "1": "0.2", "2": "0.2" } } },
+	});
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	const after = (await stored()) as { values?: unknown; series?: unknown };
+	expect(after.values).toBeUndefined();
+	expect(after.series).toEqual({
+		generators: { p_max_pu: { G2: { "0": "1", "1": "1", "2": "1" } } },
 	});
 });
 
-test("Set selected cells is off over static columns alone", async () => {
+test("Set over a range with a static column gives that column a series, as one Undo step", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
+	const dialog = await openSet(user, [0, "G1"], [2, "G2"]);
+	expect(dialog).toHaveTextContent("the 6 selected cells");
+
+	// Act
+	await setTo(user, dialog, "0.7");
+
+	// Assert
+	const after = (await stored()) as { values?: unknown; series?: unknown };
+	expect(plain(after.values)).toEqual({
+		generators: { p_max_pu: { G1: [0.5, 0.5, 0.5] } },
+	});
+	const all = { "0": "0.7", "1": "0.7", "2": "0.7" };
+	expect(after.series).toEqual({
+		generators: { p_max_pu: { G1: all, G2: all } },
+	});
+
+	// Act
+	await undo(user);
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+});
+
+const arrangeNoStatic = (g1: Record<string, unknown> = {}) =>
+	arrange({
+		fields: {
+			generators: [
+				field("bus", { value_type: "string", required: true, rank: 1 }),
+				field("p_max_pu", {
+					group: "operation",
+					unit: "p.u.",
+					series: "optional",
+					rank: 3,
+				}),
+			],
+		},
+		rows: {
+			generators: [
+				generator("G1", { bus: "Z1", ...g1 }),
+				generator("G2", { bus: "Z1" }),
+			],
+		},
+		series: { generators: { p_max_pu: { G2: 3 } } },
+		timesteps: LABELS,
+	});
+
+async function openNoStatic(g1: Record<string, unknown> = {}, location = PAGE) {
+	arrangeNoStatic(g1);
+	await renderWithRouter({ initialLocation: location });
+	await waitFor(() => expect(cell(2, "G2")).toHaveTextContent("0.8"));
+}
+
+test("Set selected cells is off over columns with no static value alone", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await openNoStatic();
 	await select(user, [0, "G1"], [1, "G1"]);
 
 	// Act
@@ -832,6 +933,21 @@ test("Clear skips a column with no static value, and is off when none has one", 
 	).toHaveAttribute("aria-disabled", "true");
 });
 
+test("Fill down is off over a range of static columns alone", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await select(user, [0, "G1"], [1, "G1"]);
+
+	// Act
+	const menu = await rangeMenu(user, 1, "G1");
+
+	// Assert
+	expect(
+		within(menu).getByRole("menuitem", { name: /^Fill down/ }),
+	).toHaveAttribute("aria-disabled", "true");
+});
+
 test("a paste the store refuses says so, not that it pasted", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -891,10 +1007,74 @@ test("Fill down from a blank top cell writes nothing below it", async () => {
 	});
 });
 
-test("pasted cells that fall on a static column are counted as left out", async () => {
+test("a series a write starts takes the static value as the write lands, not as the editor opened", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
+	await user.dblClick(cell(1, "G1"));
+	const input = await screen.findByRole("textbox", {
+		name: `p_max_pu of G1 at ${LABELS[1]}`,
+	});
+	storeElsewhere(
+		{
+			entries: [
+				{
+					op: "update",
+					type: "generators",
+					name: "G1",
+					patch: { p_max_pu: 0.7 },
+					before: { p_max_pu: 0.5 },
+				},
+			],
+		},
+		true,
+	);
+	await waitFor(() => expect(cell(0, "G1")).toHaveTextContent("0.7"));
+
+	// Act
+	await user.clear(input);
+	await user.type(input, "0.42{Enter}");
+
+	// Assert
+	const after = (await stored()) as { values?: unknown };
+	expect(plain(after.values)).toEqual({
+		generators: { p_max_pu: { G1: [0.7, 0.7, 0.7] } },
+	});
+});
+
+test("a paste across a static column and a held one gives the static one its series, and lands in both as one Undo step", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell(0, "G1"));
+
+	// Act
+	await user.paste("0.11\t0.21");
+
+	// Assert
+	const after = (await stored()) as { values?: unknown; series?: unknown };
+	expect(plain(after.values)).toEqual({
+		generators: { p_max_pu: { G1: [0.5, 0.5, 0.5] } },
+	});
+	expect(after.series).toEqual({
+		generators: {
+			p_max_pu: { G1: { "0": "0.11" }, G2: { "0": "0.21" } },
+		},
+	});
+	await waitFor(() => expect(cell(0, "G1")).toHaveTextContent("0.11"));
+	expect(cell(0, "G2")).toHaveTextContent("0.21");
+
+	// Act
+	await undo(user);
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+});
+
+test("pasted cells that fall on a column with no static value are counted as left out", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await openNoStatic();
 	await user.click(cell(0, "G1"));
 
 	// Act
@@ -906,7 +1086,7 @@ test("pasted cells that fall on a static column are counted as left out", async 
 	});
 	expect(
 		await screen.findByText(
-			"1 pasted cell on a column with no series left out.",
+			"1 pasted cell on a column with no static value left out.",
 		),
 	).toBeVisible();
 });
@@ -1086,33 +1266,18 @@ test("Revert puts the saved values back under a whole series the draft replaces"
 	]);
 });
 
-test("Add series is off for a component with no static value", async () => {
+test("a component with no static value keeps a read-only column", async () => {
 	// Arrange
-	arrange({
-		fields: {
-			generators: [
-				field("bus", { value_type: "string", required: true, rank: 1 }),
-				field("p_max_pu", {
-					group: "operation",
-					unit: "p.u.",
-					series: "optional",
-					rank: 3,
-				}),
-			],
-		},
-		rows: { generators: [generator("G1", { bus: "Z1" })] },
-		timesteps: LABELS,
-	});
+	const user = userEvent.setup();
+	await openNoStatic();
 
 	// Act
-	await renderWithRouter({ initialLocation: PAGE });
+	await user.dblClick(cell(1, "G1"));
 
 	// Assert
-	expect(
-		await screen.findByRole("button", {
-			name: "Add series for p_max_pu of G1",
-		}),
-	).toBeDisabled();
+	expect(screen.queryByRole("textbox", { name: /^p_max_pu of G1/ })).toBeNull();
+	expect(screen.queryAllByTitle(/^Type or paste/)).toEqual([]);
+	expect(await stored()).toBeUndefined();
 });
 
 function storeElsewhere(record: Record<string, unknown>, broadcast = false) {
@@ -1167,7 +1332,7 @@ const plain = (value: unknown) =>
 const inRange = (step: number, component: string) =>
 	cell(step, component).classList.contains("data-grid-range");
 
-test("Set selected cells leaves a component another tab gave a series while the dialog was open", async () => {
+test("Set selected cells writes onto a series another tab gave a static component while the dialog was open", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -1186,9 +1351,89 @@ test("Set selected cells leaves a component another tab gave a series while the 
 	await setTo(user, dialog, "0.7");
 
 	// Assert
-	expect(await storedCells()).toEqual({
-		generators: { p_max_pu: { G2: { "1": "0.7" } } },
+	const after = (await stored()) as { values?: unknown; series?: unknown };
+	expect(plain(after.values)).toEqual({
+		generators: { p_max_pu: { G1: [0.9, 0.9, 0.9] } },
 	});
+	expect(after.series).toEqual({
+		generators: { p_max_pu: { G1: { "1": "0.7" }, G2: { "1": "0.7" } } },
+	});
+});
+
+test.each([true, false])(
+	"Set selected cells writes nothing once another tab clears the static value it was opened over (broadcast: %s)",
+	async (broadcast) => {
+		// Arrange
+		const user = userEvent.setup();
+		await openNoStatic({ p_max_pu: 0.5 });
+		const dialog = await openSet(user, [1, "G1"], [1, "G2"]);
+		storeElsewhere(
+			{
+				entries: [
+					{
+						op: "update",
+						type: "generators",
+						name: "G1",
+						patch: { p_max_pu: null },
+						before: { p_max_pu: 0.5 },
+					},
+				],
+			},
+			broadcast,
+		);
+		if (broadcast) {
+			await waitFor(() => expect(cell(1, "G1")).toHaveTextContent(/^$/));
+		}
+
+		// Act
+		await setTo(user, dialog, "0.7");
+
+		// Assert
+		expect(
+			await screen.findByText(
+				broadcast
+					? "Another tab cleared the static value this change started from, so it was not made."
+					: "Another tab changed this draft, so your change was not stored.",
+			),
+		).toBeVisible();
+		expect(((await stored()) as { series?: unknown }).series).toEqual({});
+	},
+);
+
+test("Set selected cells writes nothing once another tab clears a static value and after the board remounts under an open Set dialog", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await openNoStatic(
+		{ p_max_pu: 0.5 },
+		`${PAGE}&filter=${encodeURIComponent('{"bus":["Z1"]}')}`,
+	);
+	const dialog = await openSet(user, [1, "G1"], [1, "G2"]);
+	storeElsewhere(
+		{
+			entries: [
+				{
+					op: "update",
+					type: "generators",
+					name: "G1",
+					patch: { bus: "Z2", p_max_pu: null },
+					before: { bus: "Z1", p_max_pu: 0.5 },
+				},
+			],
+		},
+		true,
+	);
+	await waitFor(() => expect(() => cell(1, "G1")).toThrow());
+
+	// Act
+	await setTo(user, dialog, "0.7");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Another tab cleared the static value this change started from, so it was not made.",
+		),
+	).toBeVisible();
+	expect(((await stored()) as { series?: unknown }).series).toEqual({});
 });
 
 test("Set selected cells writes nothing once another tab removes a series it was opened on", async () => {
@@ -1230,7 +1475,7 @@ test.each([
 	],
 	["cells", { series: { generators: { p_max_pu: { G1: { "0": "0.9" } } } } }],
 ])(
-	"Add series keeps %s another tab gave the component first",
+	"typing into a static column over %s another tab gave the component, unheard of, writes nothing and says so",
 	async (_, record) => {
 		// Arrange
 		const user = userEvent.setup();
@@ -1238,9 +1483,7 @@ test.each([
 		storeElsewhere(record);
 
 		// Act
-		await user.click(
-			screen.getByRole("button", { name: "Add series for p_max_pu of G1" }),
-		);
+		await typeInto(user, 1, "G1", "0.25");
 
 		// Assert
 		expect(
@@ -1344,13 +1587,7 @@ test.each<
 			);
 		},
 	],
-	[
-		"Add series",
-		(user) =>
-			user.click(
-				screen.getByRole("button", { name: "Add series for p_max_pu of G1" }),
-			),
-	],
+	["Typing into a static column", (user) => typeInto(user, 1, "G1", "0.25")],
 ])(
 	"%s another version's draft refuses says the draft moved",
 	async (_, act) => {
@@ -1403,7 +1640,7 @@ test("Set selected cells writes nothing once another tab takes back a series the
 	expect(after.values).toBeUndefined();
 });
 
-test("Add series keeps a saved series another tab brought back", async () => {
+test("typing into a removed column over another tab's unheard restore writes nothing and says so", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -1413,13 +1650,11 @@ test("Add series keeps a saved series another tab brought back", async () => {
 		seriesRemoved: { generators: { p_max_pu: { G3: true } } },
 	});
 	await renderWithRouter({ initialLocation: PAGE });
-	const add = await screen.findByRole("button", {
-		name: "Add series for p_max_pu of G3",
-	});
+	await waitFor(() => expect(cell(2, "G2")).toHaveTextContent("0.8"));
 	storeElsewhere({});
 
 	// Act
-	await user.click(add);
+	await typeInto(user, 1, "G3", "0.25");
 
 	// Assert
 	expect(
@@ -1430,6 +1665,7 @@ test("Add series keeps a saved series another tab brought back", async () => {
 	const after = (await stored()) as Record<string, unknown>;
 	expect(after.values).toBeUndefined();
 	expect(after.seriesRemoved).toBeUndefined();
+	expect(after.series).toEqual({});
 });
 
 test("Set selected cells stays open through another tab's removal, and then writes nothing", async () => {
@@ -1485,10 +1721,10 @@ test("a paste on a draft of the same version on other timesteps says the timeste
 	expect(inRange(1, "G2")).toBe(false);
 });
 
-test("a paste only on static columns says what it left out", async () => {
+test("a paste only on columns with no static value says what it left out", async () => {
 	// Arrange
 	const user = userEvent.setup();
-	await open();
+	await openNoStatic();
 	await user.click(cell(0, "G1"));
 
 	// Act
@@ -1497,7 +1733,7 @@ test("a paste only on static columns says what it left out", async () => {
 	// Assert
 	expect(
 		await screen.findByText(
-			"1 pasted cell on a column with no series left out.",
+			"1 pasted cell on a column with no static value left out.",
 		),
 	).toBeVisible();
 	expect(screen.queryByText(/^Pasted into/)).toBeNull();
@@ -1699,7 +1935,7 @@ test("Set selected cells under the series filter stays open when another tab's r
 	expect(await storedCells()).toEqual({});
 });
 
-test("a series another tab brings back waits for its values rather than showing Add series", async () => {
+test("a series another tab brings back waits for its values rather than showing its static value", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",
@@ -1716,21 +1952,17 @@ test("a series another tab brings back waits for its values rather than showing 
 		}),
 	);
 	await renderWithRouter({ initialLocation: PAGE });
-	await screen.findByRole("button", { name: "Add series for p_max_pu of G2" });
+	await screen.findAllByTitle("Type or paste to give G2 a series.");
 
 	// Act
 	storeElsewhere({}, true);
 
 	// Assert
-	expect(
-		await screen.findByText("Generators 1 to 3 of 3 · 2 hold a series"),
-	).toBeVisible();
+	expect(await screen.findByText("2 series")).toBeVisible();
 	await waitFor(() =>
 		expect(screen.queryByRole("grid", { name: "Values" })).toBeNull(),
 	);
-	expect(
-		screen.queryByRole("button", { name: "Add series for p_max_pu of G2" }),
-	).toBeNull();
+	expect(screen.queryAllByTitle(/^Type or paste/)).toEqual([]);
 });
 
 test("the problems banner shows when the only cells that are not numbers are in other series", async () => {
@@ -1916,9 +2148,7 @@ test("the page edits nothing while the network has moved past the version it sho
 	await open();
 
 	// Assert
-	expect(
-		screen.queryByRole("button", { name: "Add series for p_max_pu of G1" }),
-	).toBeNull();
+	expect(screen.queryAllByTitle(/^Type or paste/)).toEqual([]);
 });
 
 test("a cell editor opened before the page moved to another version commits nothing", async () => {
