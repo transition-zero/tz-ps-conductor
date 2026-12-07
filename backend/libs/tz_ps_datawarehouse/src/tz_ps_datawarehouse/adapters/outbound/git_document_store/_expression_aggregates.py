@@ -101,17 +101,28 @@ class VersionFiles:
 def read_expression_aggregate(
     plan: AggregatePlan, document: Mapping[str, Any], files: VersionFiles, limits: DuckdbLimits
 ) -> AggregateAnswer:
+    with _open_connection(limits) as connection:
+        return read_expression_aggregate_in(connection, plan, document, files)
+
+
+def read_expression_aggregate_in(
+    connection: duckdb.DuckDBPyConnection,
+    plan: AggregatePlan,
+    document: Mapping[str, Any],
+    files: VersionFiles,
+) -> AggregateAnswer:
+    """Every table and view this makes is temporary, so two cursors of one database each
+    read their own."""
     statement = build_aggregate_statement(plan)
     named = _NamedSeries.build(plan, document)
-    with _open_connection(limits) as connection:
-        proven = read_proven_series(connection, files.aggregates, named.held_apart)
-        _create_series_view(connection, plan, named, files.stored)
-        _validate_series_shape(connection, plan, named.list_unproven(proven))
-        _create_measure_keys(connection, plan)
-        shape = _read_measure_shape(connection, plan, files.run_values)
-        _validate_measure_shape(plan, shape)
-        _create_measures_view(connection, plan, files.run_values, shape)
-        found = read_aggregate_columns(connection, statement)
+    proven = read_proven_series(connection, files.aggregates, named.held_apart)
+    _create_series_view(connection, plan, named, files.stored)
+    _validate_series_shape(connection, plan, named.list_unproven(proven))
+    _create_measure_keys(connection, plan)
+    shape = _read_measure_shape(connection, plan, files.run_values)
+    _validate_measure_shape(plan, shape)
+    _create_measures_view(connection, plan, files.run_values, shape)
+    found = read_aggregate_columns(connection, statement)
     return build_aggregate_answer(statement, found)
 
 
@@ -189,7 +200,7 @@ def _create_series_view(
     _create_inline_table(connection, named.inline)
     parquet = _build_parquet_select(plan, named.held_apart, stored)
     connection.execute(
-        f"CREATE VIEW {SERIES_TABLE} AS SELECT * FROM {_INLINE} UNION ALL BY NAME {parquet}"
+        f"CREATE TEMP VIEW {SERIES_TABLE} AS SELECT * FROM {_INLINE} UNION ALL BY NAME {parquet}"
     )
 
 
@@ -223,7 +234,7 @@ def _create_inline_table(
     connection: duckdb.DuckDBPyConnection, inline: Sequence[tuple[SeriesIdentity, Sequence[Any]]]
 ) -> None:
     connection.execute(
-        f"CREATE TABLE {_INLINE} ({_SERIES_COLUMNS}, timestep_index INTEGER, value DOUBLE)"
+        f"CREATE TEMP TABLE {_INLINE} ({_SERIES_COLUMNS}, timestep_index INTEGER, value DOUBLE)"
     )
     for identity, values in inline:
         _write_inline_series(connection, identity, build_float_array(values))
@@ -319,7 +330,7 @@ def _create_series_keys(
     """A join rather than a list each row is tested against, which costs what the measure
     keys measured."""
     connection.execute(
-        f"CREATE TABLE {_SERIES_KEYS} "
+        f"CREATE TEMP TABLE {_SERIES_KEYS} "
         f"({_COMPONENT_TYPE} VARCHAR, {_ATTRIBUTE} VARCHAR, component_name VARCHAR)"
     )
     held = sorted(
@@ -372,7 +383,8 @@ def _create_measure_keys(connection: duckdb.DuckDBPyConnection, plan: AggregateP
     twice would join every row of that measure twice.
     """
     connection.execute(
-        f"CREATE TABLE {_KEYS} ({_COMPONENT_TYPE} VARCHAR, {_NAME} VARCHAR, component_name VARCHAR)"
+        f"CREATE TEMP TABLE {_KEYS} "
+        f"({_COMPONENT_TYPE} VARCHAR, {_NAME} VARCHAR, component_name VARCHAR)"
     )
     held = sorted(
         {
@@ -424,7 +436,7 @@ def _read_measure_shape(
     That is a few thousand groups, where a group per component and timestep would be one
     for every cell of the network, which is what this path exists not to hold.
     """
-    connection.execute(f"CREATE TABLE {_SHAPE} ({_SHAPE_COLUMNS})")
+    connection.execute(f"CREATE TEMP TABLE {_SHAPE} ({_SHAPE_COLUMNS})")
     if run_values is None or not run_values.is_file() or not holds_a_measure(plan):
         return _MeasureShape(is_ported=False, holds_a_total_alone=False, repeats_a_timestep=False)
     bus = f"held.{_BUS}" if _holds_a_bus_column(connection, run_values) else f"NULL AS {_BUS}"
@@ -494,7 +506,7 @@ def _create_measures_view(
     the view with no rows: a formula naming a measure then holds no cell, as the engine's
     read of it would."""
     held = _build_measures_select(plan, run_values, shape)
-    connection.execute(f"CREATE VIEW {MEASURES_TABLE} AS {held}")
+    connection.execute(f"CREATE TEMP VIEW {MEASURES_TABLE} AS {held}")
 
 
 def _build_measures_select(

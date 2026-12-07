@@ -33,8 +33,9 @@ and one listing reads it without reading a blob. A file the commit does not hold
 as much as a file it does: the handover copies every row of every file it finds. Every
 read that takes the mirror pays for the listing, a series read and an aggregate read as
 well as a handover, because each of those also reads every file of the partitions it
-opens. The listing is one ``git ls-tree`` process, so the process is the cost and not the
-tree: about 8 ms for a tree of one file, and the same for one of 2,048 files.
+opens. A formula read pays it once for each read catalog (`_read_catalogs`). The listing
+is one ``git ls-tree`` process, so the process is the cost and not the tree: about 8 ms for
+a tree of one file, and the same for one of 2,048 files.
 
 **The record is read without ``record_lock``.** Taking it would create the record's parent
 directory, which the start-up scan reads as proof that the record was deleted rather than
@@ -58,7 +59,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -78,6 +79,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._git import (
     find_mirror_publish,
     list_paths_under,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_reader import GitReader
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     SERIES_DIRECTORY,
     build_aggregates_path,
@@ -119,12 +121,15 @@ class MirroredSeries:
     committed_files: frozenset[str]
     """Read once, because a commit's tree never changes. A read checks the mirror before it
     opens the files and again after, and a second tree listing would start another git."""
+    reader: GitReader | None = None
 
     def is_still_published(self) -> bool:
         """Whether the marker this was found by is still the mirror's, and the partitions
         still the ones it named. A publish writes a fresh directory and removes the one
         before it, so a read that started on the older one read numbers no version holds."""
-        held = _find_publish_of_the_record(self.root, self.project_segment, self.name_segment)
+        held = _find_publish_of_the_record(
+            self.root, self.project_segment, self.name_segment, self.reader
+        )
         return held == self.published and self.can_be_read_in_place()
 
     def can_be_read_in_place(self) -> bool:
@@ -152,7 +157,13 @@ class MirroredSeries:
 
 
 def find_mirrored_series(
-    root: Path, project_segment: str, name_segment: str, commit_sha: str, limits: DuckdbLimits
+    root: Path,
+    project_segment: str,
+    name_segment: str,
+    commit_sha: str,
+    limits: DuckdbLimits,
+    *,
+    reader: GitReader | None = None,
 ) -> MirroredSeries | None:
     """The mirror's document and parquet, where the mirror holds what ``commit_sha``
     published and nothing has touched them since. None sends the caller to git, as a root
@@ -160,10 +171,12 @@ def find_mirrored_series(
     deleted and a record naming a partition it holds no file for each do."""
     if not READS_THE_MIRROR:
         return None
-    published = find_mirror_publish(root, build_network_mirror_ref(project_segment, name_segment))
+    ref = build_network_mirror_ref(project_segment, name_segment)
+    published = find_mirror_publish(root, ref, reader=reader)
     if published is None or published.commit_sha != commit_sha:
         return None
-    return _build_mirrored_series(root, project_segment, name_segment, published, limits)
+    mirrored = _build_mirrored_series(root, project_segment, name_segment, published, limits)
+    return None if mirrored is None else replace(mirrored, reader=reader)
 
 
 def find_the_mirrors_answer(
@@ -324,10 +337,11 @@ def _is_written_before_the_record(files: Sequence[Path], published: MirrorPublis
 
 
 def _find_publish_of_the_record(
-    root: Path, project_segment: str, name_segment: str
+    root: Path, project_segment: str, name_segment: str, reader: GitReader | None
 ) -> MirrorPublish | None:
     """The marker, and None where the record it names is gone or holds another mtime."""
-    published = find_mirror_publish(root, build_network_mirror_ref(project_segment, name_segment))
+    ref = build_network_mirror_ref(project_segment, name_segment)
+    published = find_mirror_publish(root, ref, reader=reader)
     if published is None:
         return None
     path = build_network_record_path_from_segments(root, project_segment, name_segment)

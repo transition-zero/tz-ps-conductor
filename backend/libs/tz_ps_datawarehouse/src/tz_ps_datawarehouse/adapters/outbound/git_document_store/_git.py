@@ -1575,7 +1575,10 @@ def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:
     blob_sha = find_run_values_sha(root, commit_sha)
     if blob_sha is None:
         return None
-    destination = scratch / RUN_VALUES_FILE
+    return extract_blob(root, blob_sha, scratch / RUN_VALUES_FILE)
+
+
+def extract_blob(root: Path, blob_sha: str, destination: Path) -> Path:
     write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
     return destination
 
@@ -1599,9 +1602,7 @@ def find_aggregates(root: Path, commit_sha: str, scratch: Path) -> Path | None:
     blob_sha = find_aggregates_sha(root, commit_sha)
     if blob_sha is None:
         return None
-    destination = scratch / AGGREGATES_FILE
-    write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
-    return destination
+    return extract_blob(root, blob_sha, scratch / AGGREGATES_FILE)
 
 
 def build_run_values_ref(commit_sha: str) -> str:

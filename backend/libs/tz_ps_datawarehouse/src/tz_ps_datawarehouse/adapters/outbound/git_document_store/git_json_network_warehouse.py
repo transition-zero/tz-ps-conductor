@@ -142,10 +142,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_network_rename,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggregates import (
-    VersionFiles,
     build_wanted_series_lengths,
-    holds_a_measure,
-    read_expression_aggregate,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import (
     NetworkMirror,
@@ -184,6 +181,12 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate impo
     build_project_current_ref,
     has_git_project,
     project_lock,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._read_catalogs import (
+    CatalogKey,
+    CatalogSource,
+    ReadCatalog,
+    ReadCatalogs,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._record_cache import RecordCache
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series import (
@@ -598,6 +601,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.build_default(root)
         self._mirror = NetworkMirror(root, max_inline_length, self._limits)
+        self._catalogs = ReadCatalogs()
         self.write_packed_refs()
         self._reconcile_a_missing_mirror()
         if self._index.is_new:
@@ -610,6 +614,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         return self._reads
 
     def stop(self) -> None:
+        self._catalogs.stop()
         self._reads.stop()
 
     @property
@@ -1707,56 +1712,56 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         """A commit holds the partitions and the run values as blobs. Where the plan reads
         a series held apart, the query reads the mirror's partitions where they sit when the
         mirror holds this commit, and otherwise an extraction of the files that hold those
-        series. The run values are extracted only where the plan reads a measure."""
+        series. The run values are extracted only where the plan reads a measure. Each
+        version's files stay open in a read catalog between reads (`_read_catalogs`)."""
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
         document = self._read_document_at_commit(name, commit_sha)
         record = self._build_record_at_commit(name, commit_sha, document)
-        wanted = build_wanted_series_lengths(plan, document)
-        answer: AggregateAnswer | None
-        with TemporaryDirectory() as scratch:
-            run_values = (
-                _git.find_run_values(self._root, commit_sha, Path(scratch))
-                if holds_a_measure(plan)
-                else None
-            )
-            if not wanted:
-                # Neither the mirror nor git: a plan of inline series alone opens no file.
-                files = VersionFiles(StoredSeries(Path(scratch), self._limits), run_values, None)
-                answer = read_expression_aggregate(plan, document, files, self._limits)
-            else:
-                answer = self._read_the_mirrored_expression(key, commit_sha, plan, run_values)
-            if answer is None:
-                files = VersionFiles(
-                    _git.extract_series_holding(
-                        self._root, commit_sha, Path(scratch), self._limits, wanted
-                    ),
-                    run_values,
-                    _git.find_aggregates(self._root, commit_sha, Path(scratch)),
-                )
-                answer = read_expression_aggregate(plan, document, files, self._limits)
+        run_values_sha = _git.find_run_values_sha(self._root, commit_sha, reader=self._reader)
+        answer: AggregateAnswer | None = None
+        if build_wanted_series_lengths(plan, document):
+            mirror_key = CatalogKey(commit_sha, run_values_sha, CatalogSource.MIRROR)
+            answer = self._read_the_mirrored_expression(key, mirror_key, plan)
+        if answer is None:
+            commit_key = CatalogKey(commit_sha, run_values_sha, CatalogSource.COMMIT)
+            answer = self._read_the_committed_expression(commit_key, plan, document)
         validate_no_zero_divisor(plan, answer)
         logger.debug("aggregated a formula over network %r (project %r)", key.name, key.project)
         at_key = record if record.key == key else record.model_copy(update={"key": key})
         return ExpressionAggregate(at_key, answer.cells)
 
     def _read_the_mirrored_expression(
-        self, key: NetworkKey, commit_sha: str, plan: AggregatePlan, run_values: Path | None
+        self, key: NetworkKey, catalog_key: CatalogKey, plan: AggregatePlan
     ) -> AggregateAnswer | None:
         """The mirror's own document names the inline series, never the commit's."""
         project, name = _build_segments(key)
-        mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
-        if mirrored is None:
-            return None
-        return find_the_mirrors_answer(
-            mirrored,
-            lambda stored: read_expression_aggregate(
-                plan,
-                mirrored.document,
-                VersionFiles(stored, run_values, mirrored.aggregates),
-                self._limits,
-            ),
-        )
+
+        def _build() -> ReadCatalog | None:
+            mirrored = find_mirrored_series(
+                self._root, project, name, catalog_key.commit_sha, self._limits, reader=self._reader
+            )
+            if mirrored is None:
+                return None
+            return ReadCatalog(self._root, catalog_key, self._limits, mirrored)
+
+        with self._catalogs.open_catalog(catalog_key, _build) as catalog:
+            if catalog is None or catalog.mirrored is None:
+                return None
+            document = catalog.mirrored.document
+            return find_the_mirrors_answer(
+                catalog.mirrored, lambda _: catalog.read_expression_aggregate(plan, document)
+            )
+
+    def _read_the_committed_expression(
+        self, catalog_key: CatalogKey, plan: AggregatePlan, document: Mapping[str, Any]
+    ) -> AggregateAnswer:
+        def _build() -> ReadCatalog:
+            return ReadCatalog(self._root, catalog_key, self._limits, None)
+
+        with self._catalogs.open_catalog(catalog_key, _build) as catalog:
+            assert catalog is not None, "a commit's catalog is always built"
+            return catalog.read_expression_aggregate(plan, document)
 
     def write_output_series(
         self,
@@ -1812,7 +1817,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> AggregatesBySeries | None:
         """``select`` runs on the mirror's own document, never on the commit's."""
         project, name = _build_segments(key)
-        mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
+        mirrored = find_mirrored_series(
+            self._root, project, name, commit_sha, self._limits, reader=self._reader
+        )
         if mirrored is None:
             return None
         selected = select(mirrored.document)
@@ -1862,7 +1869,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> tuple[HeldSeries, ...] | None:
         """``select`` runs on the mirror's own document, never on the commit's."""
         project, name = _build_segments(key)
-        mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
+        mirrored = find_mirrored_series(
+            self._root, project, name, commit_sha, self._limits, reader=self._reader
+        )
         if mirrored is None:
             return None
         return write_mirrored_series(mirrored, target, select, self._limits, window)
@@ -1963,7 +1972,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         refs hold are added here, as they are to every other read of a version's
         document."""
         project, name = _build_segments(key)
-        mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
+        mirrored = find_mirrored_series(
+            self._root, project, name, commit_sha, self._limits, reader=self._reader
+        )
         if mirrored is None:
             return False
         document = _git.read_document_with_added_figures(self._root, commit_sha, mirrored.document)
