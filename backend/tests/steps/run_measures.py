@@ -223,6 +223,15 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     run_two_bus_network(lifecycle_context, project, network)
 
 
+@given(parsers.parse('a later succeeded run of "{project}"/"{network}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    """The run the scenario names stays the earlier one."""
+    client = _client(lifecycle_context)
+    later = post(client, f"{network_url(project, network)}/runs").json()["id"]
+    finished = poll_until_terminal(client, later)
+    assert finished.json()["status"] == "succeeded", finished.json()
+
+
 @given(
     parsers.parse(
         "a succeeded run of the two-bus network with the extra components {extra} "
