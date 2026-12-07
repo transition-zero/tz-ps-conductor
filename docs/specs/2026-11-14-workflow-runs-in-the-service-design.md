@@ -500,10 +500,18 @@ This refines decision 29 of #956.
   container stop sends SIGTERM to the server (`deploy/entrypoint.sh:23-27`), and the lifespan
   stops the runner. A crash still waits `takeover_seconds`.
 
-  Nothing can end a step that runs in a thread: `DBOS.destroy()` leaves it, and a cancel of
-  its wait would leave it running. The stop waits a short time for such a step, and keeps its
-  beat when the step outlives that wait, so the next process waits `takeover_seconds` for that
-  run, as it does after a crash.
+  Nothing can end work that runs in a thread: `DBOS.destroy()` leaves it, and a cancel of the
+  wait on it would leave it running. So the engine counts the threads of each run, a step and
+  the write of its output included, and cancels no run that holds one. The stop waits a short
+  time for such a run, and keeps its beat when the run outlives that wait, so the next process
+  waits `takeover_seconds` for it, as it does after a crash.
+
+  The beat answers for every workflow of the executor, not for its runs alone: the take-over
+  recovers each PENDING workflow of an executor whose beat has gone. A solve, an import, an
+  export and a figures backfill all outlive `DBOS.destroy()`, and this part stops none of them,
+  so the stop keeps the beat while this process still runs one of them. A later part can stop
+  them as this part stops a run; until then, a stop during a solve costs each run of that
+  process the take-over limit.
 - **Option C: the holder of the root lock takes every run at start.** A notebook on the same
   root takes no root lock, so the server would take a run that a live notebook runs, and two
   processes would run its steps.
@@ -512,8 +520,9 @@ This refines decision 29 of #956.
 
 **Decided:** B, by Claude, and the stop of each run by the owner (2026-12-04). The beat alone
 was not safe: the step of a run went on here while the next process replayed it. A deploy
-continues each run at once, and no run has two processes. `discard_beat` is named by the verb
-table's `discard_` row: absence is not a fault, so a second stop is not an error.
+continues each run at once, and the beat stays while work that this part cannot stop still runs
+here, so no workflow has two processes. `discard_beat` is named by the verb table's `discard_`
+row: absence is not a fault, so a second stop is not an error.
 
 ### 6. What a cancel stops — **Decided**
 

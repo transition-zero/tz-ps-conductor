@@ -26,9 +26,9 @@ class WorkflowRuns(Protocol):
 
         An implementer must record no end and no step outcome for a run it stops, so that
         another process continues the run from the records it has. It must not report a run
-        as stopped while a step of that run still runs: a step that runs in a thread goes on
-        after a cancel of its wait, so such a run is answered unless its step ends inside the
-        limit. It raises nothing, because the caller stops a process.
+        as stopped while work of that run still runs in a thread: a cancel of the wait on a
+        thread does not end the thread, so such a run is answered unless its thread ends
+        inside the limit. It raises nothing, because the caller stops a process.
         """
         ...
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import logging
 import pickle
 import time
 import types
@@ -24,7 +25,7 @@ from tz_ps_models import (
     WorkflowRunStatus,
     hash_workflow_code,
 )
-from tz_ps_ports import InProcessStepRecorder, StepNotRecordedError
+from tz_ps_ports import InProcessStepRecorder, StepNotRecordedError, WorkflowRunStoppedError
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
 from tz_ps_workflow import (
     LoopBody,
@@ -39,6 +40,7 @@ from tz_ps_workflow import (
     get_workflow_run,
 )
 from tz_ps_workflow._durable_runs import WorkflowEngine
+from tz_ps_workflow._engine import stop_runs_in_this_process
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._run_ends import build_run_end
 from tz_ps_workflow._step_outputs import StepOutputs
@@ -808,9 +810,38 @@ def test_a_clean_stop_keeps_its_beat_while_a_step_runs_in_a_thread(
 
     # Act
     stop_runner()
-    # Frees the step's thread, which the stop left running.
-    Path(f"{calls}.released").touch()
 
     # Assert
     assert heartbeats.list_live_executor_ids(since=0.0) != []
     assert not get_workflow_run_store().get(run.run_id).status.is_terminal
+    # Frees the step's thread, which the stop left running.
+    Path(f"{calls}.released").touch()
+
+
+def test_a_run_whose_step_ends_after_the_stop_records_no_end(
+    counted: types.ModuleType, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A cancel does not end the step's thread, so the step comes back and the run reaches
+    its end. The recorder here still works, as DBOS's does not, so only the engine's own
+    guard keeps the run resumable."""
+    # Arrange
+    calls = tmp_path / "calls.txt"
+    workflow = Workflow("counted").add_variable("start", float).add_variable("path", str)
+    workflow.add_step("wait", counted.wait_for_release, Var("start"), path=Var("path"))
+    text = build_module_text(workflow._graph, "counted.py")
+    run_id = _create_run(text, {"start": 1.0, "path": str(calls)}, _store_code(text))
+    engine = WorkflowEngine(get_workflow_run_store(), get_object_store())
+
+    # Act
+    with ThreadPoolExecutor() as pool, caplog.at_level(logging.WARNING, logger="tz_ps_workflow"):
+        running = pool.submit(engine.run, run_id, InProcessStepRecorder())
+        _wait_until(Path(f"{calls}.started").exists)
+        stopped = stop_runs_in_this_process(0.1)
+        Path(f"{calls}.released").touch()
+        with pytest.raises(WorkflowRunStoppedError):
+            running.result(timeout=_WAIT_SECONDS)
+
+    # Assert
+    assert stopped == [run_id]
+    assert "ended after the stop" in caplog.text
+    assert not get_workflow_run_store().get(run_id).status.is_terminal

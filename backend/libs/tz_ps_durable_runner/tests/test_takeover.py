@@ -91,6 +91,9 @@ class _SweptRuns:
     def run(self, run_id: str, recorder: object) -> None:
         raise AssertionError("no run is started by a sweep")
 
+    def stop_runs(self, timeout_seconds: float) -> list[str]:
+        return []
+
     def find_missing_step_package(self, run_id: str) -> str | None:
         return None
 

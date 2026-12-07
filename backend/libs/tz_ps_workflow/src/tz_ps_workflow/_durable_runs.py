@@ -12,6 +12,7 @@ from tz_ps_workflow._engine import (
     EngineModule,
     EngineRun,
     run_to_end,
+    set_run_in_this_process,
     stop_runs_in_this_process,
 )
 from tz_ps_workflow._registry import discover_steps
@@ -44,18 +45,22 @@ class WorkflowEngine:
         self._object_store = object_store
 
     def run(self, run_id: str, recorder: StepRecorder) -> None:
-        store = self._store
-        record = _read_record(store, run_id)
-        if record.status.is_terminal:
-            return
+        """Held for the whole call, so a stop of this process reaches a run whose stored code
+        it has not loaded yet."""
+        with set_run_in_this_process(run_id):
+            record = _read_record(self._store, run_id)
+            if not record.status.is_terminal:
+                self._run_from_record(record, recorder)
+
+    def _run_from_record(self, record: WorkflowRunRecord, recorder: StepRecorder) -> None:
         try:
             stored = load_stored_run(record, self._object_store)
-            _run_stored(stored, store, self._object_store, recorder)
+            _run_stored(stored, self._store, self._object_store, recorder)
         except StepNotRecordedError:
             raise
         except Exception as fault:
             # An escape would leave the run queued or running for good.
-            _record_fault(store, record, fault)
+            _record_fault(self._store, record, fault)
 
     def stop_runs(self, timeout_seconds: float) -> list[str]:
         return stop_runs_in_this_process(timeout_seconds)
