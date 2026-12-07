@@ -522,7 +522,7 @@ def _build_import_steps() -> ImportSteps:
     store = get_import_store()
     return NetworkImports(
         projects=Project.build_factory(
-            get_warehouse(), get_series_staging_space(), get_parsed_networks()
+            get_warehouse(), get_series_staging_space(), get_parsed_networks(), get_planned_reads()
         ),
         store=store,
         staging=get_import_staging_space(),
@@ -537,7 +537,7 @@ def build_network_exports(executor: ExportExecutor) -> NetworkExports:
 
     return NetworkExports(
         projects=Project.build_factory(
-            get_warehouse(), get_series_staging_space(), get_parsed_networks()
+            get_warehouse(), get_series_staging_space(), get_parsed_networks(), get_planned_reads()
         ),
         networks=get_warehouse().networks,
         store=get_export_store(),

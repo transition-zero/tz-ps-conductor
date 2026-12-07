@@ -198,6 +198,7 @@ from tz_ps_conductor.dependencies import (
     get_export_executor,
     get_object_store,
     get_parsed_networks,
+    get_planned_reads,
     get_workflow_run_store,
 )
 from tz_ps_conductor.errors import (
@@ -209,12 +210,13 @@ from tz_ps_conductor.expression_checks import validate_constraints
 from tz_ps_conductor.measures_backfill import read_measure_status
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
 from tz_ps_conductor.parsed_networks import ParsedNetworks
+from tz_ps_conductor.planned_reads import PlannedReads
 from tz_ps_conductor.project import run_in_project
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_read import NetworkSeriesRead
 from tz_ps_conductor.update_check import UpdatesConfig, find_newer_release
-from tz_ps_conductor.value_queries import MAX_BATCH_QUERIES, GroupedValuesResult
+from tz_ps_conductor.value_queries import MAX_BATCH_QUERIES, GroupedValuesResult, PlannedRead
 from tz_ps_conductor.version_comparison import (
     ComparedComponent,
     ComparedSeries,
@@ -351,8 +353,9 @@ def build_projects_dependency(
     warehouse: WarehouseDep,
     staging_space: SeriesStagingSpaceDep,
     parsed_networks: Annotated[ParsedNetworks, Depends(get_parsed_networks)],
+    planned_reads: Annotated[PlannedReads[PlannedRead], Depends(get_planned_reads)],
 ) -> ProjectFactory:
-    return Project.build_factory(warehouse, staging_space, parsed_networks)
+    return Project.build_factory(warehouse, staging_space, parsed_networks, planned_reads)
 
 
 ProjectsDep = Annotated[ProjectFactory, Depends(build_projects_dependency)]

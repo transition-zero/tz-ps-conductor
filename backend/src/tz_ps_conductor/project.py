@@ -185,9 +185,11 @@ class Project:
         warehouse: Warehouse,
         staging_space: SeriesStagingSpace,
         parsed_networks: ParsedNetworks | None = None,
+        planned_reads: PlannedReads[PlannedRead] | None = None,
     ) -> ProjectFactory:
         held = ParsedNetworks() if parsed_networks is None else parsed_networks
-        return ProjectFactory(warehouse, staging_space, held)
+        planned = PlannedReads[PlannedRead]() if planned_reads is None else planned_reads
+        return ProjectFactory(warehouse, staging_space, held, planned)
 
     @classmethod
     def build_default_factory(cls) -> ProjectFactory:

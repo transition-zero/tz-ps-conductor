@@ -56,9 +56,17 @@ from tests.steps.api_client import (
     use_storage,
 )
 from tests.support.waits import wait_until
-from tz_ps_conductor import Network, Project, derived_value_results, grouped_values, value_queries
+from tz_ps_conductor import (
+    Network,
+    Project,
+    dependencies,
+    derived_value_results,
+    grouped_values,
+    value_queries,
+)
 from tz_ps_conductor.dependencies import clear_dependencies, get_warehouse, start_runner
 from tz_ps_conductor.errors import InvalidValueQueryError
+from tz_ps_conductor.planned_reads import PlannedReads
 
 _CONTRACT = yaml.safe_load(
     (REPOSITORY / "contracts" / "openapi" / "core-api.yaml").read_text(encoding="utf-8")
@@ -1418,7 +1426,7 @@ def test_a_statement_that_reduces_over_time_answers_what_the_caller_answers(
     first_plans = _record_statements(monkeypatch)
     in_storage = _answer(client, body)
     reductions_in_storage = [_read_over_time(plan) for plan in first_plans]
-    monkeypatch.setattr(value_queries, "_find_statement_reduction", _reduce_in_the_caller)
+    _reduce_every_new_plan_in_the_caller(monkeypatch)
     second_plans = _record_statements(monkeypatch)
     in_the_caller = _answer(client, body)
 
@@ -1453,7 +1461,7 @@ def test_a_limit_that_collapses_groups_reads_the_cells_behind_a_mean_over_time(
 
     # Act
     in_storage = _answer_in_storage(inputs, body, monkeypatch)
-    monkeypatch.setattr(value_queries, "_find_statement_reduction", _reduce_in_the_caller)
+    _reduce_every_new_plan_in_the_caller(monkeypatch)
     in_the_caller = _answer_in_storage(inputs, body, monkeypatch)
 
     # Assert
@@ -1463,6 +1471,12 @@ def test_a_limit_that_collapses_groups_reads_the_cells_behind_a_mean_over_time(
 
 def _read_over_time(plan: AggregatePlan) -> str | None:
     return None if plan.grouping is None else plan.grouping.over_time
+
+
+def _reduce_every_new_plan_in_the_caller(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A fresh plan store as well, or the request asked again answers the plan it kept."""
+    monkeypatch.setattr(value_queries, "_find_statement_reduction", _reduce_in_the_caller)
+    monkeypatch.setattr(dependencies, "_planned_reads", PlannedReads())
 
 
 def _reduce_in_the_caller(plan: AggregatePlan, query: ValueQuery) -> None:
@@ -4274,17 +4288,19 @@ def _count_parses(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return parsed
 
 
+_CAPACITY_BY_CARRIER = {"expression": "Generator.p_nom", "group_by": ["carrier"]}
+
+
 def test_a_query_asked_again_parses_its_formula_once(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Each request builds its own project factory, so the kept plans must outlive it."""
     # Arrange
-    query = ValueQuery(expression="Generator.p_nom", group_by=("carrier",))
-    project = Project.get(PROJECT)
     parsed = _count_parses(monkeypatch)
 
     # Act
-    first = project.read_grouped_values(NETWORK, query)
-    second = project.read_grouped_values(NETWORK, query)
+    first = _answer(inputs, _CAPACITY_BY_CARRIER)
+    second = _answer(inputs, _CAPACITY_BY_CARRIER)
 
     # Assert
     assert parsed == ["Generator.p_nom"]
@@ -4293,34 +4309,31 @@ def test_a_query_asked_again_parses_its_formula_once(
 
 def test_a_query_asked_again_after_an_edit_answers_the_new_version(inputs: TestClient) -> None:
     # Arrange
-    query = ValueQuery(expression="Generator.p_nom", group_by=("carrier",))
-    project = Project.get(PROJECT)
-    before = project.read_grouped_values(NETWORK, query)
+    before = _answer(inputs, _CAPACITY_BY_CARRIER)
     added = {"component_type": "Generator", "name": "g5", "carrier": "gas", "bus": "b1"}
     for response in add_components(inputs, ({**added, "p_nom": 7.0},)):
         _expect_ok(response)
 
     # Act
-    after = project.read_grouped_values(NETWORK, query)
+    after = _answer(inputs, _CAPACITY_BY_CARRIER)
 
     # Assert
-    gas = after.keys[0].values.index("gas")
-    assert after.version_id != before.version_id
-    assert after.series[0].values[gas] == pytest.approx(17.0)
+    gas = after["keys"][0]["values"].index("gas")
+    assert after["version_id"] != before["version_id"]
+    assert after["series"][0]["values"][gas] == pytest.approx(17.0)
 
 
 def test_a_formula_that_reads_a_measure_is_planned_on_every_request(
-    solved: str, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A measure backfill adds rows to the version's run values under the same id."""
     # Arrange
-    query = ValueQuery(expression="supply(Generator)", group_by=("carrier",))
-    project = Project.get(PROJECT)
+    body = {"expression": "supply(Generator)", "group_by": ["carrier"]}
     parsed = _count_parses(monkeypatch)
 
     # Act
-    project.read_grouped_values(NETWORK, query)
-    project.read_grouped_values(NETWORK, query)
+    _answer(client, body)
+    _answer(client, body)
 
     # Assert
     assert parsed == ["supply(Generator)", "supply(Generator)"]
