@@ -97,7 +97,7 @@ export function MeasureSeriesPanel({
 				title={name}
 				subtitle={[measure, ...(unit === "" ? [] : [unit])].join(" · ")}
 				subtitleEnd={
-					values === undefined || busy
+					values === undefined || busy || read.isError
 						? undefined
 						: plural(values.length, { one: "# step", other: "# steps" })
 				}

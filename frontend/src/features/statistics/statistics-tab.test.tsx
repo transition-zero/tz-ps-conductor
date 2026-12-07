@@ -1475,6 +1475,28 @@ test("an address naming a series under a grouping the framework does not offer d
 	);
 });
 
+test("an address naming a series under a grouping the framework does not offer drops it though the table cannot be read", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads(() =>
+		problem(500, "/problems/internal", "The warehouse did not answer."),
+	);
+	const series = encodeURIComponent(
+		JSON.stringify({ measure: "supply", row: ["wind"] }),
+	);
+
+	// Act
+	const { router } = await open(
+		`${NETWORK}/statistics?group=bus0&series=${series}`,
+	);
+
+	// Assert
+	await screen.findByRole("alert");
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ group: "carrier" }),
+	);
+});
+
 test("while the table is read again under new filters, the open series offers no download, whose values would be the last filters'", async () => {
 	// Arrange
 	setUpPypsa();

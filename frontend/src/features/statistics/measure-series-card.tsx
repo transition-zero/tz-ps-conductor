@@ -16,7 +16,6 @@ const OPEN_DELAY = 350;
 
 export interface MeasureSeriesCardProps {
 	series: MeasureSeries;
-	// A click then opens the series in full rather than the card.
 	onOpen?: () => void;
 }
 

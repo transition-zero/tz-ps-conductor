@@ -348,11 +348,11 @@ function StatisticsTabTable({
 		: resolved;
 	const settledWithout =
 		series !== undefined &&
-		view.kind === "table" &&
-		!updating &&
-		resolved === undefined &&
 		(askedGroup !== shown ||
-			!view.measures.measures_computing.includes(series.measure));
+			(view.kind === "table" &&
+				!updating &&
+				resolved === undefined &&
+				!view.measures.measures_computing.includes(series.measure)));
 	const latestChange = useRef(onSeriesChange);
 	const latestFocusLost = useRef(onFocusLost);
 	useLayoutEffect(() => {
