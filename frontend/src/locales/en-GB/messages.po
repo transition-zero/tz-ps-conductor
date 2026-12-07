@@ -5000,10 +5000,6 @@ msgstr "Export CSV"
 msgid "Export CSV for {name}"
 msgstr "Export CSV for {name}"
 
-#: src/features/components/components-page.tsx
-msgid "Export selected"
-msgstr "Export selected"
-
 #: src/features/networks/export-tray-row.tsx
 msgid "Exported"
 msgstr "Exported"

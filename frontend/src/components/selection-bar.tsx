@@ -36,7 +36,7 @@ export function SelectionBar({
 				onClear();
 			}}
 			className={cn(
-				"dark fixed inset-x-0 bottom-8 z-30 mx-auto flex w-fit animate-in items-center gap-1 rounded-xl bg-popover p-1 ps-2 text-foreground shadow-float ring-1 ring-border-strong fade-in slide-in-from-bottom-2 motion-reduce:animate-none",
+				"dark fixed inset-x-0 bottom-8 z-30 mx-auto flex w-max animate-in items-center gap-1 rounded-xl bg-popover p-1 ps-2 text-foreground shadow-float ring-1 ring-border-strong fade-in slide-in-from-bottom-2 motion-reduce:animate-none",
 				className,
 			)}
 		>

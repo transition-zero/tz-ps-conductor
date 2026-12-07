@@ -141,13 +141,7 @@ test("ticking rows brings up the selection bar with its count and actions", asyn
 		bar()
 			.getAllByRole("button")
 			.map((each) => each.textContent || each.getAttribute("aria-label")),
-	).toEqual([
-		"Edit",
-		"Duplicate",
-		"Export selected",
-		"Delete",
-		"Clear selection",
-	]);
+	).toEqual(["Edit", "Duplicate", "Export", "Delete", "Clear selection"]);
 	expect(bar().getByRole("button", { name: "Edit" })).toBeDisabled();
 });
 
@@ -275,7 +269,7 @@ test("a tick on a row the draft deletes is not counted, and brings up no bar alo
 	// Assert
 	expect(bar().getByRole("button", { name: "Duplicate" })).toBeEnabled();
 	expect(bar().getByRole("button", { name: "Delete" })).toBeEnabled();
-	expect(bar().getByRole("button", { name: "Export selected" })).toBeEnabled();
+	expect(bar().getByRole("button", { name: "Export" })).toBeEnabled();
 
 	// Act
 	await tick("Z2 wind");
@@ -507,9 +501,7 @@ describe("Export selected", () => {
 		await tick("Z3 solar");
 
 		// Act
-		await userEvent.click(
-			bar().getByRole("button", { name: "Export selected" }),
-		);
+		await userEvent.click(bar().getByRole("button", { name: "Export" }));
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
@@ -532,9 +524,7 @@ describe("Export selected", () => {
 		await tick("Z1 gas");
 
 		// Act
-		await userEvent.click(
-			bar().getByRole("button", { name: "Export selected" }),
-		);
+		await userEvent.click(bar().getByRole("button", { name: "Export" }));
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
@@ -542,7 +532,7 @@ describe("Export selected", () => {
 			bar()
 				.getAllByRole("button")
 				.map((each) => each.textContent || each.getAttribute("aria-label")),
-		).toEqual(["Export selected", "Clear selection"]);
+		).toEqual(["Export", "Clear selection"]);
 	});
 
 	test("sends results_exported for the ticked rows, once", async () => {
@@ -553,9 +543,7 @@ describe("Export selected", () => {
 		await tick("Z3 solar");
 
 		// Act
-		await userEvent.click(
-			bar().getByRole("button", { name: "Export selected" }),
-		);
+		await userEvent.click(bar().getByRole("button", { name: "Export" }));
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
@@ -571,9 +559,7 @@ describe("Export selected", () => {
 		await tick("Z1 gas");
 
 		// Act
-		await userEvent.click(
-			bar().getByRole("button", { name: "Export selected" }),
-		);
+		await userEvent.click(bar().getByRole("button", { name: "Export" }));
 
 		// Assert
 		expect(
@@ -598,9 +584,7 @@ describe("Export selected", () => {
 		await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
 
 		// Act
-		await userEvent.click(
-			bar().getByRole("button", { name: "Export selected" }),
-		);
+		await userEvent.click(bar().getByRole("button", { name: "Export" }));
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));

@@ -1864,7 +1864,7 @@ export function ComponentsPageCard({
 										onClick={exportTicked}
 									>
 										<DownloadIcon />
-										{t`Export selected`}
+										{t`Export`}
 									</SelectionBarAction>
 									{writes && (
 										<SelectionBarAction
