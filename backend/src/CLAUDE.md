@@ -10,5 +10,5 @@ rest.
   (`Network.save` over `Project.save_network`, `get_results`, `has_results`,
   `list_versions`, `load_current_network`). A new `Network` call follows the same shape.
 - **An edit run looks a component up through its own index, never through a fresh
-  listing** (`_ComponentsByName` in `component_edits.py`). The network builds that listing
-  again on every call, so one call for each edit costs the square of the batch size.
+  listing** (`_ComponentsByName` in `component_edits.py`), and keeps that index true as it
+  creates, deletes and renames.

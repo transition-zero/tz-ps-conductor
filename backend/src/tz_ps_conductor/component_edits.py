@@ -534,6 +534,9 @@ class _ValuesSetByComponent:
         self._by_component: dict[tuple[str, str], list[_ValueSet]] = {}
 
     def append_every_value_set(self, values_set: Iterable[_ValueSet]) -> None:
+        """The sequence is this run's own list and not a stored one, so nothing can be
+        absent, and a second value set for one attribute is kept: the order is what a
+        refusal is reported in."""
         for value_set in values_set:
             self._every.append(value_set)
             if value_set.component_name is not None:
@@ -698,7 +701,12 @@ class _ComponentsByName:
 
     def add_the_name(self, component_key: ComponentKey) -> None:
         """A created component is the last of its type, so a listing made now would answer
-        it last under its name."""
+        it last under its name.
+
+        It refuses no duplicate, which its row of the verb table asks of a stored
+        container: the model refuses a duplicate key before this call. It does nothing
+        where the index holds no listing of the type yet.
+        """
         keys = self._keys_by_type.get(_normalise_component_type(component_key.component_type))
         if keys is not None:
             keys.setdefault(component_key.name, []).append(component_key)

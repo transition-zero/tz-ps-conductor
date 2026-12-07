@@ -131,6 +131,10 @@ figure is worked out again, for every figure whose inputs a set of types cannot 
 - an attribute a solve alone reports;
 - an expression the parser refuses, which the figure step answers as a refusal rather than
   failing the write;
+- an expression whose tree the parser builds and no walk of ours fits the stack for, such
+  as a sum of a thousand terms. The parse and the walk sit under one refusal, because the
+  figure step refuses a `RecursionError` too, under `RuntimeError`, and a figure it refuses
+  must never fail the write that carries nothing for it;
 - a framework whose own rules read the whole network, which can answer a figure from
   components its expression names nowhere. Calliope is such a framework.
 

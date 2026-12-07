@@ -234,14 +234,7 @@ def test_a_run_of_renames_lists_a_type_once() -> None:
     network = _build_run_network()
     network.add_component("Bus", "a", v_nom=1.0)
     network.add_component("Bus", "b", v_nom=2.0)
-    listed: list[str] = []
-    original = network.list_components
-
-    def record(component_type: Any) -> Any:
-        listed.append(str(component_type))
-        return original(component_type)
-
-    network.list_components = record  # type: ignore[method-assign]
+    listed = _count_the_listings(network)
 
     # Act
     run_component_edits(

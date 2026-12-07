@@ -30,7 +30,7 @@ from tz_ps_expressions._parser import parse_derived_value
 from tz_ps_expressions._tree import Expression
 from tz_ps_expressions.cell_counts import MAX_EXPRESSION_CELLS, calculate_cell_count
 from tz_ps_expressions.evaluation import FigureAnswer, calculate_figure
-from tz_ps_expressions.figure_inputs import ChangedInputs, find_figure_inputs
+from tz_ps_expressions.figure_inputs import REFUSALS, ChangedInputs, find_figure_inputs
 from tz_ps_expressions.figures import list_framework_figures
 from tz_ps_expressions.reads import (
     has_a_measure_read,
@@ -53,10 +53,10 @@ _TIMESTEPS = "timesteps"
 
 
 def _build_refusals() -> tuple[type[BaseException], ...]:
-    """What a figure no write can answer raises: the engine's own refusals and a value the
-    source does not hold are ValueError and RuntimeError, and a measure read that outgrows
-    its memory limit is DuckDB's. Each one answers the same on the next pass, so the entry
-    is stored as worked out and holds no value. A refusal never fails the write.
+    """What a figure no write can answer raises: a declaration no pass can read raises
+    ``figure_inputs.REFUSALS``, and a measure read that outgrows its memory limit raises
+    DuckDB's. Each one answers the same on the next pass, so the entry is stored as worked
+    out and holds no value. A refusal never fails the write.
 
     DuckDB is imported here, not at module level: building a warehouse must load no driver,
     which `libs/tz_ps_datawarehouse/tests/test_import_isolation.py` holds. An `except`
@@ -67,8 +67,8 @@ def _build_refusals() -> tuple[type[BaseException], ...]:
     try:
         import duckdb
     except ModuleNotFoundError:
-        return (ValueError, RuntimeError)
-    return (ValueError, RuntimeError, duckdb.OutOfMemoryException)
+        return REFUSALS
+    return (*REFUSALS, duckdb.OutOfMemoryException)
 
 
 def _build_read_failures() -> tuple[type[BaseException], ...]:
@@ -362,11 +362,7 @@ def build_carried_figures(
     parent_metadata: Mapping[str, Any], framework_name: str, changed: ChangedInputs
 ) -> dict[str, str]:
     """The figure entries of ``parent_metadata`` that ``changed`` cannot have moved, for
-    the document of the change to carry.
-
-    A child that carries an entry works that figure out no more, and a child that carries
-    every entry parses no document at all.
-    """
+    the document of the change to carry."""
     carried = {}
     for figure in list_framework_figures(framework_name):
         if not _holds_figure_value(parent_metadata, figure):

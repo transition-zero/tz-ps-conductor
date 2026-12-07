@@ -7,7 +7,6 @@ from collections.abc import Set
 from dataclasses import dataclass
 
 from tz_ps_models import Figure, NamedModel
-from tz_ps_models.errors import ConstraintError
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
@@ -27,9 +26,11 @@ from tz_ps_expressions._tree import (
 
 _TYPE_LABEL = "component type"
 
-_REFUSALS = (ConstraintError, ValueError, RuntimeError)
-"""What the expression parser raises for a declaration no pass can read, which is the
-family the figure step refuses: a depth no parser can walk is a RecursionError."""
+REFUSALS = (ValueError, RuntimeError)
+"""What a figure declaration no pass can read raises: the parser's own refusals are
+ValueError, and a tree too deep for the stack is a RecursionError, which is a RuntimeError.
+The figure step refuses this family too, and builds its own from this one, so a declaration
+that loses its figure there can never fail a write that reads this answer."""
 
 
 @dataclass(frozen=True)
@@ -64,18 +65,21 @@ def find_figure_inputs(figure: Figure, framework_name: str) -> FigureInputs | No
 
     ``list_figure_component_types`` is not this answer: it names the types a client draws
     a tile from, which a figure refused here still has.
+
+    Err towards the refusal: a refused figure is worked out again, which is correct and
+    slower, while a wrongly bounded figure serves a wrong number for ever.
     """
     framework = get_framework_or_fallback(framework_name)
     lookup = framework.find_value_lookup(None)
     if figure.is_result_figure or framework.has_whole_network_rules or lookup is None:
         return None
     try:
-        parsed = parse_derived_value(figure.expression)
-    except _REFUSALS:
-        # The figure step refuses the same family and answers the figure as unanswerable,
-        # so a figure it refuses must not fail the write that carries nothing for it.
+        # The walk is inside the refusal as well as the parse: a tree the parser builds can
+        # still be too deep to walk, and a figure the figure step refuses must not fail the
+        # write that carries nothing for it.
+        types = _find_read_types(parse_derived_value(figure.expression), figure, lookup)
+    except REFUSALS:
         return None
-    types = _find_read_types(parsed, figure, lookup)
     return None if types is None else FigureInputs(types)
 
 

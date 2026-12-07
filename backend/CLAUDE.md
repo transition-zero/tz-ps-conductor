@@ -35,8 +35,8 @@ A rule that only a change inside one package can break lives in that package's
 stays here.
 
 - `libs/tz_ps_datawarehouse/CLAUDE.md`: root exports, a folder per database kind, the
-  wrappers, the locks and their order, git, the JSON mirror, PostgreSQL rows, guarded SQL
-  writes, the log `seq`.
+  wrappers, the locks and their order, the one read of a change's inputs, git, the JSON
+  mirror, PostgreSQL rows, guarded SQL writes, the log `seq`.
 - `libs/tz_ps_runner/CLAUDE.md`: the solve process's pipe and parent watch, the worker's
   record read, no handover for a failed solve, `memory_limit` on a Mac.
 - `libs/tz_ps_http/CLAUDE.md`: problem documents and `build_problem_responses`.
@@ -706,13 +706,6 @@ Design: `docs/specs/2026-11-11-network-file-export-design.md`.
 ### Figures
 
 Design: `docs/specs/2026-12-07-faster-many-component-edit-design.md`.
-
-- **Every adapter reads one `ChangedInputs`, from `build_changed_inputs`.** Two adapters
-  that each read the change their own way can name different types for one change, and one
-  that names fewer types than the change wrote stores a stale number.
-- **Err towards the refusal in `find_figure_inputs`.** A refused figure is worked out
-  again, which is correct and slower, while a wrongly bounded figure serves a wrong number
-  for ever.
 
 ### Handover & object store
 

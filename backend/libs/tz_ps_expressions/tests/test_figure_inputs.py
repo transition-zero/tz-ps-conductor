@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
-from tz_ps_expressions import ChangedInputs, find_figure_inputs
+from tz_ps_expressions import ChangedInputs, find_figure_inputs, parse_derived_value
 from tz_ps_models import Aggregate, Figure
 from tz_ps_pypsa import PyPSAFramework
 
@@ -25,6 +25,22 @@ CAPACITY_BY_CARRIER = Figure(
 
 def _build_figure(expression: str, *, is_result_figure: bool = False) -> Figure:
     return Figure(name="held", expression=expression, unit="MW", is_result_figure=is_result_figure)
+
+
+def test_a_figure_whose_tree_is_too_deep_to_walk_is_refused() -> None:
+    """A flat sum of two thousand terms parses, and the walk over the tree it builds does
+    not fit the stack. The figure step refuses a RecursionError as well, so this answer
+    must refuse it rather than fail the write that reads it.
+    """
+    # Arrange
+    expression = "Generator.p_nom" + " + 1" * 2000
+    parse_derived_value(expression)
+
+    # Act
+    found = find_figure_inputs(replace(CAPACITY_BY_CARRIER, expression=expression), "pypsa")
+
+    # Assert
+    assert found is None
 
 
 def test_a_figure_reads_the_type_its_expression_names() -> None:

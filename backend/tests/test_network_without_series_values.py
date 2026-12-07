@@ -1119,8 +1119,7 @@ def _count_the_listings(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
 def test_a_run_of_updates_lists_a_type_once(
     project: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A listing for each edit costs the square of the batch size: at 8,000 edits of the
-    PyPSA-Eur network the scans measured 16.1 s of a 19.9 s apply phase."""
+    """A listing for each edit costs the square of the batch size."""
     # Arrange
     counts = _count_the_listings(monkeypatch)
 

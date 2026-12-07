@@ -21,7 +21,8 @@ class Figure:
     of those types keeps the parent's answer whole
     (``tz_ps_expressions.find_figure_inputs``), so a lookup that read another type would
     serve a number no edit of that type moves again. A framework that cannot keep this
-    declares whole-network rules, which refuses every figure of it."""
+    declares whole-network rules, which refuses every figure of it and also sends every
+    edit batch of that framework through a read of the whole network."""
 
     name: str
     """Names the stored value and reaches a client, so it is a contract: a change to it
