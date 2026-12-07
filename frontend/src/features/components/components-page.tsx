@@ -421,6 +421,8 @@ export function ComponentsPageCard({
 	const loaded = description.data !== undefined && current !== undefined;
 	const showsGrid = !error && loaded;
 	const items = current?.items ?? NO_ROWS;
+	const itemsNow = useRef(items);
+	itemsNow.current = items;
 	const record = useDraftRecord(project, name, version === undefined);
 	const recordKey = draftKey(project, name);
 	const held = useSaveVersion(
@@ -1090,20 +1092,24 @@ export function ComponentsPageCard({
 			? undefined
 			: fallbackOf(target.field, latest.body[target.field.name]);
 		const refusal = gone
-			? t`The component is no longer in the draft.`
+			? current === undefined
+				? t`The network is still loading.`
+				: t`The component is no longer available.`
 			: held
 				? opensSeries(latest, target.field)
 					? undefined
 					: t`The component can no longer open this series.`
 				: editing === undefined
-					? t`The network is not open for editing.`
+					? t`This tab cannot edit the network right now.`
 					: value === undefined
 						? t`The field no longer has a value in the draft.`
 						: !canStartSeries(target.field, latest)
-							? t`The component can no longer take a series here.`
-							: axis === undefined || axis.length === 0
-								? t`The network has no time axis.`
-								: undefined;
+							? t`The component can no longer take a series.`
+							: axis === undefined
+								? t`The network is still loading.`
+								: axis.length === 0
+									? t`The network has no time axis.`
+									: undefined;
 		// The form stays, with the reason, when it asked for a series the row cannot take.
 		if (next.back !== undefined && refusal !== undefined) {
 			toast.add({
@@ -1298,7 +1304,12 @@ export function ComponentsPageCard({
 					constraintPart(readDraftRecord(project, name)),
 					savedConstraints,
 				)
-			: overlayRows(readDraft(project, name), type, componentType, items);
+			: overlayRows(
+					readDraft(project, name),
+					type,
+					componentType,
+					itemsNow.current,
+				);
 	// Settled as the panel opens, so a form whose row the draft deletes meanwhile keeps
 	// its input, and Apply says the row is gone.
 	const [readOnlyAt, setReadOnlyAt] = useState<{

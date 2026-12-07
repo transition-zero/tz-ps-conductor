@@ -1,9 +1,14 @@
-import { getEditComponentsWithFormDataMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import {
+	getEditComponentsWithFormDataMockHandler,
+	getListComponentsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	FieldDescription,
+	Network,
 	NetworkSeries,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -24,6 +29,7 @@ import {
 import { loadSeries } from "@/features/series/load-series";
 import { arrange, COUNTS, field, NETWORK } from "@/test/components";
 import {
+	holdIndexedDbReads,
 	refuseIndexedDbWrites,
 	storedInIndexedDb,
 	storeInIndexedDb,
@@ -107,13 +113,17 @@ beforeEach(() => {
 	);
 });
 
-async function open() {
+async function openWithClient() {
 	const user = userEvent.setup({ applyAccept: false });
-	await renderWithRouter({
+	const { queryClient } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
-	return user;
+	return { user, queryClient };
+}
+
+async function open() {
+	return (await openWithClient()).user;
 }
 
 async function openEdit(user: Awaited<ReturnType<typeof open>>, row: string) {
@@ -274,6 +284,12 @@ test("Edit offers no Add series on a field that takes no series, one with no val
 	expect(
 		edit.getByRole("button", { name: "Open P max pu, 3 steps" }),
 	).toBeVisible();
+	expect(
+		edit.queryByRole("button", { name: /^Add series for p_nom/ }),
+	).toBeNull();
+	expect(
+		edit.queryByRole("button", { name: /^Add series for p_max_pu/ }),
+	).toBeNull();
 
 	// Act
 	await user.type(
@@ -283,12 +299,6 @@ test("Edit offers no Add series on a field that takes no series, one with no val
 
 	// Assert
 	expect(edit.getByRole("textbox", { name: /p_min_pu/ })).toBeVisible();
-	expect(
-		edit.queryByRole("button", { name: /^Add series for p_nom/ }),
-	).toBeNull();
-	expect(
-		edit.queryByRole("button", { name: /^Add series for p_max_pu/ }),
-	).toBeNull();
 	expect(
 		edit.queryByRole("button", { name: /^Add series for p_min_pu/ }),
 	).toBeNull();
@@ -335,6 +345,9 @@ test("Add series on a form whose value the draft has since undone leaves the for
 	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBeVisible();
 	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
 	expect(await screen.findByText("The series was not added")).toBeVisible();
+	expect(
+		screen.getByText("The field no longer has a value in the draft."),
+	).toBeVisible();
 	expect((await stored())?.values).toBeUndefined();
 });
 
@@ -366,6 +379,9 @@ test("Add series on a form whose row the draft has since deleted keeps the form 
 
 	// Assert
 	expect(await screen.findByText("The series was not added")).toBeVisible();
+	expect(
+		screen.getByText("The component is no longer available."),
+	).toBeVisible();
 	expect(screen.getByRole("form", { name: "Edit Z1 gas" })).toBeVisible();
 	expect((await stored())?.values).toBeUndefined();
 });
@@ -418,6 +434,43 @@ test("an Add series the draft refuses does not reopen the form of a row the draf
 	// Assert
 	expect(await screen.findByText("The series was not added")).toBeVisible();
 	await act(async () => draftsSettled());
+	expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull();
+	recover();
+});
+
+test("an Add series the draft refuses does not reopen the form of a row a newer version no longer holds", async () => {
+	// Arrange
+	const { user, queryClient } = await openWithClient();
+	const edit = await openEdit(user, "Z1 gas");
+	const release = holdIndexedDbReads();
+	const recover = refuseIndexedDbWrites();
+	await user.click(
+		edit.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
+	);
+	server.use(
+		getListComponentsMockHandler({
+			version_id: "v8",
+			items: [GENERATORS[1] as ComponentBody],
+			total: 1,
+			limit: null,
+			offset: 0,
+		}),
+	);
+
+	// Act
+	await act(async () => {
+		queryClient.setQueryData<Network>(
+			getGetNetworkQueryKey("gb", "zonal"),
+			(was) => was && { ...was, version_id: "v8" },
+		);
+	});
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z1 gas", "name"))).toBeNull(),
+	);
+	release();
+
+	// Assert
+	expect(await screen.findByText("The series was not added")).toBeVisible();
 	expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull();
 	recover();
 });

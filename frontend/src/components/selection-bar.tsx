@@ -44,8 +44,8 @@ export function SelectionBar({
 			<span className="me-1 flex h-9 shrink-0 items-center whitespace-nowrap rounded-lg bg-secondary px-3 text-sm font-medium tabular-nums">
 				{t`${selected} selected`}
 			</span>
-			<ScrollArea orientation="horizontal" className="min-w-0">
-				<div className="flex items-center gap-1">{children}</div>
+			<ScrollArea orientation="horizontal" className="-m-1 min-w-0">
+				<div className="flex items-center gap-1 p-1">{children}</div>
 			</ScrollArea>
 			<Separator orientation="vertical" className="mx-1 h-5 shrink-0" />
 			<Button
