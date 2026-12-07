@@ -5233,15 +5233,6 @@ msgstr "From calendar"
 msgid "From month"
 msgstr "From month"
 
-#: src/features/statistics/statistics-card.tsx
-#~ msgid "From the solve"
-#~ msgstr "From the solve"
-
-#. placeholder {0}: i18n.number(number)
-#: src/features/statistics/statistics-card.tsx
-#~ msgid "From the solve of v{0}"
-#~ msgstr "From the solve of v{0}"
-
 #: src/components/chart/time-window.tsx
 msgid "From time"
 msgstr "From time"
@@ -10383,11 +10374,6 @@ msgstr "v{0} · {1}"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "v{0} · Current · {1}"
 msgstr "v{0} · Current · {1}"
-
-#. placeholder {0}: i18n.number(readOnly.version_number)
-#: src/features/statistics/statistics-card.tsx
-#~ msgid "v{0} · read only"
-#~ msgstr "v{0} · read only"
 
 #. placeholder {0}: i18n.number(current.data.version_number)
 #. placeholder {1}: i18n.number(current.data.version_number)
