@@ -17,11 +17,13 @@ import {
 	type ReactNode,
 	useCallback,
 	useEffect,
+	useEffectEvent,
 	useId,
 	useRef,
 	useState,
 } from "react";
 import { DiscardDialog } from "@/features/component-panel/discard-dialog";
+import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 import { ExpressionEditor } from "@/features/expressions/expression-editor";
 import { FloatingField } from "@/features/forms/floating-field";
 import { nameInUse } from "@/features/forms/names";
@@ -128,6 +130,22 @@ export function CustomStatisticPanel() {
 	const submitting = submittingIn === session;
 	// The drawer returns the focus after Discard; the question must not take it back.
 	const discarding = useRef(false);
+	// A tab that no longer writes the network drops the panel, as Discard does.
+	const demoted =
+		useDraftAccessOf({
+			project: target?.project ?? "",
+			name: target?.name ?? "",
+		}) === "reader";
+	const settleDemoted = useEffectEvent(() => {
+		setAsking(false);
+		if (blocker.status === "blocked") {
+			unsavedNow.current = false;
+			blocker.proceed();
+		} else close(session);
+	});
+	useEffect(() => {
+		if (demoted) settleDemoted();
+	}, [demoted]);
 	const nameId = useId();
 	const requestClose = () => {
 		if (submitting) return;

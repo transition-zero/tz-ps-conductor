@@ -13,6 +13,7 @@ import {
 	useWriteNetworkDerivedValues,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
+import { announceSaved, holdNetwork } from "@/features/drafts/draft-lock";
 import { useStaleReload } from "@/features/networks/use-stale-reload";
 import { ifMatch, refusalOf } from "@/features/networks/utils";
 import { derivedValuesQueryOptions } from "@/features/statistics/derived-values";
@@ -109,14 +110,21 @@ export function useSaveCustomStatistics(network: Network) {
 	) => {
 		refuse(undefined);
 		try {
-			await write.mutateAsync({
-				project,
-				name,
-				data: {
-					derived_values: derived,
-					title: title.replace(/\s+/g, " ").trim(),
-				},
+			const landed = await holdNetwork(project, name, async () => {
+				await write.mutateAsync({
+					project,
+					name,
+					data: {
+						derived_values: derived,
+						title: title.replace(/\s+/g, " ").trim(),
+					},
+				});
+				announceSaved(project, name);
 			});
+			if (!landed.ran) {
+				refuse({ stale: false, detail: landed.why });
+				return false;
+			}
 		} catch (error) {
 			refuse(
 				refusalOf(error, t`Could not save the custom statistic. Try again.`),
