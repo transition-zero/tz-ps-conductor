@@ -798,3 +798,27 @@ class TestTheFigureAComponentsChangeKeeps:
 
         # Assert
         assert _read_figures(grouped)[BY_CARRIER.name]["value"] == 80.0
+
+    def test_a_write_that_also_writes_series_works_the_figure_out_again(
+        self, grouped: NetworkWarehouse, count: int
+    ) -> None:
+        """The types of its components change do not bound such a write, because it writes
+        values that change is silent about."""
+        # Arrange
+        body: dict[str, Any] = {"name": "b1", "component_type": "Bus", "v_nom": 110.0}
+        series = _build_series_change(
+            {SeriesIdentity("Generator", "gas", "p_max_pu"): tuple(0.25 for _ in range(count))}
+        )
+
+        # Act
+        grouped.write_series(
+            KEY,
+            series,
+            "another profile and another bus",
+            components_change=ComponentsChange(
+                put_components=(PutComponent(ComponentModel(**body)),)
+            ),
+        )
+
+        # Assert
+        assert _read_figures(grouped)[BY_CARRIER.name]["value"] == 50.0

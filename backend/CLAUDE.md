@@ -709,9 +709,11 @@ Design: `docs/specs/2026-12-07-faster-many-component-edit-design.md`.
 
 - **A components change keeps the parent's answer for a figure the change cannot have
   moved.** `find_figure_inputs` (`tz_ps_expressions.figure_inputs`) answers the component
-  types one figure reads, `build_carried_figures` answers the entries the child document
-  carries, and each warehouse adapter builds the `ChangedInputs` from its own form of the
-  change.
+  types one figure reads, and `build_carried_figures` answers the entries the child
+  document carries.
+- **Only a write whose whole content is the components change carries a figure.** A write
+  that writes series with it writes values that change is silent about, so it must carry
+  nothing.
 - **Every adapter reads one `ChangedInputs`, from `build_changed_inputs`.** Two adapters
   that each read the change their own way can name different types for one change, and one
   that names fewer types than the change wrote stores a stale number.

@@ -51,10 +51,16 @@ stored document into the framework's model.
 
 ### 1. An index for the component lookup
 
-`_ComponentsByName` holds each type's components by name, built from one listing of that
-type. The name answers a key and the network answers the component, so an update of a
-component a delete removed is still refused. A create or a rename gives a name the listing
-does not hold, so each one clears what was built.
+`_ComponentsByName` holds each type's component keys by name, built from one listing of
+that type. A name answers every key the listing held under it, in the listing's order, and
+the network answers which of them it still holds, so an update of a component a delete
+removed is refused and a name two components of one type share answers the one a scan would
+answer. Two casings of one type are one index, because a listing of either answers both.
+
+Each edit then keeps the index true with no rebuild. A create adds its key, because a
+created component is the last of its type. A delete takes its keys out, so a create under
+that name again takes its own place. Only a rename reads its type again, because it keeps
+the component's place among its type and a name cannot answer that place.
 
 ### 2. An index for the values the edits set
 
@@ -62,13 +68,6 @@ does not hold, so each one clears what was built.
 the component each one now names. The order is what a refusal is reported in. The index is
 what a run reads to find the values of one component. A rename moves a component's entries
 to the new name, and a delete leaves them naming no component.
-
-A name in `_ComponentsByName` answers every key the listing held under it, in the listing's
-order, and the network answers which of them it still holds. A delete therefore needs no
-rebuild: the name falls through to the next key, as a scan of a fresh listing would. A
-create adds its key, because a created component is the last of its type. Only a rename
-reads a type again, because it keeps the component's place among its type and this index
-cannot answer that place from a name.
 
 ### 3. The figure step reads what is outstanding before it builds the values
 
@@ -130,6 +129,10 @@ component's own value for the `group_by` attribute, such as the `carrier` the Ge
 names, so a change that moves a row between groups writes an attribute of a type the figure
 reads. A rename of the Carrier itself moves no row: the Generator still names the old text,
 and a rename that cascades arrives as a put of each Generator.
+
+Only a write whose whole content is the components change carries anything. A write that
+writes series with it is not bounded by the types of that change: it writes values the
+change is silent about, so it carries nothing and the figure step answers it.
 
 A parent entry that holds no number is not carried. Such an entry is a refusal of the
 version that wrote it, such as a reference naming nothing, and the child may hold what that

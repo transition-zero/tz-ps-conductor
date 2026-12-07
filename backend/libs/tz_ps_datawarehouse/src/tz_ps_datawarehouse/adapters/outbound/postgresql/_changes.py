@@ -335,7 +335,15 @@ async def build_components_change(
     content: ComponentsChange,
 ) -> tuple[Change, VersionFields]:
     applied = await _read_applied_components_change(connection, parent, request, content)
-    return applied.build_change(frozenset(), None), applied.fields
+    # Only this write's whole content is the change, so only this one carries the parent's
+    # figures. A series write calls the same read and carries nothing.
+    fields = replace(
+        applied.fields,
+        metadata=build_carried_figures(
+            parent.row.metadata or {}, parent.row.framework_name, build_changed_inputs(content)
+        ),
+    )
+    return applied.build_change(frozenset(), None), fields
 
 
 async def _read_applied_components_change(
@@ -370,12 +378,7 @@ async def _read_applied_components_change(
             _list_series_put_aside(in_parent, put),
         ),
     )
-    fields = replace(
-        _build_cleared_fields(parent, request),
-        metadata=build_carried_figures(
-            parent.row.metadata or {}, parent.row.framework_name, build_changed_inputs(content)
-        ),
-    )
+    fields = _build_cleared_fields(parent, request)
     if content.network_description is not None:
         fields = replace(fields, network_description=content.network_description)
     if content.constraints is not None:

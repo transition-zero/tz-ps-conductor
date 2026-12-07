@@ -359,12 +359,12 @@ def build_carried_figures(
     """
     carried = {}
     for figure in list_framework_figures(framework_name):
+        if not _holds_figure_value(parent_metadata, figure):
+            continue
         inputs = find_figure_inputs(figure, framework_name)
         if inputs is None or inputs.is_moved_by(changed):
             continue
         key = build_figure_key(figure.name)
-        if not _holds_figure_value(parent_metadata, figure):
-            continue
         carried[key] = str(parent_metadata[key])
     return carried
 

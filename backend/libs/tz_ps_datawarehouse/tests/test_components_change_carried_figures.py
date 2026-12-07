@@ -14,6 +14,7 @@ import pytest
 import tz_ps_pypsa  # noqa: F401
 from tz_ps_datawarehouse import ComponentsChange, PutComponent
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
+    build_document_with_carried_figures,
     build_document_with_components,
 )
 from tz_ps_expressions import (
@@ -60,6 +61,13 @@ def _build_parent() -> dict[str, Any]:
     )
 
 
+def _build_written_document(parent: Mapping[str, Any], change: ComponentsChange) -> dict[str, Any]:
+    """The document a write whose whole content is ``change`` stores, which is the two
+    calls each JSON adapter makes for one."""
+    built = build_document_with_components(parent, change)
+    return build_document_with_carried_figures(built, parent, change)
+
+
 def _build_put(**held: Any) -> ComponentsChange:
     return ComponentsChange(put_components=(PutComponent(_build_component(**held)),))
 
@@ -94,7 +102,7 @@ def test_a_change_to_a_type_no_figure_reads_keeps_both_answers(parent: dict[str,
     change = _build_put(name="town", component_type="Load", bus="b0", p_set=3.0)
 
     # Act
-    built = build_document_with_components(parent, change)
+    built = _build_written_document(parent, change)
 
     # Assert
     assert _read_figures(built) == _read_figures(parent)
@@ -116,7 +124,7 @@ def test_a_change_to_another_attribute_of_a_type_a_figure_reads_drops_that_answe
     )
 
     # Act
-    built = build_document_with_components(parent, change)
+    built = _build_written_document(parent, change)
 
     # Assert
     assert sorted(_read_figures(built)) == [STORAGE_FIGURE]
@@ -132,7 +140,7 @@ def test_a_change_to_a_type_a_figure_reads_under_another_casing_drops_that_answe
     change = _build_put(name="gas", component_type="generator", bus="b0", carrier="wind", p_nom=9.0)
 
     # Act
-    built = build_document_with_components(parent, change)
+    built = _build_written_document(parent, change)
 
     # Assert
     assert sorted(_read_figures(built)) == [STORAGE_FIGURE]
@@ -152,7 +160,7 @@ def test_an_answer_the_parent_holds_no_number_for_is_not_carried(
     change = _build_put(name="town", component_type="Load", bus="b0", p_set=3.0)
 
     # Act
-    built = build_document_with_components(parent, change)
+    built = _build_written_document(parent, change)
 
     # Assert
     assert sorted(_read_figures(built)) == [STORAGE_FIGURE]
@@ -164,7 +172,7 @@ def test_a_change_to_the_value_a_figure_sums_drops_that_answer(parent: dict[str,
     change = _build_put(name="gas", component_type="Generator", bus="b0", carrier="wind", p_nom=9.0)
 
     # Act
-    built = build_document_with_components(parent, change)
+    built = _build_written_document(parent, change)
 
     # Assert
     assert sorted(_read_figures(built)) == [STORAGE_FIGURE]
@@ -180,7 +188,7 @@ def test_a_change_to_the_attribute_a_figure_groups_by_drops_that_answer(
     change = _build_put(name="gas", component_type="Generator", bus="b0", carrier="sun", p_nom=4.0)
 
     # Act
-    built = build_document_with_components(parent, change)
+    built = _build_written_document(parent, change)
 
     # Assert
     assert sorted(_read_figures(built)) == [STORAGE_FIGURE]
@@ -195,7 +203,7 @@ def test_a_component_a_figure_reads_that_the_change_adds_drops_that_answer(
     )
 
     # Act
-    built = build_document_with_components(parent, change)
+    built = _build_written_document(parent, change)
 
     # Assert
     assert sorted(_read_figures(built)) == [STORAGE_FIGURE]
@@ -208,7 +216,7 @@ def test_a_component_a_figure_reads_that_the_change_removes_drops_that_answer(
     change = ComponentsChange(removed_components=frozenset({GAS}))
 
     # Act
-    built = build_document_with_components(parent, change)
+    built = _build_written_document(parent, change)
 
     # Assert
     assert sorted(_read_figures(built)) == [STORAGE_FIGURE]
@@ -230,7 +238,7 @@ def test_a_rename_inside_a_type_a_figure_reads_drops_that_answer(parent: dict[st
     )
 
     # Act
-    built = build_document_with_components(parent, change)
+    built = _build_written_document(parent, change)
 
     # Assert
     assert sorted(_read_figures(built)) == [STORAGE_FIGURE]
@@ -241,7 +249,7 @@ def test_a_change_that_moves_no_figure_parses_no_document(parent: dict[str, Any]
     and never builds the model a figure would read."""
     # Arrange
     change = _build_put(name="town", component_type="Load", bus="b0", p_set=3.0)
-    built = build_document_with_components(parent, change)
+    built = _build_written_document(parent, change)
 
     # Act
     def refuse(document: Mapping[str, Any]) -> NetworkModel:

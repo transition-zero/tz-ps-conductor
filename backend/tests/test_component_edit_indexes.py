@@ -3,22 +3,34 @@ edits set."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
 # Registers the framework the networks here name.
 import tz_ps_pypsa  # noqa: F401
-from tz_ps_models import ComponentKey
+from tz_ps_models import (
+    ComponentKey,
+    NetworkKey,
+    NetworkRecord,
+    VersionId,
+    VersionInfo,
+)
 from tz_ps_models.errors import UndeclaredComponentWarning
+from tz_ps_models.network import NetworkDocument
 
 from tz_ps_conductor.component_edits import (
+    ComponentEdit,
+    ComponentEditKind,
     _ComponentsByName,
     _ValueSet,
     _ValuesSetByComponent,
+    run_component_edits,
 )
 from tz_ps_conductor.errors import ComponentNotFoundError
 from tz_ps_conductor.network import Network
+from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
 
 
 def _build_value_set(component_name: str, attribute: str) -> _ValueSet:
@@ -174,3 +186,62 @@ def test_a_rename_reads_the_type_again() -> None:
 
     # Assert
     assert names.get_component("Bus", "renamed").model_dump()["v_nom"] == 3.0
+
+
+def _build_run_network() -> NetworkWithoutSeriesValues:
+    """A network an edit run takes, holding one name under two casings of one type."""
+    version = VersionInfo(
+        version_id=VersionId("0" * 32),
+        version_number=1,
+        created_at=datetime.now(UTC),
+        title="two casings",
+    )
+    record = NetworkRecord(
+        key=NetworkKey(project="acme", name="two_casings"),
+        framework_name="pypsa",
+        created_at=datetime.now(UTC),
+        metadata={},
+        version=version,
+    )
+    document = {
+        "name": "two_casings",
+        "framework_name": "pypsa",
+        "components": [
+            {"name": "same", "component_type": "Bus", "v_nom": 1.0},
+            {"name": "same", "component_type": "bus", "v_nom": 2.0},
+        ],
+    }
+    with pytest.warns(UndeclaredComponentWarning):
+        return NetworkWithoutSeriesValues.build_from_document(NetworkDocument(record, document, ()))
+
+
+def test_an_edit_after_a_delete_and_a_create_reads_the_component_a_listing_answers() -> None:
+    """A delete takes its key out of the index, so the name answers the component that
+    stayed, which a fresh listing answers before the created one."""
+    # Arrange
+    network = _build_run_network()
+    edits = [
+        ComponentEdit(kind=ComponentEditKind.DELETE, component_type="Bus", name="same"),
+        ComponentEdit(
+            kind=ComponentEditKind.CREATE,
+            component_type="Bus",
+            name="same",
+            attributes={"v_nom": 9.0},
+        ),
+        ComponentEdit(
+            kind=ComponentEditKind.UPDATE,
+            component_type="Bus",
+            name="same",
+            attributes={"v_nom": 7.0},
+        ),
+    ]
+
+    # Act
+    run_component_edits(network, edits)
+
+    # Assert
+    held = {
+        (component.component_type, component.name): component.model_dump()["v_nom"]
+        for component in network.components
+    }
+    assert held == {("bus", "same"): 7.0, ("Bus", "same"): 9.0}

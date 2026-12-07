@@ -125,25 +125,30 @@ def build_document_with_components(
         edited["description"] = change.network_description
     if change.constraints is not None:
         edited = build_document_with_constraints(edited, change.constraints)
-    cleared = document_without_results(edited)
-    return _build_document_with_carried_figures(cleared, document, build_changed_inputs(change))
+    return document_without_results(edited)
 
 
-def _build_document_with_carried_figures(
-    cleared: dict[str, Any], parent: Mapping[str, Any], changed: ChangedInputs
+def build_document_with_carried_figures(
+    built: dict[str, Any], parent: Mapping[str, Any], change: ComponentsChange
 ) -> dict[str, Any]:
-    """``cleared`` with each figure answer of ``parent`` that this change cannot have
-    moved, which ``document_without_results`` has just taken out with the outputs.
+    """``built`` with each figure answer of ``parent`` that ``change`` cannot have moved,
+    which ``document_without_results`` took out with the outputs.
 
     The figure step keeps an answer the document already holds, so a change that moves no
     figure stores the version without parsing the document once.
+
+    Only a write whose whole content is ``change`` calls this. A write that also writes
+    series is not bounded by the types of a components change, so it carries nothing and
+    the figure step answers it.
     """
     carried = build_carried_figures(
-        parent.get(_METADATA) or {}, str(parent.get(_FRAMEWORK_NAME) or ""), changed
+        parent.get(_METADATA) or {},
+        str(parent.get(_FRAMEWORK_NAME) or ""),
+        build_changed_inputs(change),
     )
     if not carried:
-        return cleared
-    return {**cleared, _METADATA: {**(cleared.get(_METADATA) or {}), **carried}}
+        return built
+    return {**built, _METADATA: {**(built.get(_METADATA) or {}), **carried}}
 
 
 def build_changed_inputs(change: ComponentsChange) -> ChangedInputs:

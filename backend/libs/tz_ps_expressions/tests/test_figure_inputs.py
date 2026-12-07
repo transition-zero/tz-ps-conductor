@@ -92,13 +92,31 @@ def test_an_expression_whose_inputs_no_type_bounds_is_refused(expression: str, w
     assert find_figure_inputs(_build_figure(expression), "pypsa") is None, why
 
 
-def test_a_group_key_that_steps_through_a_reference_is_refused() -> None:
-    """The key then reads a type of its own, which this answer does not name."""
+@pytest.mark.parametrize(
+    ("group_by", "why"),
+    [
+        ("bus.carrier", "the key steps through a reference, which reads a type of its own"),
+        ("p_nom_opt", "a solve reports the key, and the child holds no result to group by"),
+        ("not_an_attribute", "the framework declares no such attribute"),
+        ("p_max_pu", "the framework may hold the key over time"),
+    ],
+)
+def test_a_group_key_the_document_does_not_hold_is_refused(group_by: str, why: str) -> None:
     # Arrange
-    grouped_by_a_step = replace(CAPACITY_BY_CARRIER, group_by="bus.carrier")
+    grouped = replace(CAPACITY_BY_CARRIER, group_by=group_by)
 
     # Act, Assert
-    assert find_figure_inputs(grouped_by_a_step, "pypsa") is None
+    assert find_figure_inputs(grouped, "pypsa") is None, why
+
+
+def test_an_expression_too_deep_to_parse_is_refused() -> None:
+    """The figure step answers such a figure as unanswerable, so this answer must not fail
+    the write with the parser's own error."""
+    # Arrange
+    too_deep = _build_figure("(" * 2000 + "Generator.p_nom" + ")" * 2000)
+
+    # Act, Assert
+    assert find_figure_inputs(too_deep, "pypsa") is None
 
 
 def test_a_result_figure_is_refused() -> None:

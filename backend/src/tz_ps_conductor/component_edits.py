@@ -508,6 +508,7 @@ class _ComponentEditRun:
             removed = [self._network.remove_component(held.component_type, held.name)]
         self._removed.extend(removed)
         for component in removed:
+            self._names.remove_the_name(component.component_key)
             self._set_the_mark_as_read(component.component_type, component.name, component)
             self._values_set.set_the_component_name(component.component_type, component.name, None)
             self.written_by.pop((component.component_type, component.name), None)
@@ -681,9 +682,9 @@ class _ComponentsByName:
     the batch size.
 
     A name answers every key the listing held under it, in the listing's order, and the
-    network answers which of them it still holds. A delete therefore needs no rebuild: the
-    name falls through to the next key, as a scan of a fresh listing would, and a name no
-    key is left under is refused.
+    network answers which of them it still holds, so a name no key is left under is
+    refused. A delete takes its key out, because a create under that name again is the
+    last of its type and a listing would answer the key that stayed first.
     """
 
     def __init__(self, network: Network) -> None:
@@ -705,6 +706,13 @@ class _ComponentsByName:
         keys = self._keys_by_type.get(_normalise_component_type(component_key.component_type))
         if keys is not None:
             keys.setdefault(component_key.name, []).append(component_key)
+
+    def remove_the_name(self, component_key: ComponentKey) -> None:
+        keys = self._keys_by_type.get(_normalise_component_type(component_key.component_type))
+        if keys is not None and component_key.name in keys:
+            keys[component_key.name] = [
+                key for key in keys[component_key.name] if key != component_key
+            ]
 
     def clear_the_names_of(self, component_type: str) -> None:
         """A rename keeps the component's place among its type, which this index cannot
