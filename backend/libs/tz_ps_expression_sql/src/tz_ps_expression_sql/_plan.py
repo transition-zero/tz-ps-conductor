@@ -344,6 +344,11 @@ class AggregateGrouping:
     """Whether each number also carries the part its cells below zero make, which the
     caller shows apart from the rest."""
 
+    bucket_starts: tuple[int, ...] | None = None
+    """Where ``over_time`` reduces each bucket of timesteps rather than the whole window:
+    the first timestep of each bucket, by its place in the horizon. Each answered row then
+    names its bucket by that first timestep."""
+
 
 @dataclass(frozen=True)
 class AggregatePlan:
@@ -402,6 +407,7 @@ def build_grouped_plan(
     window: tuple[int, int] | None = None,
     over_time: str | None = None,
     is_split_by_sign: bool = False,
+    bucket_starts: tuple[int, ...] | None = None,
 ) -> AggregatePlan:
     """``plan`` answering one number for each group ``codes`` names, instead of one number
     for the whole formula. ``codes`` holds one group for each component of ``plan``, or no
@@ -419,10 +425,11 @@ def build_grouped_plan(
     assert over_time is None or aggregate != "count", (
         "a count answers one row for each group already"
     )
+    assert bucket_starts is None or over_time is not None, "only a reduction has buckets"
     return replace(
         plan,
         grouping=AggregateGrouping(
-            aggregate, tuple(codes), count, over_time, window, is_split_by_sign
+            aggregate, tuple(codes), count, over_time, window, is_split_by_sign, bucket_starts
         ),
     )
 

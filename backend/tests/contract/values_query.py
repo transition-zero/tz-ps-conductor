@@ -20,10 +20,12 @@ from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFile
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_statement
 from tz_ps_expressions import parse_derived_value
 from tz_ps_models import (
+    TIME_KEY,
     Aggregate,
     BuiltIn,
     FilterCondition,
     NetworkKey,
+    NumberRow,
     ObjectKey,
     Parameter,
     RunAttempt,
@@ -1369,7 +1371,6 @@ _SHAPES_THE_CALLER_REDUCES = frozenset(
         "a-mean-of-cells-and-a-limit-that-collapses-groups",
         "a-window",
         "a-time-key",
-        "buckets",
     }
 )
 """The shapes whose time axis the statement leaves to the caller even when it may reduce:
@@ -4424,3 +4425,146 @@ def test_a_batch_reads_the_version_once(
 
     # Assert
     assert len(read) == 1
+
+
+def test_an_answer_past_the_cap_is_refused_before_any_statement_runs(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    generators, snapshots = 4, len(_SNAPSHOTS)
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", generators * snapshots - 1)
+    answered = _record_statements(monkeypatch)
+
+    # Act
+    response = _query(inputs, {"expression": _AVAILABLE, "group_by": ["time", "component"]})
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+    assert answered == [], "a statement ran before the cap refused the answer"
+
+
+def test_buckets_narrow_what_the_read_cap_counts(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The statement folds each bucket, so the process holds one number for each group and
+    bucket, and the cap counts those rather than the timesteps under them."""
+    # Arrange
+    generators, snapshots = 4, len(_SNAPSHOTS)
+    monkeypatch.setattr(grouped_values, "MAX_READ_NUMBERS", generators * snapshots - 1)
+    window = {"offset": 0, "limit": snapshots, "bucket_starts": [0, 2]}
+
+    # Act
+    answer = _answer(
+        inputs, {"expression": _AVAILABLE, "group_by": ["time", "component"], "time": window}
+    )
+
+    # Assert
+    assert [len(values) for _, values in _series(answer)] == [2] * generators
+
+
+_POWER_LESS_FIFTEEN = "Generator.p_nom * Generator.p_max_pu - 15"
+
+_BUCKETED_REQUESTS = [
+    pytest.param(_AVAILABLE, "sum", None, False, id="sum"),
+    pytest.param(_AVAILABLE, "mean", "mean", False, id="mean-of-means"),
+    pytest.param(_AVAILABLE, "max", None, False, id="max"),
+    pytest.param(_AVAILABLE, "min", None, False, id="min"),
+    pytest.param(_POWER_LESS_FIFTEEN, "sum", "sum", True, id="split-sum-over-time"),
+    pytest.param(_POWER_LESS_FIFTEEN, "sum", "mean", True, id="split-mean-over-time"),
+]
+
+
+@pytest.mark.parametrize("window", [(0, 4, [0, 1, 3]), (1, 3, [1, 3])], ids=["whole", "window"])
+@pytest.mark.parametrize(("expression", "aggregate", "over_time", "is_split"), _BUCKETED_REQUESTS)
+def test_buckets_folded_in_storage_answer_as_the_caller_folds_them(
+    inputs: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    expression: str,
+    aggregate: str,
+    over_time: str | None,
+    is_split: bool,
+    window: tuple[int, int, list[int]],
+) -> None:
+    # Arrange
+    offset, limit, starts = window
+    body = {
+        "expression": expression,
+        "group_by": ["time", "carrier"],
+        "aggregate": aggregate,
+        "over_time": over_time,
+        "split_by_sign": is_split,
+        "time": {"offset": offset, "limit": limit, "bucket_starts": starts},
+    }
+    answered = _record_statements(monkeypatch)
+
+    # Act
+    folded = _answer(inputs, body)
+    _fold_buckets_in_the_caller(monkeypatch)
+    expected = _answer(inputs, body)
+
+    # Assert
+    assert answered[0].grouping is not None
+    assert answered[0].grouping.bucket_starts == tuple(starts)
+    assert folded == expected
+
+
+def _fold_buckets_in_the_caller(monkeypatch: pytest.MonkeyPatch) -> None:
+    reduce_in_storage = value_queries._find_statement_reduction
+
+    def reduce_no_bucket(plan: AggregatePlan, query: Any) -> str | None:
+        if TIME_KEY in query.group_by:
+            return None
+        return reduce_in_storage(plan, query)
+
+    monkeypatch.setattr(value_queries, "_find_statement_reduction", reduce_no_bucket)
+    monkeypatch.setattr(dependencies, "_planned_reads", PlannedReads())
+
+
+def test_a_bucketed_read_runs_in_slices_of_whole_buckets(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each slice holds whole buckets, so slicing changes no number of the answer."""
+    # Arrange
+    body = {
+        "expression": _AVAILABLE,
+        "group_by": ["time", "component"],
+        "time": {"offset": 0, "limit": 4, "bucket_starts": [0, 1, 3]},
+    }
+    whole = _answer(inputs, body)
+    monkeypatch.setattr(value_queries, "_SLICE_ROWS", 1)
+    monkeypatch.setattr(dependencies, "_planned_reads", PlannedReads())
+    answered = _record_statements(monkeypatch)
+
+    # Act
+    sliced = _answer(inputs, body)
+
+    # Assert
+    assert [plan.grouping.window for plan in answered if plan.grouping] == [(0, 1), (1, 3), (3, 4)]
+    assert sliced == whole
+
+
+@pytest.mark.parametrize("is_batch", [False, True], ids=["query", "batch"])
+def test_a_value_query_writes_its_numbers_without_a_python_object_for_each(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch, is_batch: bool
+) -> None:
+    """The route writes each row of numbers from its arrays. A response model reads the row
+    as a list of Python floats, which a year of a large network cannot afford."""
+    # Arrange
+    listed: list[NumberRow] = []
+    list_numbers = NumberRow.list_numbers
+
+    def record(row: NumberRow) -> list[float | None]:
+        listed.append(row)
+        return list_numbers(row)
+
+    monkeypatch.setattr(NumberRow, "list_numbers", record)
+    body = {"expression": _AVAILABLE, "group_by": ["time", "component"]}
+
+    # Act
+    answer = (
+        _answer_batch(inputs, [body])[0]["grouped_values"] if is_batch else _answer(inputs, body)
+    )
+
+    # Assert
+    assert len(_series(answer)) == 4
+    assert listed == []

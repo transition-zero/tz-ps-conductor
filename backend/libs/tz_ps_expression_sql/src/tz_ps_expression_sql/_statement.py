@@ -4,6 +4,7 @@ size."""
 
 from __future__ import annotations
 
+import bisect
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
@@ -72,6 +73,8 @@ _TARGET = "target_name"
 _CELLS = "cells"
 
 _WEIGHTS = "weights"
+
+_BUCKET = "bucket"
 
 _AXIS = "timesteps"
 
@@ -172,7 +175,9 @@ def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
             plan.grouping,
             is_typed=_is_read_typed(plan),
         ),
-        _build_weights(_WEIGHTS, plan.weighting, parameters, _find_window(plan)),
+        _build_weights(
+            _WEIGHTS, plan.weighting, parameters, _find_window(plan), _find_bucket_starts(plan)
+        ),
         _build_cells(_build_cells_plan(plan, folded)),
         *(_build_divisor_cells(plan, divisor, parameters) for divisor in plan.divisors),
     ]
@@ -459,17 +464,42 @@ def _build_weights(
     weighting: Sequence[float],
     parameters: list[object],
     window: tuple[int, int] | None = None,
+    bucket_starts: tuple[int, ...] | None = None,
 ) -> str:
     """The weighting as one row per timestep. The list arrives whole and is indexed from
-    one, so a window takes its own rows from the list by the same index.
+    one, so a window takes its own rows from the list by the same index. With buckets, each
+    row also names the first timestep of its bucket.
 
     Every cell of the answer joins these rows, so a window here is what narrows the answer
     to the timesteps the caller asked for."""
     parameters.append(list(weighting))
+    if bucket_starts is None:
+        return (
+            f"{alias} AS (SELECT {_TIMESTEP}, held[{_TIMESTEP} + 1] AS {_WEIGHT} "
+            f"FROM (SELECT ?::DOUBLE[] AS held), {_build_axis_rows(window, parameters)})"
+        )
+    parameters.append(_build_bucket_of_each_timestep(bucket_starts, len(weighting)))
     return (
-        f"{alias} AS (SELECT {_TIMESTEP}, held[{_TIMESTEP} + 1] AS {_WEIGHT} "
-        f"FROM (SELECT ?::DOUBLE[] AS held), {_build_axis_rows(window, parameters)})"
+        f"{alias} AS (SELECT {_TIMESTEP}, held[{_TIMESTEP} + 1] AS {_WEIGHT}, "
+        f"buckets[{_TIMESTEP} + 1] AS {_BUCKET} "
+        f"FROM (SELECT ?::DOUBLE[] AS held, ?::INTEGER[] AS buckets), "
+        f"{_build_axis_rows(window, parameters)})"
     )
+
+
+def _find_bucket_starts(plan: AggregatePlan) -> tuple[int, ...] | None:
+    return None if plan.grouping is None else plan.grouping.bucket_starts
+
+
+def _build_bucket_of_each_timestep(
+    bucket_starts: tuple[int, ...], timestep_count: int
+) -> list[int]:
+    """The first timestep of the bucket each timestep falls in. A timestep before the first
+    bucket lies outside the window, which no answered row reads."""
+    return [
+        bucket_starts[max(bisect.bisect_right(bucket_starts, timestep) - 1, 0)]
+        for timestep in range(timestep_count)
+    ]
 
 
 def _build_window_filter(window: tuple[int, int] | None, parameters: list[object]) -> str:
@@ -1284,6 +1314,9 @@ def _build_reduced_over_time(plan: AggregatePlan, grouping: AggregateGrouping, s
         if grouping.is_split_by_sign
         else "NULL::DOUBLE"
     )
+    step, grouped = f"NULL::INTEGER AS {_TIMESTEP}", _GROUP
+    if grouping.bucket_starts is not None:
+        step, grouped = f"{_BUCKET} AS {_TIMESTEP}", f"{_GROUP}, {_BUCKET}"
     if grouping.over_time == "mean":
         divisor = f"nullif(sum({_WEIGHT}), 0)"
         answer = f"{summed} / {divisor}"
@@ -1293,11 +1326,11 @@ def _build_reduced_over_time(plan: AggregatePlan, grouping: AggregateGrouping, s
         answer = summed
         held = "true"
     return (
-        f"SELECT {_GROUP} AS {GROUP_COLUMN}, NULL::INTEGER AS {_TIMESTEP}, "
+        f"SELECT {_GROUP} AS {GROUP_COLUMN}, {step}, "
         f"{answer} AS {ANSWER_COLUMN}, {held} AS {HELD_COLUMN}, "
         f"1::BIGINT AS {COUNT_COLUMN}, {negative} AS {NEGATIVE_COLUMN} "
         f"FROM ({stepped}) AS {_STEPPED} "
-        f"JOIN {_WEIGHTS} USING ({_TIMESTEP}) GROUP BY {_GROUP}"
+        f"JOIN {_WEIGHTS} USING ({_TIMESTEP}) GROUP BY {grouped}"
     )
 
 

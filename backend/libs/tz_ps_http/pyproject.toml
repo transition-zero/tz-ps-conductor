@@ -16,6 +16,8 @@ dependencies = [
     "uvicorn>=0.41",
     "python-multipart>=0.0.20",
     "numpy>=2",
+    # Writes a value query's arrays to JSON with no Python object for each number.
+    "orjson>=3.11",
     # v2 is the line whose server class is MCPServer. 2.3.0 is the version the tests ran on.
     "mcp==2.3.0",
 ]

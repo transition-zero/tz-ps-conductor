@@ -18,6 +18,7 @@ from tz_ps_models import (
     GroupedSeries,
     GroupKey,
     GroupLimit,
+    NumberRow,
     OverTime,
     ReducedTime,
     TimeWindow,
@@ -27,14 +28,13 @@ from tz_ps_models.expressions import Cells, FloatGrid, HeldGrid
 
 from tz_ps_conductor.errors import InvalidValueQueryError, QueryTooLargeError
 
-MAX_ANSWER_NUMBERS = 3_500_000
+MAX_ANSWER_NUMBERS = 60_000_000
 """The numbers an answer may hold, which ``validate_answer_size`` counts.
 
-This one is sized by what a caller does with the answer and not by what the read costs: a
-route turns each number into a Python float, an entry of a response model and a run of JSON
-text."""
+This one is sized by what a caller does with the answer and not by what the read costs:
+the HTTP routes write each number from an array, but a browser parses every one of them."""
 
-MAX_READ_NUMBERS = 25_000_000
+MAX_READ_NUMBERS = 30_000_000
 """The numbers one read may hold, which is its groups times the timesteps it reads.
 
 The process holds about 42 bytes for each one, measured over a million answered rows, so
@@ -172,8 +172,9 @@ def validate_read_size(group_count: int, timestep_count: int) -> None:
     """Refuses a read too large for the process, before it builds anything.
 
     ``timestep_count`` is how many timesteps the caller holds a number for, which is a
-    column of its arrays: the window where the query names one, 1 where the statement
-    reduces the time axis away itself, and the whole horizon otherwise. It counts one number
+    column of its arrays: the buckets where the statement folds them, the window where the
+    query names one, 1 where the statement reduces the time axis away itself, and the whole
+    horizon otherwise. It counts one number
     for each row this process holds, so a formula of many divisions holds more than it says,
     and it does not bound what the statement groups inside DuckDB, which DuckDB's own memory
     limit bounds."""
@@ -550,8 +551,5 @@ def _build_series(
     )
 
 
-def _build_numbers(values: FloatGrid, held: HeldGrid) -> tuple[float | None, ...]:
-    return tuple(
-        float(value) if is_held else None
-        for value, is_held in zip(values.tolist(), held.tolist(), strict=True)
-    )
+def _build_numbers(values: FloatGrid, held: HeldGrid) -> NumberRow:
+    return NumberRow(values, held)

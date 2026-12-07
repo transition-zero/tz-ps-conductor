@@ -17,7 +17,6 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractContextManager, ExitStack, contextmanager
-from dataclasses import asdict
 from functools import partial
 from operator import attrgetter
 from typing import Annotated, Any, Final, NamedTuple, TypeVar, override
@@ -253,6 +252,11 @@ from tz_ps_http.errors import (
     UnconvertibleGraphError,
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
+)
+from tz_ps_http.grouped_values_json import (
+    write_grouped_values_json,
+    write_problem_json,
+    write_results_json,
 )
 from tz_ps_http.measures import (
     build_run_measures,
@@ -1116,13 +1120,13 @@ def query_network_values(
     name: NetworkNameSegment,
     body: schemas.ValueQuery,
     projects: ProjectsDep,
-    response: Response,
     version: VersionQuery = None,
-) -> schemas.GroupedValues:
+) -> Response:
     query = _build_value_query(body)
     grouped = projects.get(project).read_grouped_values(name, query, version_id=version)
-    _set_etag(response, grouped.version_id)
-    return schemas.GroupedValues.model_validate(asdict(grouped))
+    written = Response(write_grouped_values_json(grouped), media_type="application/json")
+    _set_etag(written, grouped.version_id)
+    return written
 
 
 @router.post(
@@ -1146,22 +1150,20 @@ def query_network_values_batch(
     body: schemas.ValueQueryBatch,
     projects: ProjectsDep,
     request: Request,
-    response: Response,
     version: VersionQuery = None,
-) -> schemas.GroupedValuesResults:
+) -> Response:
     batch = projects.get(project).read_grouped_values_batch(
         name, [_build_value_query(query) for query in body.queries], version_id=version
     )
-    _set_etag(response, batch.version_id)
     _log_refusals(batch.results)
     correlation_id = get_correlation_id(request)
-    return schemas.GroupedValuesResults(
-        version_id=batch.version_id,
-        results=[
-            _build_grouped_values_result(result, correlation_id, f"body.queries.{index}")
-            for index, result in enumerate(batch.results)
-        ],
-    )
+    results = [
+        _write_grouped_values_result(result, correlation_id, f"body.queries.{index}")
+        for index, result in enumerate(batch.results)
+    ]
+    written = Response(write_results_json(batch.version_id, results), media_type="application/json")
+    _set_etag(written, batch.version_id)
+    return written
 
 
 def _log_refusals(results: Sequence[GroupedValuesResult]) -> None:
@@ -1170,17 +1172,15 @@ def _log_refusals(results: Sequence[GroupedValuesResult]) -> None:
             log_problem(result.refusal)
 
 
-def _build_grouped_values_result(
+def _write_grouped_values_result(
     result: GroupedValuesResult, correlation_id: str, location: str
-) -> schemas.GroupedValuesResult:
+) -> tuple[bytes, bytes]:
     grouped, refusal = result.grouped, result.refusal
-    return schemas.GroupedValuesResult(
-        grouped_values=None
-        if grouped is None
-        else schemas.GroupedValues.model_validate(asdict(grouped)),
-        problem=None
+    return (
+        b"null" if grouped is None else write_grouped_values_json(grouped),
+        b"null"
         if refusal is None
-        else _build_located_problem(refusal, correlation_id, location),
+        else write_problem_json(_build_located_problem(refusal, correlation_id, location)),
     )
 
 

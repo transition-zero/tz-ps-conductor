@@ -105,6 +105,7 @@ from tz_ps_conductor.grouped_values import (
     build_grouped_values,
     build_shared_groups,
     build_time_window,
+    validate_answer_size,
     validate_read_size,
     validate_value_query,
 )
@@ -614,6 +615,7 @@ def _find_grouped_plan(
             window=_find_read_window(plan, query),
             over_time=reduced,
             is_split_by_sign=query.split_by_sign,
+            bucket_starts=None if reduced is None else _find_bucket_starts(plan, query),
         ),
         {
             key: tuple(combination[position] for combination in combinations)
@@ -629,10 +631,16 @@ def _find_statement_reduction(plan: AggregatePlan, query: ValueQuery) -> str | N
 
     A time key keeps the axis in the answer, and a window narrows the rows before anything
     reduces them. A count answers one row for each group already, and counts each component
-    once however many of its timesteps hold a cell, so there is nothing to reduce."""
-    if not plan.has_time or TIME_KEY in query.group_by:
+    once however many of its timesteps hold a cell, so there is nothing to reduce.
+
+    Buckets of a time key are reduced here too, one row for each group and bucket, because
+    the caller then holds a column for each bucket and not for each timestep."""
+    if not plan.has_time or query.aggregate is Aggregate.COUNT:
         return None
-    if query.aggregate is Aggregate.COUNT or query.time != TimeWindow():
+    if TIME_KEY in query.group_by:
+        if query.time.bucket_starts is None:
+            return None
+    elif query.time != TimeWindow():
         return None
     reduced = _build_reduction_over_time(query, plan)
     if reduced is OverTime.SUM and plan.hours not in (0, 1, None):
@@ -663,6 +671,12 @@ def _can_fold_reduced_rows(query: ValueQuery, over_time: OverTime) -> bool:
     if any(limit.other for limit in query.limits.values()):
         return False
     return len([key for key in query.group_by if key != TIME_KEY]) < 2
+
+
+def _find_bucket_starts(plan: AggregatePlan, query: ValueQuery) -> tuple[int, ...] | None:
+    if TIME_KEY not in query.group_by:
+        return None
+    return build_time_window(query.time, plan.timestep_count, True)[2]
 
 
 def _find_read_window(plan: AggregatePlan, query: ValueQuery) -> tuple[int, int] | None:
@@ -738,6 +752,8 @@ def _read_grouped_plan(
     assert grouping is not None, "a grouped read carries its grouping"
     if grouping.aggregate == _COUNT:
         return _read_counted_plan(found, query, read_aggregate)
+    if grouping.bucket_starts is not None:
+        return _read_bucketed_plan(found, query, read_aggregate)
     has_time = _holds_a_time_axis(plan, grouping)
     read = _build_read_axis(plan, grouping)
     answered = _read_answered(found, query, read_aggregate)
@@ -754,6 +770,31 @@ def _read_grouped_plan(
     if grouping.over_time is not None:
         groups = groups._replace(time=_build_reduced_time(plan, grouping.over_time))
     return groups, found.component_types, plan.has_time
+
+
+def _read_bucketed_plan(
+    found: _GroupedRead, query: ValueQuery, read_aggregate: ReadAggregate
+) -> tuple[Groups, tuple[str, ...], bool]:
+    """The figures storage reduced over each bucket. The caller reads each bucket as one
+    timestep of an energy, so its own reduction keeps each figure as it stands."""
+    plan, grouping = found.plan, found.plan.grouping
+    assert grouping is not None and grouping.bucket_starts is not None, "a bucketed read"
+    assert grouping.over_time is not None, "only a reduction over time has buckets"
+    starts = grouping.bucket_starts
+    answered = _read_answered(found, query, read_aggregate)
+    cells = Cells(answered.numbers, answered.is_held, None, (), True, 1, None)
+    each_bucket = replace(
+        query,
+        over_time=OverTime.SUM,
+        time=TimeWindow(0, len(starts), tuple(range(len(starts)))),
+    )
+    read = _build_read_axis(plan, grouping)
+    groups = build_grouped_values(
+        cells, found.key_values, each_bucket, answered.build_pre_combined(read)
+    )
+    start, stop = grouping.window or (0, plan.timestep_count)
+    time = ReducedTime(start, stop - start, OverTime(grouping.over_time), starts)
+    return groups._replace(time=time), found.component_types, True
 
 
 def _build_reduced_time(plan: AggregatePlan, over_time: str) -> ReducedTime:
@@ -779,10 +820,15 @@ class _ReadAxis(NamedTuple):
     width: int
     timestep_count: int | None
     weighting: FloatGrid
+    bucket_starts: tuple[int, ...] | None = None
+    """Where each column is a bucket the statement reduced, named by its first timestep."""
 
 
 def _build_read_axis(plan: AggregatePlan, grouping: AggregateGrouping) -> _ReadAxis:
     weighting = np.asarray(plan.weighting, dtype=np.float64)
+    if grouping.bucket_starts is not None:
+        count = len(grouping.bucket_starts)
+        return _ReadAxis(0, count, count, np.ones(count), grouping.bucket_starts)
     if not _holds_a_time_axis(plan, grouping):
         return _ReadAxis(0, 1, None, weighting)
     if grouping.window is None:
@@ -821,10 +867,64 @@ def _read_answered(
     grouping = found.plan.grouping
     assert grouping is not None, "a grouped read carries its grouping"
     read = _build_read_axis(found.plan, grouping)
+    validate_answer_size(
+        _calculate_answer_groups(found, query), _calculate_answer_columns(found.plan, query)
+    )
     validate_read_size(grouping.count, read.width)
     answered = _build_empty_answer(query, grouping.count, read.width)
-    _set_cells(answered, _read_aggregate(found.plan, read_aggregate).cells, read.offset)
+    for plan in _build_bucket_slices(found.plan):
+        _set_cells(answered, _read_aggregate(plan, read_aggregate).cells, read)
     return answered
+
+
+_SLICE_ROWS = 5_000_000
+"""The group and timestep rows one bucketed statement groups before it folds the buckets.
+DuckDB holds each of them in its hash table under the warehouse's memory cap, so a whole
+year of a large network is read in slices of whole buckets."""
+
+
+def _build_bucket_slices(plan: AggregatePlan) -> list[AggregatePlan]:
+    grouping = plan.grouping
+    assert grouping is not None, "a grouped read carries its grouping"
+    if grouping.bucket_starts is None:
+        return [plan]
+    starts = grouping.bucket_starts
+    stop = plan.timestep_count if grouping.window is None else grouping.window[1]
+    bounds = (*starts, stop)
+    widest = max(1, _SLICE_ROWS // max(grouping.count, 1))
+    slices, first = [], 0
+    while first < len(starts):
+        last = first + 1
+        while last < len(starts) and bounds[last + 1] - bounds[first] <= widest:
+            last += 1
+        window = (bounds[first], bounds[last])
+        sliced = replace(grouping, window=window, bucket_starts=starts[first:last])
+        slices.append(replace(plan, grouping=sliced))
+        first = last
+    return slices
+
+
+def _calculate_answer_groups(found: _GroupedRead, query: ValueQuery) -> int:
+    """The most groups the answer can hold: each key's values, cut to its limit and its
+    ``other``, crossed, and never more than the groups the statement answers."""
+    assert found.plan.grouping is not None, "a grouped read carries its grouping"
+    bound = 1
+    for key, values in found.key_values.items():
+        distinct = len(set(values))
+        limit = query.limits.get(key)
+        if limit is not None and distinct > limit.count:
+            distinct = limit.count + int(limit.other)
+        bound *= distinct
+    return min(found.plan.grouping.count, bound)
+
+
+def _calculate_answer_columns(plan: AggregatePlan, query: ValueQuery) -> int:
+    """One for each bucket of a time key, or one where the answer holds no time axis, and
+    each counted twice where the query splits by sign."""
+    columns = 1
+    if plan.has_time and TIME_KEY in query.group_by:
+        columns = len(build_time_window(query.time, plan.timestep_count, True)[2])
+    return columns * (2 if query.split_by_sign else 1)
 
 
 def _build_empty_answer(query: ValueQuery, group_count: int, width: int) -> _Answered:
@@ -835,17 +935,22 @@ def _build_empty_answer(query: ValueQuery, group_count: int, width: int) -> _Ans
     return _Answered(np.zeros(shape), np.zeros(shape, dtype=np.bool_), counts, negative)
 
 
-def _set_cells(answered: _Answered, cells: AggregateCells, offset: int) -> None:
+def _set_cells(answered: _Answered, cells: AggregateCells, read: _ReadAxis) -> None:
     """Each answered number into its own place, by index rather than one row at a time: the
-    columns arrive packed, so nothing here makes a Python object of a number. ``offset``
-    takes each timestep back to its column, because the statement names a timestep by its
+    columns arrive packed, so nothing here makes a Python object of a number. The read's
+    offset takes each timestep back to its column, because the statement names a timestep by its
     place in the horizon while the arrays hold the window alone."""
     if not len(cells):
         # A formula that keeps no component answers no row, so every cell stays a gap.
         return
     assert cells.group is not None, "a grouped plan names the group of each number"
     rows = cells.group
-    columns = np.zeros_like(rows) if cells.timestep is None else cells.timestep - offset
+    if cells.timestep is None:
+        columns = np.zeros_like(rows)
+    elif read.bucket_starts is not None:
+        columns = np.searchsorted(np.asarray(read.bucket_starts), cells.timestep)
+    else:
+        columns = cells.timestep - read.offset
     answered.numbers[rows, columns] = cells.values
     answered.is_held[rows, columns] = cells.is_held
     if answered.counts is not None:
