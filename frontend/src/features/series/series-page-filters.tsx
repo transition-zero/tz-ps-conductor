@@ -65,17 +65,28 @@ export function SeriesPageFilters({
 		}
 	});
 	const chosen = search.filter ?? {};
+	// A picker open on a field that leaves `filters` as its last value is unticked stays
+	// until it is dismissed.
+	const known = useRef(new Map<string, FilterField>());
+	for (const filter of filters) known.current.set(filter.field.name, filter);
 	const series = seriesFilter ? search.series : undefined;
 	const held = (key: string) => (chosen[key]?.length ?? 0) > 0;
 	const keyChips = [
 		...Object.keys(chosen).flatMap((key) => {
-			const filter = filters.find(({ field }) => field.name === key);
+			const filter =
+				filters.find(({ field }) => field.name === key) ??
+				(open === key ? known.current.get(key) : undefined);
 			return filter !== undefined && (held(key) || open === key)
 				? [filter]
 				: [];
 		}),
-		...filters.filter(
-			({ field }) => field.name === open && !Object.hasOwn(chosen, open),
+		...[
+			filters.find(({ field }) => field.name === open) ??
+				(open === undefined ? undefined : known.current.get(open)),
+		].flatMap((filter) =>
+			filter !== undefined && !Object.hasOwn(chosen, filter.field.name)
+				? [filter]
+				: [],
 		),
 	];
 	const seriesChip = seriesFilter && (series !== undefined || open === SERIES);

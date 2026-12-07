@@ -121,9 +121,9 @@ interface Frozen {
 	keys: readonly string[];
 	creates: Creates;
 	versionHolds: Readonly<Record<string, boolean>>;
-	// The static value of each that held no series as it opened, which a series starts
-	// from where the draft still holds none as the write lands and the column has gone.
-	starts: Readonly<Record<string, ExtendedFloat>>;
+	// The row of each that held no series as it opened and had a static value: a series
+	// starts from that row's static value in the draft the write lands on.
+	starts: Readonly<Record<string, Pick<SeriesPageColumn, "row">>>;
 	// The version and axis it opened on: a write once the page shows another refuses.
 	version: string;
 	axis: AxisFingerprint;
@@ -375,7 +375,7 @@ export function SeriesPageValues({
 		// The component's static value in `record`, its draft edits included.
 		const staticIn = (
 			record: DraftRecord | undefined,
-			{ row }: SeriesPageColumn,
+			{ row }: Pick<SeriesPageColumn, "row">,
 		): ExtendedFloat | undefined => {
 			const draft = componentPart(record);
 			const body =
@@ -484,8 +484,10 @@ export function SeriesPageValues({
 				),
 				starts: Object.fromEntries(
 					held.flatMap((key) => {
-						const value = byKey(key)?.staticValue;
-						return startable(key) && value !== undefined ? [[key, value]] : [];
+						const column = byKey(key);
+						return startable(key) && column !== undefined
+							? [[key, { row: column.row }]]
+							: [];
 					}),
 				),
 				version,
@@ -566,12 +568,8 @@ export function SeriesPageValues({
 							},
 						),
 					);
-					const shownNow = byKey(key);
-					const start = Object.hasOwn(frozen.starts, key)
-						? shownNow === undefined
-							? own(frozen.starts, key)
-							: staticIn(record, shownNow)
-						: undefined;
+					const from = own(frozen.starts, key);
+					const start = from && staticIn(record, from);
 					const begun =
 						start === undefined ||
 						stands(draft, at, frozen.versionHolds[key] === true)
@@ -597,12 +595,8 @@ export function SeriesPageValues({
 							if (stands(draft, at, frozen.versionHolds[key] === true)) {
 								return false;
 							}
-							if (!Object.hasOwn(frozen.starts, key)) return true;
-							const shownNow = byKey(key);
-							return (
-								shownNow !== undefined &&
-								staticIn(record, shownNow) === undefined
-							);
+							const from = own(frozen.starts, key);
+							return !from || staticIn(record, from) === undefined;
 						}),
 					settle,
 				},

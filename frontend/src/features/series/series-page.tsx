@@ -862,19 +862,21 @@ function SeriesPagePager({
 	const { t, i18n } = useLingui();
 	const of = i18n.number(matched);
 	const label = (first: string, last: string) => t`${first}–${last} of ${of}`;
+	const shown = label(
+		i18n.number(page.first + 1),
+		i18n.number(page.first + page.rows.length),
+	);
+	const widest = label(of, of);
 	return (
 		<div className="flex shrink-0 items-center gap-1.5 text-foreground-secondary text-sm">
 			{/* The twin is the widest label, so paging never resizes the filter bar. */}
 			<span className="me-1 grid text-end tabular-nums">
-				<span className="col-start-1 row-start-1">
-					{label(
-						i18n.number(page.first + 1),
-						i18n.number(page.first + page.rows.length),
-					)}
-				</span>
-				<span aria-hidden className="invisible col-start-1 row-start-1">
-					{label(of, of)}
-				</span>
+				<span className="col-start-1 row-start-1">{shown}</span>
+				{widest !== shown && (
+					<span aria-hidden className="invisible col-start-1 row-start-1">
+						{widest}
+					</span>
+				)}
 			</span>
 			<Button
 				variant="outline"

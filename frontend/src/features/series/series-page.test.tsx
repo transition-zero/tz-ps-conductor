@@ -146,10 +146,6 @@ async function open(location = `${PAGE}?attribute=p_max_pu`) {
 	return shown;
 }
 
-// The pager also holds a hidden twin of its widest label, which a full page repeats.
-const pagerLabel = (text: string) =>
-	screen.getAllByText(text).filter((each) => !each.closest("[aria-hidden]"))[0];
-
 const values = () => screen.getByRole("grid", { name: "Values" });
 
 const headers = () =>
@@ -285,7 +281,7 @@ test("Name contains narrows the page by part of a name, and Clear brings every o
 	expect(
 		screen.getByRole("button", { name: "Name contains G1" }),
 	).toBeVisible();
-	expect(pagerLabel("1–1 of 1")).toBeVisible();
+	expect(screen.getByText("1–1 of 1")).toBeVisible();
 	await user.click(screen.getByRole("button", { name: "Clear" }));
 	await waitFor(() => expect(headers()).toHaveLength(9));
 	expect(searchOf(router).has("name")).toBe(false);
@@ -394,7 +390,7 @@ test("the series filter keeps those with or without a series", async () => {
 	await waitFor(() =>
 		expect(headers()).toEqual(["timestep", "G02", "G05", "G09"]),
 	);
-	expect(pagerLabel("1–3 of 3")).toBeVisible();
+	expect(screen.getByText("1–3 of 3")).toBeVisible();
 });
 
 test("a reference's filter keeps the components naming a chosen value", async () => {
@@ -549,6 +545,37 @@ test("a chip whose every value is cleared goes when its picker closes, and its f
 	expect(searchOf(router).has("filter")).toBe(false);
 });
 
+test("unticking a value no component holds keeps its picker open, and Escape then focuses Add filter", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: {
+			generators: GENERATORS.map((row) => ({ ...row, carrier: "wind" })),
+		},
+		series: { generators: { p_max_pu: HELD } },
+		timesteps: LABELS,
+	});
+	countReads();
+	await renderWithRouter({
+		initialLocation: `${PAGE}?attribute=p_max_pu&filter=${encodeURIComponent('{"carrier":["coal"]}')}`,
+	});
+	await user.click(
+		await screen.findByRole("button", { name: "carrier is coal" }),
+	);
+
+	// Act
+	await user.click(await screen.findByRole("checkbox", { name: "coal" }));
+
+	// Assert
+	expect(screen.getByRole("checkbox", { name: "coal" })).not.toBeChecked();
+	await user.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: /^carrier/ })).toBeNull(),
+	);
+	expect(screen.getByRole("button", { name: "Add filter" })).toHaveFocus();
+});
+
 test("closing a picker puts focus on its chip, or on Add filter when the chip goes", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -582,7 +609,9 @@ test("Escape from the Add filter menu returns focus to Add filter", async () => 
 	countReads();
 	await open();
 	await user.click(screen.getByRole("button", { name: "Add filter" }));
-	await screen.findByRole("menuitem", { name: "carrier" });
+	const item = await screen.findByRole("menuitem", { name: "carrier" });
+	await user.hover(item);
+	await waitFor(() => expect(item).toHaveFocus());
 
 	// Act
 	await user.keyboard("{Escape}");
@@ -1002,7 +1031,7 @@ test("an output is read from the solve's results, read-only and without the seri
 	expect(screen.getByRole("combobox", { name: "Attribute" })).toHaveTextContent(
 		/^p\W*$/,
 	);
-	expect(pagerLabel("1–5 of 5")).toBeVisible();
+	expect(screen.getByText("1–5 of 5")).toBeVisible();
 });
 
 test("Download writes the CSV of every matched component at the shown version", async () => {
@@ -1636,7 +1665,7 @@ test("components named constructor and __proto__ keep their own values", async (
 	// Assert
 	await waitFor(() => expect(cell("1", "__proto__")).toHaveTextContent("0.12"));
 	expect(cell("1", "constructor")).toHaveTextContent("0.5");
-	expect(pagerLabel("1–2 of 2")).toBeVisible();
+	expect(screen.getByText("1–2 of 2")).toBeVisible();
 });
 
 test("a port-family member the index holds is offered and chosen by default", async () => {

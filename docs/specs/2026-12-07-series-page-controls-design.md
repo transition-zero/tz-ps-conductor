@@ -31,9 +31,11 @@ Mockups: option B on the design canvas `https://claude.ai/artifact/TvnXjge91B48f
 - Picking a field adds its chip and opens its values at once: a checklist of the field's
   keys (the labels the current filters use: Not set, Yes, No), or for Series the choice of
   with or without a series.
-- A chip reads `<field> is <values>` (`Series` reads `with a series` / `without a series`).
-  Clicking it reopens its values; its × removes the filter. A chip whose values are all
-  cleared is removed when its picker closes.
+- A chip reads `<field> is <values>`, `Name contains <text>` or `Name is <text>` (`Series`
+  reads `with a series` / `without a series`). Clicking it reopens its values; its ×
+  removes the filter. A chip whose values are all cleared is removed when its picker
+  closes, and its picker stays open until then even when the field no longer offers a
+  filter.
 - Clear removes every filter, the name filters included.
 - The URL search keeps its current shape (`name`, `component`, `filter`, `series`), so links still open.
 
@@ -51,6 +53,10 @@ Mockups: option B on the design canvas `https://claude.ai/artifact/TvnXjge91B48f
   of the static value over every timestep) and applies the edit on top, as one change with
   one Undo.
 - Hovering a faded editable cell says: "Type or paste to give <name> a series."
+- A write is refused, and nothing is written, when the static value it would start from was
+  cleared since the editor or Set opened.
+- A column whose series the draft removed shows blank cells until a first write starts its
+  replacement.
 - A component with no static value keeps a read-only column, as Add series is disabled for
   it today (the builder's call, recorded here: the owner left this open).
 
@@ -68,4 +74,6 @@ Mockups: option B on the design canvas `https://claude.ai/artifact/TvnXjge91B48f
 - Reuse the Visualisation tab's Add filter pieces where they fit; this page filters on keys,
   not conditions, so its picker may be its own.
 - Keyboard and focus: Add filter's menu, a chip's picker and Clear follow the app's existing
-  popover and menu behaviour; focus returns to the chip or Add filter on close.
+  popover and menu behaviour; focus returns to the chip or Add filter on close. Escape from
+  Add filter's menu returns to Add filter. After Clear or a chip's ×, focus goes to Add
+  filter once it shows again.

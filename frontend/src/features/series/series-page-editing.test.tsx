@@ -447,21 +447,23 @@ test("a static component's faded cell says typing or pasting gives it a series",
 	expect(within(cell(0, "G2")).queryByTitle(/^Type or paste/)).toBeNull();
 });
 
-test("an earlier version's cells take no edit and offer no series by typing", async () => {
-	// Arrange
-	const user = userEvent.setup();
-	await open(
-		`${NETWORK}/versions/v3/components/generators/series?attribute=p_max_pu`,
-	);
+test.each(["G1", "G2"])(
+	"an earlier version's cell of %s takes no edit and offers no series by typing",
+	async (component) => {
+		// Arrange
+		const user = userEvent.setup();
+		await open(
+			`${NETWORK}/versions/v3/components/generators/series?attribute=p_max_pu`,
+		);
 
-	// Act
-	await user.dblClick(cell(1, "G2"));
-	await user.dblClick(cell(1, "G1"));
+		// Act
+		await user.dblClick(cell(1, component));
 
-	// Assert
-	expect(screen.queryByRole("textbox", { name: /^p_max_pu of/ })).toBeNull();
-	expect(screen.queryAllByTitle(/^Type or paste/)).toEqual([]);
-});
+		// Assert
+		expect(screen.queryByRole("textbox", { name: /^p_max_pu of/ })).toBeNull();
+		expect(screen.queryAllByTitle(/^Type or paste/)).toEqual([]);
+	},
+);
 
 test("an output's cells take no edit", async () => {
 	// Arrange
@@ -698,9 +700,9 @@ const arrangeNoStatic = (g1: Record<string, unknown> = {}) =>
 		timesteps: LABELS,
 	});
 
-async function openNoStatic(g1: Record<string, unknown> = {}) {
+async function openNoStatic(g1: Record<string, unknown> = {}, location = PAGE) {
 	arrangeNoStatic(g1);
-	await renderWithRouter({ initialLocation: PAGE });
+	await renderWithRouter({ initialLocation: location });
 	await waitFor(() => expect(cell(2, "G2")).toHaveTextContent("0.8"));
 }
 
@@ -1318,10 +1320,51 @@ test("Set selected cells writes onto a series another tab gave a static componen
 	});
 });
 
-test("Set selected cells writes nothing once another tab clears the static value it was opened over", async () => {
+test.each([true, false])(
+	"Set selected cells writes nothing once another tab clears the static value it was opened over (broadcast: %s)",
+	async (broadcast) => {
+		// Arrange
+		const user = userEvent.setup();
+		await openNoStatic({ p_max_pu: 0.5 });
+		const dialog = await openSet(user, [1, "G1"], [1, "G2"]);
+		storeElsewhere(
+			{
+				entries: [
+					{
+						op: "update",
+						type: "generators",
+						name: "G1",
+						patch: { p_max_pu: null },
+						before: { p_max_pu: 0.5 },
+					},
+				],
+			},
+			broadcast,
+		);
+		if (broadcast) {
+			await waitFor(() => expect(cell(1, "G1")).toHaveTextContent(/^$/));
+		}
+
+		// Act
+		await setTo(user, dialog, "0.7");
+
+		// Assert
+		expect(
+			await screen.findByText(
+				"Another tab changed which components hold a series, so the change was not made.",
+			),
+		).toBeVisible();
+		expect(((await stored()) as { series?: unknown }).series).toEqual({});
+	},
+);
+
+test("Set selected cells writes nothing once another tab clears a static value and moves the column out of the page's filter", async () => {
 	// Arrange
 	const user = userEvent.setup();
-	await openNoStatic({ p_max_pu: 0.5 });
+	await openNoStatic(
+		{ p_max_pu: 0.5 },
+		`${PAGE}&filter=${encodeURIComponent('{"bus":["Z1"]}')}`,
+	);
 	const dialog = await openSet(user, [1, "G1"], [1, "G2"]);
 	storeElsewhere(
 		{
@@ -1330,14 +1373,14 @@ test("Set selected cells writes nothing once another tab clears the static value
 					op: "update",
 					type: "generators",
 					name: "G1",
-					patch: { p_max_pu: null },
-					before: { p_max_pu: 0.5 },
+					patch: { bus: "Z2", p_max_pu: null },
+					before: { bus: "Z1", p_max_pu: 0.5 },
 				},
 			],
 		},
 		true,
 	);
-	await waitFor(() => expect(cell(1, "G1")).toHaveTextContent(/^$/));
+	await waitFor(() => expect(() => cell(1, "G1")).toThrow());
 
 	// Act
 	await setTo(user, dialog, "0.7");
