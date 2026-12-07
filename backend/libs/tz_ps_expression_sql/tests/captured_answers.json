@@ -4,6 +4,10 @@
    "is_held": true,
    "value": -20.0
   },
+  "sum(Link.p_nom_opt + curtailment())": {
+   "is_held": true,
+   "value": -19.5
+  },
   "sum(where(curtailment() < 0, curtailment()))": {
    "is_held": true,
    "value": -43.5
@@ -816,6 +820,11 @@
   "mean(where(Generator.efficiency > 0, revenue(Generator)))": {
    "is_held": true,
    "value": 55.125
+  },
+  "mean(where(Generator.marginal_cost == 10, sum(sum(1 / Generator.p, over=time), over=components), 0))": {
+   "end": 53,
+   "position": 52,
+   "refusal": "zero"
   },
   "mean(where(Generator.marginal_cost > 0, (((0.5 + 0.5) / 0.5) / ((Generator.carrier.co2_emissions / supply(Generator[carrier = 'wind'])) / where(Generator.p_nom / Generator.efficiency > 1, supply(Generator[carrier = 'wind']))))))": {
    "refusal": "check"
@@ -2180,6 +2189,11 @@
    "is_held": true,
    "value": 122.0
   },
+  "sum(where(Generator[carrier = 'gas'].p > 0, sum(1 / Generator[carrier = 'wind'].p, over=components), 0))": {
+   "end": 51,
+   "position": 50,
+   "refusal": "zero"
+  },
   "sum(where(Link.p > 2, Generator.p))": {
    "is_held": true,
    "value": 75.0
@@ -2284,6 +2298,14 @@
    "value": null
   },
   "mean(Generator.p * objective())": {
+   "is_held": false,
+   "value": null
+  },
+  "mean(where(1 > 0 and objective() > 0, 7, 3))": {
+   "is_held": false,
+   "value": null
+  },
+  "mean(where(objective() > 0 or 1 > 0, 7, 3))": {
    "is_held": false,
    "value": null
   },

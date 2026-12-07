@@ -279,13 +279,26 @@ class DivisorCheck:
     is_in_reduction: bool = False
     """Whether a reduction written in the formula holds the division, which then reads
     the whole horizon, where the rest of the formula reads the window alone."""
-    selections: tuple[str, ...] = ()
-    """Each condition of a ``where`` branch around the reduction that holds the division.
-    A branch takes the whole reduced value, so the division refuses in every cell of a
-    value that one cell of the branch selects."""
-    selected_over: str | None = None
-    """The axis that reduction removes, as ``ReducedLeaf.over`` names it: the check judges
-    ``selections`` over each value the reduction keeps."""
+    selections: tuple[DivisorSelection, ...] = ()
+    """The ``where`` branches around the reductions that hold the division. A branch takes
+    the whole reduced value, so the division refuses in every cell of a value that one
+    cell of the branch selects."""
+
+
+@dataclass(frozen=True)
+class DivisorSelection:
+    """The branches that select the reductions holding a division, judged over their own
+    cells: the components and the timesteps of the formula outside those reductions.
+
+    ``removed`` is every axis those reductions remove, so one reduced value is selected
+    where any cell that shares its kept axes is. ``is_in_reduction`` says a reduction
+    further out holds these cells, which then read the whole horizon."""
+
+    conditions: tuple[str, ...]
+    aliases: frozenset[str]
+    components: tuple[ComponentKey, ...] | None
+    removed: frozenset[str]
+    is_in_reduction: bool
 
 
 @dataclass(frozen=True)
@@ -473,6 +486,18 @@ class _InForce:
 
 
 @dataclass(frozen=True)
+class _Entered:
+    """A reduction being built, with the branches already in force outside it and the
+    formula's axis outside it."""
+
+    in_force_start: int
+    removed: frozenset[str]
+    components: tuple[ComponentKey, ...]
+    has_components: bool
+    is_in_reduction: bool
+
+
+@dataclass(frozen=True)
 class _Division:
     dividend: str
     divisor: str
@@ -526,6 +551,7 @@ def _build_plan(
     reduction: str | None, value: Expression, root: Expression, facts: AggregateFacts
 ) -> AggregatePlan:
     axes = _MeasureAxes(facts)
+    _validate_stacked_rows(value, facts, axes)
     found = _build_alignment(value, facts, axes)
     walk = _Walk(
         facts,
@@ -566,6 +592,89 @@ def _build_plan(
         once=built.once,
         first_timestep=facts.first_timestep,
     )
+
+
+def _validate_stacked_rows(node: Expression, facts: AggregateFacts, axes: _MeasureAxes) -> None:
+    """Refuses a built-in of several types whose rows an operation pairs by name with
+    another type's. The engine then reads the built-in's row under the other type's name,
+    and the statement joins each leaf on its own type and name, so it would read another
+    row."""
+    for child in _list_children(node):
+        _validate_stacked_rows(child, facts, axes)
+    named = [
+        (child, axis)
+        for child in _list_aligned_children(node, facts)
+        if (axis := axes.read_axis(child)) is not None
+    ]
+    if len(named) < 2 or any(_has_several_types(axis) for _, axis in named):
+        return
+    types = {key.name: key.component_type for key in named[0][1]}
+    for child, axis in named[1:]:
+        if all(types.get(key.name, key.component_type) == key.component_type for key in axis):
+            continue
+        stacked = _find_stacked(child, facts, axes)
+        if stacked is not None:
+            raise _RefusedError(
+                UnsupportedPart(
+                    f"{stacked.function} of several types paired by name with another type",
+                    stacked.position,
+                    stacked.end,
+                )
+            )
+
+
+def _list_children(node: Expression) -> list[Expression]:
+    match node:
+        case Negation(operand=operand) | LogicalNot(operand=operand):
+            return [operand]
+        case Operation() | Comparison() | LogicalOperation():
+            return [node.left, node.right]
+        case Call():
+            return list(node.arguments)
+        case _:
+            return []
+
+
+def _list_aligned_children(node: Expression, facts: AggregateFacts) -> list[Expression]:
+    """The children an operation lines up with each other, the first of which names the
+    rows."""
+    match node:
+        case Operation() | Comparison() | LogicalOperation():
+            return [node.left, node.right]
+        case Call() if not _is_read_whole(node, facts):
+            return list(node.arguments)
+        case _:
+            return []
+
+
+def _is_read_whole(node: Call, facts: AggregateFacts) -> bool:
+    """A reduction, a measure and a built-in each read their arguments themselves."""
+    return (
+        node.function in INNER_REDUCTIONS
+        or is_measure(facts.framework, node.function)
+        or _is_built_in(facts.framework, node.function)
+    )
+
+
+def _find_stacked(node: Expression, facts: AggregateFacts, axes: _MeasureAxes) -> Call | None:
+    """The first built-in of several types whose rows reach ``node``'s own."""
+    if axes.read_axis(node) is None:
+        return None
+    if isinstance(node, Call) and _is_stacked(node, facts):
+        return node
+    found = (_find_stacked(child, facts, axes) for child in _list_children(node))
+    return next((call for call in found if call is not None), None)
+
+
+def _is_stacked(node: Call, facts: AggregateFacts) -> bool:
+    formula = find_formula(facts.framework, node.function)
+    if formula is None or formula.is_generic or is_measure(facts.framework, node.function):
+        return False
+    return len(list_built_in_expansions(facts.framework, node)) > 1
+
+
+def _has_several_types(axis: Sequence[ComponentKey]) -> bool:
+    return len({key.component_type for key in axis}) > 1
 
 
 @dataclass(frozen=True)
@@ -730,7 +839,7 @@ def _build_stacked_axis(
 def _build_shared_axis(named: Sequence[Sequence[ComponentKey]]) -> tuple[ComponentKey, ...]:
     """The key is the component type and the name together where one side holds rows of
     several types, and the name alone otherwise, as the engine keys one operation."""
-    is_typed = any(len({key.component_type for key in part}) > 1 for part in named)
+    is_typed = any(_has_several_types(part) for part in named)
     return tuple(_build_shared(named, is_typed=is_typed))
 
 
@@ -871,8 +980,8 @@ class _Walk:
     """How many of ``in_force`` enclose the reduction being built. They decide which of
     its divisions refuse, but leave none of its own cells out."""
     is_in_reduction: bool = False
-    reduced_over: str | None = None
-    """The axis the innermost reduction being built removes."""
+    entered: list[_Entered] = field(default_factory=list)
+    """The reductions being built, outermost first."""
     stacked: tuple[ComponentKey, ...] | None = None
     """The rows of every type a built-in of several types stacks, while one type's part of
     it is built. Each leaf of that part covers all of them and holds no value for another
@@ -936,11 +1045,8 @@ class _Walk:
         )
 
     def _add_divisor(self, division: _Division, node: Operation) -> None:
-        covered = division.aliases.union(*(held.aliases for held in self.in_force))
-        around, inside = (
-            self.in_force[: self.in_force_floor],
-            self.in_force[self.in_force_floor :],
-        )
+        inside = self.in_force[self.in_force_floor :]
+        covered = division.aliases.union(*(held.aliases for held in inside))
         self.divisors.append(
             DivisorCheck(
                 f"divisor_{len(self.divisors)}",
@@ -955,9 +1061,23 @@ class _Walk:
                 node.position,
                 node.operator_end,
                 is_in_reduction=self.is_in_reduction,
-                selections=_build_joined_conditions(*(force.conditions for force in around)),
-                selected_over=self.reduced_over,
+                selections=self._list_selections(),
             )
+        )
+
+    def _list_selections(self) -> tuple[DivisorSelection, ...]:
+        """The branches around the reductions, grouped by the outermost reduction each one
+        holds, because that reduction's outside is where the branch's cells lie."""
+        by_reduction: dict[int, list[_InForce]] = {}
+        for position, force in enumerate(self.in_force[: self.in_force_floor]):
+            outermost = next(
+                index
+                for index, entered in enumerate(self.entered)
+                if entered.in_force_start > position
+            )
+            by_reduction.setdefault(outermost, []).append(force)
+        return tuple(
+            _build_selection(self.entered[index:], forces) for index, forces in by_reduction.items()
         )
 
     def _build_covered_components(self, aliases: frozenset[str]) -> tuple[ComponentKey, ...] | None:
@@ -983,7 +1103,7 @@ class _Walk:
         sql = (
             _build_compared(node.comparator, left.sql, right.sql)
             if isinstance(node, Comparison)
-            else f"({left.sql} {_build_logical_joiner(node.operator)} {right.sql})"
+            else _build_joined_logic(node.operator, left.sql, right.sql)
         )
         has_time = left.has_time or right.has_time
         return _Built(
@@ -1079,12 +1199,19 @@ class _Walk:
     def _build_inside(
         self, value: Expression, inner: _Alignment, node: Call | None = None
     ) -> tuple[_Built, tuple[str, ...]]:
-        held_over = self.reduced_over
-        self.reduced_over = TIME if node is None else node.over
+        self.entered.append(
+            _Entered(
+                len(self.in_force),
+                _list_removed_axes(node),
+                tuple(self.components),
+                self.has_components,
+                self.is_in_reduction,
+            )
+        )
         try:
             return self._build_inside_axis(value, inner, node)
         finally:
-            self.reduced_over = held_over
+            self.entered.pop()
 
     def _build_inside_axis(
         self, value: Expression, inner: _Alignment, node: Call | None
@@ -1652,6 +1779,31 @@ def _list_read_names(leaf: StoredLeaf) -> list[str]:
         owner = (leaf.component_type or "").strip().lower()
         return [key.name for key in leaf.components if key.component_type.lower() == owner]
     return [name for name in leaf.targets if name is not None]
+
+
+def _build_selection(entered: Sequence[_Entered], forces: Sequence[_InForce]) -> DivisorSelection:
+    outermost = entered[0]
+    return DivisorSelection(
+        _build_joined_conditions(*(force.conditions for force in forces)),
+        frozenset().union(*(force.aliases for force in forces)),
+        outermost.components if outermost.has_components else None,
+        frozenset().union(*(held.removed for held in entered)),
+        outermost.is_in_reduction,
+    )
+
+
+def _list_removed_axes(node: Call | None) -> frozenset[str]:
+    """A reduction that names no axis removes both."""
+    if node is None:
+        return frozenset({TIME})
+    return frozenset({node.over}) if node.over is not None else frozenset({TIME, COMPONENTS})
+
+
+def _build_joined_logic(operator: LogicalOperator, left: str, right: str) -> str:
+    """A gap on either side is a gap, as the engine reads it, where SQL answers ``NULL OR
+    true`` as true."""
+    joined = f"{left} {_build_logical_joiner(operator)} {right}"
+    return f"(CASE WHEN {left} IS NULL OR {right} IS NULL THEN NULL ELSE {joined} END)"
 
 
 def _build_joined_conditions(*parts: Sequence[str]) -> tuple[str, ...]:

@@ -420,21 +420,22 @@ def _build_combined(
     order = np.argsort(inverse, kind="stable")
     starts = np.searchsorted(inverse[order], np.arange(inverse.max() + 1))
     values, is_held = values[order], is_held[order]
-    counts, parts = _build_parts(values, is_held, order, query, pre)
+    parts = _build_parts(values, is_held, order, query, pre)
     held = np.logical_or.reduceat(is_held, starts, axis=0)
     negative = None
     with np.errstate(all="ignore"):
         match query.aggregate:
             case Aggregate.SUM if query.split_by_sign:
-                assert parts is not None, "a split answers its negative part"
-                negative = np.add.reduceat(parts, starts)
-                combined = np.add.reduceat(_build_positive(values, is_held, pre), starts)
+                assert parts.positive is not None, "a split answers its part above zero"
+                assert parts.negative is not None, "a split answers its part below zero"
+                negative = np.add.reduceat(parts.negative, starts)
+                combined = np.add.reduceat(parts.positive, starts)
             case Aggregate.SUM:
                 combined = np.add.reduceat(np.where(is_held, values, 0.0), starts)
             case Aggregate.MEAN:
-                assert counts is not None, "a mean reads the cells behind each row"
+                assert parts.counts is not None, "a mean reads the cells behind each row"
                 summed = np.add.reduceat(np.where(is_held, values, 0.0), starts)
-                combined = summed / np.add.reduceat(counts, starts)
+                combined = summed / np.add.reduceat(parts.counts, starts)
             case Aggregate.MAX:
                 combined = np.maximum.reduceat(np.where(is_held, values, -np.inf), starts)
             case Aggregate.MIN:
@@ -442,11 +443,10 @@ def _build_combined(
     return combined, held, negative
 
 
-def _build_positive(values: FloatGrid, is_held: HeldGrid, pre: PreCombined | None) -> FloatGrid:
-    """A row storage combined already answers its part above zero."""
-    if pre is not None:
-        return np.where(is_held, values, 0.0)
-    return np.where(is_held & (values > 0), values, 0.0)
+class _RowParts(NamedTuple):
+    counts: FloatGrid | None
+    positive: FloatGrid | None
+    negative: FloatGrid | None
 
 
 def _build_parts(
@@ -455,16 +455,20 @@ def _build_parts(
     order: npt.NDArray[np.int64],
     query: ValueQuery,
     pre: PreCombined | None,
-) -> tuple[FloatGrid | None, FloatGrid | None]:
-    """How many cells each row counts, where a mean divides by them, and the part of it
-    below zero. A row that is one component counts one cell and carries its own value below
-    zero; one that storage already combined carries both."""
+) -> _RowParts:
+    """How many cells each row counts, where a mean divides by them, and its parts above
+    and below zero. A row that is one component counts one cell and splits its own value;
+    one that storage already combined carries its count and both parts, with the part above
+    zero as its value."""
     if pre is None:
         counts = is_held.astype(np.float64) if query.aggregate is Aggregate.MEAN else None
-        negative = np.where(is_held & (values < 0), values, 0.0) if query.split_by_sign else None
-        return counts, negative
+        if not query.split_by_sign:
+            return _RowParts(counts, None, None)
+        positive = np.where(is_held & (values > 0), values, 0.0)
+        return _RowParts(counts, positive, np.where(is_held & (values < 0), values, 0.0))
     windowed = pre.build_rows(order)
-    return windowed.counts, windowed.negative
+    combined = np.where(is_held, values, 0.0) if query.split_by_sign else None
+    return _RowParts(windowed.counts, combined, windowed.negative)
 
 
 def _build_over_time(

@@ -9,7 +9,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Any
+from typing import Any, Final
 
 import numpy as np
 from tz_ps_expression_sql import (
@@ -348,7 +348,7 @@ def _calculate_figure_value(
         return _build_grouped_figure(
             figure, read_expression_cells(plan, read_aggregate), source, digest
         )
-    found = _read_one_number(plan, read_aggregate)
+    found = _find_one_number(plan, read_aggregate)
     if found is None:
         # A scalar figure's own expression reduces every axis (decision 17 of #2801), so
         # a declaration that does not is a fault in the registry, not in this version.
@@ -366,7 +366,7 @@ def _calculate_figure_value(
     return StoredFigure(found.value, found.cell_count, digest)
 
 
-def _read_one_number(plan: AggregatePlan, read_aggregate: ReadCells) -> AggregateCell | None:
+def _find_one_number(plan: AggregatePlan, read_aggregate: ReadCells) -> AggregateCell | None:
     """The one number a formula answers, None where it answers a grid. Arithmetic over
     reductions that each reduce every axis states no reduction of its own, and still
     leaves no axis."""
@@ -374,7 +374,12 @@ def _read_one_number(plan: AggregatePlan, read_aggregate: ReadCells) -> Aggregat
         return read_aggregate(plan).read_one()
     if plan.has_components or plan.has_time:
         return None
-    return read_aggregate(build_grouped_plan(plan, "sum", (), 1)).read_one()
+    cells = read_aggregate(build_grouped_plan(plan, "sum", (), 1))
+    # A group that holds no cell answers no row.
+    return cells.read_one() if len(cells) else _NO_CELL
+
+
+_NO_CELL: Final = AggregateCell(None, None, None, False, 0, None)
 
 
 def _build_grouped_figure(

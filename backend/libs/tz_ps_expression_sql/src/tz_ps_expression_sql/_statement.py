@@ -16,6 +16,7 @@ from tz_ps_expression_sql._plan import (
     AggregateGrouping,
     AggregatePlan,
     DivisorCheck,
+    DivisorSelection,
     GivenLeaf,
     ReducedLeaf,
     StoredLeaf,
@@ -601,61 +602,143 @@ def _build_divisor_cells(
     """The cells this one division reads, which are not the whole formula's: the engine
     lines the division's two sides up with each other alone, and refuses from those cells
     and the conditions that leave one out."""
-    leaves = _list_read_leaves(plan, divisor.aliases)
-    shared = _list_read_shared(plan, divisor.aliases)
-    scalars = _list_read_scalars(plan, divisor.aliases)
-    if not leaves and not shared and not scalars:
-        return _build_scalar_divisor_cells(divisor)
+    reads = _Reads.build(plan, divisor.aliases)
+    if reads.is_empty:
+        return _build_scalar_divisor_cells(plan, divisor, parameters)
+    selections = [
+        _Selection.build(plan, divisor, index, reads) for index in range(len(divisor.selections))
+    ]
     components = f"{divisor.alias}_components"
-    held = _build_components(
-        components, divisor.components, parameters, is_typed=_has_typed_leaf(leaves)
+    is_typed = _has_typed_leaf(reads.leaves) or any(
+        selection.is_by_component for selection in selections
     )
-    weights = _build_divisor_weights(plan, divisor)
-    has_time = _has_time(leaves) or bool(shared)
-    sources = _build_sources(leaves, components, has_time, shared, weights, scalars)
-    if divisor.selections:
-        return f"{held}, {_build_selected_divisor_cells(divisor, sources, leaves, has_time)}"
-    return (
-        f"{held}, {divisor.alias}_cells AS (SELECT ({divisor.sql}) AS {_VALUE} "
-        f"FROM {sources}{_build_where(_list_divided_conditions(divisor))})"
+    held = _build_components(components, divisor.components, parameters, is_typed=is_typed)
+    weights = _build_reduction_weights(plan, is_in_reduction=divisor.is_in_reduction)
+    sources = _build_sources(
+        reads.leaves, components, reads.has_time, reads.shared, weights, reads.scalars
     )
+    if not selections:
+        return (
+            f"{held}, {divisor.alias}_cells AS (SELECT ({divisor.sql}) AS {_VALUE} "
+            f"FROM {sources}{_build_where(_list_divided_conditions(divisor))})"
+        )
+    parts = [held, *(selection.build_cte(parameters) for selection in selections)]
+    return ", ".join([*parts, _build_selected_divisor_cells(divisor, sources, selections)])
+
+
+@dataclass(frozen=True)
+class _Reads:
+    """What a set of aliases reads: one value per component, one per timestep, or one."""
+
+    leaves: list[_ComponentLeaf]
+    shared: list[_SharedLeaf]
+    scalars: list[ReducedLeaf]
+
+    @classmethod
+    def build(cls, plan: AggregatePlan, aliases: frozenset[str]) -> _Reads:
+        return cls(
+            _list_read_leaves(plan, aliases),
+            _list_read_shared(plan, aliases),
+            _list_read_scalars(plan, aliases),
+        )
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.leaves and not self.shared and not self.scalars
+
+    @property
+    def has_time(self) -> bool:
+        return _has_time(self.leaves) or bool(self.shared)
+
+
+@dataclass(frozen=True)
+class _Selection:
+    """The cells of the branches that select a reduction holding a division, one row for
+    each value of the axes that reduction keeps, which the division's cells join on."""
+
+    plan: AggregatePlan
+    alias: str
+    selection: DivisorSelection
+    reads: _Reads
+    is_by_component: bool
+    is_by_timestep: bool
+
+    @classmethod
+    def build(
+        cls, plan: AggregatePlan, divisor: DivisorCheck, index: int, divided: _Reads
+    ) -> _Selection:
+        selection = divisor.selections[index]
+        reads = _Reads.build(plan, selection.aliases)
+        return cls(
+            plan,
+            f"{divisor.alias}_selection_{index}",
+            selection,
+            reads,
+            is_by_component=COMPONENTS not in selection.removed
+            and selection.components is not None
+            and bool(reads.leaves)
+            and bool(divided.leaves),
+            is_by_timestep=TIME not in selection.removed and reads.has_time and divided.has_time,
+        )
+
+    @property
+    def kept_columns(self) -> list[str]:
+        columns = [_COMPONENT_TYPE, _COMPONENT] if self.is_by_component else []
+        return [*columns, _TIMESTEP] if self.is_by_timestep else columns
+
+    def build_cte(self, parameters: list[object]) -> str:
+        components = f"{self.alias}_components"
+        is_typed = self.is_by_component or _has_typed_leaf(self.reads.leaves)
+        held = _build_components(
+            components, self.selection.components, parameters, is_typed=is_typed
+        )
+        weights = _build_reduction_weights(
+            self.plan, is_in_reduction=self.selection.is_in_reduction
+        )
+        sources = _build_sources(
+            self.reads.leaves,
+            components,
+            self.reads.has_time,
+            self.reads.shared,
+            weights,
+            self.reads.scalars,
+        )
+        selected = " AND ".join(f"({condition})" for condition in self.selection.conditions)
+        kept = ", ".join(self.kept_columns)
+        columns = f"{kept}, " if kept else ""
+        grouped = f" GROUP BY {kept}" if kept else ""
+        return (
+            f"{held}, {self.alias} AS (SELECT {columns}bool_or({selected}) AS is_selected "
+            f"FROM {sources}{grouped})"
+        )
+
+    def build_join(self) -> str:
+        kept = ", ".join(self.kept_columns)
+        return f"JOIN {self.alias} USING ({kept})" if kept else f"CROSS JOIN {self.alias}"
 
 
 def _build_selected_divisor_cells(
-    divisor: DivisorCheck, sources: str, leaves: Sequence[_ComponentLeaf], has_time: bool
+    divisor: DivisorCheck, sources: str, selections: Sequence[_Selection]
 ) -> str:
     """A division inside a reduction that a branch takes whole: each value the reduction
-    keeps is selected where any of its cells is, before the division's own conditions
-    narrow the cells."""
-    partition = _build_selection_partition(divisor.selected_over, leaves, has_time)
-    selected = " AND ".join(f"({condition})" for condition in divisor.selections)
+    keeps is selected where any cell of the branch is, before the division's own
+    conditions narrow the cells."""
     kept = " AND ".join(f"({condition})" for condition in _list_divided_conditions(divisor))
+    named = sorted({column for selection in selections for column in selection.kept_columns})
+    columns = "".join(f", {column}" for column in named)
+    joins = " ".join(selection.build_join() for selection in selections)
+    selected = " AND ".join(f"{selection.alias}.is_selected" for selection in selections)
     return (
         f"{divisor.alias}_cells AS (SELECT {_VALUE} FROM (SELECT ({divisor.sql}) AS {_VALUE}, "
-        f"({kept}) AS is_kept, bool_or({selected}) OVER ({partition}) AS is_selected "
-        f"FROM {sources}) WHERE is_kept AND is_selected)"
+        f"({kept}) AS is_kept{columns} FROM {sources}) AS divided {joins} "
+        f"WHERE is_kept AND {selected})"
     )
 
 
-def _build_selection_partition(
-    over: str | None, leaves: Sequence[_ComponentLeaf], has_time: bool
-) -> str:
-    """The cells one reduced value reads: a component's cells where the reduction removes
-    time, a timestep's where it removes the components, and every cell otherwise."""
-    if over == TIME and leaves:
-        named = ", ".join(
-            _list_component_columns(leaves[0]) if _has_typed_leaf(leaves) else [_COMPONENT]
-        )
-        return f"PARTITION BY {named}"
-    if over == COMPONENTS and has_time:
-        return f"PARTITION BY {_TIMESTEP}"
-    return ""
-
-
-def _build_divisor_weights(plan: AggregatePlan, divisor: DivisorCheck) -> str:
+def _build_reduction_weights(plan: AggregatePlan, *, is_in_reduction: bool) -> str:
     """Every reduction's own weights hold the whole horizon, where the answer's own
     weighting holds the window alone."""
-    if divisor.is_in_reduction:
+    if is_in_reduction:
         return f"{plan.reduced[0].alias}_weights"
     return _WEIGHTS
 
@@ -664,20 +747,30 @@ def _list_divided_conditions(divisor: DivisorCheck) -> list[str]:
     return [*divisor.conditions, f"({divisor.dividend}) IS NOT NULL"]
 
 
-def _list_scalar_divided_conditions(divisor: DivisorCheck) -> list[str]:
-    """A check that reads no cell judges a branch's selection as one more condition."""
-    return [*divisor.selections, *_list_divided_conditions(divisor)]
-
-
-def _build_scalar_divisor_cells(divisor: DivisorCheck) -> str:
+def _build_scalar_divisor_cells(
+    plan: AggregatePlan, divisor: DivisorCheck, parameters: list[object]
+) -> str:
     """A division between two numbers reads no component, so it is one cell of its own
     whatever the formula's own components are, and the engine refuses it the same way. Its
     conditions read no component either, because one that read a leaf would put the
-    division on the joined path above, so they go in a WHERE with no table under it."""
-    return (
+    division on the joined path above, so they go in a WHERE with no table under it, or
+    over the cells of the branches that select it."""
+    reads = _Reads.build(plan, divisor.aliases)
+    selections = [
+        _Selection.build(plan, divisor, index, reads) for index in range(len(divisor.selections))
+    ]
+    conditions = [
+        *(f"{selection.alias}.is_selected" for selection in selections),
+        *_list_divided_conditions(divisor),
+    ]
+    parts = [selection.build_cte(parameters) for selection in selections]
+    tables = ", ".join(selection.alias for selection in selections)
+    source = f" FROM {tables}" if tables else ""
+    cells = (
         f"{divisor.alias}_cells AS (SELECT ({divisor.sql}) AS {_VALUE}"
-        f"{_build_where(_list_scalar_divided_conditions(divisor))})"
+        f"{source}{_build_where(conditions)})"
     )
+    return ", ".join([*parts, cells])
 
 
 def _list_held_conditions(value: str, conditions: Sequence[str]) -> list[str]:
@@ -1220,7 +1313,7 @@ def _build_stepped(plan: AggregatePlan, grouping: AggregateGrouping) -> str:
 
 def _build_grouped_figure(plan: AggregatePlan, grouping: AggregateGrouping) -> str:
     if grouping.is_split_by_sign:
-        return f"sum(CASE WHEN {_VALUE} > 0 THEN {_VALUE} ELSE 0 END)"
+        return _build_signed_part(">")
     return _build_combined(grouping.aggregate, _build_counted_columns(plan))
 
 
@@ -1229,7 +1322,15 @@ def _build_negative(grouping: AggregateGrouping) -> str:
     from the part above zero."""
     if not grouping.is_split_by_sign:
         return "NULL::DOUBLE"
-    return f"sum(CASE WHEN {_VALUE} < 0 THEN {_VALUE} ELSE 0 END)"
+    return _build_signed_part("<")
+
+
+def _build_signed_part(comparator: str) -> str:
+    """DuckDB answers ``NaN > 0`` as true, where the caller's arrays leave a NaN out of
+    both parts."""
+    return (
+        f"sum(CASE WHEN {_VALUE} {comparator} 0 AND NOT isnan({_VALUE}) THEN {_VALUE} ELSE 0 END)"
+    )
 
 
 def _is_read_typed(plan: AggregatePlan) -> bool:

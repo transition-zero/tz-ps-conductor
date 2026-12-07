@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
+from tz_ps_expression_sql import AggregatePlan, UnsupportedPart
 from tz_ps_models import DivisionByZeroError
 
 FORMULAS = [
@@ -333,10 +334,14 @@ RUN_LEVEL_FORMULAS = [
     "max(Generator.p + objective())",
     "sum(where(objective() > 100, Generator.p))",
     "sum(Generator.p / (objective() - objective()))",
+    "mean(where(objective() > 0 or 1 > 0, 7, 3))",
+    "mean(where(1 > 0 and objective() > 0, 7, 3))",
 ]
 """A version that holds no objective answers each of these with no cell held, so a sum
-answers 0 and every other reduction answers nothing. The last one divides by a number the
-version does not hold, which neither path refuses, because no cell is taken."""
+answers 0 and every other reduction answers nothing. The fifth divides by a number the
+version does not hold, which neither path refuses, because no cell is taken. In the last
+two, a condition that reads the missing objective is a gap whatever its other side
+answers."""
 
 
 @pytest.mark.parametrize("text", RUN_LEVEL_FORMULAS)
@@ -737,6 +742,10 @@ SCOPED_REFUSALS = [
     "sum(1 / where(1 > 0, 0, where(1 < 0, 1)))",
     "sum(where(Generator.p > 0, sum(1 / Generator.p, over=time), 0))",
     "sum(1 / min(Generator.p, over=time) + Generator[name in ('g1', 'g3')].p_nom)",
+    "sum(where(Generator[carrier = 'gas'].p > 0, "
+    "sum(1 / Generator[carrier = 'wind'].p, over=components), 0))",
+    "mean(where(Generator.marginal_cost == 10, "
+    "sum(sum(1 / Generator.p, over=time), over=components), 0))",
 ]
 """A division refuses from its own cells, at the operator that divides.
 
@@ -745,6 +754,10 @@ SCOPED_REFUSALS = [
 - A branch selects the sum over time for g0 at the second timestep, and that sum divides
   by g0's ``p`` of 0 at the third.
 - A filter outside the division does not hide g0's minimum of 0.
+- The branch reads the gas generator and selects the sum over the wind generators at
+  timestep 0, where g2's ``p`` of 0 divides. The two sides share no component.
+- The branch selects g3 alone, but the two reductions inside it remove both axes, so the
+  one number it selects reads g0's ``p`` of 0 at timestep 2.
 """
 
 
@@ -791,6 +804,7 @@ CURTAILED_LINK_FORMULAS = [
     "sum(where(curtailment() < 0, curtailment()))",
     "sum(where(curtailment(Generator) < 0, curtailment(Generator)))",
     "min(curtailment())",
+    "sum(Link.p_nom_opt + curtailment())",
 ]
 """``curtailment`` with no selection stacks the generator rows and the link rows, each
 worked out by its own type's formula.
@@ -798,7 +812,8 @@ worked out by its own type's formula.
 Below zero, g2 curtails -20 at the second timestep. The link g0 curtails ``0.5 * 1.0 - p``
 at each timestep, weighted by 1, 2, 1 and 3: -1.5, -5, -3.5 and -13.5, so -23.5 in all.
 The generators alone answer -20, and the two types together -43.5. The least cell is
-still g2's -20."""
+still g2's -20. The links' capacity pairs with the built-in by type and name, because the
+built-in holds two types, so only the link rows remain."""
 
 
 @pytest.mark.parametrize("text", CURTAILED_LINK_FORMULAS)
@@ -806,3 +821,16 @@ def test_a_built_in_of_several_types_stacks_each_type_s_own_rows(
     text: str, validate_same_answer_with_curtailed_links: Callable[[str], None]
 ) -> None:
     validate_same_answer_with_curtailed_links(text)
+
+
+def test_a_built_in_of_several_types_paired_by_name_with_another_type_is_refused(
+    build_plan_with_curtailed_links: Callable[[str], AggregatePlan | UnsupportedPart],
+) -> None:
+    """The inner sum keeps the generator rows of ``curtailment``, and the outer sum pairs
+    them by name with the links, so the link g0 reads the generator g0's curtailment."""
+    found = build_plan_with_curtailed_links(
+        "sum(Link.p_nom_opt + (curtailment() + Generator.p_nom_opt))"
+    )
+
+    assert isinstance(found, UnsupportedPart)
+    assert (found.position, found.end) == (22, 35)

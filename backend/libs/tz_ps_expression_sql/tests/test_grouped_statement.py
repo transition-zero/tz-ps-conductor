@@ -184,6 +184,26 @@ def test_a_group_answers_the_part_of_its_figure_below_zero(
     )
 
 
+def test_a_nan_cell_is_in_neither_part_of_a_split(
+    source: ConformanceSource, connection: duckdb.DuckDBPyConnection
+) -> None:
+    """g3's ``p_nom_opt`` is infinite, so its cell is a NaN, and the other three cells are
+    1."""
+    # Act
+    rows = _build_rows(
+        source,
+        connection,
+        "Generator.p_nom_opt - Generator.p_nom_opt + 1",
+        "sum",
+        is_split_by_sign=True,
+        codes=(0, 0, 0, 0),
+        count=1,
+    )
+
+    # Assert
+    assert [(value, negative) for _, _, value, _, _, negative in rows] == [(3.0, 0.0)]
+
+
 def test_a_count_answers_how_many_components_of_a_group_hold_a_cell(
     source: ConformanceSource, connection: duckdb.DuckDBPyConnection
 ) -> None:
@@ -594,6 +614,43 @@ def test_a_division_inside_a_reduction_inside_a_branch_refuses_outside_the_windo
         BothPaths(source, connection).read_rows(plan)
 
 
+_SELECTED_OUTSIDE_THE_WINDOW = "where(Generator.p > 25, sum(1 / Generator.p, over=time), 0)"
+"""Only g0's ``p`` of 30 at timestep 1 passes the branch, and g0's sum over time divides by
+its ``p`` of 0 at timestep 2."""
+
+
+def test_a_branch_outside_the_window_selects_no_division(
+    source: ConformanceSource, connection: duckdb.DuckDBPyConnection
+) -> None:
+    """The window keeps timesteps 2 and 3, where no ``p`` passes the branch, so each
+    component that holds a ``p`` answers the 0 of the other branch."""
+    # Arrange
+    plan = _build_grouped_plan(
+        source, _SELECTED_OUTSIDE_THE_WINDOW, "sum", codes=(0, 1, 2, 3), count=4, window=(2, 4)
+    )
+
+    # Act
+    rows = BothPaths(source, connection).read_rows(plan)
+
+    # Assert
+    assert sorted((group, timestep, value) for group, timestep, value, *_ in rows) == [
+        (group, timestep, 0.0) for group in (0, 2, 3) for timestep in (2, 3)
+    ]
+
+
+def test_a_branch_inside_the_window_selects_the_division(
+    source: ConformanceSource, connection: duckdb.DuckDBPyConnection
+) -> None:
+    # Arrange
+    plan = _build_grouped_plan(
+        source, _SELECTED_OUTSIDE_THE_WINDOW, "sum", codes=(0, 1, 2, 3), count=4, window=(1, 3)
+    )
+
+    # Act / Assert
+    with pytest.raises(DivisionByZeroError):
+        BothPaths(source, connection).read_rows(plan)
+
+
 def test_a_division_outside_a_reduction_reads_the_window_alone(
     source: ConformanceSource, connection: duckdb.DuckDBPyConnection
 ) -> None:
@@ -657,6 +714,29 @@ def test_a_division_inside_a_reduction_inside_a_branch_refuses_only_the_branch_c
     # Assert
     assert value == pytest.approx(25 / 4)
     assert is_held
+
+
+def test_a_gap_in_the_branch_does_not_hide_a_cell_of_the_division(
+    source: ConformanceSource,
+    connection: duckdb.DuckDBPyConnection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """g0's ``p_max_pu`` holds a gap at timestep 2, where its ``p`` is 0. The branch selects
+    g0's sum over time at the other timesteps, and that sum still divides by the 0."""
+    # Arrange
+    availability = ("Generator", "g0", "p_max_pu")
+    monkeypatch.setitem(conftest.SERIES, availability, [1.0, 1.0, math.nan, 1.0])
+    connection.execute(
+        "UPDATE expression_series SET value = 'NaN' WHERE component_type = ? "
+        "AND component_name = ? AND attribute = ? AND timestep_index = 2",
+        list(availability),
+    )
+    named = "Generator[name in ('g0', 'g3')]"
+    text = f"sum(where({named}.p_max_pu > 0, sum(1 / {named}.p, over=time), 0))"
+
+    # Act / Assert
+    with pytest.raises(DivisionByZeroError):
+        BothPaths(source, connection).read_statement(text)
 
 
 def test_a_division_skips_a_cell_whose_dividend_is_a_gap(

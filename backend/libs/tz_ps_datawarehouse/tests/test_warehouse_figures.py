@@ -209,6 +209,31 @@ class TestTheWriteThatStoresAFigure:
         )
         assert stored["value"] == 100.0
 
+    def test_a_figure_that_adds_a_missing_objective_stores_no_value(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse, declare: Callable[..., None]
+    ) -> None:
+        """An unsolved network holds no objective, so the sum has no cell to add it to."""
+        # Arrange
+        declare(
+            Figure(
+                name="priced",
+                expression="sum(Generator.p_nom) + objective()",
+                unit="MW",
+                is_result_figure=False,
+            )
+        )
+        projects.create(ProjectModel(name="other"))
+        network = _build_network(count=1, is_solved=False)
+
+        # Act
+        networks.add(network.model_copy(update={"project_name": "other"}), "no objective")
+
+        # Assert
+        stored = json.loads(
+            str(networks.get_record(NetworkKey("other", KEY.name)).metadata["figure:priced"])
+        )
+        assert stored["value"] is None
+
     def test_a_figure_carries_the_hash_of_the_expression_it_was_worked_out_from(
         self, warehouse: NetworkWarehouse
     ) -> None:

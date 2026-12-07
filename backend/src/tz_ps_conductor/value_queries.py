@@ -744,8 +744,8 @@ def _set_cells(answered: _Answered, cells: AggregateCells, offset: int) -> None:
     answered.is_held[rows, columns] = cells.is_held
     if answered.counts is not None:
         answered.counts[rows, columns] = cells.counts
-    if answered.negative is not None:
-        assert cells.negative is not None, "a split read answers the part below zero"
+    # A split read whose every row is unheld answers no part below zero.
+    if answered.negative is not None and cells.negative is not None:
         answered.negative[rows, columns] = cells.negative
 
 
@@ -763,7 +763,7 @@ def _read_counted_plan(
     if not found.key_values:
         return _build_unkeyed_count(answered, summed), types, False
     cells = Cells(answered.numbers[counted], answered.is_held[counted], None, ())
-    key_values = _list_counted_key_values(found.key_values, counted)
+    key_values = _build_counted_key_values(found.key_values, counted)
     return build_grouped_values(cells, key_values, summed), types, False
 
 
@@ -775,7 +775,7 @@ def _build_unkeyed_count(answered: _Answered, summed: ValueQuery) -> Groups:
     return groups._replace(series=(GroupedSeries((), (0.0,)),))
 
 
-def _list_counted_key_values(
+def _build_counted_key_values(
     key_values: Mapping[str, tuple[str | None, ...]], counted: npt.NDArray[np.bool_]
 ) -> dict[str, tuple[str | None, ...]]:
     """A group no component adds to holds no key, as a count of components gives none."""
