@@ -12,7 +12,7 @@ import { formatValue } from "@/components/chart/format";
 import { ChartLegend } from "@/components/chart/legend";
 import { ChartOverviewStrip } from "@/components/chart/overview-strip";
 import { roundTicks, STACKED, valueRange } from "@/components/chart/range";
-import { ChartReadout } from "@/components/chart/readout";
+import { ChartReadout, compactReading } from "@/components/chart/readout";
 import { ChartPanel, HEIGHT } from "@/components/chart/renderer-tanstack";
 import {
 	BAND_PADDING,
@@ -106,6 +106,7 @@ function ChartLayout({
 	facets,
 	maxHeight,
 	onHover,
+	onReading,
 	timeWindowControl = true,
 	zeroRows = false,
 	caption,
@@ -248,6 +249,23 @@ function ChartLayout({
 		},
 		[hover],
 	);
+	const reading = compactReading(
+		i18n,
+		drawn[0]?.entries ?? [],
+		shownPositions,
+		shownHovered,
+	);
+	const readingTitle = reading?.title;
+	const readingValue = reading?.value;
+	const latestOnReading = useRef(onReading);
+	latestOnReading.current = onReading;
+	useEffect(() => {
+		latestOnReading.current?.(
+			readingTitle === undefined
+				? null
+				: { title: readingTitle, value: readingValue },
+		);
+	}, [readingTitle, readingValue]);
 	// A bar chart over groups stacks its entries in each row.
 	const stacked =
 		STACKED.has(type) || (type === "bar" && positions.kind === "groups");
@@ -409,7 +427,7 @@ function ChartLayout({
 				positions.kind === "groups" &&
 				(height ?? HEIGHT) > HEIGHT,
 		};
-		const readout = (
+		const readout = onReading ? undefined : (
 			<ChartReadout
 				hovered={shownHovered}
 				entries={facet.entries}

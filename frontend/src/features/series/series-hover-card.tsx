@@ -9,6 +9,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import type { ChartReading } from "@/components/chart";
 import { PopupContainer } from "@/components/popup-container";
 import type { DraftRow } from "@/features/drafts/draft";
 import { SeriesChart } from "@/features/series/series-chart";
@@ -236,6 +237,7 @@ function SeriesCard({
 		(statistics === undefined ||
 			(savedSteps === undefined && record === undefined));
 	const name = row.body.name;
+	const [reading, setReading] = useState<ChartReading | null>(null);
 
 	return (
 		<div
@@ -255,30 +257,39 @@ function SeriesCard({
 				{name}
 			</button>
 			{!failed && !stale && (
-				<dl className="m-0 mt-0.5 flex items-center gap-3 text-xs">
-					<div className="flex items-center gap-1">
-						<dt className="text-foreground-secondary">{t`Mean`}</dt>
-						<dd className="m-0 tabular-nums">
-							{loading ? (
-								<Skeleton shimmer className="h-3 w-8 bg-foreground/10" />
-							) : (
-								figure(statistics?.mean)
-							)}
-						</dd>
-					</div>
-					<div className="flex items-center gap-1">
-						<dt className="text-foreground-secondary">{t`Range`}</dt>
-						<dd className="m-0 tabular-nums">
-							{loading ? (
-								<Skeleton shimmer className="h-3 w-12 bg-foreground/10" />
-							) : statistics?.min === undefined ? (
-								"—"
-							) : (
-								t`${low} – ${high}`
-							)}
-						</dd>
-					</div>
-				</dl>
+				<div aria-live="polite" aria-atomic>
+					{reading !== null ? (
+						<p className="m-0 mt-0.5 flex items-center gap-3 text-xs">
+							<span className="text-foreground-secondary">{reading.title}</span>
+							<span className="tabular-nums">{figure(reading.value)}</span>
+						</p>
+					) : (
+						<dl className="m-0 mt-0.5 flex items-center gap-3 text-xs">
+							<div className="flex items-center gap-1">
+								<dt className="text-foreground-secondary">{t`Mean`}</dt>
+								<dd className="m-0 tabular-nums">
+									{loading ? (
+										<Skeleton shimmer className="h-3 w-8 bg-foreground/10" />
+									) : (
+										figure(statistics?.mean)
+									)}
+								</dd>
+							</div>
+							<div className="flex items-center gap-1">
+								<dt className="text-foreground-secondary">{t`Range`}</dt>
+								<dd className="m-0 tabular-nums">
+									{loading ? (
+										<Skeleton shimmer className="h-3 w-12 bg-foreground/10" />
+									) : statistics?.min === undefined ? (
+										"—"
+									) : (
+										t`${low} – ${high}`
+									)}
+								</dd>
+							</div>
+						</dl>
+					)}
+				</div>
 			)}
 			{failed ? (
 				<div className="mt-3 text-destructive text-xs">
@@ -291,7 +302,7 @@ function SeriesCard({
 						: t`Your draft holds this series on another version. Move your changes to the latest version to see it.`}
 				</p>
 			) : loading ? (
-				<Skeleton shimmer className="mt-2 h-24 w-63.5 bg-foreground/10" />
+				<Skeleton shimmer className="mt-2 h-34 w-63.5 bg-foreground/10" />
 			) : (
 				shown !== undefined &&
 				labels !== undefined && (
@@ -302,8 +313,9 @@ function SeriesCard({
 							labels={labels}
 							series={chartSeries}
 							width={254}
-							height={96}
+							height={136}
 							compact
+							onReading={setReading}
 						/>
 					</div>
 				)

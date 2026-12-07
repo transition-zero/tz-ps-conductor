@@ -36,6 +36,7 @@ export type {
 	ChartPanelProps,
 	ChartPositions,
 	ChartProps,
+	ChartReading,
 	ChartType,
 	ChartWindow,
 	PlotRect,
