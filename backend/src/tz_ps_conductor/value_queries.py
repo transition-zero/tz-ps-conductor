@@ -5,12 +5,17 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 import numpy as np
 import numpy.typing as npt
-from tz_ps_datawarehouse import AggregateCells, AggregateOutOfMemoryError, ExpressionAggregate
+from tz_ps_datawarehouse import (
+    AggregateCells,
+    AggregateOutOfMemoryError,
+    ExpressionAggregate,
+    RunValuesNotKeptError,
+)
 from tz_ps_expression_sql import (
     AggregateGrouping,
     AggregatePlan,
@@ -65,6 +70,7 @@ from tz_ps_models import (
     ValueFilter,
     ValueQuery,
     ValueType,
+    VersionId,
 )
 from tz_ps_models.expressions import (
     AttributeFacts,
@@ -126,6 +132,34 @@ _COMPARISONS = frozenset(
 
 ReadAggregate = Callable[[AggregatePlan], ExpressionAggregate]
 
+MAX_BATCH_QUERIES = 64
+"""The queries one batch may hold. They run in turn, so this bounds how long one request
+holds the process."""
+
+_REFUSALS = (
+    InvalidFormulaError,
+    InvalidValueQueryError,
+    NetworkNotSolvedError,
+    QueryTooLargeError,
+    RunValuesNotKeptError,
+)
+
+
+@dataclass(frozen=True)
+class GroupedValuesResult:
+    """One query of a batch: its grouped values, or the refusal that left it with none."""
+
+    grouped: GroupedValues | None
+    refusal: ConductorError | RunValuesNotKeptError | None = None
+
+
+@dataclass(frozen=True)
+class GroupedValuesBatch:
+    version_id: VersionId
+    """The version every query read."""
+    results: tuple[GroupedValuesResult, ...]
+    """One for each query, in order."""
+
 
 def read_grouped_values(
     stored: NetworkDocument,
@@ -165,6 +199,29 @@ def read_grouped_values(
             for answer, series in zip(answers, laid_out, strict=True)
         ),
     )
+
+
+def validate_batch_size(query_count: int) -> None:
+    if query_count > MAX_BATCH_QUERIES:
+        raise InvalidValueQueryError(
+            "queries", f"a batch holds at most {MAX_BATCH_QUERIES} queries, not {query_count}"
+        )
+
+
+def read_grouped_values_result(
+    stored: NetworkDocument,
+    values: VersionValues,
+    query: ValueQuery,
+    read_aggregate: ReadAggregate,
+    plans: PlannedReads[PlannedRead],
+) -> GroupedValuesResult:
+    """As ``read_grouped_values``, with the refusal of this query alone as its result."""
+    try:
+        return GroupedValuesResult(
+            read_grouped_values(stored, values, query, read_aggregate, plans)
+        )
+    except _REFUSALS as refusal:
+        return GroupedValuesResult(None, refusal)
 
 
 class _Source(NamedTuple):

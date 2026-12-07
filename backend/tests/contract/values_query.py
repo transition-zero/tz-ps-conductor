@@ -4324,3 +4324,90 @@ def test_a_formula_that_reads_a_measure_is_planned_on_every_request(
 
     # Assert
     assert parsed == ["supply(Generator)", "supply(Generator)"]
+
+
+_BATCH_QUERIES = (
+    {"expression": "Generator.capital_cost", "group_by": ["carrier"]},
+    {"expression": _AVAILABLE, "group_by": ["bus"], "over_time": "sum"},
+    {"expression": _AVAILABLE, "aggregate": "max", "time": {"offset": 1, "limit": 2}},
+)
+
+
+def _query_batch(client: TestClient, queries: Sequence[Mapping[str, Any]]) -> Any:
+    return client.post(f"{network_url()}/values:batch", json={"queries": list(queries)})
+
+
+def _answer_batch(client: TestClient, queries: Sequence[Mapping[str, Any]]) -> list[Any]:
+    response = _query_batch(client, queries)
+    assert response.status_code == 200, response.text
+    answer: dict[str, Any] = response.json()
+    rooted = {
+        "$ref": "#/components/schemas/GroupedValuesResults",
+        "components": _CONTRACT["components"],
+    }
+    Draft202012Validator(rooted).validate(answer)
+    results: list[Any] = answer["results"]
+    return results
+
+
+def test_a_batch_answers_each_query_as_the_query_alone_answers_it(inputs: TestClient) -> None:
+    # Arrange
+    alone = [_answer(inputs, query) for query in _BATCH_QUERIES]
+
+    # Act
+    results = _answer_batch(inputs, _BATCH_QUERIES)
+
+    # Assert
+    assert [result["grouped_values"] for result in results] == alone
+    assert [result["problem"] for result in results] == [None, None, None]
+
+
+def test_a_refused_query_in_a_batch_answers_its_problem_and_leaves_the_others_answered(
+    inputs: TestClient,
+) -> None:
+    # Arrange
+    refused = ({"expression": "Generator.p"}, {"expression": "Generator.capital_cost +"})
+    alone = [_query(inputs, query).json() for query in refused]
+
+    # Act
+    results = _answer_batch(inputs, (refused[0], _BATCH_QUERIES[0], refused[1]))
+
+    # Assert
+    assert results[1]["grouped_values"] == _answer(inputs, _BATCH_QUERIES[0])
+    problems = [results[0]["problem"], results[2]["problem"]]
+    for problem, single in zip(problems, alone, strict=True):
+        assert {key: problem[key] for key in ("type", "status", "detail")} == {
+            key: single[key] for key in ("type", "status", "detail")
+        }
+    assert [results[0]["grouped_values"], results[2]["grouped_values"]] == [None, None]
+    assert problems[1]["errors"][0]["location"] == "body.queries.2.expression"
+
+
+def test_a_batch_of_more_queries_than_the_bound_is_refused(inputs: TestClient) -> None:
+    # Act
+    response = _query_batch(inputs, [_BATCH_QUERIES[0]] * (value_queries.MAX_BATCH_QUERIES + 1))
+
+    # Assert
+    problem = _assert_problem(response, 422, "validation-failed")
+    assert problem["errors"][0]["location"] == "body.queries"
+
+
+def test_a_batch_reads_the_version_once(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    networks = get_warehouse().networks
+    get_document = type(networks).get_document
+    read: list[NetworkKey] = []
+
+    def count(self: Any, key: NetworkKey, **options: Any) -> Any:
+        read.append(key)
+        return get_document(self, key, **options)
+
+    monkeypatch.setattr(type(networks), "get_document", count)
+
+    # Act
+    _answer_batch(inputs, _BATCH_QUERIES)
+
+    # Assert
+    assert len(read) == 1

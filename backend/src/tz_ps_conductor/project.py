@@ -150,7 +150,14 @@ from tz_ps_conductor.series_patch import (
 )
 from tz_ps_conductor.series_read import NetworkSeriesRead, build_selection
 from tz_ps_conductor.timestep_slices import build_kept_indices
-from tz_ps_conductor.value_queries import PlannedRead, read_grouped_values
+from tz_ps_conductor.value_queries import (
+    GroupedValuesBatch,
+    PlannedRead,
+    ReadAggregate,
+    read_grouped_values,
+    read_grouped_values_result,
+    validate_batch_size,
+)
 from tz_ps_conductor.version_comparison import VersionComparison, build_version_comparison
 from tz_ps_conductor.views import NetworkViews, copy_views
 
@@ -982,20 +989,47 @@ class Project:
         InvalidValueQueryError for a query the network refuses, QueryTooLargeError,
         RunValuesNotKeptError, DerivedValuesNotSupportedError, and what ``get_network``
         raises."""
+        opened = self._open_version_values(name, version_id)
+        return read_grouped_values(
+            opened.stored, opened.values, query, opened.read_aggregate, self._projects.planned_reads
+        )
+
+    def read_grouped_values_batch(
+        self, name: str, queries: Sequence[ValueQuery], *, version_id: VersionId | None = None
+    ) -> GroupedValuesBatch:
+        """Each of ``queries`` as ``read_grouped_values`` answers it, from one read of the
+        version, in order and in turn. A refused query answers its refusal as its result,
+        so it never costs another query its answer.
+
+        Raises InvalidValueQueryError for more than ``MAX_BATCH_QUERIES`` queries,
+        DerivedValuesNotSupportedError, and what ``get_document`` raises."""
+        validate_batch_size(len(queries))
+        opened = self._open_version_values(name, version_id)
+        results = tuple(
+            read_grouped_values_result(
+                opened.stored,
+                opened.values,
+                query,
+                opened.read_aggregate,
+                self._projects.planned_reads,
+            )
+            for query in queries
+        )
+        return GroupedValuesBatch(opened.stored.record.version.version_id, results)
+
+    def _open_version_values(self, name: str, version_id: VersionId | None) -> _OpenedValues:
         key = NetworkKey(project=self.name, name=name)
         stored = self._warehouse.networks.get_document(key, version_id=version_id)
         values = self._build_version_values(stored)
         if values is None:
             raise DerivedValuesNotSupportedError(stored.record.framework_name)
         read_at = stored.record.version.version_id
-        return read_grouped_values(
+        return _OpenedValues(
             stored,
             values,
-            query,
             lambda plan: self._warehouse.networks.read_expression_aggregate(
                 key, plan, version_id=read_at
             ),
-            self._projects.planned_reads,
         )
 
     def read_reference_preview(
@@ -2198,6 +2232,13 @@ def _create_the_project_if_unassigned(projects: ProjectFactory, name: str) -> No
     if name == "" and not projects.has_project(name):
         with suppress(ProjectAlreadyExistsError):
             projects.create(name)
+
+
+@dataclass(frozen=True)
+class _OpenedValues:
+    stored: NetworkDocument
+    values: VersionValues
+    read_aggregate: ReadAggregate
 
 
 @dataclass(frozen=True)

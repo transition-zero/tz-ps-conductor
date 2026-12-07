@@ -8,6 +8,7 @@ import type {
 	Network,
 	TypeGlyph,
 	ValueQuery,
+	ValueQueryBatch,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
@@ -15,6 +16,7 @@ import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getPreviewNetworkExpressionMockHandler,
+	getQueryNetworkValuesBatchMockHandler,
 	getQueryNetworkValuesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
@@ -85,6 +87,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import { answerEachQuery } from "@/test/values";
 
 const downloads = captureDownloads();
 
@@ -553,23 +556,25 @@ beforeEach(() => {
 		getCheckNetworkDerivedValuesMockHandler({
 			derived_values: [{ name: "formula", problems: [] }],
 		}),
-		getQueryNetworkValuesMockHandler(async ({ request }) => {
-			const body = (await request.clone().json()) as ValueQuery;
-			const version = new URL(request.url).searchParams.get("version");
-			bodies.push({ body, version });
-			if (
-				(body.time?.bucket_starts?.length ?? body.time?.limit ?? 0) > answerCap
-			)
-				throw problem(
-					422,
-					"/problems/query-too-large",
-					"This formula reads too many values.",
-				);
-			const result = await respond(body);
-			return version === null ? result : { ...result, version_id: version };
-		}),
+		getQueryNetworkValuesMockHandler(async ({ request }) =>
+			answerQuery((await request.clone().json()) as ValueQuery, request),
+		),
+		answerEachQuery(answerQuery),
 	);
 });
+
+async function answerQuery(body: ValueQuery, request: Request) {
+	const version = new URL(request.url).searchParams.get("version");
+	bodies.push({ body, version });
+	if ((body.time?.bucket_starts?.length ?? body.time?.limit ?? 0) > answerCap)
+		throw problem(
+			422,
+			"/problems/query-too-large",
+			"This formula reads too many values.",
+		);
+	const result = await respond(body);
+	return version === null ? result : { ...result, version_id: version };
+}
 
 afterEach(() => {
 	vi.useRealTimers();
@@ -1418,26 +1423,19 @@ test("a formula prints after an ƒ in its caption", async () => {
 	]);
 });
 
-test("each card draws its own state, and one card's failure holds up no other", async () => {
+test("each card draws its own state from its own result, and one card's refusal holds up no other", async () => {
 	// Arrange
 	let tries = 0;
-	let release = () => {};
-	const held = new Promise<void>((resolve) => {
-		release = resolve;
-	});
 	respond = async (body) => {
 		switch (body.expression) {
 			case "Generator.p_nom":
-				if (body.group_by?.[0] === "bus") {
-					await held;
-					return answer(body);
-				}
+				if (body.group_by?.[0] === "bus") return answer(body);
 				tries += 1;
 				if (tries === 1)
 					throw problem(
-						503,
-						"/problems/store-unavailable",
-						"The store is down.",
+						409,
+						"/problems/network-not-solved",
+						"The network has no results.",
 					);
 				return answer(body);
 			case "Generator.p_max_pu":
@@ -1464,11 +1462,11 @@ test("each card draws its own state, and one card's failure holds up no other", 
 
 	// Assert
 	const failed = await card("Installed capacity by carrier");
-	await within(failed).findByText("The store is down.");
-	const loading = await card("Capacity by bus, coloured by carrier");
-	expect(
-		within(loading).getByRole("status", { name: /^Loading/ }),
-	).toBeTruthy();
+	await within(failed).findByText("The network has no results.");
+	const drawn = await card("Capacity by bus, coloured by carrier");
+	await within(drawn).findByRole("img", {
+		name: "Capacity by bus, coloured by carrier",
+	});
 	const empty = await card("Availability over time by carrier");
 	await within(empty).findByText("Nothing to chart");
 	const large = await card("Marginal cost by carrier");
@@ -1486,10 +1484,6 @@ test("each card draws its own state, and one card's failure holds up no other", 
 	);
 	await within(failed).findByRole("img", {
 		name: "Installed capacity by carrier",
-	});
-	await act(async () => release());
-	await within(loading).findByRole("img", {
-		name: "Capacity by bus, coloured by carrier",
 	});
 });
 
@@ -1764,28 +1758,41 @@ test("a card whose answer is cached still draws nothing until it nears the viewp
 	).toBeNull();
 });
 
-test("at most two chart requests run at once, in list order", async () => {
+test("the page's cards ask for their answers in one request, in list order", async () => {
 	// Arrange
-	const releases: (() => void)[] = [];
-	respond = async (body) => {
-		await new Promise<void>((resolve) => releases.push(resolve));
-		return answer(body);
-	};
+	const batches: ValueQuery[][] = [];
+	server.use(
+		getQueryNetworkValuesBatchMockHandler(async ({ request }) => {
+			const { queries } = (await request.clone().json()) as ValueQueryBatch;
+			batches.push(queries);
+			return {
+				version_id: "v1",
+				results: queries.map((body) => ({
+					grouped_values: answer(body),
+					problem: null,
+				})),
+			};
+		}),
+	);
 
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	await waitFor(() => expect(bodies).toHaveLength(2));
-	await delay(50);
-	expect(bodies.map(({ body }) => body.group_by)).toEqual([
-		["carrier"],
-		["bus", "carrier"],
+	await within(await card("Capital cost by carrier")).findByRole("img", {
+		name: "Capital cost by carrier",
+	});
+	expect(
+		batches.map((queries) => queries.map((body) => body.group_by)),
+	).toEqual([
+		[
+			["carrier"],
+			["bus", "carrier"],
+			["carrier"],
+			["carrier"],
+			["time", "carrier"],
+		],
 	]);
-	await act(async () => releases.shift()?.());
-	await waitFor(() => expect(bodies).toHaveLength(3));
-	for (const release of releases) release();
-	await waitFor(() => expect(bodies).toHaveLength(5));
 });
 
 test("a card sends the filter its applied rows describe, for its type, and says it in its title and caption", async () => {
