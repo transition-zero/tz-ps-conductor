@@ -12,6 +12,7 @@ import {
 	claimDraft,
 	markPresent,
 	renewDraftClaim,
+	savedWhileRead,
 	subscribeRenamed,
 	subscribeSaved,
 } from "@/features/drafts/draft-lock";
@@ -84,6 +85,7 @@ export function useDraftLock(
 			void invalidatePath(queryClient, getListAllNetworksQueryKey()[0]);
 		};
 		const unsubscribe = subscribeSaved(project, network, reread);
+		if (savedWhileRead(project, network)) void reread();
 		return () => {
 			left = true;
 			unsubscribe();

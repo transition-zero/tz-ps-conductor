@@ -5,6 +5,7 @@ import {
 	useMatches,
 } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { noteSavesWhileRead } from "@/features/drafts/draft-lock";
 import { StaleDraftBand } from "@/features/drafts/stale-draft-band";
 import { loadDraft } from "@/features/drafts/store";
 import { useDraftLock } from "@/features/drafts/use-draft-lock";
@@ -18,6 +19,7 @@ export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name",
 )({
 	beforeLoad: async ({ context, params }) => {
+		noteSavesWhileRead(params.project, params.name);
 		try {
 			await queryAgainIfCancelled(context.queryClient, {
 				...getGetNetworkQueryOptions(params.project, params.name),

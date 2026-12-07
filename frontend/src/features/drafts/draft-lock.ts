@@ -125,6 +125,7 @@ const reserved = new Map<string, Reserved>();
 const answers = new Map<string, (kind: "releasing" | "released") => void>();
 const held = new Map<string, Set<Promise<unknown>>>();
 const saves = new Map<string, Set<() => void>>();
+const readings = new Map<string, boolean>();
 const renames = new Map<string, Set<(to: string) => void>>();
 let channel: BroadcastChannel | undefined;
 let self: Promise<string | undefined> | undefined;
@@ -207,6 +208,7 @@ function heard(data: Message) {
 	const claim = claims.get(data.key);
 	switch (data.kind) {
 		case "saved":
+			if (readings.has(data.key)) readings.set(data.key, true);
 			for (const listener of saves.get(data.key) ?? []) listener();
 			return;
 		case "renamed":
@@ -1413,6 +1415,24 @@ function subscribe<T>(
 	};
 }
 
+/**
+ * For a network's route, as it starts to read the network: notes a save of it another
+ * tab announces before `savedWhileRead` takes the note, which the layout's subscription
+ * to saves would miss.
+ */
+export function noteSavesWhileRead(project: string, network: string): void {
+	listen();
+	readings.set(draftKey(project, network), false);
+}
+
+/** Whether a save was heard since `noteSavesWhileRead`; ends the note. */
+export function savedWhileRead(project: string, network: string): boolean {
+	const key = draftKey(project, network);
+	const heard = readings.get(key) === true;
+	readings.delete(key);
+	return heard;
+}
+
 export function subscribeSaved(
 	project: string,
 	network: string,
@@ -1476,6 +1496,7 @@ export function forgetDraftLocks(): void {
 	watching = false;
 	answers.clear();
 	held.clear();
+	readings.clear();
 	channel?.close();
 	channel = undefined;
 	self = undefined;
