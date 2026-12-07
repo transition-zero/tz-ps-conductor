@@ -753,7 +753,7 @@ function CustomiseOptions({
 	);
 }
 
-/** The formula `draft` holds open, which applies only what changed. */
+/** Applies only what changed. */
 export function CustomiseFormulaDraft({
 	draft,
 	onApply,

@@ -982,7 +982,7 @@ function VisualisationTabCharts({
 				tab={editing.tab ?? "chart"}
 				onTab={onEditorTab}
 				onHide={() => edit(editing.card, { ...search(), panel: "hidden" })}
-				readOnly={!current}
+				readOnly={false}
 				onChange={replaced}
 			/>
 		);
