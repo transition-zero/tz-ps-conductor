@@ -142,6 +142,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_network_rename,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggregates import (
+    VersionFiles,
     build_wanted_series_lengths,
     holds_a_measure,
     read_expression_aggregate,
@@ -1721,15 +1722,19 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
             if not wanted:
                 # Neither the mirror nor git: a plan of inline series alone opens no file.
-                stored = StoredSeries(Path(scratch), self._limits)
-                answer = read_expression_aggregate(plan, document, stored, run_values, self._limits)
+                files = VersionFiles(StoredSeries(Path(scratch), self._limits), run_values, None)
+                answer = read_expression_aggregate(plan, document, files, self._limits)
             else:
                 answer = self._read_the_mirrored_expression(key, commit_sha, plan, run_values)
             if answer is None:
-                stored = _git.extract_series_holding(
-                    self._root, commit_sha, Path(scratch), self._limits, wanted
+                files = VersionFiles(
+                    _git.extract_series_holding(
+                        self._root, commit_sha, Path(scratch), self._limits, wanted
+                    ),
+                    run_values,
+                    _git.find_aggregates(self._root, commit_sha, Path(scratch)),
                 )
-                answer = read_expression_aggregate(plan, document, stored, run_values, self._limits)
+                answer = read_expression_aggregate(plan, document, files, self._limits)
         validate_no_zero_divisor(plan, answer)
         logger.debug("aggregated a formula over network %r (project %r)", key.name, key.project)
         at_key = record if record.key == key else record.model_copy(update={"key": key})
@@ -1746,7 +1751,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         return find_the_mirrors_answer(
             mirrored,
             lambda stored: read_expression_aggregate(
-                plan, mirrored.document, stored, run_values, self._limits
+                plan,
+                mirrored.document,
+                VersionFiles(stored, run_values, mirrored.aggregates),
+                self._limits,
             ),
         )
 

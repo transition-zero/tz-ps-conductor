@@ -16,6 +16,7 @@ import numpy.typing as npt
 from tz_ps_datawarehouse.adapters.outbound._series_codec import _open_connection
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggregates import (
     _create_inline_table,
+    _NamedSeries,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
@@ -129,7 +130,7 @@ def _build_plan(text: str) -> AggregatePlan:
 
 def _count_inline_rows(plan: AggregatePlan, root: Path) -> list[tuple[str, int]]:
     with _open_connection(DuckdbLimits(64 * 1024 * 1024, root / "tmp")) as connection:
-        _create_inline_table(connection, plan, _build_document())
+        _create_inline_table(connection, _NamedSeries.build(plan, _build_document()).inline)
         found = connection.execute(
             "SELECT component_name, count(*) FROM inline_series GROUP BY ALL ORDER BY ALL"
         ).fetchall()

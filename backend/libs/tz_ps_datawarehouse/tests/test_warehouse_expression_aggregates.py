@@ -24,6 +24,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound import _series_files
 from tz_ps_datawarehouse.adapters.outbound._series_files import GroupFile, find_group_file
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _expression_aggregates
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
 from tz_ps_expressions import (
@@ -524,3 +525,46 @@ def test_a_formula_over_an_attribute_whose_name_reads_as_a_timestamp_reads_its_s
 
     cell = answer.cells.read_one()
     assert cell.value == pytest.approx(2.0 * LONG)
+
+
+@pytest.fixture()
+def shape_checks(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """One entry for each time a read checks series rows for a repeated timestep."""
+    checked: list[int] = []
+    real = _expression_aggregates._validate_no_repeated_timestep
+
+    def _count(found: Sequence[Sequence[object]]) -> None:
+        checked.append(len(found))
+        real(found)
+
+    monkeypatch.setattr(_expression_aggregates, "_validate_no_repeated_timestep", _count)
+    return checked
+
+
+@pytest.mark.parametrize("version", ["current", "earlier"])
+def test_a_saved_version_reads_its_series_with_no_shape_check(
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    writes_json_records: bool,
+    keeps_every_version: bool,
+    shape_checks: list[int],
+    version: str,
+) -> None:
+    """The save stored the aggregates file, which proves north's series. On git the current
+    version reads the mirror's file and an earlier one the commit's."""
+    if not writes_json_records:
+        pytest.skip("this backend stores rows, not parquet files")
+    if version == "earlier" and not keeps_every_version:
+        pytest.skip("only a versioned backend reads an earlier version")
+    projects.create(ProjectModel(name=KEY.project))
+    networks.add(_build_network(LONG), "create network")
+    read_at = networks.get_record(KEY).version.version_id if version == "earlier" else None
+    if read_at is not None:
+        networks.update(KEY, _build_network(LONG), "an edit of its own")
+
+    answer = networks.read_expression_aggregate(
+        KEY, _build_plan("sum(Load.p_set)", LONG, ("north",)), version_id=read_at
+    )
+
+    assert answer.cells.read_one().value == pytest.approx(LONG * (LONG + 1) / 2)
+    assert shape_checks == []

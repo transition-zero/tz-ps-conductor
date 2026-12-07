@@ -49,6 +49,9 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     read_series_length,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_files import read_parquet_series_lengths
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
+    read_proven_series,
+)
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import MisindexedMeasureError
 
@@ -85,24 +88,50 @@ _SHAPE_COLUMNS = (
 )
 
 
+@dataclass(frozen=True)
+class VersionFiles:
+    """The files of one version a formula read opens. ``aggregates`` is the file the write
+    stored beside the partitions (decision 32), or None where the version holds none."""
+
+    stored: StoredSeries
+    run_values: Path | None
+    aggregates: Path | None
+
+
 def read_expression_aggregate(
-    plan: AggregatePlan,
-    document: Mapping[str, Any],
-    stored: StoredSeries,
-    run_values: Path | None,
-    limits: DuckdbLimits,
+    plan: AggregatePlan, document: Mapping[str, Any], files: VersionFiles, limits: DuckdbLimits
 ) -> AggregateAnswer:
     statement = build_aggregate_statement(plan)
+    named = _NamedSeries.build(plan, document)
     with _open_connection(limits) as connection:
-        _create_series_view(connection, plan, document, stored)
-        _create_series_keys(connection, plan)
-        _validate_series_shape(connection, plan)
+        proven = read_proven_series(connection, files.aggregates, named.held_apart)
+        _create_series_view(connection, plan, named, files.stored)
+        _validate_series_shape(connection, plan, named.list_unproven(proven))
         _create_measure_keys(connection, plan)
-        shape = _read_measure_shape(connection, plan, run_values)
+        shape = _read_measure_shape(connection, plan, files.run_values)
         _validate_measure_shape(plan, shape)
-        _create_measures_view(connection, plan, run_values, shape)
+        _create_measures_view(connection, plan, files.run_values, shape)
         found = read_aggregate_columns(connection, statement)
     return build_aggregate_answer(statement, found)
+
+
+@dataclass(frozen=True)
+class _NamedSeries:
+    """The series of the plan's leaves that the document holds: inline with their values,
+    and held apart with the length the document gives."""
+
+    inline: list[tuple[SeriesIdentity, Sequence[Any]]]
+    held_apart: dict[SeriesIdentity, int]
+
+    @classmethod
+    def build(cls, plan: AggregatePlan, document: Mapping[str, Any]) -> _NamedSeries:
+        return cls(_list_inline_series(plan, document), build_wanted_series_lengths(plan, document))
+
+    def list_unproven(self, proven: Collection[SeriesIdentity]) -> list[SeriesIdentity]:
+        """Every inline series, and each series held apart that the stored aggregates do
+        not prove."""
+        held_apart = [identity for identity in self.held_apart if identity not in proven]
+        return [identity for identity, _ in self.inline] + held_apart
 
 
 @dataclass(frozen=True)
@@ -152,25 +181,24 @@ def _build_pair(component_type: str, attribute: str) -> tuple[str, str]:
 def _create_series_view(
     connection: duckdb.DuckDBPyConnection,
     plan: AggregatePlan,
-    document: Mapping[str, Any],
+    named: _NamedSeries,
     stored: StoredSeries,
 ) -> None:
     """A series this version keeps in its document is at most the inline limit long, so it
     travels into a table of its own and joins the parquet rows there."""
-    _create_inline_table(connection, plan, document)
-    parquet = _build_parquet_select(plan, document, stored)
+    _create_inline_table(connection, named.inline)
+    parquet = _build_parquet_select(plan, named.held_apart, stored)
     connection.execute(
         f"CREATE VIEW {SERIES_TABLE} AS SELECT * FROM {_INLINE} UNION ALL BY NAME {parquet}"
     )
 
 
 def _build_parquet_select(
-    plan: AggregatePlan, document: Mapping[str, Any], stored: StoredSeries
+    plan: AggregatePlan, wanted: Mapping[SeriesIdentity, int], stored: StoredSeries
 ) -> str:
     """A gap is a row whose value is NaN, and it stays in: the statement tells a series of
     nothing but gaps from a component that stores no series. Naming the files lets DuckDB
     read only the ones holding a wanted series."""
-    wanted = build_wanted_series_lengths(plan, document)
     files = stored.list_files_holding(wanted) if wanted else []
     if not files:
         return f"SELECT * FROM {_INLINE} WHERE false"
@@ -192,12 +220,12 @@ def _build_partition_filter(wanted: Collection[tuple[str, str]]) -> str:
 
 
 def _create_inline_table(
-    connection: duckdb.DuckDBPyConnection, plan: AggregatePlan, document: Mapping[str, Any]
+    connection: duckdb.DuckDBPyConnection, inline: Sequence[tuple[SeriesIdentity, Sequence[Any]]]
 ) -> None:
     connection.execute(
         f"CREATE TABLE {_INLINE} ({_SERIES_COLUMNS}, timestep_index INTEGER, value DOUBLE)"
     )
-    for identity, values in _list_inline_series(plan, document):
+    for identity, values in inline:
         _write_inline_series(connection, identity, build_float_array(values))
 
 
@@ -243,30 +271,11 @@ def _list_inline_series(
     ]
 
 
-def _create_series_keys(connection: duckdb.DuckDBPyConnection, plan: AggregatePlan) -> None:
-    """One row per series and component a leaf of the plan reads, which the shape check
-    joins. A list each row is tested against costs what the measure keys measured."""
-    connection.execute(
-        f"CREATE TABLE {_SERIES_KEYS} "
-        f"({_COMPONENT_TYPE} VARCHAR, {_ATTRIBUTE} VARCHAR, component_name VARCHAR)"
-    )
-    held = sorted(
-        {
-            (component_type, attribute, name)
-            for (component_type, attribute), names in build_series_components(plan).items()
-            for name in names
-        }
-    )
-    if not held:
-        return
-    connection.execute(
-        f"INSERT INTO {_SERIES_KEYS} SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), "
-        "unnest(?::VARCHAR[])",
-        [list(column) for column in zip(*held, strict=True)],
-    )
-
-
-def _validate_series_shape(connection: duckdb.DuckDBPyConnection, plan: AggregatePlan) -> None:
+def _validate_series_shape(
+    connection: duckdb.DuckDBPyConnection,
+    plan: AggregatePlan,
+    unproven: Collection[SeriesIdentity],
+) -> None:
     """A series that holds one timestep of the horizon twice is refused.
 
     That is the one shape a statement cannot answer as a read of the values answers it: a
@@ -279,13 +288,18 @@ def _validate_series_shape(connection: duckdb.DuckDBPyConnection, plan: Aggregat
     engine reads as a gap: a timestep no row names, fewer rows than the document declares,
     and a row past the horizon, which this count leaves out as that read drops it.
 
-    One group per series and component the formula reads, which is a few thousand groups,
-    and each counts its own timesteps in a bitstring. ``count(DISTINCT timestep_index)``
-    answers the same number and holds one entry for every cell: it measured three times the
-    time and six times the peak memory of the read it guards.
+    One group per series the formula reads, which is a few thousand groups, and each counts
+    its own timesteps in a bitstring. ``count(DISTINCT timestep_index)`` answers the same
+    number and holds one entry for every cell: it measured three times the time and six
+    times the peak memory of the read it guards.
+
+    Only ``unproven`` is read: a series the stored aggregates prove holds each index once,
+    and a row the document names no series for is the writer's to keep out
+    (`backend/libs/tz_ps_datawarehouse/CLAUDE.md`, the JSON adapters).
     """
-    if not plan.stored:
+    if not plan.stored or not unproven:
         return
+    _create_series_keys(connection, unproven)
     inside = _build_in_horizon(plan)
     counted = _build_counted_timesteps(plan, inside)
     found = connection.execute(
@@ -297,6 +311,28 @@ def _validate_series_shape(connection: duckdb.DuckDBPyConnection, plan: Aggregat
         "AND held.component_name = keys.component_name GROUP BY ALL"
     ).fetchall()
     _validate_no_repeated_timestep(found)
+
+
+def _create_series_keys(
+    connection: duckdb.DuckDBPyConnection, unproven: Collection[SeriesIdentity]
+) -> None:
+    """A join rather than a list each row is tested against, which costs what the measure
+    keys measured."""
+    connection.execute(
+        f"CREATE TABLE {_SERIES_KEYS} "
+        f"({_COMPONENT_TYPE} VARCHAR, {_ATTRIBUTE} VARCHAR, component_name VARCHAR)"
+    )
+    held = sorted(
+        {
+            (*_build_pair(identity.component_type, identity.attribute), identity.component_name)
+            for identity in unproven
+        }
+    )
+    connection.execute(
+        f"INSERT INTO {_SERIES_KEYS} SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), "
+        "unnest(?::VARCHAR[])",
+        [list(column) for column in zip(*held, strict=True)],
+    )
 
 
 def _validate_no_repeated_timestep(found: Sequence[Sequence[Any]]) -> None:

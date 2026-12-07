@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from tz_ps_models import FloatArray, SeriesAggregate, SeriesIdentity
@@ -34,6 +34,9 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.warehouse import as_finite_aggregate
 
+if TYPE_CHECKING:
+    import duckdb
+
 logger = logging.getLogger(__name__)
 
 AggregatesBySeries = dict[SeriesIdentity, dict[SeriesAggregate, float | None]]
@@ -43,6 +46,8 @@ _PARAMETERS = "parameters"
 _WANTED = "wanted_series"
 
 _LENGTH_COLUMN = "length"
+
+_DISTINCT_COLUMN = "distinct_timesteps"
 
 _IDENTITY_COLUMNS = SeriesIdentity._fields
 
@@ -125,7 +130,8 @@ def write_stored_aggregates(
     partitions: StoredSeries, destination: Path, limits: DuckdbLimits
 ) -> bool:
     """Every aggregate of each series in ``partitions``, written to ``destination`` as one
-    small parquet: a row of the identity, the length and each aggregate.
+    small parquet: a row of the identity, each aggregate, the length and how many distinct
+    timestep indexes the series holds.
 
     False where the version holds no partition, and nothing is written. The write that
     produced the partitions runs this, so the file and the partitions are one version's
@@ -144,10 +150,12 @@ def write_stored_aggregates(
     import duckdb
     from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS
 
+    files = _encode_file_list(partitions.list_files())
     try:
         with _open_connection(limits) as connection:
+            highest = _read_highest_index(connection, files)
             connection.execute(
-                f"COPY ({_build_stored_aggregates_query(partitions)}) "
+                f"COPY ({_build_stored_aggregates_query(files, highest)}) "
                 f"TO {encode_sql_literal(destination.as_posix())} ({PARQUET_COPY_OPTIONS})"
             )
     except (duckdb.Error, OSError) as unwritable:
@@ -202,10 +210,57 @@ def read_stored_aggregates(
     }
 
 
-def _build_stored_aggregates_query(partitions: StoredSeries) -> str:
+def read_proven_series(
+    connection: duckdb.DuckDBPyConnection,
+    aggregates_file: Path | None,
+    lengths: Mapping[SeriesIdentity, int],
+) -> frozenset[SeriesIdentity]:
+    """Each series of ``lengths`` whose stored row holds the length the document names and
+    as many distinct timestep indexes, so it holds ``0`` to ``length - 1`` once each.
+
+    A file written before the distinct count was stored proves nothing.
+    """
+    import duckdb
+
+    if aggregates_file is None or not lengths or not aggregates_file.is_file():
+        return frozenset()
+    try:
+        found = connection.execute(_build_read_proven_query(aggregates_file)).fetchall()
+    except duckdb.Error as unreadable:
+        logger.debug("the stored aggregates of %s prove no series: %s", aggregates_file, unreadable)
+        return frozenset()
+    proven = {SeriesIdentity(str(row[0]), str(row[1]), str(row[2])): int(row[3]) for row in found}
+    return frozenset(
+        identity for identity, length in lengths.items() if proven.get(identity) == length
+    )
+
+
+def _build_read_proven_query(aggregates_file: Path) -> str:
+    identity = ", ".join(_IDENTITY_COLUMNS)
+    return (
+        f"SELECT {identity}, {_LENGTH_COLUMN} "
+        f"FROM read_parquet({encode_sql_literal(aggregates_file.as_posix())}, "
+        "hive_partitioning=false) "
+        f"WHERE {_DISTINCT_COLUMN} = {_LENGTH_COLUMN}"
+    )
+
+
+def _read_highest_index(connection: duckdb.DuckDBPyConnection, files: str) -> int:
+    """``bitstring_agg`` takes its bounds as constants, so they are read first. Every row
+    counts, held or not, so the scan reads the index column alone."""
+    (highest,) = connection.execute(
+        f"SELECT coalesce(max(timestep_index), 0) FROM read_parquet({files}, "
+        "hive_partitioning=true)"
+    ).fetchone() or (0,)
+    return max(int(highest), 0)
+
+
+def _build_stored_aggregates_query(files: str, highest: int) -> str:
     """Every series the partitions hold whose indexes pass ``find_misindexed_series``, so
     a series damaged before this write stores no row and a reader of it falls back to the
-    live query that refuses it.
+    live query that refuses it. That test lets ``0, 1, 1, 3`` through, so each row also
+    counts its distinct indexes in a bitstring, which ``count(DISTINCT ...)`` would hold one
+    entry per value for.
 
     The file's bytes are not reproducible: DuckDB merges its parallel partial aggregates
     in a free order, and adding floats in another order answers another number in the last
@@ -215,10 +270,14 @@ def _build_stored_aggregates_query(partitions: StoredSeries) -> str:
         f"{_SQL_BY_AGGREGATE[aggregate]} AS {aggregate.value}" for aggregate in SeriesAggregate
     )
     identity = ", ".join(_IDENTITY_COLUMNS)
+    distinct = (
+        f"coalesce(bit_count(bitstring_agg(timestep_index, 0, {highest}) "
+        f"FILTER (WHERE timestep_index BETWEEN 0 AND {highest})), 0)"
+    )
     return (
-        f"SELECT {identity}, {columns}, count(*) AS {_LENGTH_COLUMN} "
-        f"FROM read_parquet({_encode_file_list(partitions.list_files())}, "
-        "hive_partitioning=true) "
+        f"SELECT {identity}, {columns}, count(*) AS {_LENGTH_COLUMN}, "
+        f"{distinct} AS {_DISTINCT_COLUMN} "
+        f"FROM read_parquet({files}, hive_partitioning=true) "
         f"WHERE {_IS_HELD} "
         "GROUP BY ALL "
         f"HAVING {_IS_SOUND}"

@@ -21,8 +21,13 @@ import numpy.typing as npt
 import pytest
 from tz_ps_datawarehouse.adapters.outbound._series_arrays import MisindexedSeriesError
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _expression_aggregates
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggregates import (
+    VersionFiles,
     read_expression_aggregate,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
+    write_stored_aggregates,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
@@ -171,7 +176,10 @@ def _read_with_document(
     _write_series(root, rows)
     limits = DuckdbLimits(256 * 1024 * 1024, root / "tmp")
     answer = read_expression_aggregate(
-        _build_plan(text), document, StoredSeries(root / "series", limits), None, limits
+        _build_plan(text),
+        document,
+        VersionFiles(StoredSeries(root / "series", limits), None, None),
+        limits,
     )
     cell = answer.cells.read_one()
     return cell.value, cell.is_held
@@ -315,7 +323,7 @@ def _read_over_three_timesteps(
         ]
     }
     answer = read_expression_aggregate(
-        plan, document, StoredSeries(root / "series", limits), None, limits
+        plan, document, VersionFiles(StoredSeries(root / "series", limits), None, None), limits
     )
     cell = answer.cells.read_one()
     return cell.value, cell.is_held
@@ -349,3 +357,159 @@ def test_a_series_skipping_an_interior_timestep_reads_that_timestep_as_a_gap(
 
     assert is_held
     assert value == pytest.approx(15.0)
+
+
+_REPEATED_LENGTH = 4
+"""g0's rows hold indexes 0, 1, 1 and 3: the least index is 0 and the largest is the count
+less one, so the stored aggregates keep a row for it."""
+
+
+def _build_repeated_rows() -> list[_Row]:
+    return _build_rows(
+        g0=[(0, 1.0), (1, 2.0), (1, 3.0), (3, 4.0)],
+        g1=[(0, 3.0), (1, 4.0), (2, 5.0), (3, 6.0)],
+    )
+
+
+def _build_document_of_length(length: int) -> dict[str, object]:
+    return {
+        "parameters": [
+            {
+                "component_type": "Generator",
+                "component_name": name,
+                "attribute": "p_max_pu",
+                "form": "parquet",
+                "length": length,
+            }
+            for name in GENERATORS
+        ]
+    }
+
+
+def _read_with_aggregates(
+    root: Path, document: dict[str, object], aggregates: Path | None
+) -> tuple[float | None, bool]:
+    limits = DuckdbLimits(256 * 1024 * 1024, root / "tmp")
+    answer = read_expression_aggregate(
+        _build_plan("sum(Generator.p_max_pu)"),
+        document,
+        VersionFiles(StoredSeries(root / "series", limits), None, aggregates),
+        limits,
+    )
+    cell = answer.cells.read_one()
+    return cell.value, cell.is_held
+
+
+def _write_saved_aggregates(root: Path) -> Path:
+    """The file a save writes beside the partitions."""
+    limits = DuckdbLimits(256 * 1024 * 1024, root / "tmp")
+    destination = root / "series-aggregates.parquet"
+    assert write_stored_aggregates(StoredSeries(root / "series", limits), destination, limits)
+    return destination
+
+
+def _write_aggregates_by_hand(root: Path, rows: Sequence[tuple[object, ...]], columns: str) -> Path:
+    import duckdb
+
+    destination = root / "series-aggregates.parquet"
+    with duckdb.connect() as connection:
+        connection.execute(f"CREATE TABLE held ({columns})")
+        placeholders = ", ".join("?" * len(rows[0]))
+        connection.executemany(f"INSERT INTO held VALUES ({placeholders})", list(rows))
+        connection.execute(f"COPY held TO '{destination.as_posix()}' (FORMAT PARQUET)")
+    return destination
+
+
+_EARLIER_COLUMNS = (
+    "component_type VARCHAR, component_name VARCHAR, attribute VARCHAR, mean DOUBLE, "
+    "min DOUBLE, max DOUBLE, length BIGINT"
+)
+"""The stored aggregates as a release before the distinct count wrote them."""
+
+_COLUMNS = f"{_EARLIER_COLUMNS}, distinct_timesteps BIGINT"
+
+
+@pytest.fixture()
+def shape_checks(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """One entry for each time the read checks series rows for a repeated timestep."""
+    checked: list[int] = []
+    real = _expression_aggregates._validate_no_repeated_timestep
+
+    def _count(found: Sequence[Sequence[object]]) -> None:
+        checked.append(len(found))
+        real(found)
+
+    monkeypatch.setattr(_expression_aggregates, "_validate_no_repeated_timestep", _count)
+    return checked
+
+
+def test_a_version_whose_saved_aggregates_prove_every_series_runs_no_shape_check(
+    tmp_path: Path, shape_checks: list[int]
+) -> None:
+    _write_series(tmp_path, _build_rows(g0=[(0, 1.0), (1, 2.0)], g1=[(0, 3.0), (1, 4.0)]))
+    aggregates = _write_saved_aggregates(tmp_path)
+
+    value, is_held = _read_with_aggregates(tmp_path, _build_document(), aggregates)
+
+    assert is_held
+    assert value == pytest.approx(10.0)
+    assert shape_checks == []
+
+
+def test_a_saved_aggregates_row_of_a_repeated_series_proves_nothing(
+    tmp_path: Path, shape_checks: list[int]
+) -> None:
+    """The save keeps a row for 0, 1, 1, 3, and its distinct count says three, not four."""
+    _write_series(tmp_path, _build_repeated_rows())
+    aggregates = _write_saved_aggregates(tmp_path)
+
+    with pytest.raises(MisindexedSeriesError, match="g0"):
+        _read_with_aggregates(tmp_path, _build_document_of_length(_REPEATED_LENGTH), aggregates)
+
+    assert shape_checks == [1]
+
+
+def test_a_version_with_no_aggregates_file_still_refuses_a_repeated_series(
+    tmp_path: Path,
+) -> None:
+    _write_series(tmp_path, _build_repeated_rows())
+
+    with pytest.raises(MisindexedSeriesError, match="g0"):
+        _read_with_aggregates(
+            tmp_path,
+            _build_document_of_length(_REPEATED_LENGTH),
+            tmp_path / "series-aggregates.parquet",
+        )
+
+
+def test_an_aggregates_file_without_the_distinct_count_still_refuses_a_repeated_series(
+    tmp_path: Path,
+) -> None:
+    _write_series(tmp_path, _build_repeated_rows())
+    aggregates = _write_aggregates_by_hand(
+        tmp_path,
+        [("Generator", name, "p_max_pu", 1.0, 1.0, 1.0, _REPEATED_LENGTH) for name in GENERATORS],
+        _EARLIER_COLUMNS,
+    )
+
+    with pytest.raises(MisindexedSeriesError, match="g0"):
+        _read_with_aggregates(tmp_path, _build_document_of_length(_REPEATED_LENGTH), aggregates)
+
+
+def test_an_aggregates_row_whose_length_is_not_the_documents_proves_nothing(
+    tmp_path: Path,
+) -> None:
+    """The row says g0 holds two indexes once each; the document says four, and the
+    partitions hold 0, 1, 1, 3."""
+    _write_series(tmp_path, _build_repeated_rows())
+    aggregates = _write_aggregates_by_hand(
+        tmp_path,
+        [
+            ("Generator", name, "p_max_pu", 1.0, 1.0, 1.0, TIMESTEPS, TIMESTEPS)
+            for name in GENERATORS
+        ],
+        _COLUMNS,
+    )
+
+    with pytest.raises(MisindexedSeriesError, match="g0"):
+        _read_with_aggregates(tmp_path, _build_document_of_length(_REPEATED_LENGTH), aggregates)
