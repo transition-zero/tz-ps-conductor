@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { type Ref, useContext } from "react";
+import { type Ref, useContext, useRef } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import { ADD_OUTLINE } from "@/features/components/constants";
 import type { TypeNoun } from "@/features/components/use-range-writes";
@@ -43,6 +43,7 @@ export function AddMenu({
 	const { t } = useLingui();
 	const container = useContext(PopupContainer);
 	const { one, other } = noun;
+	const addedRow = useRef(false);
 	return (
 		<span className="inline-flex shrink-0 items-stretch">
 			<Button
@@ -70,8 +71,23 @@ export function AddMenu({
 				>
 					<ChevronDownIcon />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent container={container} align="end" className="w-58">
-					<DropdownMenuItem onClick={onAddRow}>
+				{/* Add a row hands focus to the new row's cell; anything else comes back here. */}
+				<DropdownMenuContent
+					container={container}
+					align="end"
+					className="w-58"
+					finalFocus={() => {
+						const handed = addedRow.current;
+						addedRow.current = false;
+						return !handed;
+					}}
+				>
+					<DropdownMenuItem
+						onClick={() => {
+							addedRow.current = true;
+							onAddRow();
+						}}
+					>
 						<ListPlusIcon />
 						{t`Add a row`}
 					</DropdownMenuItem>
