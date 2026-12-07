@@ -1247,9 +1247,10 @@ class ComponentType(NamedModel):
 
     has_resolved_attributes: bool = Field(
         default=False,
-        description="Whether an attribute can read otherwise than as the component holds it, "
-        "else as its declared default: one inherited from another component does. Only the "
-        "framework's ``ValueLookup`` then answers it, and storage does not",
+        description="Whether an attribute can read as something other than the component's "
+        "own value or the declared default, such as one inherited from another component. A "
+        "values query grouped by an attribute then reads it through the framework's "
+        "``ValueLookup``, not from storage",
     )
 
     @model_validator(mode="after")

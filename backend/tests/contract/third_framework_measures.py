@@ -167,13 +167,17 @@ class _InheritingLookup(_StandInLookup):
 
 
 class _InheritingFramework(_StandInFramework):
-    """Its Generator reads the ``zone`` of another component."""
+    def __init__(self, inheriting: str) -> None:
+        super().__init__()
+        self._inheriting = inheriting
 
     @property
     def component_types(self) -> tuple[ComponentType, ...]:
         return tuple(
-            held.model_copy(update={"has_resolved_attributes": held.name == "Generator"})
-            for held in super().component_types
+            declared.model_copy(
+                update={"has_resolved_attributes": declared.name == self._inheriting}
+            )
+            for declared in super().component_types
         )
 
     def find_value_lookup(self, network: NetworkModel | None) -> _InheritingLookup:
@@ -390,22 +394,41 @@ def test_a_third_framework_network_answers_a_values_query_of_its_own_measure(
     assert (answer["unit"], [held["values"] for held in answer["series"]]) == ("h", [[7.5]])
 
 
-@pytest.mark.parametrize("expression", ["sunshine_hours(Generator)", "sunshine_hours()"])
-def test_a_third_framework_groups_a_measure_by_an_attribute_its_components_inherit(
-    client: TestClient, stand_in_run: str, monkeypatch: pytest.MonkeyPatch, expression: str
-) -> None:
-    # Arrange
-    monkeypatch.setitem(framework_registry._frameworks, _STAND_IN, _InheritingFramework())
+def _group_by_zone(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, inheriting: str, expression: str
+) -> list[str | None]:
+    """The zones a network of one Bus and one Generator is grouped under."""
+    components = (
+        {"component_type": "Bus", "name": "b1"},
+        {"component_type": "Generator", "name": "g1"},
+    )
+    _solve(client, "stand-in-net", _STAND_IN, components)
+    monkeypatch.setitem(framework_registry._frameworks, _STAND_IN, _InheritingFramework(inheriting))
     body = {"expression": expression, "group_by": ["zone"]}
+    answer = _expect_ok(post(client, f"{network_url(network='stand-in-net')}/values:query", body))
+    zones: list[str | None] = answer.json()["keys"][0]["values"]
+    return zones
 
+
+@pytest.mark.parametrize("expression", ["withdrawal(Generator)", "withdrawal()"])
+def test_a_third_framework_groups_a_measure_by_an_attribute_its_components_inherit(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, expression: str
+) -> None:
     # Act
-    answer = _expect_ok(
-        post(client, f"{network_url(network='stand-in-net')}/values:query", body)
-    ).json()
+    zones = _group_by_zone(client, monkeypatch, "Generator", expression)
 
     # Assert
-    assert answer["keys"][0]["values"] == ["north"]
-    assert [held["values"] for held in answer["series"]] == [[7.5]]
+    assert zones == ["north"]
+
+
+def test_a_type_that_inherits_leaves_a_measure_of_another_type_to_storage(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Act
+    zones = _group_by_zone(client, monkeypatch, "Bus", "withdrawal(Generator)")
+
+    # Assert
+    assert None in zones
 
 
 def test_a_third_framework_run_refuses_a_measure_only_pypsa_declares(

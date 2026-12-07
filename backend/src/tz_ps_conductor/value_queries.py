@@ -702,7 +702,7 @@ def _find_plain_measure(
     )
     attribute_keys = [key for key in _list_keys(query) if key not in _IDENTITY_KEYS]
     if attribute_keys and any(
-        _has_resolved_attributes(held, record.framework_name) for held in types
+        _has_resolved_attributes(component_type, record.framework_name) for component_type in types
     ):
         return None
     if any(_is_yes_no(key, types, record.framework_name) for key in _list_keys(query)):

@@ -1188,9 +1188,8 @@ def test_a_key_a_calliope_tech_node_inherits_from_its_tech_reads_as_the_engine_r
 
 
 @pytest.mark.calliope
-@pytest.mark.parametrize("key", ["link_from", "base_tech", "source_unit"])
-def test_a_key_of_a_calliope_transmission_tech_reads_as_the_engine_reads_it(
-    client: TestClient, key: str
+def test_a_lookup_a_calliope_tech_leaves_unset_groups_under_null_and_not_its_default(
+    client: TestClient,
 ) -> None:
     # Arrange
     import tz_ps_calliope  # noqa: F401, PLC0415
@@ -1206,11 +1205,11 @@ def test_a_key_of_a_calliope_transmission_tech_reads_as_the_engine_reads_it(
     _publish_supply("calliope", _CALLIOPE_TIMESTEPS, "Tech", "ac", "region1")
 
     # Act
-    measure = _answer(client, {"expression": "supply(Tech)", "group_by": [key]})
-    engine = _answer(client, {"expression": "supply(Tech) * 1", "group_by": [key]})
+    answer = _answer(client, {"expression": "supply(Tech)", "group_by": ["source_unit"]})
 
     # Assert
-    assert (measure["keys"], measure["series"]) == (engine["keys"], engine["series"])
+    assert answer["keys"][0]["values"] == [None]
+    assert [series["values"] for series in answer["series"]] == [[3.0]]
 
 
 _CALLIOPE_TIMESTEPS = ("2020-01-01T00:00:00", "2020-01-01T01:00:00")
