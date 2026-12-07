@@ -1583,7 +1583,7 @@ test("the name selects its text only the first time it takes focus", async () =>
 	expect(names).toHaveValue("New generator 1x");
 });
 
-test("the panel keeps room for the selection bar", async () => {
+test("a selection bar leaves the panel's footer where it was", async () => {
 	// Arrange
 	await open();
 	await openPanel();
@@ -1594,9 +1594,10 @@ test("the panel keeps room for the selection bar", async () => {
 	);
 
 	// Assert
+	await screen.findByRole("toolbar", { name: "Selected" });
 	expect(
 		screen.getByRole("form", { name: "Add generators" }).closest("section"),
-	).toHaveClass("pb-28");
+	).not.toHaveClass("pb-28");
 });
 
 test("a field whose name holds brackets is read and written under its own name", async () => {

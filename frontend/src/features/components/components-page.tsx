@@ -1487,6 +1487,26 @@ export function ComponentsPageCard({
 	const addsRows = writes && editing !== undefined;
 	const barUp = showsGrid && version === undefined && liveTicked.length > 0;
 	const [bar, setBar] = useState<HTMLDivElement | null>(null);
+	// Centred on the grid's card rather than the window, at its own width. It floats
+	// above the panels' footers, so a panel needs no room for it.
+	const gridCard = useRef<HTMLElement>(null);
+	const [barCentre, setBarCentre] = useState<number>();
+	useLayoutEffect(() => {
+		const card = gridCard.current;
+		if (!barUp || card === null) return;
+		const place = () => {
+			const at = card.getBoundingClientRect();
+			setBarCentre(at.left + at.width / 2);
+		};
+		place();
+		const observer = new ResizeObserver(place);
+		observer.observe(card);
+		window.addEventListener("resize", place);
+		return () => {
+			observer.disconnect();
+			window.removeEventListener("resize", place);
+		};
+	}, [barUp]);
 	// Captured ahead of the grid, whose own Delete and Backspace clear the selected cells.
 	const deleteTicked = (event: ReactKeyboardEvent<HTMLDivElement>) => {
 		const target = event.target as HTMLElement;
@@ -1549,6 +1569,7 @@ export function ComponentsPageCard({
 					}
 					grid={
 						<TypeCard
+							ref={gridCard}
 							aria-labelledby={title}
 							aria-busy={!error && !loaded}
 							onKeyDownCapture={deleteTicked}
@@ -1794,6 +1815,15 @@ export function ComponentsPageCard({
 									ref={setBar}
 									// Above the grid's foot and scrollbar, which stay put while it is up.
 									className="bottom-18"
+									style={
+										barCentre === undefined
+											? undefined
+											: {
+													left: barCentre,
+													right: "auto",
+													translate: "-50% 0",
+												}
+									}
 									count={liveTicked.length}
 									onClear={() => {
 										setTicked(NO_TICKS);
@@ -1878,10 +1908,7 @@ export function ComponentsPageCard({
 										event.preventDefault();
 										closeSeries();
 									}}
-									className={cn(
-										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
-										barUp && "pb-28",
-									)}
+									className="max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none"
 								>
 									<SeriesPanel
 										key={panel.opened}
@@ -1932,10 +1959,7 @@ export function ComponentsPageCard({
 									ref={cellsCard}
 									tabIndex={-1}
 									aria-labelledby={panelHeading}
-									className={cn(
-										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
-										barUp && "pb-28",
-									)}
+									className="max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none"
 									onKeyDown={(event) => {
 										if (
 											event.key !== "Escape" ||
@@ -1969,10 +1993,7 @@ export function ComponentsPageCard({
 									aria-labelledby={
 										panelMode.kind === "view" ? panelHeading : undefined
 									}
-									className={cn(
-										"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none",
-										barUp && "pb-28",
-									)}
+									className="max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none"
 									onKeyDown={(event) => {
 										if (
 											panelMode.kind !== "view" ||

@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ComponentProps, ReactNode, Ref } from "react";
+import type { ComponentProps, CSSProperties, ReactNode, Ref } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { XIcon } from "@/ui/icons";
@@ -9,12 +9,14 @@ export function SelectionBar({
 	count,
 	onClear,
 	className,
+	style,
 	ref,
 	children,
 }: {
 	count: number;
 	onClear: () => void;
 	className?: string;
+	style?: CSSProperties;
 	ref?: Ref<HTMLDivElement>;
 	children: ReactNode;
 }) {
@@ -26,6 +28,7 @@ export function SelectionBar({
 			ref={ref}
 			role="toolbar"
 			data-slot="selection-bar"
+			style={style}
 			aria-label={t`Selected`}
 			onKeyDown={(event) => {
 				if (event.key !== "Escape") return;
