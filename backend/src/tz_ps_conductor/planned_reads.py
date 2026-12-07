@@ -53,7 +53,7 @@ class PlannedReads(Generic[_Read]):
             return found
         planned = plan()
         if version is not None and planned.can_be_kept():
-            self._keep(version, query_key, planned)
+            self._set_read(version, query_key, planned)
         return planned
 
     def _find_kept(self, version: _PlanKey | None, query_key: str) -> _Read | None:
@@ -63,7 +63,7 @@ class PlannedReads(Generic[_Read]):
             return None
         return held[1].get(query_key)
 
-    def _keep(self, version: _PlanKey, query_key: str, planned: _Read) -> None:
+    def _set_read(self, version: _PlanKey, query_key: str, planned: _Read) -> None:
         held = self._held
         if held is None or held[0] != version:
             self._held = (version, {query_key: planned})

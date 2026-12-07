@@ -210,7 +210,7 @@ def _read_one_formula(
     stored, values, plans = source
     if not query.expression and query.filter is not None:
         return _read_filter_count(stored, values, query)
-    planned = plans.find_read(stored, query, lambda: _plan_formula(stored, values, query))
+    planned = plans.find_read(stored, query, lambda: _build_formula_plan(stored, values, query))
     return _read_planned(stored.record, planned, read_aggregate)
 
 
@@ -231,7 +231,9 @@ def _read_filter_count(
     return replace(counted, ignored_page_keys=tuple(sorted(ignored)))
 
 
-def _plan_formula(stored: NetworkDocument, values: VersionValues, query: ValueQuery) -> PlannedRead:
+def _build_formula_plan(
+    stored: NetworkDocument, values: VersionValues, query: ValueQuery
+) -> PlannedRead:
     record = stored.record
     framework = record.framework_name
     expression, shape = _parse_checked(query.expression, values)
