@@ -89,7 +89,15 @@ Out of scope, and the milestone that adds it:
 - two servers on one PostgreSQL database and one object store, and the object store adapter
   that needs: decision 9 defers it to an issue of its own;
 - the log of a run's progress through the HTTP API: no milestone yet;
-- WebSockets: not planned. The meeting of 2026-10-14 chose polling.
+- WebSockets: not planned. The meeting of 2026-10-14 chose polling;
+- a read that fails after `Runner.cancel` recorded its cancel: no milestone yet.
+  `Runner.cancel` reads the job to free the waiter before it stops the work
+  (`backend/libs/tz_ps_runner/src/tz_ps_runner/runner.py:286`), so a failure of that read
+  leaves the executor's cancel and the handover discard undone. The solve step logs the
+  failure and keeps the solve, and its next poll asks for the cancel again, which
+  completes both. The solve keeps running until one of those asks succeeds. The fix that
+  makes the runner's own call whole belongs to `tz_ps_runner`, which no part of this
+  milestone changes.
 
 ### What this epic takes from other milestones
 
@@ -490,21 +498,39 @@ This refines decision 29 of #956.
 
 - **Option A: as decided.** After any restart, a run waits until the old beat is older than
   `takeover_seconds`, 300 seconds by default. A test sets a short time.
-- **Option B: a clean stop removes its beat.** `stop_durable_runtime` removes the beat of its
-  executor after DBOS stops, through a new `ExecutorHeartbeatStore.discard_beat`. The next
-  process takes the runs in its first cycle, which runs at once
+- **Option B: a clean stop stops its runs, then removes its beat.** `stop_durable_runtime`
+  asks the engine to stop each run of this process (`WorkflowRuns.stop_runs`). The engine
+  cancels the wait of each step that runs on its loop, such as a solve, and records no end and
+  no step outcome, so another process continues the run from the records it has. The stop then
+  removes the beat of its executor, through a new `ExecutorHeartbeatStore.discard_beat`, and
+  the next process takes the runs in its first cycle, which runs at once
   (`backend/libs/tz_ps_durable_runner/src/tz_ps_durable_runner/takeover.py:157-163`). A
   container stop sends SIGTERM to the server (`deploy/entrypoint.sh:23-27`), and the lifespan
   stops the runner. A crash still waits `takeover_seconds`.
+
+  Nothing can end work that runs in a thread: `DBOS.destroy()` leaves it, and a cancel of the
+  wait on it would leave it running. So the engine counts the threads of each run, a step and
+  the write of its output included, and cancels no run that holds one. The stop waits a short
+  time for such a run, and keeps its beat when the run outlives that wait, so the next process
+  waits `takeover_seconds` for it, as it does after a crash.
+
+  The beat answers for every workflow of the executor, not for its runs alone: the take-over
+  recovers each PENDING workflow of an executor whose beat has gone. A solve, an import, an
+  export and a figures backfill all outlive `DBOS.destroy()`, and this part stops none of them,
+  so the stop keeps the beat while this process still runs one of them. A later part can stop
+  them as this part stops a run; until then, a stop during a solve costs each run of that
+  process the take-over limit.
 - **Option C: the holder of the root lock takes every run at start.** A notebook on the same
   root takes no root lock, so the server would take a run that a live notebook runs, and two
   processes would run its steps.
 - **Option D: a fixed executor id for each server, from the config.** Two processes with one
   id, by mistake, run one run two times.
 
-**Decided:** B, by Claude. A deploy continues each run at once, and the rule stays safe for
-two servers. `discard_beat` is named by the verb table's `discard_` row: absence is not a
-fault, so a second stop is not an error.
+**Decided:** B, by Claude, and the stop of each run by the owner (2026-12-04). The beat alone
+was not safe: the step of a run went on here while the next process replayed it. A deploy
+continues each run at once, and the beat stays while work that this part cannot stop still runs
+here, so no workflow has two processes. `discard_beat` is named by the verb table's `discard_`
+row: absence is not a fault, so a second stop is not an error.
 
 ### 6. What a cancel stops — **Decided**
 

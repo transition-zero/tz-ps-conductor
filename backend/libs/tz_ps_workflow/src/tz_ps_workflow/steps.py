@@ -350,10 +350,11 @@ async def _solve_unless_cancelled(run: SolveRun, current: CurrentStep) -> None:
             if solving.done():
                 await solving
                 return
-            if await asyncio.to_thread(current.is_cancel_requested):
-                # Raises when the run takes the cancel, and returns when it refuses it and
-                # keeps its result.
-                await _cancel_the_solve(solving, run, current.step_key)
+            if not await asyncio.to_thread(_is_cancel_requested, current):
+                continue
+            # Raises when the run takes the cancel, and answers True when it refuses it and
+            # keeps its result.
+            if await _cancel_the_solve(solving, run, current.step_key):
                 return
     finally:
         # ``asyncio.wait`` does not stop the task it watches, so a cancel of this step from
@@ -361,22 +362,46 @@ async def _solve_unless_cancelled(run: SolveRun, current: CurrentStep) -> None:
         solving.cancel()
 
 
-async def _cancel_the_solve(solving: Awaitable[SolveRun], run: SolveRun, step_key: str) -> None:
+def _is_cancel_requested(current: CurrentStep) -> bool:
+    """The read reaches the workflow run store, so a failed read answers False: a store that
+    cannot answer must not fail a step whose solve still runs, because the solve would then
+    run on with nothing to take its result. The next poll reads the cancel again."""
+    try:
+        return current.is_cancel_requested()
+    except Exception:
+        logger.warning(
+            "could not read whether the run of the step %r is cancelled",
+            current.step_key,
+            exc_info=True,
+        )
+        return False
+
+
+async def _cancel_the_solve(solving: Awaitable[SolveRun], run: SolveRun, step_key: str) -> bool:
     """Cancels the network run and raises, so the step reads cancelled and the run ends
     cancelled. A run that refuses the cancel runs to its end and keeps its result, and the
     run stops before the next step (decision 6 of #1439). A run refuses when it began to
-    write its results, and when it finished between the last check and this call."""
+    write its results, and when it finished between the last check and this call.
+
+    Answers whether the step is done with the solve. False says the cancel could not be
+    asked for: ``Runner.cancel`` records the cancel before it stops the work, so a store
+    that cannot answer would end the step, and the run, as failed while the solve kept
+    running. The step keeps the solve, and the next poll asks again, which is safe because
+    a run already cancelled is left as it is."""
     try:
         await asyncio.to_thread(run.cancel)
     except (RunWritingResultsError, RunFinishedError) as refusal:
         logger.info("the run refused the cancel, so its result stands: %s", refusal)
         await solving
-        return
-    await _wait_for_the_cancelled_solve(solving, step_key)
+        return True
+    except Exception:
+        logger.warning("could not cancel the run of the step %r", step_key, exc_info=True)
+        return False
+    await _run_the_cancelled_solve_to_its_end(solving, step_key)
     raise RunCancelledError(f"the run was cancelled while the step {step_key!r} was solving")
 
 
-async def _wait_for_the_cancelled_solve(solving: Awaitable[SolveRun], step_key: str) -> None:
+async def _run_the_cancelled_solve_to_its_end(solving: Awaitable[SolveRun], step_key: str) -> None:
     """The cancel is recorded and stands, so a failure to read the end of the cancelled run
     must not end the step, and the run, as failed."""
     try:

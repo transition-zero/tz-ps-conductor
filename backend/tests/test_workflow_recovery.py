@@ -1,6 +1,7 @@
-"""Processes on one storage root. A child runs a workflow and is killed outright, with no
-cleanup, and a live process continues the run after the take-over limit. Every process reads
-one config, with a take-over limit of a few seconds."""
+"""Processes on one storage root. A child runs a workflow, then it is killed outright or it
+stops cleanly, and a live process continues the run. Every process reads one config. A test
+of a killed child sets a take-over limit of a few seconds, and a test of a clean stop keeps
+the default limit."""
 
 from __future__ import annotations
 
