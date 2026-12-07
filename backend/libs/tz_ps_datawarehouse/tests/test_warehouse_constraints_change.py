@@ -38,7 +38,7 @@ from tz_ps_models import (
     ValueType,
 )
 from tz_ps_models.expressions import AttributeKind
-from tz_ps_testing.held_statements import refuse_duckdb_outside_held_statements
+from tz_ps_testing.held_statements import set_duckdb_refusal_outside_held_statements
 
 FRAMEWORK = "constrained_fw"
 
@@ -201,7 +201,7 @@ class TestAConstraintsChange:
     ) -> None:
         # Act
         with monkeypatch.context() as refusing:
-            refuse_duckdb_outside_held_statements(refusing, _refuse)
+            set_duckdb_refusal_outside_held_statements(refusing, _refuse)
             refusing.setattr(StoredSeries, "read", _refuse)
             refusing.setattr(StoredSeries, "write", _refuse)
             refusing.setattr(_git, "extract_series", _refuse)

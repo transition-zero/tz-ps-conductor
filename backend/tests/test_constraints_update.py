@@ -9,7 +9,7 @@ from tz_ps_datawarehouse import WarehouseKind
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_models import ComponentModel, CustomConstraint, NetworkModel, ProjectModel
-from tz_ps_testing.held_statements import refuse_duckdb_outside_held_statements
+from tz_ps_testing.held_statements import set_duckdb_refusal_outside_held_statements
 
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_warehouse
@@ -70,7 +70,7 @@ def _refuse(*args: object, **kwargs: object) -> Any:
 
 
 def _refuse_every_series_access(monkeypatch: pytest.MonkeyPatch) -> None:
-    refuse_duckdb_outside_held_statements(monkeypatch, _refuse)
+    set_duckdb_refusal_outside_held_statements(monkeypatch, _refuse)
     monkeypatch.setattr(StoredSeries, "read", _refuse)
     monkeypatch.setattr(StoredSeries, "write", _refuse)
     monkeypatch.setattr(_git, "extract_series", _refuse)

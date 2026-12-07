@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 
-def refuse_duckdb_outside_held_statements(
+def set_duckdb_refusal_outside_held_statements(
     monkeypatch: pytest.MonkeyPatch, refuse: Callable[..., Any]
 ) -> None:
     """Calls ``refuse`` for every DuckDB connection but the one a statement over values
@@ -29,10 +29,10 @@ def refuse_duckdb_outside_held_statements(
         finally:
             inside.is_held = False
 
-    def connect(*args: Any, **kwargs: Any) -> Any:
+    def open_connection(*args: Any, **kwargs: Any) -> Any:
         if getattr(inside, "is_held", False):
             return real_connect(*args, **kwargs)
         return refuse(*args, **kwargs)
 
     monkeypatch.setattr(held_expressions, "read_rows_aggregate", read_held_rows)
-    monkeypatch.setattr(duckdb, "connect", connect)
+    monkeypatch.setattr(duckdb, "connect", open_connection)
