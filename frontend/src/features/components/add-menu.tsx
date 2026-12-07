@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { type Ref, useContext, useRef } from "react";
+import { type Ref, useContext, useState } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import { ADD_OUTLINE } from "@/features/components/constants";
 import type { TypeNoun } from "@/features/components/use-range-writes";
@@ -43,7 +43,7 @@ export function AddMenu({
 	const { t } = useLingui();
 	const container = useContext(PopupContainer);
 	const { one, other } = noun;
-	const addedRow = useRef(false);
+	const [addedRow, setAddedRow] = useState(false);
 	return (
 		<span className="inline-flex shrink-0 items-stretch">
 			<Button
@@ -57,7 +57,7 @@ export function AddMenu({
 				<PlusIcon />
 				<span className="@max-3xl/toolbar:sr-only">{t`Add ${one}`}</span>
 			</Button>
-			<DropdownMenu>
+			<DropdownMenu onOpenChange={(open) => open && setAddedRow(false)}>
 				<DropdownMenuTrigger
 					disabled={disabled}
 					render={
@@ -76,15 +76,13 @@ export function AddMenu({
 					container={container}
 					align="end"
 					className="w-58"
-					finalFocus={() => {
-						const handed = addedRow.current;
-						addedRow.current = false;
-						return !handed;
-					}}
+					// A boolean, not a function: a function makes Base UI pull focus back even
+					// when the panel has taken it.
+					finalFocus={!addedRow}
 				>
 					<DropdownMenuItem
 						onClick={() => {
-							addedRow.current = true;
+							setAddedRow(true);
 							onAddRow();
 						}}
 					>
