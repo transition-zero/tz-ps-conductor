@@ -95,6 +95,7 @@ from tz_ps_datawarehouse.adapters.outbound._components_change import (
 )
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._expression_answer import (
+    AggregateAnswer,
     validate_no_zero_divisor,
 )
 from tz_ps_datawarehouse.adapters.outbound._figures import WrittenSeries
@@ -1702,31 +1703,52 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def read_expression_aggregate(
         self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
     ) -> ExpressionAggregate:
-        """A commit holds the partitions and the run values as blobs, so the query reads
-        them from an extraction of the files that hold the series the plan names, and of
-        the run values only where the plan reads a measure."""
+        """A commit holds the partitions and the run values as blobs. Where the plan reads
+        a series held apart, the query reads the mirror's partitions where they sit when the
+        mirror holds this commit, and otherwise an extraction of the files that hold those
+        series. The run values are extracted only where the plan reads a measure."""
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
         document = self._read_document_at_commit(name, commit_sha)
         record = self._build_record_at_commit(name, commit_sha, document)
+        wanted = build_wanted_series_lengths(plan, document)
+        answer: AggregateAnswer | None
         with TemporaryDirectory() as scratch:
-            stored = _git.extract_series_holding(
-                self._root,
-                commit_sha,
-                Path(scratch),
-                self._limits,
-                build_wanted_series_lengths(plan, document),
-            )
             run_values = (
                 _git.find_run_values(self._root, commit_sha, Path(scratch))
                 if holds_a_measure(plan)
                 else None
             )
-            answer = read_expression_aggregate(plan, document, stored, run_values, self._limits)
+            if not wanted:
+                # Neither the mirror nor git: a plan of inline series alone opens no file.
+                stored = StoredSeries(Path(scratch), self._limits)
+                answer = read_expression_aggregate(plan, document, stored, run_values, self._limits)
+            else:
+                answer = self._read_the_mirrored_expression(key, commit_sha, plan, run_values)
+            if answer is None:
+                stored = _git.extract_series_holding(
+                    self._root, commit_sha, Path(scratch), self._limits, wanted
+                )
+                answer = read_expression_aggregate(plan, document, stored, run_values, self._limits)
         validate_no_zero_divisor(plan, answer)
         logger.debug("aggregated a formula over network %r (project %r)", key.name, key.project)
         at_key = record if record.key == key else record.model_copy(update={"key": key})
         return ExpressionAggregate(at_key, answer.cells)
+
+    def _read_the_mirrored_expression(
+        self, key: NetworkKey, commit_sha: str, plan: AggregatePlan, run_values: Path | None
+    ) -> AggregateAnswer | None:
+        """The mirror's own document names the inline series, never the commit's."""
+        project, name = _build_segments(key)
+        mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
+        if mirrored is None:
+            return None
+        return find_the_mirrors_answer(
+            mirrored,
+            lambda stored: read_expression_aggregate(
+                plan, mirrored.document, stored, run_values, self._limits
+            ),
+        )
 
     def write_output_series(
         self,

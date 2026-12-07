@@ -450,12 +450,17 @@ def test_a_formula_over_one_component_extracts_the_files_of_its_group(
     is_in_the_group_of: Callable[[str, str], bool],
     request: pytest.FixtureRequest,
 ) -> None:
+    """The git backend reads the current version from its mirror, so the read is of an
+    earlier version, which only the commit holds."""
     if not writes_json_records:
         pytest.skip("this backend stores rows, not parquet files")
+    read_at = split_stored.get_record(KEY).version.version_id if keeps_every_version else None
+    if read_at is not None:
+        split_stored.update(KEY, _build_network(LONG), "an edit of its own")
     extracted = request.getfixturevalue("extracted")
 
     answer = split_stored.read_expression_aggregate(
-        KEY, _build_plan("sum(Load.p_set)", LONG, ("north",))
+        KEY, _build_plan("sum(Load.p_set)", LONG, ("north",)), version_id=read_at
     )
 
     cell = answer.cells.read_one()
