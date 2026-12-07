@@ -5,7 +5,9 @@ import { AsteriskIcon } from "@/ui/icons";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 // A piece of the outline's top edge, whose background breaks the border behind it.
-const NOTCH = "pointer-events-auto flex items-center bg-card px-1.5";
+// No taller than the 12px text, so it does not reach a control centred in the outline.
+const NOTCH =
+	"pointer-events-auto flex items-center bg-card px-1.5 leading-none";
 
 /**
  * A control with its label in the top-left of its outline and `end` in the top-right.

@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
-import { useContext, useRef } from "react";
+import { type ReactNode, useContext, useRef } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import { BOXED } from "@/features/component-panel/constants";
 import type { ReferenceNames } from "@/features/component-panel/use-reference-names";
@@ -46,6 +46,8 @@ export interface PanelControlProps {
 	compact?: boolean;
 	multiline?: boolean;
 	autoFocus?: boolean;
+	// Drawn inside the control's box at its end, such as an action on the field.
+	end?: ReactNode;
 }
 
 const numericOf = (field: FieldDescription) =>
@@ -79,6 +81,7 @@ export function PanelControl({
 	compact = false,
 	multiline = false,
 	autoFocus = false,
+	end,
 }: PanelControlProps) {
 	// A control the row's label names takes the field's display name, which the label
 	// holds only in its tooltip, as its description.
@@ -146,6 +149,7 @@ export function PanelControl({
 						className="text-muted-foreground text-sm"
 					>{t`Not set`}</span>
 				)}
+				{end !== undefined && <span className="ms-auto flex">{end}</span>}
 				{!readOnly && !required && text !== "" && (
 					<Button
 						type="button"
@@ -216,6 +220,9 @@ export function PanelControl({
 					!compact && "px-3",
 				)}
 			/>
+			{end !== undefined && (
+				<InputGroupAddon align="inline-end">{end}</InputGroupAddon>
+			)}
 		</InputGroup>
 	);
 }
