@@ -6272,6 +6272,7 @@ test("a formula written again under another name is not added twice", async () =
 	// Arrange
 	respond = tableAnswer;
 	serve([TABLE]);
+	server.use(getPreviewNetworkExpressionMockHandler());
 	await renderWithRouter({ initialLocation: PAGE });
 	const panel = await tableEditor();
 	await userEvent.click(
