@@ -14,6 +14,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_files import (
     is_laid_out_in_groups,
     list_group_files_holding,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_view import PART_VALUE_COUNT
 from tz_ps_models import SeriesIdentity
 
 _VALUES_FOR_ONE_FILE = TARGET_FILE_BYTES // BYTES_PER_VALUE
@@ -44,12 +45,11 @@ class TestHowManyFilesAPartitionIsWrittenAs:
     def test_no_partition_asks_for_more_files_than_it_holds_series(self) -> None:
         assert calculate_group_count(series_count=3, value_count=_VALUES_FOR_ONE_FILE * 40) == 3
 
-    def test_the_shipped_target_splits_a_european_network_into_many_files(self) -> None:
-        """The number is the shipped ``TARGET_FILE_BYTES``, not the formula: a save rewrites
-        each file that holds a changed series whole, so the count decides what a sheet
-        import costs. #3082 measured 32 MB, 8 MB, 4 MB and 1 MB to choose it, and a change
-        needs a new run of ``backend/ci_scripts/measure_series_save.py``."""
-        assert calculate_group_count(series_count=8_623, value_count=75_537_480) == 73
+    def test_the_shipped_target_leaves_a_group_of_the_mean_size_inside_one_part(self) -> None:
+        """A group of more than ``PART_VALUE_COUNT`` values is written as more than one
+        file, so a target above this bound stores a group of the mean size as a full file
+        and a small one."""
+        assert TARGET_FILE_BYTES <= PART_VALUE_COUNT * BYTES_PER_VALUE
 
 
 class TestWhichFileASeriesGoesIn:

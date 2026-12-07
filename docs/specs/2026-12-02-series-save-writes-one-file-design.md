@@ -34,14 +34,15 @@ component keeps its group when another component is added or renamed, while `gro
 stays the same, which is why the owner chose a hash over a name order (decision 2 of the
 issue).
 
-`group_count` comes from the partition's size, so each group holds about 32 MB:
+`group_count` comes from the partition's size, so each group holds about
+`TARGET_FILE_BYTES`:
 
 ```
 group_count = clamp(ceil(value_count * BYTES_PER_VALUE / TARGET_FILE_BYTES), 1, series_count)
 ```
 
 `BYTES_PER_VALUE` is 8, measured over the partitions this change writes. `TARGET_FILE_BYTES`
-was 32 MB, the middle of the 16 MB to 64 MB the owner asked for. #3082 lowered it to 8 MB,
+was 32 MB, the middle of the 16 MB to 64 MB the owner asked for. #3082 lowered it to 6 MB,
 and `docs/specs/2026-12-06-smaller-series-files-design.md` says why.
 
 `group_count` is a function of the partition's series count and its value count. A
@@ -55,11 +56,12 @@ reads the document, where a length is cheap to compare, and not the stored files
 
 A group's file is `group_{group}_of_{count}_{part}.parquet`, beside the partition's other
 files. The part number is there because a write holds one part of `PART_VALUE_COUNT`
-values, which is about 8 MB, so a group of 32 MB is written as about four files. The group,
-not the file, is the 16 MB to 64 MB unit the owner asked for, and the group is what a save
-carries or writes again. A part of 32 MB, one file for each group, costs 21.3 to 22.4 bytes
-of memory for each stored value, over the 20 bytes `test_warehouse_memory` allows, so the
-part stays as it is. The count is there because two counts give the same groups for
+values, which is about 8 MB, so a group larger than that is written as more than one file.
+At the 32 MB target of #2969 a group was about four files, and the group, not the file, was
+the 16 MB to 64 MB unit the owner asked for. #3082 lowered the target below one part, so a
+group of about the mean size is now one file; that document holds the measurement. The
+group is what a save carries or writes again, whichever it is. The count is there because
+two counts give the same groups for
 different series: a file written under one count holds other rows than the same group under
 another count, so a save reads the count from the name and carries no file of another
 count.
@@ -159,6 +161,7 @@ outside the hive layout, as before this change.
 - The git store still grows by the size of each rewritten file at each save, because a
   partition is stored uncompressed. Part 2 makes that file small.
 - The time to read a series. #2941 covers it.
-- A file is about 8 MB, not the 16 MB to 64 MB of a group, because a part bounds what a
-  write holds in memory. One file for each group needs a write that does not hold the
-  file's values at once.
+- A group of more than `PART_VALUE_COUNT` values is more than one file, because a part
+  bounds what a write holds in memory. Under #2969's 32 MB target that made a file about
+  8 MB and a group about four files. #3082 lowered the target below one part instead of
+  changing the write.

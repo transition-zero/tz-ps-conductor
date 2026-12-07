@@ -2,19 +2,24 @@
 
 Usage:
 
-- ``measure_series_save.py report <file> [--targets 32,4,1] [--generators 1,5,23,200]``
+- ``measure_series_save.py report <file> [--targets 32,6,4,1] [--generators 1,5,23,200]``
   runs ``run`` for each target in a child process of its own, and prints one Markdown
   report.
 - ``measure_series_save.py run <file> --target-megabytes M`` imports the file, saves each
   sheet, reads the four reads, and prints one JSON object.
 
-The target is ``_series_files.TARGET_FILE_BYTES``, the size a group's file is aimed at,
-which decides how many files a partition is split into and so how much a save rewrites.
-A child sets it before the import, because a partition is split at import.
+The target is ``_series_files.TARGET_FILE_BYTES``, the size a group is aimed at, which
+decides how many groups a partition is split into and so how much a save rewrites. A
+child sets it before the import, because a partition is split at import.
+
+``--import-megabytes`` imports under one target and saves under another, which measures
+the first save after a release changes the target: the stored group count is then not the
+count the new target asks for, so that save carries nothing.
 
 Each save sends whole series, as the Import a sheet dialog does, and changes
-``--changed-values`` of each. The save time is the library's, not an HTTP request's: it
-leaves out reading the body off the socket and nothing else.
+``--changed-values`` of each. Each time here is the library's, not an HTTP request's: it
+leaves out the HTTP layer. Each save is timed once, so a difference of a few hundred
+milliseconds between two targets says more about the machine's load than about the files.
 """
 
 from __future__ import annotations
@@ -59,7 +64,7 @@ _COMPONENT_TYPE = "Generator"
 _CHART_EXPRESSION = "sum(Generator.p_nom * Generator.p_max_pu)"
 """The available energy of every generator over the year: one number storage works out
 from every file of the partition."""
-_DEFAULT_TARGET_MEGABYTES = (32, 4, 1)
+_DEFAULT_TARGET_MEGABYTES = (32, 6, 4, 1)
 _DEFAULT_GENERATOR_COUNTS = (1, 5, 23, 200)
 _DEFAULT_CHANGED_VALUES = 3
 _DEFAULT_READ_REPEATS = 3
@@ -73,6 +78,7 @@ _READ_NAMES = ("one_series", "series_index", "chart_query", "older_version")
 class Save:
     generators: int
     changed_values: int
+    series_written: int
     seconds: float
     store_growth_bytes: int
     parquet_files_rewritten: int
@@ -82,6 +88,7 @@ class Save:
 @dataclass(frozen=True)
 class Partition:
     name: str
+    groups: int
     files: int
     bytes: int
 
@@ -89,9 +96,9 @@ class Partition:
 def main() -> None:
     arguments = _build_parser().parse_args()
     if arguments.command == "report":
-        print(build_report(arguments))  # noqa: T201
+        print(build_report(arguments))
         return
-    print(json.dumps(_measure(arguments), indent=2))  # noqa: T201
+    print(json.dumps(_measure(arguments), indent=2))
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -105,7 +112,7 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_shared_arguments(report)
     run = commands.add_parser("run")
     run.add_argument("file", type=Path)
-    run.add_argument("--target-megabytes", type=int, required=True)
+    run.add_argument("--target-megabytes", type=float, required=True)
     _add_shared_arguments(run)
     return parser
 
@@ -116,11 +123,14 @@ def _add_shared_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--changed-values", type=int, default=_DEFAULT_CHANGED_VALUES)
     parser.add_argument("--read-repeats", type=int, default=_DEFAULT_READ_REPEATS)
+    parser.add_argument("--import-megabytes", type=float, default=None)
 
 
 def build_report(arguments: argparse.Namespace) -> str:
-    targets = _parse_numbers(arguments.targets)
-    measured = {target: _measure_in_child(arguments, target) for target in targets}
+    measured = {}
+    for target in _parse_targets(arguments.targets):
+        found = _measure_in_child(arguments, target)
+        measured[_spell_target(found)] = found
     return "\n\n".join(
         [
             _build_partition_table(
@@ -132,15 +142,34 @@ def build_report(arguments: argparse.Namespace) -> str:
             _build_save_table(measured),
             _build_read_table(measured),
             _build_store_table(measured),
+            _build_answer_table(measured),
         ]
     )
 
 
-def _parse_numbers(given: str) -> tuple[int, ...]:
+def _parse_targets(given: str) -> tuple[float, ...]:
+    return tuple(float(one) for one in given.split(",") if one)
+
+
+def _parse_counts(given: str) -> tuple[int, ...]:
     return tuple(int(one) for one in given.split(",") if one)
 
 
-def _measure_in_child(arguments: argparse.Namespace, target: int) -> dict[str, Any]:
+def _spell_megabytes(count: float) -> str:
+    return f"{count:g} MB"
+
+
+def _spell_target(found: dict[str, Any]) -> str:
+    """The import's target as well, where it differs, because the first save under a new
+    target carries nothing."""
+    target = _spell_megabytes(found["target_megabytes"])
+    imported = found["import_megabytes"]
+    if imported == found["target_megabytes"]:
+        return target
+    return f"{_spell_megabytes(imported)} to {target}"
+
+
+def _measure_in_child(arguments: argparse.Namespace, target: float) -> dict[str, Any]:
     command = [
         sys.executable,
         str(Path(__file__).resolve()),
@@ -155,36 +184,45 @@ def _measure_in_child(arguments: argparse.Namespace, target: int) -> dict[str, A
         "--read-repeats",
         str(arguments.read_repeats),
     ]
+    if arguments.import_megabytes is not None:
+        command += ["--import-megabytes", str(arguments.import_megabytes)]
     finished = subprocess.run(command, capture_output=True, text=True, check=False)
     if finished.returncode != 0:
-        raise RuntimeError(f"{target} MB failed: {finished.stdout}\n{finished.stderr}")
+        raise RuntimeError(
+            f"{_spell_megabytes(target)} failed: {finished.stdout}\n{finished.stderr}"
+        )
     # Each child's own numbers reach the standard error stream, so a later failure keeps them.
     sys.stderr.write(finished.stdout)
     return dict(json.loads(finished.stdout))
 
 
-def _build_partition_table(measured: dict[int, dict[str, Any]], key: str, title: str) -> str:
-    rows = ["| Target | Partition | Files | Size | Mean file |", "| --- | --- | --- | --- | --- |"]
-    for target, found in measured.items():
+def _build_partition_table(measured: dict[str, dict[str, Any]], key: str, title: str) -> str:
+    rows = [
+        "| Target | Partition | Groups | Files | Size | Mean file |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for label, found in measured.items():
         for partition in found[key]:
             mean = partition["bytes"] / max(1, partition["files"])
             rows.append(
-                f"| {target} MB | `{partition['name']}` | {partition['files']} "
+                f"| {label} | `{partition['name']}` | {partition['groups']} "
+                f"| {partition['files']} "
                 f"| {_spell_bytes(partition['bytes'])} | {_spell_bytes(int(mean))} |"
             )
     return f"## {title}\n\n" + "\n".join(rows)
 
 
-def _build_save_table(measured: dict[int, dict[str, Any]]) -> str:
+def _build_save_table(measured: dict[str, dict[str, Any]]) -> str:
     rows = [
-        "| Target | Generators | Changed values | Time | Partition files rewritten "
-        "| Bytes rewritten | Store growth |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| Target | Generators | Changed values | Series written | Time "
+        "| Partition files written | Bytes written | Store growth |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
-    for target, found in measured.items():
+    for label, found in measured.items():
         for save in found["saves"]:
             rows.append(
-                f"| {target} MB | {save['generators']} | {save['changed_values']} "
+                f"| {label} | {save['generators']} | {save['changed_values']} "
+                f"| {save['series_written']} "
                 f"| {save['seconds']:.2f} s | {save['parquet_files_rewritten']} "
                 f"| {_spell_bytes(save['parquet_bytes_rewritten'])} "
                 f"| {_spell_bytes(save['store_growth_bytes'])} |"
@@ -192,8 +230,8 @@ def _build_save_table(measured: dict[int, dict[str, Any]]) -> str:
     return "## Each save\n\n" + "\n".join(rows)
 
 
-def _build_read_table(measured: dict[int, dict[str, Any]]) -> str:
-    header = "| Read | " + " | ".join(f"{target} MB" for target in measured) + " |"
+def _build_read_table(measured: dict[str, dict[str, Any]]) -> str:
+    header = "| Read | " + " | ".join(measured) + " |"
     rows = [header, "| --- " * (len(measured) + 1) + "|"]
     for name in _READ_NAMES:
         cells = " | ".join(_spell_read(found["reads"][name]) for found in measured.values())
@@ -201,18 +239,35 @@ def _build_read_table(measured: dict[int, dict[str, Any]]) -> str:
     return "## The four reads\n\n" + "\n".join(rows)
 
 
-def _build_store_table(measured: dict[int, dict[str, Any]]) -> str:
+def _build_store_table(measured: dict[str, dict[str, Any]]) -> str:
     rows = [
-        "| Target | Import | Store after the import | Store after every save |",
-        "| --- | --- | --- | --- |",
+        "| Target | Import | Store after the import | Store after every save "
+        "| The saves grew it by |",
+        "| --- | --- | --- | --- | --- |",
     ]
-    for target, found in measured.items():
+    for label, found in measured.items():
+        grown = found["store_after_saves_bytes"] - found["store_after_import_bytes"]
         rows.append(
-            f"| {target} MB | {found['import_seconds']:.1f} s "
+            f"| {label} | {found['import_seconds']:.1f} s "
             f"| {_spell_bytes(found['store_after_import_bytes'])} "
-            f"| {_spell_bytes(found['store_after_saves_bytes'])} |"
+            f"| {_spell_bytes(found['store_after_saves_bytes'])} "
+            f"| {_spell_bytes(grown)} |"
         )
     return "## The import and the git store\n\n" + "\n".join(rows)
+
+
+def _build_answer_table(measured: dict[str, dict[str, Any]]) -> str:
+    """Every target must answer the same numbers, or a smaller file lost a value."""
+    rows = [
+        "| Target | The chart's number | Values held | Series held |",
+        "| --- | --- | --- | --- |",
+    ]
+    for label, found in measured.items():
+        rows.append(
+            f"| {label} | {found['chart_number']} | {found['values_held']} "
+            f"| {found['generators_holding_the_series']} |"
+        )
+    return "## What each target answers\n\n" + "\n".join(rows)
 
 
 def _spell_read(read: dict[str, Any]) -> str:
@@ -226,25 +281,51 @@ def _spell_bytes(count: int) -> str:
 
 
 def _measure(arguments: argparse.Namespace) -> dict[str, Any]:
-    _series_files.TARGET_FILE_BYTES = arguments.target_megabytes * _MEGABYTE
-    counts = _parse_numbers(arguments.generators)
+    imported_at = _read_import_megabytes(arguments)
+    counts = _parse_counts(arguments.generators)
     with _open_project() as (project, warehouse, root):
+        _series_files.TARGET_FILE_BYTES = int(imported_at * _MEGABYTE)
         import_seconds = _time(lambda: _import_network(warehouse, arguments.file))
         after_import = _calculate_store_bytes(root)
         imported = _list_partitions(root)
+        _series_files.TARGET_FILE_BYTES = int(arguments.target_megabytes * _MEGABYTE)
         names = _list_generator_names(project)
         saves = _measure_saves(project, root, names, counts, arguments.changed_values)
+        after_saves = _calculate_store_bytes(root)
         return {
             "target_megabytes": arguments.target_megabytes,
+            "import_megabytes": imported_at,
             "generators_holding_the_series": len(names),
             "import_seconds": import_seconds,
             "partitions_after_import": [vars(one) for one in imported],
             "partitions_after_saves": [vars(one) for one in _list_partitions(root)],
             "store_after_import_bytes": after_import,
             "saves": [vars(one) for one in saves],
+            "store_after_saves_bytes": after_saves,
+            "chart_number": _read_chart_number(project),
+            "values_held": _calculate_values_held(project),
             "reads": _measure_reads(project, names, arguments.read_repeats),
-            "store_after_saves_bytes": _calculate_store_bytes(root),
         }
+
+
+def _read_import_megabytes(arguments: argparse.Namespace) -> float:
+    given = arguments.import_megabytes
+    return float(arguments.target_megabytes if given is None else given)
+
+
+def _read_chart_number(project: Project) -> float | str:
+    """One number storage works out from every file of the partition, so two targets that
+    answer the same number hold the same values."""
+    try:
+        answered = project.read_grouped_values(_NETWORK, _build_query())
+    except Exception as refusal:
+        return _spell_refusal(refusal)
+    return float(answered.series[0].values[0] or 0.0)
+
+
+def _calculate_values_held(project: Project) -> int:
+    index = project.get_series_index(_NETWORK, url_tokens=(_URL_TOKEN,), attributes=(_ATTRIBUTE,))
+    return sum(series.length for series in index.series)
 
 
 @contextmanager
@@ -319,18 +400,27 @@ def _measure_one_save(
 ) -> Save:
     before_commit = _read_current_commit(root)
     before_bytes = _calculate_store_bytes(root)
-    seconds = _time(lambda: project.write_series(_NETWORK, [body], title="sheet"))
+    written: list[int] = []
+    seconds = _time(lambda: written.append(_write_sheet(project, body)))
     after_commit = _read_current_commit(root)
-    rewritten = _list_rewritten_files(root, before_commit, after_commit)
+    rewritten = _list_written_files(root, before_commit, after_commit)
     sizes = _read_blob_sizes(root, after_commit)
     return Save(
         generators=count,
         changed_values=count * changed_values,
+        series_written=written[0],
         seconds=seconds,
         store_growth_bytes=_calculate_store_bytes(root) - before_bytes,
         parquet_files_rewritten=len(rewritten),
         parquet_bytes_rewritten=sum(sizes.get(path, 0) for path in rewritten),
     )
+
+
+def _write_sheet(project: Project, body: bytes) -> int:
+    """The count of series the save reports as changed, so the report states what the save
+    did and not what it was given."""
+    summary = project.write_series(_NETWORK, [body], title="sheet")
+    return len(summary.changed)
 
 
 def _measure_reads(
@@ -373,16 +463,19 @@ def _time(work: Callable[[], Any]) -> float:
 
 
 def _time_or_report(work: Callable[[], Any], repeats: int) -> dict[str, Any]:
-    """The median of ``repeats`` runs, because one run of a read of a few hundred
-    milliseconds says more about the machine's load than about the files. A read that fails
-    leaves its reason in the report, so one refusal does not cost the whole run."""
-    times = []
+    """The median of ``repeats`` runs. A read that fails leaves its reason in the report, so
+    one refusal does not cost the whole run."""
+    times: list[float] = []
     for _ in range(repeats):
         started = time.perf_counter()
         try:
             work()
         except Exception as refusal:
-            return {"seconds": time.perf_counter() - started, "error": _spell_refusal(refusal)}
+            return {
+                "seconds": time.perf_counter() - started,
+                "error": _spell_refusal(refusal),
+                "runs": times,
+            }
         times.append(time.perf_counter() - started)
     return {"seconds": statistics.median(times), "error": None, "runs": times}
 
@@ -393,14 +486,24 @@ def _spell_refusal(refusal: Exception) -> str:
 
 def _list_partitions(root: Path) -> list[Partition]:
     sizes = _read_blob_sizes(root, _read_current_commit(root))
-    found: dict[str, Partition] = {}
+    files: dict[str, int] = {}
+    bytes_held: dict[str, int] = {}
+    groups: dict[str, set[int]] = {}
     for path, size in sizes.items():
         matched = _PARTITION.search(path)
         if matched is None:
             continue
-        held = found.get(matched.group(1), Partition(matched.group(1), 0, 0))
-        found[matched.group(1)] = Partition(held.name, held.files + 1, held.bytes + size)
-    return sorted(found.values(), key=lambda one: one.bytes, reverse=True)
+        name = matched.group(1)
+        files[name] = files.get(name, 0) + 1
+        bytes_held[name] = bytes_held.get(name, 0) + size
+        found = _series_files.find_group_file(matched.group(2))
+        if found is not None:
+            groups.setdefault(name, set()).add(found.group)
+    partitions = [
+        Partition(name, len(groups.get(name, ())), count, bytes_held[name])
+        for name, count in files.items()
+    ]
+    return sorted(partitions, key=lambda one: one.bytes, reverse=True)
 
 
 def _read_blob_sizes(root: Path, commit: str) -> dict[str, int]:
@@ -413,10 +516,20 @@ def _read_blob_sizes(root: Path, commit: str) -> dict[str, int]:
     return sizes
 
 
-def _list_rewritten_files(root: Path, before: str, after: str) -> list[str]:
-    """The partition files alone. The network document changes at every save, whatever it
-    changes, so it is not what this measures."""
-    output = _run_git(root, "diff-tree", "-r", "--name-only", "--no-commit-id", before, after)
+def _list_written_files(root: Path, before: str, after: str) -> list[str]:
+    """The partition files the save added or changed. The network document changes at every
+    save, whatever it changes, so it is not what this measures, and a deleted file is not a
+    written one: a save can store a group as fewer files than the import did."""
+    output = _run_git(
+        root,
+        "diff-tree",
+        "-r",
+        "--name-only",
+        "--no-commit-id",
+        "--diff-filter=AM",
+        before,
+        after,
+    )
     found = (line.strip() for line in output.splitlines() if line.strip())
     return [path for path in found if _PARTITION.search(path) is not None]
 
