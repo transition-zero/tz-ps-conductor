@@ -91,7 +91,6 @@ export interface MeasureSeries {
 	// The row's value under each of `keys`; none is null, as a filter cannot pick a gap.
 	group: readonly string[];
 	filters: StatisticsFilters;
-	// The row's group, as words.
 	name: string;
 }
 
@@ -176,7 +175,6 @@ export function cardGroupings(measureKeys: readonly string[]) {
 	return [...new Set([first, BY_COMPONENT_TYPE, ...measureKeys])];
 }
 
-/** The card's groupings, and Component after Component type, which the card's short table leaves out. */
 export function tabGroupings(measureKeys: readonly string[]) {
 	const first = grouping(measureKeys, undefined);
 	return [...new Set([first, BY_COMPONENT_TYPE, BY_COMPONENT, ...measureKeys])];

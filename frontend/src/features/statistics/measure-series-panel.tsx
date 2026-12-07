@@ -20,16 +20,20 @@ import {
 	measureSeriesQueryOptions,
 	measuresComputing,
 } from "@/features/statistics/utils";
+import { cn } from "@/lib/utils";
 import { Download } from "@/ui/icons";
 
 export interface MeasureSeriesPanelProps {
 	series: MeasureSeries;
+	// The table is read again under new filters, which the series will follow.
+	stale?: boolean;
 	headingId: string;
 	onClose: () => void;
 }
 
 export function MeasureSeriesPanel({
 	series,
+	stale = false,
 	headingId,
 	onClose,
 }: MeasureSeriesPanelProps) {
@@ -71,8 +75,10 @@ export function MeasureSeriesPanel({
 		values !== undefined &&
 		statistics !== undefined &&
 		chartSeries !== undefined;
+	const busy = stale || read.isPlaceholderData;
 	const computing =
 		read.isPending ||
+		busy ||
 		(!shown && measuresComputing(read.data, read.error, measure));
 	const download = () => {
 		grid.current?.exportCsv({
@@ -98,7 +104,8 @@ export function MeasureSeriesPanel({
 				headingId={headingId}
 				onClose={onClose}
 				actions={
-					shown && (
+					shown &&
+					!busy && (
 						<TooltipButton
 							type="button"
 							variant="ghost"
@@ -115,7 +122,13 @@ export function MeasureSeriesPanel({
 			<span role="status" className="sr-only">
 				{computing ? t`Reading the series…` : ""}
 			</span>
-			<div className="flex min-h-0 flex-1 flex-col">
+			<div
+				aria-busy={busy}
+				className={cn(
+					"flex min-h-0 flex-1 flex-col transition-opacity",
+					busy && "opacity-60",
+				)}
+			>
 				{read.isError ? (
 					<div className="px-4 py-3.5">
 						<SeriesPanelFailed

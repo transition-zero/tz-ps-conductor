@@ -1413,6 +1413,61 @@ test.each([
 	},
 );
 
+test("an address naming a series under a grouping the framework does not offer opens no panel, and the address takes the grouping shown", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads(OVER_TIME);
+	const series = encodeURIComponent(
+		JSON.stringify({ measure: "supply", row: ["wind"] }),
+	);
+
+	// Act
+	const { router } = await open(
+		`${NETWORK}/statistics?group=bus0&series=${series}`,
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ group: "carrier" }),
+	);
+	expect(screen.queryByRole("region", { name: "wind" })).toBeNull();
+});
+
+test("while the table is read again under new filters, the open series offers no download, whose values would be the last filters'", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	setUpPypsa();
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	server.use(
+		getQueryRunMeasuresMockHandler(async ({ request }) => {
+			const query = (await request.json()) as MeasureQuery;
+			if (query.filters?.bus !== undefined && !query.over_time) await held;
+			return OVER_TIME(query);
+		}),
+	);
+	await open(`${NETWORK}/statistics?group=carrier`);
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Supply of wind over time" }),
+	);
+	const panel = within(await screen.findByRole("region", { name: "wind" }));
+	await panel.findByRole("button", { name: "Download CSV" });
+
+	// Act
+	await choose("bus", "Z1");
+
+	// Assert
+	await waitFor(() =>
+		expect(panel.queryByRole("button", { name: "Download CSV" })).toBeNull(),
+	);
+	release();
+	expect(
+		await panel.findByRole("button", { name: "Download CSV" }),
+	).toBeVisible();
+});
+
 test("an address naming a series still worked out from the solve opens its panel once it is", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });

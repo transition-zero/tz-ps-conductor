@@ -179,6 +179,7 @@ function StatisticsTabBuiltIn({
 	const built = useBuiltInStatistics(network, { group, filters });
 	const ready = built.stage === "ready" ? built : undefined;
 	const grid = useRef<DataGridHandle>(null);
+	const groupBy = useRef<HTMLDivElement>(null);
 	const readOnly = useReadOnlyVersion();
 	const version =
 		earlier && readOnly !== null ? `-v${readOnly.version_number}` : "";
@@ -215,7 +216,13 @@ function StatisticsTabBuiltIn({
 				filters={filters}
 				onFiltersChange={setFilters}
 				grid={grid}
+				askedGroup={group}
 				series={series}
+				onFocusLost={() =>
+					groupBy.current
+						?.querySelector<HTMLElement>('[aria-pressed="true"]')
+						?.focus()
+				}
 				onSeriesChange={(next, replace) =>
 					onSeriesChange({ group: built.shown, series: next }, replace)
 				}
@@ -234,6 +241,7 @@ function StatisticsTabBuiltIn({
 								{t`Group by`}
 							</span>
 							<ToggleGroup
+								ref={groupBy}
 								size="xs"
 								className="max-w-full flex-wrap"
 								aria-label={t`Group by`}
@@ -284,7 +292,9 @@ function StatisticsTabTable({
 	filters,
 	onFiltersChange,
 	grid,
+	askedGroup,
 	series,
+	onFocusLost,
 	onSeriesChange,
 }: {
 	network: Network;
@@ -293,7 +303,11 @@ function StatisticsTabTable({
 	filters: StatisticsFilters;
 	onFiltersChange: Dispatch<SetStateAction<StatisticsFilters>>;
 	grid: RefObject<DataGridHandle | null>;
+	// The grouping the address asks for, which a series was opened under; the one shown
+	// differs where the framework does not offer it.
+	askedGroup: string | undefined;
 	series: StatisticsSeriesSearch | undefined;
+	onFocusLost: () => void;
 	onSeriesChange: (
 		series: StatisticsSeriesSearch | undefined,
 		replace?: boolean,
@@ -302,7 +316,10 @@ function StatisticsTabTable({
 	const { t, i18n } = useLingui();
 	const keys = groupKeys(shown);
 	const unit =
-		view.kind === "table" && !updating && series !== undefined
+		view.kind === "table" &&
+		!updating &&
+		series !== undefined &&
+		askedGroup === shown
 			? seriesUnit(view.measures, keys, series)
 			: undefined;
 	const resolved: MeasureSeries | undefined =
@@ -356,7 +373,8 @@ function StatisticsTabTable({
 			const rowId = JSON.stringify(series.row);
 			if (grid.current?.isShown(rowId) === true)
 				setFocusCell({ rowId, colId: measureColumnId(series.measure) });
-			else grid.current?.focus();
+			else if (grid.current?.hasShownRows() === true) grid.current.focus();
+			else onFocusLost();
 		}
 		onSeriesChange(undefined);
 	};
@@ -430,6 +448,7 @@ function StatisticsTabTable({
 								<MeasureSeriesPanel
 									key={openedKey}
 									series={opened}
+									stale={updating}
 									headingId={panelHeading}
 									onClose={close}
 								/>

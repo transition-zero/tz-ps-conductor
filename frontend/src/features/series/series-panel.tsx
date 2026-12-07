@@ -791,7 +791,6 @@ export interface SeriesPanelContentProps {
 	problems?: (goTo: (index: number) => void) => ReactNode;
 }
 
-/** The statistics, the chart and the values of one series, the chart steering the grid. */
 export function SeriesPanelContent({
 	title,
 	field,
