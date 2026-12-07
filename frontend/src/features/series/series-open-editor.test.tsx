@@ -230,7 +230,7 @@ test("emptying the Name box drops the one-component filter", async () => {
 	expect(box).toHaveValue("");
 });
 
-test("Clear filters empties the Name box a one-component page filled", async () => {
+test("Clear empties the Name box a one-component page filled", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	const { router } = await renderWithRouter({
@@ -240,7 +240,7 @@ test("Clear filters empties the Name box a one-component page filled", async () 
 	await waitFor(() => expect(box).toHaveValue("G2"));
 
 	// Act
-	await user.click(screen.getByRole("button", { name: "Clear filters" }));
+	await user.click(screen.getByRole("button", { name: "Clear" }));
 
 	// Assert
 	await waitFor(() =>

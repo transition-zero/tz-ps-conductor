@@ -669,7 +669,7 @@ export function SeriesPage({
 					/>
 				)}
 			</div>
-			<div className="flex flex-wrap items-end gap-3">
+			<div className="flex flex-wrap items-center gap-3">
 				<SeriesPageFilters
 					noun={noun}
 					filters={filters}
@@ -677,15 +677,10 @@ export function SeriesPage({
 					seriesFilter={!output}
 					onChange={refine}
 				/>
-				<span className="flex-1" />
-				{loaded && (
+				{loaded && matched.length > 0 && (
 					<SeriesPagePager
-						noun={noun}
 						page={page}
 						matched={matched.length}
-						holding={
-							output ? undefined : matched.filter((row) => holds(row)).length
-						}
 						onPage={(next) =>
 							go({ ...search, page: next > 1 ? next : undefined })
 						}
@@ -855,62 +850,39 @@ function SeriesPageShown({
 }
 
 function SeriesPagePager({
-	noun,
 	page,
 	matched,
-	holding,
 	onPage,
 }: {
-	noun: string;
 	page: SetPage;
 	matched: number;
-	// Left out for an output, which every component holds.
-	holding: number | undefined;
 	onPage: (page: number) => void;
 }) {
 	const { t, i18n } = useLingui();
-	const label = noun.charAt(0).toUpperCase() + noun.slice(1);
 	const first = i18n.number(page.first + 1);
 	const last = i18n.number(page.first + page.rows.length);
 	const of = i18n.number(matched);
-	const range = t`${label} ${first} to ${last} of ${of}`;
-	const summary =
-		matched === 0
-			? t`No ${noun} match`
-			: holding === undefined
-				? range
-				: plural(holding, {
-						one: `${range} · # holds a series`,
-						other: `${range} · # hold a series`,
-					});
 	return (
-		<div className="flex items-center gap-2.5 text-foreground-secondary text-sm">
-			<span>{summary}</span>
-			{page.pages > 1 && (
-				<>
-					<Button
-						variant="outline"
-						size="icon-sm"
-						aria-label={t`Previous page`}
-						disabled={page.page === 1}
-						onClick={() => onPage(page.page - 1)}
-					>
-						<ChevronLeft />
-					</Button>
-					<span>
-						{t`Page ${i18n.number(page.page)} of ${i18n.number(page.pages)}`}
-					</span>
-					<Button
-						variant="outline"
-						size="icon-sm"
-						aria-label={t`Next page`}
-						disabled={page.page === page.pages}
-						onClick={() => onPage(page.page + 1)}
-					>
-						<ChevronRight />
-					</Button>
-				</>
-			)}
+		<div className="flex items-center gap-1.5 text-foreground-secondary text-sm">
+			<span className="me-1 tabular-nums">{t`${first}–${last} of ${of}`}</span>
+			<Button
+				variant="outline"
+				size="icon-sm"
+				aria-label={t`Previous page`}
+				disabled={page.page === 1}
+				onClick={() => onPage(page.page - 1)}
+			>
+				<ChevronLeft />
+			</Button>
+			<Button
+				variant="outline"
+				size="icon-sm"
+				aria-label={t`Next page`}
+				disabled={page.page === page.pages}
+				onClick={() => onPage(page.page + 1)}
+			>
+				<ChevronRight />
+			</Button>
 		</div>
 	);
 }
