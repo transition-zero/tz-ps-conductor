@@ -13,6 +13,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
+	getListAllNetworksQueryKey,
 	getListNetworksQueryKey,
 	getListNetworksQueryOptions,
 	getListNetworkVersionsQueryKey,
@@ -316,8 +317,8 @@ test("renaming in place lands on the new name's URL", async () => {
 	expect(screen.getByText("Network renamed")).toBeVisible();
 });
 
-// A rename answers the new summary, as the server does, so a list that reads again
-// names the network as it is now.
+// Renames the summary too, as the server does, so a list that reads again names the
+// network as it is now.
 function renameSucceeds() {
 	const sent: Sent[] = [];
 	server.use(
@@ -397,16 +398,20 @@ test("a rename names the network under its new name in Home's Networks list", as
 	expect(screen.queryByRole("link", { name: "zonal" })).toBeNull();
 });
 
-test("a list read in flight when a rename lands does not name the network as it was", async () => {
+test("a list read in flight over a rename does not name the network as it was", async () => {
 	// Arrange
 	renameSucceeds();
 	let answer = () => {};
 	const held = new Promise<void>((resolve) => {
 		answer = resolve;
 	});
+	// The page the server held when the read started, which it answers after the rename.
+	const asRead = page(summaries);
+	let reads = 0;
 	server.use(
 		getListNetworksMockHandler(async () => {
-			const asRead = page(summaries);
+			reads += 1;
+			if (reads > 1) return page(summaries);
 			await held;
 			return asRead;
 		}),
@@ -426,6 +431,32 @@ test("a list read in flight when a rename lands does not name the network as it 
 	const list = await openTheNetworkSwitcher("zonal-2030");
 	expect(list.getByText("zonal-2030")).toBeVisible();
 	expect(list.queryByText("zonal")).toBeNull();
+});
+
+test("a rename names the network in the copy panel's paged read", async () => {
+	// Arrange
+	renameSucceeds();
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	// The copy panel reads every network a page at a time, under the same path.
+	const paged = [...getListAllNetworksQueryKey({ limit: 20 }), "pages"];
+	queryClient.setQueryData(paged, {
+		pages: [page(summaries)],
+		pageParams: [0],
+	});
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(await screen.findByText("Network renamed")).toBeVisible();
+	expect(
+		queryClient
+			.getQueryData<{ pages: { items: { name: string }[] }[] }>(paged)
+			?.pages.flatMap((one) => one.items.map((item) => item.name)),
+	).toContain("zonal-2030");
+	const list = await openTheNetworkSwitcher("zonal-2030");
+	expect(list.getByText("zonal-2030")).toBeVisible();
 });
 
 test("the network crumb names the new name while the rename is saved", async () => {

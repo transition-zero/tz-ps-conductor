@@ -16,6 +16,7 @@ import {
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import { stemOf } from "@/features/networks/utils";
 import { problemOf } from "@/lib/errors";
+import { queryAgainIfCancelled } from "@/lib/query-client";
 import { toast } from "@/ui/toast";
 
 export type QueuedFile = {
@@ -95,15 +96,13 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 			);
 		} catch (error) {
 			if (!(error instanceof ApiError && error.status === 409)) throw error;
-			const held = await job.queryClient
-				.fetchQuery({
-					...getListNetworksQueryOptions(job.project),
-					staleTime: 0,
-				})
-				.then(
-					(networks) => networks.items.map((network) => network.name),
-					() => [],
-				);
+			const held = await queryAgainIfCancelled(job.queryClient, {
+				...getListNetworksQueryOptions(job.project),
+				staleTime: 0,
+			}).then(
+				(networks) => networks.items.map((network) => network.name),
+				() => [],
+			);
 			const { rows, kept } = get();
 			const others = [
 				...rows.flatMap((each) => each.name ?? []),

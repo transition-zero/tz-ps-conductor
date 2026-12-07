@@ -17,7 +17,7 @@ import {
 	getListProjectsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
@@ -109,8 +109,40 @@ test("renaming a network updates its row and says so", async () => {
 		name: "base",
 		data: { name: "base 2030" },
 	});
-	expect(screen.getByText("Renamed to base 2030")).toBeVisible();
-	expect(screen.queryByRole("dialog", { name: "Rename network" })).toBeNull();
+	expect(await screen.findByText("Renamed to base 2030")).toBeVisible();
+	// The row reads the new name before the draft moves and the dialog closes.
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Rename network" })).toBeNull(),
+	);
+});
+
+test("renaming a network from its menu names it in the row at once", async () => {
+	// Arrange
+	server.use(
+		getUpdateNetworkMockHandler(async () => {
+			networks = [network("base 2030")];
+			return getGetNetworkResponseMock({ name: "base 2030" });
+		}),
+	);
+	const section = await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	// The listing stops answering, so only what the rename writes into the cache can
+	// name the network.
+	server.use(http.get("*/networks", () => delay("infinite")));
+
+	// Act
+	const name = dialog.getByLabelText("Name");
+	await userEvent.clear(name);
+	await userEvent.type(name, "base 2030{Enter}");
+
+	// Assert
+	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
+	// The grid keeps the renamed row's own link for a tick after the rows change.
+	await waitFor(() =>
+		expect(section.queryByRole("link", { name: "base" })).toBeNull(),
+	);
 });
 
 test("renaming a network from its menu takes its draft to the new name", async () => {
@@ -196,7 +228,10 @@ test("a rename holds its dialog open until the server accepts it, then renames t
 	answer();
 	expect(await screen.findByText("Renamed to base 2030")).toBeVisible();
 	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
-	expect(screen.queryByRole("dialog", { name: "Rename network" })).toBeNull();
+	// The row reads the new name before the dialog closes.
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Rename network" })).toBeNull(),
+	);
 	expect(requests).toBe(1);
 });
 

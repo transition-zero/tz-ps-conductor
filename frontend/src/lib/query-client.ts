@@ -92,15 +92,34 @@ export function invalidateUnder(queryClient: QueryClient, path: string) {
 	});
 }
 
+type ListPage<T> = { items: T[]; total?: number };
+
+/** Applies `update` to each cached page of `path`, an infinite read's pages included. */
+function updateListPages<T>(
+	queryClient: QueryClient,
+	path: string,
+	update: (page: ListPage<T>) => ListPage<T>,
+) {
+	queryClient.setQueriesData<
+		ListPage<T> | { pages: ListPage<T>[]; pageParams: unknown[] }
+	>({ predicate: ({ queryKey: [key] }) => key === path }, (cached) => {
+		if (!cached) return cached;
+		if ("pages" in cached)
+			return { ...cached, pages: cached.pages.map(update) };
+		if (!cached.items) return cached;
+		return update(cached);
+	});
+}
+
 export function updateListItems<T>(
 	queryClient: QueryClient,
 	path: string,
 	update: (item: T) => T,
 ) {
-	queryClient.setQueriesData<{ items: T[] }>(
-		{ predicate: ({ queryKey: [key] }) => key === path },
-		(page) => page && { ...page, items: page.items.map(update) },
-	);
+	updateListPages<T>(queryClient, path, (page) => ({
+		...page,
+		items: page.items.map(update),
+	}));
 }
 
 export function removeListItems<T>(
@@ -108,7 +127,9 @@ export function removeListItems<T>(
 	path: string,
 	match: (item: T) => boolean,
 ) {
-	queryClient.setQueriesData<{ items: T[]; total?: number }>(
+	// A shorter page moves the offset of each page after it, so an infinite read keeps
+	// its pages and reads them again.
+	queryClient.setQueriesData<ListPage<T>>(
 		{ predicate: ({ queryKey: [key] }) => key === path },
 		(page) => {
 			if (!page?.items) return page;

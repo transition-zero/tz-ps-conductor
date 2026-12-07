@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
 	getGetNetworkQueryKey,
+	getListNetworksQueryKey,
 	useDeleteNetwork,
 	useUpdateNetwork,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -15,6 +16,7 @@ import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { ExportMenuItems } from "@/features/networks/export-menu-items";
+import { renameInLists } from "@/features/networks/rename-in-lists";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
@@ -68,6 +70,14 @@ export function NetworkMenu({
 	const refresh = useRefreshLists();
 	const { project, name } = network;
 
+	// `refresh` leaves out the project's own list of networks.
+	const refreshEveryList = () => {
+		void queryClient.invalidateQueries({
+			queryKey: getListNetworksQueryKey(project),
+		});
+		void refresh();
+	};
+
 	const rename = async (to: string) => {
 		let renamed: string;
 		try {
@@ -75,17 +85,19 @@ export function NetworkMenu({
 				await updateNetwork.mutateAsync({ project, name, data: { name: to } })
 			).name;
 		} catch (error) {
-			void refresh();
+			refreshEveryList();
 			return (
 				problemOf(error)?.detail ?? t`Could not rename the network. Try again.`
 			);
 		}
+		await renameInLists(queryClient, { project, from: name, to: renamed });
 		await moveDraftOnRename(project, name, renamed);
+		removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 		queryClient.removeQueries({
 			queryKey: getListRunsQueryKey({ project, network: name }),
 		});
 		toast.add({ title: t`Renamed to ${to}`, type: "success" });
-		void refresh();
+		refreshEveryList();
 	};
 
 	const remove = async () => {

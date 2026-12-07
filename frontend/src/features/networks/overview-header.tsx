@@ -1,15 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
-import {
-	type QueryClient,
-	useQuery,
-	useQueryClient,
-} from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
-import type {
-	Network,
-	NetworkSummary,
-} from "@tz-ps-conductor/sdk/generated/model";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
 	getListAllNetworksQueryKey,
@@ -27,6 +20,7 @@ import {
 } from "react";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { nameRefusal } from "@/features/forms/names";
+import { renameInLists } from "@/features/networks/rename-in-lists";
 import {
 	type Refusal,
 	useGuardedEdit,
@@ -34,7 +28,7 @@ import {
 import { useRenameNetwork } from "@/features/networks/use-rename-network";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { useFollowRename } from "@/lib/follow-rename";
-import { removePath, updateListItems } from "@/lib/query-client";
+import { removePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	Editable,
@@ -43,31 +37,6 @@ import {
 	EditableTextarea,
 } from "@/ui/editable";
 import { toast } from "@/ui/toast";
-
-/**
- * Names the renamed network in every cached listing, so each one reads the new name
- * before its own read answers again.
- */
-async function nameTheRenamedInLists(
-	queryClient: QueryClient,
-	{ project, from, to }: { project: string; from: string; to: string },
-) {
-	const paths = [
-		getListAllNetworksQueryKey()[0],
-		getListNetworksQueryKey(project)[0],
-	];
-	// A read in flight answers the old name, and holds it, because the entry it lands
-	// in is no longer stale.
-	await Promise.all(
-		paths.map((path) => queryClient.cancelQueries({ queryKey: [path] })),
-	);
-	for (const path of paths)
-		updateListItems<NetworkSummary>(queryClient, path, (item) =>
-			item.project === project && item.name === from
-				? { ...item, name: to }
-				: item,
-		);
-}
 
 export function OverviewHeader({
 	network,
@@ -128,9 +97,10 @@ export function OverviewHeader({
 			throw new Error(refused);
 		}
 		const { beginSave, endSave } = useRenameNetwork.getState();
-		beginSave({ project, from: name, to });
-		// The crumb reads the saved name until this clears, so it clears after the
-		// navigation, once the URL carries the new name itself.
+		const saving = { project, from: name, to };
+		beginSave(saving);
+		// Cleared after the navigation, so the crumb reads the saved name until the URL
+		// carries it.
 		try {
 			const renamed = await title.save({ name: to }, (error) =>
 				refusalOf(error, t`Could not rename the network. Try again.`, to),
@@ -141,7 +111,7 @@ export function OverviewHeader({
 				renamed,
 			);
 			setTyped(undefined);
-			await nameTheRenamedInLists(queryClient, {
+			await renameInLists(queryClient, {
 				project,
 				from: name,
 				to: renamed.name,
@@ -165,7 +135,7 @@ export function OverviewHeader({
 			])
 				void queryClient.invalidateQueries({ queryKey });
 		} finally {
-			endSave();
+			endSave(saving);
 		}
 	};
 

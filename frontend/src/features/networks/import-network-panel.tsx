@@ -64,6 +64,7 @@ import {
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { problemOf } from "@/lib/errors";
+import { queryAgainIfCancelled } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { DialogFooter, DialogHeader, DialogTitle } from "@/ui/dialog";
@@ -237,15 +238,13 @@ function TrackedImport({
 		} else if (imported.status === "failed") {
 			const names: Promise<string[]> =
 				imported.failure_reason === "network-exists"
-					? queryClient
-							.fetchQuery({
-								...getListNetworksQueryOptions(imported.project),
-								staleTime: 0,
-							})
-							.then(
-								(networks) => networks.items.map((network) => network.name),
-								() => [],
-							)
+					? queryAgainIfCancelled(queryClient, {
+							...getListNetworksQueryOptions(imported.project),
+							staleTime: 0,
+						}).then(
+							(networks) => networks.items.map((network) => network.name),
+							() => [],
+						)
 					: Promise.resolve([]);
 			void names.then((names) => {
 				const action = failureAction(
