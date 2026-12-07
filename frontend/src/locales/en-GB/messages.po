@@ -9169,10 +9169,12 @@ msgid "The component can no longer open this series."
 msgstr "The component can no longer open this series."
 
 #: src/features/components/components-page.tsx
+#: src/features/inspector/component-inspector.tsx
 msgid "The component can no longer take a series."
 msgstr "The component can no longer take a series."
 
 #: src/features/components/components-page.tsx
+#: src/features/inspector/component-inspector.tsx
 msgid "The component is no longer available."
 msgstr "The component is no longer available."
 
@@ -9586,6 +9588,7 @@ msgid "The series does not run along this network's time axis."
 msgstr "The series does not run along this network's time axis."
 
 #: src/features/components/components-page.tsx
+#: src/features/inspector/component-inspector.tsx
 msgid "The series was not added"
 msgstr "The series was not added"
 
