@@ -14,6 +14,7 @@ import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { resetPath } from "@/lib/query-client";
 import { mapHandlers, networkMap } from "@/test/network-map";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -46,6 +47,7 @@ const BUSES = {
 } as const;
 
 beforeEach(() => {
+	overviewReads();
 	server.use(
 		getListFrameworkComponentTypesMockHandler({ items: [BUSES] }),
 		getGetFrameworkComponentTypeMockHandler({
