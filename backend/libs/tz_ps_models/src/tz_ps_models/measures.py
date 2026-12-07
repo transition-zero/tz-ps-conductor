@@ -1,8 +1,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from tz_ps_models.run_result import Dimension
+
+
+class OnceCharge(NamedTuple):
+    """The attributes that hold how many events a timestep has, and what each one costs.
+    A variable is read through its ``solved_name``."""
+
+    event: str
+    cost: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -21,15 +30,17 @@ class Measure:
     """A value is never converted; a client scales it for display."""
     is_over_time: bool
     is_money: bool = False
-    """Weighted over time as the objective is, rather than as energy."""
+    """Weighted over time by ``Framework.money_weighting_name``, rather than as energy."""
     is_per_component: bool = True
     """False for one number for the whole run."""
     component_types: frozenset[str] | None = None
     """The types a measure has rows of, such as a price only buses have; None for every
     type. A client lists the measure only on the types named."""
-    grids_read_in_mean: int | None = None
-    """How many grids of one value per component and timestep a mean over time of it
-    reads, where that is more than the one grid of the measure itself."""
+    once_charges: tuple[OnceCharge, ...] = ()
+    """The part of a measure over time charged once for each event, however many hours its
+    snapshot stands for. The solver stores that part unweighted, and a mean over time
+    divides it by the number of values it reads, unweighted. A component type that lacks
+    either attribute charges none."""
 
     @property
     def arguments(self) -> tuple[str, ...]:
@@ -55,7 +66,7 @@ class Measure:
             "component_types": (
                 None if self.component_types is None else sorted(self.component_types)
             ),
-            "grids_read_in_mean": self.grids_read_in_mean,
+            "once_charges": [charge._asdict() for charge in self.once_charges],
         }
 
 

@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from typing import Protocol
 
 import numpy as np
-from tz_ps_models import DivisionByZeroError, Framework, Measure
+from tz_ps_models import DivisionByZeroError, Framework, Measure, OnceCharge
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
@@ -56,18 +56,6 @@ from tz_ps_expressions._tree import (
     Operation,
     Operator,
 )
-
-SOLVED_SUFFIX = "_opt"
-
-OBJECTIVE_WEIGHTING = "objective"
-PRICE = ("Bus", "marginal_price")
-"""A bus's price, like money, is averaged over time by the objective weighting, and every
-other value by the weighting that counts energy."""
-_OPEX = "opex"
-_ONCE_COSTS = (("start_up", "start_up_cost"), ("shut_down", "shut_down_cost"))
-"""Each event and its cost. A start-up or a shut-down is charged once, however many hours
-its snapshot stands for, so the solve stores that part of ``opex`` unweighted, and a mean
-of ``opex`` divides it by the number of snapshots."""
 
 
 @dataclass(frozen=True)
@@ -419,11 +407,6 @@ class _Calculation:
         facts = source.find_attribute(owner, attribute)
         assert facts is not None
         values, is_held = source.read_values(owner, attribute, targets, facts.is_over_time)
-        weighting = (
-            OBJECTIVE_WEIGHTING
-            if (owner, attribute) == PRICE
-            else self._source.energy_weighting_name
-        )
         cells = Cells(
             values,
             is_held,
@@ -431,7 +414,7 @@ class _Calculation:
             (node.component_type,) * len(names),
             facts.is_over_time,
             0 if facts.is_over_time else None,
-            self._build_weighting(weighting) if facts.is_over_time else None,
+            self._build_weighting(is_money=facts.is_money) if facts.is_over_time else None,
         )
         return _build_one_name(cells) if is_one_name(node.filters) else cells
 
@@ -486,18 +469,17 @@ class _Calculation:
         if not cells.has_time:
             return cells
         energy = self._build_energy(cells, is_money=measure.is_money)
-        if name != _OPEX or not self._is_in_mean:
+        if not measure.once_charges or not self._is_in_mean:
             return energy
-        return replace(energy, once=self._read_once_costs(cells))
+        return replace(energy, once=self._read_once_costs(measure.once_charges, cells))
 
     def _build_energy(self, cells: Cells, *, is_money: bool = False) -> Cells:
         """A measure over time is stored already multiplied by its snapshot weighting, so
         it is an energy, or money, in each timestep."""
-        name = OBJECTIVE_WEIGHTING if is_money else self._source.energy_weighting_name
-        return replace(cells, hours=1, weighting=self._build_weighting(name))
+        return replace(cells, hours=1, weighting=self._build_weighting(is_money=is_money))
 
-    def _read_once_costs(self, cells: Cells) -> FloatGrid | None:
-        """Each row's start-up and shut-down costs at each timestep, None where no row has
+    def _read_once_costs(self, charges: tuple[OnceCharge, ...], cells: Cells) -> FloatGrid | None:
+        """What each row is charged once at each timestep, None where no row is charged
         any."""
         assert cells.components is not None
         source = self._source
@@ -505,7 +487,9 @@ class _Calculation:
         for component_type in dict.fromkeys(cells.component_types):
             rows = [row for row, kind in enumerate(cells.component_types) if kind == component_type]
             names = [cells.components[row] for row in rows]
-            for event, cost in _ONCE_COSTS:
+            for charge in charges:
+                event = find_solved_attribute(source, component_type, charge.event)
+                cost = find_solved_attribute(source, component_type, charge.cost)
                 if source.find_attribute(component_type, event) is None:
                     continue
                 if source.find_attribute(component_type, cost) is None:
@@ -516,8 +500,11 @@ class _Calculation:
                     once[rows] += np.where(has_events & has_costs, events * costs, 0.0)
         return once if once.any() else None
 
-    def _build_weighting(self, name: str | None) -> Weighting:
-        return Weighting(name, self._source.build_snapshot_weighting(name))
+    def _build_weighting(self, *, is_money: bool) -> Weighting:
+        name = (
+            self._framework.money_weighting_name if is_money else self._source.energy_weighting_name
+        )
+        return Weighting(name, self._source.build_snapshot_weighting(name), is_money)
 
     def _read_energy(self, name: str, selection: Selection | None) -> Cells:
         """The measure summed over time, a component holding none of it a gap."""
@@ -528,15 +515,14 @@ class _Calculation:
 
 
 def find_solved_attribute(source: ValueSource, component_type: str, attribute: str) -> str:
-    """A variable's solved value is the result named ``<variable>_opt`` where the type
-    declares one, as a capacity's is, and the variable itself otherwise."""
+    """A variable's ``solved_name``, or the variable itself where it names none or the
+    source hides its results, as one that reads inputs alone does."""
     facts = source.find_attribute(component_type, attribute)
-    if facts is None or facts.kind is not AttributeKind.VARIABLE:
+    if facts is None or facts.kind is not AttributeKind.VARIABLE or facts.solved_name is None:
         return attribute
-    solved = source.find_attribute(component_type, attribute + SOLVED_SUFFIX)
-    if solved is None or solved.kind is not AttributeKind.RESULT:
+    if source.find_attribute(component_type, facts.solved_name) is None:
         return attribute
-    return attribute + SOLVED_SUFFIX
+    return facts.solved_name
 
 
 def _build_projection(
@@ -663,9 +649,9 @@ def _build_one_name(cells: Cells) -> Cells:
 
 
 def _build_combined_weighting(left: Weighting | None, right: Weighting | None) -> Weighting | None:
-    """A value that reads a bus's price keeps the price's weighting, as a measure of
-    revenue does."""
-    if left is None or (right is not None and right.name == OBJECTIVE_WEIGHTING):
+    """A value that reads a price keeps the price's weighting, as a measure of revenue
+    does."""
+    if left is None or (right is not None and right.is_money):
         return right
     return left
 
