@@ -620,32 +620,33 @@ test("Group by regroups the table, and Open table opens the tab at that grouping
 	).toHaveAttribute("href", `${NETWORK}/statistics?group=bus`);
 });
 
+const supplyOverTime = (query: MeasureQuery): RunMeasures => {
+	const answered = answer(PYPSA_RUN, query);
+	return {
+		...answered,
+		timesteps: query.over_time
+			? ["2030-01-01T00:00:00Z", "2030-01-01T01:00:00Z"]
+			: [],
+		measures: answered.measures
+			.filter(({ name }) => query.measures?.includes(name) ?? true)
+			.map((measure) =>
+				measure.name === "supply"
+					? {
+							...measure,
+							dimensions: ["components", "time"],
+							rows: measure.rows.map((row) => ({
+								...row,
+								values: query.over_time ? [2000, 3500] : null,
+							})),
+						}
+					: measure,
+			),
+	};
+};
+
 test("a series button opens the Statistics tab at the card's grouping, with that row's series beside the table", async () => {
 	// Arrange
-	const overTime = (query: MeasureQuery): RunMeasures => {
-		const answered = answer(PYPSA_RUN, query);
-		return {
-			...answered,
-			timesteps: query.over_time
-				? ["2030-01-01T00:00:00Z", "2030-01-01T01:00:00Z"]
-				: [],
-			measures: answered.measures
-				.filter(({ name }) => query.measures?.includes(name) ?? true)
-				.map((measure) =>
-					measure.name === "supply"
-						? {
-								...measure,
-								dimensions: ["components", "time"],
-								rows: measure.rows.map((row) => ({
-									...row,
-									values: query.over_time ? [2000, 3500] : null,
-								})),
-							}
-						: measure,
-				),
-		};
-	};
-	setUp({ respond: overTime });
+	setUp({ respond: supplyOverTime });
 	const { router } = await open();
 	await waitFor(() => expect(tableText()).toHaveLength(3));
 
@@ -666,6 +667,47 @@ test("a series button opens the Statistics tab at the card's grouping, with that
 	expect(
 		await panel.findByRole("grid", { name: "Values of supply" }),
 	).toBeInTheDocument();
+});
+
+test("while another grouping is read, the rows shown offer no series, whose row the new grouping would not have", async () => {
+	// Arrange
+	setUp({ respond: supplyOverTime });
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	server.use(
+		getQueryRunMeasuresMockHandler(async ({ request }) => {
+			const query = (await request.json()) as MeasureQuery;
+			if (query.group_by?.[0] === "bus") await held;
+			return supplyOverTime(query);
+		}),
+	);
+	await open();
+	await waitFor(() => expect(tableText()).toHaveLength(3));
+	await within(table()).findByRole("button", {
+		name: "Supply of wind over time",
+	});
+
+	// Act
+	await userEvent.click(
+		within(await card()).getByRole("button", { name: "Bus" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(table()).queryByRole("button", {
+				name: "Supply of wind over time",
+			}),
+		).toBeNull(),
+	);
+	release();
+	expect(
+		await within(table()).findByRole("button", {
+			name: "Supply of Z1 over time",
+		}),
+	).toBeVisible();
 });
 
 test("Export CSV writes the table the card shows", async () => {

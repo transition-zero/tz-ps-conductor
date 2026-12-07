@@ -1,9 +1,8 @@
 import { type RefObject, useLayoutEffect, useState } from "react";
 
-/** Whether the element is narrower than `below` pixels, as it resizes. */
 export function useNarrow(
 	element: RefObject<HTMLElement | null>,
-	below: number,
+	belowPx: number,
 ): boolean {
 	const [narrow, setNarrow] = useState(false);
 	useLayoutEffect(() => {
@@ -11,11 +10,11 @@ export function useNarrow(
 		if (bar === null) return;
 		// jsdom has no layout and measures 0: keep the wide default there.
 		const update = () =>
-			setNarrow(bar.clientWidth > 0 && bar.clientWidth < below);
+			setNarrow(bar.clientWidth > 0 && bar.clientWidth < belowPx);
 		update();
 		const watch = new ResizeObserver(update);
 		watch.observe(bar);
 		return () => watch.disconnect();
-	}, [element, below]);
+	}, [element, belowPx]);
 	return narrow;
 }

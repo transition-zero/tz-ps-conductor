@@ -53,6 +53,7 @@ import {
 	cellText,
 	reverts as revertsStep,
 } from "@/features/series/cell-edits";
+import { NARROW_FOOTER } from "@/features/series/constants";
 import { CopySeriesDialog } from "@/features/series/copy-series-dialog";
 import { LoadSeriesDialog } from "@/features/series/load-series-dialog";
 import { removeSeriesFromDraft } from "@/features/series/remove-series";
@@ -884,10 +885,6 @@ export function SeriesPanelContent({
 }
 
 const VALUE = "value";
-
-// Below this footer width, the statistics show two tiles and Copy from… moves into
-// Load's menu.
-export const NARROW_FOOTER = 384;
 
 const NO_CELLS: SeriesCells = {};
 

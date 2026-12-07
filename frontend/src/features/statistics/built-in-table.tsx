@@ -21,7 +21,9 @@ import { seriesHeader } from "@/features/series/csv";
 import { MeasureSeriesCard } from "@/features/statistics/measure-series-card";
 import {
 	keyLabel,
+	MEASURE_COLUMN,
 	type MeasureSeries,
+	measureColumnId,
 	measureLabel,
 	type StatisticsFilters,
 	type StatisticsRow,
@@ -33,8 +35,6 @@ import { cn } from "@/lib/utils";
 const rowId = (row: StatisticsRow) => row.id;
 
 const NO_FILTERS: StatisticsFilters = {};
-
-const MEASURE_COLUMN = "measure:";
 
 interface SeriesSource {
 	runId: string;
@@ -119,6 +119,8 @@ export interface BuiltInTableProps {
 	onSeriesOpen?: (series: MeasureSeries) => void;
 	// A plain click anywhere in the cell opens it too.
 	seriesOnCellClick?: boolean;
+	focusCell?: { rowId: string; colId: string };
+	onFocusCellUsed?: () => void;
 	className?: string;
 	ref?: Ref<DataGridHandle>;
 }
@@ -130,6 +132,8 @@ export function BuiltInTable({
 	framework,
 	onSeriesOpen,
 	seriesOnCellClick = false,
+	focusCell,
+	onFocusCellUsed,
 	className,
 	ref,
 }: BuiltInTableProps) {
@@ -174,7 +178,7 @@ export function BuiltInTable({
 						table.rows.map(({ totals }) => totals[at]),
 					);
 					return {
-						colId: `${MEASURE_COLUMN}${name}`,
+						colId: measureColumnId(name),
 						headerName: name,
 						headerHint: label,
 						headerEnd: (
@@ -250,6 +254,8 @@ export function BuiltInTable({
 						columns={columns}
 						rows={table.rows}
 						rowId={rowId}
+						focusCell={focusCell}
+						onFocusCellUsed={onFocusCellUsed}
 					/>
 				</div>
 			</SeriesOpenContext>

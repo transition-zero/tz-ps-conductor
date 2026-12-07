@@ -1048,6 +1048,7 @@ export function DataGrid<TRow>({
 				onCellDoubleClicked={({ column, data, event }) => {
 					const target = event?.target;
 					if (
+						leafOf(column.getColId())?.openOnClick ||
 						data === undefined ||
 						data === null ||
 						(target instanceof Element && target.closest(OWN_CLICK))

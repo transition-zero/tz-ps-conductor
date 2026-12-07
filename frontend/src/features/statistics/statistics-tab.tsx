@@ -38,11 +38,15 @@ import {
 	groupKeys,
 	keyLabel,
 	type MeasureSeries,
+	measureColumnId,
 	measureLabel,
 	measuresQueryOptions,
 	type StatisticsFilters,
 	type StatisticsSearch,
 	type StatisticsSeriesSearch,
+	sameRow,
+	sameSeries,
+	seriesUnit,
 	tabGroupings,
 } from "@/features/statistics/utils";
 import { isApiNotFound } from "@/lib/errors";
@@ -68,7 +72,7 @@ export interface StatisticsTabProps {
 	group: string | undefined;
 	series: StatisticsSeriesSearch | undefined;
 	onGroupChange: (group: string) => void;
-	onSeriesChange: (search: StatisticsSearch) => void;
+	onSeriesChange: (search: StatisticsSearch, replace?: boolean) => void;
 }
 
 export function StatisticsTab({
@@ -168,7 +172,7 @@ function StatisticsTabBuiltIn({
 	group: string | undefined;
 	series: StatisticsSeriesSearch | undefined;
 	onGroupChange: (group: string) => void;
-	onSeriesChange: (search: StatisticsSearch) => void;
+	onSeriesChange: (search: StatisticsSearch, replace?: boolean) => void;
 }) {
 	const { t, i18n } = useLingui();
 	const [filters, setFilters] = useState<StatisticsFilters>({});
@@ -212,8 +216,8 @@ function StatisticsTabBuiltIn({
 				onFiltersChange={setFilters}
 				grid={grid}
 				series={series}
-				onSeriesChange={(next) =>
-					onSeriesChange({ group: built.shown, series: next })
+				onSeriesChange={(next, replace) =>
+					onSeriesChange({ group: built.shown, series: next }, replace)
 				}
 			/>
 		);
@@ -290,18 +294,19 @@ function StatisticsTabTable({
 	onFiltersChange: Dispatch<SetStateAction<StatisticsFilters>>;
 	grid: RefObject<DataGridHandle | null>;
 	series: StatisticsSeriesSearch | undefined;
-	onSeriesChange: (series: StatisticsSeriesSearch | undefined) => void;
+	onSeriesChange: (
+		series: StatisticsSeriesSearch | undefined,
+		replace?: boolean,
+	) => void;
 }) {
 	const { t, i18n } = useLingui();
 	const keys = groupKeys(shown);
 	const unit =
-		view.kind === "table" && series !== undefined
-			? view.measures.measures.find(({ name }) => name === series.measure)?.unit
+		view.kind === "table" && !updating && series !== undefined
+			? seriesUnit(view.measures, keys, series)
 			: undefined;
-	const opened: MeasureSeries | undefined =
-		series === undefined ||
-		unit === undefined ||
-		series.row.length !== keys.length
+	const resolved: MeasureSeries | undefined =
+		series === undefined || unit === undefined
 			? undefined
 			: {
 					runId,
@@ -315,20 +320,51 @@ function StatisticsTabTable({
 						.map((each) => (each === "" ? t`Not set` : each))
 						.join(" · "),
 				};
-	const openedKey =
-		opened === undefined ? undefined : JSON.stringify([series, filters]);
+	// While the table is read again, the series last shown stays rather than flicker.
+	const [kept, setKept] = useState(resolved);
+	if (!updating && kept !== resolved && !sameSeries(kept, resolved))
+		setKept(resolved);
+	const opened = updating
+		? kept !== undefined && series !== undefined && sameRow(kept, series)
+			? kept
+			: undefined
+		: resolved;
+	const settledWithout =
+		series !== undefined &&
+		view.kind === "table" &&
+		!updating &&
+		resolved === undefined;
 	const latestChange = useRef(onSeriesChange);
 	useLayoutEffect(() => {
 		latestChange.current = onSeriesChange;
 	});
+	useEffect(() => {
+		if (settledWithout) latestChange.current(undefined, true);
+	}, [settledWithout]);
 	const openSeries = useCallback(
 		({ measure, group }: MeasureSeries) =>
 			latestChange.current({ measure, row: [...group] }),
 		[],
 	);
-	const close = () => onSeriesChange(undefined);
+	const [focusCell, setFocusCell] = useState<{
+		rowId: string;
+		colId: string;
+	}>();
+	const close = () => {
+		if (series !== undefined) {
+			const rowId = JSON.stringify(series.row);
+			if (grid.current?.isShown(rowId) === true)
+				setFocusCell({ rowId, colId: measureColumnId(series.measure) });
+			else grid.current?.focus();
+		}
+		onSeriesChange(undefined);
+	};
 	const panelCard = useRef<HTMLElement>(null);
 	const panelHeading = useId();
+	const openedKey =
+		opened === undefined || series === undefined
+			? undefined
+			: JSON.stringify(series);
 	useEffect(() => {
 		if (openedKey !== undefined) panelCard.current?.focus();
 	}, [openedKey]);
@@ -366,6 +402,8 @@ function StatisticsTabTable({
 								framework={network.framework}
 								onSeriesOpen={openSeries}
 								seriesOnCellClick
+								focusCell={focusCell}
+								onFocusCellUsed={() => setFocusCell(undefined)}
 								className="min-h-0 flex-1"
 							/>
 						</div>

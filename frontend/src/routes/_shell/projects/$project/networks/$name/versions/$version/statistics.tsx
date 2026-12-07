@@ -39,8 +39,8 @@ export const Route = createFileRoute(
 				onGroupChange={(next) =>
 					navigate({ search: { group: next }, resetScroll: false })
 				}
-				onSeriesChange={(next) =>
-					navigate({ search: next, resetScroll: false })
+				onSeriesChange={(next, replace) =>
+					navigate({ search: next, replace, resetScroll: false })
 				}
 			/>
 		);

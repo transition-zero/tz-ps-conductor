@@ -162,6 +162,7 @@ export function StatisticsCard({ network, version }: StatisticsCardProps) {
 						measures={view.measures}
 						runId={built.runId}
 						framework={network.framework}
+						filters={updating ? null : undefined}
 						onSeriesOpen={openSeries}
 						className="h-72"
 					/>

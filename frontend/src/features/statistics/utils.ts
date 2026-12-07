@@ -82,7 +82,6 @@ export function measuresQueryOptions(runId: string, query: MeasureQuery) {
 	});
 }
 
-/** One row's measure over time, as a row of the built-in table offers it. */
 export interface MeasureSeries {
 	runId: string;
 	measure: string;
@@ -113,6 +112,11 @@ export const measureSeriesQueryOptions = ({
 		over_time: true,
 	});
 
+export const MEASURE_COLUMN = "measure:";
+
+export const measureColumnId = (measure: string) =>
+	`${MEASURE_COLUMN}${measure}`;
+
 export const BY_COMPONENT = "component";
 export const BY_COMPONENT_TYPE = "component_type";
 
@@ -136,7 +140,6 @@ export const keyLabel = (i18n: I18n, key: string) => {
 // A branch's ends: too fine to group or filter by, beside its own bus.
 const LEFT_OUT = new Set(["bus0", "bus1"]);
 
-/** The framework's measure keys the statistics offer. */
 export const offeredKeys = (measureKeys: readonly string[]) =>
 	measureKeys.filter((key) => !LEFT_OUT.has(key));
 
@@ -205,6 +208,42 @@ const isSeriesSearch = (value: unknown): value is StatisticsSeriesSearch =>
 	"row" in value &&
 	Array.isArray(value.row) &&
 	value.row.every((each) => typeof each === "string");
+
+/**
+ * The unit of the measure `series` names, when the table holds its row with a total
+ * and the measure runs over time: what a cell offers as a series.
+ */
+export function seriesUnit(
+	measures: RunMeasures,
+	keys: readonly string[],
+	{ measure, row }: StatisticsSeriesSearch,
+): string | undefined {
+	const held = measures.measures.find(({ name }) => name === measure);
+	if (
+		held === undefined ||
+		!held.dimensions.includes("time") ||
+		row.length !== keys.length
+	)
+		return undefined;
+	const found = held.rows.some(
+		({ group, total }) =>
+			total != null && keys.every((key, at) => group[key] === row[at]),
+	);
+	return found ? held.unit : undefined;
+}
+
+export const sameRow = (
+	series: MeasureSeries,
+	{ measure, row }: StatisticsSeriesSearch,
+) =>
+	series.measure === measure &&
+	series.group.length === row.length &&
+	series.group.every((each, at) => each === row[at]);
+
+export const sameSeries = (
+	a: MeasureSeries | undefined,
+	b: MeasureSeries | undefined,
+) => JSON.stringify(a) === JSON.stringify(b);
 
 export function validateStatisticsSearch(
 	search: Record<string, unknown>,

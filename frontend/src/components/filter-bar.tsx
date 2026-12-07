@@ -14,7 +14,6 @@ import { Label } from "@/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { ScrollArea } from "@/ui/scroll-area";
 
-/** What the bar hands a chip: its picker's state, and the way out of it. */
 export interface FilterBarChipControls {
 	open: boolean;
 	// Where focus goes once a picker closes on a chip that goes with it.
@@ -25,7 +24,6 @@ export interface FilterBarChipControls {
 
 export interface FilterBarFilter {
 	key: string;
-	// Its entry in Add filter.
 	label: string;
 	// It has a value, so its chip shows with its picker closed.
 	held: boolean;
@@ -216,7 +214,7 @@ export function FilterBarValues({
 	options: readonly string[];
 	values: readonly string[];
 	valueLabel: (value: string) => string;
-	// Said under the list, as while its values are read.
+	// Shown under the list in place of "No value matches."
 	note?: ReactNode;
 	onChange: (values: string[]) => void;
 }) {

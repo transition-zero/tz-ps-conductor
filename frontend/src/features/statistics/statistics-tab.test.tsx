@@ -1343,7 +1343,7 @@ test.each([
 	},
 );
 
-test("Escape in the series panel closes it", async () => {
+test("Escape in the series panel closes it and takes focus back to the series' cell", async () => {
 	// Arrange
 	setUpPypsa();
 	recordReads(OVER_TIME);
@@ -1360,6 +1360,58 @@ test("Escape in the series panel closes it", async () => {
 	await waitFor(() =>
 		expect(screen.queryByRole("region", { name: "wind" })).toBeNull(),
 	);
+	await waitFor(() =>
+		expect(screen.getByRole("gridcell", { name: /^5,500/ })).toHaveFocus(),
+	);
+});
+
+test("a filter that leaves out the open series' row closes its panel", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads(OVER_TIME);
+	const { router } = await open(`${NETWORK}/statistics?group=carrier`);
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Supply of wind over time" }),
+	);
+	await screen.findByRole("region", { name: "wind" });
+
+	// Act
+	await choose("carrier", "gas");
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "wind" })).toBeNull(),
+	);
+	expect(router.state.location.search).toEqual({ group: "carrier" });
+});
+
+test("ticking a filter value with a series open keeps the focus in the filter's list", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	setUpPypsa();
+	const reads = recordReads(OVER_TIME);
+	await open(`${NETWORK}/statistics?group=carrier`);
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Supply of wind over time" }),
+	);
+	await screen.findByRole("region", { name: "wind" });
+	await openFilter("bus");
+	const z1 = await screen.findByRole("checkbox", { name: "Z1" });
+
+	// Act
+	await user.click(z1);
+
+	// Assert
+	await waitFor(() =>
+		expect(reads.at(-1)?.query.filters).toEqual(
+			expect.objectContaining({ bus: ["Z1"] }),
+		),
+	);
+	await waitFor(() =>
+		expect(screen.getByRole("region", { name: "wind" })).toBeVisible(),
+	);
+	expect(z1).toHaveFocus();
 });
 
 test("opening a series puts it in the address, and picking another grouping closes the panel", async () => {
@@ -1494,14 +1546,17 @@ test("a range of the table copies with its headers, each value unrounded", async
 	);
 });
 
-test("Enter on a series cell the grid's focus is on opens its series panel", async () => {
+test("Enter on a series cell the grid's focus moved to opens its series panel", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	setUpPypsa();
 	recordReads(OVER_TIME);
 	await open(`${NETWORK}/statistics`);
 	await screen.findByRole("button", { name: "Supply of wind over time" });
-	await user.click(screen.getByRole("gridcell", { name: /^5,500/ }));
+	await user.click(screen.getByRole("gridcell", { name: "wind" }));
+	await user.keyboard("{ArrowRight}{ArrowRight}");
+	expect(screen.getByRole("gridcell", { name: /^5,500/ })).toHaveFocus();
+	expect(screen.queryByRole("region", { name: "wind" })).toBeNull();
 
 	// Act
 	await user.keyboard("{Enter}");
@@ -1510,7 +1565,7 @@ test("Enter on a series cell the grid's focus is on opens its series panel", asy
 	expect(await screen.findByRole("region", { name: "wind" })).toBeVisible();
 });
 
-test("a pointer's click on a series button its hover opened opens the series panel", async () => {
+test("a pointer's click on a series button its hover opened opens the series panel and closes the card", async () => {
 	// Arrange
 	setUpPypsa();
 	recordReads(OVER_TIME);
@@ -1525,7 +1580,12 @@ test("a pointer's click on a series button its hover opened opens the series pan
 	fireEvent.click(button, { detail: 1 });
 
 	// Assert
-	expect(await screen.findByRole("region", { name: "wind" })).toBeVisible();
+	const panel = await screen.findByRole("region", { name: "wind" });
+	await waitFor(() =>
+		expect(screen.getAllByRole("img", { name: "Supply of wind" })).toEqual([
+			within(panel).getByRole("img", { name: "Supply of wind" }),
+		]),
+	);
 });
 
 const WITH_GAPS: Fake = {

@@ -7,8 +7,8 @@ import type { DataGridHandle } from "@/components/data-grid";
 import { TooltipButton } from "@/components/tooltip-button";
 import { PanelHeader } from "@/features/component-panel/panel-header";
 import { track } from "@/features/product-tips/track";
+import { NARROW_FOOTER } from "@/features/series/constants";
 import {
-	NARROW_FOOTER,
 	SeriesPanelContent,
 	SeriesPanelFailed,
 	SeriesPanelLoading,
