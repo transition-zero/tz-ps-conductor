@@ -166,7 +166,7 @@ a component under any casing of its type.
 ## The result
 
 Every pair below ran on the same code over its own clone of the store, at a load average
-between 4.9 and 7.7, and each number comes from a run with no profiler. The before run of
+between 5.4 and 7.9, and each number comes from a run with no profiler. The before run of
 an edit batch puts the two scans back in place of the indexes, and the before run of a save
 makes `build_carried_figures` answer nothing, so each pair differs in one step alone. Each
 run writes a value the store cannot already hold, because a save that writes the number it
@@ -174,19 +174,19 @@ already holds measures a save that changes nothing.
 
 | `elec`, one `PATCH` of `Generator.p_nom` edits | before | after |
 | --- | --- | --- |
-| 1,000 edits, whole call | 2.69 s | 2.62 s |
-| 4,000 edits, whole call | 9.55 s | 5.43 s |
-| 8,000 edits, whole call | 23.17 s | 7.86 s |
-| 1,000 edits, apply the edits | 0.35 s | 0.20 s |
-| 4,000 edits, apply the edits | 5.61 s | 0.97 s |
-| 8,000 edits, apply the edits | 17.64 s | 1.89 s |
+| 1,000 edits, whole call | 2.49 s | 2.37 s |
+| 4,000 edits, whole call | 5.86 s | 3.76 s |
+| 8,000 edits, whole call | 17.62 s | 6.27 s |
+| 1,000 edits, apply the edits | 0.33 s | 0.19 s |
+| 4,000 edits, apply the edits | 3.04 s | 0.87 s |
+| 8,000 edits, apply the edits | 12.90 s | 1.44 s |
 
 | `elec`, one save of one value | before | after |
 | --- | --- | --- |
-| `Generator.p_nom`, whole save | 2.25 s | 1.92 s |
-| `Generator.p_nom`, the figure step | 1.46 s | 1.16 s |
-| `Bus.v_nom`, whole save | 2.24 s | 0.84 s |
-| `Bus.v_nom`, the figure step | 1.47 s | 0.00 s |
+| `Generator.p_nom`, whole save | 2.18 s | 1.97 s |
+| `Generator.p_nom`, the figure step | 1.42 s | 1.21 s |
+| `Bus.v_nom`, whole save | 2.28 s | 0.73 s |
+| `Bus.v_nom`, the figure step | 1.51 s | 0.00 s |
 
 A batch of `Generator.p_nom` edits moves the figure over `Generator.p_nom`, so its figure
 step still parses the document. The carry saves the other input figure's work. A
@@ -227,7 +227,7 @@ the work, not sixteen times.
 - **A narrowed parse for the figures that are outstanding.** The figure step could parse
   only the component types the outstanding figures read. On `elec` a parse of the
   Generators alone measured 0.56 s against 0.99 s for the whole document, so it would save
-  about 0.4 s of a 1.92 s `Generator.p_nom` save. It needs every type a figure reads to be
+  about 0.4 s of a 1.97 s `Generator.p_nom` save. It needs every type a figure reads to be
   known exactly, including the types a built-in formula names, and a figure bounded wrongly
   then serves a wrong number rather than a slow one. About 80 lines in
   `tz_ps_expressions`, plus a fallback to the whole parse for a narrowed parse the
