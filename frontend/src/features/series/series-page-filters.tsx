@@ -474,15 +474,15 @@ function SeriesPageFiltersKeys({
 	const fieldName = field.name;
 	const shownValues = values.map(keyLabel).join(", ");
 	const needle = search.trim().toLocaleLowerCase();
+	// While open, the list only grows: a value no component holds, or one the URL
+	// brought back, keeps its checkbox once unticked. Every ticked value is in `keys`.
 	const [offered, setOffered] = useState<string[]>();
+	const arrived =
+		offered === undefined ? [] : keys.filter((key) => !offered.includes(key));
 	if (open && offered === undefined) setOffered(keys);
+	if (open && arrived.length > 0) setOffered([...(offered ?? []), ...arrived]);
 	if (!open && offered !== undefined) setOffered(undefined);
-	// The opening list first, so a value no component holds stays put; then any key
-	// that arrived since, which includes every value ticked now.
-	const offer =
-		offered === undefined
-			? keys
-			: [...offered, ...keys.filter((key) => !offered.includes(key))];
+	const offer = offered === undefined ? keys : [...offered, ...arrived];
 	const matches = needle
 		? offer.filter((key) => keyLabel(key).toLocaleLowerCase().includes(needle))
 		: offer;

@@ -723,6 +723,7 @@ export function SeriesPage({
 			</div>
 			<div className="flex flex-wrap items-center gap-3">
 				<SeriesPageFilters
+					key={type}
 					noun={noun}
 					filters={filters}
 					search={search}

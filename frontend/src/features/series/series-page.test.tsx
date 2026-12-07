@@ -602,7 +602,7 @@ test("a value no component holds stays in its open picker while another value is
 	expect(screen.getByRole("checkbox", { name: "coal" })).toBeChecked();
 });
 
-test("a value the URL brings back while its picker is open stays ticked when another is ticked", async () => {
+test("a value the URL brings back while its picker is open stays ticked when another is ticked, and stays listed once unticked", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	countReads();
@@ -629,6 +629,10 @@ test("a value the URL brings back while its picker is open stays ticked when ano
 		expect(screen.getByRole("checkbox", { name: "wind" })).toBeChecked(),
 	);
 	expect(screen.getByRole("checkbox", { name: "coal" })).toBeChecked();
+	await user.click(screen.getByRole("checkbox", { name: "coal" }));
+	await waitFor(() =>
+		expect(screen.getByRole("checkbox", { name: "coal" })).not.toBeChecked(),
+	);
 });
 
 test("Enter that accepts an input method's text leaves a name picker open", async () => {
