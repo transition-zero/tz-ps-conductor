@@ -1,9 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Network } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	DerivedValue,
+	Network,
+} from "@tz-ps-conductor/sdk/generated/model";
 import { type ReactNode, useId } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { AddCustomStatistic } from "@/features/statistics/add-custom-statistic";
 import { CustomStatistic } from "@/features/statistics/custom-statistic";
+import { CustomStatisticActions } from "@/features/statistics/custom-statistic-actions";
 import { isNotSolved } from "@/features/statistics/derived-values";
 import { useDerivedValueResults } from "@/features/statistics/use-derived-value-results";
 import { Skeleton } from "@/ui/skeleton";
@@ -18,36 +22,40 @@ export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
 	const headingId = useId();
 	const saved = network.derived_values ?? [];
 	const { results } = useDerivedValueResults(network);
-	let body: ReactNode;
-	if (saved.length === 0)
-		body = (
+	const actions = earlier
+		? undefined
+		: (name: string) => (
+				<CustomStatisticActions
+					network={network}
+					statistic={name}
+					place="tab"
+				/>
+			);
+	const outcomes = new Map(
+		(results.data?.derived_values ?? []).map((each) => [each.name, each]),
+	);
+	// A save that leaves the results key as it was leaves the old outcome under the new text.
+	// A refetch that says the network is not solved leaves the old data in place.
+	const noSolve = !network.results_run_id || isNotSolved(results.error);
+	const outcomeOf = ({ name, expression }: DerivedValue) => {
+		if (noSolve) return undefined;
+		const outcome = outcomes.get(name);
+		return outcome?.expression === expression ? outcome : undefined;
+	};
+	const reading =
+		results.isFetching &&
+		saved.some((each) => outcomes.has(each.name) && !outcomeOf(each));
+	let notice: ReactNode = null;
+	if (noSolve)
+		notice = (
 			<p className="text-foreground-secondary text-sm">
-				{t`No custom statistics`}
+				{earlier
+					? t`No solve wrote this version's results.`
+					: t`Solve the network to see its value.`}
 			</p>
 		);
-	else if (!network.results_run_id || isNotSolved(results.error))
-		body = (
-			<>
-				<p className="text-foreground-secondary text-sm">
-					{earlier
-						? t`No solve wrote this version's results.`
-						: t`Solve the network to see its value.`}
-				</p>
-				<List>
-					{saved.map((statistic) => (
-						<CustomStatistic
-							key={statistic.name}
-							network={network.name}
-							statistic={statistic}
-							outcome={undefined}
-							timesteps={[]}
-						/>
-					))}
-				</List>
-			</>
-		);
 	else if (results.data === undefined)
-		body = results.error ? (
+		notice = results.error ? (
 			<ReadFailed
 				title={t`Couldn't read the custom statistics.`}
 				error={results.error}
@@ -55,27 +63,47 @@ export function CustomStatistics({ network, earlier }: CustomStatisticsProps) {
 			/>
 		) : (
 			<div role="status" aria-label={t`Loading custom statistics`}>
-				<Skeleton className="h-32 w-full rounded-xl bg-foreground/8" />
+				<Skeleton className="h-4 w-48 bg-foreground/8" />
 			</div>
 		);
-	else
-		body = (
+	else if (results.error)
+		notice = (
+			<ReadFailed
+				title={t`Couldn't read the custom statistics.`}
+				error={results.error}
+				onRetry={() => void results.refetch()}
+			/>
+		);
+	else if (reading)
+		notice = (
+			<div role="status" aria-label={t`Loading custom statistics`}>
+				<Skeleton className="h-4 w-48 bg-foreground/8" />
+			</div>
+		);
+	// An earlier version has no actions to keep in place, so it shows nothing until read.
+	const loadingEarlier =
+		earlier && !noSolve && results.data === undefined && !results.error;
+	const body: ReactNode =
+		saved.length === 0 ? (
+			<p className="text-foreground-secondary text-sm">
+				{t`No custom statistics`}
+			</p>
+		) : loadingEarlier ? (
+			<div role="status" aria-label={t`Loading custom statistics`}>
+				<Skeleton className="h-32 w-full rounded-xl bg-foreground/8" />
+			</div>
+		) : (
 			<>
-				{results.error && (
-					<ReadFailed
-						title={t`Couldn't read the custom statistics.`}
-						error={results.error}
-						onRetry={() => void results.refetch()}
-					/>
-				)}
+				{notice}
 				<List>
-					{results.data.derived_values.map((statistic) => (
+					{saved.map((statistic) => (
 						<CustomStatistic
 							key={statistic.name}
 							network={network.name}
 							statistic={statistic}
-							outcome={statistic}
-							timesteps={results.data.timesteps}
+							outcome={outcomeOf(statistic)}
+							timesteps={results.data?.timesteps ?? []}
+							actions={actions?.(statistic.name)}
 						/>
 					))}
 				</List>

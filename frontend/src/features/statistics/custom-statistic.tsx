@@ -3,7 +3,7 @@ import type {
 	DerivedValue,
 	DerivedValueResult,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { CustomStatisticValue } from "@/features/statistics/custom-statistic-value";
 import {
 	statisticCsv,
@@ -19,6 +19,7 @@ export interface CustomStatisticProps {
 	// Undefined while the version holds no results to read.
 	outcome: Pick<DerivedValueResult, "value" | "problem"> | undefined;
 	timesteps: readonly string[];
+	actions?: ReactNode;
 }
 
 export function CustomStatistic({
@@ -26,6 +27,7 @@ export function CustomStatistic({
 	statistic: { name, expression, unit = "", description = "" },
 	outcome,
 	timesteps,
+	actions,
 }: CustomStatisticProps) {
 	const { t } = useLingui();
 	const headingId = useId();
@@ -74,6 +76,7 @@ export function CustomStatistic({
 						{t`Export CSV`}
 					</Button>
 				)}
+				{actions}
 			</header>
 			{outcome?.problem ? (
 				<p className="text-destructive text-sm">{outcome.problem.message}</p>

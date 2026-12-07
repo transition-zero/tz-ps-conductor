@@ -1,36 +1,19 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
-import {
-	type QueryClient,
-	useQuery,
-	useQueryClient,
-} from "@tanstack/react-query";
-import {
-	isNotFound,
-	notFound,
-	useBlocker,
-	useRouterState,
-} from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { notFound, useBlocker, useRouterState } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type {
 	DerivedValue,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
-import {
-	getGetNetworkDerivedValueResultsQueryKey,
-	getGetNetworkQueryKey,
-	getListAllNetworksQueryKey,
-	getListNetworksQueryKey,
-	getListNetworkVersionsQueryKey,
-	useWriteNetworkDerivedValues,
-} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	calculateRunDerivedValues,
 	getGetRunQueryKey,
 	getGetRunQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
-	Component,
 	type ReactNode,
 	useCallback,
 	useEffect,
@@ -45,18 +28,18 @@ import { nameInUse } from "@/features/forms/names";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RefusalNotice } from "@/features/networks/refusal-notice";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
-import { useStaleReload } from "@/features/networks/use-stale-reload";
 import {
 	type DialogRefusal,
-	ifMatch,
 	isGone,
 	networkOverviewQueryOptions,
-	refusalOf,
 } from "@/features/networks/utils";
 import { RUN_POLL_MS } from "@/features/runs/constants";
+import { CustomStatisticPanelGone } from "@/features/statistics/custom-statistic-panel-gone";
 import { CustomStatisticValue } from "@/features/statistics/custom-statistic-value";
 import { derivedValuesQueryOptions } from "@/features/statistics/derived-values";
 import { useCustomStatisticPanel } from "@/features/statistics/use-custom-statistic-panel";
+import { askWhenSettled } from "@/features/statistics/use-return-focus";
+import { useSaveCustomStatistics } from "@/features/statistics/use-save-custom-statistics";
 import { useStatisticCheck } from "@/features/statistics/use-statistic-check";
 import { addCustomStatisticButton } from "@/features/statistics/utils";
 import { problemOf } from "@/lib/errors";
@@ -80,6 +63,18 @@ import { toast } from "@/ui/toast";
 // The calculation reads no name, so a fixed one keeps a renamed statistic from asking again.
 const PREVIEW_NAME = "statistic";
 
+const keys = ["name", "expression", "unit", "description"] as const;
+const clashKeys = ["expression", "unit", "description"] as const;
+
+function fieldsOf(statistic: DerivedValue | undefined) {
+	return {
+		name: statistic?.name ?? "",
+		expression: statistic?.expression ?? "",
+		unit: statistic?.unit ?? "",
+		description: statistic?.description ?? "",
+	};
+}
+
 export function CustomStatisticPanel() {
 	const { t } = useLingui();
 	const target = useCustomStatisticPanel((state) => state.target);
@@ -102,6 +97,14 @@ export function CustomStatisticPanel() {
 		if (pathname !== openedOn.current.pathname && !unsavedNow.current)
 			close(session);
 	}, [target, session, pathname, close]);
+	// Outlives `target` so the title and form do not change as the close animation plays.
+	const [shown, setShown] = useState(target);
+	if (target !== null && target !== shown) setShown(target);
+	const returnTo = useRef<string>(undefined);
+	// Whether the editor of `session` found its statistic gone; another editor's late
+	// Reload must not set it for this one.
+	const goneRef = useRef({ session: 0, gone: false });
+	const reloadRef = useRef<Promise<void>>(undefined);
 	const [unsaved, setUnsaved] = useState(false);
 	// Read when a navigation asks, which may come before the next render.
 	const unsavedNow = useRef(false);
@@ -146,6 +149,8 @@ export function CustomStatisticPanel() {
 					if (open) return;
 					// A save redraws the place it opened from for the new version, which can land
 					// after the drawer gave the focus back, leaving it on the page itself.
+					// An edit asks for its statistic's Actions button instead.
+					if (shown?.editing !== undefined) return;
 					setTimeout(() => {
 						const active = document.activeElement;
 						if (active === null || active === document.body)
@@ -155,10 +160,28 @@ export function CustomStatisticPanel() {
 			>
 				<DrawerContent
 					initialFocus={() => document.getElementById(nameId)}
-					finalFocus={() => addCustomStatisticButton(opener)}
+					finalFocus={() => {
+						if (shown === null) return false;
+						const { project, name: network, editing } = shown;
+						const statistic = returnTo.current ?? editing;
+						returnTo.current = undefined;
+						askWhenSettled(reloadRef.current, () => {
+							const missing =
+								goneRef.current.session === session && goneRef.current.gone;
+							goneRef.current = { session, gone: false };
+							return editing === undefined || statistic === undefined || missing
+								? { kind: "add", project, network }
+								: { kind: "actions", project, network, statistic };
+						});
+						return false;
+					}}
 				>
 					<DrawerHeader>
-						<DrawerTitle>{t`Add custom statistic`}</DrawerTitle>
+						<DrawerTitle>
+							{shown?.editing === undefined
+								? t`Add custom statistic`
+								: t`Edit custom statistic`}
+						</DrawerTitle>
 						<DrawerClose
 							disabled={submitting}
 							render={
@@ -173,21 +196,25 @@ export function CustomStatisticPanel() {
 							<XIcon />
 						</DrawerClose>
 					</DrawerHeader>
-					{target !== null && (
+					{shown !== null && (
 						<CustomStatisticPanelGone
-							key={`${session}/${target.project}/${target.name}`}
+							key={`${session}/${shown.project}/${shown.name}/${shown.editing ?? ""}`}
 							onGone={() => {
 								toast.add({
-									title: t`${target.name} no longer exists.`,
+									title: t`${shown.name} no longer exists.`,
 									type: "error",
 								});
 								close(session);
 							}}
 						>
 							<CustomStatisticLoader
-								project={target.project}
-								name={target.name}
+								project={shown.project}
+								name={shown.name}
+								editing={shown.editing}
 								nameId={nameId}
+								session={session}
+								goneRef={goneRef}
+								reloadRef={reloadRef}
 								onUnsavedChange={reportUnsaved}
 								onSubmittingChange={(next) =>
 									setSubmittingIn((current) =>
@@ -195,7 +222,10 @@ export function CustomStatisticPanel() {
 									)
 								}
 								onCancel={requestClose}
-								onDone={() => close(session)}
+								onDone={(statistic) => {
+									returnTo.current = statistic;
+									close(session);
+								}}
 							/>
 						</CustomStatisticPanelGone>
 					)}
@@ -225,42 +255,20 @@ export function CustomStatisticPanel() {
 
 interface FormProps {
 	nameId: string;
+	session: number;
+	goneRef: { current: { session: number; gone: boolean } };
+	reloadRef: { current: Promise<void> | undefined };
 	onUnsavedChange: (unsaved: boolean) => void;
 	onSubmittingChange: (submitting: boolean) => void;
 	onCancel: () => void;
-	onDone: () => void;
-}
-
-/**
- * The panel lives in the shell, so a not-found thrown by one of its reads would replace
- * the whole app with the shell's not-found page, and the panel would throw it again on
- * the next page. A not-found below this closes the panel instead.
- */
-class CustomStatisticPanelGone extends Component<
-	{ onGone: () => void; children: ReactNode },
-	{ gone: boolean; error: unknown }
-> {
-	state = { gone: false, error: undefined as unknown };
-
-	static getDerivedStateFromError(error: unknown) {
-		return isNotFound(error) ? { gone: true } : { error };
-	}
-
-	componentDidCatch(error: unknown) {
-		if (isNotFound(error)) this.props.onGone();
-	}
-
-	render() {
-		if (this.state.error !== undefined) throw this.state.error;
-		return this.state.gone ? null : this.props.children;
-	}
+	onDone: (statistic: string) => void;
 }
 
 function CustomStatisticLoader({
 	project,
 	name,
 	...props
-}: FormProps & { project: string; name: string }) {
+}: FormProps & { project: string; name: string; editing?: string }) {
 	const { t } = useLingui();
 	const network = useQuery(networkOverviewQueryOptions(project, name));
 	if (isGone(network.error)) throw notFound();
@@ -284,58 +292,28 @@ function CustomStatisticLoader({
 	);
 }
 
-// Resolves once the network is read again, so the card and the tab show the new
-// statistic as the panel closes.
-async function refresh(
-	queryClient: QueryClient,
-	project: string,
-	name: string,
-) {
-	for (const queryKey of [
-		getListNetworkVersionsQueryKey(project, name),
-		getListAllNetworksQueryKey(),
-		getListNetworksQueryKey(project),
-	])
-		void queryClient.invalidateQueries({ queryKey });
-	// An unversioned warehouse reads the values under one key, which a save leaves as it
-	// was. A read of it still in flight with no data would be joined by the refetch and
-	// answer the list before the save, so it is cancelled first.
-	const values = [getGetNetworkDerivedValueResultsQueryKey(project, name)[0]];
-	await queryClient.cancelQueries({ queryKey: values });
-	await Promise.all([
-		queryClient.invalidateQueries({ queryKey: values }, { throwOnError: true }),
-		queryClient.invalidateQueries(
-			{ queryKey: getGetNetworkQueryKey(project, name) },
-			{ throwOnError: true },
-		),
-	]);
-}
-
 function CustomStatisticForm({
 	network,
+	editing,
 	nameId,
+	session,
+	goneRef,
+	reloadRef,
 	onUnsavedChange,
 	onSubmittingChange,
 	onCancel,
 	onDone,
-}: FormProps & { network: Network }) {
+}: FormProps & { network: Network; editing?: string }) {
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
 	const { project, name: networkName } = network;
-	// The If-Match version and the list it holds, taken when the panel opens and replaced
-	// only by Reload: a background refetch must not move the save to a version unseen.
-	const [base, setBase] = useState(() => ({
-		version: network.version_id ?? undefined,
-		derived: network.derived_values ?? [],
-		runId: network.results_run_id ?? undefined,
-	}));
-	const { refusal, refuse, reload, reloading } = useStaleReload(
-		network,
-		async () => undefined,
-	);
-	const write = useWriteNetworkDerivedValues({
-		request: { headers: ifMatch(base.version) },
-	});
+	const {
+		base,
+		refusal,
+		reloading,
+		reloadBase: reload,
+		save,
+	} = useSaveCustomStatistics(network);
 	const versions = useNetworkVersions(project, networkName);
 	// A warehouse keeping one version gives it an id but numbers every version 1.
 	const history = useQuery(getGetCapabilitiesQueryOptions()).data
@@ -346,61 +324,54 @@ function CustomStatisticForm({
 			? versions.data?.items.find((each) => each.version_id === base.version)
 					?.version_number
 			: undefined;
-
-	// The save has landed, so a page that cannot be read again is said, not refused.
-	const refreshOrSay = async (): Promise<boolean> => {
-		try {
-			await refresh(queryClient, project, networkName);
-			return true;
-		} catch {
-			const id: string = toast.add({
-				title: t`Saved the custom statistic, but couldn't refresh the page.`,
-				type: "error",
-				actionProps: {
-					children: t`Reload`,
-					onClick: () => {
-						toast.close(id);
-						void refreshOrSay();
-					},
-				},
-			});
-			return false;
-		}
-	};
+	const index =
+		editing === undefined
+			? base.derived.length
+			: base.derived.findIndex((each) => each.name === editing);
+	// Once Reload has found the statistic missing, one of that name read later is another's.
+	const [missed, setMissed] = useState(false);
+	const gone = index === -1 || missed;
+	const [opened] = useState(() => fieldsOf(base.derived[index]));
+	const [initial, setInitial] = useState(opened);
+	const [changedElsewhere, setChangedElsewhere] = useState(false);
+	const [savedNow, setSavedNow] = useState<ReturnType<typeof fieldsOf>>();
+	// The fields a Reload found changed while the person's own edit stood; each stays
+	// until their field matches the saved one.
+	const [clashes, setClashes] = useState<
+		Partial<Record<(typeof keys)[number], true>>
+	>({});
 
 	const form = useForm({
-		defaultValues: { name: "", expression: "", unit: "", description: "" },
+		defaultValues: opened,
 		onSubmit: async ({ value }) => {
+			const stored = base.derived[index];
+			const edited = (key: (typeof keys)[number]) =>
+				editing === undefined ||
+				stored === undefined ||
+				value[key] !== initial[key];
+			// An edit keeps a field the person left alone exactly as it was stored.
 			const statistic: DerivedValue = {
-				name: value.name.trim(),
-				expression: value.expression,
-				unit: value.unit.trim(),
-				description: value.description.trim(),
+				name: edited("name") ? value.name.trim() : (stored?.name ?? ""),
+				expression: edited("expression")
+					? value.expression
+					: (stored?.expression ?? ""),
+				unit: edited("unit") ? value.unit.trim() : stored?.unit,
+				description: edited("description")
+					? value.description.trim()
+					: stored?.description,
 			};
-			refuse(undefined);
 			onSubmittingChange(true);
 			try {
-				try {
-					await write.mutateAsync({
-						project,
-						name: networkName,
-						data: {
-							derived_values: [...base.derived, statistic],
-							title: t`Add custom statistic ${statistic.name}`,
-						},
-					});
-				} catch (error) {
-					refuse(
-						refusalOf(
-							error,
-							t`Could not save the custom statistic. Try again.`,
-						),
-					);
-					return;
-				}
-				if (await refreshOrSay())
-					toast.add({ title: t`Custom statistic saved`, type: "success" });
-				onDone();
+				const saved = await save(
+					editing === undefined
+						? [...base.derived, statistic]
+						: base.derived.map((each, at) => (at === index ? statistic : each)),
+					editing === undefined
+						? t`Add custom statistic ${statistic.name}`
+						: t`Edit custom statistic ${statistic.name}`,
+					t`Custom statistic saved`,
+				);
+				if (saved) onDone(statistic.name);
 			} finally {
 				onSubmittingChange(false);
 			}
@@ -408,12 +379,20 @@ function CustomStatisticForm({
 	});
 	const values = useStore(form.store, (state) => state.values);
 	const submitting = useStore(form.store, (state) => state.isSubmitting);
-	const unsaved = Object.values(values).some((each) => each.trim() !== "");
+	// Stored whitespace is part of the text, so an edit compares exactly; an Add holds
+	// input only when a field holds something other than whitespace.
+	const unsaved = keys.some((key) =>
+		editing === undefined
+			? values[key].trim() !== initial[key].trim()
+			: values[key] !== initial[key],
+	);
 	useEffect(() => onUnsavedChange(unsaved), [unsaved, onUnsavedChange]);
 	useEffect(() => () => onUnsavedChange(false), [onUnsavedChange]);
 	// The drawer opened before the network was read, so it gave the focus to Close or held
 	// it itself; the name field takes it now, unless the person has moved it.
 	useEffect(() => {
+		// An edit opens on its name field and keeps it.
+		if (editing !== undefined) return;
 		const field = document.getElementById(nameId);
 		const active = document.activeElement;
 		if (
@@ -423,11 +402,50 @@ function CustomStatisticForm({
 			active === field?.closest('[role="dialog"]')
 		)
 			field?.focus();
-	}, [nameId]);
+	}, [nameId, editing]);
+
+	useEffect(() => {
+		goneRef.current = { session, gone };
+	}, [gone, goneRef, session]);
+
+	const mergeFresh = async () => {
+		const fresh = await reload();
+		if (fresh === undefined) return;
+		setChangedElsewhere(false);
+		const held = fresh.derived.find((each) => each.name === editing);
+		const missing = editing !== undefined && (held === undefined || missed);
+		goneRef.current = { session, gone: missing };
+		if (missing) setMissed(true);
+		if (held === undefined || missed) {
+			setSavedNow(undefined);
+			setClashes({});
+			return;
+		}
+		const saved = fieldsOf(held);
+		setSavedNow(saved);
+		if (!keys.some((key) => saved[key] !== initial[key])) return;
+		const clashing = { ...clashes };
+		for (const key of keys) {
+			const own = form.getFieldValue(key);
+			if (own === initial[key]) form.setFieldValue(key, saved[key]);
+			else if (saved[key] !== initial[key] && own !== saved[key])
+				clashing[key] = true;
+		}
+		setClashes(clashing);
+		setInitial(saved);
+		setChangedElsewhere(true);
+	};
+	const reloadBase = () => {
+		const run = mergeFresh();
+		reloadRef.current = run;
+		void run.finally(() => {
+			if (reloadRef.current === run) reloadRef.current = undefined;
+		});
+	};
 
 	const held = nameInUse(
 		values.name,
-		base.derived.map((each) => each.name),
+		base.derived.filter((_, at) => at !== index).map((each) => each.name),
 	);
 	const nameError =
 		held === undefined
@@ -443,7 +461,7 @@ function CustomStatisticForm({
 		retry: checkAgain,
 	} = useStatisticCheck(
 		{ project, name: networkName, version_id: base.version },
-		base.derived,
+		base.derived.filter((_, at) => at !== index),
 		values.expression,
 	);
 	// The check reads the network's newest version, so a refusal may come from a version
@@ -464,20 +482,12 @@ function CustomStatisticForm({
 	const canSave =
 		values.name.trim() !== "" &&
 		nameError === undefined &&
+		!gone &&
+		(editing === undefined || unsaved) &&
 		checked &&
 		!shownRefusal?.stale &&
 		!reloading &&
 		!submitting;
-
-	const reloadBase = async () => {
-		const fresh = await reload();
-		if (fresh === undefined) return;
-		setBase({
-			version: fresh.network.version_id ?? undefined,
-			derived: fresh.network.derived_values ?? [],
-			runId: fresh.network.results_run_id ?? undefined,
-		});
-	};
 
 	let saves: string;
 	if (base.runId === undefined) {
@@ -510,8 +520,47 @@ function CustomStatisticForm({
 						<RefusalNotice
 							name={networkName}
 							refusal={shownRefusal}
-							onReload={() => void reloadBase()}
+							onReload={reloadBase}
 							busy={reloading || submitting}
+						/>
+					)}
+					{changedElsewhere && (
+						<RefusalNotice
+							name={networkName}
+							refusal={{
+								stale: false,
+								detail: t`${editing} changed in the saved network. Fields you have not edited now show its saved values.`,
+							}}
+						/>
+					)}
+					{clashKeys.map((key) => {
+						if (
+							savedNow === undefined ||
+							!clashes[key] ||
+							values[key] === savedNow[key]
+						)
+							return null;
+						const shownValue = savedNow[key] === "" ? "—" : savedNow[key];
+						const detail = {
+							expression: t`Saved expression is now: ${shownValue}`,
+							unit: t`Saved unit is now: ${shownValue}`,
+							description: t`Saved description is now: ${shownValue}`,
+						}[key];
+						return (
+							<RefusalNotice
+								key={key}
+								name={networkName}
+								refusal={{ stale: false, detail }}
+							/>
+						);
+					})}
+					{gone && (
+						<RefusalNotice
+							name={networkName}
+							refusal={{
+								stale: false,
+								detail: t`${editing} is no longer in this network under that name.`,
+							}}
 						/>
 					)}
 					<form.Field name="name">
@@ -597,7 +646,7 @@ function CustomStatisticForm({
 									size="xs"
 									className="px-0"
 									disabled={reloading || submitting}
-									onClick={() => void reloadBase()}
+									onClick={reloadBase}
 								>
 									{t`Reload`}
 								</Button>

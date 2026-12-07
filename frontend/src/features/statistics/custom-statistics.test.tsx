@@ -394,8 +394,17 @@ async function open(location = `${NETWORK}/statistics`) {
 const section = () => screen.getByRole("region", { name: "Custom statistics" });
 const statistic = (name: string) =>
 	within(section()).getByRole("article", { name });
-const found = (name: string) =>
-	within(section()).findByRole("article", { name });
+const found = async (name: string) => {
+	const article = await within(section()).findByRole("article", { name });
+	await waitFor(() =>
+		expect(
+			within(section()).queryByRole("status", {
+				name: "Loading custom statistics",
+			}),
+		).toBeNull(),
+	);
+	return article;
+};
 const gridOf = async (article: HTMLElement, name: string) =>
 	gridText(await within(article).findByRole("grid", { name }));
 
@@ -407,9 +416,7 @@ test("a figure, a table by component, one over time and both show beside the bui
 	await open();
 
 	// Assert
-	const share = await within(section()).findByRole("article", {
-		name: "Wind share",
-	});
+	const share = await found("Wind share");
 	expect(within(share).getByText("42.5")).toBeVisible();
 	expect(within(share).getByText("%")).toBeVisible();
 	expect(within(share).getByText(WIND_SHARE.expression)).toBeVisible();
@@ -447,9 +454,7 @@ test("a statistic over components and time shows the component picked over time,
 	// Arrange
 	setUp([BOTH]);
 	await open();
-	const dispatch = await within(section()).findByRole("article", {
-		name: "Dispatch",
-	});
+	const dispatch = await found("Dispatch");
 
 	// Act
 	await userEvent.click(
@@ -482,9 +487,7 @@ test("a statistic that failed shows its problem, and the others still show", asy
 	await open();
 
 	// Assert
-	const failed = await within(section()).findByRole("article", {
-		name: "Curtailment share",
-	});
+	const failed = await found("Curtailment share");
 	expect(
 		within(failed).getByText("supply(Generator) is zero everywhere."),
 	).toBeVisible();
@@ -614,7 +617,7 @@ test("Export CSV writes one statistic: a figure, by component, over time, and bo
 	// Arrange
 	setUp([WIND_SHARE, BY_COMPONENT, OVER_TIME, BOTH]);
 	await open();
-	await within(section()).findByRole("article", { name: "Dispatch" });
+	await found("Dispatch");
 	const exported = async (name: string) => {
 		const before = downloads.length;
 		await userEvent.click(
@@ -688,9 +691,7 @@ test("a version no solve wrote lists its statistics, with their units, and says 
 	await open();
 
 	// Assert
-	const share = await within(section()).findByRole("article", {
-		name: "Wind share",
-	});
+	const share = await found("Wind share");
 	expect(within(share).getByText(WIND_SHARE.expression)).toBeVisible();
 	expect(within(share).getByText("%")).toBeVisible();
 	expect(
@@ -767,7 +768,7 @@ test("a Calliope statistic over components and time names a component by its typ
 	// Arrange
 	setUp([CALLIOPE_BOTH], { calliope: true });
 	await open();
-	const flow = await within(section()).findByRole("article", { name: "Flow" });
+	const flow = await found("Flow");
 
 	// Act
 	await userEvent.click(
@@ -784,9 +785,7 @@ test("a component named like another's name with its type stays apart from it in
 	// Arrange
 	setUp([LOOKALIKE_BOTH]);
 	await open();
-	const lookalike = await within(section()).findByRole("article", {
-		name: "Lookalike",
-	});
+	const lookalike = await found("Lookalike");
 
 	// Act
 	await userEvent.click(
@@ -810,9 +809,7 @@ test("a statistic that matched no component says so, with no picker or grid", as
 	await open();
 
 	// Assert
-	const unmatched = await within(section()).findByRole("article", {
-		name: "Unmatched dispatch",
-	});
+	const unmatched = await found("Unmatched dispatch");
 	expect(within(unmatched).getByText("No component matched")).toBeVisible();
 	expect(within(unmatched).getByText("MW")).toBeVisible();
 	expect(within(unmatched).queryByRole("combobox")).toBeNull();
@@ -823,7 +820,7 @@ test("Export CSV names the file for the network and statistic, with no character
 	// Arrange
 	setUp([COST]);
 	await open();
-	await within(section()).findByRole("article", { name: "Cost / MWh" });
+	await found("Cost / MWh");
 
 	// Act
 	await userEvent.click(
@@ -1161,9 +1158,7 @@ test("a statistic over time that holds no value says so without naming a compone
 	await open();
 
 	// Assert
-	const quiet = await within(section()).findByRole("article", {
-		name: "Quiet price",
-	});
+	const quiet = await found("Quiet price");
 	expect(within(quiet).getByText("No value")).toBeVisible();
 	expect(within(quiet).queryByText("No component matched")).toBeNull();
 	expect(within(quiet).getByText("£/MWh")).toBeVisible();
