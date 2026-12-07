@@ -76,6 +76,10 @@ storage rules other packages can break.
 - **A warehouse's object and ref writes go through the `GitWriter` its `CachedReads`
   holds,** passed as `writer=` like the reader; `warehouse_settings.in_process_writes` is
   its off switch (owner, 2026-12-04; `docs/specs/2026-12-04-long-lived-git-writes-design.md`).
+- **A long-lived read catalog belongs to the adapter that reads through it** (owner,
+  2026-12-07; `docs/specs/2026-12-07-read-catalog-design.md`). The adapter creates it on a
+  read, keeps a named number of them at most, keys each by files that never change, and
+  stops every one in its own `stop`.
 - **A network save commits outside the record lock.** `_write_version` takes the lock only
   around the ref transaction and the mirror publish, because a solve's publish may be
   committing a year of hourly results. A workflow save commits under the record lock, where

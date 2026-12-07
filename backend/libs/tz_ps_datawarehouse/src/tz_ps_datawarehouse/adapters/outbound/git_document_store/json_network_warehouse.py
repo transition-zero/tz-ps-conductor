@@ -142,6 +142,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_rename,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggregates import (
+    VersionFiles,
     read_expression_aggregate,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rename import (
@@ -1029,12 +1030,13 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 raise_logged(logger, VersionNotFoundError(key, version_id))
             payload = StoredNetwork.payload_in(path)
             name = find_run_values_name(payload)
-            answer = read_expression_aggregate(
-                plan,
-                self._build_document(payload, path),
+            files = VersionFiles(
                 self._build_stored_series(payload, path),
                 None if name is None else build_run_values_path(path, name),
-                self._limits,
+                build_aggregates_path(path, str(payload.get(SERIES_KEY, SERIES_DIRECTORY))),
+            )
+            answer = read_expression_aggregate(
+                plan, self._build_document(payload, path), files, self._limits
             )
         validate_no_zero_divisor(plan, answer)
         logger.debug("aggregated a formula over network %r (project %r)", key.name, key.project)
