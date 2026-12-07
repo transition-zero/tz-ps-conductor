@@ -62,7 +62,8 @@ def _is_running(pid: int) -> bool:
         return True
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
+    # A pid too large for the platform's pid type names no process.
+    except (ProcessLookupError, OverflowError):
         return False
     except PermissionError:
         return True

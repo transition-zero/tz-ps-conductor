@@ -995,7 +995,7 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
                 listener = await start_mcp_listener(
                     *_app.state.mcp_own_address, chart_view=_app.state.mcp_chart_view
                 )
-            except (InvalidConfigError, McpListenerError) as exc:
+            except (InvalidConfigError, McpListenerError, OSError) as exc:
                 _app.state.mcp_failure = str(exc)
         if _app.state.mcp_failure is not None:
             _app.state.serves_mcp = False
@@ -1113,7 +1113,7 @@ def build_app(
     elif serves_mcp:
         try:
             settings = build_mcp_settings(chart_view)
-        except InvalidConfigError as exc:
+        except (InvalidConfigError, OSError) as exc:
             app.state.mcp_failure = str(exc)
     app.state.serves_mcp = settings is not None or mcp_own_address is not None
     app.state.mcp_own_address = mcp_own_address

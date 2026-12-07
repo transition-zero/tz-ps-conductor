@@ -465,6 +465,10 @@ across worktrees breaks whichever one is behind. It passes that folder as `tz-ps
 `mcp.enabled` included. Setting the variable turns this off, and the data of a checkout
 goes when the checkout does.
 
+`--root` changes only `storage.root_path`. A `storage.warehouse_kind` and
+`storage.warehouse_settings` in the default file still apply, so a `POSTGRESQL` warehouse
+there makes `make serve` use that database, and `DATABASE=git` installs no driver for it.
+
 After `make install` you can start a server directly. `--root` picks the same storage root
 `make serve` would:
 

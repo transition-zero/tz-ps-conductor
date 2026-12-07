@@ -236,6 +236,28 @@ def test_mcp_on_a_port_already_taken_starts_the_server_without_it_naming_the_add
     assert f"MCP could not listen on 127.0.0.1:{port}" in capability["detail"]
 
 
+def test_mcp_on_its_own_port_that_cannot_make_its_folder_starts_the_server_without_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "mcp-imports").write_text("", encoding="utf-8")
+    document = {"storage": {"root_path": str(root)}, "mcp": {"enabled": True, "own_port": True}}
+    monkeypatch.setenv(ENV_VAR, json.dumps(document))
+    clear_dependencies()
+    app = build_app(mcp_own_address=("127.0.0.1", _free_port()))
+
+    # Act
+    with TestClient(app, base_url="http://127.0.0.1:8080") as client:
+        capability = client.get("/api/capabilities").json()["mcp_server"]
+
+    # Assert
+    assert capability["is_available"] is False
+    assert capability["reason"] == "invalid-config"
+    assert "mcp-imports" in capability["detail"]
+
+
 @pytest.mark.parametrize("own_port", [False, True])
 def test_an_mcp_enabled_that_is_not_a_json_boolean_starts_the_server_without_mcp(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, own_port: bool

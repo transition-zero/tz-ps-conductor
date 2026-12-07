@@ -324,6 +324,24 @@ def test_serving_mcp_creates_the_default_import_folder_but_not_a_configured_one(
     assert (root / IMPORT_FOLDER_NAME).is_dir()
 
 
+def test_a_file_in_the_default_import_folder_s_place_turns_mcp_off(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / IMPORT_FOLDER_NAME).write_text("", encoding="utf-8")
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(root)}}))
+    clear_dependencies()
+
+    # Act
+    capability = _read_mcp_capability(build_app(serves_mcp=True))
+
+    # Assert
+    assert capability["reason"] == "invalid-config"
+    assert IMPORT_FOLDER_NAME in capability["detail"]
+
+
 def _stop(settings: McpSettings) -> None:
     raise RuntimeError("stop")
 
