@@ -372,11 +372,11 @@ async def _cancel_the_solve(solving: Awaitable[SolveRun], run: SolveRun, step_ke
         logger.info("the run refused the cancel, so its result stands: %s", refusal)
         await solving
         return
-    await _wait_for_the_cancelled_solve(solving, step_key)
+    await _run_the_cancelled_solve_to_its_end(solving, step_key)
     raise RunCancelledError(f"the run was cancelled while the step {step_key!r} was solving")
 
 
-async def _wait_for_the_cancelled_solve(solving: Awaitable[SolveRun], step_key: str) -> None:
+async def _run_the_cancelled_solve_to_its_end(solving: Awaitable[SolveRun], step_key: str) -> None:
     """The cancel is recorded and stands, so a failure to read the end of the cancelled run
     must not end the step, and the run, as failed."""
     try:
