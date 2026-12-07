@@ -5,6 +5,7 @@ import type {
 	ComponentOutputs,
 	ComponentTypeSummary,
 	Constraint,
+	ConstraintCheckRequest,
 	DerivedValue,
 	FieldDescription,
 	FrameworkMeasures,
@@ -18,6 +19,7 @@ import type {
 	TypeVisibility,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	getCheckNetworkConstraintsMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkResultsMockHandler,
@@ -31,6 +33,7 @@ import {
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
@@ -141,6 +144,7 @@ export function arrange({
 	supportsConstraints = false,
 	constraints = [],
 	versionConstraints = constraints,
+	versionStatuses = {},
 	timesteps = [],
 	columns = {},
 }: {
@@ -174,6 +178,8 @@ export function arrange({
 	// The network's custom constraints, and an earlier version's.
 	constraints?: Constraint[];
 	versionConstraints?: Constraint[];
+	// An earlier version's status, by its id, where it is not the network's.
+	versionStatuses?: Record<string, Network["status"]>;
 	timesteps?: string[];
 	// By url token: a column choice stored as a person's, as outputs show only by one.
 	columns?: Record<string, string[]>;
@@ -204,6 +210,7 @@ export function arrange({
 				: {
 						...network,
 						version_id: asked,
+						status: versionStatuses[asked] ?? status,
 						component_counts: versionCounts,
 						constraints: versionConstraints,
 					};
@@ -242,6 +249,21 @@ export function arrange({
 		}),
 		getListFrameworkComponentTypesMockHandler({ items: types }),
 		getGetFrameworkMeasuresMockHandler(measures),
+		getGetFrameworkConstraintVocabularyMockHandler({
+			quantities: [],
+			filter_keys: [],
+			measure_keys: [],
+		}),
+		getCheckNetworkConstraintsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as ConstraintCheckRequest;
+			return {
+				constraints: body.constraints.map(({ name }) => ({
+					name,
+					problems: [],
+					quantities: [],
+				})),
+			};
+		}),
 		getGetFrameworkComponentTypeMockHandler(({ params }) => {
 			const summary = types.find((each) => each.url_token === params.type);
 			return {

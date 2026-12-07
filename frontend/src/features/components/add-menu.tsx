@@ -26,7 +26,8 @@ export interface AddMenuProps {
 	onRepeat: () => void;
 	onAddRow: () => void;
 	onAddInPanel: () => void;
-	onImport: () => void;
+	// Absent for a type that imports nothing.
+	onImport?: () => void;
 	ref?: Ref<HTMLButtonElement>;
 }
 
@@ -78,10 +79,12 @@ export function AddMenu({
 						<PanelRightIcon />
 						{t`Add in a panel…`}
 					</DropdownMenuItem>
-					<DropdownMenuItem onClick={onImport}>
-						<UploadIcon />
-						{t`Import CSV…`}
-					</DropdownMenuItem>
+					{onImport !== undefined && (
+						<DropdownMenuItem onClick={onImport}>
+							<UploadIcon />
+							{t`Import CSV…`}
+						</DropdownMenuItem>
+					)}
 				</DropdownMenuContent>
 			</DropdownMenu>
 		</span>
