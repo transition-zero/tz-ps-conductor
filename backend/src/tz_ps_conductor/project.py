@@ -1828,7 +1828,8 @@ class Project:
     def _find_sliced_part_year_investment(
         self, record: NetworkRecord, kept: Sequence[int]
     ) -> PartYearInvestment | None:
-        if get_framework_or_fallback(record.framework_name).part_year_cost_attribute is None:
+        framework = get_framework_or_fallback(record.framework_name)
+        if framework.money_weighting_name is None or framework.part_year_cost_attribute is None:
             return None
         stored = self._warehouse.networks.get_document(
             record.key, version_id=record.version.version_id

@@ -75,3 +75,9 @@ def test_each_section_carries_one_rank_and_each_parent_sits_in_its_childs_sectio
 
     # Assert
     assert problems == []
+
+
+def test_money_is_counted_by_a_weighting_pypsa_declares() -> None:
+    framework = PyPSAFramework()
+
+    assert framework.money_weighting_name in framework.snapshot_weighting_names
