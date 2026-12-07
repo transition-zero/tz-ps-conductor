@@ -1528,7 +1528,7 @@ class Network:
         return MethodAvailability(method=method.name)
 
     def _is_precondition_met(self, framework: Framework, precondition: MethodPrecondition) -> bool:
-        if precondition == HAS_RESULTS:
+        if precondition.name == HAS_RESULTS.name:
             return not self.has_unsaved_changes and self.has_results()
         return framework.is_precondition_met(precondition, self._model)
 

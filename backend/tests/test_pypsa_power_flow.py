@@ -16,7 +16,6 @@ from tz_ps_models import (
     Run,
 )
 from tz_ps_pypsa.methods import PF
-from tz_ps_pypsa.run_warnings import PF_MAX_ERROR, PF_NOT_CONVERGED
 from tz_ps_runner import JobStatus, SolveRun
 from tz_ps_testing.paths import BACKEND
 
@@ -99,8 +98,8 @@ def test_a_power_flow_some_timesteps_of_which_do_not_converge_succeeds_with_a_wa
     assert outcome is not None
     assert outcome.warnings == run.warnings
     metadata = _read_written(run).model.metadata
-    assert json.loads(str(metadata[PF_NOT_CONVERGED])) == ["t1"]
-    assert 0.0 <= float(metadata[PF_MAX_ERROR]) < 1e-6
+    assert json.loads(str(metadata["pf_not_converged"])) == ["t1"]
+    assert 0.0 <= float(metadata["pf_max_error"]) < 1e-6
 
 
 @pytest.mark.usefixtures("warehouse_kind")
@@ -155,8 +154,8 @@ def test_a_power_flow_takes_its_tolerance_from_the_run() -> None:
     # Assert
     assert run.warnings == ()
     metadata = _read_written(run).model.metadata
-    assert json.loads(str(metadata[PF_NOT_CONVERGED])) == []
-    assert math.isfinite(float(metadata[PF_MAX_ERROR]))
+    assert json.loads(str(metadata["pf_not_converged"])) == []
+    assert math.isfinite(float(metadata["pf_max_error"]))
 
 
 def test_a_power_flow_on_a_solved_version_leaves_out_the_earlier_run_s_results() -> None:

@@ -42,6 +42,8 @@ _FRAMEWORK = "precondition-fw"
 
 _SEALED = MethodPrecondition(name="sealed", unmet_detail="Seal this version first.")
 
+_REWORDED = MethodPrecondition(name="has_results", unmet_detail="Solve it first.")
+
 _METHODS = (
     RunMethod(name="solve", label="Solve", description="Solves the network."),
     RunMethod(
@@ -49,6 +51,12 @@ _METHODS = (
         label="Refine",
         description="Starts from the results.",
         preconditions=(HAS_RESULTS,),
+    ),
+    RunMethod(
+        name="polish",
+        label="Polish",
+        description="Starts from the results, and says so its own way.",
+        preconditions=(_REWORDED,),
     ),
     RunMethod(
         name="operate",
@@ -162,8 +170,24 @@ def test_a_method_needing_results_is_refused_on_a_version_holding_none_before_a_
     assert runner.list_runs() == []
 
 
-def test_a_method_needing_results_runs_on_a_version_holding_them(
+def test_a_method_rewording_has_results_is_refused_in_its_own_words(
     unchecking: _UncheckingFramework, build_durable_runner: BuildDurableRunner
+) -> None:
+    # Arrange
+    runner = _build_runner(build_durable_runner, _MethodRecordingSolver())
+    network = _save_unsolved()
+
+    # Act
+    with pytest.raises(MethodNotApplicableError) as refused:
+        network.solve(method="polish", runner=runner)
+
+    # Assert
+    assert refused.value.reason == _REWORDED
+
+
+@pytest.mark.parametrize("method", ["refine", "polish"])
+def test_a_method_needing_results_runs_on_a_version_holding_them(
+    unchecking: _UncheckingFramework, build_durable_runner: BuildDurableRunner, method: str
 ) -> None:
     # Arrange
     solver = _MethodRecordingSolver()
@@ -171,12 +195,12 @@ def test_a_method_needing_results_runs_on_a_version_holding_them(
     network = _save_solved()
 
     # Act
-    job = network.solve(method="refine", runner=runner)
+    job = network.solve(method=method, runner=runner)
     _settle(runner, job.run_id)
 
     # Assert
     assert runner.get_latest_job(job.run_id).outcome == Outcome.build_success()
-    assert solver.methods == ["refine"]
+    assert solver.methods == [method]
 
 
 def test_a_held_network_with_unsaved_edits_has_no_results_to_start_from(
@@ -242,13 +266,21 @@ def test_each_method_s_availability_on_the_held_version_is_listed(
     assert [(held.method, held.is_available, held.reason) for held in listed] == [
         ("solve", True, None),
         ("refine", False, HAS_RESULTS),
+        ("polish", False, _REWORDED),
         ("operate", True, None),
     ]
     assert all(held.detail for held in listed)
 
 
+@pytest.mark.parametrize(
+    ("method", "detail"),
+    [("refine", HAS_RESULTS.unmet_detail), ("polish", _REWORDED.unmet_detail)],
+)
 def test_the_runner_fails_a_run_whose_version_no_longer_meets_its_method_as_invalid(
-    unchecking: _UncheckingFramework, build_durable_runner: BuildDurableRunner
+    unchecking: _UncheckingFramework,
+    build_durable_runner: BuildDurableRunner,
+    method: str,
+    detail: str,
 ) -> None:
     # Arrange
     solver = _MethodRecordingSolver()
@@ -259,7 +291,7 @@ def test_the_runner_fails_a_run_whose_version_no_longer_meets_its_method_as_inva
             network=NetworkRef(project="acme", name="baseline", version_id=network.version)
         ),
         target=NewVersionTarget(),
-        method="refine",
+        method=method,
     )
 
     # Act
@@ -270,6 +302,7 @@ def test_the_runner_fails_a_run_whose_version_no_longer_meets_its_method_as_inva
     outcome = runner.get_latest_job(run_id).outcome
     assert outcome is not None
     assert outcome.failure_reason is FailureReason.INVALID
+    assert outcome.detail == detail
     assert solver.methods == []
 
 

@@ -43,6 +43,9 @@ class RunMethod(BaseModel):
     has_objective: bool = True
     options: SolveOptions = SolveOptions()
 
+    def find_precondition(self, name: str) -> MethodPrecondition | None:
+        return next((held for held in self.preconditions if held.name == name), None)
+
 
 class MethodAvailability(BaseModel):
     """Whether a method can run on one version, and the first of its preconditions that

@@ -43,6 +43,7 @@ from tz_ps_models import (
     RunInput,
     RunMethod,
     RunTarget,
+    RunWarning,
     SeriesIdentity,
     SeriesSupport,
     StoredVersionInput,
@@ -50,6 +51,7 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.expressions import AttributeKind
+from tz_ps_models.values import MetadataValue
 from tz_ps_ports import (
     NetworkHandover,
     ObjectStore,
@@ -775,6 +777,40 @@ def fixing(
     framework = _FauxFramework()
     monkeypatch.setitem(framework_registry._frameworks, framework.normalised_name, framework)
     return _solving(run_store, networks, projects, space, _FixingSolver())
+
+
+class _WarningFramework(_FauxFramework):
+    def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
+        return (RunWarning(type="costly", detail=f"It cost {metadata[OBJECTIVE]}."),)
+
+
+class _RaisingFramework(_FauxFramework):
+    def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
+        raise RuntimeError("a framework's own fault")
+
+
+@pytest.mark.parametrize(
+    ("framework", "expected"),
+    [
+        (_WarningFramework(), (RunWarning(type="costly", detail="It cost 1500.0."),)),
+        (_RaisingFramework(), ()),
+    ],
+    ids=["warns", "raises"],
+)
+def test_a_handover_run_keeps_its_measurements_and_the_warnings_its_framework_lists(
+    solving: _Solving,
+    monkeypatch: pytest.MonkeyPatch,
+    framework: Framework,
+    expected: tuple[RunWarning, ...],
+) -> None:
+    # Arrange
+    monkeypatch.setitem(framework_registry._frameworks, framework.normalised_name, framework)
+
+    # Act
+    run = solving.runner.get_run(solving.runner.solve(HANDOVER_REQUEST))
+
+    # Assert
+    assert (run.objective, run.solve_seconds, run.warnings) == (1500.0, 2.5, expected)
 
 
 class TestAFixFromAHandoverIntoAHandover:

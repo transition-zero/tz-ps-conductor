@@ -24,7 +24,6 @@ from tz_ps_ports import SolverLog
 logger = logging.getLogger(__name__)
 
 _LIBRARIES = ("pypsa", "linopy")
-"""Each names a logger, and the source its lines are stored under."""
 _SCRATCH_DIRECTORY = "solver-logs"
 _UNACTIONABLE = (
     "have carriers which are not defined. Run n.sanitize()",

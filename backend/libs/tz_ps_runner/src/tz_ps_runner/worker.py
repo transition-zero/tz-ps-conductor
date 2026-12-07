@@ -466,12 +466,13 @@ class LocalSolveWorker:
         change before the solve, so ``has_results`` is checked again here; a kind the
         components answer is the framework solver's to check on its input."""
         method = get_framework_or_fallback(record.framework_name).find_method(run.method)
-        if method is None or HAS_RESULTS not in method.preconditions:
+        needs_results = None if method is None else method.find_precondition(HAS_RESULTS.name)
+        if needs_results is None:
             return version_id
         with _report_a_storage_failure():
             results = self._find_results_version(key, record.version, version_id)
         if results is None:
-            raise SolveError(FailureReason.INVALID, detail=HAS_RESULTS.unmet_detail)
+            raise SolveError(FailureReason.INVALID, detail=needs_results.unmet_detail)
         return results
 
     def _find_results_version(
@@ -674,7 +675,8 @@ class LocalSolveWorker:
     ) -> tuple[RunMeasurements | None, tuple[RunWarning, ...]]:
         """Read off a version's record or a target's topology, never a model, so no output
         number becomes a Python float. A failed read or conversion costs the measurements
-        and the warnings, not the outcome."""
+        and the warnings, not the outcome, and a framework that raises costs its warnings
+        alone."""
         if not published.outcome.is_success:
             return None, ()
         try:
@@ -682,14 +684,16 @@ class LocalSolveWorker:
             solved = self._find_solved_metadata(run, published.output_version_id)
             if solved is None:
                 return None, ()
-            framework = get_framework_or_fallback(solved.framework_name)
-            return (
-                RunMeasurements.build_from_metadata(solved.metadata),
-                framework.list_run_warnings(solved.metadata),
-            )
+            measurements = RunMeasurements.build_from_metadata(solved.metadata)
         except Exception:
             logger.exception("could not read what job %r measured", job_id)
             return None, ()
+        try:
+            framework = get_framework_or_fallback(solved.framework_name)
+            return measurements, framework.list_run_warnings(solved.metadata)
+        except Exception:
+            logger.exception("could not list the warnings of job %r", job_id)
+            return measurements, ()
 
     def _find_solved_metadata(
         self, run: Run, version_id: VersionId | None
