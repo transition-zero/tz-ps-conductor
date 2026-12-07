@@ -27,13 +27,15 @@ export function MeasureSeriesCard({ series, onOpen }: MeasureSeriesCardProps) {
 		<HoverCard open={open} onOpenChange={setOpen}>
 			<HoverCardTrigger
 				delay={OPEN_DELAY}
-				// The grid's Enter on the cell clicks its control, which hover cannot answer;
-				// a pointer's click only opens, as its hover may have opened the card already.
 				onClick={(event) => {
 					if (onOpen !== undefined) {
 						setOpen(false);
 						onOpen();
-					} else setOpen(event.detail === 0 ? (was) => !was : true);
+					}
+					// The grid's Enter on the cell clicks its control, which hover cannot
+					// answer; a pointer's click only opens, as its hover may have opened the
+					// card already.
+					else setOpen(event.detail === 0 ? (was) => !was : true);
 				}}
 				render={
 					<button
