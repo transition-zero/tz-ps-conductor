@@ -290,6 +290,15 @@ async function choose(popover: HTMLElement, label: string, option: string) {
 	await pick(option);
 }
 
+// The Component list stays open for several types.
+async function toggleTypes(popover: HTMLElement, ...types: string[]) {
+	await userEvent.click(within(popover).getByLabelText("Component"));
+	for (const type of types)
+		await userEvent.click(await screen.findByRole("option", { name: type }));
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+}
+
 async function valueOptions(popover: HTMLElement) {
 	await userEvent.click(within(popover).getByLabelText("Value"));
 	const list = await screen.findByRole("listbox");
@@ -482,28 +491,26 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-test("changing Component changes the Value list and resets the other options", async () => {
+test("swapping Component for a type without the Value clears it, and the next Value drops the groupings the type lacks", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	const popover = await customise("Marginal cost by carrier");
 
 	// Act
-	await choose(popover, "Component", "Lines");
+	await toggleTypes(popover, "Lines", "Generators");
 
 	// Assert
 	expect(within(popover).queryByLabelText("X axis")).toBeNull();
 	expect(await valueOptions(popover)).toEqual(["Capacity (s_nom)· MVA"]);
 	await pick(/s_nom/);
-	expect(within(popover).getByLabelText("X axis")).toHaveTextContent(
-		"Each component",
-	);
+	expect(within(popover).getByLabelText("X axis")).toHaveTextContent("None");
 	expect(within(popover).getByLabelText("Colour by")).toHaveTextContent("None");
 	expect(within(popover).getByLabelText("Aggregation")).toHaveTextContent(
-		"Sum",
+		"Average",
 	);
 	await waitFor(() =>
 		expect(sent("Line.s_nom")).toContainEqual(
-			expect.objectContaining({ group_by: ["component"], aggregate: "sum" }),
+			expect.objectContaining({ group_by: [], aggregate: "mean" }),
 		),
 	);
 });
@@ -1387,6 +1394,99 @@ test("a statistic with a list value's formula is its own choice", async () => {
 	).toBeTruthy();
 });
 
+function solvedWithStores() {
+	current = {
+		...current,
+		status: "succeeded",
+		results_run_id: "run-1",
+		component_counts: { generators: 1423, stores: 4, carriers: 2 },
+	};
+	respond = (body) => ({
+		...answer(body),
+		component_types: body.component_types ?? ["Generator"],
+	});
+}
+
+test("ticking a second type lists only the measures both hold and reads the one picked across both", async () => {
+	// Arrange
+	solvedWithStores();
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	await toggleTypes(popover, "Stores");
+	const values = await valueOptions(popover);
+	await pick("Supply· MWh");
+
+	// Assert
+	expect(within(popover).getByLabelText("Component")).toHaveTextContent(
+		"Generators, Stores",
+	);
+	expect(values).toEqual([
+		"Supply· MWh",
+		"Capex· MWh",
+		"Opex· MWh",
+		"Capacity factor· MWh",
+	]);
+	expect(await selectOptions(popover, "Colour by")).toEqual([
+		"None",
+		"Component type",
+		"Each component",
+	]);
+	await waitFor(() =>
+		expect(sent("supply()")).toContainEqual(
+			expect.objectContaining({ component_types: ["Generator", "Store"] }),
+		),
+	);
+});
+
+test("ticking a type that holds the Value keeps it and the X axis, and unticking back to one keeps it", async () => {
+	// Arrange
+	solvedWithStores();
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await valueOptions(popover);
+	await pick("Supply· MWh");
+	await choose(popover, "X axis", "Each component");
+
+	// Act
+	await toggleTypes(popover, "Stores");
+	const across = within(popover).getByLabelText("Value").textContent;
+	const x = within(popover).getByLabelText("X axis").textContent;
+	await toggleTypes(popover, "Generators");
+
+	// Assert
+	expect(across).toContain("Supply");
+	expect(x).toContain("Each component");
+	expect(within(popover).getByLabelText("Value")).toHaveTextContent("Supply");
+	await waitFor(() =>
+		expect(sent("supply(Store)")).toContainEqual(
+			expect.not.objectContaining({ component_types: expect.anything() }),
+		),
+	);
+});
+
+test("ticking a type that does not hold the Value clears it", async () => {
+	// Arrange
+	solvedWithStores();
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await valueOptions(popover);
+	await pick("Installed capacity· MWh");
+
+	// Act
+	await toggleTypes(popover, "Stores");
+
+	// Assert
+	expect(within(popover).queryByLabelText("X axis")).toBeNull();
+	expect(await valueOptions(popover)).toEqual([
+		"Supply· MWh",
+		"Capex· MWh",
+		"Opex· MWh",
+		"Capacity factor· MWh",
+	]);
+});
+
 test("a store is not offered the capacity measures a solve never writes for it", async () => {
 	// Arrange
 	current = {
@@ -1397,7 +1497,7 @@ test("a store is not offered the capacity measures a solve never writes for it",
 	};
 	await renderWithRouter({ initialLocation: PAGE });
 	const popover = await customise("Installed capacity by carrier");
-	await choose(popover, "Component", "Stores");
+	await toggleTypes(popover, "Stores", "Generators");
 
 	// Act
 	const values = await valueOptions(popover);
@@ -1548,7 +1648,7 @@ test("curtailment is offered only for a type that holds what it reads", async ()
 	await pick(/p_nom\)/);
 
 	// Act
-	await choose(popover, "Component", "Buses");
+	await toggleTypes(popover, "Buses", "Generators");
 	const buses = await valueOptions(popover);
 
 	// Assert

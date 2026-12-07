@@ -86,6 +86,8 @@ export interface ChartSettings {
 	preset: string | null;
 	result: boolean;
 	componentType: string;
+	/** Every type ticked, in the catalogue's order, when there are several; `componentType` is the first. */
+	componentTypes?: readonly string[];
 	value: Formula | null;
 	x: string;
 	colour: string | null;
@@ -122,6 +124,9 @@ export function valueQuery(
 		limits,
 		split_by_sign: STACKED.has(type) && aggregate === "sum",
 		...(filter && { filter }),
+		...(settings.componentTypes && {
+			component_types: [...settings.componentTypes],
+		}),
 	};
 }
 
@@ -675,6 +680,7 @@ export function isCustomised(
 	if (preset === undefined) return false;
 	return (
 		settings.value?.id !== preset.value?.id ||
+		String(settings.componentTypes) !== String(preset.componentTypes) ||
 		OPTIONS.some((option) => settings[option] !== preset[option])
 	);
 }
@@ -889,6 +895,69 @@ export function formulaChoice(
 	);
 }
 
+/** A measure's Value list id: over several types the call names none, so it reads them all. */
+export const measureId = (measure: string, types: readonly string[]) =>
+	`measure:${measure}(${types.length === 1 ? types[0] : ""})`;
+
+function measureChoices(
+	i18n: I18n,
+	types: readonly string[],
+	descriptions: readonly ComponentTypeDescription[],
+	measures: readonly MeasureDescription[],
+): ValueChoice[] {
+	return measures
+		.filter(
+			(measure) =>
+				measure.dimensions.includes("components") &&
+				types.every((type) => {
+					const fields =
+						descriptions.find(({ component_type }) => component_type === type)
+							?.fields ?? [];
+					return (
+						isOffered(measure.name, type) &&
+						(BUILT_IN_READS.get(measure.name) ?? []).every((attribute) =>
+							fields.some(({ name }) => name === attribute),
+						) &&
+						(measure.component_types === null ||
+							measure.component_types.includes(type))
+					);
+				}),
+		)
+		.map((measure) => {
+			const label = measureLabel(i18n, measure.name);
+			const id = measureId(measure.name, types);
+			return {
+				label,
+				formula: {
+					id,
+					name: label,
+					expression: id.slice("measure:".length),
+					unit: measure.unit,
+				},
+				result: true,
+				types: [...types],
+				shape: {
+					components: true,
+					time: measure.dimensions.includes("time"),
+				},
+			};
+		});
+}
+
+/** The Value list of several component types: the measures every one of them holds. */
+export function sharedValueChoices(
+	i18n: I18n,
+	types: readonly string[],
+	descriptions: readonly ComponentTypeDescription[],
+	measures: readonly MeasureDescription[],
+	solved: boolean,
+): ValueGroup[] {
+	const items = solved
+		? measureChoices(i18n, types, descriptions, measures)
+		: [];
+	return items.length > 0 ? [{ value: i18n._(msg`Statistics`), items }] : [];
+}
+
 /**
  * The Value list of a component type: its numeric attributes under their groups, then
  * its measures, the formulas of `presets` and the network's custom statistics. What only a
@@ -938,35 +1007,7 @@ export function valueChoices(
 			})),
 	}));
 	const offered = solved
-		? measures
-				.filter(
-					(measure) =>
-						measure.dimensions.includes("components") &&
-						isOffered(measure.name, type) &&
-						(BUILT_IN_READS.get(measure.name) ?? []).every((attribute) =>
-							fields.some(({ name }) => name === attribute),
-						) &&
-						(measure.component_types === null ||
-							measure.component_types.includes(type)),
-				)
-				.map((measure) => {
-					const label = measureLabel(i18n, measure.name);
-					return {
-						label,
-						formula: {
-							id: `measure:${measure.name}(${type})`,
-							name: label,
-							expression: `${measure.name}(${type})`,
-							unit: measure.unit,
-						},
-						result: true,
-						types: [type],
-						shape: {
-							components: true,
-							time: measure.dimensions.includes("time"),
-						},
-					};
-				})
+		? measureChoices(i18n, [type], descriptions, measures)
 		: [];
 	const listed = new Set(offered.map(({ formula }) => formula.expression));
 	const names = measures.map(({ name }) => name);

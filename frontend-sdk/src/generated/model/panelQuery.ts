@@ -91,4 +91,11 @@ export interface PanelQuery {
   over_time?: PanelQueryOverTime;
   /** As `ValueQuery.filter`. */
   filter?: ValueFilter | null;
+  /**
+     * As `ValueQuery.component_types`.
+     * @minItems 1
+     * @nullable
+     * @items.minLength 1
+     */
+  component_types?: string[] | null;
 }

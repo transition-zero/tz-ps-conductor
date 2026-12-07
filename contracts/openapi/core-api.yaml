@@ -1727,6 +1727,12 @@ components:
             - type: 'null'
           default: null
           description: As `ValueQuery.filter`.
+        component_types:
+          type: [array, 'null']
+          items: {type: string, minLength: 1}
+          minItems: 1
+          default: null
+          description: As `ValueQuery.component_types`.
 
     ViewPresetPage:
       type: object
@@ -1857,6 +1863,15 @@ components:
             a key one step through a reference included. A key a type does not hold
             is left out for that type and named in the answer's `ignored_page_keys`.
             `aggregate: count` honours them too.
+        component_types:
+          type: [array, 'null']
+          items: {type: string, minLength: 1}
+          minItems: 1
+          default: null
+          description: >-
+            Keeps a measure called with no selection, such as `optimal_capacity()`,
+            to the components of these types. Refused for any other formula, with a
+            `filter`, and for a type the framework does not declare.
 
     ValueFilter:
       type: object

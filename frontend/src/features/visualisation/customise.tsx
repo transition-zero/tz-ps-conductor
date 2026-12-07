@@ -54,10 +54,12 @@ import {
 	formulaChoice,
 	groupingsOf,
 	isCustomised,
+	measureId,
 	nameOf,
 	plainAttribute,
 	readsResults,
 	shapeOf,
+	sharedValueChoices,
 	typesRead,
 	type ValueChoice,
 	type ValueGroup,
@@ -105,6 +107,7 @@ import {
 	Select,
 	SelectContent,
 	SelectItem,
+	SelectSeparator,
 	SelectTrigger,
 	SelectValue,
 } from "@/ui/select";
@@ -222,6 +225,7 @@ export function CustomisePanel(props: CustomiseProps) {
 			catalogue.types.some(({ component_type }) => component_type === only);
 		onChange({
 			...valueChange(i18n, settings, catalogue.descriptions, solved, choice),
+			componentTypes: undefined,
 			...(moved && { componentType: only }),
 		});
 	};
@@ -428,17 +432,30 @@ function CustomiseOptions({
 				: t`Filters need a chart of one component type.`;
 	const filters = appliedConditions(settings, network.framework).length;
 	const typeNoun = typePlural(catalogue.framework, settings.componentType);
-	const choices = valueChoices(
-		i18n,
-		groupLabels,
-		settings.componentType,
-		catalogue.descriptions,
-		catalogue.measures,
-		catalogue.builtIns,
-		network.derived_values ?? [],
-		solved,
-		catalogue.presets,
-	);
+	const ticked =
+		settings.componentTypes ??
+		(settings.componentType === "" ? [] : [settings.componentType]);
+	const choicesOf = (types: readonly string[]) =>
+		types.length > 1
+			? sharedValueChoices(
+					i18n,
+					types,
+					catalogue.descriptions,
+					catalogue.measures,
+					solved,
+				)
+			: valueChoices(
+					i18n,
+					groupLabels,
+					types[0] ?? "",
+					catalogue.descriptions,
+					catalogue.measures,
+					catalogue.builtIns,
+					network.derived_values ?? [],
+					solved,
+					catalogue.presets,
+				);
+	const choices = choicesOf(ticked);
 	const picked = choices
 		.flatMap(({ items }) => items)
 		.find(({ formula }) => formula.id === value?.id);
@@ -479,9 +496,9 @@ function CustomiseOptions({
 			},
 		answer?.component_types.length
 			? answer.component_types
-			: value
+			: value && ticked.length === 1
 				? typesRead(value.expression)
-				: [settings.componentType],
+				: ticked,
 	);
 	const eligible = resolutionsFor(network.timesteps ?? [], window);
 	const colourItems = [none, ...axes.groupings].filter(
@@ -497,6 +514,27 @@ function CustomiseOptions({
 			colour: colour === next ? null : colour,
 			facet: facet === next ? null : facet,
 		});
+	const onTypes = (next: string[]) => {
+		const types = catalogue.types
+			.map(({ component_type }) => component_type)
+			.filter((type) => next.includes(type));
+		const [first = "", ...more] = types;
+		const measure =
+			value?.id.startsWith("measure:") &&
+			measureId(value.expression.split("(")[0] ?? "", types);
+		const kept = choicesOf(types)
+			.flatMap(({ items }) => items)
+			.find(
+				({ formula }) => formula.id === value?.id || formula.id === measure,
+			);
+		onChange({
+			componentType: first,
+			componentTypes: more.length > 0 ? types : undefined,
+			...(kept
+				? valueChange(i18n, settings, catalogue.descriptions, solved, kept)
+				: { value: null, result: false, x: x === "" ? "component" : x }),
+		});
+	};
 	const onValue = (choice: ValueChoice) =>
 		onChange(
 			valueChange(i18n, settings, catalogue.descriptions, solved, choice),
@@ -535,7 +573,8 @@ function CustomiseOptions({
 					id={`${id}-component`}
 					icon={<Blocks />}
 					label={t`Component`}
-					value={settings.componentType}
+					hint={t`Pick several types to chart a measure they share`}
+					value={ticked}
 					items={catalogue.types.map((type) => ({
 						value: type.component_type,
 						label: typeLabel(type.url_token),
@@ -546,20 +585,7 @@ function CustomiseOptions({
 							settings.filter.conditions.length > 0 &&
 							type.component_type !== settings.componentType,
 					}))}
-					onChange={(next) =>
-						onChange({
-							componentType: next,
-							value: null,
-							result: false,
-							x: "component",
-							colour: null,
-							facet: null,
-							aggregate: "sum",
-							resolution: "as-modelled",
-							type: "column",
-							xLimit: "largest",
-						})
-					}
+					onChange={onTypes}
 				/>
 				<CustomiseOption
 					id={`${id}-value`}
@@ -1060,7 +1086,8 @@ export function CustomiseOption({
 	);
 }
 
-export function CustomiseSelect({
+/** Several values tick several items, and the list stays open while they are ticked. */
+export function CustomiseSelect<Value extends string | readonly string[]>({
 	id,
 	icon,
 	label,
@@ -1068,12 +1095,13 @@ export function CustomiseSelect({
 	items,
 	onChange,
 	disabled,
+	hint,
 	children,
 }: {
 	id: string;
 	icon: ReactNode;
 	label: string;
-	value: string;
+	value: Value;
 	disabled?: boolean;
 	items: readonly {
 		value: string;
@@ -1082,31 +1110,45 @@ export function CustomiseSelect({
 		icon?: ReactNode;
 		disabled?: boolean;
 	}[];
-	onChange: (value: string) => void;
+	onChange: (value: Value extends string ? string : string[]) => void;
+	hint?: string;
 	children?: ReactNode;
 }) {
-	const shown = (item: (typeof items)[number]) => (
+	const shown = (picked: typeof items) => (
 		<span className="flex min-w-0 items-center gap-1.5">
-			{item.glyph && <ComponentGlyph glyph={item.glyph} />}
-			{item.icon}
-			<span className="truncate">{item.label}</span>
+			{picked.map(
+				(item) =>
+					item.glyph && <ComponentGlyph key={item.value} glyph={item.glyph} />,
+			)}
+			{picked.length === 1 && picked[0]?.icon}
+			<span className="truncate">
+				{picked.map((item) => item.label).join(", ")}
+			</span>
 		</span>
 	);
 	return (
 		<CustomiseOption id={id} icon={icon} label={label}>
 			<Select
+				multiple={Array.isArray(value)}
 				value={value}
 				items={items}
 				disabled={disabled}
-				onValueChange={(next: string | null) => {
-					if (next !== null && next !== value) onChange(next);
+				onValueChange={(next: string | string[] | null) => {
+					if (
+						Array.isArray(next)
+							? next.length > 0
+							: next !== null && next !== value
+					)
+						onChange(next as Parameters<typeof onChange>[0]);
 				}}
 			>
 				<SelectTrigger id={id} className="w-full">
 					<SelectValue>
-						{(current: string) => {
-							const item = items.find((each) => each.value === current);
-							return item && shown(item);
+						{(current: string | string[]) => {
+							const picked = items.filter((item) =>
+								[current].flat().includes(item.value),
+							);
+							return picked.length > 0 && shown(picked);
 						}}
 					</SelectValue>
 				</SelectTrigger>
@@ -1117,9 +1159,17 @@ export function CustomiseSelect({
 							value={item.value}
 							disabled={item.disabled}
 						>
-							{shown(item)}
+							{shown([item])}
 						</SelectItem>
 					))}
+					{hint && (
+						<>
+							<SelectSeparator />
+							<p className="px-1.5 py-1 text-muted-foreground text-xs">
+								{hint}
+							</p>
+						</>
+					)}
 				</SelectContent>
 			</Select>
 			{children}

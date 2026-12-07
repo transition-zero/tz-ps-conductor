@@ -1140,6 +1140,7 @@ def query_network_values(
         ),
         page_conditions=_build_filter_conditions(body.page_conditions),
         expressions=tuple(body.expressions or ()),
+        component_types=tuple(body.component_types or ()),
     )
     grouped = projects.get(project).read_grouped_values(name, query, version_id=version)
     _set_etag(response, grouped.version_id)

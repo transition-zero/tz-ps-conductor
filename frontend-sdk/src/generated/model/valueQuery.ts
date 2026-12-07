@@ -102,4 +102,11 @@ export interface ValueQuery {
   filter?: ValueFilter | null;
   /** The conditions of the page the query is made for, which name no component type. A component is kept only if it meets every one of them and passes `filter`, whatever that filter's `match` is. Each applies to every component type the formula reads that holds its key as one input value, a key one step through a reference included. A key a type does not hold is left out for that type and named in the answer's `ignored_page_keys`. `aggregate: count` honours them too. */
   page_conditions?: FilterCondition[];
+  /**
+     * Keeps a measure called with no selection, such as `optimal_capacity()`, to the components of these types. Refused for any other formula, with a `filter`, and for a type the framework does not declare.
+     * @minItems 1
+     * @nullable
+     * @items.minLength 1
+     */
+  component_types?: string[] | null;
 }

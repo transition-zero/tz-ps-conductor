@@ -7363,6 +7363,10 @@ msgstr "Pick again"
 msgid "Pick one more"
 msgstr "Pick one more"
 
+#: src/features/visualisation/customise.tsx
+msgid "Pick several types to chart a measure they share"
+msgstr "Pick several types to chart a measure they share"
+
 #: src/features/history/version-panel.tsx
 msgid "Pick two"
 msgstr "Pick two"

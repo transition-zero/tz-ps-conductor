@@ -26,6 +26,8 @@ export interface ChartCard extends Placed {
 	preset: string | null;
 	result: boolean;
 	component_type: string;
+	/** Every type ticked when there are several; `component_type` is the first. */
+	component_types?: string[];
 	value: Formula | null;
 	x: string;
 	colour: string | null;

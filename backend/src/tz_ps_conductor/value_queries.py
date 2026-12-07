@@ -201,6 +201,8 @@ def _read_one_formula(
         )
         return replace(counted, ignored_page_keys=tuple(sorted(ignored)))
     expression, shape = _parse_checked(query.expression, values)
+    if query.component_types:
+        _validate_component_types(expression, query.component_types, values.framework)
     # A window over an answer with no time axis narrows the snapshots the formula reads.
     is_windowed = not shape.has_time and query.time != TimeWindow()
     if is_windowed:
@@ -222,8 +224,14 @@ def _read_one_formula(
         )
     if not is_solved:
         values = values.build_without_results()
-    if query.page_conditions:
-        values = values.build_narrowed(page.read_kept_names)
+    if query.page_conditions or query.component_types:
+        values = values.build_narrowed(
+            lambda component_type: (
+                frozenset()
+                if query.component_types and component_type not in query.component_types
+                else page.read_kept_names(component_type)
+            )
+        )
     # The stored aggregate and a plain measure read the whole period from storage.
     compiled = None if is_windowed else _find_aggregate_plan(expression, values, query)
     selection = _find_selection(expression)
@@ -705,7 +713,9 @@ def _find_plain_measure(
     if attribute_keys and record.framework_name.strip().lower() in _INHERITING_FRAMEWORKS:
         return None
     types = (
-        _list_component_types(measure, record) if selection is None else (selection.component_type,)
+        _list_component_types(measure, record, query.component_types)
+        if selection is None
+        else (selection.component_type,)
     )
     if any(_is_yes_no(key, types, record.framework_name) for key in _list_keys(query)):
         return None
@@ -726,8 +736,11 @@ def _is_yes_no(key: str, component_types: Sequence[str], framework: str) -> bool
     )
 
 
-def _list_component_types(measure: Measure, record: NetworkRecord) -> list[str]:
-    """The types the network holds that a measure covers, as the record spells them."""
+def _list_component_types(
+    measure: Measure, record: NetworkRecord, kept: Sequence[str]
+) -> list[str]:
+    """The types the network holds that a measure covers, of ``kept`` where it names any, as
+    the record spells them."""
     covered = (
         None
         if measure.component_types is None
@@ -736,14 +749,15 @@ def _list_component_types(measure: Measure, record: NetworkRecord) -> list[str]:
     return [
         component_type
         for component_type in record.component_counts
-        if covered is None or component_type.lower() in covered
+        if (covered is None or component_type.lower() in covered)
+        and (not kept or component_type in kept)
     ]
 
 
-def _calculate_component_count(measure: Measure, record: NetworkRecord) -> int:
+def _calculate_component_count(measure: Measure, record: NetworkRecord, kept: Sequence[str]) -> int:
     return sum(
         record.component_counts[component_type]
-        for component_type in _list_component_types(measure, record)
+        for component_type in _list_component_types(measure, record, kept)
     )
 
 
@@ -764,6 +778,25 @@ def _find_measure_call(
     return measure
 
 
+def _validate_component_types(
+    expression: Expression, component_types: Sequence[str], framework: Framework
+) -> None:
+    if (
+        _find_measure_call(expression, framework, with_built_ins=True) is None
+        or _find_selection(expression) is not None
+    ):
+        raise InvalidValueQueryError(
+            "component_types",
+            "only a measure called with no selection, such as optimal_capacity(), reads "
+            "several component types",
+        )
+    for component_type in component_types:
+        if framework.find_component_type(component_type) is None:
+            raise InvalidValueQueryError(
+                "component_types", f"the network has no component type {component_type!r}"
+            )
+
+
 def _find_selection(expression: Expression) -> Selection | None:
     if not isinstance(expression, Call):
         return None
@@ -782,7 +815,7 @@ def _read_measure_groups(
     timestep_count = len(record.timesteps)
     filters: dict[str, frozenset[str]] = {}
     if selection is None:
-        matched = _calculate_component_count(measure, record)
+        matched = _calculate_component_count(measure, record, query.component_types)
     else:
         names = values.list_matches(selection)
         matched = len(names)

@@ -113,6 +113,7 @@ def _query(expression: str | None = None, **fields: Any) -> dict[str, Any]:
         "aggregate": "sum",
         "over_time": None,
         "filter": None,
+        "component_types": None,
         **fields,
     }
 

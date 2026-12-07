@@ -75,7 +75,10 @@ class ValueQuery:
     ``GroupedValues.columns``.
 
     ``page_conditions`` name no component type: each applies to every type the formula
-    reads that holds its key, beside ``filter``."""
+    reads that holds its key, beside ``filter``.
+
+    ``component_types``, where it names any, keeps a measure called with no selection to
+    those types, and takes no ``filter``."""
 
     expression: str = ""
     group_by: tuple[str, ...] = ()
@@ -87,6 +90,7 @@ class ValueQuery:
     filter: ValueFilter | None = None
     page_conditions: tuple[FilterCondition, ...] = ()
     expressions: tuple[str, ...] = ()
+    component_types: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

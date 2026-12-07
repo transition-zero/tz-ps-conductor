@@ -99,6 +99,30 @@ const CARDS: Card[] = [
 		rows: 3,
 		markdown: "# Read me\n\n- Weekly.",
 	},
+	{
+		kind: "chart",
+		id: "across",
+		cols: 6,
+		rows: 7,
+		preset: null,
+		result: true,
+		component_type: "Generator",
+		component_types: ["Generator", "StorageUnit"],
+		value: {
+			id: "measure:optimal_capacity()",
+			name: "Optimal capacity",
+			expression: "optimal_capacity()",
+			unit: "MW",
+		},
+		x: "bus",
+		colour: "carrier",
+		facet: null,
+		aggregate: "sum",
+		resolution: "as-modelled",
+		type: "stacked-column",
+		x_limit: "largest",
+		filter: null,
+	},
 ];
 
 test("each kind of card reads back from its panel as it was written", () => {

@@ -121,6 +121,7 @@ function readChart(display: Fields, query: PanelQuery | null) {
 		preset,
 		result,
 		component_type: query.component_type ?? "",
+		...(query.component_types && { component_types: query.component_types }),
 		value:
 			formula === null
 				? null
@@ -291,6 +292,9 @@ export function writePanel(card: Card): Panel {
 				id,
 				query: {
 					component_type: card.component_type || null,
+					...(card.component_types && {
+						component_types: card.component_types,
+					}),
 					...(card.value && { expression: card.value.expression }),
 					group_by: groupBy(card.x, card.colour, card.facet),
 					aggregate: card.aggregate,

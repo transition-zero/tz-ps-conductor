@@ -51,7 +51,14 @@ const conditionsOf = (filter: ChartSettings["filter"]) =>
 export function settingsOf(card: ChartCard): ChartSettings {
 	const held = SETTINGS.get(card);
 	if (held) return held;
-	const { kind: _, component_type, x_limit, filter, ...rest } = card;
+	const {
+		kind: _,
+		component_type,
+		component_types,
+		x_limit,
+		filter,
+		...rest
+	} = card;
 	const made: ChartSettings["filter"] = filter?.conditions?.length
 		? {
 				match: filter.match ?? "all",
@@ -65,6 +72,7 @@ export function settingsOf(card: ChartCard): ChartSettings {
 	const settings: ChartSettings = {
 		...rest,
 		componentType: component_type,
+		...(component_types && { componentTypes: component_types }),
 		xLimit: x_limit,
 		filter:
 			before && conditionsOf(before) === conditionsOf(made) ? before : made,
@@ -76,11 +84,12 @@ export function settingsOf(card: ChartCard): ChartSettings {
 
 /** The card a chart's settings are stored as, which reads back as those settings. */
 export function cardOf(settings: ChartSettings): ChartCard {
-	const { componentType, xLimit, filter, ...rest } = settings;
+	const { componentType, componentTypes, xLimit, filter, ...rest } = settings;
 	const card: ChartCard = {
 		kind: "chart",
 		...rest,
 		component_type: componentType,
+		...(componentTypes && { component_types: [...componentTypes] }),
 		x_limit: xLimit,
 		filter:
 			filter.conditions.length === 0

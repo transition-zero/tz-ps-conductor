@@ -52,3 +52,6 @@ class QueryBody(BaseModel):
     aggregate: Aggregate = Aggregate.SUM
     over_time: OverTime | None = None
     filter: ValueFilter | None = None
+    component_types: (
+        Annotated[list[Annotated[str, Field(min_length=1)]], Field(min_length=1)] | None
+    ) = None

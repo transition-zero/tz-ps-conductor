@@ -1046,6 +1046,117 @@ def test_a_measure_with_no_selection_names_the_types_that_hold_it(
     assert answer["component_types"] == ["Generator", "Link", "Load", "Store"]
 
 
+def _by_type(answer: Mapping[str, Any]) -> dict[str, Any]:
+    [series] = answer["series"]
+    negative = series["negative"] or [None] * len(series["values"])
+    return dict(
+        zip(answer["keys"][0]["values"], zip(series["values"], negative, strict=True), strict=True)
+    )
+
+
+def test_component_types_keep_a_measure_read_in_storage_to_the_types_they_name(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    body = {"expression": "supply()", "group_by": ["component_type"]}
+    whole = _by_type(_answer(client, body))
+
+    # Act
+    response = _query_in_storage(
+        client, {**body, "component_types": ["Generator", "Store"]}, monkeypatch
+    )
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.json()["component_types"] == ["Generator", "Store"]
+    assert _by_type(response.json()) == {kind: whole[kind] for kind in ("Generator", "Store")}
+
+
+def test_component_types_keep_a_measure_the_engine_reads_to_the_types_they_name(
+    client: TestClient, solved: str
+) -> None:
+    # Arrange
+    body = {"expression": "supply()", "group_by": ["component_type"], "split_by_sign": True}
+    whole = _by_type(_answer(client, body))
+
+    # Act
+    answer = _answer(client, {**body, "component_types": ["Generator", "Store"]})
+
+    # Assert
+    assert answer["component_types"] == ["Generator", "Store"]
+    assert _by_type(answer) == {kind: whole[kind] for kind in ("Generator", "Store")}
+
+
+def test_component_types_group_a_measure_by_bus_as_their_own_reads_add_up(
+    client: TestClient, solved: str
+) -> None:
+    # Arrange
+    body = {"group_by": ["bus"]}
+    by_bus: dict[str, float] = {}
+    for kind in ("Generator", "Store"):
+        alone = _answer(client, {"expression": f"supply({kind})", **body})
+        for bus, value in zip(
+            alone["keys"][0]["values"], alone["series"][0]["values"], strict=True
+        ):
+            by_bus[bus] = by_bus.get(bus, 0.0) + value
+
+    # Act
+    answer = _answer(
+        client, {"expression": "supply()", "component_types": ["Generator", "Store"], **body}
+    )
+
+    # Assert
+    kept = zip(answer["keys"][0]["values"], answer["series"][0]["values"], strict=True)
+    assert dict(kept) == pytest.approx(by_bus)
+
+
+def test_component_types_keep_a_measure_to_the_components_the_page_keeps(
+    client: TestClient, solved: str
+) -> None:
+    # Arrange
+    body = {
+        "expression": "supply()",
+        "group_by": ["component_type"],
+        "page_conditions": [{"key": "bus", "operator": "in", "values": ["VIC"]}],
+    }
+    paged = _by_type(_answer(client, body))
+
+    # Act
+    answer = _answer(client, {**body, "component_types": ["Generator", "Store"]})
+
+    # Assert
+    assert _by_type(answer) == {
+        kind: paged[kind] for kind in ("Generator", "Store") if kind in paged
+    }
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({"expression": "supply(Generator)"}, id="a-measure-of-a-selection"),
+        pytest.param({"expression": "Generator.p_nom"}, id="an-attribute"),
+        pytest.param({"expression": "supply() * 2"}, id="a-formula-over-a-measure"),
+        pytest.param({"expression": "supply()", "component_types": ["Nothing"]}, id="no-such-type"),
+        pytest.param(
+            {
+                "expression": "supply()",
+                "filter": {"component_type": "Generator", "conditions": []},
+            },
+            id="a-filter",
+        ),
+    ],
+)
+def test_component_types_are_refused_for_anything_but_a_measure_with_no_selection(
+    client: TestClient, solved: str, body: dict[str, Any]
+) -> None:
+    # Act
+    response = _query(client, {"component_types": ["Generator", "Store"], **body})
+
+    # Assert
+    problem = _assert_problem(response, 422, "validation-failed")
+    assert [error["location"] for error in problem["errors"]] == ["body.component_types"]
+
+
 def test_a_formula_neither_a_power_nor_an_energy_over_time_is_refused(
     client: TestClient, solved: str
 ) -> None:

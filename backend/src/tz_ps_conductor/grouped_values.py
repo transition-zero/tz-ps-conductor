@@ -67,6 +67,8 @@ def validate_value_query(query: ValueQuery) -> None:
         raise InvalidValueQueryError(
             "time.bucket_starts", f"buckets need {TIME_KEY!r} as the first key of group_by"
         )
+    if query.component_types and query.filter is not None:
+        raise InvalidValueQueryError("component_types", "component_types takes no filter")
     if query.split_by_sign and query.aggregate is not Aggregate.SUM:
         raise InvalidValueQueryError("split_by_sign", "split_by_sign needs aggregate sum")
     if query.aggregate is not Aggregate.COUNT:

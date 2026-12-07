@@ -715,6 +715,7 @@ export function ChartCard({
 	const answered = query.isPlaceholderData ? undefined : query.data;
 	// The types the value reads, which a custom statistic may take from another type.
 	const read =
+		settings.componentTypes ??
 		answered?.component_types ??
 		(settings.value ? typesRead(settings.value.expression) : []);
 	const several = read.length > 1;

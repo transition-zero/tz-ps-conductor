@@ -2067,6 +2067,9 @@ async function pickIn(
 ) {
 	await userEvent.click(within(panel).getByLabelText(label));
 	await userEvent.click(await screen.findByRole("option", { name: option }));
+	// A chart's Component list stays open, for ticking several.
+	if (screen.queryByRole("listbox")?.getAttribute("aria-multiselectable"))
+		await userEvent.keyboard("{Escape}");
 	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
 }
 
