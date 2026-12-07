@@ -719,7 +719,7 @@ test("a cancel being sent cannot be confirmed again, and its dialog stays open u
 	expect(cancelled).toEqual(["r1"]);
 });
 
-test("the ⋯ menu lists the network's actions, with Move to project… disabled", async () => {
+test("the ⋯ menu lists the network's actions, all enabled", async () => {
 	// Arrange
 	server.use(
 		getGetCapabilitiesMockHandler({

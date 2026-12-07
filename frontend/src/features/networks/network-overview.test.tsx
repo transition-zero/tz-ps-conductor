@@ -2542,7 +2542,7 @@ test("with nothing to export, the ⋯ menu draws no empty group", async () => {
 	await waitFor(() => expect(menuLayout(menu)).toEqual(["Make a copy…"]));
 });
 
-test("with formats to export, the export starts its own group after Move to project…", async () => {
+test("with formats to export, the export starts its own group after Make a copy…", async () => {
 	// Arrange
 	exportsFiles();
 	await renderWithRouter({ initialLocation: NETWORK });
