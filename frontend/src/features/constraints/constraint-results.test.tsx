@@ -182,6 +182,24 @@ test("a solved version shows each constraint's value, slack, dual and binding be
 	);
 });
 
+test("a constraint's results cells carry the output fill and its expression cell and headers do not", async () => {
+	// Arrange
+	solved([WIND, BATTERY], SINGLE);
+
+	// Act
+	await open();
+
+	// Assert
+	await shown("wind_share", ["214,380", "0", "18.3", "Yes"]);
+	for (const column of RESULTS) {
+		expect(cell("wind_share", column)).toHaveClass("data-grid-output");
+	}
+	expect(cell("wind_share", "expression")).not.toHaveClass("data-grid-output");
+	for (const header of screen.getAllByRole("columnheader")) {
+		expect(header).not.toHaveClass("data-grid-output");
+	}
+});
+
 test("a version no solve wrote shows its results columns empty without reading any", async () => {
 	// Arrange
 	const reads: URL[] = [];

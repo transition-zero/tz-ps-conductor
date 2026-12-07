@@ -24,6 +24,7 @@ import {
 	type DataGridHandle,
 	type DataGridMenuItem,
 	type DataGridProps,
+	OUTPUT_CELL_CLASS,
 } from "@/components/data-grid";
 import { BoolEditor } from "@/features/components/bool-editor";
 import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
@@ -1134,7 +1135,9 @@ export function ComponentGrid({
 				hide: !visible.has(field.name),
 				initialWidth: columnWidth(headerOf(field), besideName(field, counted)),
 				minWidth: headerWidth(headerOf(field), besideName(field, counted)),
-				...(field.is_output && { cellClass: "text-foreground-secondary" }),
+				...(field.is_output && {
+					cellClass: `${OUTPUT_CELL_CLASS} text-foreground-secondary`,
+				}),
 				...((expression || isMultilineField(type, field.name)) && {
 					onOpen: (row: DraftRow) => {
 						if (!editsInCell(row)) openInForm.current?.(row, field.name);

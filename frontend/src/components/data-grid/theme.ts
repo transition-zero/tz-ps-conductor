@@ -1,6 +1,7 @@
 import { createPart, themeQuartz } from "ag-grid-community";
 import {
 	CELL_RANGE_CLASS,
+	OUTPUT_CELL_CLASS,
 	TICKED_CELL_CLASS,
 } from "@/components/data-grid/cell-range";
 
@@ -26,6 +27,15 @@ const overrides = createPart({
 :is(.ag-header-cell, .ag-header-group-cell):hover .ag-header-cell-resize::after, .ag-header-cell-resize:hover::after { background-color: var(--border-strong); }`,
 });
 
+// Before `cellRange`, and at its specificity, so a range paints over it. A cell's own
+// background hides the row washes AG Grid draws beneath the cells: the hover, which the
+// second rule restores, and a list look's ticked row, which no rule restores yet.
+const outputFill = createPart({
+	feature: "outputFill",
+	css: `.ag-cell.${OUTPUT_CELL_CLASS} { background-color: var(--output-fill); }
+:where(.ag-row-hover) .ag-cell.${OUTPUT_CELL_CLASS} { background-color: color-mix(in srgb, var(--foreground) 8%, var(--output-fill)); }`,
+});
+
 const NO_EDGE = "0 0 transparent";
 
 // The design's range: a light wash of the accent inside a 1.5px accent outline, and a
@@ -48,6 +58,7 @@ export const RANGE_HEAD_STYLE =
 
 export const gridTheme = themeQuartz
 	.withPart(overrides)
+	.withPart(outputFill)
 	.withPart(cellRange)
 	.withParams({
 		fontFamily: "var(--font-sans)",
