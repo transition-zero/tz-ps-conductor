@@ -1037,6 +1037,7 @@ export function DataGrid<TRow>({
 						!leaf?.openOnClick ||
 						data == null ||
 						!(event instanceof MouseEvent) ||
+						event.detail > 1 ||
 						event.shiftKey ||
 						event.ctrlKey ||
 						event.metaKey ||

@@ -83,7 +83,7 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	// Enter on the cell never runs the grid's `onRowOpen`.
 	onOpen?: (row: TRow) => void;
 	// A plain click on the cell, other than on a control inside it, runs `onOpen` in place
-	// of a double-click. A click with Shift, Ctrl or Cmd is left to the cell range.
+	// of a double-click, once. A click with Shift, Ctrl or Cmd is left to the cell range.
 	openOnClick?: boolean;
 };
 

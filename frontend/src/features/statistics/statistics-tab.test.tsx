@@ -1374,6 +1374,7 @@ test("a filter that leaves out the open series' row closes its panel", async () 
 		await screen.findByRole("button", { name: "Supply of wind over time" }),
 	);
 	await screen.findByRole("region", { name: "wind" });
+	const entries = router.history.length;
 
 	// Act
 	await choose("carrier", "gas");
@@ -1384,13 +1385,77 @@ test("a filter that leaves out the open series' row closes its panel", async () 
 		expect(screen.queryByRole("region", { name: "wind" })).toBeNull(),
 	);
 	expect(router.state.location.search).toEqual({ group: "carrier" });
+	expect(router.history.length).toBe(entries);
 });
 
-test("ticking a filter value with a series open keeps the focus in the filter's list", async () => {
+test.each([
+	["a measure that does not run over time", "optimal_capacity", ["wind"]],
+	["a row the table does not hold", "supply", ["solar"]],
+	["a row with a value too many", "supply", ["wind", "Z1"]],
+])(
+	"an address naming %s opens no panel, and the address drops it",
+	async (_, measure, row) => {
+		// Arrange
+		setUpPypsa();
+		recordReads(OVER_TIME);
+		const series = encodeURIComponent(JSON.stringify({ measure, row }));
+
+		// Act
+		const { router } = await open(
+			`${NETWORK}/statistics?group=carrier&series=${series}`,
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(router.state.location.search).toEqual({ group: "carrier" }),
+		);
+		expect(screen.queryByRole("region", { name: "wind" })).toBeNull();
+	},
+);
+
+test("an address naming a series still worked out from the solve opens its panel once it is", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	setUpPypsa();
+	const run = { computing: ["supply"] };
+	recordReads((query) =>
+		query.over_time ? OVER_TIME(query) : answer(PYPSA_RUN, query, run),
+	);
+	const series = encodeURIComponent(
+		JSON.stringify({ measure: "supply", row: ["wind"] }),
+	);
+	const { router } = await open(
+		`${NETWORK}/statistics?group=carrier&series=${series}`,
+	);
+	await waitFor(() => expect(tableText()[1]).toEqual(["gas", "850", "—"]));
+	expect(router.state.location.search).toEqual({
+		group: "carrier",
+		series: { measure: "supply", row: ["wind"] },
+	});
+
+	// Act
+	run.computing = [];
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+
+	// Assert
+	expect(await screen.findByRole("region", { name: "wind" })).toBeVisible();
+});
+
+test("ticking a filter value with a series open keeps the focus in the filter's list once the table is read again", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	setUpPypsa();
-	const reads = recordReads(OVER_TIME);
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	server.use(
+		getQueryRunMeasuresMockHandler(async ({ request }) => {
+			const query = (await request.json()) as MeasureQuery;
+			if (query.filters?.bus !== undefined && !query.over_time) await held;
+			return OVER_TIME(query);
+		}),
+	);
 	await open(`${NETWORK}/statistics?group=carrier`);
 	fireEvent.click(
 		await screen.findByRole("button", { name: "Supply of wind over time" }),
@@ -1401,16 +1466,17 @@ test("ticking a filter value with a series open keeps the focus in the filter's 
 
 	// Act
 	await user.click(z1);
+	release();
 
 	// Assert
 	await waitFor(() =>
-		expect(reads.at(-1)?.query.filters).toEqual(
-			expect.objectContaining({ bus: ["Z1"] }),
-		),
+		expect(tableText().slice(1)).toEqual([
+			["battery", "—", "300"],
+			["gas", "850", "2,500"],
+			["wind", "1,843", "4,000"],
+		]),
 	);
-	await waitFor(() =>
-		expect(screen.getByRole("region", { name: "wind" })).toBeVisible(),
-	);
+	expect(screen.getByRole("region", { name: "wind" })).toBeVisible();
 	expect(z1).toHaveFocus();
 });
 

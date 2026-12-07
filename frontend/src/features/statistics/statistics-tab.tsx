@@ -325,7 +325,7 @@ function StatisticsTabTable({
 	if (!updating && kept !== resolved && !sameSeries(kept, resolved))
 		setKept(resolved);
 	const opened = updating
-		? kept !== undefined && series !== undefined && sameRow(kept, series)
+		? kept !== undefined && series !== undefined && sameRow(kept, keys, series)
 			? kept
 			: undefined
 		: resolved;
@@ -333,7 +333,8 @@ function StatisticsTabTable({
 		series !== undefined &&
 		view.kind === "table" &&
 		!updating &&
-		resolved === undefined;
+		resolved === undefined &&
+		!view.measures.measures_computing.includes(series.measure);
 	const latestChange = useRef(onSeriesChange);
 	useLayoutEffect(() => {
 		latestChange.current = onSeriesChange;
@@ -364,7 +365,7 @@ function StatisticsTabTable({
 	const openedKey =
 		opened === undefined || series === undefined
 			? undefined
-			: JSON.stringify(series);
+			: JSON.stringify([keys, series]);
 	useEffect(() => {
 		if (openedKey !== undefined) panelCard.current?.focus();
 	}, [openedKey]);

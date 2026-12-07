@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo, useRef } from "react";
 import type { DataGridHandle } from "@/components/data-grid";
@@ -35,7 +35,10 @@ export function MeasureSeriesPanel({
 }: MeasureSeriesPanelProps) {
 	const { t } = useLingui();
 	const { measure, label, unit, name } = series;
-	const read = useQuery(measureSeriesQueryOptions(series));
+	const read = useQuery({
+		...measureSeriesQueryOptions(series),
+		placeholderData: keepPreviousData,
+	});
 	const labels = read.data?.timesteps;
 	const held = read.data?.measures[0]?.rows[0]?.values;
 	const values = useMemo(

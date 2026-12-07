@@ -234,9 +234,12 @@ export function seriesUnit(
 
 export const sameRow = (
 	series: MeasureSeries,
+	keys: readonly string[],
 	{ measure, row }: StatisticsSeriesSearch,
 ) =>
 	series.measure === measure &&
+	series.keys.length === keys.length &&
+	series.keys.every((each, at) => each === keys[at]) &&
 	series.group.length === row.length &&
 	series.group.every((each, at) => each === row[at]);
 

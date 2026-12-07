@@ -39,7 +39,6 @@ export interface FilterBarProps {
 	onClear: () => void;
 }
 
-/** A filter is a chip; Add filter offers the rest, and Clear takes every chip away. */
 export function FilterBar({ label, filters, onClear }: FilterBarProps) {
 	const { t } = useLingui();
 	const [open, setOpen] = useState<string>();
@@ -196,7 +195,6 @@ export function FilterBarChip({
 	);
 }
 
-/** A chip that keeps the rows holding any of the values ticked in its searchable list. */
 export function FilterBarValues({
 	field,
 	options,

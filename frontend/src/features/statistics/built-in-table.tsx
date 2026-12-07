@@ -117,7 +117,6 @@ export interface BuiltInTableProps {
 	// Opens a row's measure over time in full from its chart button; without it, a click
 	// opens the button's card.
 	onSeriesOpen?: (series: MeasureSeries) => void;
-	// A plain click anywhere in the cell opens it too.
 	seriesOnCellClick?: boolean;
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
