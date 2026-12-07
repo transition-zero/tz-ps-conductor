@@ -703,6 +703,24 @@ Design: `docs/specs/2026-11-11-network-file-export-design.md`.
   resolves the key with `tz_ps_runner.worker.read_current_key`, since the project may
   have been renamed since.
 
+### Figures
+
+Design: `docs/specs/2026-12-07-faster-many-component-edit-design.md`.
+
+- **A components change keeps the parent's answer for a figure the change cannot have
+  moved.** `find_figure_inputs` (`tz_ps_expressions.figure_inputs`) answers the component
+  type and attribute pairs one figure reads, or None for a figure whose inputs those pairs
+  cannot bound. Each warehouse adapter builds a `ChangedInputs` from its own form of the
+  change, and `build_carried_figures` answers the entries the child document carries. A
+  child that carries every entry parses no document at all.
+- **A new adapter that writes a components change builds that `ChangedInputs` itself.** An
+  adapter that names less than the change wrote stores a stale number.
+- **Put nothing in `find_figure_inputs` that the pairs cannot bound.** It refuses a figure
+  whose value follows a series, a measure, the timestep set, another component through a
+  reference, or a framework rule over the whole network. Err towards the refusal: a refused
+  figure is worked out again, which is correct and slower, while a wrongly bounded figure
+  serves a wrong number for ever.
+
 ### Handover & object store
 
 Design: `docs/specs/2026-09-10-object-store-port-design.md`,

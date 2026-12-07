@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
+from tz_ps_expressions import ChangedInputs, build_carried_figures
 from tz_ps_models import (
     ComponentKey,
     CustomConstraint,
@@ -368,7 +369,14 @@ async def _read_applied_components_change(
             _list_series_put_aside(in_parent, put),
         ),
     )
-    fields = _build_cleared_fields(parent, request)
+    fields = replace(
+        _build_cleared_fields(parent, request),
+        metadata=build_carried_figures(
+            parent.row.metadata or {},
+            parent.row.framework_name,
+            _build_changed_inputs(content, in_parent, held, incoming),
+        ),
+    )
     if content.network_description is not None:
         fields = replace(fields, network_description=content.network_description)
     if content.constraints is not None:
@@ -382,6 +390,40 @@ async def _read_applied_components_change(
             in_parent, content, held, incoming.keys() - added_values.keys(), incoming.keys(), kept
         ),
         {key: row_id for key, row_id in kept.items() if in_parent.list_row_ids([key]) != (row_id,)},
+    )
+
+
+def _build_changed_inputs(
+    content: ComponentsChange,
+    in_parent: VersionKeys,
+    held: Mapping[ValueKey, tuple[int, StoredValue]],
+    incoming: Mapping[ValueKey, StoredValue],
+) -> ChangedInputs:
+    """What the change does to the values a figure reads: each attribute it writes another
+    value to, and each type it adds a component to or takes one from.
+
+    ``held`` and ``incoming`` hold every value but a series, so an attribute a put
+    component holds apart from its body is compared like any other. A series it keeps is
+    counted as changed instead, because neither names its numbers.
+
+    This form holds no timesteps, so no figure over the timestep set moves.
+    """
+    moved = {key for key in incoming if _find_value(held, key) != incoming[key]}
+    moved |= {key for key, (_, value) in held.items() if incoming.get(key) != value}
+    added = (
+        put.component.component_key
+        for put in content.put_components
+        if put.component.component_key not in in_parent.components
+    )
+    changed_attributes = {(key.component_type, key.attribute) for key in moved}
+    changed_attributes |= {
+        (identity.component_type, identity.attribute)
+        for put in content.put_components
+        for identity in put.kept_series
+    }
+    return ChangedInputs(
+        changed_attributes,
+        {key.component_type for key in (*content.removed_components, *added)},
     )
 
 

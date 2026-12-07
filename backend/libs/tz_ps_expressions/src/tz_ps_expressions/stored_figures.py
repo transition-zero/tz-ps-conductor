@@ -30,6 +30,7 @@ from tz_ps_expressions._parser import parse_derived_value
 from tz_ps_expressions._tree import Expression
 from tz_ps_expressions.cell_counts import MAX_EXPRESSION_CELLS, calculate_cell_count
 from tz_ps_expressions.evaluation import FigureAnswer, calculate_figure
+from tz_ps_expressions.figure_inputs import ChangedInputs, find_figure_inputs
 from tz_ps_expressions.figures import list_framework_figures
 from tz_ps_expressions.reads import (
     has_a_measure_read,
@@ -308,6 +309,18 @@ def build_figure_metadata(
     wanted = list_framework_figures(framework)
     if not wanted:
         return {}
+    # Decision 24 of #2801: the document this write stores already answers these figures
+    # under the same hash, so nothing is worked out and nothing replaces them. Read before
+    # the values, because building those parses the whole document: on a network of 43,788
+    # components that parse measured 1.68 s of a 3.22 s save.
+    outstanding = [
+        figure
+        for figure in wanted
+        if fills_results or not figure.is_result_figure
+        if not _holds_figure(document, figure)
+    ]
+    if not outstanding:
+        return {}
     values = _find_version_values(document, read_series, read_run_values, fills_results, network)
     if values is None:
         # The framework answers no value lookup for this document, as a host without that
@@ -317,9 +330,7 @@ def build_figure_metadata(
             build_figure_key(figure.name): StoredFigure(
                 None, 0, figure.hash_definition()
             ).serialize()
-            for figure in wanted
-            if fills_results or not figure.is_result_figure
-            if not _holds_figure(document, figure)
+            for figure in outstanding
         }
     sources = _FigureSources(
         document,
@@ -332,25 +343,44 @@ def build_figure_metadata(
     counts = _calculate_component_counts(document)
     steps = len(document.get(_TIMESTEPS) or ())
     built: dict[str, str] = {}
-    for figure in wanted:
-        if figure.is_result_figure and not fills_results:
-            continue
-        if _holds_figure(document, figure):
-            # Decision 24 of #2801: the document this write stores already answers the
-            # figure under the same hash, so nothing is worked out and nothing replaces it.
-            continue
+    for figure in outstanding:
         stored = _calculate_figure_entry(figure, sources, framework, steps, counts)
         built[build_figure_key(figure.name)] = stored.serialize()
     return built
 
 
+def build_carried_figures(
+    parent_metadata: Mapping[str, Any], framework_name: str, changed: ChangedInputs
+) -> dict[str, str]:
+    """The figure entries of ``parent_metadata`` that ``changed`` cannot have moved, for
+    the document of the change to carry.
+
+    A child that carries an entry works that figure out no more, and a child that carries
+    every entry parses no document at all.
+    """
+    carried = {}
+    for figure in list_framework_figures(framework_name):
+        inputs = find_figure_inputs(figure, framework_name)
+        if inputs is None or inputs.is_moved_by(changed):
+            continue
+        if not _answers_figure(parent_metadata, figure):
+            continue
+        key = build_figure_key(figure.name)
+        carried[key] = str(parent_metadata[key])
+    return carried
+
+
 def _holds_figure(document: Mapping[str, Any], figure: Figure) -> bool:
-    """Whether the document already answers the figure, so this write keeps its entry.
+    return _answers_figure(document.get(_METADATA) or {}, figure)
+
+
+def _answers_figure(metadata: Mapping[str, Any], figure: Figure) -> bool:
+    """Whether the metadata already answers the figure, so this write keeps its entry.
 
     A marker left by a write that could not read the figure's inputs is not an answer: a
     write that can read them works it out instead of carrying the marker forward.
     """
-    held = (document.get(_METADATA) or {}).get(build_figure_key(figure.name))
+    held = metadata.get(build_figure_key(figure.name))
     if not isinstance(held, str):
         return False
     stored = find_stored_figure(held, is_grouped=figure.is_grouped)
@@ -608,6 +638,7 @@ __all__ = [
     "FigureRow",
     "OtherRows",
     "StoredFigure",
+    "build_carried_figures",
     "build_document_with_figures",
     "build_figure_key",
     "build_figure_metadata",

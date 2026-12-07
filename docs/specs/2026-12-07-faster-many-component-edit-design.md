@@ -1,0 +1,158 @@
+# A faster edit over many components
+
+Issue: #3196.
+
+A sheet edit of a network sends one `PATCH` of many component edits. On `elec`, a network
+of 43,788 components, that request took 26 s for 8,000 edits, and a save of one value took
+between 2.3 s and 6 s. This document says where the time went and what this work changes.
+
+Every number below comes from an unprofiled run on one Mac, against a clone of a store that
+holds `elec`. The load average stands beside each number, because the machine runs other
+work at the same time. A profiled run is not comparable: `cProfile` about doubles the wall
+time and reports a DuckDB aggregate as 9 s where it really takes 0.23 s.
+
+## Cause 1: the apply phase costs the square of the batch size
+
+A batch of updates reads only the components it names, so the network an edit run holds is
+about the size of the batch. Two steps of the run then read every component of that network
+for each edit:
+
+- `get_component` matched a component among the type's components rather than by key, so it
+  listed the type again for every edit. The listing walks every component and normalises
+  each `component_type`.
+- `_list_values_set_of` walked every value the run had set so far, to find the ones a
+  component now names.
+
+Each step costs work proportional to the batch, once for each edit, so a batch of n edits
+costs n squared work.
+
+| 8,000 edits of `Generator.p_nom` | whole call | apply the edits | of which the lookups |
+| --- | --- | --- | --- |
+| before (load 8.2) | 26.13 s | 19.90 s | 16.12 s |
+
+Four times the edits cost about four times the work for each edit: at 1,000, 4,000 and
+8,000 edits the apply phase took 1.00 s, 4.66 s and 19.90 s.
+
+## Cause 2: every save works out every figure, and parses the document to do it
+
+A components change stores the parent's document with the change applied, and
+`document_without_results` takes the metadata out with the outputs. The figure entries sit
+in that metadata, so every save started from no answer and worked out every figure its
+framework declares. To read the values a figure needs, the figure step parsed the whole
+stored document into the framework's model.
+
+| one `Generator.p_nom` save on `elec` (load 5.3) | before |
+| --- | --- |
+| whole save | 2.33 s |
+| the figure step | 1.50 s |
+| of which one parse of the document | 1.19 s |
+
+## The changes
+
+### 1. An index for the component lookup
+
+`_ComponentsByName` holds each type's components by name, built from one listing of that
+type. The name answers a key and the network answers the component, so an update of a
+component a delete removed is still refused. A create or a rename gives a name the listing
+does not hold, so each one clears what was built.
+
+### 2. An index for the values the edits set
+
+`_ValuesSetByComponent` holds every value the edits set, in the order they set them, and by
+the component each one now names. The order is what a refusal is reported in. The index is
+what a run reads to find the values of one component. A rename moves a component's entries
+to the new name, and a delete leaves them naming no component.
+
+### 3. The figure step reads what is outstanding before it builds the values
+
+`build_figure_metadata` now lists the figures that are not already answered under the same
+definition hash, and answers an empty mapping before it builds any value. Building those
+values is what parses the document, so a save with nothing outstanding parses nothing.
+
+### 4. A components change carries the answer for a figure it cannot have moved
+
+`find_figure_inputs` answers the component type and attribute pairs one figure reads. Each
+warehouse adapter builds a `ChangedInputs` from its own form of the change: every attribute
+the change writes another value to, and every component type it adds a component to or
+takes one from. `build_carried_figures` then answers the entries the child document carries,
+and `document_without_results` no longer loses them.
+
+The PostgreSQL warehouse builds the same `ChangedInputs` from its value rows and puts the
+carried entries in the new version's metadata, which its own figure step then keeps.
+
+## What `find_figure_inputs` refuses, and why
+
+A wrongly bounded figure serves a wrong number for ever, so the answer is None, and the
+figure is worked out again, for every figure whose inputs a set of pairs cannot bound:
+
+- a result figure, whose value a solve reports rather than the document;
+- a call, which reaches a measure, a built-in or a reduction over the timesteps, so a
+  change to the timestep set or to a run's values moves the figure;
+- a step through a reference, as `Generator.carrier.co2_emissions` reads the Carrier, which
+  a change to that Carrier moves with no change to any Generator;
+- a filter, which matches on an attribute no pair names;
+- an attribute the framework declares nowhere, as a derived value's name is;
+- an attribute the framework may hold over time, whose numbers live beside the document;
+- an attribute a solve alone reports;
+- a framework whose own rules read the whole network, which can answer a figure from
+  components its expression names nowhere. Calliope is such a framework.
+
+A grouped figure reads its `group_by` attribute as well. The group a row falls in is the
+reading component's own value for that attribute, such as the `carrier` the Generator
+names, so a change that moves a row between groups changes that attribute of that
+component. A rename of the Carrier itself moves no row: the Generator still names the old
+text, and a rename that cascades arrives as a put of each Generator.
+
+One shape is refused in a comment rather than handled: a stored document that holds a
+static attribute apart from the component body, as a constant or a curve. The comparison
+reads the body alone, so such a document hides a change. The framework's own capability
+check refuses that document at the write that would store it.
+
+## The result
+
+Every pair below ran on the same code over its own clone of the store, at a load average
+between 3.4 and 5.3. The before run of an edit batch puts the two scans back in place of
+the indexes, and the before run of a save makes `build_carried_figures` answer nothing, so
+each pair differs in one step alone.
+
+| `elec`, one `PATCH` of `Generator.p_nom` edits | before | after |
+| --- | --- | --- |
+| 1,000 edits, whole call | 2.58 s | 2.42 s |
+| 4,000 edits, whole call | 6.50 s | 3.98 s |
+| 8,000 edits, whole call | 18.87 s | 6.43 s |
+| 1,000 edits, apply the edits | 0.34 s | 0.20 s |
+| 4,000 edits, apply the edits | 3.20 s | 0.74 s |
+| 8,000 edits, apply the edits | 14.14 s | 1.62 s |
+
+| `elec`, one save of one value | before | after |
+| --- | --- | --- |
+| `Generator.p_nom`, whole save | 2.33 s | 2.00 s |
+| `Generator.p_nom`, the figure step | 1.50 s | 1.19 s |
+| `Bus.v_nom`, whole save | 2.32 s | 0.80 s |
+| `Bus.v_nom`, the figure step | 1.50 s | 0.00 s |
+
+The apply phase now grows about as fast as the batch: four times the edits cost four times
+the work, not sixteen times.
+
+A `Generator.p_nom` save still parses the document, because the figure over
+`Generator.p_nom` is one the change moves and the save works it out again. It saves the
+work of the other input figure alone. A `Bus.v_nom` save moves no figure, so its whole
+figure step goes.
+
+## What this leaves undone
+
+- **A narrowed parse for the figures that are outstanding.** The figure step could parse
+  only the component types the outstanding figures read. On `elec` a parse of the
+  Generators alone measured 0.56 s against 0.99 s for the whole document, so it would save
+  about 0.4 s of a 2.0 s `Generator.p_nom` save. It needs every type a figure reads to be
+  known exactly, including the types a built-in formula names, and a figure bounded wrongly
+  then serves a wrong number rather than a slow one. About 80 lines in
+  `tz_ps_expressions`, plus a fallback to the whole parse for a narrowed parse the
+  framework refuses, and a test for each figure shape.
+- **An incremental grouped figure.** A change that moves one row of a grouped figure could
+  add its delta to the parent's rows rather than reading the whole network. It would remove
+  the parse from a `Generator.p_nom` save too, and it needs the row cap and the
+  `other_rows` total to be reworked. A new module of about 200 lines.
+- **A shared figure answer for the other save forms.** A series change, a timesteps change
+  and a constraints change each clear the metadata in the same way. Only a components
+  change carries its answers now.

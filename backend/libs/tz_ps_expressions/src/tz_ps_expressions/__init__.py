@@ -48,6 +48,11 @@ from tz_ps_expressions.evaluation import (
     find_attribute_facts,
     find_solved_attribute,
 )
+from tz_ps_expressions.figure_inputs import (
+    ChangedInputs,
+    FigureInputs,
+    find_figure_inputs,
+)
 from tz_ps_expressions.figures import (
     list_figure_component_types,
     list_framework_figures,
@@ -71,6 +76,7 @@ from tz_ps_expressions.stored_figures import (
     FigureRow,
     OtherRows,
     StoredFigure,
+    build_carried_figures,
     build_document_with_figures,
     build_figure_key,
     build_figure_metadata,
@@ -100,9 +106,11 @@ __all__ = [
     "Call",
     "Comparator",
     "Comparison",
+    "ChangedInputs",
     "Condition",
     "Expression",
     "FigureAnswer",
+    "FigureInputs",
     "FigureRow",
     "LogicalNot",
     "LogicalOperation",
@@ -124,6 +132,7 @@ __all__ = [
     "VersionValues",
     "build_constraint_shape",
     "build_derived_shape",
+    "build_carried_figures",
     "build_document_with_figures",
     "build_figure_key",
     "is_a_figure_key",
@@ -134,6 +143,7 @@ __all__ = [
     "calculate_figure",
     "calculate_hours",
     "find_attribute_facts",
+    "find_figure_inputs",
     "find_solved_attribute",
     "find_stored_figure",
     "has_a_measure_read",

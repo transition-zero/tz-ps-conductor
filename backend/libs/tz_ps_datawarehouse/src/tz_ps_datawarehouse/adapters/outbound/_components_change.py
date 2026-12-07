@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Mapping, Set
 from typing import Any, NamedTuple
 
+from tz_ps_expressions import ChangedInputs, build_carried_figures
 from tz_ps_models import (
     ComponentKey,
     SeriesIdentity,
@@ -25,6 +26,8 @@ from tz_ps_datawarehouse.errors import ComponentsChangeRefusedError
 from tz_ps_datawarehouse.warehouse import ComponentsChange, PutComponent
 
 _PARQUET = "parquet"
+_METADATA = "metadata"
+_FRAMEWORK_NAME = "framework_name"
 
 
 class ParentHoldings(NamedTuple):
@@ -99,19 +102,14 @@ def build_document_with_components(
     replaced = put.keys() | change.removed_components
     parameters = list(document.get("parameters") or [])
     by_identity = {_build_identity(parameter): parameter for parameter in parameters}
+    kept = [
+        body for body in document.get("components") or [] if _build_body_key(body) not in replaced
+    ]
+    held_bodies = _read_held_bodies(document, put.keys())
+    put_bodies = {key: held.component.serialize_stored_body("json") for key, held in put.items()}
     edited = {
         **document,
-        "components": sorted(
-            [
-                *(
-                    body
-                    for body in document.get("components") or []
-                    if _build_body_key(body) not in replaced
-                ),
-                *(held.component.serialize_stored_body("json") for held in put.values()),
-            ],
-            key=_build_body_key,
-        ),
+        "components": sorted([*kept, *put_bodies.values()], key=_build_body_key),
         "parameters": sorted(
             [
                 *(entry for entry in parameters if _build_parameter_key(entry) not in replaced),
@@ -128,7 +126,85 @@ def build_document_with_components(
         edited["description"] = change.network_description
     if change.constraints is not None:
         edited = build_document_with_constraints(edited, change.constraints)
-    return document_without_results(edited)
+    cleared = document_without_results(edited)
+    return _build_document_with_carried_figures(
+        cleared, document, _build_changed_inputs(change, held_bodies, put_bodies)
+    )
+
+
+def _read_held_bodies(
+    document: Mapping[str, Any], wanted: Set[ComponentKey]
+) -> dict[ComponentKey, Mapping[str, Any]]:
+    """The parent's body of each component in ``wanted``, to compare a put component
+    against."""
+    return {
+        key: body
+        for body in document.get("components") or []
+        if (key := _build_body_key(body)) in wanted
+    }
+
+
+def _build_document_with_carried_figures(
+    cleared: dict[str, Any], parent: Mapping[str, Any], changed: ChangedInputs
+) -> dict[str, Any]:
+    """``cleared`` with each figure answer of ``parent`` that this change cannot have
+    moved, which ``document_without_results`` has just taken out with the outputs.
+
+    The figure step keeps an answer the document already holds, so a change that moves no
+    figure stores the version without parsing the document once.
+    """
+    carried = build_carried_figures(
+        parent.get(_METADATA) or {}, str(parent.get(_FRAMEWORK_NAME) or ""), changed
+    )
+    if not carried:
+        return cleared
+    return {**cleared, _METADATA: {**(cleared.get(_METADATA) or {}), **carried}}
+
+
+def _build_changed_inputs(
+    change: ComponentsChange,
+    held_bodies: Mapping[ComponentKey, Mapping[str, Any]],
+    put_bodies: Mapping[ComponentKey, Mapping[str, Any]],
+) -> ChangedInputs:
+    """What this change does to the values a figure reads: each attribute it writes another
+    value to, and each component type it adds a component to or takes one from.
+
+    An attribute a put component holds apart from its body, as a constant, a curve or a
+    kept series, counts as changed whatever its numbers are. It is read from the body
+    alone otherwise, and the parent may hold the same attribute apart: only a document
+    that holds a static attribute apart hides a change here, which the framework's own
+    capability check refuses at the write that would store it.
+
+    This form holds no timesteps, so no figure over the timestep set moves.
+    """
+    changed_types = {key.component_type for key in change.removed_components}
+    changed_attributes: set[tuple[str, str]] = set()
+    for put in change.put_components:
+        key = put.component.component_key
+        held = held_bodies.get(key)
+        if held is None:
+            changed_types.add(key.component_type)
+            continue
+        changed_attributes |= _list_changed_attributes(key, held, put_bodies[key])
+        changed_attributes |= {
+            (key.component_type, attribute) for attribute in _list_attributes_held_apart(put)
+        }
+    return ChangedInputs(changed_attributes, changed_types)
+
+
+def _list_changed_attributes(
+    key: ComponentKey, held: Mapping[str, Any], put: Mapping[str, Any]
+) -> set[tuple[str, str]]:
+    return {
+        (key.component_type, attribute)
+        for attribute in held.keys() | put.keys()
+        if held.get(attribute) != put.get(attribute)
+    }
+
+
+def _list_attributes_held_apart(put: PutComponent) -> set[str]:
+    own = {parameter.attribute for parameter in put.component.parameters}
+    return own | {identity.attribute for identity in put.kept_series}
 
 
 def _list_put_parameters(

@@ -28,6 +28,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_expressions import (
     FigureAnswer,
+    FigureRow,
     StoredFigure,
     build_figure_key,
     stored_figures,
@@ -745,3 +746,55 @@ def _build_stale_capacity() -> dict[str, str]:
     return {
         build_figure_key("capacity"): StoredFigure(99.0, 1, CAPACITY.hash_definition()).serialize()
     }
+
+
+MARKED_BY_CARRIER = StoredFigure(
+    999.0, 1, BY_CARRIER.hash_definition(), (FigureRow("gas", 999.0),)
+).serialize()
+"""The grouped figure under a number no write over this network works out, so only a
+version that carries its parent's answer holds it."""
+
+
+class TestTheFigureAComponentsChangeKeeps:
+    """A change that cannot have moved a figure stores its parent's answer, so the write
+    neither works that figure out again nor parses the document to do it (#3196)."""
+
+    @pytest.fixture()
+    def grouped(
+        self,
+        networks: NetworkWarehouse,
+        projects: ProjectWarehouse,
+        declare: Callable[..., None],
+        count: int,
+    ) -> NetworkWarehouse:
+        declare(BY_CARRIER)
+        projects.create(ProjectModel(name=KEY.project))
+        networks.add(_build_network(count=count, is_solved=True), "create network")
+        networks.write_figures(
+            KEY,
+            {build_figure_key(BY_CARRIER.name): MARKED_BY_CARRIER},
+            version_id=networks.get_record(KEY).version.version_id,
+        )
+        return networks
+
+    def test_a_change_to_a_type_the_figure_does_not_read_keeps_the_answer(
+        self, grouped: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        body: dict[str, Any] = {"name": "b0", "component_type": "Bus", "v_nom": 132.0}
+        change = ComponentsChange(put_components=(PutComponent(ComponentModel(**body)),))
+
+        # Act
+        grouped.update(KEY, change, "another voltage on the bus")
+
+        # Assert
+        assert _read_figures(grouped)[BY_CARRIER.name]["value"] == 999.0
+
+    def test_a_change_to_the_value_the_figure_reads_works_it_out_again(
+        self, grouped: NetworkWarehouse
+    ) -> None:
+        # Act
+        grouped.update(KEY, _build_capacity_change(80.0), "raise the capacity")
+
+        # Assert
+        assert _read_figures(grouped)[BY_CARRIER.name]["value"] == 80.0
