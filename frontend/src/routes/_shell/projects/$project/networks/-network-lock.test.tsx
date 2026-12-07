@@ -102,6 +102,43 @@ test("a save whose draft cannot be read offers Reload, which shows the new versi
 	expect(await screen.findByText("The overview v3")).toBeVisible();
 });
 
+test("a save announced while the network is read for its page shows the new version", async () => {
+	// Arrange
+	let reads = 0;
+	let latest = 2;
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			reads += 1;
+			const version = latest;
+			if (reads === 1) await held;
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				version_id: `v${version}`,
+			});
+		}),
+	);
+	const rendered = renderWithRouter({
+		initialLocation: "/projects/gb/networks/zonal",
+	});
+	await waitFor(() => expect(reads).toBe(1));
+
+	// Act
+	latest = 3;
+	const otherTab = new BroadcastChannel("conductor.drafts");
+	otherTab.postMessage({ kind: "saved", key: "gb/zonal" });
+	otherTab.close();
+	release();
+	await rendered;
+
+	// Assert
+	expect(await screen.findByText("The overview v3")).toBeVisible();
+});
+
 test("a tab back on a network, by way of another, at an earlier version claims no draft", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({
