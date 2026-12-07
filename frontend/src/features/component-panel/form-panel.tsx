@@ -168,6 +168,7 @@ export function FormPanel({
 	onAxisRetry,
 	onOpenSeries,
 	onAddSeries,
+	addingSeries = false,
 	allGroups,
 	onAllGroupsChange,
 }: ComponentPanelProps & {
@@ -722,7 +723,8 @@ export function FormPanel({
 		form.store,
 		(state) => state.submissionAttempts > 0,
 	);
-	const submitting = useStore(form.store, (state) => state.isSubmitting);
+	const storing = useStore(form.store, (state) => state.isSubmitting);
+	const submitting = storing || addingSeries;
 	useEffect(() => {
 		if (reveal.round === focusedRound.current || submitting) return;
 		focusedRound.current = reveal.round;
@@ -1263,6 +1265,7 @@ export function FormPanel({
 											<button
 												type="button"
 												aria-label={t`Add series for ${field.name} of ${editRow.body.name}`}
+												aria-busy={addingSeries}
 												onClick={() => onAddSeries(editRow, field)}
 												className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border-strong bg-card px-2 text-foreground text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
 											>
@@ -1561,7 +1564,7 @@ export function FormPanel({
 						disabled={submitDisabled}
 						aria-keyshortcuts="Control+Enter Meta+Enter"
 					>
-						{submitting
+						{storing
 							? editRow !== undefined
 								? t`Applying to draft…`
 								: t`Adding to draft…`

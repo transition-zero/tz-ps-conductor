@@ -30,6 +30,7 @@ import { loadSeries } from "@/features/series/load-series";
 import { arrange, COUNTS, field, NETWORK } from "@/test/components";
 import {
 	holdIndexedDbReads,
+	holdIndexedDbWrites,
 	refuseIndexedDbWrites,
 	storedInIndexedDb,
 	storeInIndexedDb,
@@ -413,6 +414,42 @@ test("an Add series the draft refuses leaves the form open with what was typed",
 			) as HTMLInputElement
 		).value,
 	).toBe(typed);
+	recover();
+});
+
+test("the form takes no input while an Add series from it is being stored, and the series panel opens once it lands", async () => {
+	// Arrange
+	const user = await open();
+	const edit = await openEdit(user, "Z1 gas");
+	const release = holdIndexedDbWrites();
+
+	// Act
+	await user.click(
+		edit.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("textbox", { name: /p_nom/ })).toBeDisabled(),
+	);
+	release();
+	expect(await screen.findByRole("region", { name: "Z1 gas" })).toBeVisible();
+});
+
+test("the form takes input again when the Add series from it is refused", async () => {
+	// Arrange
+	const user = await open();
+	const edit = await openEdit(user, "Z1 gas");
+	const recover = refuseIndexedDbWrites();
+
+	// Act
+	await user.click(
+		edit.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("The series was not added")).toBeVisible();
+	expect(screen.getByRole("textbox", { name: /p_nom/ })).toBeEnabled();
 	recover();
 });
 

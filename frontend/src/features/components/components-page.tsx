@@ -1077,6 +1077,7 @@ export function ComponentsPageCard({
 		else grid.current?.focus();
 	};
 	const requested = useRef(0);
+	const [addingSeries, setAddingSeries] = useState(false);
 	const startSeries = (next: PanelRequest, token: number) => {
 		const target = next.series;
 		const latest =
@@ -1129,6 +1130,7 @@ export function ComponentsPageCard({
 			focusPastPanel();
 		}
 		if (gone) return;
+		if (next.back !== undefined && !held) setAddingSeries(true);
 		const reveal = () => {
 			if (requested.current === token)
 				showPanel(
@@ -1152,6 +1154,7 @@ export function ComponentsPageCard({
 			axis as string[],
 			value as NonNullable<typeof value>,
 			(outcome, skipped, reason, lost) => {
+				setAddingSeries(false);
 				const record = readDraftRecord(project, name);
 				const at = {
 					type,
@@ -2094,6 +2097,7 @@ export function ComponentsPageCard({
 																back: { mode: "edit", row },
 															})
 											}
+											addingSeries={addingSeries}
 											writable={editing !== undefined}
 											noun={noun}
 											add={
