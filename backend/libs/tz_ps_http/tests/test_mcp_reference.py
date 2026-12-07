@@ -10,6 +10,8 @@ from mcp import Client, MCPError
 from mcp.types import TextContent, TextResourceContents
 from tz_ps_http.app import build_app
 
+from tz_ps_conductor import Network, Project
+
 Ask = Callable[[Callable[[Client], Awaitable[Any]]], Any]
 
 
@@ -108,35 +110,105 @@ def test_the_prompts_are_listed_with_their_arguments(ask_mcp: Ask) -> None:
 
     # Assert
     assert listed == {
-        "build_network_from_csvs": [("files", True), ("project", False)],
+        "build_network_from_csvs": [("files", True), ("framework", True), ("project", False)],
         "explain_solve": [("project", True), ("network", True), ("version_id", False)],
-        "import_network_file": [("file", True), ("project", True)],
+        "import_network_file": [("file", True), ("framework", True), ("project", True)],
     }
 
 
-@pytest.mark.parametrize(
-    ("prompt", "arguments"),
-    [
-        ("build_network_from_csvs", {"files": "buses.csv, loads.csv", "project": "GB"}),
-        ("explain_solve", {"project": "GB", "network": "zonal", "version_id": "v-7"}),
-        ("import_network_file", {"file": "scigrid.nc", "project": "GB"}),
-    ],
-)
-def test_a_prompt_renders_its_arguments_and_links_the_pinned_pypsa_docs(
-    ask_mcp: Ask, prompt: str, arguments: dict[str, str]
-) -> None:
-    # Arrange
+def _render(ask_mcp: Ask, prompt: str, arguments: dict[str, str]) -> str:
     async def render(client: Client) -> str:
         [message] = (await client.get_prompt(prompt, arguments)).messages
         assert isinstance(message.content, TextContent)
         return message.content.text
 
+    return str(ask_mcp(render))
+
+
+def _save_empty_network(project: str, network: str, framework: str) -> None:
+    Project.create(project).save_network(
+        Network(name=network, framework=framework), title="create network"
+    )
+
+
+@pytest.mark.parametrize(
+    ("prompt", "arguments"),
+    [
+        (
+            "build_network_from_csvs",
+            {"files": "buses.csv, loads.csv", "framework": "PyPSA", "project": "GB"},
+        ),
+        ("explain_solve", {"project": "GB", "network": "zonal", "version_id": "v-7"}),
+        ("import_network_file", {"file": "scigrid.nc", "framework": "PyPSA", "project": "GB"}),
+    ],
+)
+def test_a_prompt_about_a_pypsa_network_links_the_pinned_pypsa_docs(
+    ask_mcp: Ask, prompt: str, arguments: dict[str, str]
+) -> None:
+    # Arrange
+    _save_empty_network("GB", "zonal", "PyPSA")
+
     # Act
-    text = ask_mcp(render)
+    text = _render(ask_mcp, prompt, arguments)
 
     # Assert
     assert all(value in text for value in arguments.values())
     assert "https://docs.pypsa.org/v1.4.0/" in text
+
+
+@pytest.mark.calliope
+@pytest.mark.parametrize(
+    ("prompt", "arguments"),
+    [
+        (
+            "build_network_from_csvs",
+            {"files": "techs.csv", "framework": "Calliope", "project": "GB"},
+        ),
+        ("explain_solve", {"project": "GB", "network": "national"}),
+        ("import_network_file", {"file": "model.yaml", "framework": "Calliope", "project": "GB"}),
+    ],
+)
+def test_a_prompt_about_a_network_on_another_framework_holds_nothing_of_pypsa(
+    ask_mcp: Ask, prompt: str, arguments: dict[str, str]
+) -> None:
+    # Arrange
+    _save_empty_network("GB", "national", "Calliope")
+
+    # Act
+    text = _render(ask_mcp, prompt, arguments)
+
+    # Assert
+    assert all(value in text for value in arguments.values())
+    assert "pypsa" not in text.casefold()
+
+
+@pytest.mark.parametrize(
+    ("prompt", "arguments", "named"),
+    [
+        (
+            "build_network_from_csvs",
+            {"files": "buses.csv", "framework": "Nonesuch"},
+            "framework 'Nonesuch'",
+        ),
+        ("explain_solve", {"project": "Nowhere", "network": "zonal"}, "Nowhere"),
+    ],
+)
+def test_a_prompt_about_an_unknown_framework_or_network_is_refused_naming_it(
+    ask_mcp: Ask, prompt: str, arguments: dict[str, str], named: str
+) -> None:
+    # Arrange
+    async def render(client: Client) -> str:
+        try:
+            await client.get_prompt(prompt, arguments)
+        except MCPError as refused:
+            return refused.error.message
+        return "rendered"
+
+    # Act
+    message = ask_mcp(render)
+
+    # Assert
+    assert named in message
 
 
 def test_the_instructions_send_the_client_to_the_component_type_resources(ask_mcp: Ask) -> None:

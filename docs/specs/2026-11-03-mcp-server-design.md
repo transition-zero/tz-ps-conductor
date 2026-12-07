@@ -312,9 +312,13 @@ refused with the framework's own message. The server's instructions send the cli
 type's resource before it writes a component of that type.
 
 Three prompts carry the workflows a client most often gets wrong: `build_network_from_csvs`,
-`explain_solve` and `import_network_file`. Each names the tools in order and links to the
-docs of the PyPSA version installed, `https://docs.pypsa.org/v<version>/`. A prompt is text
-built in memory: the server fetches nothing to render it.
+`explain_solve` and `import_network_file`. Each names the tools in order. A prompt carries
+PyPSA's own material, such as the docs of the installed version
+(`https://docs.pypsa.org/v<version>/`), only when its network is on PyPSA: the framework the
+caller names for a network not yet built or imported, and the stored network's own for
+`explain_solve`. An unknown framework, project or network is refused by name. A prompt is
+text built in memory: the server fetches nothing to render it, and a client that cannot
+browse loses only the link.
 
 The resources and prompts read only what an installed build carries. The ported PyPSA
 notebooks under `docs/examples` and their `COVERAGE.md` are not in the wheel, the image or
