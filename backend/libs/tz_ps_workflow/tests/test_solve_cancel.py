@@ -18,7 +18,7 @@ from typing import Final, cast
 import pytest
 from tz_ps_datawarehouse import StorageTimeoutError, WorkflowRunStore
 from tz_ps_models import Outcome
-from tz_ps_ports import ObjectStore
+from tz_ps_ports import ObjectStore, WorkflowRunStoppedError
 from tz_ps_runner import (
     AttemptCompletion,
     RunFinishedError,
@@ -28,7 +28,12 @@ from tz_ps_runner import (
 )
 from tz_ps_testing.workflow_runs import RUN_SECONDS
 from tz_ps_workflow import steps
-from tz_ps_workflow._engine import CurrentStep, RunCancelledError
+from tz_ps_workflow._engine import (
+    CurrentStep,
+    RunCancelledError,
+    set_run_in_this_process,
+    stop_runs_in_this_process,
+)
 from tz_ps_workflow.steps import _solve_unless_cancelled
 
 _RUN = "run-1"
@@ -245,6 +250,26 @@ async def _wait_until(is_ready: Callable[[], bool], waiting_for: str) -> None:
             return
         await asyncio.sleep(_POLL_SECONDS)
     raise AssertionError(f"waited {RUN_SECONDS:.0f} seconds for {waiting_for}")
+
+
+def test_a_solve_step_of_a_run_that_stops_leaves_its_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The engine awaits this step itself, so the step's own thread work goes through the
+    engine: a stop of this process then reaches the step, which records nothing and leaves the
+    run to the process that takes it over."""
+    # Arrange
+    monkeypatch.setattr(steps, "_CANCEL_POLL_SECONDS", _POLL_SECONDS)
+    runner = _StandInRunner()
+
+    # Act
+    with set_run_in_this_process(_RUN):
+        assert stop_runs_in_this_process(_POLL_SECONDS) == [_RUN]
+        with pytest.raises(WorkflowRunStoppedError):
+            _wait(runner, is_cancel_requested=False)
+
+    # Assert
+    assert runner.cancels == []
 
 
 def test_a_solve_that_finished_before_the_cancel_keeps_its_result() -> None:

@@ -94,6 +94,9 @@ class _SweptRuns:
     def stop_runs(self, timeout_seconds: float) -> list[str]:
         return []
 
+    def start_runs(self) -> None:
+        return None
+
     def find_missing_step_package(self, run_id: str) -> str | None:
         return None
 
