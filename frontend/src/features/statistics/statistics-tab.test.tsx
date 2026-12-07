@@ -1419,3 +1419,97 @@ test("a range of the table copies with its headers, each value unrounded", async
 		),
 	);
 });
+
+test("Enter on a series cell the grid's focus is on opens its card", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	setUpPypsa();
+	recordReads(OVER_TIME);
+	await open(`${NETWORK}/statistics`);
+	await screen.findByRole("button", { name: "Supply of wind over time" });
+	await user.click(screen.getByRole("gridcell", { name: /^5,500/ }));
+
+	// Act
+	await user.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByRole("img", { name: "Supply of wind" }),
+	).toBeInTheDocument();
+});
+
+const WITH_GAPS: Fake = {
+	...PYPSA_RUN,
+	components: [
+		...PYPSA_RUN.components,
+		{
+			group: { component_type: "Generator", component: "blank", carrier: "" },
+			totals: { supply: 10 },
+		},
+		{
+			group: { component_type: "Generator", component: "none" },
+			totals: { supply: 5 },
+		},
+	],
+};
+
+test("a blank key's row offers its series as Not set and reads it under the blank, and a missing key's row offers none", async () => {
+	// Arrange
+	setUpPypsa();
+	const reads = recordReads((query) => {
+		const answered = answer(WITH_GAPS, query);
+		return query.over_time
+			? {
+					...OVER_TIME(query),
+					measures: answered.measures.map((measure) => ({
+						...measure,
+						rows: measure.rows.map((row) => ({ ...row, values: [4, 6] })),
+					})),
+				}
+			: answered;
+	});
+	await open(`${NETWORK}/statistics`);
+	await waitFor(() => expect(tableText()).toHaveLength(6));
+
+	// Act
+	await userEvent.hover(
+		await screen.findByRole("button", { name: "Supply of Not set over time" }),
+	);
+
+	// Assert
+	await screen.findByRole("img", { name: "Supply of Not set" });
+	expect(
+		screen
+			.getAllByRole("button", { name: /^Supply of .* over time$/ })
+			.map((button) => button.getAttribute("aria-label")),
+	).toEqual([
+		"Supply of Not set over time",
+		"Supply of battery over time",
+		"Supply of gas over time",
+		"Supply of wind over time",
+	]);
+	expect(reads.at(-1)?.query.filters).toEqual({ carrier: [""] });
+});
+
+test("a copy of the keys leaves a blank key and a missing one empty, as the CSV does", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	setUpPypsa();
+	recordReads((query) => answer(WITH_GAPS, query));
+	await open(`${NETWORK}/statistics`);
+	await waitFor(() => expect(tableText()).toHaveLength(6));
+	await user.click(
+		within(
+			screen.getByRole("grid", { name: "Built-in statistics" }),
+		).getAllByRole("gridcell", { name: "—" })[0] as HTMLElement,
+	);
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Control>}{Shift>}c{/Shift}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await navigator.clipboard.readText()).toBe("carrier\n\n\nbattery"),
+	);
+});

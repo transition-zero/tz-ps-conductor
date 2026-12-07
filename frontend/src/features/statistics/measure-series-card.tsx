@@ -34,12 +34,13 @@ export function MeasureSeriesCard(props: MeasureSeriesCardProps) {
 		<HoverCard open={open} onOpenChange={setOpen}>
 			<HoverCardTrigger
 				delay={OPEN_DELAY}
+				// The grid's Enter on the cell clicks its control, which hover cannot answer;
+				// a pointer's click only opens, as its hover may have opened the card already.
+				onClick={(event) => setOpen(event.detail === 0 ? (was) => !was : true)}
 				render={
 					<button
 						type="button"
 						aria-label={t`${props.label} of ${props.name} over time`}
-						// The grid's Enter on the cell clicks its control, which hover cannot answer.
-						onClick={() => setOpen((was) => !was)}
 						className="-my-1.5 flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
 					/>
 				}

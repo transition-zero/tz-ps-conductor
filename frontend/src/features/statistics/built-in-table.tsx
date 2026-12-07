@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import type { RunMeasures } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkMeasuresQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { type Ref, useMemo } from "react";
+import { createContext, type Ref, useContext, useMemo } from "react";
 import {
 	DataGrid,
 	type DataGridCellProps,
@@ -25,6 +25,58 @@ import { cn } from "@/lib/utils";
 const rowId = (row: StatisticsRow) => row.id;
 
 const NO_FILTERS: StatisticsFilters = {};
+
+const MEASURE_COLUMN = "measure:";
+
+interface SeriesSource {
+	runId: string;
+	keys: readonly string[];
+	filters: StatisticsFilters | null;
+	measures: ReadonlyMap<string, { at: number; label: string; unit: string }>;
+}
+
+const SeriesSourceContext = createContext<SeriesSource | null>(null);
+
+// One renderer for every over-time column, reading its measure from the column and the
+// rest from context: a renderer made per render would remount each cell whenever the
+// columns are rebuilt, closing an open series card.
+function MeasureCell({
+	data,
+	valueFormatted,
+	column,
+}: DataGridCellProps<StatisticsRow>) {
+	const { t } = useLingui();
+	const source = useContext(SeriesSourceContext);
+	const name = column?.getColId().slice(MEASURE_COLUMN.length) ?? "";
+	const measure = source?.measures.get(name);
+	const group = data?.group ?? [];
+	const filters = source?.filters ?? null;
+	const offered =
+		source !== null &&
+		filters !== null &&
+		measure !== undefined &&
+		data?.totals[measure.at] != null &&
+		group.every((each) => each !== null);
+	return (
+		<span className="flex items-center justify-end gap-1">
+			{valueFormatted}
+			{offered && (
+				<MeasureSeriesCard
+					runId={source.runId}
+					measure={name}
+					label={measure.label}
+					unit={measure.unit}
+					keys={source.keys}
+					group={group as string[]}
+					filters={filters}
+					name={group
+						.map((each) => (each === "" ? t`Not set` : each))
+						.join(" · ")}
+				/>
+			)}
+		</span>
+	);
+}
 
 export interface BuiltInTableProps {
 	measures: RunMeasures;
@@ -70,6 +122,7 @@ export function BuiltInTable({
 					pinned: "left",
 					minWidth: 140,
 					valueGetter: ({ data }) => data?.group[at] ?? null,
+					exportValue: (row) => row.group[at] ?? null,
 					// A key no component holds, and one held blank, both read as unset.
 					valueFormatter: ({ value }) =>
 						value === null || value === "" ? "—" : value,
@@ -83,7 +136,7 @@ export function BuiltInTable({
 						table.rows.map(({ totals }) => totals[at]),
 					);
 					return {
-						colId: `measure:${name}`,
+						colId: `${MEASURE_COLUMN}${name}`,
 						headerName: name,
 						headerHint: label,
 						headerEnd: (
@@ -104,55 +157,43 @@ export function BuiltInTable({
 						exportValue: (row) => row.totals[at] ?? null,
 						valueFormatter: ({ value }) =>
 							value === null ? "—" : shown(value),
-						...(dimensions.includes("time") && {
-							cellRenderer: ({
-								data,
-								valueFormatted,
-							}: DataGridCellProps<StatisticsRow>) => {
-								const group = data?.group ?? [];
-								const named =
-									filters !== null && group.every((each) => each !== null);
-								return (
-									<span className="flex items-center justify-end gap-1">
-										{valueFormatted}
-										{named && data?.totals[at] != null && (
-											<MeasureSeriesCard
-												runId={runId}
-												measure={name}
-												label={label}
-												unit={unit}
-												keys={table.keys}
-												group={group as string[]}
-												filters={filters ?? {}}
-												name={group
-													.map((each) => (each === "" ? t`Not set` : each))
-													.join(" · ")}
-											/>
-										)}
-									</span>
-								);
-							},
-						}),
+						...(dimensions.includes("time") && { cellRenderer: MeasureCell }),
 					};
 				},
 			),
 		],
-		[table, t, i18n, descriptions, runId, filters],
+		[table, i18n, descriptions],
+	);
+	const source = useMemo(
+		(): SeriesSource => ({
+			runId,
+			keys: table.keys,
+			filters,
+			measures: new Map(
+				table.measures.map(({ name, unit }, at) => [
+					name,
+					{ at, label: measureLabel(i18n, name), unit },
+				]),
+			),
+		}),
+		[runId, table, filters, i18n],
 	);
 	// The grid fills a flex column; a height on the grid alone loses to its flex basis.
 	return (
-		<div className={cn("flex flex-col", className)}>
-			<DataGrid
-				ref={ref}
-				aria-label={t`Built-in statistics`}
-				look="sheet"
-				compact
-				cellRange
-				fitContent
-				columns={columns}
-				rows={table.rows}
-				rowId={rowId}
-			/>
-		</div>
+		<SeriesSourceContext value={source}>
+			<div className={cn("flex flex-col", className)}>
+				<DataGrid
+					ref={ref}
+					aria-label={t`Built-in statistics`}
+					look="sheet"
+					compact
+					cellRange
+					fitContent
+					columns={columns}
+					rows={table.rows}
+					rowId={rowId}
+				/>
+			</div>
+		</SeriesSourceContext>
 	);
 }
