@@ -686,6 +686,50 @@ test("once a press on a cell's control is released, a click with no press, as a 
 	);
 });
 
+test("just after a tap on a control in one row, a click with no press in another row opens that row", async () => {
+	// Arrange
+	const onRowOpen = vi.fn();
+	const controlled: DataGridColumn<Plant>[] = [
+		{
+			field: "name",
+			headerName: "Name",
+			cellRenderer: ({ value }: { value: string }) => (
+				<span>
+					{value} <button type="button">{`Actions for ${value}`}</button>
+				</span>
+			),
+		},
+	];
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={controlled}
+			rows={PLANTS}
+			onRowOpen={onRowOpen}
+		/>,
+	);
+	const button = await screen.findByRole("button", {
+		name: "Actions for Tarifa",
+	});
+	await userEvent.pointer([
+		{ keys: "[TouchA>]", target: button },
+		{ keys: "[/TouchA]", target: button },
+	]);
+	const other = (await screen.findByText("Cestas")).closest<HTMLElement>(
+		"[role=gridcell]",
+	);
+	if (other === null) throw new Error("Cestas is not in a cell");
+
+	// Act
+	fireEvent.click(other);
+
+	// Assert
+	await waitFor(() =>
+		expect(onRowOpen).toHaveBeenCalledExactlyOnceWith(PLANTS[1]),
+	);
+});
+
 test("a click whose press began on a control in a cell does not open that cell's column, though the control moved before the release", async () => {
 	// Arrange
 	const onOpen = vi.fn();

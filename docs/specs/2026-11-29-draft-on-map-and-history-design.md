@@ -102,12 +102,12 @@ amend 4, 7, 8, 10 and 18.
 11. **Actions on the draft row: A, none beyond picking.** Save, Discard and Undo stay in
     the tab bar.
 12. **Sequencing: A.** Built on `main`, with the map rungs rebased after #2658 merges.
-13. **What the pair becomes: A.** Picking Draft, by click or stepper, sets the pair to the
-    draft's base and the draft. Clicking a saved row while Draft is picked replaces Draft
-    with that row. Amended 8 Dec: the two saved versions then take Base and Compare by
-    age, the older in Base (`2026-11-19-network-history-design.md`). A URL with Draft and another Base is rewritten to the draft's base.
-    With no draft, or its base gone, the token is dropped as an unknown id is, once the
-    local draft read has settled.
+13. **What the pair becomes: A.** Picking Draft, by click or stepper, sets the pair to
+    the draft's base and the draft. Clicking a saved row while Draft is picked replaces
+    Draft with that row. Amended 8 Dec: the two saved versions then take Base and Compare
+    by age, the older in Base (`2026-11-19-network-history-design.md`). A URL with Draft
+    and another Base is rewritten to the draft's base. With no draft, or its base gone,
+    the token is dropped as an unknown id is, once the local draft read has settled.
 14. **The pick after Save, Discard or Undo: A.** The pick follows the saved id only when
     Save created a version, even while a remainder survives. A Save that wrote nothing, a
     Discard, an Undo to no changes and a reader whose draft disappears clear Compare.

@@ -327,11 +327,18 @@ function applyFilters<TRow>(
 	api.setFilterModel(filters);
 }
 
+// How long a tap's click may follow its release.
+const TAP_CLICK_MS = 500;
+
+function rowOf(target: EventTarget | null) {
+	return target instanceof Element
+		? (target.closest(".ag-row[row-id]")?.getAttribute("row-id") ?? null)
+		: null;
+}
+
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
 // `fitRows` renders every row with no scroll of its own, so keep it to short lists.
-// How long a tap's click may follow its release.
-const TAP_CLICK_MS = 500;
 
 export function DataGrid<TRow>({
 	"aria-label": label,
@@ -632,13 +639,17 @@ export function DataGrid<TRow>({
 	const root = useRef<HTMLDivElement | null>(null);
 	// A press on a cell's own control whose release lands elsewhere, such as when a
 	// refetch re-renders the cell mid-click, is clicked on the cell, not the control. The
-	// press waits for its click until `end`.
-	const press = useRef<{ end: () => void } | null>(null);
+	// press waits for its click, which lands in the same row, until `end`.
+	const press = useRef<{ row: string | null; end: () => void } | null>(null);
 	useEffect(() => () => press.current?.end(), []);
 	// Marked as they arrive, as AG Grid can hand a click on after the press has ended.
 	const [fromOwnControl] = useState(() => new WeakSet<Event>());
-	const markIfPressed = (event: { nativeEvent: Event }) => {
-		if (press.current !== null) fromOwnControl.add(event.nativeEvent);
+	const markIfPressed = (event: {
+		nativeEvent: Event;
+		target: EventTarget;
+	}) => {
+		if (press.current !== null && rowOf(event.target) === press.current.row)
+			fromOwnControl.add(event.nativeEvent);
 	};
 	const isFromOwnControl = (event: Event | null | undefined) =>
 		event != null && fromOwnControl.has(event);
@@ -847,6 +858,7 @@ export function DataGrid<TRow>({
 				const { pointerId, pointerType } = event;
 				let timer: ReturnType<typeof setTimeout> | undefined;
 				const pressed = {
+					row: rowOf(event.target),
 					end: () => {
 						owner.removeEventListener("pointerup", release, true);
 						owner.removeEventListener("pointercancel", release, true);

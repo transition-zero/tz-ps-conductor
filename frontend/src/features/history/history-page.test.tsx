@@ -1506,7 +1506,7 @@ test("a step that would put Base on Compare moves both, and a step away moves Ba
 	await expectPair("v5", "v7");
 });
 
-test("after a step moves both, the next pick replaces the version stepped onto, not the one kept", async () => {
+test("after a step moves both, the next pick replaces the version the step kept, not the one it stepped onto", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=v5&to=v6`,
