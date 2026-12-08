@@ -33,6 +33,10 @@ import {
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import {
+	getGetFrameworkResponseMock,
+	getListFrameworksMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
 	getGetRunResponseMock,
@@ -676,33 +680,116 @@ test("the switch-network list keeps the old name until the draft has moved", asy
 	expect(await list.findByText("zonal-2030")).toBeVisible();
 });
 
-test("a rename names the network in the copy panel's paged read", async () => {
+// The copy panel reads every network a page at a time, under the same path.
+async function openTheCopyPanel() {
+	server.use(
+		getListFrameworksMockHandler({
+			items: [getGetFrameworkResponseMock({ name: "pypsa" })],
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "More ways to create a network",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Copy a network\u2026" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	return within(await dialog.findByRole("group", { name: "Network to copy" }));
+}
+
+test("a rename names the network under its new name in the copy panel", async () => {
 	// Arrange
 	renameSucceeds();
-	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("heading", { level: 1, name: "zonal" });
-	// The copy panel reads every network a page at a time, under the same path.
-	const paged = [
-		...getListAllNetworksQueryKey({ sort: "-updated_at", limit: 200 }),
-		"pages",
-	];
-	queryClient.setQueryData(paged, {
-		pages: [page(summaries)],
-		pageParams: [0],
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	const before = await openTheCopyPanel();
+	expect(await before.findByRole("button", { name: /zonal/ })).toBeVisible();
+	await userEvent.keyboard("{Escape}");
+	await act(async () => {
+		await router.navigate({ href: NETWORK });
 	});
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	listsStopAnswering();
 
 	// Act
 	await renameTo("zonal-2030");
+	await screen.findByText("Network renamed");
 
 	// Assert
-	expect(await screen.findByText("Network renamed")).toBeVisible();
+	await act(async () => {
+		await router.navigate({ href: "/" });
+	});
+	const after = await openTheCopyPanel();
 	expect(
-		queryClient
-			.getQueryData<{ pages: { items: { name: string }[] }[] }>(paged)
-			?.pages.flatMap((one) => one.items.map((item) => item.name)),
-	).toContain("zonal-2030");
-	const list = await openTheNetworkSwitcher("zonal-2030");
-	expect(list.getByText("zonal-2030")).toBeVisible();
+		await after.findByRole("button", { name: /zonal-2030/ }),
+	).toBeVisible();
+	expect(after.queryByRole("button", { name: /zonal(?!-2030)/ })).toBeNull();
+});
+
+test("a rename that returns does not drop the name another rename is saving", async () => {
+	// Arrange
+	const networks: Record<string, Network> = {
+		zonal: current,
+		solved: { ...current, name: "solved", description: "Solved." },
+	};
+	const held: Record<string, () => void> = {};
+	const release = (name: string) => {
+		const answer = held[name];
+		if (answer === undefined) throw new Error(`${name} is not held`);
+		answer();
+	};
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ params }) => {
+			const found = networks[String(params.name)];
+			return found
+				? HttpResponse.json(found)
+				: problem(404, "/problems/network-not-found", "No such network.");
+		}),
+		getUpdateNetworkMockHandler(async ({ request, params }) => {
+			const was = String(params.name);
+			const data = await request.json();
+			await new Promise<void>((resolve) => {
+				held[was] = resolve;
+			});
+			const saved = { ...networks[was], ...data, version_id: "v3" } as Network;
+			delete networks[was];
+			networks[String(saved.name)] = saved;
+			return saved;
+		}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("heading", { level: 1, name: "zonal" });
+	await renameTo("zonal-2030");
+	await waitFor(() => expect(held.zonal).toBeDefined());
+	await act(async () => {
+		await router.navigate({ href: "/projects/gb/networks/solved" });
+	});
+	await screen.findByRole("heading", { level: 1, name: "solved" });
+	await userEvent.click(await screen.findByRole("button", { name: "solved" }));
+	const input = screen.getByRole("textbox", { name: "Network name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "solved-2030{Enter}");
+	await waitFor(() => expect(held.solved).toBeDefined());
+
+	// Act
+	await act(async () => {
+		release("zonal");
+	});
+	await screen.findByText("Network renamed");
+
+	// Assert
+	expect(
+		screen.getByRole("button", {
+			name: "Network solved-2030, switch network",
+		}),
+	).toBeVisible();
+	await act(async () => {
+		release("solved");
+	});
+	await screen.findByRole("heading", { level: 1, name: "solved-2030" });
 });
 
 test("the network crumb names the new name while the rename is saved", async () => {

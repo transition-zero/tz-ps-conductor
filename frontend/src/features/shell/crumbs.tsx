@@ -29,7 +29,7 @@ import { changeCount } from "@/features/drafts/utils";
 import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
 import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
-import { useNameBeingSaved } from "@/features/networks/use-rename-network";
+import { useNameBeingSaved } from "@/features/networks/use-name-being-saved";
 import { pollListsWhileMcpServed } from "@/features/projects/list-poll";
 import { VERSION_CHIP_ID } from "@/features/shell/constants";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";

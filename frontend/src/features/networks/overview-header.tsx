@@ -28,12 +28,13 @@ import {
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { holdUnload } from "@/features/drafts/store";
 import { nameRefusal } from "@/features/forms/names";
-import { renameInLists } from "@/features/networks/rename-in-lists";
 import {
 	type Refusal,
 	useGuardedEdit,
 } from "@/features/networks/use-guarded-edit";
+import { beginSave, endSave } from "@/features/networks/use-name-being-saved";
 import { useRenameNetwork } from "@/features/networks/use-rename-network";
+import { renameInLists } from "@/features/networks/utils";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { NETWORK_OVERVIEW, useFollowRename } from "@/lib/follow-rename";
 import { removePath } from "@/lib/query-client";
@@ -134,7 +135,6 @@ export function OverviewHeader({
 				t`This browser could not reserve the name ${to}, so the network was not renamed. Try again.`,
 			);
 		setLockRefusal(undefined);
-		const { beginSave, endSave } = useRenameNetwork.getState();
 		const saving = { project, from: name, to };
 		beginSave(saving);
 		try {

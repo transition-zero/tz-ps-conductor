@@ -22,8 +22,8 @@ import { holdUnload } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { ExportMenuItems } from "@/features/networks/export-menu-items";
-import { renameInLists } from "@/features/networks/rename-in-lists";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { renameInLists } from "@/features/networks/utils";
 import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { isApiNotFound, problemOf } from "@/lib/errors";
@@ -76,8 +76,7 @@ export function NetworkMenu({
 	const refresh = useRefreshLists();
 	const { project, name } = network;
 
-	// `refresh` leaves out the project's own list of networks.
-	const refreshEveryList = () => {
+	const refreshWithProjectNetworks = () => {
 		void queryClient.invalidateQueries({
 			queryKey: getListNetworksQueryKey(project),
 		});
@@ -109,7 +108,7 @@ export function NetworkMenu({
 					version = saved.version_id ?? undefined;
 				} catch (error) {
 					reservation.cancel();
-					refreshEveryList();
+					refreshWithProjectNetworks();
 					return (
 						problemOf(error)?.detail ??
 						t`Could not rename the network. Try again.`
@@ -129,7 +128,7 @@ export function NetworkMenu({
 					queryKey: getListRunsQueryKey({ project, network: name }),
 				});
 				toast.add({ title: t`Renamed to ${to}`, type: "success" });
-				refreshEveryList();
+				refreshWithProjectNetworks();
 				return undefined;
 			})(),
 		);
