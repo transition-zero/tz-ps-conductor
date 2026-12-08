@@ -8,10 +8,6 @@ import type {
 	FlowStrip,
 } from "#/lib/flow/flow-layout";
 import { describeNodeStatus } from "./workflow-run-status";
-import { formatWorkflowValue } from "./workflow-values";
-
-// A loop with no pass yet gives its body for pass 1 in `nodes`.
-const FIRST_PASS = 1;
 
 export interface WorkflowStatuses {
 	nodes: WorkflowRunNodes;
@@ -66,6 +62,9 @@ export function enterLoop(
 	const loopKey = loopNode.step_key;
 	const passes = nodes.passes.filter((pass) => pass.loop_key === loopKey);
 	const shown = choosePass(passes, selected[loopKey]);
+	if (shown === undefined) {
+		return undefined;
+	}
 	return {
 		strip: buildStrip(passes, shown, (pass) => onSelect(loopKey, pass)),
 		body: { statuses: place.statuses, passes: [...place.passes, shown] },
@@ -76,12 +75,11 @@ export function enterLoop(
 function choosePass(
 	passes: readonly WorkflowRunPass[],
 	selected: number | undefined,
-): number {
+): number | undefined {
 	const numbers = passes.map(passNumber);
-	if (selected !== undefined && numbers.includes(selected)) {
-		return selected;
-	}
-	return numbers.at(-1) ?? FIRST_PASS;
+	return selected !== undefined && numbers.includes(selected)
+		? selected
+		: numbers.at(-1);
 }
 
 function buildStrip(
@@ -101,18 +99,11 @@ function buildDot(pass: WorkflowRunPass, shown: number): FlowDot {
 	const { tone, text, isPulsing } = describeNodeStatus(pass.status);
 	return {
 		id: String(number),
-		label: `${passName(pass)}: ${text}`,
+		label: `Pass ${number}: ${text}`,
 		tone,
 		isPulsing,
 		isSelected: number === shown,
 	};
-}
-
-function passName(pass: WorkflowRunPass): string {
-	const name = `Pass ${passNumber(pass)}`;
-	return pass.item === null
-		? name
-		: `${name} (${formatWorkflowValue(pass.item)})`;
 }
 
 function passNumber(pass: WorkflowRunPass): number {
