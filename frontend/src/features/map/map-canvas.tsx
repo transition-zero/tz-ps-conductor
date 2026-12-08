@@ -138,10 +138,7 @@ export function MapCanvas({
 	onResize?: () => void;
 	interactive?: boolean;
 	attribution?: ControlPosition;
-	/**
-	 * A map card's results at the step shown. The map then zooms only with Ctrl or ⌘
-	 * held, so a plain wheel scrolls the page.
-	 */
+	/** A map card's results at the step shown. */
 	results?: MapResults;
 }) {
 	const { t } = useLingui();
@@ -219,11 +216,6 @@ export function MapCanvas({
 				"Map.Title": t`Map`,
 				"AttributionControl.ToggleAttribution": t`Toggle attribution`,
 				"AttributionControl.MapFeedback": t`Map feedback`,
-				...(held && {
-					"CooperativeGesturesHandler.WindowsHelpText": t`Use Ctrl + scroll to zoom the map`,
-					"CooperativeGesturesHandler.MacHelpText": t`Use ⌘ + scroll to zoom the map`,
-					"CooperativeGesturesHandler.MobileHelpText": t`Use two fingers to move the map`,
-				}),
 			}}
 			initialViewState={{
 				bounds,
@@ -236,7 +228,6 @@ export function MapCanvas({
 			dragRotate={false}
 			touchPitch={false}
 			interactive={interactive}
-			cooperativeGestures={held}
 			attributionControl={false}
 			style={{ position: "absolute", inset: 0 }}
 			interactiveLayerIds={INTERACTIVE}

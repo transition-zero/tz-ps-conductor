@@ -21,7 +21,7 @@ import { useMapDrawing } from "@/features/map/use-map-drawing";
 import { fitPadding } from "@/features/map/utils";
 
 const NO_KINDS_HIDDEN = new Set<MapKind>();
-// Passed before any layer's reads land, so the map is built with Ctrl or ⌘ to zoom.
+// Passed before any layer's reads land, so the card is drawn as a card from the start.
 const NO_RESULTS: MapResults = {
 	branches: null,
 	buses: null,
@@ -53,12 +53,13 @@ export type MapCardHover = {
 
 /**
  * A map card's map. `view` holds where it was last moved to, so a map released off
- * screen opens there again.
+ * screen opens there again; `locate` is set to zoom to a branch by its results key.
  */
 export function MapCardCanvas({
 	network,
 	results,
 	view,
+	locate,
 	tooltip,
 	onMerging,
 	onNoWebGL,
@@ -66,6 +67,7 @@ export function MapCardCanvas({
 	network: Network;
 	results: MapResults | undefined;
 	view: RefObject<LngLatBoundsLike | null>;
+	locate: RefObject<((key: string) => void) | null>;
 	tooltip: (hover: MapCardHover) => ReactNode;
 	onMerging: (merging: boolean) => void;
 	onNoWebGL: () => void;
@@ -84,6 +86,43 @@ export function MapCardCanvas({
 		filterFade: null,
 		tabType: null,
 	});
+	useEffect(() => {
+		locate.current = (key) => {
+			const [kind, name] = [key.slice(0, 4), key.slice(5)];
+			const points = (
+				kind === "link"
+					? drawn.links.features
+					: drawn.branches.features.filter(
+							({ properties }) => properties.type === "line",
+						)
+			)
+				.filter(({ properties }) => properties.name === name)
+				.flatMap(({ geometry }) =>
+					geometry.type === "LineString"
+						? geometry.coordinates
+						: geometry.coordinates.flat(),
+				);
+			if (points.length === 0) return;
+			const lons = points.map(([lon]) => lon ?? 0);
+			const lats = points.map(([, lat]) => lat ?? 0);
+			map.current?.fitBounds(
+				[
+					[Math.min(...lons), Math.min(...lats)],
+					[Math.max(...lons), Math.max(...lats)],
+				],
+				{
+					padding: fitPadding(
+						pane.current?.clientWidth ?? 0,
+						pane.current?.clientHeight ?? 0,
+					),
+					maxZoom: FIT_MAX_ZOOM,
+				},
+			);
+		};
+		return () => {
+			locate.current = null;
+		};
+	}, [drawn, locate]);
 	const merging = drawn.merged.features.length > 0;
 	useEffect(() => onMerging(merging), [merging, onMerging]);
 	const [opened] = useState(() => view.current);

@@ -1,3 +1,4 @@
+import { PARALLEL_GAP_PX } from "@/features/map/constants";
 import type { drawZoom } from "@/features/map/draw-zoom";
 import {
 	collection,
@@ -72,11 +73,42 @@ function arrowAt(
  * The drawing with each branch, merged line, bus and bubble given its `colour`, and for
  * Power flow each branch its `flowWidth` and `direction` along its drawing, with one
  * arrow feature at its middle pointing the way power flows. A merged line totals or
- * takes the highest of the branches inside; a bubble the highest bus.
+ * takes the highest of the branches inside; a bubble the highest bus. Parallel branches
+ * are spread apart by the widest result, and a bus's component markers are left out.
  */
-export function withResults(drawn: Drawn, results: MapResults) {
+export function withResults(given: Drawn, results: MapResults) {
 	const { branches, buses } = results;
 	const flows = branches?.flows ?? null;
+	// Parallel branches sit PARALLEL_GAP_PX apart for thin lines; spread them by the widest result.
+	const spread = ((flows ? FLOW_PX.max : RESULT_PX) + 2) / PARALLEL_GAP_PX;
+	const apart = <F extends { properties: { offsetInPixels: number } }>(
+		each: F,
+	): F => ({
+		...each,
+		properties: {
+			...each.properties,
+			offsetInPixels: each.properties.offsetInPixels * spread,
+		},
+	});
+	const drawn: Drawn = {
+		...given,
+		branches: {
+			...given.branches,
+			features: given.branches.features.map(apart),
+		},
+		links: { ...given.links, features: given.links.features.map(apart) },
+		symbols: {
+			...given.symbols,
+			features: given.symbols.features.map((symbol) => ({
+				...symbol,
+				properties: {
+					...symbol.properties,
+					offsetXInIconUnits: symbol.properties.offsetXInIconUnits * spread,
+					offsetYInIconUnits: symbol.properties.offsetYInIconUnits * spread,
+				},
+			})),
+		},
+	};
 	const arrows: Feature<Point, BranchSymbol>[] = [];
 	const flowing = new Set<string>();
 	const legsSeen = new Map<string, number>();
@@ -166,6 +198,9 @@ export function withResults(drawn: Drawn, results: MapResults) {
 				});
 	return {
 		...drawn,
+		// A card has no tooltip for a bus's components, so their markers would be noise.
+		markers: { ...drawn.markers, features: [] },
+		ghostMarkers: { ...drawn.ghostMarkers, features: [] },
 		branches: collection(
 			drawn.branches.features.map((line) =>
 				line.properties.type === "line"

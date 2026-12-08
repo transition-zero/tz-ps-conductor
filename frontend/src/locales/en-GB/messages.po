@@ -8872,6 +8872,7 @@ msgid "Show on map"
 msgstr "Show on map"
 
 #: src/features/map/show-on-map.tsx
+#: src/features/visualisation/map-card.tsx
 msgid "Show on the map"
 msgstr "Show on the map"
 
@@ -10824,21 +10825,9 @@ msgstr "Use {suggestion}"
 msgid "Use {suggestion} for {entryName}"
 msgstr "Use {suggestion} for {entryName}"
 
-#: src/features/map/map-canvas.tsx
-msgid "Use ⌘ + scroll to zoom the map"
-msgstr "Use ⌘ + scroll to zoom the map"
-
-#: src/features/map/map-canvas.tsx
-msgid "Use Ctrl + scroll to zoom the map"
-msgstr "Use Ctrl + scroll to zoom the map"
-
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Use the default"
 msgstr "Use the default"
-
-#: src/features/map/map-canvas.tsx
-msgid "Use two fingers to move the map"
-msgstr "Use two fingers to move the map"
 
 #. placeholder {0}: i18n.number(number + 1)
 #. placeholder {0}: i18n.number(number)

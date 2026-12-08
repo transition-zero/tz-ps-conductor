@@ -332,6 +332,20 @@ test("a still answer colours over its range, which the legend gives", async () =
 	expect(screen.getByText("0.3 MWh")).toBeVisible();
 });
 
+test("the busiest branch named under the card zooms the map to it", async () => {
+	// Arrange
+	show(map({ branches: { view: "power-flow" } }));
+	const busiest = await screen.findByRole("button", { name: /^Busiest now:/ });
+	await waitFor(() => expect(mapDouble.mounts).toBeGreaterThan(0));
+	mapDouble.ref.fitBounds.mockClear();
+
+	// Act
+	await userEvent.click(busiest);
+
+	// Assert
+	expect(mapDouble.ref.fitBounds).toHaveBeenCalled();
+});
+
 test("playing steps the map on, and the next step shows its time", async () => {
 	// Arrange
 	show(map({ branches: { view: "power-flow" } }));

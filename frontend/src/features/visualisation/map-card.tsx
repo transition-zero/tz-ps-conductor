@@ -564,7 +564,7 @@ export function MapCard({
 		const name = key.slice(5);
 		return key.startsWith("line ") ? t`line ${name}` : t`link ${name}`;
 	};
-	let busiest: string | undefined;
+	let busiest: { key: string; text: string } | undefined;
 	if (loadingView && branchData?.plays && results?.branches) {
 		let top: [string, number] | undefined;
 		for (const entry of results.branches.values)
@@ -572,19 +572,21 @@ export function MapCard({
 		if (top) {
 			const branch = branchNoun(top[0]);
 			const value = formatted(branchData, top[0], top[1]);
-			busiest = !bucketed
+			const text = !bucketed
 				? t`Busiest now: ${branch} at ${value}`
 				: resolution === "daily"
 					? t`Busiest that day: ${branch} at ${value}`
 					: resolution === "weekly"
 						? t`Busiest that week: ${branch} at ${value}`
 						: t`Busiest that month: ${branch} at ${value}`;
+			busiest = { key: top[0], text };
 		}
 	}
 
 	const [merging, setMerging] = useState(false);
 	const [noWebGL, setNoWebGL] = useState(false);
 	const view = useRef<LngLatBoundsLike | null>(null);
+	const locate = useRef<((key: string) => void) | null>(null);
 	const pickerRef = useRef<HTMLDivElement>(null);
 	const pickDates = () => pickerRef.current?.querySelector("button")?.click();
 	const datesShown = formatWindow(i18n, period, null) !== undefined;
@@ -764,6 +766,7 @@ export function MapCard({
 								network={drawnNetwork as DrawnNetwork}
 								results={results}
 								view={view}
+								locate={locate}
 								tooltip={tooltip}
 								onMerging={setMerging}
 								onNoWebGL={() => setNoWebGL(true)}
@@ -859,7 +862,14 @@ export function MapCard({
 					>
 						{caption && <span>{caption}</span>}
 						{busiest && (
-							<span className="whitespace-nowrap tabular-nums">{busiest}</span>
+							<button
+								type="button"
+								title={t`Show on the map`}
+								className="cursor-pointer whitespace-nowrap text-start tabular-nums underline-offset-4 hover:text-foreground hover:underline"
+								onClick={() => busiest && locate.current?.(busiest.key)}
+							>
+								{busiest.text}
+							</button>
 						)}
 					</div>
 					{refused && drawing && datesShown && (
