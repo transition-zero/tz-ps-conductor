@@ -168,9 +168,19 @@ export function grouping(
 	);
 }
 
-export function cardGroupings(measureKeys: readonly string[]) {
-	const first = grouping(measureKeys, undefined);
-	return [...new Set([first, BY_COMPONENT_TYPE, ...measureKeys])];
+const CARD_MEASURES = ["optimal_capacity", "supply", "capex", "opex"];
+
+/**
+ * The four measures the Overview's card totals: these where the framework has them,
+ * then its others in their own order.
+ * @example
+ * cardMeasures(["supply", "withdrawal", "opex", "curtailment", "revenue"]);
+ * // ["supply", "opex", "withdrawal", "curtailment"]
+ */
+export function cardMeasures(offered: readonly string[]) {
+	const preferred = CARD_MEASURES.filter((each) => offered.includes(each));
+	const rest = offered.filter((each) => !CARD_MEASURES.includes(each));
+	return [...preferred, ...rest].slice(0, CARD_MEASURES.length);
 }
 
 export function tabGroupings(measureKeys: readonly string[]) {
@@ -323,15 +333,7 @@ export function tabulate({ group_by: keys, measures }: RunMeasures): {
 	};
 }
 
-export type AddCustomStatisticPlace = "card" | "tab";
+export const ADD_CUSTOM_STATISTIC = "data-add-custom-statistic";
 
-export const ADD_CUSTOM_STATISTIC_PLACE = "data-add-custom-statistic";
-
-export const addCustomStatisticButton = (
-	place: AddCustomStatisticPlace | null,
-) =>
-	place === null
-		? null
-		: document.querySelector<HTMLElement>(
-				`[${ADD_CUSTOM_STATISTIC_PLACE}="${place}"]`,
-			);
+export const addCustomStatisticButton = () =>
+	document.querySelector<HTMLElement>(`[${ADD_CUSTOM_STATISTIC}]`);

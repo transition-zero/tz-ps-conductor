@@ -2534,8 +2534,10 @@ msgstr "AI agents"
 msgid "All"
 msgstr "All"
 
+#. placeholder {0}: i18n.number(offered.length)
 #. placeholder {0}: i18n.number(total)
 #: src/features/networks/constraints-card.tsx
+#: src/features/statistics/built-in-totals.tsx
 msgid "All {0}"
 msgstr "All {0}"
 
@@ -2902,12 +2904,18 @@ msgstr "Build PyPSA networks and edit them where it suits you."
 msgid "Build your first network"
 msgstr "Build your first network"
 
+#: src/features/statistics/built-in-totals.tsx
+#: src/features/statistics/statistics-card.tsx
+msgctxt "statistics"
+msgid "Built-in"
+msgstr "Built-in"
+
 #: src/features/statistics/built-in-table.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Built-in statistics"
 msgstr "Built-in statistics"
 
-#: src/features/statistics/statistics-card.tsx
+#: src/features/statistics/built-in-totals.tsx
 msgid "Built-in statistics need run values, which this server does not keep."
 msgstr "Built-in statistics need run values, which this server does not keep."
 
@@ -3974,7 +3982,7 @@ msgstr "Couldn't read the file. Choose it again."
 msgid "Couldn't read the network."
 msgstr "Couldn't read the network."
 
-#: src/features/statistics/statistics-card.tsx
+#: src/features/statistics/built-in-totals.tsx
 #: src/features/statistics/statistics-tab.tsx
 #: src/features/statistics/use-built-in-statistics.ts
 msgid "Couldn't read the statistics."
@@ -4079,6 +4087,12 @@ msgctxt "constraints"
 msgid "Custom"
 msgstr "Custom"
 
+#: src/features/statistics/custom-statistics-summary.tsx
+#: src/features/statistics/statistics-card.tsx
+msgctxt "statistics"
+msgid "Custom"
+msgstr "Custom"
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "custom constraint"
@@ -4107,7 +4121,6 @@ msgid "Custom statistic saved"
 msgstr "Custom statistic saved"
 
 #: src/features/history/compare-table.tsx
-#: src/features/statistics/custom-statistics-summary.tsx
 #: src/features/statistics/custom-statistics.tsx
 #: src/features/visualisation/utils.ts
 msgid "Custom statistics"
@@ -4982,7 +4995,6 @@ msgid "Export cells"
 msgstr "Export cells"
 
 #: src/features/statistics/custom-statistic.tsx
-#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Export CSV"
 msgstr "Export CSV"
@@ -5389,7 +5401,6 @@ msgstr "Greater than"
 msgid "Greater than or equal to"
 msgstr "Greater than or equal to"
 
-#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Group by"
 msgstr "Group by"
@@ -6083,7 +6094,7 @@ msgstr "Loading global constraints"
 msgid "Loading installed capacity"
 msgstr "Loading installed capacity"
 
-#: src/features/statistics/statistics-card.tsx
+#: src/features/statistics/built-in-totals.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Loading statistics"
 msgstr "Loading statistics"
@@ -6778,6 +6789,10 @@ msgstr "No snapshot matches."
 msgid "No solve wrote this version's results."
 msgstr "No solve wrote this version's results."
 
+#: src/features/statistics/statistics-card.tsx
+msgid "No solve yet."
+msgstr "No solve yet."
+
 #: src/features/runs/use-failure-words.ts
 msgid "no solver found"
 msgstr "no solver found"
@@ -7043,6 +7058,7 @@ msgid "Numbered"
 msgstr "Numbered"
 
 #: src/features/solve/run-outcome.tsx
+#: src/features/statistics/built-in-totals.tsx
 #: src/features/visualisation/cards.ts
 msgid "Objective"
 msgstr "Objective"
@@ -8883,6 +8899,7 @@ msgstr "Status"
 msgid "Step"
 msgstr "Step"
 
+#: src/features/statistics/built-in-totals.tsx
 #: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/statistics/custom-statistics-summary.tsx
 msgid "Still being worked out"
@@ -9058,7 +9075,6 @@ msgstr "System"
 msgid "Table"
 msgstr "Table"
 
-#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Table status"
 msgstr "Table status"
@@ -9947,10 +9963,6 @@ msgstr "This table lists {many}, and {other} is another component. Use an attrib
 msgid "This type no longer has any of its columns."
 msgstr "This type no longer has any of its columns."
 
-#: src/features/statistics/statistics-card.tsx
-msgid "This version has no solve yet. Its statistics show once it is solved."
-msgstr "This version has no solve yet. Its statistics show once it is solved."
-
 #. placeholder {0}: i18n.number(values)
 #. placeholder {1}: i18n.number(IMPORT_CAP)
 #: src/features/series/import-sheet-dialog.tsx
@@ -10194,7 +10206,6 @@ msgstr "Try a different name."
 #: src/features/networks/read-failed.tsx
 #: src/features/solve/solver-log.tsx
 #: src/features/statistics/custom-statistic-panel.tsx
-#: src/features/statistics/statistics-card.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Try again"
 msgstr "Try again"
