@@ -81,7 +81,7 @@ const chrome = (status) => `
 <div class="tabs"><span>◔ Overview</span><span>◫ Map</span><span>▦ Components</span><span>▥ Visualisation</span><span>↺ History</span><div class="right"><span><span class="dot"></span>${status.text}</span><span class="btn">▶ Solve</span></div></div>`;
 const field = (lab, key, val, extra = "") => `<div class="field"><span class="lab">${lab}</span><span class="key">${key} <i class="i">i</i></span><span>${val}</span><span class="chev">⌄</span>${extra}</div>`;
 const tick = (on, label, key) => `<div class="tick"><span class="box ${on ? "on" : ""}">${on ? "✓" : ""}</span><span>${label}</span><span class="k">${key} <i class="i">i</i></span></div>`;
-const after = (caps, disp) => `<div class="group"><div class="gl">After the solve</div>${tick(caps, "Then fix optimal capacities", "fix_optimal_capacities")}${fw === "pypsa" ? tick(disp, "Then fix optimal dispatch", "fix_optimal_dispatch") : ""}</div>`;
+const after = (caps, disp) => `<div class="group"><div class="gl">After the solve</div>${tick(caps, "Fix optimal capacities", "fix_optimal_capacities")}${fw === "pypsa" ? tick(disp, "Fix optimal dispatch", "fix_optimal_dispatch") : ""}</div>`;
 
 function solverPanel({ menu = false, warn = false, caps = false, disp = false }) {
   const pypsaMenu = `<div class="menu"><div class="sel">Optimise</div><div>Power flow</div></div>`;
@@ -105,7 +105,7 @@ function solverPanel({ menu = false, warn = false, caps = false, disp = false })
 function runPanel({ fixed }) {
   const method = fw === "calliope" ? "Plan" : "Optimise";
   const solver = "HiGHS";
-  const ticks = fixed.length ? ` · Then fix ${fixed.join(" and ")}` : "";
+  const ticks = fixed.length ? ` · Fix ${fixed.join(" and ")}` : "";
   const outLabel = fixed.length ? "Results and fixed inputs in" : "Results in";
   return `<div class="card run">
     <div class="rh"><b>Run</b><span><span class="dot"></span>Succeeded</span><span class="id">4f2a9c1e ⧉</span><span class="btn">▥ View results</span></div>
