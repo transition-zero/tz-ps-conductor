@@ -44,7 +44,7 @@ _OVER_TIME = "held_measures_over_time"
 
 _TOTALS = "held_measure_totals"
 
-_MEASURE_COLUMNS = "component_type, component_name, name"
+_CODE = "series_code"
 
 _TYPE = "component_type"
 
@@ -60,18 +60,27 @@ _VALUE = "value"
 
 
 @dataclass(frozen=True)
+class CodedRows:
+    """One row of ``labels`` for each series, which its ``series_code`` names, and one row of
+    ``values`` for each number, which carries the code of its series, so no label becomes
+    a Python object for each number."""
+
+    labels: ValueColumns
+    values: ValueColumns
+
+
+@dataclass(frozen=True)
 class ExpressionRows:
     """The rows a plan reads, held by the caller rather than stored.
 
-    ``series`` carries the columns of ``SERIES_TABLE`` and ``measures_over_time`` those of
-    ``MEASURES_TABLE``. ``measure_totals`` carries the same columns but
-    ``timestep_index``, which the one row per component of a total over the horizon
-    answers as null. None is a table the plan reads nothing from.
+    ``series`` labels its series as ``SERIES_TABLE`` does, and ``measures_over_time`` and
+    ``measure_totals`` as ``MEASURES_TABLE`` does. Only ``measure_totals`` holds no
+    ``timestep_index``. None is a table the plan reads nothing from.
     """
 
-    series: ValueColumns | None = None
-    measures_over_time: ValueColumns | None = None
-    measure_totals: ValueColumns | None = None
+    series: CodedRows | None = None
+    measures_over_time: CodedRows | None = None
+    measure_totals: CodedRows | None = None
 
 
 def read_rows_aggregate(
@@ -116,49 +125,47 @@ def build_held_rows(plan: AggregatePlan, values: VersionValues) -> ExpressionRow
 
 @dataclass(frozen=True)
 class _ValueRows:
-    """One series, or one component's rows of one measure: the three labels every row of
-    it repeats, and the number of each row."""
+    """One series, or one component's rows of one measure: its three labels, and the number
+    of each row."""
 
     labels: tuple[str, str, str]
     numbers: npt.NDArray[np.float64]
 
 
-def _build_stepped_columns(
-    rows: Sequence[_ValueRows], label: str
-) -> dict[str, npt.NDArray[np.generic]] | None:
+def _build_stepped_columns(rows: Sequence[_ValueRows], label: str) -> CodedRows | None:
     """One row for each timestep of each series, which ``timestep_index`` names."""
     if not rows:
         return None
-    columns = _build_labelled_columns(rows, label)
-    columns[_TIMESTEP] = np.concatenate(
-        [np.arange(len(held.numbers), dtype=np.int32) for held in rows]
-    )
-    return columns
+    values = {
+        _CODE: _build_codes(rows),
+        _TIMESTEP: np.concatenate([np.arange(len(held.numbers), dtype=np.int32) for held in rows]),
+        _VALUE: np.concatenate([held.numbers for held in rows]),
+    }
+    return CodedRows(_build_label_columns(rows, label), values)
 
 
-def _build_total_columns(
-    rows: Sequence[_ValueRows], label: str
-) -> dict[str, npt.NDArray[np.generic]] | None:
-    """One row for each component, which stands for the whole horizon and names no
-    timestep."""
-    return _build_labelled_columns(rows, label) if rows else None
+def _build_total_columns(rows: Sequence[_ValueRows], label: str) -> CodedRows | None:
+    """One row for each component, which stands for the whole horizon."""
+    if not rows:
+        return None
+    values = {_CODE: _build_codes(rows), _VALUE: np.concatenate([held.numbers for held in rows])}
+    return CodedRows(_build_label_columns(rows, label), values)
 
 
-def _build_labelled_columns(
+def _build_codes(rows: Sequence[_ValueRows]) -> npt.NDArray[np.int32]:
+    lengths = [len(held.numbers) for held in rows]
+    return np.repeat(np.arange(len(rows), dtype=np.int32), lengths)
+
+
+def _build_label_columns(
     rows: Sequence[_ValueRows], label: str
 ) -> dict[str, npt.NDArray[np.generic]]:
     return {
-        _TYPE: _build_labels(rows, 0),
-        _NAME: _build_labels(rows, 1),
-        label: _build_labels(rows, 2),
-        _VALUE: np.concatenate([held.numbers for held in rows]),
+        _CODE: np.arange(len(rows), dtype=np.int32),
+        _TYPE: np.array([held.labels[0] for held in rows], dtype=object),
+        _NAME: np.array([held.labels[1] for held in rows], dtype=object),
+        label: np.array([held.labels[2] for held in rows], dtype=object),
     }
-
-
-def _build_labels(rows: Sequence[_ValueRows], position: int) -> npt.NDArray[np.object_]:
-    return np.concatenate(
-        [np.full(len(held.numbers), held.labels[position], dtype=object) for held in rows]
-    )
 
 
 def _read_series_rows(plan: AggregatePlan, values: VersionValues) -> list[_ValueRows]:
@@ -234,23 +241,32 @@ def _create_views(connection: duckdb.DuckDBPyConnection, rows: ExpressionRows) -
     connection.execute(f"CREATE VIEW {MEASURES_TABLE} AS {measures}")
 
 
-def _build_series_select(connection: duckdb.DuckDBPyConnection, series: ValueColumns | None) -> str:
+def _build_series_select(connection: duckdb.DuckDBPyConnection, series: CodedRows | None) -> str:
     if series is None:
         return build_empty_series_select()
-    connection.register(_SERIES, dict(series))
-    return f"SELECT * FROM {_SERIES}"
+    return _build_labelled_select(connection, _SERIES, series, _ATTRIBUTE)
 
 
 def _build_measures_select(connection: duckdb.DuckDBPyConnection, rows: ExpressionRows) -> str:
-    parts = []
-    if rows.measures_over_time is not None:
-        connection.register(_OVER_TIME, dict(rows.measures_over_time))
-        parts.append(f"SELECT * FROM {_OVER_TIME}")
-    if rows.measure_totals is not None:
-        connection.register(_TOTALS, dict(rows.measure_totals))
-        parts.append(
-            f"SELECT {_MEASURE_COLUMNS}, NULL::INTEGER AS timestep_index, value FROM {_TOTALS}"
-        )
+    named = ((_OVER_TIME, rows.measures_over_time), (_TOTALS, rows.measure_totals))
+    parts = [
+        _build_labelled_select(connection, name, held, _MEASURE)
+        for name, held in named
+        if held is not None
+    ]
     if not parts:
         return build_empty_measures_select()
     return " UNION ALL BY NAME ".join(parts)
+
+
+def _build_labelled_select(
+    connection: duckdb.DuckDBPyConnection, name: str, rows: CodedRows, label: str
+) -> str:
+    connection.register(f"{name}_labels", dict(rows.labels))
+    connection.register(f"{name}_values", dict(rows.values))
+    timestep = f"numbers.{_TIMESTEP}" if _TIMESTEP in rows.values else "NULL::INTEGER"
+    return (
+        f"SELECT labels.{_TYPE}, labels.{_NAME}, labels.{label}, "
+        f"{timestep} AS {_TIMESTEP}, numbers.{_VALUE} "
+        f"FROM {name}_values AS numbers JOIN {name}_labels AS labels USING ({_CODE})"
+    )

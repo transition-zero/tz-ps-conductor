@@ -77,7 +77,7 @@ def test_a_measure_with_a_selection_reads_the_components_it_names() -> None:
 
     # Assert
     assert rows.measures_over_time is not None
-    assert sorted(set(rows.measures_over_time["component_name"])) == ["g0", "g2"]
+    assert sorted(rows.measures_over_time.labels["component_name"]) == ["g0", "g2"]
     assert all(COMPONENT_KEY in query.filters for query in run_values.queries)
 
 
@@ -91,7 +91,7 @@ def test_a_measure_with_no_selection_reads_every_component_that_holds_it() -> No
 
     # Assert
     assert rows.measures_over_time is not None
-    assert sorted(set(rows.measures_over_time["component_name"])) == list(GENERATORS)
+    assert sorted(rows.measures_over_time.labels["component_name"]) == list(GENERATORS)
 
 
 def test_a_series_whose_selection_matches_no_component_reads_no_series() -> None:
