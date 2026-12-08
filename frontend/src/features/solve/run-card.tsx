@@ -18,6 +18,7 @@ import {
 	isPartlyConverged,
 	shortId,
 } from "@/features/runs/utils";
+import { andList } from "@/features/series/list";
 import { tabLinks } from "@/features/shell/tab-links";
 import { CopyButton } from "@/features/solve/copy-button";
 import { FailureCard } from "@/features/solve/failure-card";
@@ -85,18 +86,17 @@ function RunCardOptions({
 	const { t, i18n } = useLingui();
 	const method = useRunMethod(run, project, name);
 	const valueLabel = useOptionValueLabel();
-	const fixed = useAppliedFixes(run, method, project, name);
+	const { fixed, pending } = useAppliedFixes(run, method, project, name);
 	const solver = method?.options.find((option) => option.name === "solver");
 	const solverValue = run.solve_params.solver ?? solver?.default;
 	const namesSolver = solver !== undefined && solverValue != null;
+	const named = fixed.map(({ option }) => option);
 	const chosen = Object.entries(run.solve_params).filter(
 		([key]) =>
 			(!namesSolver || key !== "solver") &&
-			!fixed.some(({ option }) => option.name === key),
+			!named.some((option) => option.name === key),
 	);
-	const nouns = fixed.map(({ noun }) => noun);
-	const last = nouns.at(-1);
-	const others = nouns.slice(0, -1).join(", ");
+	const kinds = andList(fixed.map(({ noun }) => noun));
 	return (
 		<div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
 			<span>{method?.label ?? run.method}</span>
@@ -106,32 +106,44 @@ function RunCardOptions({
 					<span>{valueLabel(String(solverValue))}</span>
 				</>
 			)}
-			{last !== undefined && (
+			{pending ? (
 				<>
 					<span aria-hidden>·</span>
-					<span>
-						{others === ""
-							? t`Fix optimal ${last}`
-							: t`Fix optimal ${others} and ${last}`}
-					</span>
+					<Skeleton className="h-4 w-48" />
 				</>
-			)}
-			<span aria-hidden>·</span>
-			<span>
-				{chosen.length === 0 ? t`Solve options: Defaults` : t`Solve options:`}
-			</span>
-			{chosen.length > 0 && (
-				<ul aria-label={t`Solve options`} className="contents">
-					{chosen.map(([key, value]) => (
-						<li
-							key={key}
-							className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-foreground tabular-nums"
-						>
-							<span className="text-muted-foreground">{key}</span>{" "}
-							{solveParamText(value, i18n)}
-						</li>
-					))}
-				</ul>
+			) : (
+				<>
+					{kinds !== "" && (
+						<>
+							<span aria-hidden>·</span>
+							<span>
+								{t({
+									message: `Fix optimal ${kinds}`,
+									context: "the kinds of input a run's fixes changed",
+								})}
+							</span>
+						</>
+					)}
+					<span aria-hidden>·</span>
+					<span>
+						{chosen.length === 0
+							? t`Solve options: Defaults`
+							: t`Solve options:`}
+					</span>
+					{chosen.length > 0 && (
+						<ul aria-label={t`Solve options`} className="contents">
+							{chosen.map(([key, value]) => (
+								<li
+									key={key}
+									className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-foreground tabular-nums"
+								>
+									<span className="text-muted-foreground">{key}</span>{" "}
+									{solveParamText(value, i18n)}
+								</li>
+							))}
+						</ul>
+					)}
+				</>
 			)}
 		</div>
 	);

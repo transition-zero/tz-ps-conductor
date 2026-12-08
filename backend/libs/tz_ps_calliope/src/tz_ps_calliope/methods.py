@@ -14,7 +14,8 @@ OPERATE: Final = "operate"
 
 FIXED_CAPACITIES: Final = MethodPrecondition(
     name="fixed_capacities",
-    unmet_detail="This version leaves some capacities free. Fix its capacities first.",
+    unmet_detail="This version leaves some capacities free. Run Plan with Fix optimal capacities "
+    "ticked first.",
 )
 
 NO_CYCLIC_STORAGE: Final = MethodPrecondition(

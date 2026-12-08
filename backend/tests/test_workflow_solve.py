@@ -610,3 +610,30 @@ def test_a_run_refuses_a_fix_in_its_solve_params_before_it_starts(tmp_path: Path
         f"{tz_ps_pypsa.FRAMEWORK_NAME}.fix_optimal_dispatch"
     ]
     assert _list_keys_under("workflow-run") == []
+
+
+def test_a_run_refuses_a_fix_in_its_solve_params_once_beside_its_other_refusals(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    workflow = _build_one_solve()
+
+    # Act
+    with pytest.raises(InvalidSolveParamsError) as refused:
+        workflow.run(
+            project=RUN_PROJECT,
+            base=NetworkRef(project="Demo", name="one-bus"),
+            kept=str(tmp_path / "kept.jsonl"),
+            solve_params={
+                tz_ps_pypsa.FRAMEWORK_NAME: {"fix_optimal_dispatch": "yes", "threads": 0}
+            },
+        )
+
+    # Assert
+    failures = refused.value.failures
+    assert [failure.param for failure in failures] == [
+        f"{tz_ps_pypsa.FRAMEWORK_NAME}.fix_optimal_dispatch",
+        f"{tz_ps_pypsa.FRAMEWORK_NAME}.threads",
+    ]
+    assert "a run's may not" in failures[0].message

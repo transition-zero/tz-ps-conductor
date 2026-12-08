@@ -146,7 +146,7 @@ def _update_with_ticked_fixes(request: SolveRequest, read: InputNetwork) -> Fixe
     if not ticked:
         return None
     write_fix_log(request, ticked)
-    return update_with_fixes(read.model, read.network, ticked)
+    return update_with_fixes(read.model, read.network, ticked, is_solved_here=True)
 
 
 def write_measures_of_solved(request: MeasuresRequest, limits: SolveLimits | None) -> None:

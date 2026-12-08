@@ -8,7 +8,7 @@ from enum import Enum, StrEnum
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
-from tz_ps_models import OBJECTIVE, NetworkModel, NetworkRef
+from tz_ps_models import OBJECTIVE, ComponentModel, NetworkModel, NetworkRef
 from tz_ps_workflow import LoopResult, Recovery, step
 from tz_ps_workflow.steps import ComponentId, SolveResult
 
@@ -190,17 +190,16 @@ def append_component_values(
     solved network holds them, or None where it holds none."""
     component = result.network.find_component(component_type, name)
     assert component is not None, f"no {component_type} {name!r}"
-    series = {parameter.attribute: parameter.values for parameter in component.parameters}
-    line = {
-        attribute: [float(component.metadata[attribute])]
-        if attribute in component.metadata
-        else None
-        if attribute not in series
-        else [float(value) for value in series[attribute]]
-        for attribute in attributes
-    }
+    line = {attribute: _find_values(component, attribute) for attribute in attributes}
     with Path(path).open("a", encoding="utf-8") as kept:
         kept.write(json.dumps(line) + "\n")
+
+
+def _find_values(component: ComponentModel, attribute: str) -> list[float] | None:
+    if attribute in component.metadata:
+        return [float(component.metadata[attribute])]
+    held = component.find_parameter(attribute)
+    return None if held is None else [float(value) for value in held.values]
 
 
 def _build_network_summary(model: NetworkModel) -> dict[str, object]:

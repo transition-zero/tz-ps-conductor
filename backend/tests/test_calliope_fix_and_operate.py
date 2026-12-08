@@ -253,6 +253,7 @@ def test_operate_is_refused_while_a_capacity_is_free() -> None:
         OPERATE,
         FIXED_CAPACITIES,
     )
+    assert "Plan with Fix optimal capacities ticked" in refused.value.reason.unmet_detail
 
 
 def test_operate_is_refused_while_storage_is_cyclic() -> None:
@@ -477,8 +478,152 @@ def test_a_ticked_plan_that_cannot_name_a_bound_keeps_its_results_fixes_none_and
     # Assert
     written = _written_by(run)
     assert written.has_results()
+    assert _read(written, "TechNode", "biogas@region1", "flow_cap[carriers=gas]") > 0
     assert _read(written, "TechNode", "biogas@region1", "flow_cap_min") is None
     assert _read_title(run) == "Plan run of v1"
     (warning,) = run.warnings
     assert warning.type == "capacities-not-fixed"
     assert "'turbine'" in warning.detail
+
+
+def _build_node_bound_network(**node: float) -> Network:
+    """Each Node holds flow_cap_max and ``node``, and every capacity costs, so the plan
+    builds the gas plant, the line and the demand each at the demand's 1000."""
+    network = Network(name="baseline", framework=tz_ps_calliope.FRAMEWORK_NAME)
+    network.timesteps = _TIMESTEPS[:4]
+    invested = {
+        "lifetime": 25.0,
+        "cost_flow_cap[costs=monetary]": 1.0,
+        "cost_interest_rate[costs=monetary]": 0.1,
+    }
+    components: tuple[dict[str, Any], ...] = (
+        {"component_type": "Global", "name": "global"},
+        {"component_type": "Node", "name": "region1", "flow_cap_max": 5000.0, **node},
+        {"component_type": "Node", "name": "region2", "flow_cap_max": 5000.0, **node},
+        {
+            "component_type": "Tech",
+            "name": "ccgt",
+            "base_tech": "supply",
+            "carrier_out[carriers=power]": True,
+            "cost_flow_out[costs=monetary]": 0.02,
+            **invested,
+        },
+        {
+            "component_type": "Tech",
+            "name": "demand_power",
+            "base_tech": "demand",
+            "carrier_in[carriers=power]": True,
+            **invested,
+        },
+        {
+            "component_type": "Tech",
+            "name": "ac",
+            "base_tech": "transmission",
+            "carrier_in[carriers=power]": True,
+            "carrier_out[carriers=power]": True,
+            "link_from": "region1",
+            "link_to": "region2",
+            **invested,
+        },
+        {"component_type": "TechNode", "name": "ccgt@region1", "tech": "ccgt", "node": "region1"},
+        {
+            "component_type": "TechNode",
+            "name": "demand_power@region2",
+            "tech": "demand_power",
+            "node": "region2",
+            "sink_use_equals": [1000.0] * 4,
+        },
+    )
+    for component in components:
+        body = dict(component)
+        network.add_component(body.pop("component_type"), body.pop("name"), **body)
+    return network
+
+
+@pytest.mark.usefixtures("warehouse_kind")
+def test_a_ticked_plan_fixes_a_bound_its_nodes_hold_on_the_nodes_and_operate_runs() -> None:
+    # Arrange
+    network = _save(_build_node_bound_network())
+
+    # Act
+    planned = _written_by(_succeed(network.solve(params={FIX_CAPACITIES: True})))
+
+    # Assert
+    for node in ("region1", "region2"):
+        assert _read(planned, "Node", node, "flow_cap_max") == pytest.approx(1000.0)
+    assert _read(planned, "TechNode", "ccgt@region1", "flow_cap_max") is None
+    run = _succeed(planned.solve(method=OPERATE, params={"window": "2h", "horizon": "2h"}))
+    assert isinstance(run.objective, float)
+
+
+def test_operate_runs_once_a_ticked_plan_fixes_an_area_its_line_s_end_nodes_bound() -> None:
+    # Arrange
+    network = _save(_build_node_bound_network(area_use_max=50.0))
+    planned = _written_by(_succeed(network.solve(params={FIX_CAPACITIES: True})))
+
+    # Act
+    run = _succeed(planned.solve(method=OPERATE, params={"window": "2h", "horizon": "2h"}))
+
+    # Assert
+    assert _read(planned, "Tech", "ac", "area_use[nodes=region1]") is not None
+    assert isinstance(run.objective, float)
+
+
+@pytest.mark.usefixtures("warehouse_kind")
+def test_a_ticked_plan_on_a_results_version_fixes_its_own_optima_and_operate_runs() -> None:
+    # Arrange
+    network = _save(_build_network())
+    solved = _written_by(_succeed(network.solve()))
+
+    # Act
+    run = _succeed(solved.solve(params={FIX_CAPACITIES: True}))
+
+    # Assert
+    written = _written_by(run)
+    ccgt = _read(written, "TechNode", "ccgt@region1", "flow_cap[carriers=power]")
+    ac = _read(written, "Tech", "ac", "flow_cap[carriers=power,nodes=region1]")
+    for bound in ("min", "max"):
+        assert _read(written, "TechNode", "ccgt@region1", f"flow_cap_{bound}") == ccgt
+        assert _read(written, "Tech", "ac", f"flow_cap_{bound}") == ac
+    operated = _succeed(written.solve(method=OPERATE, params=_ROLLING))
+    assert isinstance(operated.objective, float)
+
+
+def test_operate_runs_once_a_ticked_plan_fixes_a_network_whose_nodes_bound_no_area() -> None:
+    # Arrange
+    network = _save(_build_node_bound_network(area_use_max=float("inf")))
+    planned = _written_by(_succeed(network.solve(params={FIX_CAPACITIES: True})))
+
+    # Act
+    run = _succeed(planned.solve(method=OPERATE, params={"window": "2h", "horizon": "2h"}))
+
+    # Assert
+    assert _read(planned, "TechNode", "ccgt@region1", "area_use") is None
+    assert isinstance(run.objective, float)
+
+
+@pytest.mark.usefixtures("warehouse_kind")
+def test_the_fix_method_on_capacities_already_fixed_succeeds_and_changes_no_bound() -> None:
+    # Arrange
+    network = _save(_build_fixed_network())
+    _succeed(network.solve())
+    bounds = (
+        ("TechNode", "ccgt@region1", "flow_cap"),
+        ("TechNode", "ccgt@region1", "source_cap"),
+        ("TechNode", "demand_power@region2", "flow_cap"),
+        ("Tech", "ac", "flow_cap"),
+    )
+    held = {
+        (component_type, name, f"{family}_{bound}"): _read(
+            network, component_type, name, f"{family}_{bound}"
+        )
+        for component_type, name, family in bounds
+        for bound in ("min", "max")
+    }
+
+    # Act
+    run = _succeed(_solved_from(network).solve(method=FIX_CAPACITIES))
+
+    # Assert
+    written = _written_by(run)
+    assert {key: _read(written, *key) for key in held} == held

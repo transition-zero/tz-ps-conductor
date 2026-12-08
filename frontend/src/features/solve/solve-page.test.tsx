@@ -1734,3 +1734,163 @@ test("a run the header started, then claimed by a page whose own solve was lost,
 		track.mock.calls.filter(([event]) => event === "run_started"),
 	).toHaveLength(1);
 });
+
+const AFTER_THE_SOLVE: SolveOptionGroup = {
+	slug: "after-solve",
+	label: "After the solve",
+};
+
+function withFixTicks() {
+	const [optimize, ...others] = PYPSA_METHODS as [RunMethod, ...RunMethod[]];
+	const tick = (name: string, label: string) =>
+		option(name, label, "boolean", AFTER_THE_SOLVE, {
+			default: false,
+			writes_inputs: true,
+		});
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimize,
+					options: [
+						...optimize.options,
+						tick("fix_optimal_capacities", "Fix optimal capacities"),
+						tick("fix_optimal_dispatch", "Fix optimal dispatch"),
+					],
+				},
+				...others,
+			],
+		}),
+	);
+}
+
+test("a solve on the page clears its fix ticks once the run starts, keeps its other options, and the next Solve sends no tick", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	withFixTicks();
+	runsAnswer(queued, () => {
+		const run = runOn("r2", "queued", versionId);
+		listed = [run];
+		return HttpResponse.json(run, { status: 202 });
+	});
+	const { panel } = await openPage();
+	const dispatch = () =>
+		panel.getByRole("checkbox", { name: "Fix optimal dispatch" });
+	await pick(panel, "Algorithm", "Interior point (ipm)");
+	await userEvent.click(dispatch());
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await waitFor(() =>
+		expect(runRegion()).toHaveAccessibleDescription("Queued"),
+	);
+
+	// Act
+	versionId = "id6";
+	listed = [
+		runOn("r1", "succeeded", "id5", {
+			output_version_id: "id6",
+			solve_params: { algorithm: "ipm", fix_optimal_dispatch: true },
+		}),
+	];
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await waitFor(() =>
+		expect(panel.getByRole("button", { name: "Solve" })).toBeEnabled(),
+	);
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(dispatch()).not.toBeChecked();
+	expect(panel.getByRole("combobox", { name: "Algorithm" })).toHaveTextContent(
+		"Interior point (ipm)",
+	);
+	await waitFor(() => expect(sent).toHaveLength(2));
+	expect(sent[0]?.body).toEqual({
+		solve_params: { algorithm: "ipm", fix_optimal_dispatch: true },
+	});
+	expect(sent[1]?.body).toEqual({ solve_params: { algorithm: "ipm" } });
+});
+
+test("the page's Save and solve clears its fix ticks once the run starts", async () => {
+	// Arrange
+	withFixTicks();
+	storeDraft();
+	saves("id6");
+	runsAnswer(queued);
+	const { panel } = await openPage();
+	await userEvent.click(
+		panel.getByRole("checkbox", { name: "Fix optimal capacities" }),
+	);
+	await userEvent.click(await saveAndSolveOn(panel));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(sent[0]?.body).toEqual({
+		solve_params: { fix_optimal_capacities: true },
+	});
+	expect(
+		panel.getByRole("checkbox", { name: "Fix optimal capacities" }),
+	).not.toBeChecked();
+});
+
+test("the page's fix ticks stay set when Save and solve is closed without solving", async () => {
+	// Arrange
+	withFixTicks();
+	storeDraft();
+	const { panel } = await openPage();
+	await userEvent.click(
+		panel.getByRole("checkbox", { name: "Fix optimal capacities" }),
+	);
+	await userEvent.click(await saveAndSolveOn(panel));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(
+		panel.getByRole("checkbox", { name: "Fix optimal capacities" }),
+	).toBeChecked();
+});
+
+test("a ticked solve whose answer was lost clears its tick once its run is seen already succeeded, and the next Solve claims that run", async () => {
+	// Arrange
+	withFixTicks();
+	runsAnswer(() => HttpResponse.error());
+	const { panel, queryClient } = await openPage();
+	const dispatch = () =>
+		panel.getByRole("checkbox", { name: "Fix optimal dispatch" });
+	await userEvent.click(dispatch());
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await waitFor(() => expect(sent).toHaveLength(1));
+	await panel.findByRole("alert");
+
+	// Act
+	listed = [
+		runOn("r1", "succeeded", "id5", {
+			output_version_id: "id6",
+			solve_params: { fix_optimal_dispatch: true },
+		}),
+	];
+	await act(async () => queryClient.refetchQueries());
+
+	// Assert
+	await waitFor(() =>
+		expect(runRegion()).toHaveAccessibleDescription("Succeeded"),
+	);
+	await waitFor(() => expect(dispatch()).not.toBeChecked());
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await waitFor(() => expect(panel.queryByRole("alert")).toBeNull());
+	expect(sent).toHaveLength(1);
+});

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Final
 import calliope.model
 import pandas as pd
 from tz_ps_calliope import CalliopeFramework
+from tz_ps_calliope.capacities import CAPACITY_FAMILIES
 from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_model_definition
 from tz_ps_calliope.methods import CALLIOPE_METHODS, OPERATE
 from tz_ps_calliope.registry import load_registry
@@ -50,7 +51,7 @@ from tz_ps_solver_support import (
 )
 
 from tz_ps_solver_calliope._constraint_values import build_constraint_values
-from tz_ps_solver_calliope._fix_capacities import UnnamedBoundError, build_fixed_bounds
+from tz_ps_solver_calliope._fix_capacities import UnfixableCapacitiesError, build_fixed_bounds
 from tz_ps_solver_calliope._measures import (
     SolvedOutputs,
     build_measure_values,
@@ -84,6 +85,8 @@ class _Solved:
     seconds: float
     constraints: tuple[SolvedConstraint, ...]
     timesteps: pd.Index
+    capacities: xr.Dataset | None = None
+    """The capacities as solved, before Calliope's zero threshold, when the run fixes them."""
 
 
 @dataclass(frozen=True)
@@ -140,8 +143,10 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
     )
     placed = place_outputs(solved.results, document.model)
     fixed = (
-        _fix_capacities(request, document.model, placed.parameters)
-        if parameters.fixes_capacities
+        _run_capacity_fix(
+            request, document.model, place_outputs(solved.capacities, document.model).parameters
+        )
+        if solved.capacities is not None
         else _FixedCapacities()
     )
     output = build_output_document(
@@ -181,19 +186,22 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
     write_output_handover(request.output_handover, solved_network, limits)
 
 
-def _fix_capacities(
+def _run_capacity_fix(
     request: SolveRequest, model: NetworkModel, optima: Sequence[SolvedParameter]
 ) -> _FixedCapacities:
-    """From this plan's optima, never the results the version holds. A bound the fix cannot
-    name keeps the plan's results and fixes nothing, so a long solve is not lost."""
-    _write_log(request, f"Running {FIX_OPTIMAL_CAPACITIES}()")
+    """From this plan's optima, never the results the version holds. A capacity the fix
+    cannot bound keeps the plan's results and fixes nothing."""
+    _write_log(request, "Fixing each capacity at the optimum the plan found")
     try:
-        bounds = build_fixed_bounds(model, optima, is_changed_only=True)
-    except UnnamedBoundError as refused:
-        _write_log(request, f"{FIX_OPTIMAL_CAPACITIES}() fixed nothing: {refused}")
+        bounds = build_fixed_bounds(model, optima)
+    except UnfixableCapacitiesError as refused:
+        _write_log(request, f"Fixed no capacity: {refused}")
         return _FixedCapacities(metadata={CAPACITIES_NOT_FIXED: str(refused)})
     if not bounds:
+        _write_log(request, "Fixed no capacity: each was already bounded at its optimum")
         return _FixedCapacities()
+    noun = "bound" if len(bounds) == 1 else "bounds"
+    _write_log(request, f"Wrote {len(bounds)} capacity {noun}")
     return _FixedCapacities(
         tuple(bounds), {build_fix_applied_key(FIX_OPTIMAL_CAPACITIES): "capacities"}
     )
@@ -282,7 +290,18 @@ def _run_calliope(
         seconds,
         read_solved_constraints(model, compiled),
         model.inputs.timesteps.to_index(),
+        _read_capacities(model) if parameters.fixes_capacities else None,
     )
+
+
+def _read_capacities(model: calliope.model.Model) -> xr.Dataset:
+    backend = model.backend
+    solved = {
+        name: backend.get_variable(name, as_backend_objs=False).astype(float)
+        for name in CAPACITY_FAMILIES
+        if name in backend.variables
+    }
+    return model.results.drop_vars(list(model.results.data_vars)).assign(solved)
 
 
 def _run_operate(exported: CalliopeModelDefinition, parameters: RunParameters) -> _Solved:

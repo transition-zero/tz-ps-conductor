@@ -49,9 +49,9 @@ def _build_key(prefix: str, name: str, *, is_global: bool) -> str:
 
 def build_fix_applied_key(option: str) -> str:
     """The network metadata key a solver writes under a ``writes_inputs`` option it applied
-    once the solve succeeded, when the fix changed at least one input. Its value is what was
-    fixed, a plural noun a version title names, such as ``"capacities"``. A fix that changed
-    nothing, or was skipped, writes no key."""
+    once the solve succeeded and that changed at least one input. Its value is what was
+    fixed, one line naming it as a version title does, such as ``"capacities"``. A fix that
+    changed nothing, or was skipped, writes no key."""
     return f"{_FIX_APPLIED_PREFIX}{option}"
 
 
