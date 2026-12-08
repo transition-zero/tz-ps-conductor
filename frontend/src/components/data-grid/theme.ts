@@ -105,9 +105,10 @@ export const noRowsGridTheme = gridTheme.withParams({
 	autoHeightMinBodyHeight: 240,
 });
 
-// The dense look of a spreadsheet: column lines, the header on the page's own colour,
-// and a filter button that shows on hover, focus or while it filters. Beside a column's
-// help it takes no room until the header is hovered or holds focus. Shown or filtering,
+// The dense look of a spreadsheet: column lines, column names on the page's own colour
+// under a group row on the card's, and a filter button that shows on hover, focus or
+// while it filters. Beside a column's help it takes no room until the header is hovered
+// or holds focus. Shown or filtering,
 // it sits after the badge and before the help, so the help stays at the edge of a column
 // that neither filters nor sorts and does not move under the pointer.
 const sheetOverrides = createPart({
@@ -116,13 +117,15 @@ const sheetOverrides = createPart({
 .ag-header-cell .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button { order: 2; }
 .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button:not(.ag-filter-active) { width: 0; margin: 0; overflow: hidden; }
 :is(.ag-header-cell:hover, .ag-header-cell:focus-within) .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button:not(.ag-filter-active) { width: auto; margin-inline-start: 6px; }
+.ag-header-group-cell { background-color: var(--card); }
+.ag-header-cell .ag-header-cell-text { letter-spacing: normal; }
 .ag-header-group-cell-label { font-size: 13px; font-weight: 600; color: var(--foreground); }
 .ag-header-group-muted .ag-header-group-cell-label { color: var(--muted-foreground); }`,
 });
 
 export const sheetGridTheme = gridTheme.withPart(sheetOverrides).withParams({
 	fontSize: 13,
-	headerFontSize: 12.5,
+	headerFontSize: 14,
 	headerBackgroundColor: "var(--background)",
 	selectedRowBackgroundColor: "transparent",
 	rowHeight: 34,
