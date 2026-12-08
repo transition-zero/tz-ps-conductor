@@ -420,9 +420,9 @@ def test_a_third_framework_method_names_a_precondition_of_its_own(
     shine = _find(body["items"], "shine")
     assert (shine["reason"], shine["detail"]) == ("is_sunny", "Wait for the sun.")
     _validate("NetworkMethodPage", body)
-    _validate(
-        "RunMethodPage", _expect_ok(get(client, f"/api/frameworks/{_STAND_IN}/methods")).json()
-    )
+    declared = _expect_ok(get(client, f"/api/frameworks/{_STAND_IN}/methods")).json()
+    assert _find(declared["items"], "shine")["preconditions"] == ["is_sunny"]
+    _validate("RunMethodPage", declared)
 
 
 def test_a_third_framework_run_refuses_a_measure_only_pypsa_declares(

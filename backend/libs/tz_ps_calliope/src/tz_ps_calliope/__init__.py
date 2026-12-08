@@ -97,9 +97,9 @@ class CalliopeFramework(Framework):
         return _build_component_class(declared.name).model_validate(data)
 
     def is_precondition_met(self, precondition: MethodPrecondition, model: NetworkModel) -> bool:
-        if precondition == FIXED_CAPACITIES:
+        if precondition.name == FIXED_CAPACITIES.name:
             return is_every_capacity_fixed(model)
-        if precondition == NO_CYCLIC_STORAGE:
+        if precondition.name == NO_CYCLIC_STORAGE.name:
             return not has_cyclic_storage(model)
         return super().is_precondition_met(precondition, model)
 

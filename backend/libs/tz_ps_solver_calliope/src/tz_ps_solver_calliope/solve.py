@@ -189,7 +189,9 @@ def _validate_operable(model: NetworkModel) -> None:
     framework = CalliopeFramework()
     operate = next(method for method in CALLIOPE_METHODS if method.name == OPERATE)
     for precondition in operate.preconditions:
-        if precondition != HAS_RESULTS and not (framework.is_precondition_met(precondition, model)):
+        if precondition.name != HAS_RESULTS.name and not framework.is_precondition_met(
+            precondition, model
+        ):
             raise SolveError(FailureReason.INVALID, detail=precondition.unmet_detail)
     if model.constraints:
         raise SolveError(
