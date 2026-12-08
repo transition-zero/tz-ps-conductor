@@ -131,6 +131,7 @@ from tz_ps_models import (
 from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.project import serialize_project_name
+from tz_ps_models.query_body import TimeWindowBody
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import (
     ExportExecutor,
@@ -1157,7 +1158,7 @@ async def query_network_values(
 
 
 def _build_value_query(body: schemas.ValueQuery) -> ValueQuery:
-    window = body.time or schemas.TimeWindow()
+    window = body.time or TimeWindowBody()
     return ValueQuery(
         expression=body.expression,
         group_by=tuple(body.group_by),

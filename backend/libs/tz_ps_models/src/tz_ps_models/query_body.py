@@ -37,6 +37,21 @@ class ValueFilter(BaseModel):
     conditions: list[FilterCondition] = []
 
 
+class TimeWindowBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    offset: Annotated[int, Field(ge=0)] = 0
+    limit: Annotated[int, Field(ge=1)] | None = None
+    bucket_starts: Annotated[list[Annotated[int, Field(ge=0)]], Field(min_length=1)] | None = None
+
+
+class GroupLimitBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    count: Annotated[int, Field(ge=1)]
+    other: bool = False
+
+
 class QueryBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

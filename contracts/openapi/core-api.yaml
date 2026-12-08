@@ -1684,9 +1684,8 @@ components:
       additionalProperties: false
       description: >-
         The part of a `ValueQuery` a saved panel fixes, under the same rules; the
-        page supplies `time` and `page_conditions`, and the client `limits` and
-        `split_by_sign`. Checked for its types alone when it is saved, and in full
-        when it is sent to `values:query`.
+        page supplies `page_conditions`. Checked for its types alone when it is
+        saved, and in full when it is sent to `values:query`.
       properties:
         component_type:
           type: [string, 'null']
@@ -1727,6 +1726,21 @@ components:
             - type: 'null'
           default: null
           description: As `ValueQuery.filter`.
+        time:
+          oneOf:
+            - $ref: '#/components/schemas/TimeWindow'
+            - type: 'null'
+          default: null
+          description: As `ValueQuery.time`.
+        limits:
+          type: object
+          additionalProperties: {$ref: '#/components/schemas/GroupLimit'}
+          default: {}
+          description: As `ValueQuery.limits`.
+        split_by_sign:
+          type: boolean
+          default: false
+          description: As `ValueQuery.split_by_sign`.
 
     ViewPresetPage:
       type: object

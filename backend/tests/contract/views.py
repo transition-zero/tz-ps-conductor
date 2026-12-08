@@ -113,6 +113,9 @@ def _query(expression: str | None = None, **fields: Any) -> dict[str, Any]:
         "aggregate": "sum",
         "over_time": None,
         "filter": None,
+        "time": None,
+        "limits": {},
+        "split_by_sign": False,
         **fields,
     }
 
@@ -633,7 +636,7 @@ def test_a_panel_whose_formula_does_not_parse_is_saved_and_read_back(network: Te
         _with_query(expressions=["Generator.p_nom"]),
         _with_query(expressions=[f"Generator.p_nom * {index}" for index in range(25)]),
         _with_query(expression="Generator.p_nom", group_by=["a", "b", "c", "d"]),
-        _with_query(expression="Generator.p_nom", time={"offset": 0}),
+        _with_query(expression="Generator.p_nom", time={"offset": -1}),
         _with_query(
             expression="Generator.p_nom",
             filter={
@@ -657,7 +660,7 @@ def test_a_panel_whose_formula_does_not_parse_is_saved_and_read_back(network: Te
         "one-expression-in-expressions",
         "25-expressions",
         "four-group-keys",
-        "a-time-window-the-page-supplies",
+        "a-time-window-with-a-negative-offset",
         "a-condition-with-an-operator-no-filter-takes",
         "an-id-set-by-the-client",
     ],

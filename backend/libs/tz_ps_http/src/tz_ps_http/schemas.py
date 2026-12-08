@@ -68,6 +68,8 @@ from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.query_body import FilterCondition, QueryBody
+from tz_ps_models.query_body import GroupLimitBody as GroupLimit
+from tz_ps_models.query_body import TimeWindowBody as TimeWindow
 from tz_ps_models.values import MetadataValue, normalise_extended_float
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow import SAVE_TITLE
@@ -1604,21 +1606,6 @@ class ExpressionPreviewRequest(BaseModel):
     reference: Annotated[StorableText, Field(min_length=1)]
     limit: Annotated[int, Field(ge=1, le=100)] = 5
     draft: ComponentDraft | None = None
-
-
-class TimeWindow(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    offset: Annotated[int, Field(ge=0)] = 0
-    limit: Annotated[int, Field(ge=1)] | None = None
-    bucket_starts: Annotated[list[Annotated[int, Field(ge=0)]], Field(min_length=1)] | None = None
-
-
-class GroupLimit(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    count: Annotated[int, Field(ge=1)]
-    other: bool = False
 
 
 class ValueQuery(QueryBody):
