@@ -314,6 +314,29 @@ test("the map stops the zoom out where one world fills the pane", async () => {
 	expect(mapDouble.props?.renderWorldCopies).not.toBe(false);
 });
 
+test("a narrower pane lets the user zoom out one level further", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	const pane = await screen.findByTestId("map");
+	const resizePaneTo = (width: number) => {
+		Object.defineProperty(pane, "clientWidth", {
+			value: width,
+			configurable: true,
+		});
+		act(() => {
+			fireMapEvent("onResize", {});
+		});
+	};
+	resizePaneTo(2048);
+
+	// Act
+	resizePaneTo(1024);
+
+	// Assert
+	expect(mapDouble.instance.setMinZoom).toHaveBeenLastCalledWith(1);
+});
+
 test("the map caps the zoom out as soon as it attaches", async () => {
 	// Arrange
 	onTestFinished(() => {
@@ -321,6 +344,7 @@ test("the map caps the zoom out as soon as it attaches", async () => {
 	});
 	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(2048);
 	serveMap(AURELIA);
+	mapDouble.camera.zoom = 0;
 
 	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -328,6 +352,7 @@ test("the map caps the zoom out as soon as it attaches", async () => {
 
 	// Assert
 	expect(mapDouble.instance.setMinZoom).toHaveBeenCalledWith(2);
+	expect(mapDouble.camera.zoom).toBe(2);
 });
 
 test("a pane of no width caps the zoom out at the lowest zoom MapLibre takes", async () => {

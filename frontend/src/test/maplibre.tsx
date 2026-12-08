@@ -37,7 +37,9 @@ function createDouble() {
 			document.createElement("div"),
 		addImage: vi.fn(),
 		setMinZoom: vi.fn((zoom: number) => {
-			camera.zoom = Math.max(camera.zoom, zoom);
+			if (camera.zoom >= zoom) return;
+			camera.zoom = zoom;
+			fireMapEvent("onZoom", { viewState: { zoom } });
 		}),
 		keyboard: { disableRotation: vi.fn() },
 		touchZoomRotate: { disableRotation: vi.fn() },

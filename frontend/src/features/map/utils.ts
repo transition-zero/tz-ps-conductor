@@ -20,8 +20,7 @@ export function settleTable(px: number) {
 
 /**
  * The smallest zoom at which one world still fills a map pane `width` pixels wide, so
- * no space is left beside it. The result stops at `MAPLIBRE_MIN_ZOOM`, which also
- * covers a pane of no width.
+ * no space is left beside it.
  * @example
  * minZoomForPaneWidth(1440); // 1.49
  * minZoomForPaneWidth(256); // -1

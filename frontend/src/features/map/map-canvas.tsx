@@ -200,10 +200,7 @@ export function MapCanvas({
 			onError={onError}
 			onResize={() => {
 				const instance = map.current?.getMap();
-				if (instance !== undefined) {
-					capZoomOutToPane(instance);
-					onZoom(Math.round(instance.getZoom()));
-				}
+				if (instance !== undefined) capZoomOutToPane(instance);
 				onResize?.();
 			}}
 		>
