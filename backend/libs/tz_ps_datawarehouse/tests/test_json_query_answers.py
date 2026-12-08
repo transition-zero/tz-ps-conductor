@@ -13,6 +13,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
 )
+from tz_ps_datawarehouse.errors import CorruptRecordError
 from tz_ps_models import NetworkKey, NetworkModel, NetworkStatus, ProjectModel, VersionId
 
 KEY = NetworkKey(project="acme", name="baseline")
@@ -45,15 +46,24 @@ def _give_the_record_a_new_version_id(tmp_path: Path) -> None:
     path.write_text(json.dumps(payload), encoding="utf-8")
 
 
-def test_an_answer_is_not_part_of_the_version_the_reader_answers(
-    warehouse: JsonNetworkWarehouse,
+def test_an_answer_is_not_in_the_document_of_the_version(
+    tmp_path: Path, warehouse: JsonNetworkWarehouse
 ) -> None:
+    # Arrange
     version = _current(warehouse)
 
-    warehouse.write_query_answers(KEY, {"abc": "1"}, version_id=version)
+    # Act
+    warehouse.write_query_answers(KEY, {"digest-zz": "text-zz"}, version_id=version)
 
-    document = warehouse.get_document(KEY, version_id=version)
-    assert "abc" not in document.record.metadata
+    # Assert
+    path = build_network_record_path(tmp_path, KEY.project, KEY.name)
+    stored = json.dumps(json.loads(path.read_text(encoding="utf-8"))["network"])
+    read = json.dumps(
+        warehouse.get_document(KEY, version_id=version).record.model_dump(mode="json"), default=str
+    )
+    for held in (stored, read):
+        assert "digest-zz" not in held
+        assert "text-zz" not in held
 
 
 def test_an_edit_leaves_the_new_version_no_answer_of_the_old_one(
@@ -118,3 +128,28 @@ def test_a_write_keeps_the_id_a_record_from_before_version_tokens_reads_off_its_
     # Assert
     assert _current(warehouse) == before
     assert warehouse.find_query_answer(KEY, "d1", version_id=before) == "900 MW"
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "not a mapping",
+        {"version_id": "VERSION", "answers": ["not", "a", "mapping"]},
+        {"version_id": "VERSION", "answers": {"d1": 900}},
+    ],
+    ids=["entry-not-a-mapping", "answers-not-a-mapping", "answer-not-text"],
+)
+def test_a_corrupt_answers_entry_raises_a_corrupt_record_error(
+    tmp_path: Path, warehouse: JsonNetworkWarehouse, entry: object
+) -> None:
+    # Arrange
+    path = build_network_record_path(tmp_path, KEY.project, KEY.name)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(entry, dict):
+        entry = {**entry, "version_id": str(_current(warehouse))}
+    payload["query_answers"] = entry
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    # Act and assert
+    with pytest.raises(CorruptRecordError):
+        warehouse.find_query_answer(KEY, "d1", version_id=_current(warehouse))

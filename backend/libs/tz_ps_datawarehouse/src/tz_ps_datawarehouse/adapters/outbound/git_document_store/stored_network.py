@@ -67,11 +67,22 @@ def build_query_answers_entry(version: VersionId, answers: Mapping[str, str]) ->
     return {"version_id": str(version), "answers": dict(answers)}
 
 
-def read_query_answers(payload: Mapping[str, Any], version: VersionId) -> dict[str, str]:
+def read_query_answers(
+    payload: Mapping[str, Any], version: VersionId, path: Path
+) -> dict[str, str]:
     entry = payload.get(QUERY_ANSWERS_KEY)
-    if not isinstance(entry, Mapping) or entry.get("version_id") != str(version):
+    if entry is None:
         return {}
-    return dict(entry.get("answers") or {})
+    if not isinstance(entry, Mapping):
+        raise CorruptRecordError(path)
+    if entry.get("version_id") != str(version):
+        return {}
+    answers = entry.get("answers")
+    if not isinstance(answers, Mapping) or not all(
+        isinstance(text, str) for text in answers.values()
+    ):
+        raise CorruptRecordError(path)
+    return dict(answers)
 
 
 def parse_authoring_step(payload: Mapping[str, Any], path: Path) -> AuthoringStep | None:

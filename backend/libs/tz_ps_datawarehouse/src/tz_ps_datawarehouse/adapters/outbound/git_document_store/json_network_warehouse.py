@@ -1484,15 +1484,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             payload = StoredNetwork.payload_in(path)
             document = self._build_document(payload, path)
             metadata = {**(document.get("metadata") or {}), **figures}
-            # Written out: a record from before version tokens reads its id off the mtime
-            # this write moves.
-            version = _read_version_id_in(payload, path)
-            updated = {
-                **payload,
-                VERSION_KEY: str(version),
-                "network": {**document, "metadata": metadata},
-            }
-            write_atomically(path, json.dumps(updated, indent=2) + "\n")
+            _write_payload_keeping_version(
+                path, payload, {"network": {**document, "metadata": metadata}}
+            )
         logger.info(
             "stored %d figure(s) on network %r (project %r)", len(figures), key.name, key.project
         )
@@ -1503,18 +1497,11 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         with self._hold_existing_record(key) as path:
             self._validate_version(path, key, version_id)
             payload = StoredNetwork.payload_in(path)
-            # Written out: a record from before version tokens reads its id off the mtime
-            # this write moves.
             version = _read_version_id_in(payload, path)
-            # Entries of an earlier id of this version are dropped here: the held ones are
-            # kept only when they are stamped with the current id.
-            held = read_query_answers(payload, version)
-            updated = {
-                **payload,
-                VERSION_KEY: str(version),
-                QUERY_ANSWERS_KEY: build_query_answers_entry(version, {**held, **answers}),
-            }
-            write_atomically(path, json.dumps(updated, indent=2) + "\n")
+            # Answers that carry an earlier version id are dropped here.
+            held = read_query_answers(payload, version, path)
+            entry = build_query_answers_entry(version, {**held, **answers})
+            _write_payload_keeping_version(path, payload, {QUERY_ANSWERS_KEY: entry})
 
     def find_query_answer(
         self, key: NetworkKey, digest: str, *, version_id: VersionId
@@ -1522,7 +1509,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         with self._hold_existing_record(key) as path:
             self._validate_version(path, key, version_id)
             payload = StoredNetwork.payload_in(path)
-            return read_query_answers(payload, _read_version_id_in(payload, path)).get(digest)
+            return read_query_answers(payload, _read_version_id_in(payload, path), path).get(digest)
 
     def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
@@ -1563,11 +1550,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 None if held is None else build_run_values_path(path, held),
                 build_run_values_path(path, fresh),
             )
-            # Written out: a record from before version tokens reads its id off the mtime
-            # this write moves.
-            version = _read_version_id_in(payload, path)
-            updated = {**payload, VERSION_KEY: str(version), RUN_VALUES_KEY: fresh}
-            write_atomically(path, json.dumps(updated, indent=2) + "\n")
+            _write_payload_keeping_version(path, payload, {RUN_VALUES_KEY: fresh})
             discard_run_values_except(path, keep=fresh)
 
     def list_versions(
@@ -1665,6 +1648,16 @@ def _build_version_info_in(
         authoring_import_id=payload.get(AUTHORING_IMPORT_KEY),
         authoring_step=parse_authoring_step(payload, path),
     )
+
+
+def _write_payload_keeping_version(
+    path: Path, payload: dict[str, Any], changes: Mapping[str, Any]
+) -> None:
+    # Written out: a record from before version tokens reads its id off the mtime this
+    # write moves.
+    version = _read_version_id_in(payload, path)
+    updated = {**payload, VERSION_KEY: str(version), **changes}
+    write_atomically(path, json.dumps(updated, indent=2) + "\n")
 
 
 def _read_version_id_in(payload: dict[str, Any], path: Path) -> VersionId:
