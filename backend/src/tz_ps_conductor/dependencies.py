@@ -411,7 +411,7 @@ def build_runner(*, submits_the_backfills: bool = True) -> Runner:
 def build_object_store(storage: StorageConfig) -> ObjectStore:
     """The one store the warehouse, the runner and every solver read and write through.
 
-    This is the only package that may name an object store adapter (#208 §5).
+    This is the only package that may name an object store adapter.
     """
     return LocalObjectStore(storage.object_store_path)
 
