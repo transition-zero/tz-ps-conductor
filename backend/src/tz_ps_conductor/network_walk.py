@@ -7,7 +7,7 @@ import logging
 from collections.abc import Iterator
 
 from tz_ps_datawarehouse import NetworkWarehouse, ProjectWarehouse
-from tz_ps_models import NetworkKey, VersionId
+from tz_ps_models import NetworkKey, NetworkStatus, VersionId
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,15 @@ def iterate_network_keys(projects: ProjectWarehouse) -> Iterator[NetworkKey]:
 
 def list_version_ids(networks: NetworkWarehouse, key: NetworkKey) -> list[VersionId]:
     return [version.version_id for version in networks.list_versions(key)]
+
+
+def list_succeeded_version_ids(networks: NetworkWarehouse, key: NetworkKey) -> list[VersionId]:
+    """The versions that hold results. No adapter pushes the filter into its own query, so
+    this costs the same listing and saves reading the record of every other version."""
+    return [
+        version.version_id
+        for version in networks.list_versions(key, status=NetworkStatus.SUCCEEDED)
+    ]
 
 
 def _list_project_names(projects: ProjectWarehouse) -> list[str]:

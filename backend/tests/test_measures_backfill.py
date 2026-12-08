@@ -24,6 +24,7 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkRef,
+    NetworkStatus,
     NewVersionTarget,
     RunValueKind,
     RunValuesQuery,
@@ -214,6 +215,48 @@ def _declare_with_one_reworded(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_the_backfill_works_out_measures_in_a_solve_process(runner: Runner) -> None:
     assert isinstance(runner.solvers.get_solver(tz_ps_pypsa.FRAMEWORK_NAME), LocalProcessSolver)
+
+
+IMPORTED = "imported"
+
+
+@pytest.fixture
+def imported_version(runner: Runner, old_run: str) -> str:
+    """A version that holds results and has no run, as an import of a solved network file
+    writes. It carries the results the run of ``old`` produced, under a network of its own
+    that no run ever touched."""
+    key, version = runner.get_authored_version(old_run)
+    project = Project.build_factory(get_warehouse(), get_series_staging_space()).get("acme")
+    solved = project.get_network(key.name, version_id=version)
+    solved.name = IMPORTED
+    project.add_imported_network(solved, title="a solved network read from a file", import_id="i-1")
+    return IMPORTED
+
+
+def test_an_imported_version_has_results_and_no_run(imported_version: str) -> None:
+    """The fixture tells the two apart: without this, a version the walk never reached for
+    another reason would pass the test below."""
+    record = get_warehouse().networks.get_record(NetworkKey(project="acme", name=imported_version))
+
+    assert record.version.status is NetworkStatus.SUCCEEDED
+    assert record.version.authoring_run_id is None
+
+
+def test_a_version_that_holds_results_and_has_no_run_gains_its_measures(
+    runner: Runner, backfill: MeasuresBackfill, imported_version: str
+) -> None:
+    # Act
+    written = backfill.write_missing_measures("acme", imported_version)
+
+    # Assert
+    assert (set(written.measures), written.failure) == (set(EVERY_MEASURE), None)
+    assert _list_stored_measures(runner, imported_version) == set(EVERY_MEASURE)
+
+
+def test_a_network_whose_version_has_no_run_is_listed_as_missing_measures(
+    backfill: MeasuresBackfill, imported_version: str
+) -> None:
+    assert ("acme", imported_version) in backfill.list_networks_missing_measures()
 
 
 def test_a_version_holding_no_measures_gains_every_one(
