@@ -24,17 +24,15 @@ import {
 import { createPortal } from "react-dom";
 import {
 	Chart,
-	type ChartPositions,
 	ChartStoreContext,
-	type ChartType,
 	type ChartWindow,
 	createChartStore,
 	formatWindow,
 	HEIGHT,
-	measureTextIn,
 	openingWindow,
+	type PlotRect,
 	sameWindow,
-	slantedLabelRoom,
+	slantedLabelRoomIn,
 	timeQuery,
 } from "@/components/chart";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
@@ -132,22 +130,6 @@ const MOVED = "@max-md:hidden";
 // The overview strip and the gap above it, which Fit height leaves room for on a chart
 // too short to draw it yet.
 const STRIP_ROOM = 42;
-
-// What slanted labels add under the plot of a chart drawn at its width now, at the
-// height a fitted card gives it.
-function slantedRoomOf(
-	content: HTMLElement,
-	type: ChartType,
-	positions: ChartPositions | undefined,
-) {
-	const panel = content.querySelector<HTMLElement>('[data-slot="chart-panel"]');
-	const width = Number(panel?.dataset.width ?? 0);
-	if (!positions || !width) return 0;
-	const measure = measureTextIn(panel);
-	const room = (height: number) =>
-		slantedLabelRoom(type, positions, width, height, measure);
-	return room(PREFERRED_PLOT + room(Number.POSITIVE_INFINITY));
-}
 
 // The positions over time a request the server refused as too large asked for.
 const refusedPositions = (error: unknown, sent: ValueQuery) =>
@@ -718,11 +700,12 @@ export function ChartCard({
 			if (content === null || header.current === null) return undefined;
 			const chrome =
 				content.offsetHeight - plotNow.current + (stripHidden ? STRIP_ROOM : 0);
-			const labelRoom = slantedRoomOf(
-				content,
-				settings.type,
-				chart?.props.facets ? undefined : positions,
-			);
+			const room = (height: number) =>
+				positions
+					? slantedLabelRoomIn(content, settings.type, positions, height)
+					: 0;
+			// At the height the fitted card gives the chart.
+			const labelRoom = room(PREFERRED_PLOT + room(Number.POSITIVE_INFINITY));
 			// The card's border, top and bottom.
 			const wanted =
 				header.current.offsetHeight + chrome + PREFERRED_PLOT + labelRoom + 2;
@@ -733,8 +716,14 @@ export function ChartCard({
 		};
 	});
 	const drew = useRef(false);
+	const [plotted, setPlotted] = useState(false);
+	const notePlot = useCallback((plot: PlotRect) => {
+		if (plot.width > 0) setPlotted(true);
+	}, []);
 	useEffect(() => {
 		if (!chart || drew.current) return;
+		// Fit height reads labels slanted over groups at the width the panel draws at.
+		if (chart.props.positions.kind === "groups" && !plotted) return;
 		drew.current = true;
 		onFirstDraw?.();
 	});
@@ -1016,6 +1005,7 @@ export function ChartCard({
 								type={settings.type}
 								title={title}
 								{...chart.props}
+								onPlot={notePlot}
 								height={height}
 								maxHeight={inGrid ? plot : undefined}
 								period={overTime ? period : undefined}

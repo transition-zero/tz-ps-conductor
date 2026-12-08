@@ -327,7 +327,20 @@ export function measureTextIn(element: Element | null): MeasureText {
 	if (!context) return estimateText;
 	const style = view.getComputedStyle(element);
 	const letterSpacing = `${Number.parseFloat(style.letterSpacing) || 0}px`;
+	const sizes = new Map<string, TextSize>();
 	return (text, fontSize) => {
+		const key = `${fontSize}\0${text}`;
+		const known = sizes.get(key);
+		if (known) return known;
+		const size = paintedSize(context, text, fontSize);
+		sizes.set(key, size);
+		return size;
+	};
+	function paintedSize(
+		context: CanvasRenderingContext2D,
+		text: string,
+		fontSize: number,
+	): TextSize {
 		context.font = `${style.fontStyle} ${style.fontWeight} ${fontSize}px ${style.fontFamily}`;
 		context.letterSpacing = letterSpacing;
 		context.textAlign = "center";
@@ -347,10 +360,9 @@ export function measureTextIn(element: Element | null): MeasureText {
 			height: Number.isFinite(height) && height > 0 ? height : fontSize,
 			left: measured.actualBoundingBoxLeft,
 		};
-	};
+	}
 }
 
-// A label that measures over room is cut in the middle until it measures within it.
 function cutTo(
 	label: string,
 	room: number,
@@ -422,8 +434,9 @@ function slantedLabels(
 			measure,
 		),
 	);
-	const widest = Math.max(
-		...texts.map((text) => measure(text, fontSize).width),
+	const widest = texts.reduce(
+		(most, text) => Math.max(most, measure(text, fontSize).width),
+		0,
 	);
 	// Turned 45°, neighbours sit a step × √½ apart across their lines.
 	const every = Math.ceil(
@@ -440,7 +453,6 @@ function slantedLabels(
 	};
 }
 
-/** The height a column chart over groups adds under its plot for slanted labels. */
 export function slantedLabelRoom(
 	type: ChartType,
 	positions: ChartPositions,
@@ -457,12 +469,26 @@ export function slantedLabelRoom(
 	return slanted ? slanted.strip - MARGIN.bottom : 0;
 }
 
-function slantedAxis(slanted: SlantedLabels, padding: number) {
+/** `slantedLabelRoom` of the chart drawn in `content`, at its drawn width and in its font. */
+export function slantedLabelRoomIn(
+	content: Element,
+	type: ChartType,
+	positions: ChartPositions,
+	height: number,
+) {
+	const panel = content.querySelector<HTMLElement>('[data-slot="chart-panel"]');
+	const width = Number(panel?.dataset.width ?? 0);
+	return width
+		? slantedLabelRoom(type, positions, width, height, measureTextIn(panel))
+		: 0;
+}
+
+function slantedAxis(slanted: SlantedLabels) {
 	return {
 		line: false,
 		ticks: {
 			size: 0,
-			padding,
+			padding: TICK_PADDING,
 			values: slanted.shown,
 			format: (position: number) => slanted.texts[position] ?? "",
 		},
@@ -507,7 +533,7 @@ function categoryAxis(input: PanelInput, categories: boolean) {
 		? slantedLabels(input.labels, input.width, input.height, input.measureText)
 		: undefined;
 	return {
-		axis: slanted ? slantedAxis(slanted, TICK_PADDING) : positionAxis(input),
+		axis: slanted ? slantedAxis(slanted) : positionAxis(input),
 		margin: slanted ? { ...MARGIN, bottom: slanted.strip } : MARGIN,
 	};
 }

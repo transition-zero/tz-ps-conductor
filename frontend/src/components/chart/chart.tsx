@@ -310,19 +310,22 @@ function ChartLayout({
 	);
 	const facetHeight = panel.height ?? FACET_HEIGHT;
 	const height = facets ? facetHeight : panel.height;
-	const facetPlot =
-		facetHeight -
-		MARGIN.top -
-		MARGIN.bottom -
-		(facets && plotWidth !== undefined
-			? slantedLabelRoom(
-					type,
-					positions,
-					plotWidth + MARGIN.left + MARGIN.right,
-					facetHeight,
-					measureText,
-				)
-			: 0);
+	const facetPlot = useMemo(
+		() =>
+			facetHeight -
+			MARGIN.top -
+			MARGIN.bottom -
+			(facets && plotWidth !== undefined
+				? slantedLabelRoom(
+						type,
+						positions,
+						plotWidth + MARGIN.left + MARGIN.right,
+						facetHeight,
+						measureText,
+					)
+				: 0),
+		[facetHeight, facets, plotWidth, type, positions, measureText],
+	);
 	// Every panel takes the same ticks, so a panel's own tick count cannot round the
 	// shared range differently.
 	const yTicks = useMemo(() => {
@@ -424,6 +427,18 @@ function ChartLayout({
 		needed > room
 			? needed
 			: undefined;
+	const slantedWide = useMemo(
+		() =>
+			wide !== undefined &&
+			slantedLabelRoom(
+				type,
+				positions,
+				wide,
+				panel.height ?? HEIGHT,
+				measureText,
+			) > 0,
+		[wide, type, positions, panel.height, measureText],
+	);
 
 	const shown = i18n.number(facets?.panels.length ?? 1);
 	const of = i18n.number(facets?.total ?? 1);
@@ -545,7 +560,7 @@ function ChartLayout({
 					data-slot="chart-scroll-x"
 					orientation="horizontal"
 					// Room for the scrollbar, which would otherwise lie over slanted labels.
-					className="pb-2.5"
+					className={slantedWide ? "pb-2.5" : undefined}
 					// The pinned value axis sits at the left, which a fade would hide.
 					style={{ "--scroll-fade-s-size": "0px" } as CSSProperties}
 				>

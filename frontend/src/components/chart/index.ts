@@ -6,9 +6,8 @@ export { STACKED } from "@/components/chart/range";
 export { ChartPanel, HEIGHT } from "@/components/chart/renderer-tanstack";
 export {
 	AREA_OPACITY,
-	measureTextIn,
 	POSITION_LABEL_ROOM,
-	slantedLabelRoom,
+	slantedLabelRoomIn,
 	VALUE_AXIS_ROOM,
 } from "@/components/chart/renderer-tanstack-definitions";
 export {

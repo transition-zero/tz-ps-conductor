@@ -3551,6 +3551,61 @@ test("Fit height gives a chart with turned category labels room for them under i
 	expect(chartHeight - STRIP).toBeLessThan(levelPlot + CARD_ROW + CARD_GAP);
 });
 
+test("a new chart whose names turn is fitted on its first draw with room for them", async () => {
+	// Arrange
+	const HEADER = 45;
+	const CONTENT = 600;
+	respondWithCarrierNames();
+	stubPlotRect(1174, PREFERRED_PLOT);
+	const offsetHeight = Object.getOwnPropertyDescriptor(
+		HTMLElement.prototype,
+		"offsetHeight",
+	) as PropertyDescriptor;
+	Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+		configurable: true,
+		get(this: HTMLElement) {
+			if (this.matches("[data-chart-id] header")) return HEADER;
+			if (
+				this.matches(
+					'[data-slot="chart-card-body"] [data-slot="scroll-area-viewport"] > div > div',
+				)
+			)
+				return CONTENT;
+			return offsetHeight.get?.call(this);
+		},
+	});
+	onTestFinished(() => {
+		Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight);
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	await openNew("Chart");
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+	await pickIn(panel, "Component", "Generators");
+	await pickIn(panel, "Value", /p_nom/);
+	const endPauses = holdSavePauses();
+
+	// Act
+	await userEvent.click(await addTo());
+	await within(await card("p_nom by component")).findByRole("img", {
+		name: "p_nom by component",
+	});
+	endPauses();
+
+	// Assert
+	// As in Fit height: a 94px strip where a level axis takes 30.
+	const STRIP = 94;
+	await waitFor(() => expect(puts()).toHaveLength(1));
+	const rows = dashboards.state.dashboards[0]?.cards.at(-1)?.rows ?? Number.NaN;
+	const chartHeight =
+		rows * (CARD_ROW + CARD_GAP) -
+		CARD_GAP -
+		HEADER -
+		(CONTENT - PREFERRED_PLOT) -
+		2;
+	expect(chartHeight - STRIP).toBeGreaterThanOrEqual(PREFERRED_PLOT - 30);
+});
+
 test("Download SVG of a column chart whose names overlap keeps every name, turned", async () => {
 	// Arrange
 	respondWithCarrierNames();
