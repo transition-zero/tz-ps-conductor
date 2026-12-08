@@ -345,31 +345,59 @@ test("hiding an entry keeps the others' colours and stacking order", async () =>
 	expect(bottom(SOLAR.colour)).toBeCloseTo(top(WIND.colour));
 });
 
-test("a pie's legend gives each entry's share", () => {
-	// Act
-	renderChart({ type: "pie", entries: [WIND, GAS] });
+test.each(["pie", "treemap"] as const)(
+	"a %s's legend gives each entry's share",
+	(type) => {
+		// Act
+		renderChart({ type, entries: [WIND, GAS] });
 
-	// Assert
-	expect(
-		screen.getByRole("button", { name: "Wind", description: "90.9%" }),
-	).toHaveAttribute("aria-pressed", "true");
-	expect(
-		screen.getByRole("button", { name: "Gas", description: "9.1%" }),
-	).toHaveAttribute("aria-pressed", "true");
-});
+		// Assert
+		expect(
+			screen.getByRole("button", { name: "Wind", description: "90.9%" }),
+		).toHaveAttribute("aria-pressed", "true");
+		expect(
+			screen.getByRole("button", { name: "Gas", description: "9.1%" }),
+		).toHaveAttribute("aria-pressed", "true");
+	},
+);
 
-test("hiding a pie's entry keeps every legend name", async () => {
+test.each(["pie", "treemap"] as const)(
+	"hiding a %s's entry keeps every legend name",
+	async (type) => {
+		// Arrange
+		renderChart({ type, entries: [WIND, GAS] });
+
+		// Act
+		await userEvent.click(legendEntry("Gas"));
+
+		// Assert
+		expect(legendEntry("Gas")).toHaveAttribute("aria-pressed", "false");
+		expect(
+			screen.getByRole("button", { name: "Wind", description: "100%" }),
+		).toBeInTheDocument();
+	},
+);
+
+test("hiding a treemap's entry removes its tile and re-tiles the rest", async () => {
 	// Arrange
-	renderChart({ type: "pie", entries: [WIND, GAS] });
+	renderChart({ type: "treemap", entries: [WIND, GAS] });
+	const area = () => {
+		const [tile] = rectsOf(WIND.colour);
+		return (
+			Number(tile?.getAttribute("width")) * Number(tile?.getAttribute("height"))
+		);
+	};
+	const before = area();
 
 	// Act
 	await userEvent.click(legendEntry("Gas"));
 
 	// Assert
-	expect(legendEntry("Gas")).toHaveAttribute("aria-pressed", "false");
+	expect(rectsOf(GAS.colour)).toEqual([]);
+	expect(area()).toBeGreaterThan(before);
 	expect(
-		screen.getByRole("button", { name: "Wind", description: "100%" }),
-	).toBeInTheDocument();
+		screen.getByText("100%", { selector: "[aria-hidden] > span" }),
+	).toBeVisible();
 });
 
 const MANY: ChartEntry[] = Array.from({ length: 14 }, (_, index) => ({

@@ -109,6 +109,17 @@ test("each kind of card reads back from its panel as it was written", () => {
 	expect(read).toEqual(CARDS);
 });
 
+test("a treemap card reads back as a treemap", () => {
+	// Arrange
+	const card = presetCard("generation-share", { type: "treemap" });
+
+	// Act
+	const read = readPanel(writePanel(card));
+
+	// Assert
+	expect(read).toEqual(card);
+});
+
 test("a cell off the grid reads as none", () => {
 	// Arrange
 	const [card] = CARDS;

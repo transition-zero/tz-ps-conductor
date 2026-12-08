@@ -11,7 +11,12 @@ import {
 import { formatValue } from "@/components/chart/format";
 import { ChartLegend } from "@/components/chart/legend";
 import { ChartOverviewStrip } from "@/components/chart/overview-strip";
-import { roundTicks, STACKED, valueRange } from "@/components/chart/range";
+import {
+	PART_OF_WHOLE,
+	roundTicks,
+	STACKED,
+	valueRange,
+} from "@/components/chart/range";
 import { ChartReadout, compactReading } from "@/components/chart/readout";
 import { ChartPanel, HEIGHT } from "@/components/chart/renderer-tanstack";
 import {
@@ -126,7 +131,7 @@ function ChartLayout({
 	const zoom = useChartStore((state) => state.zoom);
 	const reset = useChartStore((state) => state.reset);
 	const shareY = useChartStore((state) => state.shareY);
-	const pie = type === "pie";
+	const pie = PART_OF_WHOLE.has(type);
 	const ownTimeWindow = timeWindowControl && positions.kind === "time";
 	const snapshots = positions.kind === "time" ? positions.snapshots : undefined;
 	const stripRow = snapshots && (silhouette || caption || timeWindow || home);
@@ -551,7 +556,15 @@ function ChartLayout({
 			) : pie ? (
 				<div className="@container/pie">
 					<div className="flex flex-col gap-2 @lg/pie:flex-row @lg/pie:items-center">
-						{drawn[0] && draw(drawn[0], 0)}
+						{drawn[0] &&
+							(type === "treemap" ? (
+								// A treemap has no size of its own: it takes two thirds of a wide card.
+								<div className="w-full min-w-0 @lg/pie:flex-2">
+									{draw(drawn[0], 0)}
+								</div>
+							) : (
+								draw(drawn[0], 0)
+							))}
 						{legend}
 					</div>
 				</div>

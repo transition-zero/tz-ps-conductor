@@ -2377,6 +2377,10 @@ msgstr "Add a filter"
 msgid "Add a row"
 msgstr "Add a row"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Add an MCP server named `conductor` that uses the Streamable HTTP transport at {url}, then list my Conductor projects."
+msgstr "Add an MCP server named `conductor` that uses the Streamable HTTP transport at {url}, then list my Conductor projects."
+
 #: src/features/component-panel/names-field.tsx
 msgid "Add another name"
 msgstr "Add another name"
@@ -2446,14 +2450,6 @@ msgstr "Add series for {0} of {1}"
 msgid "Add to {dashboardName}"
 msgstr "Add to {dashboardName}"
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Add to ~/.cursor/mcp.json:"
-msgstr "Add to ~/.cursor/mcp.json:"
-
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Add to claude_desktop_config.json (Settings → Developer → Edit Config). It needs Node.js for npx:"
-msgstr "Add to claude_desktop_config.json (Settings → Developer → Edit Config). It needs Node.js for npx:"
-
 #: src/features/component-panel/form-panel.tsx
 msgid "Add to draft"
 msgstr "Add to draft"
@@ -2505,14 +2501,18 @@ msgstr "Advanced"
 msgid "After"
 msgstr "After"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Agents can connect once Conductor restarts its server, when you finish setup."
+msgstr "Agents can connect once Conductor restarts its server, when you finish setup."
+
 #: src/features/visualisation/customise.tsx
 #: src/features/visualisation/metric-settings.tsx
 msgid "Aggregation"
 msgstr "Aggregation"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "AI clients"
-msgstr "AI clients"
+msgid "AI agents"
+msgstr "AI agents"
 
 #: src/features/solve/solver-log.tsx
 msgid "All"
@@ -2556,8 +2556,8 @@ msgid "already so in {on}"
 msgstr "already so in {on}"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "An AI client on this computer can list your networks, change them, solve them and read the results, through MCP. It's off unless you turn it on."
-msgstr "An AI client on this computer can list your networks, change them, solve them and read the results, through MCP. It's off unless you turn it on."
+msgid "An AI agent on this computer can list your networks, change them, solve them and read the results, through MCP. It's off unless you turn it on."
+msgstr "An AI agent on this computer can list your networks, change them, solve them and read the results, through MCP. It's off unless you turn it on."
 
 #. placeholder {0}: i18n.number(shown)
 #. placeholder {1}: i18n.number(newest)
@@ -3247,10 +3247,6 @@ msgstr "Clear to the static value"
 msgid "Click two versions in Version history on the left."
 msgstr "Click two versions in Version history on the left."
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Clients can connect once Conductor restarts its server, when you finish setup."
-msgstr "Clients can connect once Conductor restarts its server, when you finish setup."
-
 #: src/features/component-panel/panel-header.tsx
 #: src/features/history/compare-versions.tsx
 #: src/features/networks/import-network-panel.tsx
@@ -3367,14 +3363,16 @@ msgstr "Command palette"
 msgid "Compare"
 msgstr "Compare"
 
+#. placeholder {0}: i18n.number(based.version_number)
 #: src/features/history/compare-versions.tsx
-msgid "Compare · Draft"
-msgstr "Compare · Draft"
+msgid "Compare Draft with v{0}"
+msgstr "Compare Draft with v{0}"
 
 #. placeholder {0}: i18n.number(compared.version_number)
+#. placeholder {1}: i18n.number(based.version_number)
 #: src/features/history/compare-versions.tsx
-msgid "Compare · v{0}"
-msgstr "Compare · v{0}"
+msgid "Compare v{0} with v{1}"
+msgstr "Compare v{0} with v{1}"
 
 #: src/features/history/compare-versions.tsx
 #: src/features/shell/network-menu.tsx
@@ -3498,10 +3496,6 @@ msgstr "Configure the solver and press Solve."
 msgid "Congestion rent"
 msgstr "Congestion rent"
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Connect an AI client"
-msgstr "Connect an AI client"
-
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Constraint"
@@ -3608,6 +3602,10 @@ msgstr "Copy network"
 #: src/features/networks/copy-network-panel.tsx
 msgid "Copy of {0}"
 msgstr "Copy of {0}"
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Copy prompt"
+msgstr "Copy prompt"
 
 #: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
@@ -5883,12 +5881,12 @@ msgid "Less than or equal to"
 msgstr "Less than or equal to"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Let AI clients connect"
-msgstr "Let AI clients connect"
+msgid "Let AI agents connect"
+msgstr "Let AI agents connect"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Let Claude Code, Cursor, Claude Desktop or Codex read networks, solve them and read results over MCP."
-msgstr "Let Claude Code, Cursor, Claude Desktop or Codex read networks, solve them and read results over MCP."
+msgid "Let an AI agent read networks, solve them and read results over MCP."
+msgstr "Let an AI agent read networks, solve them and read results over MCP."
 
 #: src/features/solve/solver-log.tsx
 msgid "Level"
@@ -7104,8 +7102,8 @@ msgid "Only a formula that varies over time has a trend."
 msgstr "Only a formula that varies over time has a trend."
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Only apps on this computer can connect. Install your AI client before you turn this on."
-msgstr "Only apps on this computer can connect. Install your AI client before you turn this on."
+msgid "Only apps on this computer can connect. Install your AI agent before you turn this on."
+msgstr "Only apps on this computer can connect. Install your AI agent before you turn this on."
 
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-tray-row.tsx
@@ -7475,6 +7473,10 @@ msgstr "Project name"
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Projects"
 msgstr "Projects"
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Prompt your agent:"
+msgstr "Prompt your agent:"
 
 #: src/features/networks/import-network-panel.tsx
 msgid "PyPSA netCDF (.nc)"
@@ -7970,10 +7972,6 @@ msgstr "Run {0} already solved v{1} with these options."
 msgid "Run fact"
 msgstr "Run fact"
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Run in a terminal:"
-msgstr "Run in a terminal:"
-
 #. placeholder {0}: i18n.number(restartedAs)
 #: src/features/solve/solver-log.tsx
 msgid "Run restarted on a new worker (attempt {0})"
@@ -8344,8 +8342,8 @@ msgid "Set weightings"
 msgstr "Set weightings"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Settings › AI clients"
-msgstr "Settings › AI clients"
+msgid "Settings › AI Agents"
+msgstr "Settings › AI Agents"
 
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Settings › Solving"
@@ -9725,10 +9723,6 @@ msgstr "Their {networks, plural, one {# network is} other {# networks are}} dele
 msgid "Theme"
 msgstr "Theme"
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Then ask Claude Code to list your Conductor networks."
-msgstr "Then ask Claude Code to list your Conductor networks."
-
 #: src/features/expressions/names-check.ts
 msgid "There is no component type {name}."
 msgstr "There is no component type {name}."
@@ -10137,6 +10131,10 @@ msgstr "transport not configured"
 msgid "Transport not configured"
 msgstr "Transport not configured"
 
+#: src/features/visualisation/customise.tsx
+msgid "Treemap"
+msgstr "Treemap"
+
 #: src/features/visualisation/metric-card.tsx
 msgid "Trend over time"
 msgstr "Trend over time"
@@ -10185,8 +10183,8 @@ msgid "Try another file"
 msgstr "Try another file"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Turn it on to see the address and how to connect Claude Code, Cursor, Claude Desktop or Codex."
-msgstr "Turn it on to see the address and how to connect Claude Code, Cursor, Claude Desktop or Codex."
+msgid "Turn it on to see the address and a prompt that sets up your agent."
+msgstr "Turn it on to see the address and a prompt that sets up your agent."
 
 #: src/features/map/map-status.tsx
 msgid "Turn on hardware acceleration in your browser's settings, then reload the page."
@@ -10308,10 +10306,6 @@ msgstr "Updated {updated}"
 msgid "Updates as you type"
 msgstr "Updates as you type"
 
-#: src/features/statistics/use-built-in-statistics.ts
-msgid "Updating the table…"
-msgstr "Updating the table…"
-
 #: src/features/components/components-page.tsx
 msgid "Updating…"
 msgstr "Updating…"
@@ -10421,7 +10415,6 @@ msgstr "V{staleOn} · Draft behind"
 #: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/statistics/custom-statistic-value.tsx
 #: src/features/visualisation/customise.tsx
-#: src/features/visualisation/metric-settings.tsx
 msgid "Value"
 msgstr "Value"
 
@@ -10717,8 +10710,8 @@ msgid "Without a series"
 msgstr "Without a series"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Work with an AI client"
-msgstr "Work with an AI client"
+msgid "Work with an AI agent"
+msgstr "Work with an AI agent"
 
 #: src/features/home/recent-runs.tsx
 #: src/features/runs/run-tray-row.tsx
@@ -10728,10 +10721,6 @@ msgstr "Workflow run"
 #: src/features/statistics/custom-statistic-panel.tsx
 msgid "Working out…"
 msgstr "Working out…"
-
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Works in the Codex CLI, the IDE extension and Codex in the ChatGPT desktop app. Then ask Codex to list your Conductor networks."
-msgstr "Works in the Codex CLI, the IDE extension and Codex in the ChatGPT desktop app. Then ask Codex to list your Conductor networks."
 
 #: src/features/shell/workspace-tabs.tsx
 msgid "Workspace"
