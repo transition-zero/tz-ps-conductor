@@ -56,6 +56,7 @@ from tz_ps_http.mcp.errors import (
     UnreadableImportFileError,
 )
 from tz_ps_http.mcp.export_tools import add_export_tools
+from tz_ps_http.mcp.map_prototype_tools import add_map_prototype_tools, add_map_prototype_view
 from tz_ps_http.mcp.paths import validate_path_in_folder
 from tz_ps_http.mcp.prompts import add_prompts
 from tz_ps_http.mcp.reference_resources import FRAMEWORKS_URI, add_reference_resources
@@ -215,13 +216,18 @@ class ImportState(TypedDict):
 
 
 def build_mcp_server(settings: McpSettings) -> MCPServer:
+    # PROTOTYPE: the map view rides on the chart's Apps instance.
+    apps = add_map_prototype_view(
+        None if settings.chart_view is None else build_chart_apps(settings.chart_view)
+    )
     server = MCPServer(
         SERVER_NAME,
         instructions=_build_instructions(settings),
-        extensions=[] if settings.chart_view is None else [build_chart_apps(settings.chart_view)],
+        extensions=[] if apps is None else [apps],
     )
     cap = ResponseCap(settings.max_response_bytes)
     add_chart_tools(server, cap, has_view=settings.chart_view is not None)
+    add_map_prototype_tools(server)
     frameworks = cast(
         "type[StrEnum]",
         StrEnum("FrameworkName", {name: name for name in Framework.list_framework_names()}),

@@ -90,7 +90,7 @@ function isNamedByTheLayer(token: MapToken, attribute: string): boolean {
 }
 
 /** Every type, attribute, port family and aggregate the map draws, as one request. */
-function mapColumnsParams(version: string | undefined) {
+export function mapColumnsParams(version: string | undefined) {
 	return {
 		type: MAP_LAYERS.map((layer) => layer.type),
 		attribute: MAP_LAYERS.flatMap((layer) =>
