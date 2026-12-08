@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useContext, useMemo, useState } from "react";
+import { type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import { SeriesCard } from "@/features/series/series-card";
 import { seriesStatistics } from "@/features/series/series-read";
@@ -9,7 +9,7 @@ import {
 	measureSeriesQueryOptions,
 	measuresComputing,
 } from "@/features/statistics/utils";
-import type { ColumnNumber } from "@/lib/format-number";
+import { columnNumber } from "@/lib/format-number";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/ui/hover-card";
 import { ChartLineIcon } from "@/ui/icons";
 
@@ -21,24 +21,40 @@ export interface MeasureSeriesCardProps {
 	onOpen?: (byKey: boolean) => void;
 	// The value the button stands beside, which opens the card on hover too.
 	children?: ReactNode;
-	// The cell's column's, so the card reads as the cell does.
-	number?: ColumnNumber;
+	// Below this a total in the cell's column is solver noise.
+	noise?: number;
 }
 
 export function MeasureSeriesCard({
 	series,
 	onOpen,
 	children,
-	number,
+	noise = 0,
 }: MeasureSeriesCardProps) {
 	const { t } = useLingui();
 	const container = useContext(PopupContainer);
 	const [open, setOpen] = useState(false);
+	// A click that opened the panel keeps the card shut, a pending hover included,
+	// until the pointer comes back.
+	const clicked = useRef(false);
 	return (
-		<HoverCard open={open} onOpenChange={setOpen}>
+		<HoverCard
+			open={open}
+			onOpenChange={(next) => {
+				if (!next || !clicked.current) setOpen(next);
+			}}
+		>
 			<HoverCardTrigger
 				delay={OPEN_DELAY}
-				render={<span className="flex items-center justify-end gap-1" />}
+				onClick={() => {
+					if (onOpen === undefined) return;
+					clicked.current = true;
+					setOpen(false);
+				}}
+				onPointerEnter={() => {
+					clicked.current = false;
+				}}
+				render={<span className="inline-flex items-center gap-1" />}
 			>
 				{children}
 				<button
@@ -46,10 +62,7 @@ export function MeasureSeriesCard({
 					aria-label={t`${series.label} of ${series.name} over time`}
 					className="-my-1.5 flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
 					onClick={(event) => {
-						if (onOpen !== undefined) {
-							setOpen(false);
-							onOpen(event.detail === 0);
-						}
+						if (onOpen !== undefined) onOpen(event.detail === 0);
 						// The grid's Enter on the cell clicks its control, which hover cannot
 						// answer; a pointer's click only opens, as its hover may have opened the
 						// card already.
@@ -65,7 +78,7 @@ export function MeasureSeriesCard({
 				align="end"
 				className="w-70 p-3"
 			>
-				{open && <SeriesBody source={series} number={number} />}
+				{open && <SeriesBody source={series} noise={noise} />}
 			</HoverCardContent>
 		</HoverCard>
 	);
@@ -73,22 +86,26 @@ export function MeasureSeriesCard({
 
 function SeriesBody({
 	source,
-	number,
+	noise,
 }: {
 	source: MeasureSeries;
-	number: ColumnNumber | undefined;
+	noise: number;
 }) {
 	const { measure, label, unit, name } = source;
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const read = useQuery(measureSeriesQueryOptions(source));
 	const stored = read.data?.measures[0]?.rows[0]?.values;
-	const noise = number?.noise ?? 0;
-	const values = useMemo(
+	// A total sums the steps, so a step's noise is the total's shared among them.
+	const values = useMemo(() => {
+		const step = stored == null ? 0 : noise / Math.max(stored.length, 1);
+		return stored?.map((value) =>
+			value !== null && Math.abs(value) < step ? 0 : value,
+		);
+	}, [stored, noise]);
+	const format = useMemo(
 		() =>
-			stored?.map((value) =>
-				value !== null && Math.abs(value) < noise ? 0 : value,
-			),
-		[stored, noise],
+			values === undefined ? undefined : columnNumber(i18n, values).format,
+		[values, i18n],
 	);
 	const series = useMemo(
 		() =>
@@ -121,7 +138,7 @@ function SeriesBody({
 				</p>
 			}
 			statistics={statistics}
-			format={number?.format}
+			format={format}
 			loading={loading}
 			failed={read.isError}
 			notice={ready || loading ? undefined : t`No values over time.`}

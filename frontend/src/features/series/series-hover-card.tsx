@@ -15,7 +15,7 @@ import { SeriesCard } from "@/features/series/series-card";
 import { useSeriesValues } from "@/features/series/use-series-values";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/ui/hover-card";
 
-export interface SeriesCardContext {
+export interface SeriesHoverCardContext {
 	project: string;
 	network: string;
 	// The version the grid shows, which the card reads at.
@@ -34,7 +34,7 @@ export interface SeriesCardContext {
 }
 
 export interface SeriesHoverCardProps {
-	context: SeriesCardContext;
+	context: SeriesHoverCardContext;
 	field: FieldDescription;
 	row: DraftRow;
 	// The series' length at the shown version; undefined for a series only the draft holds.

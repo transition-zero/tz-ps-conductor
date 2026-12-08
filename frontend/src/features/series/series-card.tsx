@@ -20,7 +20,6 @@ export interface SeriesCardProps {
 	chart: Pick<SeriesChartProps, "title" | "unit" | "labels" | "series"> | null;
 }
 
-/** A series' figures over its compact chart, the chart's reading taking the figures' place. */
 export function SeriesCard({
 	heading,
 	statistics,
@@ -52,7 +51,7 @@ export function SeriesCard({
 					{reading !== null ? (
 						<p className="m-0 mt-0.5 flex flex-wrap items-center gap-x-3 text-xs">
 							<span className="text-foreground-secondary">{reading.title}</span>
-							<span className="tabular-nums">
+							<span className="break-all tabular-nums">
 								{reading.value === undefined
 									? "—"
 									: (format?.(reading.value) ??
@@ -61,9 +60,9 @@ export function SeriesCard({
 						</p>
 					) : (
 						<dl className="m-0 mt-0.5 flex flex-wrap items-center gap-x-3 text-xs">
-							<div className="flex items-center gap-1 whitespace-nowrap">
+							<div className="flex min-w-0 items-center gap-1">
 								<dt className="text-foreground-secondary">{t`Mean`}</dt>
-								<dd className="m-0 tabular-nums">
+								<dd className="m-0 break-all tabular-nums">
 									{loading ? (
 										<Skeleton shimmer className="h-3 w-8 bg-foreground/10" />
 									) : (
@@ -71,9 +70,9 @@ export function SeriesCard({
 									)}
 								</dd>
 							</div>
-							<div className="flex items-center gap-1 whitespace-nowrap">
+							<div className="flex min-w-0 items-center gap-1">
 								<dt className="text-foreground-secondary">{t`Range`}</dt>
-								<dd className="m-0 tabular-nums">
+								<dd className="m-0 break-all tabular-nums">
 									{loading ? (
 										<Skeleton shimmer className="h-3 w-12 bg-foreground/10" />
 									) : statistics?.min === undefined ? (

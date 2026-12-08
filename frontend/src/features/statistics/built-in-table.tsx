@@ -96,7 +96,7 @@ function MeasureCell({
 	const name = column?.getColId().slice(MEASURE_COLUMN.length) ?? "";
 	const series = seriesOf(source, name, data, t`Not set`);
 	const opens = useContext(SeriesOpenContext);
-	const number = useContext(ColumnNumbersContext).get(name);
+	const noise = useContext(ColumnNumbersContext).get(name)?.noise;
 	const onOpen = series && opens;
 	// The gap holds the button's place, so the column's figures line up.
 	if (series === undefined)
@@ -107,13 +107,15 @@ function MeasureCell({
 			</span>
 		);
 	return (
-		<MeasureSeriesCard
-			series={series}
-			number={number}
-			onOpen={onOpen && ((byKey) => onOpen(series, byKey))}
-		>
-			{valueFormatted}
-		</MeasureSeriesCard>
+		<span className="flex justify-end">
+			<MeasureSeriesCard
+				series={series}
+				noise={noise}
+				onOpen={onOpen && ((byKey) => onOpen(series, byKey))}
+			>
+				{valueFormatted}
+			</MeasureSeriesCard>
+		</span>
 	);
 }
 

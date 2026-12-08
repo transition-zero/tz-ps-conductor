@@ -1323,19 +1323,79 @@ test("a hover on the value beside a series button charts its series too", async 
 	).toBeInTheDocument();
 });
 
-test("a series card shows its Mean and Range, and the step's reading in their place as the chart is read, like a component's series card", async () => {
+const SERIES_CARD = "[data-slot=series-card]";
+
+async function hoverSeriesCard() {
+	await userEvent.hover(
+		await screen.findByRole("button", { name: "Supply of wind over time" }),
+	);
+	const chart = await screen.findByRole("img", { name: "Supply of wind" });
+	const shown = chart.closest<HTMLElement>(SERIES_CARD);
+	if (shown === null) throw new Error("the chart is not in a series card");
+	return { chart, shown };
+}
+
+const overTimeValues =
+	(values: number[]) =>
+	(query: MeasureQuery): RunMeasures => {
+		const answered = OVER_TIME(query);
+		if (!query.over_time) return answered;
+		return {
+			...answered,
+			measures: answered.measures.map((measure) => ({
+				...measure,
+				rows: measure.rows.map((row) => ({ ...row, values })),
+			})),
+		};
+	};
+
+test("a series card shows the series' Mean and Range, like a component's series card", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads(OVER_TIME);
+	await open(`${NETWORK}/statistics`);
+
+	// Act
+	const { shown } = await hoverSeriesCard();
+
+	// Assert
+	expect(within(shown).getByText("Mean").nextElementSibling).toHaveTextContent(
+		/^2,750$/,
+	);
+	expect(within(shown).getByText("Range").nextElementSibling).toHaveTextContent(
+		/^2,000 – 3,500$/,
+	);
+});
+
+test("reading a series card's chart shows the step's time and value in place of Mean and Range, over no readout of its own", async () => {
 	// Arrange
 	setUpPypsa();
 	recordReads(OVER_TIME);
 	stubPlotRect(254, 136);
 	await open(`${NETWORK}/statistics`);
-	await userEvent.hover(
-		await screen.findByRole("button", { name: "Supply of wind over time" }),
+	const { chart, shown } = await hoverSeriesCard();
+
+	// Act
+	chart.focus();
+	await userEvent.keyboard("{End}");
+
+	// Assert
+	const line = shown.querySelector('[aria-live="polite"]');
+	await waitFor(() =>
+		expect(line).toHaveTextContent(/^1 Jan 2030, 01:00\s*3,500$/),
 	);
-	const chart = await screen.findByRole("img", { name: "Supply of wind" });
-	const shown = chart.closest<HTMLElement>("[data-slot=series-card]");
-	if (shown === null) throw new Error("the chart is not in a series card");
-	const figures = within(shown).getByText("Mean");
+	expect(within(shown).queryByText("Mean")).toBeNull();
+	expect(shown.querySelector('[data-slot="chart-readout"]')).toBeNull();
+});
+
+test("a series card reads solver noise as 0 in its figures and its chart, as the cell does", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads(overTimeValues([2.74e-14, 2.36e-15]));
+	stubPlotRect(254, 136);
+	await open(`${NETWORK}/statistics`);
+	const { chart, shown } = await hoverSeriesCard();
+	const mean = within(shown).getByText("Mean").nextElementSibling;
 	const range = within(shown).getByText("Range").nextElementSibling;
 
 	// Act
@@ -1343,51 +1403,53 @@ test("a series card shows its Mean and Range, and the step's reading in their pl
 	await userEvent.keyboard("{End}");
 
 	// Assert
-	expect(figures.nextElementSibling).toHaveTextContent("2,750");
-	expect(range).toHaveTextContent(/^2,000 – 3,500$/);
+	expect(mean).toHaveTextContent(/^0$/);
+	expect(range).toHaveTextContent(/^0 – 0$/);
 	const line = shown.querySelector('[aria-live="polite"]');
-	await waitFor(() => expect(line).toHaveTextContent(/1 Jan 2030/));
-	expect(within(shown).queryByText("Mean")).toBeNull();
-	expect(shown.querySelector('[data-slot="chart-readout"]')).toBeNull();
+	await waitFor(() => expect(line).toHaveTextContent(/01:00\s*0$/));
 });
 
-test("a series card reads its numbers as its cell does, so solver noise reads 0 in its figures and chart", async () => {
+test("a series card keeps a step's value that is small beside the column's totals but not noise beside a step's share of them", async () => {
 	// Arrange
 	setUpPypsa();
-	recordReads((query) => {
-		const answered = OVER_TIME(query);
-		if (!query.over_time) return answered;
-		return {
-			...answered,
-			measures: answered.measures.map((measure) => ({
-				...measure,
-				rows: measure.rows.map((row) => ({
-					...row,
-					values: [2.74e-14, 2.36e-15],
-				})),
-			})),
-		};
-	});
-	stubPlotRect(254, 136);
+	recordReads(overTimeValues([3e-6, 3e-6]));
 	await open(`${NETWORK}/statistics`);
 
 	// Act
-	await userEvent.hover(
-		await screen.findByRole("button", { name: "Supply of wind over time" }),
-	);
+	const { shown } = await hoverSeriesCard();
 
 	// Assert
-	const chart = await screen.findByRole("img", { name: "Supply of wind" });
-	const shown = chart.closest<HTMLElement>("[data-slot=series-card]");
-	if (shown === null) throw new Error("the chart is not in a series card");
 	expect(within(shown).getByText("Mean").nextElementSibling).toHaveTextContent(
-		/^0$/,
+		/^0\.000003$/,
 	);
-	expect(within(shown).getByText("Range").nextElementSibling).toHaveTextContent(
-		/^0 – 0$/,
-	);
-	expect(shown).not.toHaveTextContent(/0\.0000/);
 });
+
+test.each([
+	["after its card opened", true],
+	["before its card opened", false],
+])(
+	"a click on a series' value %s opens the panel and leaves no card open",
+	async (_, waitForCard) => {
+		// Arrange
+		setUpPypsa();
+		recordReads(OVER_TIME);
+		await open(`${NETWORK}/statistics`);
+		const button = await screen.findByRole("button", {
+			name: "Supply of wind over time",
+		});
+		const value = button.parentElement as HTMLElement;
+		await userEvent.hover(value);
+		if (waitForCard) await screen.findByRole("img", { name: "Supply of wind" });
+
+		// Act
+		await userEvent.click(value);
+
+		// Assert
+		await screen.findByRole("region", { name: "wind" });
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect(document.querySelector(SERIES_CARD)).toBeNull();
+	},
+);
 
 const OVER_TIME = (query: MeasureQuery): RunMeasures => {
 	const answered = answer(PYPSA_RUN, query);
