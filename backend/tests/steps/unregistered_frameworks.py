@@ -19,8 +19,8 @@ from tz_ps_models.errors import (
     ValueCountError,
 )
 from tz_ps_pypsa.models import Bus
+from tz_ps_testing.stub_framework import StubFramework
 
-from tests.conftest import StubFramework
 from tests.support.held_values import normalise_held_value
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project

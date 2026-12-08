@@ -24,7 +24,6 @@ composer in this process, so there is one writer of the storage root.
 
 - Hosting the endpoint for other people. Conductor has no authentication. A remote
   client waits on that.
-- MCP resources and prompts for the framework description. That is a later part.
 - Paged result reads. That is a later part.
 
 ## Decisions
@@ -287,8 +286,9 @@ are in `tz_ps_http.component_checks`, and the tools' own shared code is in
 - `read_constraint_cells` reads the value, slack, dual or binding cells of up to 20 rows
   of one custom constraint, through `Project.read_run_values` grouped by component type,
   component and bus, so each group is one row.
-- `export_results` submits the durable export the REST API uses, as PyPSA NetCDF, and
-  `get_export` waits for it and writes the file into the export folder (see below).
+- `export_results` submits the durable export the REST API uses, in the format of
+  the network's framework whose file holds results, and `get_export` waits for it and
+  writes the file into the export folder (see below).
 - `show_chart` answers the grouped values of one formula, through
   `Project.read_grouped_values`, and names an MCP Apps view that draws them with the
   Visualisation tab's chart components. A client that shows views shows the chart at the
@@ -316,8 +316,85 @@ standard type from the framework's catalogue, which no table lists.
 
 So the server's instructions name each framework's Advanced fields types, built from the
 same `display` data the UI reads, and tell the client to ask the user which they mean
-when an edit could be either. `list_components` answers `advanced` and `listed_under` for
-the type it reads.
+when an edit could be either. What a type's split means for one framework, such as
+PyPSA's line `type` against its LineTypes, is in that framework's guide, not in the
+instructions. `list_components` answers `advanced` and `listed_under` for the type it
+reads.
+
+### Reference material
+
+The client models against the framework version this server runs, not the newest one it
+knows. #1424 serves the framework description as resources, one template for each body,
+under `conductor://frameworks/{framework}/`, for every framework the server registers:
+
+| Resource | The same JSON as |
+|---|---|
+| `component-types` | `GET /api/frameworks/{framework}/component-types?descriptions=true` |
+| `component-types/{component_type}` | `GET …/component-types/{type}?descriptions=true` |
+| `component-types/{component_type}/standard-types` | `GET …/component-types/{type}/standard-types` |
+| `methods` | `GET …/methods?descriptions=true`, each method with its solve options |
+| `constraint-vocabulary` | `GET …/constraint-vocabulary` |
+| `guide` | none: the framework's `Framework.guide` |
+
+The resources and the routes build each body with the same functions,
+`tz_ps_http.framework_bodies`, whole pages included, so the two cannot drift. A resource takes a component type
+by any spelling, where the route takes only its url token. An unknown framework or type is
+refused with the framework's own message. The server's instructions send the client to a
+type's resource before it writes a component of that type.
+
+Three prompts carry the workflows a client most often gets wrong: `build_network_from_csvs`,
+`explain_solve` and `import_network_file_prompt`, named apart from the tool it drives.
+Each names the tools in order.
+
+**What is true only of one framework lives in that framework's package, never in
+`tz_ps_http`.** A framework answers it as `Framework.guide`, a `FrameworkGuide` of notes
+keyed by workflow name and the docs of the version it pins, as it answers `view_presets`.
+`tz_ps_http` names the keys it reads (`building`, `solving`, `importing`), so a new workflow
+is a new key, not a change to `tz_ps_models`. `tz_ps_pypsa/guide.py` holds PyPSA's. So a
+new framework package adds its own material without changing `tz_ps_http`, and one with no
+guide gets none. **A note describes the framework's own models and never names a Conductor
+screen, tool or limitation:** what Conductor cannot do is said by Conductor's own code, as
+PyPSA's import refusal says that Conductor does not yet solve a model with more than one
+investment period.
+
+- A prompt adds the notes for its workflow from the guide of its network's framework: the
+  one the caller names for a network not yet built or imported, and for `explain_solve` the
+  record of the version it names, since a network's framework can change.
+- `build_network_from_csvs` and `import_network_file_prompt` refuse an unknown framework by name
+  and do not check the project; the first creates it when it is missing. `explain_solve`
+  reads the project and the network's record to find the framework, and refuses a missing
+  one by name. A stored network on a framework this server does not register renders with
+  no notes, not a refusal.
+- The guide resource serves the whole guide. The instructions hold no framework's notes,
+  because a client reads them before it names a network; they send it to the guide of
+  the network's framework before it edits, imports or explains one. That is how a note
+  keyed `editing`, which no prompt adds, reaches a client. What the server knows as data
+  it says once for every framework: the instructions say what a reference's
+  `also_catalogue` means, and `_build_advanced_types_note` which types the UI lists under
+  Show advanced types.
+- `get_import` answers an ended import's `problems`, `warnings` and `dropped_warnings`,
+  as the REST import does. When an import is refused, the instructions and the import
+  prompt have the client tell the user each problem, offer a change to the file, and
+  write no file until the user answers. After an import, they tell the user each warning.
+- `create_network` and `set_timesteps` leave each snapshot weighting at 1. When a client
+  makes an axis other than hourly, the instructions send it to the framework guide for
+  what that does and what the user must set before a solve.
+- A prompt is text built in memory from the registry and, for `explain_solve`, one read of
+  storage. The server fetches nothing from the web, and a client that cannot browse loses
+  only the links.
+- Left to a later part: a framework adds notes to the three workflows, not a prompt of
+  its own. A framework name goes into a `conductor://` URI unescaped, so a name
+  holding a space or an `&` would build a broken link; no shipped framework has one.
+- Framework knowledge still outside its package, for whichever work next reaches each:
+  `_INHERITING_FRAMEWORKS` in `tz_ps_conductor/value_queries.py`, which belongs on
+  `Framework` as `snapshot_weighting_names` does; the create-network message in
+  `mcp/server.py`, which names PyPSA's component types; and `LogSource.PYPSA`,
+  `LogSource.LINOPY`, `OBJECTIVE_CONSTANT` and the `spores` display member in
+  `tz_ps_models`.
+
+The resources and prompts read only what an installed build carries. The ported PyPSA
+notebooks under `docs/examples` and their `COVERAGE.md` are not in the wheel, the image or
+the desktop app, so the server neither reads nor links them.
 
 ### The import folder
 
@@ -340,9 +417,9 @@ storage root's `mcp-exports` folder when that is unset. The server creates the d
 folder at start-up and never a configured one, as for the import folder. It may not be,
 hold or sit inside the `imports` staging folder or the import folder.
 
-The server names the file `<project>/<network>-v<version number>-<export id>.nc`, with
-each character of the two names outside letters, digits, `.`, `_` and `-` written as
-`_`. So no argument of a tool is part of a path. Two names can share one safe name, so a
+The server names the file `<project>/<network>-v<version number>-<export id>.<extension>`,
+with the format's own extension and each character of the two names outside letters,
+digits, `.`, `_` and `-` written as `_`. So no argument of a tool is part of a path. Two names can share one safe name, so a
 file is an export's by the export id its name ends in, never by the rest. `get_export`
 copies to `<file>.part`, opened exclusively, and renames it, so a file that exists is
 whole. A copy that outlasts its call goes on: that call, and any call during the copy,
@@ -393,7 +470,8 @@ left is never read under.
   proxy's two failure messages. `test_edit_networks.py` covers the edit, history, copy
   and summary tools and the Advanced fields instructions. `test_solve_networks.py`,
   `test_read_results.py` and `test_export_results.py` cover the run, result and export
-  tools.
+  tools. `test_mcp_reference.py` checks each framework resource against its route, and
+  the prompts' arguments and links.
 - The frontend's `use-follow-network.test.tsx` and `version-history.test.tsx` check that
   an open tab shows a new version within one poll, with and without a draft, and that
   nothing is polled with MCP off.
@@ -414,7 +492,6 @@ says clients can connect once the saved settings apply.
 
 - A switch in the frontend that turns MCP on and off while Conductor runs, with no
   restart. Until then `mcp.enabled` and a restart are the switch.
-- Framework resources and prompts.
 - A measurement, in a real client, of how many tokens a full page of each exact read
   costs. The two caps are estimates until then.
 - The complete definitions of the custom constraints at a pinned version, which a safe
@@ -443,10 +520,6 @@ says clients can connect once the saved settings apply.
   and showing which standard types the lines use. Both change what the design draws, so
   the epic decides them first.
 - A manual matrix of clients and model sizes.
-- A non-hourly axis. `create_network` and `set_timesteps` accept a span whose step is not
-  an hour, but leave each snapshot's weighting at 1, and PyPSA reads those weightings in
-  costs, storage duration and emissions. The instructions should tell the agent to point
-  out such an axis and what it does to those, and what the user must set before a solve.
 - Tests of what the agent tells the user. They check that it explains a timestep it
   changed to import a model and what can no longer be modelled or solved, any
   investment-period structure lost (Conductor does not yet solve PyPSA

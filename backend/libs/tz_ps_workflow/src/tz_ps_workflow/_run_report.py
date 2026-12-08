@@ -88,12 +88,16 @@ class RunReport:
         if cancelled:
             self._store.record_steps(self._run_id, cancelled)
 
-    def write_steps(self) -> None:
+    def write_steps(self) -> RecordResult:
+        """CONFLICT when the store holds the run as ended, so it wrote no step of it."""
         with self._write_lock:
             unwritten = self._list_unwritten()
-            if unwritten:
-                self._store.record_steps(self._run_id, unwritten)
+            if not unwritten:
+                return RecordResult.APPLIED
+            recorded = self._store.record_steps(self._run_id, unwritten)
+            if recorded is RecordResult.APPLIED:
                 self._remove_written(unwritten)
+            return recorded
 
     def record_step_started(self, step_key: str) -> None:
         record = StepRecord(step_key=step_key, status=StepStatus.RUNNING, started_at=_build_now())
