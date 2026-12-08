@@ -170,6 +170,20 @@ export function pickVersion(
 	return oldest === pair.to ? { ...pair, to: id } : { ...pair, from: id };
 }
 
+/** The pair with its older version as Base and its newer as Compare; the draft is newest. */
+export function orderByAge(pair: Pair, items: readonly NetworkVersion[]): Pair {
+	const { from, to } = pair;
+	if (from === null || to === null || to === DRAFT_PICK) return pair;
+	if (from === DRAFT_PICK) return { from: to, to: from };
+	const older = items.find((item) => item.version_id === from);
+	const newer = items.find((item) => item.version_id === to);
+	return older !== undefined &&
+		newer !== undefined &&
+		newestFirst(older, newer) < 0
+		? { from: to, to: from }
+		: pair;
+}
+
 export interface HistoryRow {
 	version: NetworkVersion;
 	lane: number;

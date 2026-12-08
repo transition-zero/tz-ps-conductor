@@ -459,6 +459,35 @@ test("on a cleared page the first pick fills Base, the next fills Compare", asyn
 	expect(await screen.findByText("No differences")).toBeVisible();
 });
 
+test("two picks put the older version in Base and the newer in Compare, whichever is clicked first", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=&to=`,
+	});
+
+	// Act
+	await userEvent.click(await row(5));
+	await userEvent.click(await row(3));
+
+	// Assert
+	expect(searchOf(router)).toEqual({ from: "v3", to: "v5" });
+	await expectPair("v3", "v5");
+});
+
+test("a pick newer than Compare, made where Base was cleared, moves Compare to Base", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v2&to=v5`,
+	});
+	await userEvent.click(await row(2));
+
+	// Act
+	await userEvent.click(await row(6));
+
+	// Assert
+	expect(searchOf(router)).toEqual({ from: "v5", to: "v6" });
+});
+
 test("a page cleared by clicking both picks stays cleared on reload", async () => {
 	// Arrange
 	const first = await renderWithRouter({ initialLocation: HISTORY });
@@ -1417,7 +1446,7 @@ test("Swap with one version picked moves it to the other side, and with none pic
 	).toBeDisabled();
 });
 
-test("a third pick after a Swap still replaces the pick made longest ago", async () => {
+test("a third pick after a Swap still replaces the pick made longest ago, and puts the older version in Base", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=v2&to=v5`,
@@ -1432,7 +1461,7 @@ test("a third pick after a Swap still replaces the pick made longest ago", async
 	await userEvent.click(await row(4));
 
 	// Assert
-	expect(searchOf(router)).toEqual({ from: "v5", to: "v4" });
+	expect(searchOf(router)).toEqual({ from: "v4", to: "v5" });
 });
 
 test("the stepper moves Compare to the next version in the panel's order, and says which", async () => {
@@ -1490,6 +1519,9 @@ test("Newer is off at the top row and Older at the bottom row", async () => {
 	// Act
 	await userEvent.click(await row(7));
 	await userEvent.click(await row(1));
+	await userEvent.click(
+		screen.getByRole("button", { name: "Swap Base and Compare" }),
+	);
 
 	// Assert
 	await expectPair("v2", "v1");
@@ -2248,7 +2280,7 @@ test("Newer from the newest version steps Compare onto the draft, with the draft
 	expect(screen.getByRole("button", { name: "Newer version" })).toBeDisabled();
 });
 
-test("clicking a saved version while the draft is picked replaces the draft with it", async () => {
+test("clicking a saved version while the draft is picked replaces the draft with it, the older version in Base", async () => {
 	// Arrange
 	seedDraft();
 	const { router } = await renderWithRouter({
@@ -2260,8 +2292,8 @@ test("clicking a saved version while the draft is picked replaces the draft with
 	await userEvent.click(await row(5));
 
 	// Assert
-	await expectPair("v7", "v5");
-	expect(searchOf(router)).toEqual({ from: "v7", to: "v5" });
+	await expectPair("v5", "v7");
+	expect(searchOf(router)).toEqual({ from: "v5", to: "v7" });
 	expect(await draftButton()).toHaveAttribute("aria-pressed", "false");
 });
 
@@ -2362,7 +2394,7 @@ test("no server compare is read for a draft pair, on arrival or on a pick", asyn
 	await waitFor(() => expect(compareReadsDraft()).toBeVisible());
 	expect(asked).toEqual([]);
 	await userEvent.click(await row(5));
-	await expectPair("v7", "v5");
+	await expectPair("v5", "v7");
 	await waitFor(() => expect(asked).toHaveLength(1));
 
 	// Act
@@ -2370,7 +2402,7 @@ test("no server compare is read for a draft pair, on arrival or on a pick", asyn
 
 	// Assert
 	expect(await screen.findByText("Compare · Draft")).toBeVisible();
-	expect(asked).toEqual([{ from: "v7", to: "v5" }]);
+	expect(asked).toEqual([{ from: "v5", to: "v7" }]);
 });
 
 test("a draft another tab discards clears Compare", async () => {

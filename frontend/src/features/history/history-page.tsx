@@ -19,6 +19,7 @@ import {
 	draftPickBase,
 	type HistorySearch,
 	isPinned,
+	orderByAge,
 	type Pair,
 	pairSearch,
 	pickVersion,
@@ -102,7 +103,13 @@ export function HistoryPage({
 		]);
 	};
 	const pick = (id: string) =>
-		choose(pickVersion(pair, aged[0] ?? null, id, draftBase), id);
+		choose(
+			orderByAge(
+				pickVersion(pair, aged[0] ?? null, id, draftBase),
+				items ?? [],
+			),
+			id,
+		);
 	const swap = () => {
 		void show({ from: pair.to, to: pair.from }, aged);
 	};
