@@ -247,9 +247,12 @@ time.
 
 **The caller still folds rows** for the rank of a key's values and for a limit that keeps
 `other`. Only a sum over the components with a sum over time folds the same either way.
-`_can_fold_reduced_rows` admits every other pair only where no row folds: no limit keeps
-`other`, and the request has one key or none. **`cell_count` carries 1 for this shape**,
-because one answered row is one group.
+For every other pair, a request of two or more keys asks for **key groups**
+(`AggregateGrouping.key_groups`): each value of each key is a group of its own after the
+groups, and the statement answers its figure from the cells of every group it holds. The
+caller ranks each key by those figures. A limit that keeps `other` still leaves the
+reduction to the caller, because `other` holds groups that only the rank decides.
+**`cell_count` carries 1 for this shape**, because one answered row is one group.
 
 `varies_over_time` and the `time` of the answer do not change, so a reader cannot tell
 which side reduced it. `_build_reduced_time` builds them from the plan.
@@ -331,15 +334,7 @@ option 1 of issue #3013.
 
 ## What this part leaves to a later one
 
-- A mean, a maximum or a minimum by two keys still reads one row for each timestep, because
-  the fold of the caller needs the cells (section 14).
-- A check that both reads of a request met one network, through the record
-  `ExpressionAggregate` carries. About 20 lines and a test for each adapter.
 - A plan reads a named component's whole series before either guard.
-- A malformed run-values file answers 500 through `MisindexedMeasureError` or
-  `MisindexedSeriesError`. A fix needs a new problem type, a contract change for the owner.
-- A reduction over time with one group for each component still crosses each static group
-  with every timestep. About 40 lines in `_statement.py` and one shape in the fold test.
 - A figure over arithmetic of reductions records one held cell. About 30 lines in
   `figure_metadata.py`.
 - `build_version_values` takes a boolean flag, `is_solved`. Two functions replace it. About

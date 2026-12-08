@@ -102,6 +102,7 @@ from tz_ps_conductor.grouped_values import (
     build_grouped_values,
     build_shared_groups,
     build_time_window,
+    calculate_rank_weights,
     validate_answer_size,
     validate_value_query,
 )
@@ -329,7 +330,7 @@ def _calculate_formula_numbers(formula: _PlannedFormula) -> int:
     grouping = planned.grouped.plan.grouping
     assert grouping is not None, "a grouped read carries its grouping"
     read = calculate_read_numbers(
-        grouping.count, _build_read_axis(planned.grouped.plan, grouping).width
+        grouping.answered_count, _build_read_axis(planned.grouped.plan, grouping).width
     )
     grid = _find_read_grid_shape(planned.grouped, formula.query)
     return read + _calculate_grid_numbers(grid, formula.query)
@@ -781,6 +782,7 @@ def _find_grouped_plan(
             over_time=reduced,
             is_split_by_sign=query.split_by_sign,
             bucket_starts=None if reduced is None else _find_bucket_starts(plan, query),
+            key_groups=_build_key_groups(combinations, query, reduced),
         ),
         {
             key: tuple(combination[position] for combination in combinations)
@@ -841,14 +843,36 @@ def _can_fold_reduced_rows(query: ValueQuery, over_time: OverTime) -> bool:
     No other pair of reductions folds. Two groups summed over the components and averaged
     over time hold their cells at different timesteps, so each row divides by a weighting of
     its own: three carriers at unit weight holding ``[100, 100]``, ``[10, gap]`` and
-    ``[gap, 20]`` answer 15 as one group, where adding the two reduced rows answers 30. So
-    every other pair folds only where no row folds at all.
+    ``[gap, 20]`` answer 15 as one group, where adding the two reduced rows answers 30. The
+    statement answers each value of a key as a group of its own for the rank instead, which
+    ``_build_key_groups`` asks for, so only ``other`` still needs the rows.
     """
-    if query.aggregate is Aggregate.SUM and over_time is OverTime.SUM:
+    if _can_add_reduced_rows(query, over_time):
         return True
-    if any(limit.other for limit in query.limits.values()):
-        return False
-    return len([key for key in query.group_by if key != TIME_KEY]) < 2
+    return not any(limit.other for limit in query.limits.values())
+
+
+def _can_add_reduced_rows(query: ValueQuery, over_time: OverTime) -> bool:
+    return query.aggregate is Aggregate.SUM and over_time is OverTime.SUM
+
+
+def _build_key_groups(
+    combinations: Sequence[tuple[str | None, ...]], query: ValueQuery, reduced: str | None
+) -> list[list[int]]:
+    """For each key, the key group of each group, where the statement reduces over time and
+    the rank of a key cannot add the groups' rows up. Each key's values are numbered in the
+    order the groups first hold them, which is the order ``build_grouped_values`` ranks."""
+    keys = _list_keys(query)
+    if reduced is None or len(keys) < 2 or _can_add_reduced_rows(query, OverTime(reduced)):
+        return []
+    key_groups: list[list[int]] = []
+    first = len(combinations)
+    for position in range(len(keys)):
+        labels = [combination[position] for combination in combinations]
+        index = {label: first + order for order, label in enumerate(dict.fromkeys(labels))}
+        key_groups.append([index[label] for label in labels])
+        first += len(index)
+    return key_groups
 
 
 def _find_bucket_starts(plan: AggregatePlan, query: ValueQuery) -> tuple[int, ...] | None:
@@ -971,6 +995,8 @@ def _read_grouped_plan(
     has_time = _holds_a_time_axis(plan, grouping)
     read = _build_read_axis(plan, grouping)
     answered = _read_answered(found, query, read_aggregate)
+    key_weights = _build_key_weights(answered, found)
+    answered = answered.build_rows(grouping.count)
     cells = Cells(
         answered.numbers,
         answered.is_held,
@@ -980,7 +1006,8 @@ def _read_grouped_plan(
         plan.hours if has_time else None,
         Weighting(plan.weighting_name, read.weighting) if has_time else None,
     )
-    groups = build_grouped_values(cells, found.key_values, query, answered.build_pre_combined(read))
+    pre = answered.build_pre_combined(read)._replace(key_weights=key_weights)
+    groups = build_grouped_values(cells, found.key_values, query, pre)
     if found.declared_time is not None:
         return groups._replace(time=found.declared_time), found.component_types, True
     if grouping.over_time is not None:
@@ -1076,6 +1103,30 @@ class _Answered(NamedTuple):
     def build_pre_combined(self, read: _ReadAxis) -> PreCombined:
         return PreCombined(self.counts, self.negative, read.timestep_count)
 
+    def build_rows(self, stop: int) -> _Answered:
+        return _Answered(
+            self.numbers[:stop],
+            self.is_held[:stop],
+            None if self.counts is None else self.counts[:stop],
+            None if self.negative is None else self.negative[:stop],
+        )
+
+
+def _build_key_weights(answered: _Answered, found: _GroupedRead) -> dict[str, FloatGrid] | None:
+    """What each value of each key ranks by, from the key groups the statement answered
+    after the groups. None where it answered none, and the caller ranks from the groups."""
+    grouping = found.plan.grouping
+    assert grouping is not None, "a grouped read carries its grouping"
+    if not grouping.key_groups:
+        return None
+    weights = calculate_rank_weights(answered.numbers, answered.is_held, answered.negative)
+    key_weights, first = {}, grouping.count
+    for key, groups in zip(found.key_values, grouping.key_groups, strict=True):
+        width = len(set(groups))
+        key_weights[key] = weights[first : first + width]
+        first += width
+    return key_weights
+
 
 def _read_answered(
     found: _GroupedRead, query: ValueQuery, read_aggregate: ReadAggregate
@@ -1083,7 +1134,7 @@ def _read_answered(
     grouping = found.plan.grouping
     assert grouping is not None, "a grouped read carries its grouping"
     read = _build_read_axis(found.plan, grouping)
-    answered = _build_empty_answer(query, grouping.count, read.width)
+    answered = _build_empty_answer(query, grouping.answered_count, read.width)
     for plan in _build_bucket_slices(found.plan):
         _set_cells(answered, _read_aggregate(plan, read_aggregate).cells, read)
     return answered

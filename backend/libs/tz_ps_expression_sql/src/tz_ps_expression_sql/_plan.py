@@ -340,6 +340,20 @@ class AggregateGrouping:
     the first timestep of each bucket, by its place in the horizon. Each answered row then
     names its bucket by that first timestep."""
 
+    key_groups: tuple[tuple[int, ...], ...] = ()
+    """For each key the caller ranks the groups by, the group that each group's value of
+    that key answers as, numbered on from ``count`` without a gap. The statement answers each
+    such group beside the others, from the cells of every group it holds, so a caller that
+    reduces over time here can still rank a key by the figure of each of its values.
+
+    A mean over time of two groups is not the mean of their two figures, so the caller
+    cannot rank by adding the groups' rows up. Empty answers the ``count`` groups alone."""
+
+    @property
+    def answered_count(self) -> int:
+        """The groups the statement answers rows for, the key groups included."""
+        return self.count + sum(len(set(groups)) for groups in self.key_groups)
+
 
 @dataclass(frozen=True)
 class AggregatePlan:
@@ -390,7 +404,10 @@ class AggregatePlan:
             *(leaf.components for leaf in self.reduced),
         ]
         held = len(self.components) + sum(len(components) for components in leaves)
-        return held + (0 if self.grouping is None else len(self.grouping.codes))
+        if self.grouping is None:
+            return held
+        key_groups = sum(len(groups) for groups in self.grouping.key_groups)
+        return held + len(self.grouping.codes) + key_groups
 
 
 GROUPED_AGGREGATES = frozenset({"sum", "max", "min", "count", "mean"})
@@ -410,6 +427,7 @@ def build_grouped_plan(
     over_time: str | None = None,
     is_split_by_sign: bool = False,
     bucket_starts: tuple[int, ...] | None = None,
+    key_groups: Sequence[Sequence[int]] = (),
 ) -> AggregatePlan:
     """``plan`` answering one number for each group ``codes`` names, instead of one number
     for the whole formula. ``codes`` holds one group for each component of ``plan``, or no
@@ -428,12 +446,32 @@ def build_grouped_plan(
         "a count answers one row for each group already"
     )
     assert bucket_starts is None or over_time is not None, "only a reduction has buckets"
+    _validate_key_groups(key_groups, count, over_time is not None and bucket_starts is None)
     return replace(
         plan,
         grouping=AggregateGrouping(
-            aggregate, tuple(codes), count, over_time, window, is_split_by_sign, bucket_starts
+            aggregate,
+            tuple(codes),
+            count,
+            over_time,
+            window,
+            is_split_by_sign,
+            bucket_starts,
+            tuple(tuple(groups) for groups in key_groups),
         ),
     )
+
+
+def _validate_key_groups(
+    key_groups: Sequence[Sequence[int]], count: int, is_reduced_whole: bool
+) -> None:
+    if not key_groups:
+        return
+    assert is_reduced_whole, "a key group ranks a reduction over the whole window alone"
+    assert all(len(groups) == count for groups in key_groups), "a key group for each group"
+    held = sorted({group for groups in key_groups for group in groups})
+    assert held == list(range(count, count + len(held))), "key groups follow the groups"
+    assert sum(len(set(groups)) for groups in key_groups) == len(held), "no two keys share one"
 
 
 def _validate_window(window: tuple[int, int] | None, timestep_count: int) -> None:

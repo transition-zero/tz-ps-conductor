@@ -131,6 +131,12 @@ _PARTS = "parts"
 
 _HAS_ZERO_WEIGHT = "has_zero_weight"
 
+_KEY_GROUPS = "key_groups"
+
+_KEY_GROUP = "key_group"
+
+_NEGATIVE_PARTIAL = "negative_partial"
+
 
 @dataclass(frozen=True)
 class AggregateStatement:
@@ -183,6 +189,8 @@ def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
         _build_cells(_build_cells_plan(plan, folded)),
         *(_build_divisor_cells(plan, divisor, parameters) for divisor in plan.divisors),
     ]
+    if plan.grouping is not None and plan.grouping.key_groups:
+        parts.append(_build_key_groups(plan.grouping, parameters))
     if folded is not None:
         parts.append(_build_static_cells(plan, folded))
     return AggregateStatement(
@@ -1137,11 +1145,82 @@ def _build_answered(plan: AggregatePlan, folded: StoredLeaf | None = None) -> st
 def _build_answered_over_time(
     plan: AggregatePlan, grouping: AggregateGrouping, folded: StoredLeaf | None
 ) -> str:
+    answered = _build_groups_over_time(plan, grouping, folded)
+    if not grouping.key_groups:
+        return answered
+    return f"{answered} UNION ALL {_build_key_groups_over_time(plan, grouping, folded)}"
+
+
+def _build_groups_over_time(
+    plan: AggregatePlan, grouping: AggregateGrouping, folded: StoredLeaf | None
+) -> str:
     if folded is None:
         return _build_reduced_over_time(plan, grouping, _build_stepped(plan, grouping))
     if grouping.bucket_starts is not None:
         return _build_reduced_over_time(plan, grouping, _build_folded_stepped(grouping, folded))
     return _build_folded_reduced_over_time(plan, grouping, folded)
+
+
+def _build_key_groups(grouping: AggregateGrouping, parameters: list[object]) -> str:
+    """Each group beside every key group it belongs to, one row for each key."""
+    groups = [group for _ in grouping.key_groups for group in range(grouping.count)]
+    parameters.extend([groups, [group for held in grouping.key_groups for group in held]])
+    return (
+        f"{_KEY_GROUPS} AS (SELECT unnest(?::INTEGER[]) AS {_GROUP}, "
+        f"unnest(?::INTEGER[]) AS {_KEY_GROUP})"
+    )
+
+
+def _build_key_groups_over_time(
+    plan: AggregatePlan, grouping: AggregateGrouping, folded: StoredLeaf | None
+) -> str:
+    """Each key group's figure at each timestep, combined from the parts of the groups it
+    holds as one group combines its cells, then reduced over time as a group is."""
+    columns = [
+        f"{_KEY_GROUP} AS {_GROUP}",
+        _TIMESTEP,
+        f"{_build_recombined(grouping.aggregate)} AS {_FIGURE}",
+    ]
+    if grouping.is_split_by_sign:
+        columns.append(f"sum({_NEGATIVE_PARTIAL}) AS {_NEGATIVE_FIGURE}")
+    stepped = (
+        f"SELECT {', '.join(columns)} FROM ({_build_key_parts(grouping, folded)}) AS {_PARTS} "
+        f"GROUP BY {_KEY_GROUP}, {_TIMESTEP}"
+    )
+    return _build_reduced_over_time(plan, grouping, stepped)
+
+
+def _build_key_parts(grouping: AggregateGrouping, folded: StoredLeaf | None) -> str:
+    """The parts of each key group at each timestep. The static cells of a folded answer
+    make one figure for each key group before it is repeated over the timesteps, so the rows
+    grow with the key groups and not with the groups."""
+    stored = (
+        f"SELECT {_KEY_GROUP}, {_TIMESTEP}, {_PARTIAL}, {_COUNTED}, {_NEGATIVE_PARTIAL} "
+        f"FROM ({_build_group_parts(grouping)}) AS {_STEPPED} JOIN {_KEY_GROUPS} USING ({_GROUP})"
+    )
+    if folded is None:
+        return stored
+    static = (
+        f"SELECT {_KEY_GROUP}, {_build_partial(grouping.aggregate)} AS {_PARTIAL}, "
+        f"count(*) AS {_COUNTED} FROM {_build_static(folded)} "
+        f"JOIN {_KEY_GROUPS} USING ({_GROUP}) GROUP BY {_KEY_GROUP}"
+    )
+    return (
+        f"{stored} UNION ALL SELECT {_PARTS}.{_KEY_GROUP}, {_WEIGHTS}.{_TIMESTEP}, "
+        f"{_PARTS}.{_PARTIAL}, {_PARTS}.{_COUNTED}, NULL::DOUBLE AS {_NEGATIVE_PARTIAL} "
+        f"FROM ({static}) AS {_PARTS} CROSS JOIN {_WEIGHTS}"
+    )
+
+
+def _build_group_parts(grouping: AggregateGrouping) -> str:
+    """Each group's part at each timestep, which a key group combines with the parts of its
+    other groups. Where the answer splits by sign, the part is the sum above zero."""
+    partial = _build_signed_part(">") if grouping.is_split_by_sign else None
+    return (
+        f"SELECT {_GROUP}, {_TIMESTEP}, {partial or _build_partial(grouping.aggregate)} "
+        f"AS {_PARTIAL}, count(*) AS {_COUNTED}, {_build_negative(grouping)} "
+        f"AS {_NEGATIVE_PARTIAL} FROM {_CELLS} GROUP BY {_GROUP}, {_TIMESTEP}"
+    )
 
 
 def _build_folded_answer(grouping: AggregateGrouping, leaf: StoredLeaf) -> str:

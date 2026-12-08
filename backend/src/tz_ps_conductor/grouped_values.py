@@ -64,17 +64,23 @@ class PreCombined(NamedTuple):
     ``timestep_count`` is the horizon, where the statement read the query's time window
     alone and the cells therefore hold one column for each timestep of that window rather
     than one for each timestep of the horizon. None where they hold the horizon.
+
+    ``key_weights`` is what each value of a key ranks by, in the order the rows first hold
+    the values, where the statement reduced over time and the rows cannot be added up to
+    rank a key. None ranks each key from the rows.
     """
 
     counts: FloatGrid | None
     negative: FloatGrid | None
     timestep_count: int | None = None
+    key_weights: Mapping[str, FloatGrid] | None = None
 
     def build_window(self, window: slice) -> PreCombined:
         return PreCombined(
             None if self.counts is None else self.counts[:, window],
             None if self.negative is None else self.negative[:, window],
             self.timestep_count,
+            self.key_weights,
         )
 
     def build_rows(self, kept: npt.NDArray[np.bool_] | npt.NDArray[np.int64]) -> PreCombined:
@@ -197,7 +203,11 @@ def build_grouped_values(
         uniques = list(dict.fromkeys(key_values[key]))
         index = {label: position for position, label in enumerate(uniques)}
         rows = np.asarray([index[label] for label in key_values[key]], dtype=np.int64)
-        weight = _calculate_weights(values, is_held, rows, query, pre, axis)
+        weight = (
+            pre.key_weights[key]
+            if pre is not None and pre.key_weights is not None
+            else _calculate_weights(values, is_held, rows, query, pre, axis)
+        )
         codes[:, column], group_key = _build_codes(
             key, uniques, rows, weight, query.limits.get(key)
         )
@@ -348,9 +358,16 @@ def _calculate_weights(
     reduced, held, negative = _build_over_time(
         *_build_combined(values, is_held, rows, query, pre), axis
     )
-    weight = np.where(held, np.abs(reduced), 0.0).sum(axis=1)
+    return calculate_rank_weights(reduced, held, negative)
+
+
+def calculate_rank_weights(
+    values: FloatGrid, is_held: HeldGrid, negative: FloatGrid | None
+) -> FloatGrid:
+    """Each row's sum of absolute values, which a key's values rank by, largest first."""
+    weight = np.where(is_held, np.abs(values), 0.0).sum(axis=1)
     if negative is not None:
-        weight += np.where(held, np.abs(negative), 0.0).sum(axis=1)
+        weight += np.where(is_held, np.abs(negative), 0.0).sum(axis=1)
     return weight
 
 

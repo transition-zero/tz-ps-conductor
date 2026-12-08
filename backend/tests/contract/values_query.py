@@ -1290,6 +1290,16 @@ _REDUCED_SHAPES = [
     ),
     pytest.param(
         "inputs",
+        {"group_by": ["bus", "carrier"], "aggregate": "min", "limits": {"carrier": {"count": 2}}},
+        id="two-keys-and-a-limit-that-drops-groups",
+    ),
+    pytest.param(
+        "inputs",
+        {"group_by": ["carrier", "bus", "component"], "aggregate": "mean"},
+        id="three-keys",
+    ),
+    pytest.param(
+        "inputs",
         {
             "group_by": ["carrier"],
             "aggregate": "mean",
@@ -1342,11 +1352,8 @@ needs the aggregate sum, so a shape that names another aggregate drops the split
 _SHAPES_THE_CALLER_REDUCES = frozenset(
     {
         "a-count-of-cells",
-        "two-keys",
         "a-limit-that-collapses-groups",
         "two-keys-and-two-limits",
-        "two-keys-and-a-mean-of-cells",
-        "two-keys-and-a-max-of-cells",
         "a-mean-of-cells-and-a-limit-that-collapses-groups",
         "a-window",
         "a-time-key",
@@ -1417,6 +1424,32 @@ def test_a_statement_that_reduces_over_time_answers_what_the_caller_answers(
     assert not any(_read_over_time(plan) for plan in second_plans)
     assert in_storage["time"] == in_the_caller["time"]
     assert in_storage["varies_over_time"] == in_the_caller["varies_over_time"]
+    assert in_storage["keys"] == in_the_caller["keys"]
+    _assert_same_series(in_storage, in_the_caller)
+
+
+def test_two_keys_reduced_over_time_in_storage_rank_each_key_by_its_own_figure(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """By bus, b1's figure is the mean over time of g1 and g2 added up at each snapshot,
+    20.625, and b2's is 12.5. The ``where`` leaves each group gaps at other snapshots, so
+    adding each group's own mean up would rank b2 first, at 35.0 against 22.08."""
+    # Arrange
+    body = {
+        "expression": f"where(Generator.p_max_pu > 0.45, {_AVAILABLE})",
+        "group_by": ["carrier", "bus"],
+    }
+    plans = _record_statements(monkeypatch)
+
+    # Act
+    in_storage = _answer(inputs, body)
+    reductions = [_read_over_time(plan) for plan in plans]
+    _reduce_every_new_plan_in_the_caller(monkeypatch)
+    in_the_caller = _answer_in_storage(inputs, body, monkeypatch)
+
+    # Assert
+    assert reductions == ["mean"]
+    assert in_storage["keys"][1]["values"] == ["b1", "b2"]
     assert in_storage["keys"] == in_the_caller["keys"]
     _assert_same_series(in_storage, in_the_caller)
 

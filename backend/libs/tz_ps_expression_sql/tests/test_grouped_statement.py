@@ -10,7 +10,7 @@ number, 0.8, at every timestep.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -26,7 +26,7 @@ from tz_ps_expressions import parse_derived_value
 from tz_ps_models import DivisionByZeroError
 
 from . import conftest
-from .conftest import CARRIER_BY_GENERATOR, BothPaths, ConformanceSource
+from .conftest import BUS_BY_GENERATOR, CARRIER_BY_GENERATOR, BothPaths, ConformanceSource
 
 if TYPE_CHECKING:
     import duckdb
@@ -766,3 +766,103 @@ def test_a_division_skips_a_cell_whose_dividend_is_a_gap(
     # Assert
     assert value == pytest.approx(81.75 / 20)
     assert is_held
+
+
+_KEYS = {"carrier": CARRIER_BY_GENERATOR, "bus": BUS_BY_GENERATOR}
+
+type KeyGroups = Sequence[Sequence[int]]
+
+
+def _build_key_codes(plan: AggregatePlan, key: str) -> tuple[list[int], int]:
+    """Each component's value of ``key``, numbered in the order the components first hold
+    it, as a caller numbers the values of a key it ranks."""
+    labels = [_KEYS[key].get(component.name) for component in plan.components]
+    index = {label: position for position, label in enumerate(dict.fromkeys(labels))}
+    return [index[label] for label in labels], len(index)
+
+
+def _shift_groups(rows: list[tuple[Any, ...]], offset: int) -> list[tuple[Any, ...]]:
+    return [(row[0] + offset, *row[1:]) for row in rows]
+
+
+_KEY_GROUP_FORMULAS = [
+    pytest.param("Generator.p_max_pu", id="folded"),
+    pytest.param("Generator.p_max_pu * Generator.marginal_cost", id="folded-static"),
+    pytest.param("Generator[carrier = 'wind'].p_max_pu - 0.5", id="a-selection"),
+    pytest.param("Generator.p_max_pu * 0 * Generator.p_nom_opt", id="a-static-nan"),
+    pytest.param("Generator.p_max_pu * Generator.p", id="not-folded"),
+]
+
+_KEY_GROUP_SHAPES = [
+    ("sum", "sum"),
+    ("sum", "mean"),
+    ("mean", "mean"),
+    ("mean", "sum"),
+    ("max", "mean"),
+    ("min", "sum"),
+]
+
+_KEY_GROUP_CASES = [
+    *(
+        pytest.param(
+            text.values[0], False, aggregate, over_time, id=f"{text.id}-{aggregate}-{over_time}"
+        )
+        for text in _KEY_GROUP_FORMULAS
+        for aggregate, over_time in _KEY_GROUP_SHAPES
+    ),
+    *(
+        pytest.param("Generator.p_max_pu - 0.6", True, "sum", over_time, id=f"split-{over_time}")
+        for over_time in ("sum", "mean")
+    ),
+]
+
+
+@pytest.mark.parametrize(("text", "is_split_by_sign", "aggregate", "over_time"), _KEY_GROUP_CASES)
+def test_each_key_group_answers_what_grouping_by_that_key_alone_answers(
+    text: str,
+    is_split_by_sign: bool,
+    aggregate: str,
+    over_time: str,
+    source: ConformanceSource,
+    connection: duckdb.DuckDBPyConnection,
+) -> None:
+    """Each component is a group, and each value of carrier and of bus is a key group after
+    them. Wind's key group holds g2's series beside g3's static cell, and g3 names no bus."""
+    # Arrange
+    ungrouped = build_aggregate_plan(parse_derived_value(text), source)
+    assert isinstance(ungrouped, AggregatePlan), ungrouped
+    codes, count = _build_codes(ungrouped, "component")
+    by_carrier, carriers = _build_key_codes(ungrouped, "carrier")
+    by_bus, buses = _build_key_codes(ungrouped, "bus")
+    key_groups = [
+        [count + code for code in by_carrier],
+        [count + carriers + code for code in by_bus],
+    ]
+
+    def group(by: Sequence[int], groups: int, ranked: KeyGroups = ()) -> AggregatePlan:
+        return build_grouped_plan(
+            ungrouped,
+            aggregate,
+            by,
+            groups,
+            over_time=over_time,
+            is_split_by_sign=is_split_by_sign,
+            key_groups=ranked,
+        )
+
+    paths = BothPaths(source, connection)
+    expected = sorted(
+        [
+            *paths.read_rows(group(codes, count)),
+            *_shift_groups(paths.read_rows(group(by_carrier, carriers)), count),
+            *_shift_groups(paths.read_rows(group(by_bus, buses)), count + carriers),
+        ]
+    )
+    plan = group(codes, count, key_groups)
+
+    # Act
+    rows = sorted(paths.read_rows(plan))
+
+    # Assert
+    assert [row[:2] for row in rows] == [row[:2] for row in expected]
+    assert [row[2:] for row in rows] == [pytest.approx(row[2:], nan_ok=True) for row in expected]
