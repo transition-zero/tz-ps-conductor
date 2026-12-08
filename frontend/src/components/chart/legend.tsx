@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { memo, useId, useMemo, useRef } from "react";
+import { type CSSProperties, memo, useId, useMemo, useRef } from "react";
 import { finiteSum as sum } from "@/components/chart/range";
 import { entryId, useChartStore } from "@/components/chart/store";
 import type { ChartEntry } from "@/components/chart/types";
@@ -16,7 +16,10 @@ export const ChartLegend = memo(function ChartLegend({
 }: {
 	entries: readonly ChartEntry[];
 	pie: boolean;
-	/** A pie's legend scrolls past this height; any other past three rows. */
+	/**
+	 * A pie's legend scrolls past this height; any other past three rows. Drawn whole, a
+	 * pie's legend scrolls only beside its plot, so it never sets the card's height.
+	 */
 	maxHeight?: number;
 	/** Whether a dashed entry's swatch is a dash: true where its line is drawn dashed. */
 	dashes: boolean;
@@ -58,8 +61,18 @@ export const ChartLegend = memo(function ChartLegend({
 	return (
 		<div className="flex min-h-0 flex-col">
 			<ScrollArea
-				className={cn("flex min-h-0 flex-col", !pie && !whole && "max-h-18")}
-				style={pie ? { maxHeight } : undefined}
+				className={cn(
+					"flex min-h-0 flex-col",
+					!pie && !whole && "max-h-18",
+					pie && whole && "@lg/pie:max-h-(--legend-height)",
+				)}
+				style={
+					pie
+						? whole
+							? ({ "--legend-height": `${maxHeight}px` } as CSSProperties)
+							: { maxHeight }
+						: undefined
+				}
 			>
 				<div
 					className={cn(
