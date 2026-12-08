@@ -21,7 +21,7 @@ function StartCard({
 			aria-describedby={`${id}-body`}
 			disabled={!onSelect}
 			onClick={onSelect}
-			className="flex min-h-26 w-78 flex-col items-start rounded-xl border bg-card p-4 text-start transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none disabled:opacity-45 disabled:hover:bg-card"
+			className="flex min-h-26 w-78 flex-col items-start rounded-xl border border-transparent bg-card p-4 text-start transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none disabled:opacity-45 disabled:hover:bg-card"
 		>
 			<span className="text-foreground-secondary [&>svg]:size-5">{icon}</span>
 			<span id={`${id}-title`} className="mt-3 text-sm font-semibold">

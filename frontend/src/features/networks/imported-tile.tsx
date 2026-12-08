@@ -59,7 +59,7 @@ export function ImportedTile({ network }: { network: Network }) {
 		<div
 			role="status"
 			aria-labelledby={titleId}
-			className="flex items-start gap-3 rounded-lg border bg-card px-4 py-3.5 text-sm"
+			className="flex items-start gap-3 rounded-lg border border-transparent bg-card px-4 py-3.5 text-sm"
 		>
 			<FileCheck2
 				strokeWidth={1.75}
