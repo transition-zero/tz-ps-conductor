@@ -298,7 +298,6 @@ export function workflowRun(
 		submitted_at: "2026-11-20T09:00:00Z",
 		started_at: "2026-11-20T09:00:01Z",
 		finished_at: null,
-		expires_at: null,
 		...overrides,
 	};
 }
@@ -948,22 +947,8 @@ const NETWORK_HISTORY = {
 	},
 } as const satisfies Record<string, Capabilities["network_history"]>;
 
-const RUN_HISTORY = {
-	latest: {
-		is_available: false,
-		reason: "latest-run-only",
-		detail: "Only the latest run of each workflow is kept, for 30 days.",
-	},
-	every: {
-		is_available: true,
-		reason: "every-run",
-		detail: "Every run of each workflow is kept, for 30 days.",
-	},
-} as const satisfies Record<string, Capabilities["run_history"]>;
-
 export function capabilities(
 	history: keyof typeof NETWORK_HISTORY = "kept",
-	keptRuns: keyof typeof RUN_HISTORY = "latest",
 ): Capabilities {
 	return {
 		network_history: { ...NETWORK_HISTORY[history] },
@@ -972,7 +957,6 @@ export function capabilities(
 			reason: "configured",
 			detail: "This storage keeps the measures each run computes.",
 		},
-		run_history: { ...RUN_HISTORY[keptRuns] },
 		network_files: networkFiles([
 			fileFormat("pypsa-netcdf", { can_export: true }),
 		]),
