@@ -325,12 +325,18 @@ adds its own material without changing `tz_ps_http`, and one with no guide gets 
 
 - A prompt adds the notes for its workflow from the guide of its network's framework: the
   one the caller names for a network not yet built or imported, and the stored network's
-  own for `explain_solve`. An unknown framework, project or network is refused by name.
+  own for `explain_solve`.
+- `build_network_from_csvs` and `import_network_file` refuse an unknown framework by name
+  and do not check the project; the first creates it when it is missing. `explain_solve`
+  reads the project and the network's record to find the framework, and refuses a missing
+  one by name. A stored network on a framework this server does not register renders with
+  no notes, not a refusal.
 - The guide resource serves the whole guide. The instructions hold no framework's notes,
   because a client reads them before it names a network; they send it to the guide of
   the network's framework before it edits, imports or explains one.
-- A prompt is text built in memory: the server fetches nothing to render it, and a client
-  that cannot browse loses only the links.
+- A prompt is text built in memory from the registry and, for `explain_solve`, one read of
+  storage. The server fetches nothing from the web, and a client that cannot browse loses
+  only the links.
 - Left to a later part: a framework adds notes to the three workflows, not a prompt of
   its own. `export_results` still writes only `pypsa-netcdf`, a format named in
   `tz_ps_http`.
