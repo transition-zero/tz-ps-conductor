@@ -42,8 +42,7 @@ type RecordNames =
 			version?: string;
 	  }
 	| { run: string }
-	| { workflowRun: string }
-	| { project: string; workflow: string };
+	| { workflowRun: string };
 
 export function notFoundFrom(error: unknown, names: RecordNames): unknown {
 	const problem = readProblem(error);
@@ -67,11 +66,6 @@ function missingFrom(
 		return slug === "workflow-run-not-found"
 			? { kind: "workflow-run", name: names.workflowRun }
 			: undefined;
-	}
-	if ("workflow" in names) {
-		return slug === "workflow-not-found"
-			? { kind: "workflow", name: names.workflow }
-			: missingFrom(slug, { project: names.project });
 	}
 	if (
 		slug === "version-not-found" &&
@@ -103,7 +97,6 @@ const TITLES = {
 	network: "Network not found",
 	run: "Run not found",
 	"workflow-run": "Workflow run not found",
-	workflow: "Workflow not found",
 	"component-type": "Component type not found",
 	version: "Version not found",
 } as const;

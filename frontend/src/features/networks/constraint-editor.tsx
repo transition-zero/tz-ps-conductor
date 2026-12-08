@@ -64,7 +64,6 @@ const BOX =
 
 export function ConstraintEditor({
 	id,
-	framework,
 	network,
 	mode = "constraint",
 	vocabulary,
@@ -79,10 +78,7 @@ export function ConstraintEditor({
 	"aria-describedby": describedBy,
 }: {
 	id: string;
-	framework: string;
-	// The network whose components complete a value. A workflow has none at edit time, so
-	// the type and the field complete and the value does not.
-	network?: Network;
+	network: Network;
 	mode?: ExpressionMode;
 	vocabulary: readonly ConstraintQuantity[];
 	value: string;
@@ -108,22 +104,22 @@ export function ConstraintEditor({
 		() => (open ? completionAt(value, cursor) : undefined),
 		[open, value, cursor],
 	);
-	const values = useValues(framework, network, completion);
+	const values = useValues(network, completion);
 	const completedType =
 		completion === undefined || !("type" in completion)
 			? undefined
 			: completion.type;
 	const types = useQuery({
-		...getListFrameworkComponentTypesQueryOptions(framework),
+		...getListFrameworkComponentTypesQueryOptions(network.framework),
 		enabled:
 			completedType !== undefined ||
 			(mode === "derived" && completion?.kind === "type"),
 	});
 	const fields = useQuery(
-		typeFieldsQueryOptions(framework, types.data, completedType),
+		typeFieldsQueryOptions(network.framework, types.data, completedType),
 	).data?.fields;
 	const measures = useQuery({
-		...getGetFrameworkMeasuresQueryOptions(framework),
+		...getGetFrameworkMeasuresQueryOptions(network.framework),
 		enabled: mode === "derived",
 	}).data;
 	const step =
@@ -136,7 +132,7 @@ export function ConstraintEditor({
 			: fields?.find(({ name }) => name === step);
 	const target = step === undefined ? undefined : targetOf(stepField);
 	const targetFields = useQuery(
-		typeFieldsQueryOptions(framework, types.data, target),
+		typeFieldsQueryOptions(network.framework, types.data, target),
 	).data?.fields;
 	const offers = useMemo(
 		() =>
@@ -538,17 +534,13 @@ function attributeOffers(
 // The values the type's components hold for the filter key being completed, read from
 // the type's rows at the network's version.
 function useValues(
-	framework: string,
-	network: Network | undefined,
+	network: Network,
 	completion: Completion | undefined,
 ): string[] {
-	const wanted =
-		completion?.kind === "value" && network !== undefined
-			? completion
-			: undefined;
+	const wanted = completion?.kind === "value" ? completion : undefined;
 	const typeName = wanted?.type;
 	const types = useQuery({
-		...getListFrameworkComponentTypesQueryOptions(framework),
+		...getListFrameworkComponentTypesQueryOptions(network.framework),
 		enabled: wanted !== undefined,
 	});
 	const token = types.data?.items.find(
@@ -556,10 +548,10 @@ function useValues(
 	)?.url_token;
 	const rows = useQuery({
 		...componentRowsQueryOptions(
-			network?.project ?? "",
-			network?.name ?? "",
+			network.project,
+			network.name,
 			token ?? "",
-			network?.version_id ?? undefined,
+			network.version_id ?? undefined,
 		),
 		enabled: token !== undefined,
 	});

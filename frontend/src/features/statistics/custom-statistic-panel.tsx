@@ -535,7 +535,6 @@ function CustomStatisticForm({
 								<FieldControl error={message ?? problems.error} place="top-end">
 									<ConstraintEditor
 										id="derived-value-expression"
-										framework={network.framework}
 										network={network}
 										mode="derived"
 										vocabulary={vocabulary.data?.quantities ?? []}
