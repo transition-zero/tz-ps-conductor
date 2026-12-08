@@ -475,8 +475,9 @@ def test_a_download_that_failed_caches_no_wheel(tmp_path: Path) -> None:
 
 
 def test_a_seeding_that_failed_fails_the_run(tmp_path: Path) -> None:
-    """Whichever side failed, the run proved nothing. The nightly leg that runs it does
-    not hold the release back, so it says so rather than passing."""
+    """Whichever side failed, the run proved nothing. The nightly runs it in a leg its
+    release does not wait on, and release.yml waits on that leg, so the run says so
+    rather than passing."""
     # Act
     run = _run_script(tmp_path, {"FAKE_PROGRAM_EXIT": "1"}, *_work_arguments(tmp_path))
 

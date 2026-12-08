@@ -82,7 +82,8 @@ docker-postgresql-stop:
 # full release instead, when a pre-release is newer. A POSTGRESQL run needs
 # SEED_DATABASE_URL, an empty database as an asyncpg url, which the recipe does not print.
 # backend/tests/test_reading_the_last_release_data.py calls the same script, and the
-# nightly's reads-the-last-release-data job runs those tests.
+# reads-the-last-release-data job of nightly-release.yml and of release.yml runs those
+# tests.
 WORK ?= .context/last-release
 KIND ?= NON_VERSIONED
 RELEASE ?= newest

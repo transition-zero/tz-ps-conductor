@@ -101,10 +101,11 @@ def opened_root(seeded_root: _Seeded, monkeypatch: pytest.MonkeyPatch) -> _Seede
 
 
 def _seed(work: Path, release: str, kind: WarehouseKind, database_url: str | None) -> _Seeded:
-    """A seeding that failed fails these tests, whichever side failed: the nightly runs
-    them in a leg of its own that the release does not wait on, so a night that proved
-    nothing says so rather than passing. The script exits 0 and writes no manifest only
-    for a ``full`` seeding with no second release to read."""
+    """A seeding that failed fails these tests, whichever side failed. The nightly runs
+    them in a leg its release does not wait on, so a night that proved nothing says so
+    rather than passing, and release.yml waits on them, so it publishes nothing. The
+    script exits 0 and writes no manifest only for a ``full`` seeding with no second
+    release to read."""
     command = [str(_SCRIPT), "--work", str(work), "--kind", kind.value, "--release", release]
     if database_url is not None:
         command += ["--database-url", database_url]
