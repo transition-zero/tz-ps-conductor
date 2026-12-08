@@ -108,7 +108,7 @@ msgid "{0, plural, one {# {one}} other {# {many}}}"
 msgstr "{0, plural, one {# {one}} other {# {many}}}"
 
 #. placeholder {0}: counts.buses
-#. placeholder {0}: names.length
+#. placeholder {0}: hover.names.length
 #: src/features/networks/use-imported-summary.ts
 #: src/features/visualisation/map-card.tsx
 msgid "{0, plural, one {# bus} other {# buses}}"
@@ -367,9 +367,9 @@ msgstr "{0} %"
 msgid "{0} added"
 msgstr "{0} added"
 
-#. placeholder {0}: branchName(top.key)
+#. placeholder {0}: branchName(top[0])
 #. placeholder {0}: top[0]
-#. placeholder {1}: formatted(branches, top.key, top.value)
+#. placeholder {1}: formatted(branches, top[0], top[1])
 #. placeholder {1}: formatted(buses, top[0], top[1])
 #: src/features/visualisation/map-card.tsx
 msgid "{0} at {1}"

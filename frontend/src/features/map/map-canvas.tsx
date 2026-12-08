@@ -24,7 +24,11 @@ import type { drawZoom } from "@/features/map/draw-zoom";
 import { INTERACTIVE } from "@/features/map/map-hits";
 import { DOT_STEPS, type MapInk, MapLayers } from "@/features/map/map-layers";
 import type { MapHover } from "@/features/map/map-tooltip";
-import { type MapResults, withResults } from "@/features/map/results";
+import {
+	type MapResults,
+	spreadForResults,
+	withResults,
+} from "@/features/map/results";
 import { minZoomForPaneWidth } from "@/features/map/utils";
 import { useDarkMode } from "@/hooks/use-dark-mode";
 
@@ -145,13 +149,17 @@ export function MapCanvas({
 	const dark = useDarkMode();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: readInk reads the CSS tokens that `dark` switches
 	const ink = useMemo(readInk, [dark]);
-	const shown = useMemo(
-		() => (results ? withResults(drawn, results) : drawn),
-		[drawn, results],
-	);
 	const flow = results?.branches?.flows != null;
 	const dots = flow && results?.dots === true;
 	const held = results !== undefined;
+	const spread = useMemo(
+		() => (held ? spreadForResults(drawn, flow) : drawn),
+		[drawn, held, flow],
+	);
+	const shown = useMemo(
+		() => (results ? withResults(drawn, results, spread) : drawn),
+		[drawn, results, spread],
+	);
 	const layered = useMemo(
 		() => (held ? { flow, dots } : undefined),
 		[held, flow, dots],

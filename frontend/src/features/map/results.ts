@@ -72,15 +72,10 @@ function arrowAt(
 }
 
 /**
- * The drawing with each branch, merged line, bus and bubble given its `colour`, and for
- * Power flow each branch its `flowWidth` and `direction` along its drawing, with one
- * arrow feature at its middle pointing the way power flows. A merged line totals or
- * takes the highest of the branches inside; a bubble the highest bus. Parallel branches
- * are spread apart by the widest result, and a bus's component markers are left out.
+ * What does not change from one step to the next: parallel branches spread apart by the
+ * widest result, and no component markers, which a card has no tooltip for.
  */
-export function withResults(given: Drawn, results: MapResults) {
-	const { branches, buses } = results;
-	const flows = branches?.flows ?? null;
+export function spreadForResults(given: Drawn, flows: boolean): Drawn {
 	// Parallel branches sit PARALLEL_GAP_PX apart for thin lines; spread them so the widest
 	// flows just touch and narrower ones keep a thin gap.
 	const spread = (flows ? FLOW_PX.max : RESULT_PX + 3) / PARALLEL_GAP_PX;
@@ -93,7 +88,7 @@ export function withResults(given: Drawn, results: MapResults) {
 			offsetInPixels: each.properties.offsetInPixels * spread,
 		},
 	});
-	const drawn: Drawn = {
+	return {
 		...given,
 		branches: {
 			...given.branches,
@@ -111,7 +106,25 @@ export function withResults(given: Drawn, results: MapResults) {
 				},
 			})),
 		},
+		markers: { ...given.markers, features: [] },
+		ghostMarkers: { ...given.ghostMarkers, features: [] },
 	};
+}
+
+/**
+ * The drawing with each branch, merged line, bus and bubble given its `colour`, and for
+ * Power flow each branch its `flowWidth` and `direction` along its drawing, with one
+ * arrow feature at its middle pointing the way power flows. A merged line totals or
+ * takes the highest of the branches inside; a bubble the highest bus. `drawn` is
+ * `spreadForResults` of `given`, which a caller drawing many steps works out once.
+ */
+export function withResults(
+	given: Drawn,
+	results: MapResults,
+	drawn = spreadForResults(given, results.branches?.flows != null),
+) {
+	const { branches, buses } = results;
+	const flows = branches?.flows ?? null;
 	const arrows: Feature<Point, BranchSymbol>[] = [];
 	const flowing = new Set<string>();
 	const legsSeen = new Map<string, number>();
@@ -201,9 +214,6 @@ export function withResults(given: Drawn, results: MapResults) {
 				});
 	return {
 		...drawn,
-		// A card has no tooltip for a bus's components, so their markers would be noise.
-		markers: { ...drawn.markers, features: [] },
-		ghostMarkers: { ...drawn.ghostMarkers, features: [] },
 		branches: collection(
 			drawn.branches.features.map((line) =>
 				line.properties.type === "line"

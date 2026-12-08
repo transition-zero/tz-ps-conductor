@@ -700,8 +700,8 @@ function VisualisationTabCharts({
 		...(solved ? [] : results),
 	].filter((read) => read.isError);
 	const add = (kind: CardContent["kind"]) => edit(NEW_CARD, { kind });
-	// Gated as the Map tab is: a framework that declares no buses has nothing to draw.
-	// Map waits for the framework's types, and is refused where they declare no buses.
+	// Gated as the Map tab is: Map waits for the framework's types, and is refused where
+	// they declare no buses.
 	const refusedKinds = !summaries.data
 		? { map: t`Checking whether this network has buses…` }
 		: summaries.data.items.some(({ url_token }) => url_token === "buses")

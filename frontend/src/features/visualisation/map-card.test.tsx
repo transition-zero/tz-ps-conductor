@@ -17,10 +17,11 @@ import { AddCardMenu } from "@/features/visualisation/add-card-menu";
 import type { CustomiseCatalogue } from "@/features/visualisation/customise";
 import { MapCard } from "@/features/visualisation/map-card";
 import { MapSettings } from "@/features/visualisation/map-settings";
-import type {
-	BranchView,
-	BusView,
-	MapCard as MapCardContent,
+import {
+	BRANCH_VIEWS,
+	type BranchView,
+	type BusView,
+	type MapCard as MapCardContent,
 } from "@/features/visualisation/model";
 import { PageFilterContext } from "@/features/visualisation/use-page-filter";
 import { CALLIOPE, field, PYPSA } from "@/test/components";
@@ -245,7 +246,7 @@ describe("each map view reads the issue's expressions, grouped as it plays or no
 	];
 	test.each(views)("%s", async (view, expression, groupBy) => {
 		// Arrange
-		const branch = MAP_BRANCH_VIEWS.has(view);
+		const branch = (BRANCH_VIEWS as readonly string[]).includes(view);
 		const type =
 			view === "generation" || view === "installed-capacity"
 				? "Generator"
@@ -277,15 +278,6 @@ describe("each map view reads the issue's expressions, grouped as it plays or no
 		});
 	});
 });
-
-const MAP_BRANCH_VIEWS = new Set<string>([
-	"power-flow",
-	"peak-loading",
-	"average-loading",
-	"hours-at-limit",
-	"energy-moved",
-	"capacity-added",
-]);
 
 test("power flow reads loading and flow for lines and links, each once for the window", async () => {
 	// Act
