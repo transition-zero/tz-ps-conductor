@@ -18,6 +18,7 @@ from tz_ps_datawarehouse import (
     ComponentsChange,
     ConstraintsChange,
     DerivedValuesChange,
+    ExpressionAggregate,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
     ProjectAlreadyExistsError,
@@ -29,6 +30,7 @@ from tz_ps_datawarehouse import (
     StepSave,
     TimestepsChange,
     VersionConflictError,
+    VersionNotFoundError,
     Warehouse,
     build_held_aggregate_reader,
 )
@@ -965,19 +967,26 @@ class Project:
                 held,
                 record.framework_name,
                 values,
-                self._build_aggregate_reader(key, record.version.version_id),
+                self._build_aggregate_reader(record),
                 self._projects.read_limits,
             ),
         )
 
-    def _build_aggregate_reader(self, key: NetworkKey, version_id: VersionId) -> ReadCells:
-        """``version_id`` must be the id of the document the caller read, so that the
-        values and the formula come from one version whatever a save does meanwhile."""
-        return lambda plan: (
-            self._warehouse.networks.read_expression_aggregate(
-                key, plan, version_id=version_id
-            ).cells
+    def _build_aggregate_reader(self, record: NetworkRecord) -> ReadCells:
+        return lambda plan: self._read_aggregate_of(record, plan).cells
+
+    def _read_aggregate_of(self, record: NetworkRecord, plan: AggregatePlan) -> ExpressionAggregate:
+        """``record`` is the document the caller read, so the values and the formula come
+        from one version whatever a save does meanwhile. On PostgreSQL a network deleted and
+        created again under its name reuses its version ids, so ``created_at`` tells the two
+        networks apart."""
+        version_id = record.version.version_id
+        found = self._warehouse.networks.read_expression_aggregate(
+            record.key, plan, version_id=version_id
         )
+        if found.record.created_at != record.created_at:
+            raise VersionNotFoundError(record.key, version_id)
+        return found
 
     def read_grouped_values(
         self, name: str, query: ValueQuery, *, version_id: VersionId | None = None
@@ -1022,12 +1031,8 @@ class Project:
         """Reads the version the plan was made on, whatever a save does meanwhile. Raises
         InvalidFormulaError for a division by zero and QueryTooLargeError for a statement
         DuckDB cannot fit."""
-        record = planned.record
         return read_grouped_values(
-            planned,
-            lambda plan: self._warehouse.networks.read_expression_aggregate(
-                record.key, plan, version_id=record.version.version_id
-            ),
+            planned, lambda plan: self._read_aggregate_of(planned.record, plan)
         )
 
     def read_reference_preview(
@@ -1067,7 +1072,7 @@ class Project:
             self._build_version_values(stored),
             record.framework_name,
             limit,
-            self._build_aggregate_reader(key, record.version.version_id),
+            self._build_aggregate_reader(record),
             self._projects.read_limits,
         )
         return ReferencePreview(
