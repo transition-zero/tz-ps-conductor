@@ -197,9 +197,10 @@ _ENTRY_POINT_GROUPS = (
 )
 
 _SHARED = "a shared package does not know about frameworks"
+_APP = "the app imports no framework itself"
 _FRAMEWORK_BLIND_CONTRACTS = (
     _SHARED,
-    "the app imports no framework itself",
+    _APP,
     "tz_ps_durable_runner may only depend on tz_ps_models, tz_ps_ports, and tz_ps_datawarehouse",
 )
 
@@ -268,6 +269,13 @@ def test_every_package_that_is_no_framework_s_is_in_the_shared_contract() -> Non
     assert set(contract["source_modules"]) == (
         set(config["root_packages"]) - frameworks - _NOT_SHARED
     )
+
+
+@pytest.mark.parametrize("name", [_SHARED, _APP])
+def test_the_shared_packages_and_the_app_may_not_import_a_framework_s_runtime(name: str) -> None:
+    contract = next(c for c in _import_linter_config()["contracts"] if c["name"] == name)
+
+    assert {"pypsa", "calliope", "linopy"} <= set(contract["forbidden_modules"])
 
 
 def _imports_module(path: Path, module: str) -> bool:

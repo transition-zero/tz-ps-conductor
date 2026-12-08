@@ -35,20 +35,20 @@ _NAME = re.compile(
 _WORD = re.compile(
     r"(?:^|_)(bus\d?|buses|carriers?|generators?|storage_units?|transformers?|tech_nodes?|techs?"
     r"|(?:marginal|capital|overnight)_cost|marginal_price|flow_(?:cap|in|out)"
-    r"|[pse]_nom|[pse]_(?:min|max)_pu)(?=_|$)"
+    r"|(?:[pse]_)?nom|(?:[pse]_)?(?:min|max)_pu|[pq]_set)(?=_|$)"
     r"|^(line_types?|global_constraint)$"
-    r"|^(_nom|_pu|_opt|_extendable|_(?:min|max)_pu|_nom_(?:opt|extendable|min|max))$"
+    r"|^(_pu|_opt|_extendable)$"
 )
 
 # Looked for inside a longer text, so only what is never English.
 _PART = re.compile(
     r"\b(?:StorageUnit|LineType|TransformerType|GlobalConstraint|TechNode|bus\d"
-    r"|(?:marginal|capital|overnight)_cost|marginal_price|flow_cap|[pse]_nom|[pse]_(?:min|max)_pu"
+    r"|(?:marginal|capital|overnight)_cost|marginal_price|flow_cap|[pse]_nom|[pse]_(?:min|max)_pu|[pq]_set"
     r"|(?:Bus|Generator|Carrier|Link|buses|generators|carriers|links)\.[a-z]\w*)(?![a-z])"
 )
 
-# Python's own type.
-_EVERYONES = {"Generator"}
+# Python's own types, unless a class here takes the name.
+_EVERYONES = {"Generator", "AsyncGenerator"}
 
 _WAREHOUSE = "libs/tz_ps_datawarehouse/src/tz_ps_datawarehouse/adapters/outbound"
 _HTTP = "libs/tz_ps_http/src/tz_ps_http"
@@ -92,6 +92,7 @@ _ALLOWED: dict[str, dict[str, str]] = {
         "generator": _LEAK,
         "Generator.p_nom": _LEAK,
         "StorageUnit.p_nom * StorageUnit.max_hours": _LEAK,
+        "Load.p_set": _LEAK,
     },
     f"{_HTTP}/mcp/edit_tools.py": {"bus": _LEAK, "generator": _LEAK, "generators": _LEAK},
     f"{_HTTP}/mcp/export_tools.py": {"pypsa-netcdf": _LEAK, "a PyPSA NetCDF file": _LEAK},
@@ -122,7 +123,8 @@ def _find_in_text(text: str, allowed: dict[str, str]) -> set[str]:
     if re.fullmatch(r"\w+", text):
         return _find_in_identifier(text)
     found = set(_NAME.findall(text)) | set(_PART.findall(text))
-    for _, code in re.findall(r"(`+)([^`]+)\1", text):
+    codes = [text] if re.fullmatch(r"\S+", text) else re.findall(r"`+([^`]+)`+", text)
+    for code in codes:
         for name in re.findall(r"\w+", code):
             found |= _find_in_identifier(name)
     return found
@@ -137,7 +139,7 @@ def _is_registered_with_mcp(node: ast.AST) -> TypeGuard[ast.FunctionDef | ast.As
     )
 
 
-def _find_in_code(
+def _iterate_in_code(
     tree: ast.AST, allowed: dict[str, str], *, is_mcp: bool = False
 ) -> Iterator[tuple[int, str]]:
     """A docstring may name a framework as an example, except one that the MCP server may send
@@ -156,7 +158,9 @@ def _find_in_code(
         else:
             for field in ("id", "attr", "arg", "name", "asname"):
                 name = getattr(node, field, None)
-                if isinstance(name, str) and name not in _EVERYONES:
+                if isinstance(name, str) and (
+                    isinstance(node, ast.ClassDef) or name not in _EVERYONES
+                ):
                     found |= _find_in_identifier(name)
         for word in sorted(found):
             yield getattr(node, "lineno", 0), word
@@ -174,13 +178,13 @@ def _iterate_json_texts(value: object) -> Iterator[str]:
                 yield from _iterate_json_texts(held)
 
 
-def _find_in_file(path: Path, relative: str) -> Iterator[tuple[int, str]]:
+def _iterate_in_file(path: Path, relative: str) -> Iterator[tuple[int, str]]:
     allowed = _ALLOWED.get(relative, {})
     for name in _NAME.findall(relative):
         yield 0, name
     text = path.read_text(encoding="utf-8")
     if path.suffix == ".py":
-        yield from _find_in_code(ast.parse(text), allowed, is_mcp="/mcp/" in relative)
+        yield from _iterate_in_code(ast.parse(text), allowed, is_mcp="/mcp/" in relative)
         return
     for held in _iterate_json_texts(json.loads(text)):
         for word in sorted(_find_in_text(held, allowed)):
@@ -191,7 +195,7 @@ def _list_leaks(path: Path) -> list[str]:
     relative = path.relative_to(BACKEND).as_posix()
     return [
         f"{relative}:{line}: {word}"
-        for line, word in _find_in_file(path, relative)
+        for line, word in _iterate_in_file(path, relative)
         if word not in _ALLOWED.get(relative, {})
     ]
 
@@ -232,9 +236,13 @@ def test_every_exception_is_still_needed(
         ('key = "bus"', ["bus"]),
         ('key = "Generator"', ["generator"]),
         ('switch = f"{capacity}_extendable"', ["_extendable"]),
-        ('limit = f"{quantity}_max_pu"', ["_max_pu"]),
-        ('solved = f"{quantity}_nom_opt"', ["_nom_opt"]),
+        ('limit = f"{quantity}_max_pu"', ["max_pu"]),
+        ('solved = f"{quantity}_nom_opt"', ["nom"]),
+        ("limit = capacity_max_pu", ["max_pu"]),
         ('kind = "GlobalConstraint"', ["global_constraint"]),
+        ('kind = "LineType"', ["line_type"]),
+        ('formula = "supply(Generator)"', ["generator"]),
+        ('url = "/generators"', ["generators"]),
         ('source = "linopy"', ["linopy"]),
         ('help = "Group by ``bus`` or ``zone``."', ["bus"]),
         ('help = "Use `supply(Generator)`."', ["generator"]),
@@ -253,26 +261,29 @@ def test_every_exception_is_still_needed(
         ('@server.resource("a://b")\ndef build():\n    """As PyPSA does."""', ["PyPSA"]),
         ("flow_index = is_extendable", []),
         ("def build() -> Generator[str]: ...", []),
+        ("from collections.abc import AsyncGenerator", []),
+        ("class Generator: pass", ["generator"]),
     ],
 )
 def test_the_scan_finds_a_framework_s_name_or_words(code: str, found: list[str]) -> None:
-    assert [word for _, word in _find_in_code(ast.parse(code), {})] == found
+    assert [word for _, word in _iterate_in_code(ast.parse(code), {})] == found
 
 
-@pytest.mark.parametrize(("is_mcp", "found"), [(True, ["PyPSA"]), (False, [])])
-def test_the_scan_reads_a_class_docstring_only_where_mcp_may_serve_it(
-    is_mcp: bool, found: list[str]
+@pytest.mark.parametrize(("relative", "found"), [("src/mcp/a.py", ["PyPSA"]), ("src/a.py", [])])
+def test_the_scan_reads_a_class_docstring_only_under_mcp(
+    tmp_path: Path, relative: str, found: list[str]
 ) -> None:
-    tree = ast.parse('class Span:\n    """As PyPSA does."""')
+    path = tmp_path / "a.py"
+    path.write_text('class Span:\n    """As PyPSA does."""', encoding="utf-8")
 
-    assert [word for _, word in _find_in_code(tree, {}, is_mcp=is_mcp)] == found
+    assert [word for _, word in _iterate_in_file(path, relative)] == found
 
 
 def test_the_scan_reads_a_file_s_name(tmp_path: Path) -> None:
     path = tmp_path / "pypsa_reader.py"
     path.touch()
 
-    assert list(_find_in_file(path, "src/pypsa_reader.py")) == [(0, "pypsa")]
+    assert list(_iterate_in_file(path, "src/pypsa_reader.py")) == [(0, "pypsa")]
 
 
 def test_an_allowed_phrase_leaves_the_rest_of_its_text_scanned() -> None:
