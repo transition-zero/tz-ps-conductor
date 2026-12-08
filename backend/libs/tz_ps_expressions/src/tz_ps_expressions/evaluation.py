@@ -501,10 +501,9 @@ class _Calculation:
         return once if once.any() else None
 
     def _build_weighting(self, *, is_money: bool) -> Weighting:
-        name = (
-            self._framework.money_weighting_name if is_money else self._source.energy_weighting_name
-        )
-        return Weighting(name, self._source.build_snapshot_weighting(name), is_money)
+        source = self._source
+        name = source.framework.money_weighting_name if is_money else source.energy_weighting_name
+        return Weighting(name, source.build_snapshot_weighting(name), is_money)
 
     def _read_energy(self, name: str, selection: Selection | None) -> Cells:
         """The measure summed over time, a component holding none of it a gap."""
