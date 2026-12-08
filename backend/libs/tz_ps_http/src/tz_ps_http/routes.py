@@ -142,7 +142,7 @@ from tz_ps_workflow import (
     StepPackageBrokenError,
     StoredModuleChangedError,
     StoredModuleNotFoundError,
-    build_run_handle,
+    WorkflowRunHandles,
     list_saved_versions_in,
 )
 from tz_ps_workflow.graph import (
@@ -356,6 +356,19 @@ WorkflowRunStoreDep = Annotated[WorkflowRunStore, Depends(get_workflow_run_store
 ObjectStoreDep = Annotated[ObjectStore, Depends(get_object_store_dependency)]
 
 
+def build_workflow_run_handles_dependency(
+    store: WorkflowRunStoreDep,
+    object_store: ObjectStoreDep,
+    projects: ProjectsDep,
+) -> WorkflowRunHandles:
+    return WorkflowRunHandles(store, object_store, projects, read_takeover_seconds())
+
+
+WorkflowRunHandlesDep = Annotated[
+    WorkflowRunHandles, Depends(build_workflow_run_handles_dependency)
+]
+
+
 def build_network_imports_dependency(
     projects: ProjectsDep,
     store: ImportStoreDep,
@@ -375,7 +388,6 @@ def build_network_exports_dependency(executor: ExportExecutorDep) -> NetworkExpo
 
 NetworkExportsDep = Annotated[NetworkExports, Depends(build_network_exports_dependency)]
 MaxImportBytes = Annotated[int, Depends(read_max_import_bytes)]
-TakeoverSeconds = Annotated[float, Depends(read_takeover_seconds)]
 LiveEvaluationLimitsDep = Annotated[LiveEvaluationLimits, Depends(read_live_evaluation_limits)]
 CheckReleases = Annotated[bool, Depends(read_check_releases)]
 VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
@@ -4830,12 +4842,9 @@ def get_workflow_run(
 def cancel_workflow_run(
     run_id: WorkflowRunIdSegment,
     store: WorkflowRunStoreDep,
-    object_store: ObjectStoreDep,
-    projects: ProjectsDep,
-    takeover_seconds: TakeoverSeconds,
+    handles: WorkflowRunHandlesDep,
 ) -> schemas.WorkflowRun:
-    run = build_run_handle(store.get(run_id), store, object_store, projects, takeover_seconds)
-    run.cancel()
+    handles.get(run_id).cancel()
     return build_workflow_run_resource(store.get(run_id))
 
 
@@ -4940,13 +4949,10 @@ def list_workflow_run_nodes(
 )
 def get_workflow_run_step_preview(
     run_id: WorkflowRunIdSegment,
-    store: WorkflowRunStoreDep,
-    object_store: ObjectStoreDep,
-    projects: ProjectsDep,
-    takeover_seconds: TakeoverSeconds,
+    handles: WorkflowRunHandlesDep,
     step: StepKeyQuery,
 ) -> schemas.StepPreview:
-    run = build_run_handle(store.get(run_id), store, object_store, projects, takeover_seconds)
+    run = handles.get(run_id)
     with _validate_readable_run():
         return _build_step_preview(run.get_step_preview(step))
 
@@ -4972,14 +4978,11 @@ def get_workflow_run_step_preview(
 )
 def save_workflow_run_step_output(
     run_id: WorkflowRunIdSegment,
-    store: WorkflowRunStoreDep,
-    object_store: ObjectStoreDep,
-    projects: ProjectsDep,
-    takeover_seconds: TakeoverSeconds,
+    handles: WorkflowRunHandlesDep,
     response: Response,
     body: schemas.SaveStepOutputRequest,
 ) -> schemas.NetworkReference:
-    run = build_run_handle(store.get(run_id), store, object_store, projects, takeover_seconds)
+    run = handles.get(run_id)
     with _validate_readable_run():
         saved = run.save_step_output(
             body.step_key,
