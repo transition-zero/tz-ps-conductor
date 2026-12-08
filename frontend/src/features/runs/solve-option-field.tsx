@@ -72,7 +72,7 @@ export function SolveOptionField({
 					orientation="horizontal"
 					data-invalid={isInvalid}
 					data-disabled={disabled}
-					className="items-center gap-2"
+					className="flex-wrap items-center gap-x-2 gap-y-0.5"
 				>
 					<Checkbox
 						id={id}
@@ -84,17 +84,15 @@ export function SolveOptionField({
 						aria-invalid={isInvalid}
 						aria-describedby={describedBy}
 					/>
-					<FieldLabel
-						id={`${id}-label`}
-						htmlFor={id}
-						className="flex-none font-normal"
-					>
+					<FieldLabel id={`${id}-label`} htmlFor={id} className="font-normal">
 						{label}
 					</FieldLabel>
-					<span className="ms-auto min-w-0 truncate font-mono text-foreground-faint text-xs">
-						{option.name}
+					<span className="ms-auto flex min-w-0 items-center gap-1">
+						<span className="break-all font-mono text-foreground-faint text-xs">
+							{option.name}
+						</span>
+						{help}
 					</span>
-					{help}
 				</Field>
 				{error}
 				{note}

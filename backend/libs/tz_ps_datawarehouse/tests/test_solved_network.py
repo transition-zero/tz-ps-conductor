@@ -375,6 +375,34 @@ class TestWritingASolvedNetworkThatTakesItsChangedInputs:
         document = read_topology(target)
         assert (document["status"], document["metadata"]) == ("succeeded", {OBJECTIVE: 1500.0})
 
+    def test_an_output_constant_of_a_solve_naming_no_framework_is_kept(
+        self,
+        parent: NetworkHandover,
+        target: NetworkHandover,
+        store: InMemoryObjectStore,
+        writer: SolvedNetworkWriter,
+    ) -> None:
+        # Arrange
+        dispatch = Parameter(attribute="p", values=(5.0,), value_kind=ValueKind.CONSTANT)
+        solved = write_solved_handover(
+            _handover(store, "handover/job-1/1/output"),
+            metadata={OBJECTIVE: 1500.0},
+            timesteps=TIMESTEPS,
+            statics=[
+                {
+                    "component_type": "generator",
+                    "component_name": "gas",
+                    **dispatch.model_dump(mode="json"),
+                }
+            ],
+        )
+
+        # Act
+        writer.write_solved_network(parent, solved, target, takes_changed_inputs=True)
+
+        # Assert
+        assert _list_parameters(target)["p"]["values"] == [5.0]
+
     def test_without_the_flag_the_target_keeps_the_parent_s_input(
         self,
         parent: NetworkHandover,

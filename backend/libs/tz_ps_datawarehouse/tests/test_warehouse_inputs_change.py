@@ -342,12 +342,13 @@ def _solve(
     count: int,
     *,
     takes_changed_inputs: bool,
+    framework_name: str = FRAMEWORK,
 ) -> VersionId:
     """What a solve that fixed its optima writes: two changed inputs of ``gas`` beside its
     results, an output series and an output constant."""
     solved = build_solved_handover(
         {"p_max_pu": _ramp(count, 0.5), "p": _ramp(count, 9.0)},
-        framework_name=FRAMEWORK,
+        framework_name=framework_name,
         status=NetworkStatus.SUCCEEDED,
         metadata={"objective": 1.0},
         statics=[_constant("gas", "p_nom", 80.0), _constant("gas", "p_nom_opt", 99.0)],
@@ -414,6 +415,18 @@ class TestASolveTakingItsChangedInputs:
         # Assert
         kept = _values_of(warehouse.get_version(KEY, version_id=version_id).network, "wind")
         assert kept == {"p_max_pu": _ramp(count, 1.0), "p_nom": (50.0,)}
+
+    def test_a_solve_naming_no_framework_keeps_its_output_constant_beside_its_inputs(
+        self, warehouse: NetworkWarehouse, build_solved_handover: Callable[..., Any], count: int
+    ) -> None:
+        # Act
+        version_id = _solve(
+            warehouse, build_solved_handover, count, takes_changed_inputs=True, framework_name=""
+        )
+
+        # Assert
+        gas = _values_of(warehouse.get_version(KEY, version_id=version_id).network, "gas")
+        assert (gas["p_nom"], gas["p_nom_opt"]) == ((80.0,), (99.0,))
 
     def test_without_the_flag_a_changed_constant_input_is_not_taken(
         self, warehouse: NetworkWarehouse, build_solved_handover: Callable[..., Any], count: int

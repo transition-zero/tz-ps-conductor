@@ -5160,12 +5160,9 @@ msgid "Fit to the network's timesteps"
 msgstr "Fit to the network's timesteps"
 
 #: src/features/solve/run-card.tsx
-msgid "Fix optimal {last}"
-msgstr "Fix optimal {last}"
-
-#: src/features/solve/run-card.tsx
-msgid "Fix optimal {others} and {last}"
-msgstr "Fix optimal {others} and {last}"
+msgctxt "the kinds of input a run's fixes changed"
+msgid "Fix optimal {kinds}"
+msgstr "Fix optimal {kinds}"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Fix the series cells that are not numbers to save."

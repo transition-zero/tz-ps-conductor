@@ -44,6 +44,7 @@ from tz_ps_models import (
     build_fix_applied_key,
 )
 from tz_ps_models.expressions import AttributeKind
+from tz_ps_models.values import MetadataValue
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import (
     FailureReason,
@@ -72,11 +73,11 @@ TIMESTEPS = ("t0", "t1", "t2")
 _CAPABLE = frozenset({"p", "p_max_pu", "p_nom"})
 
 
-def _build_fix_option(name: str) -> SolveOption:
+def _build_fix_option(name: str, *, default: bool = False) -> SolveOption:
     return SolveOption(
         name=name,
         value_type=SolveOptionType.BOOLEAN,
-        default=False,
+        default=default,
         description="Fixes once the solve succeeds.",
         writes_inputs=True,
     )
@@ -87,6 +88,16 @@ _SOLVE_OPTIONS = SolveOptions(
         _build_fix_option("fix_capacities"),
         _build_fix_option("fix_dispatch"),
         _build_fix_option("fix_nothing"),
+        _build_fix_option("fix_flagged"),
+        _build_fix_option("fix_unnamed"),
+        _build_fix_option("fix_blank"),
+        _build_fix_option("fix_broken"),
+        _build_fix_option("fix_padded"),
+        SolveOption(
+            name="record_unticked",
+            value_type=SolveOptionType.BOOLEAN,
+            description="Records the dispatch fixed while its fix is not ticked.",
+        ),
         SolveOption(
             name="note",
             value_type=SolveOptionType.BOOLEAN,
@@ -100,13 +111,29 @@ _SOLVE_OPTIONS = SolveOptions(
     )
 )
 
-_FIXED_BY_OPTION = {"fix_capacities": "capacities", "fix_dispatch": "dispatch", "note": "notes"}
-"""What the solver records it fixed for each option ticked; ``fix_nothing`` changed
-nothing, so it records nothing."""
+_FIXED_BY_OPTION: dict[str, MetadataValue] = {
+    "fix_capacities": "capacities",
+    "fix_dispatch": "dispatch",
+    "note": "notes",
+    "fix_flagged": True,
+    "fix_unnamed": "",
+    "fix_blank": "   ",
+    "fix_broken": "capacities\nand more",
+    "fix_padded": " dispatch\n",
+}
+"""What the solver records it fixed for each option ticked, by default or by name;
+``fix_nothing`` changed nothing, so it records nothing, and ``fix_flagged``,
+``fix_unnamed``, ``fix_blank`` and ``fix_broken`` record no noun a title can carry."""
 
 _METHODS = (
     RunMethod(
         name="solve", label="Solve", description="Solves the network.", options=_SOLVE_OPTIONS
+    ),
+    RunMethod(
+        name="plan",
+        label="Plan",
+        description="Solves the network and fixes its capacities unless told not to.",
+        options=SolveOptions(options=(_build_fix_option("fix_capacities", default=True),)),
     ),
     RunMethod(
         name="fix",
@@ -185,11 +212,19 @@ class _FixingSolver:
         if request.params.get("infeasible"):
             raise SolveError(FailureReason.INFEASIBLE, detail="no feasible dispatch")
         if request.method != "fix":
+            declared = {
+                option.name: option.default
+                for method in _METHODS
+                if method.name == request.method
+                for option in method.options.options
+            }
             recorded = {
                 build_fix_applied_key(option): fixed
                 for option, fixed in _FIXED_BY_OPTION.items()
-                if request.params.get(option)
+                if request.params.get(option, declared.get(option))
             }
+            if request.params.get("record_unticked"):
+                recorded[build_fix_applied_key("fix_dispatch")] = "dispatch"
             return write_solved_handover(
                 request.output_handover,
                 metadata={OBJECTIVE: 1.0, **recorded},
@@ -401,8 +436,26 @@ def test_a_solve_that_fixed_its_capacities_writes_its_changed_inputs_beside_its_
 
 @pytest.mark.parametrize(
     "params",
-    [{}, {"fix_nothing": True}, {"note": True}],
-    ids=["unticked", "a-fix-that-changed-nothing", "a-record-of-no-fix-option"],
+    [
+        {},
+        {"fix_nothing": True},
+        {"note": True},
+        {"fix_flagged": True},
+        {"fix_unnamed": True},
+        {"fix_blank": True},
+        {"fix_broken": True},
+        {"record_unticked": True},
+    ],
+    ids=[
+        "unticked",
+        "a-fix-that-changed-nothing",
+        "a-record-of-no-fix-option",
+        "a-record-that-is-not-text",
+        "an-empty-record",
+        "a-blank-record",
+        "a-record-across-two-lines",
+        "a-record-of-an-unticked-fix",
+    ],
 )
 def test_a_solve_writes_only_its_results_unless_its_solver_recorded_a_fix_of_a_fix_option(
     runner: Runner, params: dict[str, Any]
@@ -429,8 +482,27 @@ def test_a_solve_writes_only_its_results_unless_its_solver_recorded_a_fix_of_a_f
         ({"fix_capacities": True, "fix_nothing": True}, "Solve run of v1, capacities fixed"),
         ({"fix_nothing": True}, "Solve run of v1"),
         ({"fix_capacities": True, "infeasible": True}, "Solve run of v1"),
+        ({"fix_capacities": True, "fix_flagged": True}, "Solve run of v1, capacities fixed"),
+        ({"fix_unnamed": True}, "Solve run of v1"),
+        ({"fix_broken": True}, "Solve run of v1"),
+        ({"fix_padded": True}, "Solve run of v1, dispatch fixed"),
+        (
+            {"fix_capacities": True, "record_unticked": True},
+            "Solve run of v1, capacities fixed",
+        ),
     ],
-    ids=["one-fix", "two-fixes", "a-fix-that-changed-nothing", "no-fix", "a-failed-run"],
+    ids=[
+        "one-fix",
+        "two-fixes",
+        "a-fix-that-changed-nothing",
+        "no-fix",
+        "a-failed-run",
+        "a-record-that-is-not-text",
+        "an-empty-record",
+        "a-record-across-two-lines",
+        "a-record-with-spaces-around-it",
+        "a-record-of-an-unticked-fix",
+    ],
 )
 def test_a_solve_s_version_is_titled_with_the_fixes_its_solver_recorded(
     runner: Runner, warehouse_kind: WarehouseKind, params: dict[str, Any], title: str
@@ -454,4 +526,23 @@ def test_a_failed_solve_with_a_fix_ticked_takes_no_input(runner: Runner) -> None
     assert (written.status, _values_of(written)) == (
         NetworkStatus.INFEASIBLE,
         {"p_max_pu": (1.0, 1.0, 1.0), "p_nom": (50.0,)},
+    )
+
+
+def test_a_fix_ticked_by_default_writes_its_changed_inputs_and_names_its_fix(
+    runner: Runner, warehouse_kind: WarehouseKind
+) -> None:
+    # Act
+    run_id = _run(runner, _store(), "plan")
+
+    # Assert
+    run = runner.get_run(run_id)
+    assert run.output_version_id is not None
+    version = get_warehouse().networks.get_record(KEY, version_id=run.output_version_id).version
+    expected = (
+        "" if warehouse_kind is WarehouseKind.NON_VERSIONED else "Plan run of v1, capacities fixed"
+    )
+    assert (_values_of(_read_output_version(runner, run_id))["p_nom"], version.title) == (
+        (80.0,),
+        expected,
     )
