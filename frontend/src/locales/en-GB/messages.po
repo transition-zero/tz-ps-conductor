@@ -3320,6 +3320,10 @@ msgstr "Charts show the saved version, not your unsaved changes."
 msgid "Check again"
 msgstr "Check again"
 
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Checking whether this network has buses…"
+msgstr "Checking whether this network has buses…"
+
 #: src/features/expressions/expression-problems.tsx
 msgid "Checks out"
 msgstr "Checks out"

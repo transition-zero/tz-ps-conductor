@@ -600,16 +600,17 @@ function VisualisationTabCharts({
 	});
 	const solved = network.results_run_id != null;
 	const access = useDraftAccess();
-	const solve = current && access === "writer" && (
-		<Link
-			to="/projects/$project/networks/$name/solve"
-			params={{ project, name }}
-			className={buttonVariants({ variant: "outline", size: "sm" })}
-		>
-			{t`Solve`}
-		</Link>
-	);
-	// A dashboard only of cards this build does not draw, or of Markdown, reads nothing.
+	const solve =
+		current && access === "writer" ? (
+			<Link
+				to="/projects/$project/networks/$name/solve"
+				params={{ project, name }}
+				className={buttonVariants({ variant: "outline", size: "sm" })}
+			>
+				{t`Solve`}
+			</Link>
+		) : undefined;
+	// A dashboard only of cards this build does not draw, or of Markdown, reads no values.
 	const active =
 		adding !== undefined ||
 		cards.some(({ kind }) => kind !== "unreadable" && kind !== "markdown");
@@ -700,12 +701,12 @@ function VisualisationTabCharts({
 	].filter((read) => read.isError);
 	const add = (kind: CardContent["kind"]) => edit(NEW_CARD, { kind });
 	// Gated as the Map tab is: a framework that declares no buses has nothing to draw.
-	// Map is offered until the framework's types are read and declare no buses.
-	const refusedKinds =
-		summaries.data &&
-		!summaries.data.items.some(({ url_token }) => url_token === "buses")
-			? { map: t`Maps are for PyPSA networks only` }
-			: undefined;
+	// Map waits for the framework's types, and is refused where they declare no buses.
+	const refusedKinds = !summaries.data
+		? { map: t`Checking whether this network has buses…` }
+		: summaries.data.items.some(({ url_token }) => url_token === "buses")
+			? undefined
+			: { map: t`Maps are for PyPSA networks only` };
 	const filterable = framework.toLowerCase() === "pypsa";
 	const pageContext = useMemo(
 		() => ({

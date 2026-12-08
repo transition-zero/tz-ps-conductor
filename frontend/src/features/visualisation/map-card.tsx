@@ -431,6 +431,7 @@ export function MapCard({
 		setRunning(false);
 	}
 	const framed = useRef({
+		window: asked,
 		key: windowKey,
 		resolution: loaded.resolution,
 		bucketed: loaded.bucketed,
@@ -438,6 +439,7 @@ export function MapCard({
 	});
 	if (!holding)
 		framed.current = {
+			window: asked,
 			key: windowKey,
 			resolution: loaded.resolution,
 			bucketed: loaded.bucketed,
@@ -466,9 +468,9 @@ export function MapCard({
 		const timer = setInterval(
 			() =>
 				setStep((held) => {
-					if (held + 1 < stepCount) return held + 1;
-					setRunning(false);
-					return held;
+					const next = Math.min(held + 1, stepCount - 1);
+					if (next === stepCount - 1) setRunning(false);
+					return next;
 				}),
 			STEP_MS,
 		);
@@ -486,7 +488,16 @@ export function MapCard({
 			return values;
 		};
 		const colour = (scale: Scale | null) => (value: number) =>
-			rampColour(dark, scale ? scaled(scale, value) : 0);
+			rampColour(
+				dark,
+				!scale
+					? 0
+					: scale.low === scale.high
+						? value > scale.high
+							? 1
+							: 0
+						: scaled(scale, value),
+			);
 		// Each bus colour draws an image of its own, so buses take one of a few colours.
 		const busColour = (scale: Scale | null) => (value: number) =>
 			rampColour(
@@ -528,7 +539,7 @@ export function MapCard({
 		: [branchData, busData]
 				.flatMap((data) => (data ? [valueName(i18n, data.value)] : []))
 				.join(" · ");
-	const windowText = formatWindow(i18n, period, asked);
+	const windowText = formatWindow(i18n, period, framed.current.window);
 	const caption = playing
 		? `${what} · ${stepWords[resolution]}`
 		: branchData || busData
@@ -1121,6 +1132,7 @@ function MapCardTimeline({
 					variant="outline"
 					size="icon"
 					aria-label={running ? t`Pause` : t`Play`}
+					disabled={steps < 2}
 					onClick={onRun}
 				>
 					{running ? <PauseIcon /> : <PlayIcon />}
@@ -1255,11 +1267,11 @@ function MapCardTooltip({
 			} else if (value != null) {
 				rows.push([valueLabel(branches), formatted(branches, key, value)]);
 			} else if (flowView && rating != null && rating > 0) {
-				const limits = [
-					at(branches.limits.get(key), step),
-					...(type === "link" ? [at(branches.backward.get(key), step)] : []),
-				];
-				if (limits.every((limit) => limit == null))
+				const limit =
+					type === "link" && flow != null && flow < 0
+						? at(branches.backward.get(key), step)
+						: at(branches.limits.get(key), step);
+				if (limit == null)
 					rows.push([valueLabel(branches), t`No usable capacity at this step`]);
 			}
 			if (flowView && flow != null && rating !== 0) {
@@ -1347,7 +1359,7 @@ function MapCardTooltip({
 			rows.push([valueLabel(buses), formatted(buses, top[0], top[1])]);
 		}
 		const token = TYPE_TOKENS[busesType ?? ""];
-		if (token && network) {
+		if (top && token && network) {
 			const count = network.ports[token].filter(({ buses: held }) =>
 				held.includes(heading),
 			).length;

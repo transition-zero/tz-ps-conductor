@@ -182,6 +182,7 @@ export function withResults(drawn: Drawn, results: MapResults) {
 				const at = drawn.primaryLegs.get(link.properties.name);
 				if (at === undefined) return [link];
 				const key = `link ${link.properties.name}`;
+				if (branches?.values.get(key) === undefined) return [link];
 				if (link.geometry.type === "LineString")
 					return [styled(link, key, false)];
 				const leg = link.geometry.coordinates[at];

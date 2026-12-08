@@ -1011,3 +1011,17 @@ test("every read carries the page's filter, and a key a type does not hold is na
 		bodies.every((body) => body.page_conditions?.[0]?.key === "carrier"),
 	).toBe(true);
 });
+
+test("where the user cannot solve, no results says to solve the latest version", async () => {
+	// Arrange
+	network = { ...network, results_run_id: null };
+
+	// Act
+	show(map({ branches: { view: "power-flow" } }));
+
+	// Assert
+	expect(await screen.findByText("No results to show")).toBeVisible();
+	expect(
+		screen.getByText("Solve the latest version to see results"),
+	).toBeVisible();
+});
