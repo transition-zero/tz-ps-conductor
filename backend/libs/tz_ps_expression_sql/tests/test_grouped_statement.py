@@ -387,6 +387,13 @@ _FOLDED_FORMULAS = [
 ]
 
 
+def _build_codes(plan: AggregatePlan, by: str) -> tuple[list[int], int]:
+    if by == "component":
+        return list(range(len(plan.components))), len(plan.components)
+    return [_CODE_BY_CARRIER[CARRIER_BY_GENERATOR[key.name]] for key in plan.components], _CARRIERS
+
+
+@pytest.mark.parametrize("by", ["carrier", "component"])
 @pytest.mark.parametrize("text", _FOLDED_FORMULAS)
 @pytest.mark.parametrize(("aggregate", "over_time", "window"), _FOLDED_SHAPES)
 def test_a_folded_fallback_answers_the_rows_written_out_at_every_timestep(
@@ -394,19 +401,21 @@ def test_a_folded_fallback_answers_the_rows_written_out_at_every_timestep(
     aggregate: str,
     over_time: str | None,
     window: tuple[int, int] | None,
+    by: str,
     source: ConformanceSource,
     connection: duckdb.DuckDBPyConnection,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A component that stores no series holds the same cell at every timestep, so reading
     it once must answer exactly what reading it at each timestep answers, whatever the
-    aggregate, the reduction over time and the window."""
+    aggregate, the reduction over time and the window. By carrier, wind holds g3's static
+    cell beside g2's series; by component, g3 is a group of static cells alone."""
     # Arrange
     ungrouped = build_aggregate_plan(parse_derived_value(text), source)
     assert isinstance(ungrouped, AggregatePlan), ungrouped
-    codes = [_CODE_BY_CARRIER[CARRIER_BY_GENERATOR[key.name]] for key in ungrouped.components]
+    codes, count = _build_codes(ungrouped, by)
     plan = build_grouped_plan(
-        ungrouped, aggregate, codes, _CARRIERS, over_time=over_time, window=window
+        ungrouped, aggregate, codes, count, over_time=over_time, window=window
     )
     expected = _read_unfolded_rows(source, connection, plan, monkeypatch)
 
@@ -442,6 +451,33 @@ def test_a_folded_reduction_of_the_whole_formula_answers_the_rows_written_out(
     # Arrange
     plan = build_aggregate_plan(parse_derived_value(f"{reduction}({text})"), source)
     assert isinstance(plan, AggregatePlan), plan
+    expected = _read_unfolded_rows(source, connection, plan, monkeypatch)
+
+    # Act
+    rows = sorted(BothPaths(source, connection).read_rows(plan))
+
+    # Assert
+    assert _is_folded(plan)
+    assert rows == [pytest.approx(row, nan_ok=True) for row in expected]
+
+
+@pytest.mark.parametrize("over_time", ["sum", "mean"])
+def test_a_group_of_one_static_infinity_weighed_by_nothing_once_answers_the_rows(
+    over_time: str,
+    source: ConformanceSource,
+    connection: duckdb.DuckDBPyConnection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """g3 alone is a group, and its static cell is an infinity. The first timestep weighs
+    nothing, so a reduction over time of g3 answers what the rows written out answer."""
+    # Arrange
+    ungrouped = build_aggregate_plan(
+        parse_derived_value("Generator.p_max_pu * Generator.p_nom_opt"), source
+    )
+    assert isinstance(ungrouped, AggregatePlan), ungrouped
+    weighed = replace(ungrouped, weighting=(0.0, *ungrouped.weighting[1:]))
+    codes, count = _build_codes(weighed, "component")
+    plan = build_grouped_plan(weighed, "sum", codes, count, over_time=over_time)
     expected = _read_unfolded_rows(source, connection, plan, monkeypatch)
 
     # Act

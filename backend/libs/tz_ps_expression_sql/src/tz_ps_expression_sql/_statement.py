@@ -129,6 +129,8 @@ _STATIC_PART = "static_part"
 
 _PARTS = "parts"
 
+_HAS_ZERO_WEIGHT = "has_zero_weight"
+
 
 @dataclass(frozen=True)
 class AggregateStatement:
@@ -1115,12 +1117,7 @@ def _build_answered(plan: AggregatePlan, folded: StoredLeaf | None = None) -> st
             f"count({_VALUE}) AS {COUNT_COLUMN}, NULL::DOUBLE AS {NEGATIVE_COLUMN} FROM {_CELLS}"
         )
     if grouping.over_time is not None:
-        stepped = (
-            _build_stepped(plan, grouping)
-            if folded is None
-            else _build_folded_stepped(grouping, folded)
-        )
-        return _build_reduced_over_time(plan, grouping, stepped)
+        return _build_answered_over_time(plan, grouping, folded)
     if folded is not None and grouping.aggregate == _COUNT:
         return _build_folded_count(plan, folded)
     if folded is not None:
@@ -1135,6 +1132,16 @@ def _build_answered(plan: AggregatePlan, folded: StoredLeaf | None = None) -> st
         f"{_build_negative(grouping)} AS {NEGATIVE_COLUMN} "
         f"FROM {_CELLS} GROUP BY {grouped}"
     )
+
+
+def _build_answered_over_time(
+    plan: AggregatePlan, grouping: AggregateGrouping, folded: StoredLeaf | None
+) -> str:
+    if folded is None:
+        return _build_reduced_over_time(plan, grouping, _build_stepped(plan, grouping))
+    if grouping.bucket_starts is not None:
+        return _build_reduced_over_time(plan, grouping, _build_folded_stepped(grouping, folded))
+    return _build_folded_reduced_over_time(plan, grouping, folded)
 
 
 def _build_folded_answer(grouping: AggregateGrouping, leaf: StoredLeaf) -> str:
@@ -1153,28 +1160,79 @@ def _build_folded_answer(grouping: AggregateGrouping, leaf: StoredLeaf) -> str:
     )
 
 
-def _build_folded_stepped(grouping: AggregateGrouping, leaf: StoredLeaf) -> str:
+def _build_folded_stepped(grouping: AggregateGrouping, leaf: StoredLeaf, kept: str = "") -> str:
     """Each group's figure at each timestep, as ``_build_stepped`` answers it, from the two
     parts of a folded answer."""
     return (
         f"SELECT {_GROUP}, {_TIMESTEP}, {_build_recombined(grouping.aggregate)} AS {_FIGURE} "
-        f"FROM ({_build_stepped_parts(grouping, leaf)}) AS {_PARTS} GROUP BY {_GROUP}, {_TIMESTEP}"
+        f"FROM ({_build_stepped_parts(grouping, leaf, kept)}) AS {_PARTS} "
+        f"GROUP BY {_GROUP}, {_TIMESTEP}"
     )
 
 
-def _build_stepped_parts(grouping: AggregateGrouping, leaf: StoredLeaf) -> str:
+def _build_stepped_parts(grouping: AggregateGrouping, leaf: StoredLeaf, kept: str = "") -> str:
     """The stored cells and the static cells, each as one row for each group and timestep.
     The static figure of a group is the same at every timestep, so it is worked out once
-    and repeated over the weighting's rows, which are the timesteps the answer keeps."""
+    and repeated over the weighting's rows, which are the timesteps the answer keeps.
+    ``kept`` narrows the static groups."""
     partial = _build_partial(grouping.aggregate)
-    static = _build_static(leaf)
     return (
         f"SELECT {_GROUP}, {_TIMESTEP}, {partial} AS {_PARTIAL}, count(*) AS {_COUNTED} "
         f"FROM {_CELLS} GROUP BY {_GROUP}, {_TIMESTEP} UNION ALL "
         f"SELECT {_STATIC_PART}.{_GROUP}, {_WEIGHTS}.{_TIMESTEP}, {_STATIC_PART}.{_PARTIAL}, "
-        f"{_STATIC_PART}.{_COUNTED} FROM (SELECT {_GROUP}, {partial} AS {_PARTIAL}, "
-        f"count(*) AS {_COUNTED} FROM {static} GROUP BY {_GROUP}) AS {_STATIC_PART} "
-        f"CROSS JOIN {_WEIGHTS}"
+        f"{_STATIC_PART}.{_COUNTED} FROM ({_build_static_figures(grouping, leaf, kept)}) "
+        f"AS {_STATIC_PART} CROSS JOIN {_WEIGHTS}"
+    )
+
+
+def _build_static_figures(grouping: AggregateGrouping, leaf: StoredLeaf, kept: str) -> str:
+    partial = _build_partial(grouping.aggregate)
+    return (
+        f"SELECT {_GROUP}, {partial} AS {_PARTIAL}, count(*) AS {_COUNTED} "
+        f"FROM {_build_static(leaf)}{kept} GROUP BY {_GROUP}"
+    )
+
+
+def _build_folded_reduced_over_time(
+    plan: AggregatePlan, grouping: AggregateGrouping, leaf: StoredLeaf
+) -> str:
+    """A group that holds stored cells combines its two parts at each timestep before the
+    reduction over time. A group of static cells alone holds one figure at every timestep,
+    so it reduces that figure once against the totals of the weighting."""
+    stored_groups = f"(SELECT {_GROUP} FROM {_CELLS})"
+    mixed = _build_folded_stepped(grouping, leaf, f" WHERE {_GROUP} IN {stored_groups}")
+    static = _build_static_figures(grouping, leaf, f" WHERE {_GROUP} NOT IN {stored_groups}")
+    return (
+        f"{_build_reduced_over_time(plan, grouping, mixed)} UNION ALL "
+        f"{_build_static_reduced_over_time(plan, grouping, static)}"
+    )
+
+
+def _build_static_reduced_over_time(
+    plan: AggregatePlan, grouping: AggregateGrouping, static: str
+) -> str:
+    """What ``_build_reduced_over_time`` answers for one figure at every timestep. An
+    infinity weighed by zero at one timestep is a NaN there, so the sum is a NaN."""
+    figure, totals = f"{_STATIC_PART}.{_FIGURE}", _TOTALS
+    summed = f"{figure} * {totals}.{_STEPS}"
+    if _is_scaled_by_weighting(plan):
+        summed = (
+            f"CASE WHEN isinf({figure}) AND {totals}.{_HAS_ZERO_WEIGHT} THEN 'nan'::DOUBLE "
+            f"ELSE {figure} * {totals}.{_WEIGHED} END"
+        )
+    answer, held = summed, "true"
+    if grouping.over_time == "mean":
+        answer = f"{summed} / nullif({totals}.{_WEIGHED}, 0)"
+        held = f"{totals}.{_WEIGHED} > 0"
+    figures = (
+        f"SELECT {_GROUP}, {_build_recombined(grouping.aggregate)} AS {_FIGURE} "
+        f"FROM ({static}) AS {_PARTS} GROUP BY {_GROUP}"
+    )
+    return (
+        f"SELECT {_STATIC_PART}.{_GROUP} AS {GROUP_COLUMN}, NULL::INTEGER AS {_TIMESTEP}, "
+        f"{answer} AS {ANSWER_COLUMN}, {held} AS {HELD_COLUMN}, 1::BIGINT AS {COUNT_COLUMN}, "
+        f"NULL::DOUBLE AS {NEGATIVE_COLUMN} FROM ({figures}) AS {_STATIC_PART} "
+        f"CROSS JOIN {_build_axis_totals()} WHERE {totals}.{_STEPS} > 0"
     )
 
 
@@ -1245,7 +1303,9 @@ def _build_whole_static_part(plan: AggregatePlan, leaf: StoredLeaf) -> str:
 
 def _build_axis_totals() -> str:
     return (
-        f"(SELECT count(*) AS {_STEPS}, sum({_WEIGHT}) AS {_WEIGHED} FROM {_WEIGHTS}) AS {_TOTALS}"
+        f"(SELECT count(*) AS {_STEPS}, sum({_WEIGHT}) AS {_WEIGHED}, "
+        f"coalesce(bool_or({_WEIGHT} = 0), false) AS {_HAS_ZERO_WEIGHT} FROM {_WEIGHTS}) "
+        f"AS {_TOTALS}"
     )
 
 
