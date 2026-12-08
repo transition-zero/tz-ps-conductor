@@ -121,7 +121,7 @@ def _find_in_identifier(name: str) -> set[str]:
 def _find_in_text(text: str, allowed: dict[str, str]) -> set[str]:
     for phrase in allowed:
         if not phrase.isidentifier():
-            text = re.sub(rf"{re.escape(phrase)}(?![\w-])", "", text)
+            text = re.sub(rf"(?<![\w-]){re.escape(phrase)}(?![\w-])", "", text)
     if re.fullmatch(r"\w+", text):
         return _find_in_identifier(text)
     return set(_NAME.findall(text)) | set(_PART.findall(text))
