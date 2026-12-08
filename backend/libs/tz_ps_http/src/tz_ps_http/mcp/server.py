@@ -85,13 +85,11 @@ whatever the page."""
 _FILE_CHUNK_BYTES = 1 << 20
 _FOLLOW_UP = (
     "The network has no components. Set its timesteps, then add components, each "
-    "one in the same batch as, or before, any that requires it, such as a PyPSA "
-    "Generator's Bus or a Calliope TechNode's Node and Tech."
+    "one in the same batch as, or before, any that requires it."
 )
 _FOLLOW_UP_READY = (
     "The network has no components. Add components, each one in the same batch "
-    "as, or before, any that requires it, such as a PyPSA Generator's Bus or a "
-    "Calliope TechNode's Node and Tech."
+    "as, or before, any that requires it."
 )
 _ENDED_IMPORTS = frozenset({ImportStatus.SUCCEEDED, ImportStatus.FAILED, ImportStatus.CANCELLED})
 
