@@ -4,7 +4,7 @@ import type {
 	Network,
 	ValueQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
 	automaticResolutionOf,
 	bucketStarts,
@@ -17,9 +17,16 @@ import { ANSWER_CAP } from "@/features/visualisation/constants";
 import {
 	type Answered,
 	answered,
+	type LayerData,
+	layerData,
 	type MapRead,
 	meanPerStep,
 } from "@/features/visualisation/map-views";
+import type {
+	BranchView,
+	BusView,
+	MapValue,
+} from "@/features/visualisation/model";
 import {
 	pageConditions,
 	valuesQueryOptions,
@@ -39,21 +46,28 @@ export type LayerStatus =
 	  };
 
 export interface MapLayerInput {
+	value: MapValue<BranchView | BusView>;
 	reads: MapRead[];
 	/** Whether the layer reads what only a solve writes. */
 	results: boolean;
+	/** The unit shown for the unit an answer gives. */
+	unitOf: (answered: string | null) => string | null;
 }
+
+type Layer = "branches" | "buses";
 
 const TOO_LARGE = "/problems/query-too-large";
 const NOT_SOLVED = "/problems/network-not-solved";
-const LAYERS = ["branches", "buses"] as const;
+const LAYERS: readonly Layer[] = ["branches", "buses"];
 
 /**
  * Each layer's reads over the card's window, once per window. A read that may play is
  * read without time first; the reads that play then share the finest step that keeps
  * each answer under `ANSWER_CAP` numbers, and one refused as too large is tried once
  * more a step coarser. `silhouette` is the playing layer's mean per step over the whole
- * period.
+ * period. While a new window loads, every layer and the frame (window, resolution,
+ * silhouette) stay as last drawn, so one timestamp never labels two windows; a new value
+ * is never drawn with the old one's.
  */
 export function useMapReads({
 	network,
@@ -65,7 +79,7 @@ export function useMapReads({
 	stripWidth,
 }: {
 	network: Network;
-	layers: Record<"branches" | "buses", MapLayerInput | null>;
+	layers: Record<Layer, MapLayerInput | null>;
 	window: ChartWindow | null;
 	conditions: readonly FilterCondition[];
 	/** How many series a read grouped as `read.by` over `read.type` can return. */
@@ -168,7 +182,7 @@ export function useMapReads({
 	)
 		setCoarser({ shape, by: 1 });
 
-	const statusOf = (layer: "branches" | "buses"): LayerStatus => {
+	const statusOf = (layer: Layer): LayerStatus => {
 		const input = layers[layer];
 		if (input === null || input.reads.length === 0) return { status: "off" };
 		if (!readable(input)) return { status: "no-results" };
@@ -211,25 +225,25 @@ export function useMapReads({
 	const buses = statusOf("buses");
 
 	// The strip's outline: the playing layer's value reads over the whole period.
-	const shown =
+	const outline =
 		branches.status === "ready" && branches.plays
 			? branches
 			: buses.status === "ready" && buses.plays
 				? buses
 				: undefined;
 	const outlined =
-		shown?.reads.filter(
+		outline?.reads.filter(
 			({ read, answer }) => read.role === "value" && answer.starts !== null,
 		) ?? [];
 	const times = parseLabels(period);
 	const wholeSeries = Math.max(1, ...outlined.map(({ read }) => series(read)));
-	const outline = fittingResolution(
+	const outlineStep = fittingResolution(
 		period,
 		null,
 		automaticResolutionOf(times, period.length, null, stripWidth),
 		Math.floor(ANSWER_CAP / wholeSeries),
 	);
-	const outlineStarts = bucketStarts(period, null, outline);
+	const outlineStarts = bucketStarts(period, null, outlineStep);
 	const outlineFits =
 		times !== undefined &&
 		wholeSeries * (outlineStarts?.length ?? period.length) <= ANSWER_CAP;
@@ -248,16 +262,79 @@ export function useMapReads({
 			enabled: enabled && outlineFits,
 		})),
 	});
-	return {
-		branches,
-		buses,
-		resolution: resolution ?? "monthly",
-		bucketed: starts !== undefined,
-		silhouette:
-			whole.length > 0 && whole.every(({ data }) => data)
-				? meanPerStep(
-						whole.flatMap(({ data }) => (data ? [answered(data)] : [])),
-					)
-				: [],
+	const silhouette =
+		whole.length > 0 && whole.every(({ data }) => data)
+			? meanPerStep(whole.flatMap(({ data }) => (data ? [answered(data)] : [])))
+			: [];
+
+	// 4. Hold the last frame while a new window loads.
+	const loaded = { branches, buses };
+	const last = useRef<
+		Partial<Record<Layer, { key: string; status: LayerStatus }>>
+	>({});
+	const readsKey = (layer: Layer) =>
+		JSON.stringify(layers[layer]?.reads ?? null);
+	const heldFor = (layer: Layer) => {
+		const held = last.current[layer];
+		return held?.key === readsKey(layer) && held.status.status === "ready"
+			? held.status
+			: undefined;
 	};
+	const holding = LAYERS.some(
+		(layer) =>
+			loaded[layer].status === "loading" && heldFor(layer) !== undefined,
+	);
+	const settled = (layer: Layer): LayerStatus => {
+		const held = heldFor(layer);
+		if (holding && held) return held;
+		if (!holding)
+			last.current[layer] = { key: readsKey(layer), status: loaded[layer] };
+		return loaded[layer];
+	};
+
+	// 5. Work out each layer's data again only when an answer or its value changes, not
+	// on each step the card draws.
+	const cache = useRef(
+		new Map<Layer, { answers: unknown[]; key: string; data: LayerData }>(),
+	);
+	const layerOf = (layer: Layer) => {
+		const status = settled(layer);
+		const input = layers[layer];
+		if (input === null || status.status !== "ready") return { status };
+		const answers = status.reads.map(({ answer }) => answer);
+		const key = JSON.stringify([input.value, input.unitOf(null)]);
+		const held = cache.current.get(layer);
+		if (
+			held?.key === key &&
+			held.answers.length === answers.length &&
+			held.answers.every((answer, at) => answer === answers[at])
+		)
+			return { status, data: held.data };
+		const data = layerData(
+			input.value,
+			status.reads,
+			status.plays,
+			input.unitOf,
+		);
+		cache.current.set(layer, { answers, key, data });
+		return { status, data };
+	};
+	const shown = { branches: layerOf("branches"), buses: layerOf("buses") };
+	const drawsPlaying = LAYERS.some((layer) => shown[layer].data?.plays);
+	const fresh = {
+		window,
+		resolution: resolution ?? ("monthly" as const),
+		bucketed: starts !== undefined,
+		silhouette,
+	};
+	const frame = useRef(fresh);
+	if (!holding)
+		frame.current = {
+			...fresh,
+			silhouette:
+				silhouette.length > 0 || !drawsPlaying
+					? silhouette
+					: frame.current.silhouette,
+		};
+	return { ...shown, ...frame.current };
 }

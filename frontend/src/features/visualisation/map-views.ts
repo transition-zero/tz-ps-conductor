@@ -287,6 +287,92 @@ function readAnswer(answer: GroupedValues): Answered {
 	};
 }
 
+// A unit key over lines and links together, which Capacity added gives in both units.
+export const BOTH = "both";
+
+/** A layer's answers by the key the map draws it under, one value per step. */
+export interface LayerData {
+	value: MapValue<BranchView | BusView>;
+	plays: boolean;
+	starts: number[] | null;
+	values: Map<string, (number | null)[]>;
+	flows: Map<string, (number | null)[]> | null;
+	limits: Map<string, (number | null)[]>;
+	backward: Map<string, (number | null)[]>;
+	ratings: Map<string, number | null>;
+	scale: Scale | null;
+	loading: boolean;
+	merge: "total" | "highest";
+	unit: (key: string) => string | null;
+	ignored: string[];
+	largestFlow: number;
+	answers: Answered[];
+}
+
+const keyOf = (read: MapRead, name: string) =>
+	read.type === "Line"
+		? `line ${name}`
+		: read.type === "Link"
+			? `link ${name}`
+			: name;
+
+/** `unitOf` turns the unit the answer gives into the one shown. */
+export function layerData(
+	value: MapValue<BranchView | BusView>,
+	reads: readonly { read: MapRead; answer: Answered }[],
+	plays: boolean,
+	unitOf: (answered: string | null) => string | null,
+): LayerData {
+	const by = (role: MapRead["role"]) => {
+		const held = new Map<string, (number | null)[]>();
+		for (const { read, answer } of reads)
+			if (read.role === role)
+				for (const [name, series] of answer.values)
+					held.set(keyOf(read, name), series);
+		return held;
+	};
+	const values = by("value");
+	const flows = by("flow");
+	const view = "view" in value ? MAP_VIEWS[value.view] : undefined;
+	const loading = view?.loading ?? false;
+	const answers = reads.flatMap(({ read, answer }) =>
+		read.role === "value" ? [answer] : [],
+	);
+	let largestFlow = 0;
+	for (const series of flows.values())
+		for (const flow of series)
+			if (flow !== null) largestFlow = Math.max(largestFlow, Math.abs(flow));
+	const answeredUnit = answers.find(({ unit }) => unit !== null)?.unit ?? null;
+	const capacity = "view" in value && value.view === "capacity-added";
+	return {
+		value,
+		plays,
+		starts:
+			reads.find(({ answer }) => answer.starts !== null)?.answer.starts ?? null,
+		values,
+		flows: "view" in value && value.view === "power-flow" ? flows : null,
+		limits: by("limit"),
+		backward: by("backward"),
+		ratings: new Map(
+			[...by("rating")].map(([key, series]) => [key, series[0] ?? null]),
+		),
+		scale: scaleOf(loading, values.values()),
+		loading,
+		merge: view?.merge ?? "highest",
+		unit: (key) =>
+			capacity
+				? key === BOTH
+					? "MVA / MW"
+					: key.startsWith("line ")
+						? "MVA"
+						: "MW"
+				: (view?.unit ?? unitOf(answeredUnit)),
+		ignored: [...new Set(reads.flatMap(({ answer }) => answer.ignored))],
+		largestFlow,
+		answers,
+	};
+}
+
 const LIGHT: readonly (readonly [string, number])[] = [
 	["#a9cf8f", 0],
 	["#5c9e3a", 0.3],

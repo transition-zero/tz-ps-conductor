@@ -8,7 +8,6 @@ import {
 	type ReactNode,
 	Suspense,
 	useCallback,
-	useEffect,
 	useId,
 	useMemo,
 	useRef,
@@ -42,8 +41,9 @@ import { ChartCardState } from "@/features/visualisation/chart-card-state";
 import { HEADER_LABEL, ZOOM_PAUSE } from "@/features/visualisation/constants";
 import type { CustomiseCatalogue } from "@/features/visualisation/customise";
 import {
-	type Answered,
+	BOTH,
 	busValueName,
+	type LayerData,
 	layerReads,
 	MAP_VIEWS,
 	type MapRead,
@@ -53,7 +53,6 @@ import {
 	rampGradient,
 	type Scale,
 	scaled,
-	scaleOf,
 	valueName,
 } from "@/features/visualisation/map-views";
 import type {
@@ -62,10 +61,8 @@ import type {
 	MapCard as MapCardModel,
 	MapValue,
 } from "@/features/visualisation/model";
-import {
-	type LayerStatus,
-	useMapReads,
-} from "@/features/visualisation/use-map-reads";
+import { useMapPlayback } from "@/features/visualisation/use-map-playback";
+import { useMapReads } from "@/features/visualisation/use-map-reads";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import { usePageFilter } from "@/features/visualisation/use-page-filter";
 import {
@@ -96,9 +93,6 @@ const MapCardCanvas = lazy(() =>
 	})),
 );
 
-const STEP_MS = 250;
-// A legend over lines and links together, which Capacity added gives in both units.
-const BOTH = "both";
 const unitKey = ({ values }: { values: Map<string, unknown> }) => {
 	const keys = [...values.keys()];
 	const lines = keys.some((key) => key.startsWith("line "));
@@ -119,33 +113,6 @@ const COMPACT_COLS = 8;
 
 type Layer = "branches" | "buses";
 
-/** A layer's answers by the key the map draws it under, one value per step. */
-interface LayerData {
-	layer: Layer;
-	value: MapValue<BranchView | BusView>;
-	plays: boolean;
-	starts: number[] | null;
-	values: Map<string, (number | null)[]>;
-	flows: Map<string, (number | null)[]> | null;
-	limits: Map<string, (number | null)[]>;
-	backward: Map<string, (number | null)[]>;
-	ratings: Map<string, number | null>;
-	scale: Scale | null;
-	loading: boolean;
-	merge: "total" | "highest";
-	unit: (key: string) => string | null;
-	ignored: string[];
-	largestFlow: number;
-	answers: Answered[];
-}
-
-const keyOf = (read: MapRead, name: string) =>
-	read.type === "Line"
-		? `line ${name}`
-		: read.type === "Link"
-			? `link ${name}`
-			: name;
-
 const at = (series: readonly (number | null)[] | undefined, step: number) =>
 	series === undefined
 		? undefined
@@ -165,66 +132,6 @@ function highest(
 			top = [key, value];
 	}
 	return top;
-}
-
-function layerData(
-	layer: Layer,
-	value: MapValue<BranchView | BusView>,
-	status: LayerStatus,
-	unitOf: (answered: string | null) => string | null,
-): LayerData | undefined {
-	if (status.status !== "ready") return undefined;
-	const by = (role: MapRead["role"]) => {
-		const held = new Map<string, (number | null)[]>();
-		for (const { read, answer } of status.reads)
-			if (read.role === role)
-				for (const [name, series] of answer.values)
-					held.set(keyOf(read, name), series);
-		return held;
-	};
-	const values = by("value");
-	const flows = by("flow");
-	const view = "view" in value ? MAP_VIEWS[value.view] : undefined;
-	const loading = view?.loading ?? false;
-	const answers = status.reads.flatMap(({ read, answer }) =>
-		read.role === "value" ? [answer] : [],
-	);
-	const starts =
-		status.reads.find(({ answer }) => answer.starts !== null)?.answer.starts ??
-		null;
-	let largestFlow = 0;
-	for (const series of flows.values())
-		for (const flow of series)
-			if (flow !== null) largestFlow = Math.max(largestFlow, Math.abs(flow));
-	const answeredUnit = answers.find(({ unit }) => unit !== null)?.unit ?? null;
-	const capacity = "view" in value && value.view === "capacity-added";
-	return {
-		layer,
-		value,
-		plays: status.plays,
-		starts,
-		values,
-		flows: "view" in value && value.view === "power-flow" ? flows : null,
-		limits: by("limit"),
-		backward: by("backward"),
-		ratings: new Map(
-			[...by("rating")].map(([key, series]) => [key, series[0] ?? null]),
-		),
-		scale: scaleOf(loading, values.values()),
-		loading,
-		merge: view?.merge ?? "highest",
-		unit: (key) =>
-			capacity
-				? key === BOTH
-					? "MVA / MW"
-					: key.startsWith("line ")
-						? "MVA"
-						: "MW"
-				: (view?.unit ?? unitOf(answeredUnit)),
-		ignored: [...new Set(status.reads.flatMap(({ answer }) => answer.ignored))],
-		largestFlow,
-		answers,
-	};
 }
 
 export interface MapCardProps {
@@ -322,10 +229,21 @@ export function MapCard({
 			? only
 			: undefined;
 	};
+	const marginalUnit =
+		catalogue.descriptions
+			.find(({ component_type }) => component_type === "Bus")
+			?.fields.find(({ name }) => name === "marginal_price")?.unit ?? null;
 	const reads = (layer: Layer, value: MapValue<BranchView | BusView> | null) =>
 		value === null
 			? null
 			: {
+					value,
+					unitOf: (answered: string | null) =>
+						"view" in value
+							? value.view === "average-price"
+								? marginalUnit
+								: answered
+							: (value.formula.unit ?? answered),
 					reads: layerReads(layer, value, card.buses, varies, typeOf),
 					results:
 						"view" in value
@@ -354,138 +272,24 @@ export function MapCard({
 		stripWidth: strip?.clientWidth || 600,
 	});
 
-	// A new window keeps the last frame of every layer until each answer lands, so one
-	// timestamp never labels two windows; a new value is never drawn with the old one's.
-	const last = useRef<
-		Partial<Record<Layer, { key: string; status: LayerStatus }>>
-	>({});
-	const readsKey = (layer: Layer) =>
-		JSON.stringify(layers[layer]?.reads ?? null);
-	const heldFor = (layer: Layer) => {
-		const held = last.current[layer];
-		return held?.key === readsKey(layer) && held.status.status === "ready"
-			? held.status
-			: undefined;
-	};
-	const holding = (["branches", "buses"] as const).some(
-		(layer) =>
-			loaded[layer].status === "loading" && heldFor(layer) !== undefined,
-	);
-	const settled = (layer: Layer): LayerStatus => {
-		const held = heldFor(layer);
-		if (holding && held) return held;
-		if (!holding)
-			last.current[layer] = { key: readsKey(layer), status: loaded[layer] };
-		return loaded[layer];
-	};
-	const branchStatus = settled("branches");
-	const busStatus = settled("buses");
-	const marginalUnit =
-		catalogue.descriptions
-			.find(({ component_type }) => component_type === "Bus")
-			?.fields.find(({ name }) => name === "marginal_price")?.unit ?? null;
-	const formulaUnit = (value: MapValue<BranchView | BusView> | null) =>
-		value && "formula" in value ? value.formula.unit : null;
-	// Worked out again only when an answer or the value changes, not on each step.
-	const drawn = useRef(
-		new Map<Layer, { answers: unknown[]; key: string; data?: LayerData }>(),
-	);
-	const dataOf = (
-		layer: Layer,
-		value: MapValue<BranchView | BusView>,
-		status: LayerStatus,
-		unitOf: (answered: string | null) => string | null,
-	) => {
-		const answers =
-			status.status === "ready" ? status.reads.map(({ answer }) => answer) : [];
-		const key = JSON.stringify([status.status, value, unitOf(null)]);
-		const held = drawn.current.get(layer);
-		if (
-			held?.key === key &&
-			held.answers.length === answers.length &&
-			held.answers.every((answer, at) => answer === answers[at])
-		)
-			return held.data;
-		const data = layerData(layer, value, status, unitOf);
-		drawn.current.set(layer, { answers, key, data });
-		return data;
-	};
-	const branchData =
-		card.branches &&
-		dataOf(
-			"branches",
-			card.branches,
-			branchStatus,
-			(answered) => formulaUnit(card.branches) ?? answered,
-		);
+	const { status: branchStatus, data: branchData } = loaded.branches;
+	const { status: busStatus, data: busData } = loaded.buses;
 	const busValue = card.buses?.value ?? null;
-	const busData =
-		busValue &&
-		dataOf("buses", busValue, busStatus, (answered) =>
-			"view" in busValue && busValue.view === "average-price"
-				? marginalUnit
-				: (formulaUnit(busValue) ?? answered),
-		);
 	const playing = [branchData, busData].find((data) => data?.plays);
-	const playingNow = playing !== undefined;
 	const starts = playing?.starts ?? [];
 	const stepCount = starts.length;
-
-	const [step, setStep] = useState(0);
-	const [running, setRunning] = useState(false);
-	// A new window pauses at once, and goes back to its first step once its frame shows.
-	const windowKey = JSON.stringify(asked);
-	const [askedKey, setAskedKey] = useState(windowKey);
-	if (askedKey !== windowKey) {
-		setAskedKey(windowKey);
-		setRunning(false);
-	}
-	const framed = useRef({
+	const {
+		step: shownStep,
+		running,
+		advancing,
+		toggle,
+		goTo,
+	} = useMapPlayback({
+		steps: stepCount,
 		window: asked,
-		key: windowKey,
-		resolution: loaded.resolution,
-		bucketed: loaded.bucketed,
-		silhouette: loaded.silhouette,
+		frame: loaded.window,
+		seen,
 	});
-	if (!holding)
-		framed.current = {
-			window: asked,
-			key: windowKey,
-			resolution: loaded.resolution,
-			bucketed: loaded.bucketed,
-			silhouette:
-				loaded.silhouette.length > 0 || !playingNow
-					? loaded.silhouette
-					: framed.current.silhouette,
-		};
-	const [stepKey, setStepKey] = useState(framed.current.key);
-	if (stepKey !== framed.current.key) {
-		setStepKey(framed.current.key);
-		setStep(0);
-	}
-	const shownStep = Math.min(step, Math.max(0, stepCount - 1));
-	const [hidden, setHidden] = useState(
-		() => typeof document !== "undefined" && document.hidden,
-	);
-	useEffect(() => {
-		const changed = () => setHidden(document.hidden);
-		document.addEventListener("visibilitychange", changed);
-		return () => document.removeEventListener("visibilitychange", changed);
-	}, []);
-	const advancing = running && seen && !hidden && stepCount > 1;
-	useEffect(() => {
-		if (!advancing) return;
-		const timer = setInterval(
-			() =>
-				setStep((held) => {
-					const next = Math.min(held + 1, stepCount - 1);
-					if (next === stepCount - 1) setRunning(false);
-					return next;
-				}),
-			STEP_MS,
-		);
-		return () => clearInterval(timer);
-	}, [advancing, stepCount]);
 
 	const results = useMemo((): MapResults | undefined => {
 		if (!branchData && !busData) return undefined;
@@ -533,8 +337,8 @@ export function MapCard({
 		};
 	}, [branchData, busData, shownStep, dark, still, advancing]);
 
-	const { resolution } = framed.current;
-	const bucketed = playing !== undefined && framed.current.bucketed;
+	const { resolution } = loaded;
+	const bucketed = playing !== undefined && loaded.bucketed;
 	const hourly = snapshotStep(period) === HOUR;
 	const stepWords: Record<Resolution, string> = {
 		"as-modelled": hourly
@@ -550,7 +354,7 @@ export function MapCard({
 		: [branchData, busData]
 				.flatMap((data) => (data ? [valueName(i18n, data.value)] : []))
 				.join(" · ");
-	const windowText = formatWindow(i18n, period, framed.current.window);
+	const windowText = formatWindow(i18n, period, loaded.window);
 	const caption = playing
 		? `${what} · ${stepWords[resolution]}`
 		: branchData || busData
@@ -845,21 +649,15 @@ export function MapCard({
 							running={running}
 							trace={trace}
 							stamp={stampLabel}
-							onRun={() => {
-								if (!running && shownStep >= stepCount - 1) setStep(0);
-								setRunning(!running);
-							}}
-							onStep={(next) => {
-								setRunning(false);
-								setStep(Math.max(0, Math.min(stepCount - 1, next)));
-							}}
+							onRun={toggle}
+							onStep={goTo}
 						/>
 					)}
 					{datesShown && (
 						<div ref={setStrip}>
 							<ChartOverviewStrip
 								labels={period}
-								silhouette={framed.current.silhouette}
+								silhouette={loaded.silhouette}
 							/>
 						</div>
 					)}
