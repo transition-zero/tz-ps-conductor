@@ -892,6 +892,9 @@ export function ComponentsPageCard({
 			void navigate({
 				to: ".",
 				search: ({ only: _, ...rest }: Record<string, unknown>) => rest,
+				// Past the panel's blocker, behind which it would land after the grid clears the
+				// column filters and put them back.
+				ignoreBlocker: true,
 			});
 	};
 	// Only the Add menu changes what its main click remembers.

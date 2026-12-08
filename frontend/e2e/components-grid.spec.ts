@@ -385,8 +385,15 @@ test("a reference's list hides with its editor and keeps what was typed", async 
 	await expect(input).toHaveValue("nor");
 });
 
-for (const width of [1440, 1024, 768, 390]) {
-	test(`at ${width}px wide, beside Changed and Only, a column filter's ✕ and Clear all take a click`, async ({
+for (const [width, list] of [
+	[1440, "open"],
+	[1440, "closed"],
+	[1024, "open"],
+	[1024, "closed"],
+	[768, "absent"],
+	[390, "absent"],
+] as const) {
+	test(`at ${width}px wide with the components list ${list}, beside Changed and Only, a column filter's ✕ and Clear all take a click`, async ({
 		page,
 		request,
 	}) => {
@@ -406,7 +413,8 @@ for (const width of [1440, 1024, 768, 390]) {
 			.getByRole("list", { name: "Column filters" })
 			.getByRole("listitem");
 		await expect(chips).toHaveCount(3);
-		if (await hide.isVisible()) await hide.click();
+		await expect(hide).toBeVisible({ visible: list !== "absent" });
+		if (list === "closed") await hide.click();
 
 		// Act
 		await page

@@ -30,6 +30,8 @@ export interface FilterColumn {
 	cell: (row: DraftRow) => FilterCell;
 	valueLabel: (value: string) => string;
 	field?: FieldDescription;
+	// While its cells are still being read, when its filter hides nothing.
+	pending?: boolean;
 }
 
 /** The columns drawn beside a field, by the field's name, then column id. */
