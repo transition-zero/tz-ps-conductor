@@ -21,8 +21,8 @@ the packing, and only the cards in a dragged card's path move.
   pushed below it.
 - **Widths.** A resize snaps to the six widths (¼, ⅓, ½, ⅔, ¾, full) through the
   `widthSteps` constraint. A table is never narrower than half the grid.
-- **Heights.** A card's height is whole rows. A Markdown card is as tall as its text:
-  it is resized across only, and its height follows its content.
+- **Heights.** A card's height is whole rows, a Markdown card's too: it is resized on
+  every edge, and its text scrolls inside it.
 - **Guides.** While a card is dragged or resized, the grid's columns show behind the
   cards, and a dashed placeholder shows where the card will land.
 - **Escape.** Escape during a pointer drag or resize puts the card back and saves

@@ -10,6 +10,7 @@ import {
 	Menu,
 	type MenuItemConstructorOptions,
 	Notification,
+	screen,
 	session,
 	shell,
 	type WebContents,
@@ -73,6 +74,14 @@ const STOP_TIMEOUT_MS = 15_000;
 const PORT_FILE = "backend.json";
 const LOGIN_PATH_FILE = "login-path.json";
 const DEV_ICON = path.join(import.meta.dirname, "..", "build", "icon.png");
+const DEV_DOCK_ICON = path.join(
+	import.meta.dirname,
+	"..",
+	"build",
+	"icon-mac.png",
+);
+// Pixels of title bar left on a display for the user to drag.
+const GRAB_MARGIN = 100;
 const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 const CHANNEL_NAMES: Record<UpdateChannel, string> = {
 	stable: "Stable",
@@ -1052,16 +1061,37 @@ function run(): void {
 	}
 
 	function createWindow(): BrowserWindow {
+		const saved = preferences.mainWindow;
+		// The title bar must be on a display, else it cannot be dragged back: e.g. on a monitor
+		// since unplugged; macOS moves it back, Windows does not.
+		const onScreen = screen
+			.getAllDisplays()
+			.some(
+				({ bounds, workArea: area }) =>
+					saved !== undefined &&
+					saved.x + GRAB_MARGIN < area.x + area.width &&
+					area.x + GRAB_MARGIN < saved.x + saved.width &&
+					bounds.y <= saved.y &&
+					saved.y < area.y + area.height - GRAB_MARGIN,
+			);
 		const created = new BrowserWindow({
 			title: PRODUCT_NAME,
-			width: 1440,
-			height: 900,
+			...(onScreen ? saved : { width: 1440, height: 900 }),
 			minWidth: 960,
 			minHeight: 600,
 			...(app.isPackaged ? {} : { icon: DEV_ICON }),
 			webPreferences,
 		});
 		void created.loadURL(statusPage("Starting Conductor…"));
+		created.on("close", () => {
+			try {
+				preferences.mainWindow = created.getNormalBounds();
+			} catch (error) {
+				logError(
+					`The window's bounds were not saved: ${(error as Error).message}`,
+				);
+			}
+		});
 		created.on("closed", () => {
 			window = undefined;
 		});
@@ -1089,7 +1119,7 @@ function run(): void {
 			app.setAppUserModelId("org.transitionzero.conductor");
 		}
 		if (!app.isPackaged) {
-			app.dock?.setIcon(DEV_ICON);
+			app.dock?.setIcon(DEV_DOCK_ICON);
 		}
 		session.defaultSession.webRequest.onBeforeRequest((details, callback) =>
 			callback({ cancel: !productTips.allows(details.url) }),
@@ -1098,6 +1128,11 @@ function run(): void {
 		buildMenu();
 		window = createWindow();
 		app.on("second-instance", () => showWindow());
+		app.on("activate", () => {
+			if (window === undefined) {
+				showWindow();
+			}
+		});
 		supervisor.start();
 		// Unpackaged, the app is a developer's checkout, with nothing to update to.
 		if (app.isPackaged || github !== undefined) {

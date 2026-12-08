@@ -48,14 +48,12 @@ import {
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuSeparator,
-	DropdownMenuShortcut,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
 import {
 	CircleStopIcon,
 	CopyIcon,
 	EllipsisIcon,
-	FolderInputIcon,
 	GitCompareIcon,
 	PencilIcon,
 	Trash2Icon,
@@ -251,15 +249,6 @@ export function NetworkMenu() {
 						<CopyIcon />
 						{t`Make a copy…`}
 					</DropdownMenuItem>
-					{!readOnly && (
-						<DropdownMenuItem disabled>
-							<FolderInputIcon />
-							{t`Move to project…`}
-							<DropdownMenuShortcut className="tracking-normal">
-								{t`Coming soon`}
-							</DropdownMenuShortcut>
-						</DropdownMenuItem>
-					)}
 					<ExportMenuItems
 						separated
 						project={project}

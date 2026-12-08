@@ -196,7 +196,7 @@ test("each control shows read-only in view mode and takes input in edit mode", a
 		"aria-readonly",
 		"true",
 	);
-	expect(edit.getByText(/^Time series · \d+ steps?$/)).toBeVisible();
+	expect(edit.getByText(/^\d+ steps?$/)).toBeVisible();
 });
 
 test("view mode shows no series for a field whose series the draft removes", async () => {

@@ -281,6 +281,28 @@ class Framework(Protocol):
         return None
 
     @property
+    def money_weighting_name(self) -> str | None:
+        """The snapshot weighting that counts money. A mean or a count over time of an
+        ``is_money`` measure or attribute reads it, and so does a sum over time of such an
+        attribute. It must be one of ``snapshot_weighting_names``, or None to count each
+        snapshot 1."""
+        return None
+
+    @property
+    def is_zero_money_weighting_refused(self) -> bool:
+        """Whether a solve with an objective needs the ``money_weighting_name`` weighting
+        above 0 at every snapshot. Read only where that name is set."""
+        return False
+
+    @property
+    def part_year_cost_attribute(self) -> str | None:
+        """The attribute that holds an investment cost a solve charges for the part of a
+        year the ``money_weighting_name`` weighting sums to, in hours. A slice that leaves
+        less than a year then warns. Read only where ``money_weighting_name`` is set. None
+        where no cost is charged that way."""
+        return None
+
+    @property
     def supports_constraints(self) -> bool:
         """Whether a network of this framework may hold custom constraints. A network
         holding any is refused at save while this is False."""

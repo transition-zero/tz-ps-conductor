@@ -284,7 +284,7 @@ test("clicking a marker opens the inspector of its largest component", async () 
 	});
 });
 
-test("a field held as a time series shows a Time series badge in place of its static value", async () => {
+test("a field held as a time series shows the series chip in place of its static value", async () => {
 	// Arrange
 	server.use(
 		getGetNetworkSeriesIndexMockHandler({
@@ -301,7 +301,7 @@ test("a field held as a time series shows a Time series badge in place of its st
 	const panel = within(await inspector("North"));
 	expect(
 		(await panel.findByText("v_nom")).closest("div")?.parentElement,
-	).toHaveTextContent("Time series");
+	).toHaveTextContent("8,760 steps");
 	expect(panel.queryByRole("textbox", { name: /^v_nom$/ })).toBeNull();
 	expect(panel.queryByDisplayValue("380")).toBeNull();
 });
@@ -332,7 +332,7 @@ test("a series removal in a draft resting on another version does not hide the s
 	).toHaveTextContent("Time series");
 });
 
-test("a field only the draft holds as a series shows a Time series badge in place of its static value", async () => {
+test("a field only the draft holds as a series shows the series chip in place of its static value", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 		baseVersion: "v2",
@@ -349,7 +349,7 @@ test("a field only the draft holds as a series shows a Time series badge in plac
 	const panel = within(await inspector("North"));
 	expect(
 		(await panel.findByText("v_nom")).closest("div")?.parentElement,
-	).toHaveTextContent("Time series");
+	).toHaveTextContent("2 steps");
 });
 
 test("on a pane narrower than 384 px the zoom controls hide while the inspector is open", async () => {
@@ -2587,7 +2587,7 @@ test("a field held only as a time series shows without opening its group, a port
 	for (const label of ["efficiency", "efficiency2"])
 		expect(
 			(await panel.findAllByText(label))[0]?.closest("div")?.parentElement,
-		).toHaveTextContent("Time series");
+		).toHaveTextContent("8,760 steps");
 	expect(panel.getByRole("button", { name: /^Basics/ })).toHaveAttribute(
 		"aria-expanded",
 		"false",
@@ -2819,7 +2819,7 @@ test("a refresh that turns the focused field into a time series keeps focus in t
 		}),
 	);
 	await settleAt(queryClient, "v3");
-	await panel.findByText(/^Time series/);
+	await panel.findByText("1 step");
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
@@ -3557,11 +3557,11 @@ describe("editing", () => {
 		const { router } = await openMap();
 		click("buses", named("buses", "North"));
 		const aside = within(await editor("North"));
-		expect(await aside.findByText("Time series · 8,760 steps")).toBeVisible();
+		expect(await aside.findByText("8,760 steps")).toBeVisible();
 
 		// Act
 		await userEvent.click(
-			aside.getByRole("button", { name: "Open Nominal voltage" }),
+			aside.getByRole("button", { name: "Open Nominal voltage, 8,760 steps" }),
 		);
 
 		// Assert
@@ -3573,6 +3573,169 @@ describe("editing", () => {
 		expect(
 			Object.fromEntries(new URLSearchParams(router.history.location.search)),
 		).toEqual({ attribute: "v_nom", name: "North", component: "North" });
+	});
+
+	const AXIS = ["2030-01-01T00:00:00", "2030-01-01T01:00:00"];
+	// The unpinned read and the one pinned to a version answer with different axes, so
+	// a query at the wrong version shows in what the form offers.
+	const serveTimesteps = (axes: { current: string[]; pinned: string[] }) => {
+		const served = { pinned: false };
+		return {
+			served,
+			handler: getGetNetworkMockHandler(({ params, request }) => {
+				const version = new URL(request.url).searchParams.get("version");
+				if (version !== null) served.pinned = true;
+				return getGetNetworkResponseMock({
+					name: String(params.name),
+					version_id: version ?? "v2",
+					framework: "pypsa",
+					timesteps: version === null ? axes.current : axes.pinned,
+				});
+			}),
+		};
+	};
+
+	test("a field with a static value has Add series in Edit, which opens that component's series on the Components tab", async () => {
+		// Arrange
+		server.use(
+			serveTimesteps({ current: [], pinned: AXIS }).handler,
+			getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+				component_type: String(params.type),
+				url_token: String(params.type),
+				fields: (FIELDS[String(params.type)] ?? []).map((each) =>
+					each.name === "v_nom"
+						? { ...each, series_support: "optional" }
+						: each,
+				),
+				display: {
+					glyph: "link",
+					rank: 0,
+					visibility: "always",
+					section: { slug: "other", rank: 0 },
+					parent: null,
+				},
+				port_families: [],
+				referenced_by: [],
+			})),
+		);
+		const { router } = await openMap();
+		click("buses", named("buses", "North"));
+		const aside = within(await editor("North"));
+
+		// Act
+		await userEvent.click(
+			await aside.findByRole("button", {
+				name: "Add series for v_nom of North",
+			}),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(router.history.location.pathname).toBe(
+				`${NETWORK}/components/buses/series`,
+			),
+		);
+		expect(
+			Object.fromEntries(new URLSearchParams(router.history.location.search)),
+		).toEqual({ attribute: "v_nom", name: "North", component: "North" });
+		await waitFor(() => expect(screen.queryByTestId("map")).toBeNull());
+		await settle();
+	});
+
+	test("Edit offers no Add series once the draft deletes its component", async () => {
+		// Arrange
+		server.use(
+			serveTimesteps({ current: [], pinned: AXIS }).handler,
+			getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+				component_type: String(params.type),
+				url_token: String(params.type),
+				fields: (FIELDS[String(params.type)] ?? []).map((each) =>
+					each.name === "v_nom"
+						? { ...each, series_support: "optional" }
+						: each,
+				),
+				display: {
+					glyph: "link",
+					rank: 0,
+					visibility: "always",
+					section: { slug: "other", rank: 0 },
+					parent: null,
+				},
+				port_families: [],
+				referenced_by: [],
+			})),
+		);
+		const { router } = await openMap();
+		click("buses", named("buses", "North"));
+		const aside = within(await editor("North"));
+
+		await aside.findByRole("button", {
+			name: "Add series for v_nom of North",
+		});
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+			baseVersion: "v2",
+			entries: [
+				{
+					op: "delete",
+					type: "buses",
+					name: "North",
+					cascade: false,
+					referrers: [],
+				},
+			],
+			series: {},
+			stamp: "another-tab",
+		});
+		// Act
+		const otherTab = new BroadcastChannel("conductor.drafts");
+		otherTab.postMessage(draftKey("gb", "zonal"));
+		otherTab.close();
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				aside.queryByRole("button", { name: "Add series for v_nom of North" }),
+			).toBeNull(),
+		);
+		expect(router.history.location.pathname).toBe(`${NETWORK}/map`);
+		await settle();
+	});
+
+	test("a field with a static value has no Add series in Edit while the network has no timesteps", async () => {
+		// Arrange
+		const axes = serveTimesteps({ current: AXIS, pinned: [] });
+		server.use(
+			axes.handler,
+			getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+				component_type: String(params.type),
+				url_token: String(params.type),
+				fields: (FIELDS[String(params.type)] ?? []).map((each) =>
+					each.name === "v_nom"
+						? { ...each, series_support: "optional" }
+						: each,
+				),
+				display: {
+					glyph: "link",
+					rank: 0,
+					visibility: "always",
+					section: { slug: "other", rank: 0 },
+					parent: null,
+				},
+				port_families: [],
+				referenced_by: [],
+			})),
+		);
+		await openMap();
+		click("buses", named("buses", "North"));
+		const aside = within(await editor("North"));
+
+		// Assert
+		await aside.findByRole("textbox", { name: /^v_nom$/ });
+		await waitFor(() => expect(axes.served.pinned).toBe(true));
+		await settle();
+		expect(
+			aside.queryByRole("button", { name: /^Add series for v_nom/ }),
+		).toBeNull();
 	});
 
 	test("Apply to draft writes the draft and keeps the form open on it, and Undo takes it and the form back", async () => {
@@ -4788,7 +4951,7 @@ describe("editing", () => {
 		const { queryClient } = await openMap();
 		click("branch-lines", named("branches", "n-c"));
 		const aside = await editor("n-c");
-		await within(aside).findByText("Time series · 8,760 steps");
+		await within(aside).findByText("8,760 steps");
 
 		// Act
 		act(() => {

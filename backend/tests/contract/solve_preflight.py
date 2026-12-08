@@ -1,6 +1,6 @@
 from typing import Any
 
-import httpx
+import httpx2
 import yaml
 from jsonschema import Draft202012Validator
 from tz_ps_testing.paths import REPOSITORY
@@ -15,7 +15,7 @@ _PROBLEM_JSON = "application/problem+json"
 
 
 def _create_network(
-    client: httpx.Client, aliases: Aliases, labels: list[str], objective: list[float]
+    client: httpx2.Client, aliases: Aliases, labels: list[str], objective: list[float]
 ) -> str:
     project = aliases.alias("preflight")
     path = f"/projects/{project}/networks/baseline"
@@ -41,12 +41,12 @@ def _create_network(
     return path
 
 
-def _expect_ok(response: httpx.Response) -> None:
+def _expect_ok(response: httpx2.Response) -> None:
     assert response.is_success, f"{response.request.url} answered {response.text}"
 
 
-def _assert_refused_weighting(response: httpx.Response) -> list[dict[str, Any]]:
-    assert response.status_code == httpx.codes.UNPROCESSABLE_ENTITY, response.text
+def _assert_refused_weighting(response: httpx2.Response) -> list[dict[str, Any]]:
+    assert response.status_code == httpx2.codes.UNPROCESSABLE_ENTITY, response.text
     assert response.headers["content-type"] == _PROBLEM_JSON
     problem: dict[str, Any] = response.json()
     assert problem["type"] == "/problems/invalid-snapshot-weightings"
@@ -57,7 +57,7 @@ def _assert_refused_weighting(response: httpx.Response) -> list[dict[str, Any]]:
 
 
 def test_an_objective_weighting_of_0_answers_422_located_at_the_snapshot_and_naming_it(
-    client: httpx.Client, aliases: Aliases
+    client: httpx2.Client, aliases: Aliases
 ) -> None:
     # Arrange
     labels = build_snapshots(4, 1)
@@ -73,7 +73,7 @@ def test_an_objective_weighting_of_0_answers_422_located_at_the_snapshot_and_nam
 
 
 def test_an_objective_weighting_of_0_answers_one_error_for_each_snapshot_up_to_20(
-    client: httpx.Client, aliases: Aliases
+    client: httpx2.Client, aliases: Aliases
 ) -> None:
     # Arrange
     path = _create_network(client, aliases, build_snapshots(25, 1), [0.0] * 25)
@@ -87,7 +87,7 @@ def test_an_objective_weighting_of_0_answers_one_error_for_each_snapshot_up_to_2
 
 
 def test_an_objective_weighting_of_0_at_more_than_20_snapshots_counts_the_rest_in_detail(
-    client: httpx.Client, aliases: Aliases
+    client: httpx2.Client, aliases: Aliases
 ) -> None:
     # Arrange
     path = _create_network(client, aliases, build_snapshots(25, 1), [0.0] * 25)

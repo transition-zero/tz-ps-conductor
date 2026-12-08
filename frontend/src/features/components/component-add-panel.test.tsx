@@ -1020,7 +1020,7 @@ test("Duplicate in the selection bar opens the panel on the ticked row and adds 
 	const panel = within(
 		await screen.findByRole("form", { name: "Duplicate Z1 gas" }),
 	);
-	expect(await panel.findByText("Time series · 24 steps")).toBeVisible();
+	expect(await panel.findByText("24 steps")).toBeVisible();
 	expect(panel.getByText("Copied from Z1 gas")).toBeVisible();
 	expect(panel.getByRole("textbox", { name: "Name" })).toHaveValue("Z1 gas 2");
 	expect(panel.getByRole("combobox", { name: /^bus/ })).toHaveValue("Z1");
@@ -1074,7 +1074,7 @@ test("Edit… in the range menu opens the panel on the row and applies its chang
 	const panel = within(
 		await screen.findByRole("form", { name: "Edit Z1 gas" }),
 	);
-	expect(panel.getByText("Time series · 24 steps")).toBeVisible();
+	expect(panel.getByText("24 steps")).toBeVisible();
 	await setText(panel, "p_nom", "2000");
 	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
 
@@ -1583,7 +1583,7 @@ test("the name selects its text only the first time it takes focus", async () =>
 	expect(names).toHaveValue("New generator 1x");
 });
 
-test("the panel keeps room for the selection bar", async () => {
+test("the panel gets no padding for the selection bar", async () => {
 	// Arrange
 	await open();
 	await openPanel();
@@ -1594,9 +1594,27 @@ test("the panel keeps room for the selection bar", async () => {
 	);
 
 	// Assert
+	await screen.findByRole("toolbar", { name: "Selected" });
 	expect(
 		screen.getByRole("form", { name: "Add generators" }).closest("section"),
-	).toHaveClass("pb-28");
+	).not.toHaveClass("pb-28");
+});
+
+test("a stacked panel keeps room for the selection bar under it", async () => {
+	// Arrange
+	await open();
+	await openPanel();
+
+	// Act
+	await userEvent.click(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas")),
+	);
+
+	// Assert
+	await screen.findByRole("toolbar", { name: "Selected" });
+	expect(
+		screen.getByRole("form", { name: "Add generators" }).closest("section"),
+	).toHaveClass("max-md:pb-28");
 });
 
 test("a field whose name holds brackets is read and written under its own name", async () => {

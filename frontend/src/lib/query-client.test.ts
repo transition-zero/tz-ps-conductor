@@ -12,6 +12,7 @@ import {
 	queryAgainIfCancelled,
 	removeListItems,
 	resetPath,
+	updateListItems,
 } from "./query-client";
 
 const retry = createQueryClient().getDefaultOptions().queries?.retry as (
@@ -86,6 +87,38 @@ test("an item leaves every cached page of its list, and only those pages lose on
 	);
 	expect(queryClient.getQueryData(["/projects", "all"])).toEqual({ items: [] });
 	expect(queryClient.getQueryData(["/projects/p1"])).toEqual({ name: "p1" });
+});
+
+test("an update reaches every cached page of its list, an infinite read's pages included", () => {
+	// Arrange
+	const queryClient = new QueryClient();
+	const page = (names: string[]) => ({
+		items: names.map((name) => ({ name })),
+	});
+	queryClient.setQueryData(["/networks", { limit: 6 }], page(["a", "b"]));
+	queryClient.setQueryData(["/networks", { sort: "name" }], page(["b", "a"]));
+	queryClient.setQueryData(["/networks", { limit: 6 }, "pages"], {
+		pages: [page(["a"])],
+		pageParams: [0],
+	});
+	queryClient.setQueryData(["/networks/a"], { name: "a" });
+
+	// Act
+	updateListItems<{ name: string }>(queryClient, "/networks", (item) =>
+		item.name === "a" ? { name: "a2" } : item,
+	);
+
+	// Assert
+	expect(queryClient.getQueryData(["/networks", { limit: 6 }])).toEqual(
+		page(["a2", "b"]),
+	);
+	expect(queryClient.getQueryData(["/networks", { sort: "name" }])).toEqual(
+		page(["b", "a2"]),
+	);
+	expect(
+		queryClient.getQueryData(["/networks", { limit: 6 }, "pages"]),
+	).toEqual({ pages: [page(["a2"])], pageParams: [0] });
+	expect(queryClient.getQueryData(["/networks/a"])).toEqual({ name: "a" });
 });
 
 test("a reset reads again a mounted read that never goes stale", async () => {

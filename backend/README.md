@@ -423,13 +423,13 @@ brings the framework, its solver, and the pypsa runtime, so a submitted run is
 solved for real. The `calliope` extra brings the Calliope framework, its solver and the
 Calliope runtime, which solves with HiGHS. Calliope is off by default. To turn it on, run
 `make serve CALLIOPE=1` (or `make dev CALLIOPE=1` at the repo root), which adds
-`--extra calliope`. Without it the sync uninstalls Calliope, even after `make install`.
+`--extra calliope`. The sync is exact, so without it the sync uninstalls Calliope. The serve
+syncs into an environment of its own, `.venv-serve`, so it does not change the `.venv` that
+`make install` builds for the tests and the git hook.
 `make serve TZ_HIGHSPY=1` (or `make dev TZ_HIGHSPY=1`) installs the latest `tz-highspy` and
 `tz-highspy-extras` from the private registry after that sync. They overwrite the files of
 `highspy` and `highspy-extras`, so a sync that removes them leaves no HiGHS at all. A serve
-without `TZ_HIGHSPY=1` finds them and reinstalls the locked pair. Any other sync does not: after
-`make install`, run `uv sync --all-packages --all-extras --reinstall-package highspy
---reinstall-package highspy-extras`. uv reads the registry
+without `TZ_HIGHSPY=1` finds them and reinstalls the locked pair. uv reads the registry
 with `keyring` (`uv tool install keyring --with keyrings.google-artifactregistry-auth`)
 and a `gcloud auth application-default login`.
 `TZ_HIGHSPY=1` needs `TZ_HIGHSPY_INDEX`, the registry's simple index URL. Maintainers get
@@ -457,22 +457,25 @@ in `WAREHOUSE_URL`; with one, the document names it:
 make serve DATABASE=postgresql WAREHOUSE_URL=postgresql+asyncpg://composer@localhost/composer
 ```
 
-With no `TZ_PS_CONDUCTOR_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`
+With no `TZ_PS_CONDUCTOR_CONFIG` set, `make serve` stores under `.context/tz_ps_conductor`
 in this checkout instead of the shared `~/tz-ps-conductor`. Two checkouts either side of a
 change to a stored vocabulary cannot read each other's records, so sharing one folder
-across worktrees breaks whichever one is behind. Setting the variable turns this off, and
-the data of a checkout goes when the checkout does.
+across worktrees breaks whichever one is behind. It passes that folder as `tz-ps-http
+--root`, which lays it over the default config file, so every other setting there applies,
+`mcp.enabled` included. Setting the variable turns this off, and the data of a checkout
+goes when the checkout does.
 
-After `make install` you can start a server directly. `make serve`'s sync uninstalls
-`tz-ps-app`, which holds the `tz-ps-conductor` command, and the dev tools, so run
-`make install` again after it. Each command reads `TZ_PS_CONDUCTOR_CONFIG` as it stands,
-so export it first to get the same storage root `make serve` would pick:
+`--root` changes only `storage.root_path`. A `storage.warehouse_kind` and
+`storage.warehouse_settings` in the default file still apply, so a `POSTGRESQL` warehouse
+there makes `make serve` use that database, and `DATABASE=git` installs no driver for it.
+
+After `make install` you can start a server directly. `--root` picks the same storage root
+`make serve` would:
 
 ```bash
-export TZ_PS_CONDUCTOR_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
-uv run tz-ps-http                       # the API alone
-uv run python -m tz_ps_http             # the same
-uv run tz-ps-conductor serve --no-open   # the API and the frontend `make bundle` last built
+uv run tz-ps-http --root ../.context/tz_ps_conductor                     # the API alone
+uv run python -m tz_ps_http --root ../.context/tz_ps_conductor           # the same
+uv run tz-ps-conductor serve --root ../.context/tz_ps_conductor --no-open # the API and the frontend `make bundle` last built
 ```
 
 `uvicorn tz_ps_http.app:app` serves the API too, but takes its address from uvicorn's

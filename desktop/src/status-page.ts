@@ -13,19 +13,18 @@ p{margin:0}
 .ping{position:absolute;inset:0;border-radius:calc(15px * 112 / 156);border:2px solid var(--bar);opacity:0}
 .s1,.s2,.s3{transform-box:fill-box;transform-origin:center}
 .bar{width:168px;height:3px;border-radius:3px;background:var(--track);overflow:hidden}
-.fill{height:100%;border-radius:3px;background:var(--bar)}
+.fill{width:40%;height:100%;border-radius:3px;background:var(--bar);animation:sweep 1.5s cubic-bezier(.65,0,.35,1) infinite}
 .start .tile{animation:tile-in .6s cubic-bezier(.2,.8,.2,1) both}
 .start .ping{animation:ping 2.4s cubic-bezier(.2,.6,.3,1) 1.1s infinite}
 .start .s1{animation:s1-in .5s cubic-bezier(.2,.8,.2,1) .25s both,flow 2.4s ease-in-out 1.2s infinite}
 .start .s2{animation:s2-in .5s cubic-bezier(.3,1.4,.4,1) .42s both,flow 2.4s ease-in-out 1.35s infinite}
 .start .s3{animation:s3-in .5s cubic-bezier(.2,.8,.2,1) .59s both,flow 2.4s ease-in-out 1.5s infinite}
 .start p,.start .bar{animation:rise .5s ease-out .7s both}
-.start .fill{width:40%;animation:sweep 1.5s cubic-bezier(.65,0,.35,1) 1s infinite}
+.start .fill{animation-delay:1s}
 .quit .tile,.quit p,.quit .bar{animation:fade .4s ease-out both}
 .quit .s1{animation:flow 2.4s ease-in-out .6s infinite}
 .quit .s2{animation:flow 2.4s ease-in-out .45s infinite}
 .quit .s3{animation:flow 2.4s ease-in-out .3s infinite}
-.quit .fill{transform-origin:left;animation:drain 2.4s cubic-bezier(.45,0,.55,1) .3s infinite}
 @keyframes tile-in{from{opacity:0;transform:scale(.88)}}
 @keyframes ping{0%{opacity:.4;transform:none}80%,100%{opacity:0;transform:scale(1.55)}}
 @keyframes s1-in{from{opacity:0;transform:translateX(-26px)}}
@@ -35,7 +34,6 @@ p{margin:0}
 @keyframes rise{from{opacity:0;transform:translateY(6px)}}
 @keyframes fade{from{opacity:0}}
 @keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
-@keyframes drain{85%,100%{transform:scaleX(0)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}.ping,.bar{display:none}}
 `;
 

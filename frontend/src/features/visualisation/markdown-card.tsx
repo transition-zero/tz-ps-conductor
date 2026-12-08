@@ -49,6 +49,7 @@ import {
 import { Input } from "@/ui/input";
 import { Kbd } from "@/ui/kbd";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
+import { ScrollArea } from "@/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 const MARKDOWN_LENGTH = 10_000;
@@ -119,7 +120,7 @@ function extensions(placeholder?: string) {
 	];
 }
 
-/** A Markdown card on the dashboard: its text drawn read-only, as tall as it is. */
+/** A Markdown card on the dashboard: its text drawn read-only, scrolling past its rows. */
 export function MarkdownCard({
 	card,
 	name,
@@ -142,9 +143,11 @@ export function MarkdownCard({
 	return (
 		<section
 			aria-label={name}
-			className="relative min-w-0 rounded-lg border bg-card px-5 py-4"
+			className="relative size-full min-w-0 rounded-lg border bg-card"
 		>
-			<EditorContent editor={editor} className={PROSE} />
+			<ScrollArea className="size-full" viewportClassName="px-5 py-4">
+				<EditorContent editor={editor} className={PROSE} />
+			</ScrollArea>
 			{actions && (
 				<div className="absolute end-2 top-2 flex gap-0.5 opacity-0 transition-opacity group-focus-within/frame:opacity-100 group-hover/frame:opacity-100">
 					{actions}

@@ -82,6 +82,7 @@ export function CustomStatisticValue({
 				colId: "value",
 				headerName: unit === "" ? t`Value` : t`Value (${unit})`,
 				numeric: true,
+				nameAtStart: true,
 				filter: "number",
 				minWidth: 160,
 				valueGetter: ({ data }) =>

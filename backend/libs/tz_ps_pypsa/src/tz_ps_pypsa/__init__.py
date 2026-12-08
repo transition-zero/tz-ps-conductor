@@ -22,6 +22,7 @@ from tz_ps_models.parameter import ParameterType
 from tz_ps_pypsa._constants import (
     ENERGY_WEIGHTING_NAME,
     FRAMEWORK_NAME,
+    MONEY_WEIGHTING_NAME,
     SNAPSHOT_WEIGHTING_NAMES,
 )
 from tz_ps_pypsa.constraints import build_constraint_vocabulary
@@ -75,6 +76,20 @@ class PyPSAFramework(Framework):
     @property
     def energy_weighting_name(self) -> str | None:
         return ENERGY_WEIGHTING_NAME
+
+    @property
+    def money_weighting_name(self) -> str | None:
+        return MONEY_WEIGHTING_NAME
+
+    @property
+    def is_zero_money_weighting_refused(self) -> bool:
+        """PyPSA divides each bus price by this weighting, so a solve cannot price a
+        snapshot it is 0 at."""
+        return True
+
+    @property
+    def part_year_cost_attribute(self) -> str | None:
+        return "overnight_cost"
 
     @property
     def supports_constraints(self) -> bool:

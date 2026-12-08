@@ -112,6 +112,22 @@ def test_every_installed_framework_is_registered_by_the_composition_root() -> No
     assert "PyPSA" in registered
 
 
+def test_every_installed_framework_counts_energy_and_money_by_a_weighting_it_declares() -> None:
+    _in_a_fresh_process(
+        """
+        import tz_ps_conductor.dependencies
+        from tz_ps_models.framework import Framework
+
+        frameworks = Framework.list_frameworks()
+        assert frameworks, "no framework was discovered"
+        for framework in frameworks:
+            allowed = (None, *framework.snapshot_weighting_names)
+            for name in (framework.energy_weighting_name, framework.money_weighting_name):
+                assert name in allowed, f"{framework.name} does not declare {name!r}"
+        """
+    )
+
+
 def test_the_conductor_still_names_no_framework_package() -> None:
     # The discovery is by entry point precisely so this stays true.
     found = subprocess.run(

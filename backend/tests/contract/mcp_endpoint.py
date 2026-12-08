@@ -10,13 +10,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from tz_ps_http.app import build_app
 from tz_ps_http.mcp import (
     EXPORT_FOLDER_NAME,
     IMPORT_FOLDER_NAME,
-    ExportFolderOverlapsError,
-    ImportFolderOverlapsStagingError,
     McpSettings,
 )
 from tz_ps_http.mcp import server as mcp_server
@@ -325,12 +324,30 @@ def test_serving_mcp_creates_the_default_import_folder_but_not_a_configured_one(
     assert (root / IMPORT_FOLDER_NAME).is_dir()
 
 
+def test_a_file_in_the_default_import_folder_s_place_turns_mcp_off(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / IMPORT_FOLDER_NAME).write_text("", encoding="utf-8")
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(root)}}))
+    clear_dependencies()
+
+    # Act
+    capability = _read_mcp_capability(build_app(serves_mcp=True))
+
+    # Assert
+    assert capability["reason"] == "invalid-config"
+    assert IMPORT_FOLDER_NAME in capability["detail"]
+
+
 def _stop(settings: McpSettings) -> None:
     raise RuntimeError("stop")
 
 
 @pytest.mark.parametrize("folder", ["imports", "imports/inbox", "."])
-def test_an_import_folder_that_overlaps_the_staged_uploads_is_refused(
+def test_an_import_folder_that_overlaps_the_staged_uploads_turns_mcp_off(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, folder: str
 ) -> None:
     # Arrange
@@ -343,14 +360,14 @@ def test_an_import_folder_that_overlaps_the_staged_uploads_is_refused(
     clear_dependencies()
 
     # Act
-    with pytest.raises(ImportFolderOverlapsStagingError) as refused:
-        build_app(serves_mcp=True)
+    capability = _read_mcp_capability(build_app(serves_mcp=True))
 
     # Assert
-    assert str((root / "imports").resolve()) in str(refused.value)
+    assert capability["reason"] == "invalid-config"
+    assert str((root / "imports").resolve()) in capability["detail"]
 
 
-def test_a_default_import_folder_linked_to_the_staged_uploads_is_refused(
+def test_a_default_import_folder_linked_to_the_staged_uploads_turns_mcp_off(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Arrange
@@ -361,11 +378,11 @@ def test_a_default_import_folder_linked_to_the_staged_uploads_is_refused(
     clear_dependencies()
 
     # Act
-    with pytest.raises(ImportFolderOverlapsStagingError) as refused:
-        build_app(serves_mcp=True)
+    capability = _read_mcp_capability(build_app(serves_mcp=True))
 
     # Assert
-    assert str((root / "imports").resolve()) in str(refused.value)
+    assert capability["reason"] == "invalid-config"
+    assert str((root / "imports").resolve()) in capability["detail"]
 
 
 def test_serving_mcp_creates_the_default_export_folder_but_not_a_configured_one(
@@ -394,7 +411,7 @@ def test_serving_mcp_creates_the_default_export_folder_but_not_a_configured_one(
 
 
 @pytest.mark.parametrize("folder", ["imports", "imports/out", IMPORT_FOLDER_NAME, "."])
-def test_an_export_folder_that_overlaps_a_folder_the_server_reads_is_refused(
+def test_an_export_folder_that_overlaps_a_folder_the_server_reads_turns_mcp_off(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, folder: str
 ) -> None:
     # Arrange
@@ -407,11 +424,11 @@ def test_an_export_folder_that_overlaps_a_folder_the_server_reads_is_refused(
     clear_dependencies()
 
     # Act
-    with pytest.raises(ExportFolderOverlapsError) as refused:
-        build_app(serves_mcp=True)
+    capability = _read_mcp_capability(build_app(serves_mcp=True))
 
     # Assert
-    assert "mcp.export_folder" in str(refused.value)
+    assert capability["reason"] == "invalid-config"
+    assert "mcp.export_folder" in capability["detail"]
 
 
 def test_serving_mcp_removes_the_part_file_an_unfinished_export_left(
@@ -451,3 +468,12 @@ def test_a_request_from_a_foreign_origin_is_refused() -> None:
         )
 
     assert response.status_code == 403
+
+
+def _read_mcp_capability(app: FastAPI) -> dict[str, Any]:
+    with TestClient(app, base_url=_LOOPBACK) as client:
+        response = client.post("/api/mcp", json=_INITIALIZE, headers={"accept": _ACCEPT})
+        capability: dict[str, Any] = client.get("/api/capabilities").json()["mcp_server"]
+    assert response.status_code == 404
+    assert capability["is_available"] is False
+    return capability

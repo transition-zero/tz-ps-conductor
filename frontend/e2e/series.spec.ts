@@ -714,7 +714,7 @@ test("a component added in the panel with a loaded series is saved in one versio
 		"Load CSV for Availability",
 	);
 	await loadInto(dialog, "Load into the form");
-	await expect(add.getByText("Time series · 24 steps")).toBeVisible();
+	await expect(add.getByText("24 steps", { exact: true })).toBeVisible();
 	await expectAccessible(page, add);
 	await add.getByRole("button", { name: "Add to draft" }).click();
 	await expect(chipOf(page, "Z3 wind")).toBeVisible();
@@ -736,7 +736,7 @@ test("Duplicate carries the source's series into the draft, and the copy reads b
 
 	// Act
 	const copy = await duplicate(page, "Z2 wind");
-	await expect(copy.getByText("Time series · 24 steps")).toBeVisible();
+	await expect(copy.getByText("24 steps", { exact: true })).toBeVisible();
 	await expect(copy.getByText("Copied from Z2 wind")).toBeVisible();
 	await copy.getByRole("button", { name: "Add to draft" }).click();
 	await expect(chipOf(page, "Z2 wind 2")).toBeVisible();

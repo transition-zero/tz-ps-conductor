@@ -62,7 +62,7 @@ function preset(
 		title,
 		card: {
 			kind: "chart",
-			cols: x === "time" ? 12 : 6,
+			cols: 12,
 			rows: x === "time" ? 9 : 7,
 			preset: id,
 			result,
@@ -541,7 +541,7 @@ export const TABLE_PRESETS: readonly {
 	title,
 	card: {
 		kind: "table",
-		cols: 6,
+		cols: 12,
 		rows: 7,
 		title: null,
 		component_type,

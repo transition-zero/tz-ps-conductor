@@ -380,11 +380,8 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		await expect(page.getByText(/cards · Saved$/)).toBeVisible();
 		const frame = page.locator("[data-chart-id]", { has: added });
 		await frame.hover();
-		const outline = await frame.locator("> div").boundingBox();
-		const drawn = await added.boundingBox();
-		expect(outline?.height).toBeCloseTo(drawn?.height ?? 0, 0);
 		await expect(frame.locator("[data-resize=n], [data-resize=s]")).toHaveCount(
-			0,
+			2,
 		);
 		await page.reload();
 		await expect(added.locator("strong")).toHaveText("grows");
