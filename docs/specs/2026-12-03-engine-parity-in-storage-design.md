@@ -332,8 +332,10 @@ option 1 of issue #3013.
 - **A query whose client disconnects stops waiting, and its read never starts.** A read
   that already runs holds its bytes until its thread ends.
 - **The MCP chart tool takes the same path.**
-- **The JSON write runs in a thread outside the reservation.** On the event loop it would
-  stop every other request.
+- **The JSON write runs in the read's thread, under its reservation,** because it holds
+  every number again beside the arrays. On the event loop it would stop every other
+  request. The 150 bytes were measured with no JSON write, so they do not count the
+  write's own bytes.
 
 ## What this part leaves to a later one
 

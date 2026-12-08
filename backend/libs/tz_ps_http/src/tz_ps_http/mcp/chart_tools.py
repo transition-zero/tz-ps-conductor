@@ -202,10 +202,11 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         # Async, so the chart waits for its read's bytes holding no thread.
         with raise_refusals_as_tool_errors():
             owner, record, planned = await anyio.to_thread.run_sync(read_plan)
-            grouped = await get_read_budget().run_read(
-                planned.reservation_bytes, lambda: owner.read_planned_values(planned)
+            # The chart is built under the read's bytes, because it holds every number again.
+            return await get_read_budget().run_read(
+                planned.reservation_bytes,
+                lambda: build_chart(owner, record, owner.read_planned_values(planned)),
             )
-            return await anyio.to_thread.run_sync(build_chart, owner, record, grouped)
 
 
 def _build_window(timestep_count: int, max_points: int) -> TimeWindow:

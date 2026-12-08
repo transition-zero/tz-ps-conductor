@@ -33,7 +33,7 @@ from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_statement
 from tz_ps_expressions import parse_derived_value
-from tz_ps_http import grouped_values_json
+from tz_ps_http import grouped_values_json, routes
 from tz_ps_http.disconnects import CLIENT_CLOSED_REQUEST
 from tz_ps_models import (
     TIME_KEY,
@@ -5022,6 +5022,39 @@ def test_a_read_of_more_numbers_takes_more_of_the_read_budget(
 
     # Assert
     assert running_while_waiting == 1
+    assert statuses == [200, 200]
+
+
+def test_a_query_holds_its_bytes_until_its_answer_is_written(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The answer's JSON holds every number again beside the arrays, so the next read must
+    not start until the write ends."""
+    # Arrange
+    budget = _set_read_budget(monkeypatch, _DUCKDB_LIMIT_BYTES + 10_000)
+    writes: list[None] = []
+    release = threading.Event()
+    serialize = grouped_values_json.serialize_grouped_values
+
+    def hold_the_write(grouped: Any) -> bytes:
+        writes.append(None)
+        release.wait(TIMEOUT_SECONDS)
+        return serialize(grouped)
+
+    monkeypatch.setattr(routes, "serialize_grouped_values", hold_the_write)
+
+    # Act
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(_query, inputs, _HELD_QUERIES[0])
+        wait_until(lambda: len(writes) == 1, "the first answer's write")
+        second = pool.submit(_query, inputs, _HELD_QUERIES[1])
+        wait_until(lambda: len(writes) == 2 or budget.waiting_reads == 1, "the second read's start")
+        waiting_while_writing = budget.waiting_reads
+        release.set()
+        statuses = [first.result().status_code, second.result().status_code]
+
+    # Assert
+    assert waiting_while_writing == 1
     assert statuses == [200, 200]
 
 
