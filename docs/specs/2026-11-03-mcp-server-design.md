@@ -315,31 +315,55 @@ refused with the framework's own message. The server's instructions send the cli
 type's resource before it writes a component of that type.
 
 Three prompts carry the workflows a client most often gets wrong: `build_network_from_csvs`,
-`explain_solve` and `import_network_file`. Each names the tools in order.
+`explain_solve` and `import_network_file_prompt`, named apart from the tool it drives.
+Each names the tools in order.
 
 **What is true only of one framework lives in that framework's package, never in
-`tz_ps_http`.** A framework answers it as `Framework.guide`, a `FrameworkGuide` of notes by
-workflow (editing, building, solving, importing) and the docs of the version it pins, as it
-answers `view_presets`. `tz_ps_pypsa/guide.py` holds PyPSA's. So a new framework package
-adds its own material without changing `tz_ps_http`, and one with no guide gets none.
+`tz_ps_http`.** A framework answers it as `Framework.guide`, a `FrameworkGuide` of notes
+keyed by workflow name and the docs of the version it pins, as it answers `view_presets`.
+`tz_ps_http` names the keys it reads (`building`, `solving`, `importing`), so a new workflow
+is a new key, not a change to `tz_ps_models`. `tz_ps_pypsa/guide.py` holds PyPSA's. So a
+new framework package adds its own material without changing `tz_ps_http`, and one with no
+guide gets none. **A note describes the framework's own models and never names a Conductor
+screen, tool or limitation:** what Conductor cannot do is said by Conductor's own code, as
+PyPSA's import refusal says that Conductor does not yet solve a model with more than one
+investment period.
 
 - A prompt adds the notes for its workflow from the guide of its network's framework: the
-  one the caller names for a network not yet built or imported, and the stored network's
-  own for `explain_solve`.
-- `build_network_from_csvs` and `import_network_file` refuse an unknown framework by name
+  one the caller names for a network not yet built or imported, and for `explain_solve` the
+  record of the version it names, since a network's framework can change.
+- `build_network_from_csvs` and `import_network_file_prompt` refuse an unknown framework by name
   and do not check the project; the first creates it when it is missing. `explain_solve`
   reads the project and the network's record to find the framework, and refuses a missing
   one by name. A stored network on a framework this server does not register renders with
   no notes, not a refusal.
 - The guide resource serves the whole guide. The instructions hold no framework's notes,
   because a client reads them before it names a network; they send it to the guide of
-  the network's framework before it edits, imports or explains one.
+  the network's framework before it edits, imports or explains one. That is how a note
+  keyed `editing`, which no prompt adds, reaches a client. What the server knows as data
+  it says once for every framework: the instructions say what a reference's
+  `also_catalogue` means, and `_build_advanced_types_note` which types the UI lists under
+  Show advanced types.
+- `get_import` answers an ended import's `problems`, `warnings` and `dropped_warnings`,
+  as the REST import does. When an import is refused, the instructions and the import
+  prompt have the client tell the user each problem, offer a change to the file, and
+  write no file until the user answers. After an import, they tell the user each warning.
+- `create_network` and `set_timesteps` leave each snapshot weighting at 1. When a client
+  makes an axis other than hourly, the instructions send it to the framework guide for
+  what that does and what the user must set before a solve.
 - A prompt is text built in memory from the registry and, for `explain_solve`, one read of
   storage. The server fetches nothing from the web, and a client that cannot browse loses
   only the links.
 - Left to a later part: a framework adds notes to the three workflows, not a prompt of
   its own. `export_results` still writes only `pypsa-netcdf`, a format named in
-  `tz_ps_http`.
+  `tz_ps_http`. A framework name goes into a `conductor://` URI unescaped, so a name
+  holding a space or an `&` would build a broken link; no shipped framework has one.
+- Framework knowledge still outside its package, for whichever work next reaches each:
+  `_INHERITING_FRAMEWORKS` in `tz_ps_conductor/value_queries.py`, which belongs on
+  `Framework` as `snapshot_weighting_names` does; the create-network message in
+  `mcp/server.py`, which names PyPSA's component types; and `LogSource.PYPSA`,
+  `LogSource.LINOPY`, `OBJECTIVE_CONSTANT` and the `spores` display member in
+  `tz_ps_models`.
 
 The resources and prompts read only what an installed build carries. The ported PyPSA
 notebooks under `docs/examples` and their `COVERAGE.md` are not in the wheel, the image or
@@ -469,10 +493,6 @@ says clients can connect once the saved settings apply.
   and showing which standard types the lines use. Both change what the design draws, so
   the epic decides them first.
 - A manual matrix of clients and model sizes.
-- A non-hourly axis. `create_network` and `set_timesteps` accept a span whose step is not
-  an hour, but leave each snapshot's weighting at 1, and PyPSA reads those weightings in
-  costs, storage duration and emissions. The instructions should tell the agent to point
-  out such an axis and what it does to those, and what the user must set before a solve.
 - Tests of what the agent tells the user. They check that it explains a timestep it
   changed to import a model and what can no longer be modelled or solved, any
   investment-period structure lost (Conductor does not yet solve PyPSA

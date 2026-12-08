@@ -209,6 +209,9 @@ class ImportState(TypedDict):
     version_id: str | None
     failure_reason: str | None
     detail: str | None
+    problems: list[dict[str, object]]
+    warnings: list[dict[str, object]]
+    dropped_warnings: int
 
 
 def build_mcp_server(settings: McpSettings) -> MCPServer:
@@ -596,7 +599,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         wait_seconds: Annotated[float, Field(allow_inf_nan=False)] = 30.0,
     ) -> ImportState:
         """Read an import's state, waiting up to ``wait_seconds`` (at most 50) for it to
-        end. Call again with the same id while ``status`` is queued or running."""
+        end. Call again with the same id while ``status`` is queued or running. An ended
+        import answers the problems that refused it and the warnings for what it left out."""
         imports = _build_network_imports()
         current = await read_until_ended(
             lambda: imports.get(import_id),
@@ -666,9 +670,16 @@ def _build_instructions(settings: McpSettings) -> str:
         "chart as a file, and none gives a link to a chart in Conductor's UI; the "
         "Visualisation tab of that UI exports a chart the user makes there. "
         f"export_results then get_export writes a solved version into {settings.export_folder}. "
-        "If you change incompatible timesteps to import a model, tell the user what changed "
-        "and what they can no longer model or solve. For investment periods, say what "
-        "structure was lost. "
+        "When an import is refused, tell the user each problem get_import answers. When a "
+        "change to the file would let it import, offer the change and say what the network "
+        "could then not model or solve, and write no file until the user answers. After an "
+        "import, tell the user each warning. create_network and set_timesteps leave each "
+        "snapshot weighting at 1, whatever the step: when you make a time axis other than "
+        "hourly, tell the user what the framework guide says that does, and what they must "
+        "set before a solve. "
+        "A field whose reference is also_catalogue may name one of the framework's "
+        f"standard types instead of a component; {FRAMEWORKS_URI}/<framework>/standard-types "
+        "lists them, and no component table does. "
         f"{_build_advanced_types_note()}"
     )
 
@@ -844,4 +855,11 @@ def _build_import_state(current: NetworkImport) -> ImportState:
         if outcome is None or outcome.failure_reason is None
         else str(outcome.failure_reason),
         "detail": None if outcome is None else outcome.detail,
+        "problems": []
+        if outcome is None
+        else [problem.model_dump(mode="json") for problem in outcome.problems],
+        "warnings": []
+        if outcome is None
+        else [warning.model_dump(mode="json") for warning in outcome.warnings],
+        "dropped_warnings": 0 if outcome is None else outcome.dropped_warnings,
     }

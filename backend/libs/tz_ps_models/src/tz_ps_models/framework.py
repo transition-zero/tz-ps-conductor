@@ -331,8 +331,8 @@ class Framework(Protocol):
     @property
     def guide(self) -> FrameworkGuide:
         """Each note is a plain sentence true of this framework at the version it pins, and
-        ``docs_url`` the docs of that version, never of a newer one. A client is told only
-        the guide of the framework a network is on."""
+        ``docs_url`` the docs of that version, never of a newer one. A note describes the
+        framework's own models; it never names a Conductor screen, tool or limitation."""
         return FrameworkGuide()
 
     def find_figure(self, name: str) -> Figure | None:

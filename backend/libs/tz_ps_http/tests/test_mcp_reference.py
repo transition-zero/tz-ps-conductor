@@ -85,7 +85,6 @@ def test_the_guide_resource_is_the_framework_s_own_guide(ask_mcp: Ask) -> None:
 
     # Assert
     assert guide == Framework.get("PyPSA").guide.model_dump(mode="json")
-    assert guide["docs_url"] == "https://docs.pypsa.org/v1.4.0/"
 
 
 @pytest.mark.parametrize(
@@ -130,7 +129,7 @@ def test_the_prompts_are_listed_with_their_arguments(ask_mcp: Ask) -> None:
     assert listed == {
         "build_network_from_csvs": [("files", True), ("framework", True), ("project", False)],
         "explain_solve": [("project", True), ("network", True), ("version_id", False)],
-        "import_network_file": [("file", True), ("framework", True), ("project", True)],
+        "import_network_file_prompt": [("file", True), ("framework", True), ("project", True)],
     }
 
 
@@ -149,29 +148,67 @@ def _save_empty_network(project: str, network: str, framework: str) -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("prompt", "arguments"),
-    [
-        (
-            "build_network_from_csvs",
-            {"files": "buses.csv, loads.csv", "framework": "PyPSA", "project": "GB"},
-        ),
-        ("explain_solve", {"project": "GB", "network": "zonal", "version_id": "v-7"}),
-        ("import_network_file", {"file": "scigrid.nc", "framework": "PyPSA", "project": "GB"}),
-    ],
-)
-def test_a_prompt_about_a_pypsa_network_links_the_pinned_pypsa_docs(
-    ask_mcp: Ask, prompt: str, arguments: dict[str, str]
+def _list_every_note(framework: Framework) -> list[str]:
+    return [note for notes in framework.guide.notes.values() for note in notes]
+
+
+_WORKFLOW_PROMPTS = [
+    ("build_network_from_csvs", "building", {"files": "a.csv", "framework": "acme-fw"}),
+    ("explain_solve", "solving", {"project": "GB", "network": "zonal"}),
+    (
+        "import_network_file_prompt",
+        "importing",
+        {"file": "a.acme", "framework": "acme-fw", "project": "GB"},
+    ),
+]
+
+
+@pytest.mark.parametrize(("prompt", "workflow", "arguments"), _WORKFLOW_PROMPTS)
+def test_a_prompt_ends_with_the_framework_s_notes_for_its_own_workflow_alone(
+    ask_mcp: Ask,
+    register_stub_framework: Callable[..., Framework],
+    prompt: str,
+    workflow: str,
+    arguments: dict[str, str],
 ) -> None:
     # Arrange
-    _save_empty_network("GB", "zonal", "PyPSA")
+    notes = {"building": "Acme builds.", "solving": "Acme solves.", "importing": "Acme imports."}
+    register_stub_framework(
+        "acme-fw",
+        FrameworkGuide(notes={name: (note,) for name, note in notes.items()}),
+    )
+    _save_empty_network("GB", "zonal", "acme-fw")
 
     # Act
     text = _render(ask_mcp, prompt, arguments)
 
     # Assert
     assert all(value in text for value in arguments.values())
-    assert "https://docs.pypsa.org/v1.4.0/" in text
+    assert text.endswith(notes[workflow])
+    assert [note for name, note in notes.items() if note in text] == [notes[workflow]]
+
+
+def test_the_solve_prompt_adds_the_notes_of_the_version_it_names(
+    ask_mcp: Ask, register_stub_framework: Callable[..., Framework]
+) -> None:
+    # Arrange
+    register_stub_framework("acme-fw", FrameworkGuide(notes={"solving": ("Acme solves.",)}))
+    register_stub_framework("zeta-fw", FrameworkGuide(notes={"solving": ("Zeta solves.",)}))
+    project = Project.create("GB")
+    network = Network(name="zonal", framework="acme-fw")
+    solved_on_acme = project.save_network(network, title="create network")
+    network.framework_name = "zeta-fw"
+    project.save_network_version(network, title="move to zeta")
+
+    # Act
+    text = _render(
+        ask_mcp,
+        "explain_solve",
+        {"project": "GB", "network": "zonal", "version_id": str(solved_on_acme.version_id)},
+    )
+
+    # Assert
+    assert text.endswith("Acme solves.")
 
 
 @pytest.mark.calliope
@@ -183,7 +220,10 @@ def test_a_prompt_about_a_pypsa_network_links_the_pinned_pypsa_docs(
             {"files": "techs.csv", "framework": "Calliope", "project": "GB"},
         ),
         ("explain_solve", {"project": "GB", "network": "national"}),
-        ("import_network_file", {"file": "model.yaml", "framework": "Calliope", "project": "GB"}),
+        (
+            "import_network_file_prompt",
+            {"file": "model.yaml", "framework": "Calliope", "project": "GB"},
+        ),
     ],
 )
 def test_a_prompt_about_a_network_on_another_framework_holds_nothing_of_pypsa(
@@ -197,6 +237,7 @@ def test_a_prompt_about_a_network_on_another_framework_holds_nothing_of_pypsa(
 
     # Assert
     assert all(value in text for value in arguments.values())
+    assert not [note for note in _list_every_note(Framework.get("PyPSA")) if note in text]
     assert "pypsa" not in text.casefold()
 
 
@@ -229,36 +270,6 @@ def test_a_prompt_about_an_unknown_framework_or_network_is_refused_naming_it(
     assert named in message
 
 
-@pytest.mark.parametrize(
-    ("prompt", "arguments", "note"),
-    [
-        ("build_network_from_csvs", {"files": "a.csv", "framework": "acme-fw"}, "Acme builds."),
-        (
-            "import_network_file",
-            {"file": "a.acme", "framework": "acme-fw", "project": "GB"},
-            "Acme imports.",
-        ),
-    ],
-)
-def test_a_framework_package_adds_its_own_notes_to_a_prompt(
-    ask_mcp: Ask,
-    register_stub_framework: Callable[..., Framework],
-    prompt: str,
-    arguments: dict[str, str],
-    note: str,
-) -> None:
-    # Arrange
-    register_stub_framework(
-        "acme-fw", FrameworkGuide(building=("Acme builds.",), importing=("Acme imports.",))
-    )
-
-    # Act
-    text = _render(ask_mcp, prompt, arguments)
-
-    # Assert
-    assert text.endswith(note)
-
-
 def test_the_instructions_send_the_client_to_the_resources_and_hold_no_framework_s_notes(
     ask_mcp: Ask,
 ) -> None:
@@ -272,9 +283,26 @@ def test_the_instructions_send_the_client_to_the_resources_and_hold_no_framework
     # Assert
     assert "conductor://frameworks/<framework>/component-types" in instructions
     assert "conductor://frameworks/<framework>/guide" in instructions
-    guide = Framework.get("PyPSA").guide
-    assert not [
-        note
-        for note in (*guide.editing, *guide.building, *guide.solving, *guide.importing)
-        if note in instructions
+    assert not [note for note in _list_every_note(Framework.get("PyPSA")) if note in instructions]
+
+
+def test_no_framework_s_guide_names_a_conductor_tool_prompt_or_resource(ask_mcp: Ask) -> None:
+    # Arrange
+    async def list_names(client: Client) -> set[str]:
+        tools = (await client.list_tools()).tools
+        prompts = (await client.list_prompts()).prompts
+        return {tool.name for tool in tools} | {prompt.name for prompt in prompts}
+
+    surfaces = {*ask_mcp(list_names), "Conductor", "conductor://", "Show advanced types"}
+
+    # Act
+    named = [
+        (framework_name, note, surface)
+        for framework_name in Framework.list_framework_names()
+        for note in _list_every_note(Framework.get(framework_name))
+        for surface in surfaces
+        if surface in note
     ]
+
+    # Assert
+    assert named == []

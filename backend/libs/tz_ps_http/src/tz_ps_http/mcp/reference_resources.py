@@ -33,7 +33,7 @@ def add_reference_resources(server: MCPServer) -> None:
         ),
         mime_type=_JSON,
     )
-    def list_component_types(framework: str) -> str:
+    def serialize_component_types(framework: str) -> str:
         return _serialize(
             build_component_type_summary_page(_get_framework(framework), descriptions=True)
         )
@@ -65,7 +65,7 @@ def add_reference_resources(server: MCPServer) -> None:
         ),
         mime_type=_JSON,
     )
-    def list_standard_types(framework: str, component_type: str) -> str:
+    def serialize_standard_types(framework: str, component_type: str) -> str:
         found = _get_framework(framework)
         return _serialize(
             build_standard_type_page(found, _get_component_type(found, component_type))
@@ -81,7 +81,7 @@ def add_reference_resources(server: MCPServer) -> None:
         ),
         mime_type=_JSON,
     )
-    def list_methods(framework: str) -> str:
+    def serialize_methods(framework: str) -> str:
         found = _get_framework(framework)
         return _serialize(
             build_run_method_page(get_runner().list_methods(found.name), descriptions=True)
