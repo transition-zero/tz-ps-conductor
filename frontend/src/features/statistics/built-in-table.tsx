@@ -29,7 +29,7 @@ import {
 	type StatisticsRow,
 	tabulate,
 } from "@/features/statistics/utils";
-import { columnNumber } from "@/lib/format-number";
+import { type ColumnNumber, columnNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 
 const rowId = (row: StatisticsRow) => row.id;
@@ -76,6 +76,9 @@ function seriesOf(
 }
 
 const SeriesSourceContext = createContext<SeriesSource | null>(null);
+const ColumnNumbersContext = createContext<ReadonlyMap<string, ColumnNumber>>(
+	new Map(),
+);
 const SeriesOpenContext = createContext<
 	((series: MeasureSeries, byKey: boolean) => void) | undefined
 >(undefined);
@@ -93,17 +96,24 @@ function MeasureCell({
 	const name = column?.getColId().slice(MEASURE_COLUMN.length) ?? "";
 	const series = seriesOf(source, name, data, t`Not set`);
 	const opens = useContext(SeriesOpenContext);
+	const number = useContext(ColumnNumbersContext).get(name);
 	const onOpen = series && opens;
+	// The gap holds the button's place, so the column's figures line up.
+	if (series === undefined)
+		return (
+			<span className="flex items-center justify-end gap-1">
+				{valueFormatted}
+				<span aria-hidden className="size-6 shrink-0" />
+			</span>
+		);
 	return (
-		<span className="flex items-center justify-end gap-1">
+		<MeasureSeriesCard
+			series={series}
+			number={number}
+			onOpen={onOpen && ((byKey) => onOpen(series, byKey))}
+		>
 			{valueFormatted}
-			{series !== undefined && (
-				<MeasureSeriesCard
-					series={series}
-					onOpen={onOpen && ((byKey) => onOpen(series, byKey))}
-				/>
-			)}
-		</span>
+		</MeasureSeriesCard>
 	);
 }
 
@@ -138,6 +148,19 @@ export function BuiltInTable({
 }: BuiltInTableProps) {
 	const { t, i18n } = useLingui();
 	const table = useMemo(() => tabulate(measures), [measures]);
+	const numbers = useMemo(
+		() =>
+			new Map(
+				table.measures.map(({ name }, at) => [
+					name,
+					columnNumber(
+						i18n,
+						table.rows.map(({ totals }) => totals[at]),
+					),
+				]),
+			),
+		[table, i18n],
+	);
 	const described = useQuery(getGetFrameworkMeasuresQueryOptions(framework));
 	const descriptions = useMemo(
 		() =>
@@ -172,10 +195,7 @@ export function BuiltInTable({
 			...table.measures.map(
 				({ name, unit, dimensions }, at): DataGridColumn<StatisticsRow> => {
 					const label = measureLabel(i18n, name);
-					const shown = columnNumber(
-						i18n,
-						table.rows.map(({ totals }) => totals[at]),
-					);
+					const shown = numbers.get(name);
 					return {
 						colId: measureColumnId(name),
 						headerName: name,
@@ -198,7 +218,7 @@ export function BuiltInTable({
 						// A copy, as the CSV does, takes the value rather than its rounding.
 						exportValue: (row) => row.totals[at] ?? null,
 						valueFormatter: ({ value }) =>
-							value === null ? "—" : shown(value),
+							value === null || shown === undefined ? "—" : shown.format(value),
 						...(dimensions.includes("time") && {
 							cellRenderer: MeasureCell,
 							...(onSeriesOpen &&
@@ -219,7 +239,7 @@ export function BuiltInTable({
 				},
 			),
 		],
-		[table, i18n, t, descriptions, onSeriesOpen, seriesOnCellClick],
+		[table, numbers, i18n, t, descriptions, onSeriesOpen, seriesOnCellClick],
 	);
 	const source = useMemo(
 		(): SeriesSource => ({
@@ -241,23 +261,25 @@ export function BuiltInTable({
 	// The grid fills a flex column; a height on the grid alone loses to its flex basis.
 	return (
 		<SeriesSourceContext value={source}>
-			<SeriesOpenContext value={onSeriesOpen}>
-				<div className={cn("flex flex-col", className)}>
-					<DataGrid
-						ref={ref}
-						aria-label={t`Built-in statistics`}
-						look="sheet"
-						compact
-						cellRange
-						fitContent
-						columns={columns}
-						rows={table.rows}
-						rowId={rowId}
-						focusCell={focusCell}
-						onFocusCellUsed={onFocusCellUsed}
-					/>
-				</div>
-			</SeriesOpenContext>
+			<ColumnNumbersContext value={numbers}>
+				<SeriesOpenContext value={onSeriesOpen}>
+					<div className={cn("flex flex-col", className)}>
+						<DataGrid
+							ref={ref}
+							aria-label={t`Built-in statistics`}
+							look="sheet"
+							compact
+							cellRange
+							fitContent
+							columns={columns}
+							rows={table.rows}
+							rowId={rowId}
+							focusCell={focusCell}
+							onFocusCellUsed={onFocusCellUsed}
+						/>
+					</div>
+				</SeriesOpenContext>
+			</ColumnNumbersContext>
 		</SeriesSourceContext>
 	);
 }

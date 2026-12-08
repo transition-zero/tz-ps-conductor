@@ -15,6 +15,7 @@ import {
 import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { stubPlotRect } from "@/components/chart/testing";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { arrange, CALLIOPE, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
@@ -1300,6 +1301,92 @@ test("a measure over time has a series button in each cell, whose hover reads th
 		filters: { carrier: ["wind"] },
 		over_time: true,
 	});
+});
+
+test("a hover on the value beside a series button charts its series too", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads(OVER_TIME);
+	await open(`${NETWORK}/statistics`);
+	const button = await screen.findByRole("button", {
+		name: "Supply of wind over time",
+	});
+	const value = button.parentElement;
+	if (value === null) throw new Error("the series button has no parent");
+
+	// Act
+	await userEvent.hover(value);
+
+	// Assert
+	expect(
+		await screen.findByRole("img", { name: "Supply of wind" }),
+	).toBeInTheDocument();
+});
+
+test("a series card shows its Mean and Range, and the step's reading in their place as the chart is read, like a component's series card", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads(OVER_TIME);
+	stubPlotRect(254, 136);
+	await open(`${NETWORK}/statistics`);
+	await userEvent.hover(
+		await screen.findByRole("button", { name: "Supply of wind over time" }),
+	);
+	const chart = await screen.findByRole("img", { name: "Supply of wind" });
+	const shown = chart.closest<HTMLElement>("[data-slot=series-card]");
+	if (shown === null) throw new Error("the chart is not in a series card");
+	const figures = within(shown).getByText("Mean");
+	const range = within(shown).getByText("Range").nextElementSibling;
+
+	// Act
+	chart.focus();
+	await userEvent.keyboard("{End}");
+
+	// Assert
+	expect(figures.nextElementSibling).toHaveTextContent("2,750");
+	expect(range).toHaveTextContent(/^2,000 – 3,500$/);
+	const line = shown.querySelector('[aria-live="polite"]');
+	await waitFor(() => expect(line).toHaveTextContent(/1 Jan 2030/));
+	expect(within(shown).queryByText("Mean")).toBeNull();
+	expect(shown.querySelector('[data-slot="chart-readout"]')).toBeNull();
+});
+
+test("a series card reads its numbers as its cell does, so solver noise reads 0 in its figures and chart", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads((query) => {
+		const answered = OVER_TIME(query);
+		if (!query.over_time) return answered;
+		return {
+			...answered,
+			measures: answered.measures.map((measure) => ({
+				...measure,
+				rows: measure.rows.map((row) => ({
+					...row,
+					values: [2.74e-14, 2.36e-15],
+				})),
+			})),
+		};
+	});
+	stubPlotRect(254, 136);
+	await open(`${NETWORK}/statistics`);
+
+	// Act
+	await userEvent.hover(
+		await screen.findByRole("button", { name: "Supply of wind over time" }),
+	);
+
+	// Assert
+	const chart = await screen.findByRole("img", { name: "Supply of wind" });
+	const shown = chart.closest<HTMLElement>("[data-slot=series-card]");
+	if (shown === null) throw new Error("the chart is not in a series card");
+	expect(within(shown).getByText("Mean").nextElementSibling).toHaveTextContent(
+		/^0$/,
+	);
+	expect(within(shown).getByText("Range").nextElementSibling).toHaveTextContent(
+		/^0 – 0$/,
+	);
+	expect(shown).not.toHaveTextContent(/0\.0000/);
 });
 
 const OVER_TIME = (query: MeasureQuery): RunMeasures => {
