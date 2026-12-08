@@ -338,7 +338,9 @@ export function CompareVersions({
 					</span>
 				)}
 				{stepping && (
-					<div className="ms-auto flex items-center">
+					// min-w-14 is the two size-7 arrows. Without it the label's full width is
+					// the floor, and with min-w-0 the arrows can be squeezed over Close.
+					<div className="ms-auto flex min-w-14 items-center">
 						<span className="me-1.5 min-w-0 truncate text-sm text-muted-foreground tabular-nums">
 							{compared === undefined
 								? t`Compare Draft with v${i18n.number(based.version_number)}`
