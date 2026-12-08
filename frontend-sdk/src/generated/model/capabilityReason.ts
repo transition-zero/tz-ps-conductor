@@ -54,7 +54,7 @@
  */
 
 /**
- * Why the capability is or is not available, as a fixed slug to match on. `configured`: the server's configuration chose it. `git-not-installed`: the configuration named no storage kind and git is not on the path, so the server keeps one version of each network. `storage-keeps-no-measures`: the storage the server runs on has nowhere to keep a run's measures yet. `workflow-engine-not-installed`: no installed package announces a workflow engine, so a workflow run that starts on this server fails.
+ * Why the capability is or is not available, as a fixed slug to match on. `configured`: the server's configuration chose it. `git-not-installed`: the configuration named no storage kind and git is not on the path, so the server keeps one version of each network. `storage-keeps-no-measures`: the storage the server runs on has nowhere to keep a run's measures yet. `workflow-engine-not-installed`: no installed package announces a workflow engine, or the one that does failed to load, so a workflow run that starts on this server waits and never runs.
  */
 export type CapabilityReason = typeof CapabilityReason[keyof typeof CapabilityReason];
 
