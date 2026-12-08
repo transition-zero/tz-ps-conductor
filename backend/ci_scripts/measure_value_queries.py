@@ -27,6 +27,7 @@ child process.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -318,14 +319,34 @@ def _read_duckdb_threads() -> int | None:
 
 def _read_network_shape(arguments: argparse.Namespace) -> dict[str, Any]:
     """What the run read over, which the comparison reads as the subject: a timing taken
-    over more components or a longer time axis answers another question."""
+    over more components, a longer time axis or other numbers answers another question."""
     from tz_ps_conductor.project import Project
 
     record = Project.get(arguments.project).get_network_record(arguments.network)
     return {
         "snapshots": len(record.timesteps),
         "components": dict(sorted(record.component_counts.items())),
+        "fixture": _read_fixture_digest(),
     }
+
+
+_FIXTURE_SOURCES = ("build_elec_scale_fixture.py", "synthetic_inputs.py")
+
+
+def _read_fixture_digest() -> str:
+    """The two scripts that decide every number in the root, so a change that keeps the
+    counts still ends the comparison: another seed, or another carrier storing a series.
+
+    The files beside this script are the ones that wrote the root it reads, because
+    ``build_benchmark_root.sh`` keys its cached root on them and builds again when either
+    changes. Their digest alone, never that key, which covers ``src`` and ``libs/*/src``
+    too: the release leg restores today's scripts over a tag's own source, so a key holding
+    the source would make every release reference incomparable.
+    """
+    digest = hashlib.sha256()
+    for name in _FIXTURE_SOURCES:
+        digest.update((Path(__file__).parent / name).read_bytes())
+    return digest.hexdigest()[:16]
 
 
 def _read_storage_facts(root: Path) -> dict[str, Any]:

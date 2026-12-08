@@ -270,16 +270,20 @@ def build_shape_name(run: dict[str, Any]) -> str:
     shape = run.get("shape", {})
     counts = shape.get("components", {})
     held = [f"{name}={counts[name]}" for name in sorted(counts)]
-    return "/".join([f"snapshots={shape.get('snapshots', 'unknown')}", *held])
+    # The digest of the scripts that wrote the network, because a change to either writes
+    # other numbers over the same counts, and a timing over those answers another question.
+    fixture = f"fixture={shape.get('fixture', 'unknown')}"
+    return "/".join([f"snapshots={shape.get('snapshots', 'unknown')}", *held, fixture])
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = _parse_arguments(argv)
     current = json.loads(Path(arguments.current).read_text())
     entry = replace(Entry.build_from_run(current), tag=arguments.tag, run_id=arguments.run_id)
-    history = _drop_this_run(_read_history(arguments.history), entry)
+    held = _read_history(arguments.history)
+    history = _drop_this_run(held, entry)
     comparisons = list(_compare_everything(entry, history, _read_release(arguments.release)))
-    _write_artifacts(arguments, entry, history)
+    _write_artifacts(arguments, entry, _build_history_to_write(entry, held, history))
     _write_report(arguments, entry, comparisons)
     _write_verdict(arguments, comparisons)
     return _decide_exit_code(entry, comparisons)
@@ -392,7 +396,11 @@ def _is_one_subject(held: Entry, entry: Entry) -> bool:
 def _build_references(
     entry: Entry, comparable: Sequence[Entry], release: Entry | None, case_id: str
 ) -> _References:
-    matching = [held for held in comparable if _is_one_workload(entry, held, case_id)]
+    matching = [
+        held
+        for held in comparable
+        if _is_one_workload(entry, held, case_id) and _holds_a_reading(held, case_id)
+    ]
     # The two windows must not overlap: a history of fewer than 14 entries would otherwise
     # give both the same median, and the report would show a month-old reference that is
     # this week's. With too few entries the month has no reference, which it says.
@@ -416,6 +424,13 @@ def _compare_one_reading(
         yield Comparison(
             case_id, reading, held.label, held.seconds, measured, is_refused, held.was_refused
         )
+
+
+def _holds_a_reading(held: Entry, case_id: str) -> bool:
+    """Whether the entry read this case at all, timed or refused. A night that did not read
+    it answers no median and tells no refusal, so a slot it took would be a slot the window
+    reads as empty."""
+    return case_id in held.seconds or case_id in held.refused
 
 
 def _is_one_workload(entry: Entry, reference: Entry, case_id: str) -> bool:
@@ -494,11 +509,10 @@ def _holds_release_refusal(entry: Entry, release: Entry | None, case_id: str, re
     return _holds_refusal([release], case_id, reading)
 
 
-def _write_artifacts(arguments: argparse.Namespace, entry: Entry, history: list[Entry]) -> None:
+def _write_artifacts(arguments: argparse.Namespace, entry: Entry, entries: list[Entry]) -> None:
     if arguments.write_history:
-        kept = _build_next_history(entry, history)
         Path(arguments.write_history).write_text(
-            json.dumps({"entries": [held.build_document() for held in kept]}, indent=2)
+            json.dumps({"entries": [held.build_document() for held in entries]}, indent=2)
         )
     if arguments.write_runner:
         Path(arguments.write_runner).write_text(entry.runner)
@@ -511,6 +525,15 @@ def _write_artifacts(arguments: argparse.Namespace, entry: Entry, history: list[
             Path(arguments.write_release).write_text(json.dumps(entry.build_document(), indent=2))
         else:
             print("no case was answered, so no release reference was written")
+
+
+def _build_history_to_write(entry: Entry, held: list[Entry], history: list[Entry]) -> list[Entry]:
+    """A night that answered nothing writes back the history it read. Joining it would take
+    a slot of the window the medians read, and thirty such nights would evict every timed
+    entry of that machine and network. It writes ``held``, the history with its own earlier
+    attempt still in it, because replacing a timed attempt with nothing loses that timing.
+    """
+    return _build_next_history(entry, history) if entry.seconds else held
 
 
 def _build_next_history(entry: Entry, history: list[Entry]) -> list[Entry]:

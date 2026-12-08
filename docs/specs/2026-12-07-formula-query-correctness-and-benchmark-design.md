@@ -824,6 +824,26 @@ because splitting it in two would build each fixture network twice.
 `_is_compiled_only`, which states the opposite of what it answers: every case it admits is
 one the engine answers as well.
 
+**The subject a timing is compared within names the scripts that wrote the network, not
+only its counts.** The counts alone let another seed, or another carrier storing an
+availability series, compare against history taken on numbers the fixture no longer holds.
+The shape carries the digest of `build_elec_scale_fixture.py` and `synthetic_inputs.py`.
+Those two files alone, never the key `build_benchmark_root.sh` builds its cached root on:
+that key covers `src` and `libs/*/src` too, and the release leg restores today's scripts
+over a tag's own source, so a subject holding the source would leave every release
+reference incomparable.
+
+**A night that answered nothing writes back the history it read.** Such a night holds no
+timing, so joining it would take a slot of the seven each end of the window takes a median
+over, and thirty of them would evict every timed entry of that machine and network. It
+writes the history with its own earlier attempt still in it, because a re-run that answers
+nothing would otherwise replace a timed attempt with nothing. The release reference already
+had this guard; the history did not.
+
+**The window of one case counts only the nights that read that case.** A night that read
+neither a timing nor a refusal for it answers no median and tells no refusal, so a slot it
+took was a slot the window read as empty.
+
 ## What merging `main` changed
 
 This work was written while a value query had two paths: the compiled aggregate in storage

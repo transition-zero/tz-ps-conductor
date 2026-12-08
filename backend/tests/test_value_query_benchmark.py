@@ -41,6 +41,11 @@ _GROUPED_CASE = "chart-hourly-day"
 
 _TAG = "v9.9.9"
 
+_SILENT_NIGHTS = 20
+"""How many nights that read no case the history gets, which must stay above the seven each
+end of the window takes a median over (``compare_value_query_timings.COMPARISON_ENTRIES``)
+and below the thirty one machine and network keeps."""
+
 
 @pytest.fixture(scope="module")
 def measured(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
@@ -460,6 +465,134 @@ def test_a_run_that_answered_nothing_writes_no_release_reference(
     assert not release.exists()
 
 
+def test_a_night_that_answered_nothing_leaves_the_history_as_it_was(
+    measured: dict[str, Any], tmp_path: Path
+) -> None:
+    """Such a night holds no timing, so joining the history would take a slot of the window
+    the medians read, and thirty of them would evict every timed entry of that machine and
+    network."""
+    # Arrange
+    refused = deepcopy(measured)
+    for case in refused["cases"]:
+        case["first"]["outcome"] = "QueryTooLargeError"
+        case["repeats"] = []
+    current = tmp_path / "timings.json"
+    current.write_text(json.dumps(refused))
+    history = _build_history_from(measured, tmp_path)
+    held = json.loads(history.read_text())
+    written = tmp_path / "next-history.json"
+
+    # Act
+    completed = _run_script_allowing_a_failure(
+        "compare_value_query_timings.py",
+        [
+            "--current",
+            str(current),
+            "--history",
+            str(history),
+            "--write-history",
+            str(written),
+        ],
+    )
+
+    # Assert
+    assert completed.returncode == 1, completed.stdout
+    assert json.loads(written.read_text()) == held
+
+
+def test_a_night_that_read_no_case_of_its_own_keeps_its_timings_on_a_rerun(
+    measured: dict[str, Any], tmp_path: Path
+) -> None:
+    """A re-run replaces its own earlier attempt. Where the re-run answers nothing, the
+    timings that attempt wrote are the only ones the night has, so they stay."""
+    # Arrange
+    refused = deepcopy(measured)
+    for case in refused["cases"]:
+        case["first"]["outcome"] = "QueryTooLargeError"
+        case["repeats"] = []
+    current = tmp_path / "timings.json"
+    current.write_text(json.dumps(refused))
+    history = _build_history_from(measured, tmp_path)
+    attempt = json.loads(history.read_text())
+    for entry in attempt["entries"]:
+        entry["run_id"] = "99"
+    history.write_text(json.dumps(attempt))
+    written = tmp_path / "next-history.json"
+
+    # Act
+    _run_script_allowing_a_failure(
+        "compare_value_query_timings.py",
+        [
+            "--current",
+            str(current),
+            "--run-id",
+            "99",
+            "--history",
+            str(history),
+            "--write-history",
+            str(written),
+        ],
+    )
+
+    # Assert
+    assert json.loads(written.read_text()) == attempt
+
+
+def test_a_night_that_did_not_read_a_case_takes_no_slot_of_that_case_window(
+    measured: dict[str, Any], tmp_path: Path
+) -> None:
+    """The week reads the newest seven entries. Seven that never read this case would leave
+    it with no reference while the timings it needs sit one place further back."""
+    # Arrange
+    current = tmp_path / "timings.json"
+    current.write_text(json.dumps(measured))
+    history = _build_history_from(measured, tmp_path)
+    held = json.loads(history.read_text())
+    timed = _build_faster_entry(held["entries"][0], 1.0)
+    silent = deepcopy(timed)
+    silent["seconds"] = {}
+    silent["refused"] = {}
+    held["entries"] = [timed, *[deepcopy(silent) for _ in range(_SILENT_NIGHTS)]]
+    history.write_text(json.dumps(held))
+
+    # Act
+    completed = _run_script_allowing_a_failure(
+        "compare_value_query_timings.py",
+        ["--current", str(current), "--history", str(history)],
+    )
+
+    # Assert
+    assert _read_reference_seconds(completed.stdout, _COMPILED_CASE, "last week") != "-", (
+        completed.stdout
+    )
+
+
+def test_a_fixture_that_writes_other_numbers_over_the_same_counts_is_another_subject(
+    measured: dict[str, Any], tmp_path: Path
+) -> None:
+    """The counts alone would let another seed, or another carrier storing a series, compare
+    against history taken on numbers it no longer reads."""
+    # Arrange
+    current = tmp_path / "timings.json"
+    current.write_text(json.dumps(measured))
+    history = _build_history_from(measured, tmp_path)
+    held = _build_faster_history(json.loads(history.read_text()), 10.0)
+    for entry in held["entries"]:
+        entry["shape"] = re.sub(r"fixture=\w+", "fixture=0123456789abcdef", entry["shape"])
+    history.write_text(json.dumps(held))
+
+    # Act
+    completed = _run_script_allowing_a_failure(
+        "compare_value_query_timings.py",
+        ["--current", str(current), "--history", str(history)],
+    )
+
+    # Assert
+    counts = _read_counts(completed.stdout)
+    assert counts["fail"] == 0, completed.stdout
+    assert counts["no reference"] > 0, completed.stdout
+
+
 def test_a_rerun_replaces_its_own_entry_and_does_not_compare_with_it(
     measured: dict[str, Any], tmp_path: Path
 ) -> None:
@@ -575,6 +708,15 @@ def test_the_benchmark_refuses_a_case_id_no_case_carries(tmp_path: Path) -> None
     # Assert
     assert completed.returncode == 2, completed.stdout
     assert "scalar-mean-avilability" in completed.stderr
+
+
+def _read_reference_seconds(report: str, case_id: str, reference: str) -> str:
+    """The reference time the report shows for the first read of one case, as the cell holds
+    it: ``-`` where that reference timed nothing."""
+    pattern = rf"\| {re.escape(case_id)} \| first \| {re.escape(reference)} \| ([^|]+) \|"
+    found = re.search(pattern, report)
+    assert found, f"the report holds no {reference} row for {case_id}:\n{report}"
+    return found.group(1).strip()
 
 
 def _build_faster_entry(entry: dict[str, Any], ratio: float) -> dict[str, Any]:
