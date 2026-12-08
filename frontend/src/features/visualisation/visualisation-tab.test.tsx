@@ -74,6 +74,7 @@ import {
 } from "@/test/dashboards";
 import { captureDownloads } from "@/test/download";
 import { storeInIndexedDb } from "@/test/indexed-db";
+import { mapHandlers, networkMap } from "@/test/network-map";
 import {
 	act,
 	cleanup,
@@ -2309,6 +2310,44 @@ test("Add puts a new chart on the dashboard once it has a value, saves it and re
 		component_type: "Generator",
 		value: expect.objectContaining({ expression: "Generator.p_nom" }),
 	});
+});
+
+test("Add card ▸ Map opens a map with nothing picked, and Add puts it on the dashboard at 12 × 14 once a layer has a value", async () => {
+	// Arrange
+	withFacts();
+	server.use(
+		...mapHandlers(networkMap({ buses: [{ name: "bus a", x: 1, y: 50 }] })),
+	);
+	serve([]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "No cards yet" });
+	await openNew("Map");
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+	expect(
+		await screen.findByText("Pick a view for lines and links, buses, or both"),
+	).toBeVisible();
+	expect(await addTo()).toBeDisabled();
+	await userEvent.click(
+		within(panel).getAllByRole("combobox")[0] as HTMLElement,
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Power flow" }),
+	);
+
+	// Act
+	await userEvent.click(await addTo());
+
+	// Assert
+	await waitFor(() => expect(puts()).toHaveLength(1));
+	expect(dashboards.state.dashboards[0]?.cards).toEqual([
+		expect.objectContaining({
+			kind: "map",
+			cols: 12,
+			rows: 14,
+			branches: { view: "power-flow" },
+			buses: null,
+		}),
+	]);
 });
 
 test("a new metric reads a run fact, shown at its dashboard size, and Add puts it on the dashboard with no values:query", async () => {

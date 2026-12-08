@@ -17,7 +17,6 @@ import { AddCardMenu } from "@/features/visualisation/add-card-menu";
 import type { CustomiseCatalogue } from "@/features/visualisation/customise";
 import { MapCard } from "@/features/visualisation/map-card";
 import { MapSettings } from "@/features/visualisation/map-settings";
-import { LINE_LOADING, LINK_LOADING } from "@/features/visualisation/map-views";
 import type {
 	BranchView,
 	BusView,
@@ -35,6 +34,12 @@ import {
 	waitFor,
 } from "@/test/render";
 import { server } from "@/test/server";
+
+// L and K as the issue writes them.
+const LINE_LOADING =
+	"where(Line.s_nom_opt * Line.s_max_pu > 0, abs(Line.p0) / (Line.s_nom_opt * Line.s_max_pu))";
+const LINK_LOADING =
+	"where(Link.p0 >= 0, where(Link.p_nom_opt * Link.p_max_pu > 0, Link.p0 / (Link.p_nom_opt * Link.p_max_pu)), where(Link.p_nom_opt * Link.p_min_pu < 0, Link.p0 / (Link.p_nom_opt * Link.p_min_pu)))";
 
 // Two weeks of hours: a card opens on the first.
 const HOURS = Array.from(
@@ -494,7 +499,7 @@ test("with one layer reading only inputs, that layer draws and the caption names
 			"Price needs results: solve this version to see it",
 		),
 	).toBeVisible();
-	expect(sent("Line.s_nom")).toHaveLength(1);
+	await waitFor(() => expect(sent("Line.s_nom")).toHaveLength(1));
 });
 
 test("a formula on one branch type reads that type alone", async () => {
@@ -717,6 +722,68 @@ describe("the editor", () => {
 		expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
 	});
 
+	test("a lines and links formula that reads another type besides is refused", async () => {
+		// Arrange
+		settings(map());
+		await userEvent.click(screen.getAllByRole("combobox")[0] as HTMLElement);
+		await userEvent.click(
+			await screen.findByRole("button", { name: /Write a formula…/ }),
+		);
+
+		// Act
+		await userEvent.type(
+			screen.getByRole("textbox", { name: "Expression" }),
+			"Line.s_nom + sum(Generator.p_nom)",
+		);
+
+		// Assert
+		expect(
+			await screen.findByText(
+				"A lines and links layer draws a formula on Line or Link. This one reads Line, Generator.",
+			),
+		).toBeVisible();
+	});
+
+	test("a buses formula on another type is refused, naming the component it needs", async () => {
+		// Arrange
+		settings(map());
+		await userEvent.click(screen.getAllByRole("combobox")[2] as HTMLElement);
+		await userEvent.click(
+			await screen.findByRole("button", { name: /Write a formula…/ }),
+		);
+
+		// Act
+		await userEvent.type(
+			screen.getByRole("textbox", { name: "Expression" }),
+			"Generator.p_nom",
+		);
+
+		// Assert
+		expect(
+			await screen.findByText(
+				"The buses layer draws a formula on Bus. This one reads Generator.",
+			),
+		).toBeVisible();
+	});
+
+	test("on an unsolved version Demand stays on offer", async () => {
+		// Arrange
+		network = { ...network, results_run_id: null };
+		settings(map());
+
+		// Act
+		await userEvent.click(screen.getAllByRole("combobox")[1] as HTMLElement);
+		await userEvent.click(
+			await screen.findByRole("option", { name: /^Loads/ }),
+		);
+		await userEvent.click(screen.getAllByRole("combobox")[2] as HTMLElement);
+
+		// Assert
+		expect(
+			await screen.findByRole("option", { name: "Demand" }),
+		).not.toHaveAttribute("aria-disabled", "true");
+	});
+
 	test("a formula that adds every line into one number is refused", async () => {
 		// Arrange
 		settings(map());
@@ -794,4 +861,93 @@ test("a branch the solve gave no capacity says so when hovered", async () => {
 	expect(tooltip).toHaveTextContent(
 		"The solve gave it no capacity, so it carries nothing and has no loading.",
 	);
+});
+
+async function hover(layer: string, properties: Record<string, unknown>) {
+	const source = await waitFor(() => {
+		const held = mapDouble.sources.get(
+			layer === "link-hits" ? "links" : "branches",
+		) as unknown as {
+			data: { features: { properties: { drawing: number } }[] };
+		};
+		expect(held?.data.features.length).toBeGreaterThan(0);
+		return held;
+	});
+	act(() =>
+		fireMapEvent("onMouseMove", {
+			features: [
+				{
+					layer: { id: layer },
+					properties: {
+						...properties,
+						drawing: source.data.features[0]?.properties.drawing,
+					},
+				},
+			],
+			point: { x: 10, y: 10 },
+		}),
+	);
+	return screen.findByRole("tooltip");
+}
+
+test("a link flowing from bus1 to bus0 says so, with its backward limit as a positive number", async () => {
+	// Arrange: the link answers -0.5 everywhere, so it flows c to a.
+	show(map({ branches: { view: "power-flow" } }));
+	await screen.findByRole("button", { name: "Play" });
+
+	// Act
+	const tooltip = await hover("link-hits", { name: "dc" });
+
+	// Assert
+	expect(tooltip).toHaveTextContent("Link dc");
+	expect(tooltip).toHaveTextContent("Directionc → a");
+	expect(tooltip).toHaveTextContent("Limit1 MW");
+});
+
+test("a branch with a rating but no usable limit at the step shown says so", async () => {
+	// Arrange: line 2's loading is empty at every step; its rating is not.
+	server.use(
+		getQueryNetworkValuesMockHandler(async ({ request }) => {
+			const body = (await request.clone().json()) as ValueQuery;
+			const held = answer(body);
+			return body.expression === LINE_LOADING
+				? {
+						...held,
+						series: held.series.map((series, at) =>
+							at === 1
+								? { ...series, values: series.values.map(() => null) }
+								: series,
+						),
+					}
+				: held;
+		}),
+	);
+	show(map({ branches: { view: "power-flow" } }));
+	await screen.findByRole("button", { name: "Play" });
+
+	// Act
+	const tooltip = await hover("branch-hits", { name: "2", type: "line" });
+
+	// Assert
+	expect(tooltip).toHaveTextContent("No usable capacity at this step");
+});
+
+test("Demand reads an input, so it draws on a version with no results", async () => {
+	// Arrange
+	network = { ...network, results_run_id: null };
+
+	// Act
+	show(
+		map({
+			buses: {
+				component_type: "Load",
+				value: { view: "demand" },
+				aggregate: "sum",
+			},
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(sent("Load.p_set")).not.toHaveLength(0));
+	expect(screen.queryByText("No results to show")).toBeNull();
 });

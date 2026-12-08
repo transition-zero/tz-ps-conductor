@@ -78,6 +78,8 @@ export function withResults(drawn: Drawn, results: MapResults) {
 	const { branches, buses } = results;
 	const flows = branches?.flows ?? null;
 	const arrows: Feature<Point, BranchSymbol>[] = [];
+	const flowing = new Set<string>();
+	const legsSeen = new Map<string, number>();
 	const styled = <G extends LineString | MultiLineString, P extends object>(
 		each: Feature<G, P & { name: string; offsetInPixels: number }>,
 		key: string,
@@ -92,7 +94,8 @@ export function withResults(drawn: Drawn, results: MapResults) {
 				? each.geometry.coordinates
 				: each.geometry.coordinates[0];
 		const [from, to] = line ?? [];
-		if (direction !== 0 && from && to)
+		if (direction !== 0 && from && to) {
+			flowing.add(key);
 			arrows.push(
 				arrowAt(
 					each.properties.name,
@@ -102,6 +105,7 @@ export function withResults(drawn: Drawn, results: MapResults) {
 					direction,
 				),
 			);
+		}
 		return feature(each.geometry, {
 			...each.properties,
 			colour: results.branchColour(value),
@@ -174,9 +178,30 @@ export function withResults(drawn: Drawn, results: MapResults) {
 			),
 		),
 		links: collection(
-			drawn.links.features.map((link) =>
-				styled(link, `link ${link.properties.name}`, false),
-			),
+			drawn.links.features.flatMap((link) => {
+				const at = drawn.primaryLegs.get(link.properties.name);
+				if (at === undefined) return [link];
+				const key = `link ${link.properties.name}`;
+				if (link.geometry.type === "LineString")
+					return [styled(link, key, false)];
+				const leg = link.geometry.coordinates[at];
+				if (leg === undefined) return [link];
+				const only = feature(
+					{ type: "LineString" as const, coordinates: leg },
+					link.properties,
+				);
+				return [link, styled(only, key, false)];
+			}),
+		),
+		// A flow arrow replaces the static arrow on the leg it marks.
+		symbols: collection(
+			drawn.symbols.features.filter((symbol) => {
+				const { glyph, name } = symbol.properties;
+				if (glyph !== "arrow" || !flowing.has(`link ${name}`)) return true;
+				const seen = (legsSeen.get(name) ?? -1) + 1;
+				legsSeen.set(name, seen);
+				return seen !== drawn.primaryLegs.get(name);
+			}),
 		),
 		merged: collection(merged),
 		buses: {

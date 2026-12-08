@@ -15,19 +15,20 @@ import {
 	CustomiseValue,
 } from "@/features/visualisation/customise";
 import {
-	BRANCH_VIEWS,
 	busViewsOf,
 	MAP_VIEWS,
 	mapTitle,
 	valueKey,
 	viewName,
+	viewReadsResults,
 } from "@/features/visualisation/map-views";
-import type {
-	BranchView,
-	BusView,
-	MapBuses,
-	MapCard,
-	MapValue,
+import {
+	BRANCH_VIEWS,
+	type BranchView,
+	type BusView,
+	type MapBuses,
+	type MapCard,
+	type MapValue,
 } from "@/features/visualisation/model";
 import {
 	nameOf,
@@ -87,7 +88,11 @@ export function MapSettings({
 	const [writing, setWriting] = useState<"branches" | "buses">();
 	const solved = network.results_run_id != null;
 	const { descriptions, measures, builtIns } = catalogue;
-	const busType = card.buses?.component_type ?? "Bus";
+	// A component picked with no value yet stays here: the card stores no bus layer until
+	// it has a value.
+	const [pending, setPending] = useState<Omit<MapBuses, "value">>();
+	const busType =
+		card.buses?.component_type ?? pending?.component_type ?? "Bus";
 	const tokenOf = (type: string) =>
 		catalogue.framework.find(({ component_type }) => component_type === type)
 			?.url_token ?? "";
@@ -105,7 +110,10 @@ export function MapSettings({
 		result: true,
 		types: [],
 		shape: { components: true, time: MAP_VIEWS[view].plays !== "no" },
-		...(!solved && { refused: t`Reads results; solve this version first` }),
+		...(!solved &&
+			viewReadsResults(view, descriptions) && {
+				refused: t`Reads results; solve this version first`,
+			}),
 	});
 	const none: ValueGroup = {
 		value: t`None`,
@@ -185,15 +193,13 @@ export function MapSettings({
 			? t`Summarised over the card's time window.`
 			: t`It does not change over time.`;
 	};
-	const setBuses = (buses: MapBuses | null) =>
-		onChange({
-			...card,
-			buses:
-				buses === null ||
-				(buses.value === null && buses.component_type === "Bus")
-					? null
-					: buses,
+	const setBuses = (buses: MapBuses) => {
+		setPending({
+			component_type: buses.component_type,
+			aggregate: buses.aggregate,
 		});
+		onChange({ ...card, buses: buses.value === null ? null : buses });
+	};
 	const busTypes = [
 		{
 			value: "Bus",
@@ -236,7 +242,9 @@ export function MapSettings({
 		(expression: string): string | undefined => {
 			if (!solved && readsResults(expression, descriptions))
 				return t`Reads results; solve this version first.`;
-			const [only, ...more] = typesRead(expression);
+			const types = typesRead(expression);
+			const [only, ...more] = types;
+			const reads = types.join(", ") || t`no type`;
 			if (layer === "branches") {
 				if (
 					only !== undefined &&
@@ -244,19 +252,20 @@ export function MapSettings({
 					only !== "Line" &&
 					only !== "Link"
 				) {
-					const token = tokenOf(only);
 					const atBus = busTypes.some(({ value }) => value === only);
-					const plural = typeLabel(token);
+					const plural = typeLabel(tokenOf(only));
 					return atBus
 						? t`A lines and links layer draws a formula on Line or Link. This one reads ${only}: pick ${plural} under Buses to show it at each bus.`
 						: t`A lines and links layer draws a formula on Line or Link. This one reads ${only}.`;
 				}
+				if (only === undefined || more.length > 0)
+					return t`A lines and links layer draws a formula on Line or Link. This one reads ${reads}.`;
 				if (shape(expression)?.components === false)
 					return t`A map needs one value per line or link; this formula adds them into one number`;
 				return undefined;
 			}
-			if (only !== undefined && (more.length > 0 || only !== busType))
-				return t`The buses layer draws a formula on ${busType}. This one reads ${only}.`;
+			if (only !== busType || more.length > 0)
+				return t`The buses layer draws a formula on ${busType}. This one reads ${reads}.`;
 			if (shape(expression)?.components === false)
 				return t`A map needs one value per bus; this formula adds them into one number`;
 			return undefined;
@@ -288,7 +297,7 @@ export function MapSettings({
 		);
 
 	const busValue = card.buses?.value ?? null;
-	const aggregate = card.buses?.aggregate ?? "sum";
+	const aggregate = card.buses?.aggregate ?? pending?.aggregate ?? "sum";
 	return (
 		<>
 			<CustomiseHeader onHide={onHide}>

@@ -7,21 +7,23 @@ import type {
 	ViewWrite,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { CARD_WIDTHS } from "@/features/visualisation/grid";
-import type {
-	BranchView,
-	BusView,
-	Card,
-	CardContent,
-	ChartCard,
-	ChartCardCols,
-	Dashboard,
-	Formula,
-	MapBuses,
-	MapCard,
-	MapValue,
-	MetricCard,
-	TableCard,
-	TableRowCondition,
+import {
+	BRANCH_VIEWS,
+	type BranchView,
+	BUS_VIEWS,
+	type BusView,
+	type Card,
+	type CardContent,
+	type ChartCard,
+	type ChartCardCols,
+	type Dashboard,
+	type Formula,
+	type MapBuses,
+	type MapCard,
+	type MapValue,
+	type MetricCard,
+	type TableCard,
+	type TableRowCondition,
 } from "@/features/visualisation/model";
 import LAYOUTS from "@/features/visualisation/starting-layouts.json";
 
@@ -225,23 +227,8 @@ function readMarkdown({ markdown }: Fields) {
 		: undefined;
 }
 
-const BRANCH_VIEWS = oneOf<BranchView>([
-	"power-flow",
-	"peak-loading",
-	"average-loading",
-	"hours-at-limit",
-	"energy-moved",
-	"capacity-added",
-]);
-const BUS_VIEWS = oneOf<BusView>([
-	"price",
-	"average-price",
-	"net-import-export",
-	"generation",
-	"installed-capacity",
-	"demand",
-	"storage-level",
-]);
+const BRANCH_VIEW = oneOf<BranchView>(BRANCH_VIEWS);
+const BUS_VIEW = oneOf<BusView>(BUS_VIEWS);
 
 const isFormula = (value: unknown): value is Formula =>
 	isNamed(value) && isText((value as Fields).expression);
@@ -267,12 +254,12 @@ function readMap(display: Fields, query: PanelQuery | null) {
 		branches === null
 			? null
 			: isFields(branches)
-				? readMapValue(branches, BRANCH_VIEWS)
+				? readMapValue(branches, BRANCH_VIEW)
 				: undefined;
 	let bus: MapBuses | null | undefined;
 	if (buses === null) bus = null;
 	else if (isFields(buses) && isText(buses.component_type)) {
-		const value = readMapValue(buses, BUS_VIEWS);
+		const value = readMapValue(buses, BUS_VIEW);
 		const aggregate = buses.aggregate;
 		bus =
 			value === undefined ||

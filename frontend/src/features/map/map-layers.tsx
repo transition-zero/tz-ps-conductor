@@ -488,12 +488,7 @@ export const MapLayers = memo(function MapLayers({
 				<Layer
 					id={LAYER["link-arrows"]}
 					type="symbol"
-					filter={[
-						"all",
-						["==", ["get", "glyph"], "arrow"],
-						NOT_SELECTED,
-						!results?.flow,
-					]}
+					filter={["all", ["==", ["get", "glyph"], "arrow"], NOT_SELECTED]}
 					layout={arrowLayout}
 					paint={{ "icon-opacity": ["*", 0.65, FADE] }}
 				/>

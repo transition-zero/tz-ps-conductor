@@ -1,6 +1,9 @@
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
-import type { GroupedValues } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	ComponentTypeDescription,
+	GroupedValues,
+} from "@tz-ps-conductor/sdk/generated/model";
 import type {
 	BranchView,
 	BusView,
@@ -8,7 +11,7 @@ import type {
 	MapCard,
 	MapValue,
 } from "@/features/visualisation/model";
-import { answeredNumber } from "@/features/visualisation/utils";
+import { answeredNumber, readsResults } from "@/features/visualisation/utils";
 
 /** Line loading against the usable limit; a line with no limit is left without a value. */
 export const LINE_LOADING =
@@ -287,15 +290,33 @@ export const MAP_VIEWS: Record<BranchView | BusView, ViewSpec> = {
 	},
 };
 
-export const BRANCH_VIEWS = Object.keys(MAP_VIEWS).filter(
-	(id) => MAP_VIEWS[id as BranchView].layer === "branches",
-) as BranchView[];
-
-/** The bus views of a component type, in the table's order. */
 export const busViewsOf = (type: string) =>
 	(Object.keys(MAP_VIEWS) as (BranchView | BusView)[]).filter(
 		(id) => MAP_VIEWS[id].layer === "buses" && MAP_VIEWS[id].type === type,
 	) as BusView[];
+
+/** Whether a view reads what only a solve writes: all but Demand, which reads an input. */
+export const viewReadsResults = (
+	view: BranchView | BusView,
+	descriptions: readonly ComponentTypeDescription[],
+) =>
+	MAP_VIEWS[view]
+		.reads("sum")
+		.some(({ expression }) => readsResults(expression, descriptions));
+
+/** The mean of every series with a value at each step, unweighted. */
+export function meanPerStep(answers: readonly Answered[]): number[] {
+	const sums: number[] = [];
+	const counts: number[] = [];
+	for (const { values } of answers)
+		for (const series of values.values())
+			series.forEach((value, step) => {
+				if (value === null) return;
+				sums[step] = (sums[step] ?? 0) + value;
+				counts[step] = (counts[step] ?? 0) + 1;
+			});
+	return Array.from(sums, (sum, step) => (sum ?? 0) / (counts[step] || 1));
+}
 
 const formulaPlays = (varies: boolean): Plays => (varies ? "check" : "no");
 
@@ -404,7 +425,6 @@ export function rampColour(dark: boolean, at: number): string {
 		.join("")}`;
 }
 
-/** The ramp as a CSS gradient, for a legend. */
 export const rampGradient = (dark: boolean) =>
 	`linear-gradient(90deg, ${(dark ? DARK : LIGHT)
 		.map(([colour, at]) => `${colour} ${at * 100}%`)
@@ -447,7 +467,6 @@ export const valueKey = (value: MapValue<string> | null) =>
 export const viewName = (i18n: I18n, view: BranchView | BusView) =>
 	i18n._(MAP_VIEWS[view].name);
 
-/** A layer's value as a title or a legend names it. */
 export function valueName(
 	i18n: I18n,
 	value: MapValue<BranchView | BusView>,

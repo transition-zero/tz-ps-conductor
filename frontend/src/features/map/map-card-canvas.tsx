@@ -21,6 +21,14 @@ import { useMapDrawing } from "@/features/map/use-map-drawing";
 import { fitPadding } from "@/features/map/utils";
 
 const NO_KINDS_HIDDEN = new Set<MapKind>();
+// Passed before any layer's reads land, so the map is built with Ctrl or ⌘ to zoom.
+const NO_RESULTS: MapResults = {
+	branches: null,
+	buses: null,
+	branchColour: () => "",
+	busColour: () => "",
+	dots: false,
+};
 const HOVERED = new Set([
 	"branch-hits",
 	"link-hits",
@@ -36,8 +44,9 @@ export type MapCardHover = {
 	/** A merged line's lines and links, or a bubble's buses. */
 	members: readonly { key: string; forward: boolean }[];
 	names: readonly string[];
-	/** Whether the drawing holds bubbles and merged lines. */
-	merging: boolean;
+	/** The map's size, so the tooltip opens away from the nearer edges. */
+	width: number;
+	height: number;
 	x: number;
 	y: number;
 };
@@ -101,9 +110,10 @@ export function MapCardCanvas({
 								names:
 									drawn.gatheredNames.get(Number(hit.properties.id)) ??
 									drawn.spotNames(String(hit.properties.name)),
-								merging,
 								x: point.x,
 								y: point.y,
+								width: pane.current?.clientWidth ?? 0,
+								height: pane.current?.clientHeight ?? 0,
 							}
 						: null,
 				);
@@ -114,7 +124,7 @@ export function MapCardCanvas({
 			onMoveStart: () => setHover(null),
 			onClick: () => {},
 		}),
-		[merging, drawn],
+		[drawn],
 	);
 	const shown =
 		hover !== null && holds(drawn, hover.layer, hover.properties)
@@ -144,7 +154,7 @@ export function MapCardCanvas({
 					else if (!loaded.current) setBasemapFailed(true);
 				}}
 				attribution="bottom-right"
-				results={results}
+				results={results ?? NO_RESULTS}
 			/>
 			<MapControlsZoom
 				inspecting={false}

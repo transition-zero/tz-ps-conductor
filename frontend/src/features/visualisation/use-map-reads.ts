@@ -13,19 +13,18 @@ import {
 	type Resolution,
 } from "@/components/chart";
 import { fittingResolution, RESOLUTIONS } from "@/components/chart/time";
+import { ANSWER_CAP } from "@/features/visualisation/constants";
 import {
 	type Answered,
 	answered,
 	type MapRead,
+	meanPerStep,
 } from "@/features/visualisation/map-views";
 import {
 	pageConditions,
 	valuesQueryOptions,
 } from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
-
-/** The most numbers one playing answer may hold: its series times its steps. */
-export const ANSWER_CAP = 200_000;
 
 export type LayerStatus =
 	| { status: "off" }
@@ -45,22 +44,16 @@ export interface MapLayerInput {
 	results: boolean;
 }
 
-interface Planned {
-	layer: "branches" | "buses";
-	read: MapRead;
-	body: ValueQuery;
-	/** The read by time a check sends once its first answer varies. */
-	again?: ValueQuery;
-}
-
 const TOO_LARGE = "/problems/query-too-large";
 const NOT_SOLVED = "/problems/network-not-solved";
+const LAYERS = ["branches", "buses"] as const;
 
 /**
- * Each layer's reads over the card's window, once per window: a read that plays groups by
- * time at the finest step that keeps its answer under `ANSWER_CAP` numbers, one that may
- * play is read without time first, and a read refused as too large is tried once more a
- * step coarser. `silhouette` is the playing layer's mean per step over the whole period.
+ * Each layer's reads over the card's window, once per window. A read that may play is
+ * read without time first; the reads that play then share the finest step that keeps
+ * each answer under `ANSWER_CAP` numbers, and one refused as too large is tried once
+ * more a step coarser. `silhouette` is the playing layer's mean per step over the whole
+ * period.
  */
 export function useMapReads({
 	network,
@@ -83,41 +76,17 @@ export function useMapReads({
 	const { project, name } = network;
 	const period = network.timesteps ?? [];
 	const solved = network.results_run_id != null;
-	const offset = window?.offset ?? 0;
-	const length = window?.length ?? period.length;
-	const span = { offset, limit: length };
-	const order = ["branches", "buses"] as const;
+	const span = {
+		offset: window?.offset ?? 0,
+		limit: window?.length ?? period.length,
+	};
 	const readable = (layer: MapLayerInput | null) =>
 		layer !== null && (solved || !layer.results);
-	const playing = order.flatMap((key) =>
-		readable(layers[key])
-			? (layers[key]?.reads ?? []).filter(({ plays }) => plays !== "no")
+	const planned = LAYERS.flatMap((layer) =>
+		readable(layers[layer])
+			? (layers[layer]?.reads ?? []).map((read) => ({ layer, read }))
 			: [],
 	);
-	const widest = Math.max(1, ...playing.map(series));
-	const fitted = fittingResolution(
-		period,
-		window,
-		"as-modelled",
-		Math.floor(ANSWER_CAP / widest),
-	);
-	// A resolution steps down once more only when the server refuses the answer.
-	const shape = JSON.stringify([layers, window, conditions]);
-	const [coarser, setCoarser] = useState<{ shape: string; by: number }>();
-	const by = coarser?.shape === shape ? coarser.by : 0;
-	const at = RESOLUTIONS.indexOf(fitted) + by;
-	const resolution: Resolution | undefined = RESOLUTIONS[at];
-	const starts = resolution && bucketStarts(period, window, resolution);
-	const canStep =
-		resolution === "as-modelled" ||
-		(resolution !== undefined && starts !== undefined);
-	const bucketed = starts !== undefined;
-	const byTime = (read: MapRead): ValueQuery => ({
-		...still(read),
-		group_by: ["time", read.by],
-		time: { ...span, ...(starts && { bucket_starts: starts }) },
-		...(bucketed && { over_time: "mean" }),
-	});
 	const still = (read: MapRead): ValueQuery => ({
 		expression: read.expression,
 		group_by: [read.by],
@@ -125,46 +94,67 @@ export function useMapReads({
 		time: span,
 		...pageConditions(conditions),
 	});
-	const planned: Planned[] = order.flatMap((layer) => {
-		const input = layers[layer];
-		if (!readable(input)) return [];
-		return (input?.reads ?? []).map((read) =>
-			read.plays === "yes"
-				? { layer, read, body: byTime(read) }
-				: read.plays === "check"
-					? { layer, read, body: still(read), again: byTime(read) }
-					: { layer, read, body: still(read) },
-		);
-	});
 	const options = (body: ValueQuery) =>
 		valuesQueryOptions(project, name, network, body);
+
+	// 1. Read without time what may not play, and what never does.
 	const first = useQueries({
-		queries: planned.map(({ body, read }) => ({
-			...options(body),
-			enabled: enabled && (read.plays !== "yes" || canStep),
+		queries: planned.map(({ read }) => ({
+			...options(still(read)),
+			enabled: enabled && read.plays !== "yes",
 		})),
 	});
+	const probed = planned.every(
+		({ read }, at) => read.plays !== "check" || first[at]?.isFetched,
+	);
+	const plays = (at: number) => {
+		const read = planned[at]?.read;
+		return (
+			read?.plays === "yes" ||
+			(read?.plays === "check" && first[at]?.data?.varies_over_time === true)
+		);
+	};
+
+	// 2. Pick the step the playing reads share.
+	const playing = planned.flatMap(({ read }, at) => (plays(at) ? [read] : []));
+	const widest = Math.max(1, ...playing.map(series));
+	const shape = JSON.stringify([layers, window, conditions]);
+	const [coarser, setCoarser] = useState<{ shape: string; by: number }>();
+	const by = coarser?.shape === shape ? coarser.by : 0;
+	const fitted = fittingResolution(
+		period,
+		window,
+		"as-modelled",
+		Math.floor(ANSWER_CAP / widest),
+	);
+	const at = RESOLUTIONS.indexOf(fitted) + by;
+	const resolution: Resolution | undefined = RESOLUTIONS[at];
+	const starts = resolution && bucketStarts(period, window, resolution);
+	const steps = starts?.length ?? span.limit;
+	const fits =
+		resolution !== undefined &&
+		(resolution === "as-modelled" || starts !== undefined) &&
+		widest * steps <= ANSWER_CAP;
+	const byTime = (read: MapRead): ValueQuery => ({
+		...still(read),
+		group_by: ["time", read.by],
+		time: { ...span, ...(starts && { bucket_starts: starts }) },
+		...(starts && { over_time: "mean" }),
+	});
+
+	// 3. Read by time what plays.
 	const second = useQueries({
-		queries: planned.map(({ again }, index) => ({
-			...options(again ?? planned[index]?.body ?? {}),
-			enabled:
-				enabled &&
-				canStep &&
-				again !== undefined &&
-				first[index]?.data?.varies_over_time === true,
+		queries: planned.map(({ read }, index) => ({
+			...options(byTime(read)),
+			enabled: enabled && probed && fits && plays(index),
 		})),
 	});
-	const results = planned.map((plan, index) => {
-		const probe = first[index];
-		const varies = plan.again !== undefined && probe?.data?.varies_over_time;
-		return varies ? second[index] : probe;
-	});
+	const results = planned.map((_, index) =>
+		plays(index) ? second[index] : first[index],
+	);
 	const tooLarge = results.some(
 		(query, index) =>
-			planned[index]?.body !== undefined &&
-			problemOf(query?.error)?.type === TOO_LARGE &&
-			(planned[index]?.read.plays === "yes" ||
-				first[index]?.data?.varies_over_time === true),
+			plays(index) && problemOf(query?.error)?.type === TOO_LARGE,
 	);
 	const next = RESOLUTIONS[at + 1];
 	if (
@@ -180,19 +170,21 @@ export function useMapReads({
 		if (input === null || input.reads.length === 0) return { status: "off" };
 		if (!readable(input)) return { status: "no-results" };
 		const held = planned.flatMap((plan, index) =>
-			plan.layer === layer ? [{ plan, query: results[index] }] : [],
+			plan.layer === layer
+				? [{ plan, query: results[index], playing: plays(index) }]
+				: [],
 		);
 		const errors = held.flatMap(({ query }) =>
 			query?.error ? [query.error] : [],
 		);
-		const [error] = errors;
 		if (errors.some((each) => problemOf(each)?.type === NOT_SOLVED))
 			return { status: "no-results" };
 		const refusal = errors.find((each) => problemOf(each)?.type === TOO_LARGE);
 		if (refusal)
 			return { status: "refused", detail: problemOf(refusal)?.detail };
-		if (!canStep && held.some(({ plan }) => plan.read.plays === "yes"))
+		if (probed && !fits && held.some(({ playing }) => playing))
 			return { status: "refused", detail: undefined };
+		const [error] = errors;
 		if (error !== undefined)
 			return {
 				status: "failed",
@@ -235,6 +227,9 @@ export function useMapReads({
 		Math.floor(ANSWER_CAP / wholeSeries),
 	);
 	const outlineStarts = bucketStarts(period, null, outline);
+	const outlineFits =
+		times !== undefined &&
+		wholeSeries * (outlineStarts?.length ?? period.length) <= ANSWER_CAP;
 	const whole = useQueries({
 		queries: outlined.map(({ read }) => ({
 			...options({
@@ -247,32 +242,19 @@ export function useMapReads({
 				},
 				...(outlineStarts && { over_time: "mean" }),
 			}),
-			enabled: enabled && times !== undefined,
+			enabled: enabled && outlineFits,
 		})),
 	});
-	const silhouette = meanPerStep(
-		whole.flatMap(({ data }) => (data ? [answered(data)] : [])),
-	);
 	return {
 		branches,
 		buses,
 		resolution: resolution ?? "monthly",
-		bucketed,
+		bucketed: starts !== undefined,
 		silhouette:
-			whole.length > 0 && whole.every(({ data }) => data) ? silhouette : [],
+			whole.length > 0 && whole.every(({ data }) => data)
+				? meanPerStep(
+						whole.flatMap(({ data }) => (data ? [answered(data)] : [])),
+					)
+				: [],
 	};
-}
-
-/** The mean of every series with a value at each step, unweighted. */
-export function meanPerStep(answers: readonly Answered[]): number[] {
-	const sums: number[] = [];
-	const counts: number[] = [];
-	for (const { values } of answers)
-		for (const series of values.values())
-			series.forEach((value, step) => {
-				if (value === null) return;
-				sums[step] = (sums[step] ?? 0) + Math.abs(value);
-				counts[step] = (counts[step] ?? 0) + 1;
-			});
-	return Array.from(sums, (sum, step) => (sum ?? 0) / (counts[step] || 1));
 }

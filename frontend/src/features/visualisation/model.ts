@@ -98,22 +98,26 @@ export interface MarkdownCard extends Placed {
 	markdown: string;
 }
 
-export type BranchView =
-	| "power-flow"
-	| "peak-loading"
-	| "average-loading"
-	| "hours-at-limit"
-	| "energy-moved"
-	| "capacity-added";
+export const BRANCH_VIEWS = [
+	"power-flow",
+	"peak-loading",
+	"average-loading",
+	"hours-at-limit",
+	"energy-moved",
+	"capacity-added",
+] as const;
+export type BranchView = (typeof BRANCH_VIEWS)[number];
 
-export type BusView =
-	| "price"
-	| "average-price"
-	| "net-import-export"
-	| "generation"
-	| "installed-capacity"
-	| "demand"
-	| "storage-level";
+export const BUS_VIEWS = [
+	"price",
+	"average-price",
+	"net-import-export",
+	"generation",
+	"installed-capacity",
+	"demand",
+	"storage-level",
+] as const;
+export type BusView = (typeof BUS_VIEWS)[number];
 
 /** A map layer's value: one of the client's views by id, or a formula copied in whole. */
 export type MapValue<V> = { view: V } | { formula: Formula };

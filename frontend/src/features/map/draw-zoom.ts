@@ -168,6 +168,7 @@ export function drawZoom(
 
 	const gathered = new Map<string, End>();
 	const gatheredNames = new Map<number, string[]>();
+	const primaryLegs = new Map<string, number>();
 	const points = index?.getClusters([-180, -90, 180, 90], zoom) ?? [];
 	let maxMw = 0;
 	let maxBuses = 0;
@@ -287,8 +288,14 @@ export function drawZoom(
 	for (const branch of network.branches) {
 		const off = hidden.has(`${branch.type}s`);
 		const real: Leg[] = [];
-		for (const [at, leg] of branch.legs.entries()) {
+		const [bus0, bus1] =
+			network.endsOf.get(`${branch.type} ${branch.name}`) ?? [];
+		// The bus0–bus1 leg, which alone takes a map card's results.
+		const primary = (leg: Leg) =>
+			leg.from.names.includes(bus0 ?? "") && leg.to.names.includes(bus1 ?? "");
+		for (const leg of branch.legs) {
 			if (!gathered.has(leg.from.id) && !gathered.has(leg.to.id)) {
+				if (primary(leg)) primaryLegs.set(branch.name, real.length);
 				real.push(leg);
 				continue;
 			}
@@ -317,9 +324,14 @@ export function drawZoom(
 					tally.count += 1;
 					tally.capacity += capacity;
 				}
-				if (!off && branch.type !== "transformer" && at === 0)
-					line.members.push({ key: id, forward: ends[0] === a });
 			}
+			if (
+				!off &&
+				branch.type !== "transformer" &&
+				primary(leg) &&
+				!line.members.some((member) => member.key === id)
+			)
+				line.members.push({ key: id, forward: ends[0] === a });
 			line.branches.add(id);
 			merged.set(key, line);
 		}
@@ -442,6 +454,8 @@ export function drawZoom(
 		gatheredNames,
 		/** The lines and links' first legs each merged line holds, by its id. */
 		mergedMembers,
+		/** Where among a link's drawn legs its bus0–bus1 leg is, by its name. */
+		primaryLegs,
 		/** The buses at each spot a bus feature names. */
 		spotNames: (spot: string) => network.spotById.get(spot)?.names ?? [],
 		bubbles: collection(hidden.has("buses") ? [] : bubbles),

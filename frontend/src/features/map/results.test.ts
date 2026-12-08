@@ -160,3 +160,48 @@ test("a merged line totals energy moved, and a bubble takes its highest bus", ()
 		),
 	).toEqual(expect.arrayContaining(["bus 5", "bus 7"]));
 });
+
+test("a multi-port link takes results on its bus0–bus1 leg alone, keeping its other leg's arrow", () => {
+	// Arrange
+	const map = networkMap({
+		buses: [
+			{ name: "a", x: 1, y: 50 },
+			{ name: "b", x: 3, y: 50 },
+			{ name: "c", x: 5, y: 52 },
+		],
+		links: [{ name: "fan", bus0: "a", bus1: "b", bus2: "c", p_nom: 50 }],
+	});
+	const drawn = drawZoom(drawNetwork(map, FORMAT), MAX_ZOOM, null);
+
+	// Act
+	const shown = withResults(
+		drawn,
+		results({
+			branches: {
+				values: new Map([["link fan", 0.5]]),
+				flows: new Map([["link fan", 20]]),
+				largestFlow: 20,
+				merge: "highest",
+			},
+		}),
+	);
+
+	// Assert
+	const coloured = shown.links.features.filter(
+		({ properties }) => "colour" in properties,
+	);
+	expect(coloured).toHaveLength(1);
+	expect(coloured[0]?.geometry).toEqual({
+		type: "LineString",
+		coordinates: [
+			[1, 50],
+			[3, 50],
+		],
+	});
+	expect(
+		shown.symbols.features.filter(
+			({ properties }) => properties.glyph === "arrow",
+		),
+	).toHaveLength(1);
+	expect(shown.arrows.features).toHaveLength(1);
+});

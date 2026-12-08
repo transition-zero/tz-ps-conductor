@@ -700,11 +700,12 @@ function VisualisationTabCharts({
 	].filter((read) => read.isError);
 	const add = (kind: CardContent["kind"]) => edit(NEW_CARD, { kind });
 	// Gated as the Map tab is: a framework that declares no buses has nothing to draw.
-	const refusedKinds = summaries.data?.items.some(
-		({ url_token }) => url_token === "buses",
-	)
-		? undefined
-		: { map: t`Maps are for PyPSA networks only` };
+	// Map is offered until the framework's types are read and declare no buses.
+	const refusedKinds =
+		summaries.data &&
+		!summaries.data.items.some(({ url_token }) => url_token === "buses")
+			? { map: t`Maps are for PyPSA networks only` }
+			: undefined;
 	const filterable = framework.toLowerCase() === "pypsa";
 	const pageContext = useMemo(
 		() => ({

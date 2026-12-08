@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import type { LngLatBoundsLike } from "@vis.gl/react-maplibre";
 import {
-	Component,
 	lazy,
 	type ReactNode,
 	Suspense,
@@ -26,11 +25,14 @@ import {
 } from "@/components/chart";
 import { ChartOverviewStrip } from "@/components/chart/overview-strip";
 import { DAY, formatLabel, snapshotStep } from "@/components/chart/time";
+import { TOOLTIP_GAP_PX } from "@/features/map/constants";
 import type { MapCardHover } from "@/features/map/map-card-canvas";
+import { MapChunkBoundary } from "@/features/map/map-chunk-boundary";
 import { networkMapQueryOptions } from "@/features/map/map-reads";
 import {
 	type Network as DrawnNetwork,
 	drawNetwork,
+	hasCoordinates,
 } from "@/features/map/network";
 import type { MapResults } from "@/features/map/results";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -46,12 +48,14 @@ import {
 	MAP_VIEWS,
 	type MapRead,
 	mapTitle,
+	meanPerStep,
 	rampColour,
 	rampGradient,
 	type Scale,
 	scaled,
 	scaleOf,
 	valueName,
+	viewReadsResults,
 } from "@/features/visualisation/map-views";
 import type {
 	BranchView,
@@ -61,7 +65,6 @@ import type {
 } from "@/features/visualisation/model";
 import {
 	type LayerStatus,
-	meanPerStep,
 	useMapReads,
 } from "@/features/visualisation/use-map-reads";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
@@ -94,6 +97,15 @@ const MapCardCanvas = lazy(() =>
 );
 
 const STEP_MS = 250;
+// How many colours a bus can take, each drawn once as an image.
+const BUS_COLOURS = 64;
+
+// A view's name reads in lower case after "Mean"; a name its author gave keeps its case.
+const meanOf = (
+	t: ReturnType<typeof useLingui>["t"],
+	value: MapValue<BranchView | BusView>,
+	name: string,
+) => t`Mean ${"view" in value ? name.toLocaleLowerCase() : name}`;
 const HOUR = 3_600_000;
 const COMPACT_COLS = 8;
 
@@ -216,7 +228,15 @@ export function MapCard({
 	const titleId = useId();
 	const dark = useDarkMode();
 	const still = useMediaQuery("(prefers-reduced-motion: reduce)");
-	const [cardRef, near] = useNearViewport<HTMLElement>(true);
+	const [nearRef, near] = useNearViewport<HTMLElement>(true);
+	const [seenRef, seen] = useNearViewport<HTMLElement>(true, "0px");
+	const cardRef = useCallback(
+		(node: HTMLElement | null) => {
+			nearRef(node);
+			seenRef(node);
+		},
+		[nearRef, seenRef],
+	);
 	const { project, name } = network;
 	const period = network.timesteps ?? [];
 	const counts = network.component_counts ?? {};
@@ -288,8 +308,9 @@ export function MapCard({
 			: {
 					reads: layerReads(layer, value, card.buses, varies, typeOf),
 					results:
-						"view" in value ||
-						readsResults(value.formula.expression, catalogue.descriptions),
+						"view" in value
+							? viewReadsResults(value.view, catalogue.descriptions)
+							: readsResults(value.formula.expression, catalogue.descriptions),
 				};
 	const layers = {
 		branches: reads("branches", card.branches),
@@ -311,14 +332,29 @@ export function MapCard({
 		stripWidth: strip?.clientWidth || 600,
 	});
 
-	// A new window keeps the last frame until its answer lands.
-	const last = useRef<Partial<Record<Layer, LayerStatus>>>({});
-	const settled = (layer: Layer): LayerStatus => {
-		const status = loaded[layer];
+	// A new window keeps the last frame of every layer until each answer lands, so one
+	// timestamp never labels two windows; a new value is never drawn with the old one's.
+	const last = useRef<
+		Partial<Record<Layer, { key: string; status: LayerStatus }>>
+	>({});
+	const readsKey = (layer: Layer) =>
+		JSON.stringify(layers[layer]?.reads ?? null);
+	const heldFor = (layer: Layer) => {
 		const held = last.current[layer];
-		if (status.status === "loading" && held?.status === "ready") return held;
-		last.current[layer] = status;
-		return status;
+		return held?.key === readsKey(layer) && held.status.status === "ready"
+			? held.status
+			: undefined;
+	};
+	const holding = (["branches", "buses"] as const).some(
+		(layer) =>
+			loaded[layer].status === "loading" && heldFor(layer) !== undefined,
+	);
+	const settled = (layer: Layer): LayerStatus => {
+		const held = heldFor(layer);
+		if (holding && held) return held;
+		if (!holding)
+			last.current[layer] = { key: readsKey(layer), status: loaded[layer] };
+		return loaded[layer];
 	};
 	const branchStatus = settled("branches");
 	const busStatus = settled("buses");
@@ -366,7 +402,7 @@ export function MapCard({
 		document.addEventListener("visibilitychange", changed);
 		return () => document.removeEventListener("visibilitychange", changed);
 	}, []);
-	const advancing = running && near && !hidden && stepCount > 1;
+	const advancing = running && seen && !hidden && stepCount > 1;
 	useEffect(() => {
 		if (!advancing) return;
 		const timer = setInterval(
@@ -393,6 +429,14 @@ export function MapCard({
 		};
 		const colour = (scale: Scale | null) => (value: number) =>
 			rampColour(dark, scale ? scaled(scale, value) : 0);
+		// Each bus colour draws an image of its own, so buses take one of a few colours.
+		const busColour = (scale: Scale | null) => (value: number) =>
+			rampColour(
+				dark,
+				scale
+					? Math.round(scaled(scale, value) * BUS_COLOURS) / BUS_COLOURS
+					: 0,
+			);
 		return {
 			branches: branchData
 				? {
@@ -404,7 +448,7 @@ export function MapCard({
 				: null,
 			buses: busData ? now(busData.values) : null,
 			branchColour: colour(branchData?.scale ?? null),
-			busColour: colour(busData?.scale ?? null),
+			busColour: busColour(busData?.scale ?? null),
 			dots: !still,
 		};
 	}, [branchData, busData, shownStep, dark, still]);
@@ -446,10 +490,9 @@ export function MapCard({
 		const unit = data.unit(key);
 		return unit ? `${number(value)} ${unit}` : number(value);
 	};
-	const busiestWords: Partial<Record<Resolution, string>> = {
-		daily: t`Busiest that day`,
-		weekly: t`Busiest that week`,
-		monthly: t`Busiest that month`,
+	const branchName = (key: string) => {
+		const name = key.slice(5);
+		return key.startsWith("line ") ? t`Line ${name}` : t`Link ${name}`;
 	};
 	let busiest: string | undefined;
 	if (loadingView && branchData?.plays && results?.branches) {
@@ -457,10 +500,15 @@ export function MapCard({
 		for (const entry of results.branches.values)
 			if (top === undefined || entry[1] > top[1]) top = entry;
 		if (top) {
-			const label = bucketed
-				? (busiestWords[resolution] ?? t`Busiest now`)
-				: t`Busiest now`;
-			busiest = `${label}: ${top[0]} at ${formatted(branchData, top[0], top[1])}`;
+			const branch = branchName(top[0]);
+			const value = formatted(branchData, top[0], top[1]);
+			busiest = !bucketed
+				? t`Busiest now: ${branch} at ${value}`
+				: resolution === "daily"
+					? t`Busiest that day: ${branch} at ${value}`
+					: resolution === "weekly"
+						? t`Busiest that week: ${branch} at ${value}`
+						: t`Busiest that month: ${branch} at ${value}`;
 		}
 	}
 
@@ -530,21 +578,24 @@ export function MapCard({
 			if (status.status === "no-results")
 				reasons.push(t`${named} needs results: solve this version to see it`);
 			else if (status.status === "refused")
-				reasons.push(status.detail ?? t`${named} is too much to read`);
+				reasons.push(
+					status.detail
+						? t`${named}: ${status.detail}`
+						: t`${named} is too much to read`,
+				);
 			else if (status.status === "failed")
 				reasons.push(t`${named} could not be read`);
 		}
 
 	const missing = drawnNetwork
 		? (["line", "link"] as const).flatMap((type) => {
-				const held =
-					type === "line"
-						? drawnNetwork.counts.lines
-						: drawnNetwork.counts.links;
-				const drawn = drawnNetwork.branches.filter(
-					(branch) => branch.type === type,
-				).length;
-				const gone = held - drawn;
+				let gone = 0;
+				for (const [key, [bus0 = "", bus1 = ""]] of drawnNetwork.endsOf)
+					if (
+						key.startsWith(`${type} `) &&
+						(!drawnNetwork.details.has(bus0) || !drawnNetwork.details.has(bus1))
+					)
+						gone += 1;
 				return gone > 0
 					? [
 							type === "line"
@@ -595,6 +646,7 @@ export function MapCard({
 			bucketed={bucketed}
 			formatted={formatted}
 			number={number}
+			branchName={branchName}
 		/>
 	);
 
@@ -615,10 +667,15 @@ export function MapCard({
 	const faded = overlay !== null && statuses.length > 0;
 	const branchCount =
 		(counts.lines ?? 0) + (counts.links ?? 0) + (counts.transformers ?? 0);
+	const countsLine = (
+		<p className="absolute inset-0 flex items-center justify-center p-4 text-center text-foreground-secondary text-sm tabular-nums">
+			{t`${plural(counts.buses ?? 0, { one: "# bus", other: "# buses" })} · ${plural(branchCount, { one: "# branch", other: "# branches" })}`}
+		</p>
+	);
 	const mapArea = (
 		<div className="relative min-h-40 flex-1 overflow-hidden border-y bg-muted">
 			{near && drawnNetwork?.bounds && !noWebGL && (
-				<MapChunkBoundary fallback={null}>
+				<MapChunkBoundary fallback={countsLine}>
 					<Suspense fallback={null}>
 						<div className={cn("absolute inset-0", faded && "opacity-40")}>
 							<MapCardCanvas
@@ -633,9 +690,15 @@ export function MapCard({
 					</Suspense>
 				</MapChunkBoundary>
 			)}
-			{noWebGL && (
-				<div className="absolute inset-0 flex items-center justify-center p-4 text-center text-foreground-secondary text-sm tabular-nums">
-					{t`${plural(counts.buses ?? 0, { one: "# bus", other: "# buses" })} · ${plural(branchCount, { one: "# branch", other: "# branches" })}`}
+			{(noWebGL || map.error !== null) && countsLine}
+			{drawnNetwork && drawnNetwork.bounds === null && (
+				<div className="absolute inset-0 flex flex-col items-center justify-center gap-1 p-4 text-center text-sm">
+					<p>
+						{map.data !== undefined && hasCoordinates(map.data)
+							? t`This network's coordinates are not longitude and latitude`
+							: t`This network's buses have no coordinates`}
+					</p>
+					{countsLine}
 				</div>
 			)}
 			{overlay && (
@@ -717,6 +780,16 @@ export function MapCard({
 							<span className="whitespace-nowrap tabular-nums">{busiest}</span>
 						)}
 					</div>
+					{refused && drawing && datesShown && (
+						<Button
+							variant="outline"
+							size="xs"
+							className="self-start"
+							onClick={pickDates}
+						>
+							{t`Pick dates…`}
+						</Button>
+					)}
 					{[
 						...reasons,
 						...missing,
@@ -826,21 +899,31 @@ function MapCardLegend({
 	formatted: (data: LayerData, key: string, value: number) => string;
 }) {
 	const { t, i18n } = useLingui();
-	const block = (data: LayerData, heading: string, key: string) => {
+	const block = (
+		data: LayerData,
+		layer: "branches" | "buses",
+		value: string,
+		key: string,
+	) => {
 		const { scale } = data;
-		const named = data.plays && bucketed ? t`Mean ${heading}` : heading;
+		const shown = data.plays && bucketed ? meanOf(t, data.value, value) : value;
+		const named =
+			layer === "branches"
+				? t`Lines and links · ${shown}`
+				: t`Buses · ${shown}`;
 		const same = scale !== null && scale.low === scale.high && !data.loading;
 		const zero =
 			scale !== null &&
 			!data.loading &&
-			scale.low < 0 &&
-			scale.high > 0 &&
+			scale.low < scale.high &&
+			scale.low <= 0 &&
+			scale.high >= 0 &&
 			scaled(scale, 0);
 		const net = "view" in data.value && data.value.view === "net-import-export";
 		const capacity =
 			"view" in data.value && data.value.view === "capacity-added";
 		return (
-			<div key={heading} className="flex flex-col gap-1">
+			<div key={layer} className="flex flex-col gap-1">
 				{!compact && <span className="font-medium">{named}</span>}
 				{zero !== false && !compact && (
 					<div className="relative h-3.5">
@@ -869,10 +952,11 @@ function MapCardLegend({
 					)}
 				</div>
 				{scale !== null &&
+					!compact &&
 					(same ? (
 						<span className="text-muted-foreground">
 							{capacity && scale.low === 0
-								? t`All 0 MVA: the solve added no capacity`
+								? t`All ${i18n.number(0)} MVA: the solve added no capacity`
 								: t`All ${formatted(data, key, scale.low)}`}
 						</span>
 					) : (
@@ -901,14 +985,10 @@ function MapCardLegend({
 			)}
 		>
 			{branches &&
-				block(
-					branches,
-					t`Lines and links · ${valueName(i18n, branches.value)}`,
-					"line",
-				)}
+				block(branches, "branches", valueName(i18n, branches.value), "line ")}
 			{buses &&
 				busesValue &&
-				block(buses, t`Buses · ${busValueName(i18n, busesValue, true)}`, "")}
+				block(buses, "buses", busValueName(i18n, busesValue, true), "")}
 			{!compact && flow && (
 				<>
 					<span className="text-foreground-secondary">{t`Width shows flow in MW`}</span>
@@ -947,8 +1027,12 @@ function MapCardTimeline({
 	const { t } = useLingui();
 	const path = useMemo(() => {
 		if (trace.length === 0) return "";
-		const high = Math.max(...trace, 0);
-		const low = Math.min(...trace, 0);
+		let high = 0;
+		let low = 0;
+		for (const value of trace) {
+			high = Math.max(high, value);
+			low = Math.min(low, value);
+		}
 		const range = high - low || 1;
 		const y = (value: number) => 28 - ((value - low) / range) * 26;
 		return trace
@@ -1042,6 +1126,7 @@ function MapCardTooltip({
 	bucketed,
 	formatted,
 	number,
+	branchName,
 }: {
 	hover: MapCardHover;
 	network: DrawnNetwork | null;
@@ -1052,6 +1137,7 @@ function MapCardTooltip({
 	bucketed: boolean;
 	formatted: (data: LayerData, key: string, value: number) => string;
 	number: (value: number, digits?: number) => string;
+	branchName: (key: string) => string;
 }) {
 	const { t, i18n } = useLingui();
 	const { layer, properties } = hover;
@@ -1060,7 +1146,7 @@ function MapCardTooltip({
 	let heading = name;
 	let note: string | undefined;
 	const mean = (label: string, data: LayerData) =>
-		data.plays && bucketed ? t`Mean ${label.toLocaleLowerCase()}` : label;
+		data.plays && bucketed ? meanOf(t, data.value, label) : label;
 	const flowView =
 		branches &&
 		"view" in branches.value &&
@@ -1086,7 +1172,10 @@ function MapCardTooltip({
 			const flow = at(branches.flows?.get(key), step);
 			const ends = network?.endsOf.get(key) ?? [];
 			if (rating === 0) {
-				rows.push([valueLabel(branches), t`No capacity`], [t`Limit`, t`0 MW`]);
+				rows.push(
+					[valueLabel(branches), t`No capacity`],
+					[t`Limit`, t`${i18n.number(0)} MW`],
+				);
 				note = t`The solve gave it no capacity, so it carries nothing and has no loading.`;
 			} else if (value != null) {
 				rows.push([valueLabel(branches), formatted(branches, key, value)]);
@@ -1124,10 +1213,19 @@ function MapCardTooltip({
 			const flow = at(branches.flows?.get(key), step);
 			return value == null ? [] : [{ key, value, flow, forward }];
 		});
-		if (branches.merge === "total") {
-			const total = held.reduce((sum, { value }) => sum + value, 0);
-			if (held.length > 0)
-				rows.push([t`Total`, formatted(branches, "line", total)]);
+		const totalOf = (type: string) =>
+			held
+				.filter(({ key }) => key.startsWith(type))
+				.reduce((sum, { value }) => sum + value, 0);
+		const capacity =
+			"view" in branches.value && branches.value.view === "capacity-added";
+		if (held.length > 0 && capacity) {
+			if (held.some(({ key }) => key.startsWith("line ")))
+				rows.push([t`Lines`, formatted(branches, "line ", totalOf("line "))]);
+			if (held.some(({ key }) => key.startsWith("link ")))
+				rows.push([t`Links`, formatted(branches, "link ", totalOf("link "))]);
+		} else if (held.length > 0 && branches.merge === "total") {
+			rows.push([t`Total`, formatted(branches, "line ", totalOf(""))]);
 		} else {
 			const top = held.reduce<(typeof held)[number] | undefined>(
 				(most, each) =>
@@ -1137,31 +1235,40 @@ function MapCardTooltip({
 			if (top)
 				rows.push([
 					t`Busiest`,
-					t`${top.key} at ${formatted(branches, top.key, top.value)}`,
+					t`${branchName(top.key)} at ${formatted(branches, top.key, top.value)}`,
 				]);
 		}
-		if (flowView) {
+		if (flowView && held.length > 0) {
 			const total = held.reduce(
 				(sum, { flow }) => sum + Math.abs(flow ?? 0),
 				0,
 			);
 			rows.push([t`Total flow`, t`${number(total, 0)} MW`]);
 			const ways = new Set(
-				held.map(
-					({ flow, forward }) => Math.sign(flow ?? 0) * (forward ? 1 : -1),
+				held.flatMap(({ flow, forward }) =>
+					flow ? [Math.sign(flow) * (forward ? 1 : -1)] : [],
 				),
 			);
-			rows.push([t`Direction`, ways.size === 1 ? t`One way` : t`Both ways`]);
+			if (ways.size > 0)
+				rows.push([t`Direction`, ways.size === 1 ? t`One way` : t`Both ways`]);
 		}
 		note = t`Zoom in to see each line.`;
 	} else if ((layer === "buses" || layer === "bus-dots") && buses) {
-		const value = at(buses.values.get(name), step);
-		if (value != null)
-			rows.push([valueLabel(buses), formatted(buses, name, value)]);
+		// A spot holding several buses shows the one whose value colours it.
+		let top: [string, number] | undefined;
+		for (const each of hover.names) {
+			const value = at(buses.values.get(each), step);
+			if (value != null && (top === undefined || value > top[1]))
+				top = [each, value];
+		}
+		if (top) {
+			heading = top[0];
+			rows.push([valueLabel(buses), formatted(buses, top[0], top[1])]);
+		}
 		const token = TYPE_TOKENS[busesType ?? ""];
 		if (token && network) {
 			const count = network.ports[token].filter(({ buses: at }) =>
-				at.includes(name),
+				at.includes(heading),
 			).length;
 			rows.push([typeLabel(token), i18n.number(count)]);
 		}
@@ -1186,12 +1293,21 @@ function MapCardTooltip({
 			? branches
 			: buses;
 	if (!drawsIt) return null;
-	const left = hover.x + 14;
+	// The tooltip opens away from the nearer edges, so it never leaves the map.
+	const right = hover.x > hover.width / 2;
+	const below = hover.y < hover.height / 2;
 	return (
 		<div
 			role="tooltip"
 			className="pointer-events-none absolute z-30 w-max max-w-60 rounded-lg border bg-popover px-3.5 py-3 text-xs shadow-float"
-			style={{ left, top: hover.y + 14 }}
+			style={{
+				...(right
+					? { right: hover.width - hover.x + TOOLTIP_GAP_PX }
+					: { left: hover.x + TOOLTIP_GAP_PX }),
+				...(below
+					? { top: hover.y + TOOLTIP_GAP_PX }
+					: { bottom: hover.height - hover.y + TOOLTIP_GAP_PX }),
+			}}
 		>
 			<div className="font-medium">{heading}</div>
 			{rows.length > 0 && (
@@ -1218,16 +1334,3 @@ const TYPE_TOKENS: Record<
 	StorageUnit: "storage_units",
 	Store: "stores",
 };
-
-class MapChunkBoundary extends Component<
-	{ fallback: ReactNode; children: ReactNode },
-	{ failed: boolean }
-> {
-	state = { failed: false };
-	static getDerivedStateFromError() {
-		return { failed: true };
-	}
-	render() {
-		return this.state.failed ? this.props.fallback : this.props.children;
-	}
-}
