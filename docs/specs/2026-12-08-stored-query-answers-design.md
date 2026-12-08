@@ -175,8 +175,38 @@ Two consequences to accept:
 - **A resize changes the stored query.** The width lands in `limits`, so a user who makes a
   panel wider saves a new query, and the job answers that panel again. The next load of
   that panel is slow once more.
-- **A panel saved before this change holds none of the three.** The job leaves it out until
-  the client saves it again.
+- **A panel saved before this change cannot be matched.** The job leaves it out until the
+  client saves it again.
+
+#### A fourth field says the panel can be matched
+
+`PanelQuery` also gains `answers_from_store`, a boolean the client sets to true when it
+writes the three parts above.
+
+The reason is that the three parts alone cannot tell a new panel from an old one. A panel
+that legitimately sets none of them looks exactly like a panel saved before this change: a
+metric card over no time axis has no window and no limits, and `split_by_sign` is false for
+it. Reading "holds none of the three" as "saved before this change" would leave every
+metric card unanswered. Reading it the other way would store answers for old panels that no
+request matches, which is work spent on nothing.
+
+So the client states it. The job reads only a panel that carries the field, and a panel the
+client knows it cannot match carries false. A panel the user opens full height is such a
+panel: it sends a different group limit from the one it saved, so the client writes false
+and the job leaves it alone.
+
+#### Two pydantic classes move down
+
+`PanelQuery` is a pydantic model stored as JSON, so `time` and `limits` need pydantic
+forms. Those exist only as `tz_ps_http.schemas.TimeWindow` and `GroupLimit`, which is above
+`tz_ps_models` in the import layers, and as frozen dataclasses of the same names in
+`tz_ps_models.grouped_values`, which a stored model cannot use.
+
+So the two pydantic classes move into `tz_ps_models.query_body`, named `TimeWindowBody` and
+`GroupLimitBody` after `QueryBody` beside them, and `tz_ps_http.schemas` imports them under
+the names the contract already publishes. One definition then serves the stored panel and
+the request body, so the two cannot drift apart. The two names also stop a reader having to
+ask which of two `TimeWindow`s a line means.
 
 ### 5. An answer above a size limit is not stored
 
@@ -321,7 +351,9 @@ nothing there. Its Map read needs measuring before anyone designs one.
 
 ### `tz_ps_models`
 
-- `PanelQuery` gains `time`, `limits` and `split_by_sign`, matching `ValueQuery`'s types.
+- `PanelQuery` gains `time`, `limits`, `split_by_sign` and `answers_from_store`.
+- `TimeWindowBody` and `GroupLimitBody` move into `query_body.py` from `tz_ps_http.schemas`,
+  which then imports them under its published names.
 - `hash_value_query(query)` beside `ValueQuery`, and `MAX_STORED_ANSWER_NUMBERS`.
 - `build_value_query(panel_query)`, which makes the `ValueQuery` a stored panel asks for.
   `component_type` is dropped, because a value query reads its types from the formula.
@@ -378,8 +410,8 @@ nothing there. Its Map read needs measuring before anyone designs one.
   agree for every preset view.
 - A scenario proves a request with page conditions, and one over another window, answer as
   they did before this change.
-- A scenario proves the job leaves out a panel that holds no `time`, `limits` or
-  `split_by_sign`.
+- A scenario proves the job leaves out a panel whose `answers_from_store` is false, and
+  answers a metric card that sets no window and no limits but carries the field as true.
 - A test proves an answer above `MAX_STORED_ANSWER_NUMBERS` is not stored and is still
   answered.
 - A test proves an answer stored under another `ANSWER_FORMAT` is ignored and worked out
@@ -400,8 +432,8 @@ nothing there. Its Map read needs measuring before anyone designs one.
 
 Not measured. Estimates:
 
-- `PanelQuery`'s three fields, the contract, the digest, and the frontend writing and
-  sending them: about 200 to 300 lines.
+- `PanelQuery`'s four fields, the two pydantic classes moving down, the contract, the
+  digest, and the frontend writing and sending them: about 250 to 350 lines.
 - The answer store across the three backends, with the contract suite: about 450 to 650
   lines.
 - The tidy-up job, its pacing and the composition root's join: about 250 to 350 lines.
