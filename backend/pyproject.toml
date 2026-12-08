@@ -6,7 +6,7 @@ requires-python = ">=3.13,<3.15"
 license = "Apache-2.0"
 # Core only; the framework/solver and web packages are opt-in extras below.
 dependencies = [
-    # The read limiter's CapacityLimiter, which a caller awaits without holding a thread.
+    # ReadBudget's Event and worker threads: a read waits for its bytes holding no thread.
     "anyio>=4.14",
     "pydantic>=2.12",
     # The bare package: the database extra below decides which driver is installed.
