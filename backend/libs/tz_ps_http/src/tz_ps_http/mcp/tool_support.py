@@ -5,13 +5,14 @@ import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, NoReturn, TypedDict, TypeVar
+from typing import Any, NoReturn, TypedDict, TypeVar, override
 
 import anyio
 from fastapi import Request
+from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
-from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import CallToolResult, TextContent, ToolAnnotations
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+from mcp.types import CallToolResult, InputRequiredResult, TextContent, ToolAnnotations
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     ComponentsChangeRefusedError,
@@ -68,6 +69,8 @@ _BYTES_FOR_EACH_VALUE = 20
 """At full precision a number is about 18 characters of JSON. Its separator and its share
 of the page's own fields make 20."""
 POLL_SECONDS = 0.5
+_NAMED_SERIES_REFUSALS = 10
+_VALUE_ERROR_PREFIX = "Value error, "
 
 _Read = TypeVar("_Read")
 
@@ -96,6 +99,42 @@ _REFUSALS = (
     RunValuesNotKeptError,
     ExportNotFoundError,
 )
+
+
+class RefusalServer(MCPServer):
+    @override
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        """The SDK answers a call its schema refuses with pydantic's own report, which
+        names a model no client sent, repeats the input and links to pydantic's site."""
+        try:
+            return await super().call_tool(name, arguments, context)
+        except ToolError as refused:
+            cause = refused.__cause__
+            if isinstance(refused, UnexpectedToolError) or not isinstance(cause, ValidationError):
+                raise
+            # The SDK logs the field names of a refusal whose cause is a ValidationError.
+            raise ToolError(
+                f"Error executing tool {name}: {build_validation_text(cause)}"
+            ) from cause
+
+
+def build_validation_text(failure: ValidationError) -> str:
+    """Each failure as its argument and what that argument takes. A validator's own
+    sentence stands alone, because it names its argument."""
+    return "; ".join(
+        _build_failure_text(error)
+        for error in failure.errors(include_url=False, include_input=False, include_context=False)
+    )
+
+
+def _build_failure_text(error: Mapping[str, Any]) -> str:
+    message = str(error["msg"])
+    if message.startswith(_VALUE_ERROR_PREFIX):
+        return message.removeprefix(_VALUE_ERROR_PREFIX)
+    location = ".".join(str(part) for part in error["loc"])
+    return f"{location}: {message}" if location else message
 
 
 class SavedVersion(TypedDict):
@@ -270,9 +309,24 @@ def _raise_tool_error(failure: Exception) -> NoReturn:
         raise ToolError(
             str(StaleVersionError(failure.key.name, str(failure.expected), str(failure.found)))
         ) from failure
+    raise ToolError(_build_refusal_text(failure)) from failure
+
+
+def _build_refusal_text(failure: Exception) -> str:
+    if isinstance(failure, ValidationError):
+        return build_validation_text(failure)
+    if isinstance(failure, SeriesChangeRefusedError):
+        return _build_series_refusal_text(failure)
     # str() of a KeyError quotes its message.
     if isinstance(failure, KeyError) and failure.args and isinstance(failure.args[0], str):
-        message = failure.args[0]
-    else:
-        message = str(failure)
-    raise ToolError(message) from failure
+        return failure.args[0]
+    return str(failure)
+
+
+def _build_series_refusal_text(failure: SeriesChangeRefusedError) -> str:
+    """The error's own message names the count alone. A change can refuse thousands of
+    series, so this names the first few causes and counts the rest."""
+    named = failure.refused[:_NAMED_SERIES_REFUSALS]
+    causes = "; ".join(f"{refused.identifier}: {refused.reason}" for refused in named)
+    left = len(failure.refused) - len(named)
+    return f"{failure}: {causes}" + (f"; and {left} more" if left else "")

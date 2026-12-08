@@ -544,7 +544,7 @@ def test_an_edit_without_the_version_it_read_is_refused(
 
     # Assert
     assert result.is_error
-    assert "expected_version_id\n  Field required" in _text(result)
+    assert "expected_version_id: Field required" in _text(result)
     assert _version_numbers(held_network) == [1]
 
 

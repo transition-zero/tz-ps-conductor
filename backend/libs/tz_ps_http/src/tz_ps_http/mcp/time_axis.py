@@ -5,6 +5,8 @@ import csv
 import io
 import itertools
 import re
+from collections import Counter
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
@@ -131,8 +133,9 @@ class TimeCsv(BaseModel):
     ``path`` is a name relative to that folder, or an absolute path inside it.
 
     ``column`` is that column's header, or its number starting at 1. A first
-    cell ``timestep`` or ``timesteps``, or one that is not a date when the next
-    cell is, is a header and is not a timestep.
+    cell ``timestep`` or ``timesteps``, one that is not a date when the next
+    cell is, or one of text above a column of numbers, is a header and is not a
+    timestep. A column of numbers is refused unless each is whole.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -158,9 +161,17 @@ def read_timesteps(
         return read_csv_labels(
             validate_path_in_folder(csv_file.path, allowed_folder), csv_file.column
         )
-    if timesteps is not None and len(timesteps) > MAX_TIMESTEPS:
+    if timesteps is None:
+        return None
+    if len(timesteps) > MAX_TIMESTEPS:
         raise TimeAxisError(
             f"At most {MAX_TIMESTEPS:,} timesteps; this axis has {len(timesteps):,}."
+        )
+    repeated = [label for label, count in Counter(timesteps).items() if count > 1]
+    if repeated:
+        raise TimeAxisError(
+            f"The label {repeated[0]!r} is named more than once; each timestep takes a "
+            "label of its own."
         )
     return timesteps
 
@@ -397,12 +408,35 @@ def _parse_cell(row: list[str], index: int) -> str:
     return normalise_cell(row[index].strip()) if index < len(row) else ""
 
 
-def _is_header(first: str, second: str | None) -> bool:
-    return _TIMESTEP_HEADER.match(first) is not None or (
-        second is not None
-        and _DATE_LIKE.match(first) is None
-        and _DATE_LIKE.match(second) is not None
+def _is_header(first: str, second: str | None, below: Sequence[str]) -> bool:
+    """``below`` holds every cell under ``first``."""
+    return (
+        _TIMESTEP_HEADER.match(first) is not None
+        or (
+            second is not None
+            and _DATE_LIKE.match(first) is None
+            and _DATE_LIKE.match(second) is not None
+        )
+        or (
+            first != ""
+            and bool(below)
+            and not _is_plain_number(first)
+            and all(map(_is_plain_number, below))
+        )
     )
+
+
+def _validate_no_decimal_column(body: Sequence[tuple[int, str]]) -> None:
+    """A column of decimal numbers is a series of values named as the timesteps by
+    mistake. Whole numbers stay labels: 1, 2, 3 is an axis."""
+    if not all(_is_plain_number(cell) for _, cell in body):
+        return
+    for number, cell in body:
+        if not float(cell).is_integer():
+            raise TimeAxisError(
+                f"Row {number} holds {cell}, and each cell of the column is a number, so "
+                "the column holds values, not timestep labels. Name the column of labels."
+            )
 
 
 def _is_even_on_semicolon(text: str) -> bool:
@@ -422,6 +456,10 @@ def _is_even_on_semicolon(text: str) -> bool:
 def _is_number(cell: str, *, semicolon: bool) -> bool:
     text = cell.strip()
     return _NUMBER.match(text) is not None or (semicolon and _DECIMAL_COMMA.match(text) is not None)
+
+
+def _is_plain_number(cell: str) -> bool:
+    return _is_number(cell, semicolon=False)
 
 
 def _is_column_number(column: str | int) -> bool:
@@ -450,10 +488,12 @@ def _parse_column_labels(
     cells = [(number, _parse_cell(row, index)) for number, row in rows]
     first = cells[0][1] if cells else None
     second = cells[1][1] if len(cells) > 1 else None
-    header = is_named or (first is not None and _is_header(first, second))
+    below = [cell for _, cell in cells[1:]]
+    header = is_named or (first is not None and _is_header(first, second, below))
     body = cells[1:] if header else cells
     if not body:
         raise TimeAxisError("The file holds no labels.")
+    _validate_no_decimal_column(body)
     seen: dict[str, int] = {}
     labels: list[str] = []
     for number, label in body:

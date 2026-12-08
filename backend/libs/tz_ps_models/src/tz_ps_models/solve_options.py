@@ -156,7 +156,10 @@ class SolveOptions(BaseModel):
                 continue
             option = self.find_option(name)
             if option is None:
-                yield SolveParamFailure(name, "is not a solve option of this framework")
+                offered = ", ".join(declared.name for declared in self.options) or "none"
+                yield SolveParamFailure(
+                    name, f"is not a solve option of this framework; the options are: {offered}"
+                )
                 continue
             refused = list(_iterate_value_failures(option, value))
             yield from refused or self._iterate_condition_failures(option, value, params)

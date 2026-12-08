@@ -12,6 +12,11 @@ class McpError(Exception):
 class TimeAxisError(McpError): ...
 
 
+class EmptyProjectNameError(McpError):
+    def __init__(self) -> None:
+        super().__init__("name must be non-empty")
+
+
 class SeriesCsvError(McpError): ...
 
 
@@ -126,6 +131,14 @@ class ConstraintNamedTwiceError(McpError):
         super().__init__(
             f"constraint {name!r} is named more than once; name each constraint one time "
             "across set and remove"
+        )
+
+
+class ComponentNamedTwiceError(McpError):
+    def __init__(self, type_name: str, name: str) -> None:
+        super().__init__(
+            f"{type_name} {name!r} is named more than once; name each component one time, "
+            "or set cascade"
         )
 
 

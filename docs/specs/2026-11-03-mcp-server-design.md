@@ -163,6 +163,25 @@ already-exists, conflict and refused-change errors. A file the server cannot rea
 refusal that names it. The SDK reports any other exception as a crash, with a generic
 message, so an internal bug never reads as a refusal.
 
+A refusal says what to change, in the client's own words (#3254, #3258):
+
+- A call its schema refuses answers each argument and what that argument takes, as
+  `limit: Input should be less than or equal to 200`, joined by `; `. The SDK's own
+  answer is pydantic's report, which names a model no client sent, repeats the input and
+  links to pydantic's site; `RefusalServer.call_tool` writes the answer again from the
+  same failures. A validator's own sentence stands alone, because it names its argument:
+  `name must be non-empty`.
+- A tool passes a framework or a method on as plain text. Its schema makes each an enum
+  member, whose repr a refusal would print.
+- A refused series change names the cause of each of its first ten series, as
+  `Generator.solar.p_max_pu: the series holds 2 value(s) and this network has 3
+  timestep(s)`, and counts the rest. The warehouse's own message holds the count alone,
+  because a change can refuse thousands of series.
+- A solve option the method does not declare is refused with the names of the options it
+  does declare. `SolveOptions.validate_params` writes that text, so `POST …/runs` and a
+  workflow's solve params answer it too. Until a client reads the options as a resource,
+  the refusal is where it learns that PyPSA's `solver_name` is `solver` here.
+
 - `list_projects` lists one page of projects: name, description, when it was created,
   and how many networks it holds. It does not embed the networks.
 - `list_networks` lists one page of networks, by project then name, with no values. Each
@@ -181,14 +200,23 @@ the same process, such as the tests' in-memory one, sends no HTTP request, so it
 versions carry no note. A tool that takes a `framework` offers the frameworks this server
 registers, read when the server is built.
 
-- `create_project` creates a project.
+- `create_project` creates a project. It refuses the empty name before any write, with
+  the text a name of spaces gets: `validate_project_name` keeps the empty name, because
+  that is the unassigned project, which no client creates. A project name has no length
+  limit (owner, 2026-12-08, #3251): a warehouse on files names a project's folder by a
+  slug of bounded length and a digest of the name (`encode_segment`), and a name of 300
+  characters is accepted.
 - `create_network` creates a network with no components as version 1. It takes one time
   axis or none: `timesteps`, the labels themselves; `span`, a start, then a length or an
   end, and a step, as the page's Define tab takes them; or `csv`, one column of a CSV
   file, named by its header or its number. An axis holds at most 100,000 timesteps, and
   a CSV is read to at most one row more, so a series file named by mistake is refused
-  before it is parsed. It answers what `get_network` reads of the stored network, plus
-what to do next.
+  before it is parsed. A label named twice in `timesteps` is refused by name. A CSV
+  column is refused when each of its cells is a number and one or more is not whole,
+  because that is a column of values named as the timesteps by mistake; a column of whole
+  numbers, as 1, 2, 3, is an axis. A first cell of text above a column of numbers is a
+  header, not a timestep (owner, 2026-12-08). It answers what `get_network` reads of the
+  stored network, plus what to do next.
 - `copy_network` copies one version of a network as version 1 of a new one, and answers
   what `get_network` reads of the copy plus the version it copied.
 - `set_timesteps` replaces the time axis as a new version, while the network holds no
@@ -196,7 +224,10 @@ what to do next.
 - `add_components` adds a batch of components as one version. Each component passes the
   checks the component routes apply, shared in `tz_ps_http.component_checks`: a name
   other than `.` or `..`, no series among the attributes, and finite numbers. One refused
-  component writes none of them.
+  component writes none of them. A static value that is not finite is sent as one of the
+  strings `"NaN"`, `"Infinity"` and `"-Infinity"`, and is accepted, as the REST API and an
+  import accept it: only the framework's models refuse a value, and PyPSA's `p_nom_max`
+  is unbounded by default (owner, 2026-12-08).
 - `write_series` writes series onto components that exist, as one version. `null`
   removes a series; an empty list is refused, since the warehouse reads it as a removal,
   and so is a series named twice.
@@ -233,7 +264,9 @@ its history. Each edit batch is one version, and one that changes nothing writes
 - `remove_components` refuses a component another one requires unless the batch removes
   that one too, or `cascade` removes every component that requires it. An entry an
   earlier entry's cascade already took out is passed over; without `cascade`, an entry
-  named twice is refused. It answers each component it took out, once, and a warning for
+  named twice is refused as named twice, before the edits are applied, since the second
+  removal would otherwise answer that the network holds no such component. It answers
+  each component it took out, once, and a warning for
   each advisory reference the removal leaves naming nothing.
 - `slice_timesteps` writes as `POST …/timesteps:slice` does. `update_constraints` changes
   the constraints by name and writes the list that results as `PUT …/constraints` does;
@@ -521,7 +554,7 @@ left is never read under.
   proxy's two failure messages. `test_edit_networks.py` covers the edit, history, copy
   and summary tools and the Advanced fields instructions. `test_solve_networks.py`,
   `test_read_results.py` and `test_export_results.py` cover the run, result and export
-  tools. `test_mcp_reference.py` checks each framework resource against its route, and
+  tools. `test_refusals.py` holds the text of each refusal that once carried no cause. `test_mcp_reference.py` checks each framework resource against its route, and
   the prompts' arguments and links.
 - The frontend's `use-follow-network.test.tsx` and `version-history.test.tsx` check that
   an open tab shows a new version within one poll, with and without a draft, and that
@@ -552,6 +585,12 @@ says clients can connect once the saved settings apply.
   reads, which a CSV could be turned into.
 - A comparison of series values between two versions with different timesteps, by label.
 - An export of an output series to a CSV in the export folder.
+- A refusal of a series for an attribute its type does not declare. `write_series`
+  accepts one, because `is_writable_outside_a_solve` answers True for an attribute the
+  framework does not declare, so that a network of a framework this server does not
+  register stays writable. Whether a tool refuses one for a framework the server does
+  register waits on a decision.
+- The empty project name over the REST API, which was not tested for it.
 - A copy of a curve between components.
 - A copy of a series between components that decodes no value. `copy_component_values`
   reads the source's series as JSON, so each of its values becomes a Python float; one
