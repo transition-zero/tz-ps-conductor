@@ -78,6 +78,7 @@ from tz_ps_models.expressions import (
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.grouped_values import GroupedValues
 
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.errors import (
     ConductorError,
     InvalidFormulaError,
@@ -116,10 +117,6 @@ _COMPARISONS = frozenset(
 )
 
 _IDENTITY_KEYS = (COMPONENT_KEY, COMPONENT_TYPE_KEY)
-
-_INHERITING_FRAMEWORKS = frozenset({"calliope"})
-"""Where a component's attribute can come from another component, as a Calliope TechNode
-reads its Tech's, which storage does not."""
 
 _UNIT_KEEPING = frozenset({"sum", "mean", "min", "max", "abs"})
 _UNIT_CHANGING_HOURS = {"sum": 0, "mean": 1}
@@ -707,12 +704,14 @@ def _find_plain_measure(
         return None
     if _is_read_by_step(measure, query) and COMPONENT_KEY in query.group_by:
         return None
-    attribute_keys = [key for key in _list_keys(query) if key not in _IDENTITY_KEYS]
-    if attribute_keys and record.framework_name.strip().lower() in _INHERITING_FRAMEWORKS:
-        return None
     types = (
         _list_component_types(measure, record) if selection is None else (selection.component_type,)
     )
+    attribute_keys = [key for key in _list_keys(query) if key not in _IDENTITY_KEYS]
+    if attribute_keys and any(
+        _has_resolved_attributes(component_type, record.framework_name) for component_type in types
+    ):
+        return None
     if any(_is_yes_no(key, types, record.framework_name) for key in _list_keys(query)):
         return None
     return measure
@@ -722,6 +721,12 @@ def _is_read_by_step(measure: Measure, query: ValueQuery) -> bool:
     return measure.is_over_time and (
         TIME_KEY in query.group_by or query.time != TimeWindow() or query.over_time is OverTime.MEAN
     )
+
+
+def _has_resolved_attributes(component_type: str, framework: str) -> bool:
+    spellings = ComponentTypeSpellings.build_for_framework(framework)
+    declared = spellings.find_declared_type(component_type)
+    return declared is not None and declared.has_resolved_attributes
 
 
 def _is_yes_no(key: str, component_types: Sequence[str], framework: str) -> bool:

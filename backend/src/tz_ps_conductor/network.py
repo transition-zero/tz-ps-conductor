@@ -1411,7 +1411,7 @@ class Network:
         against that method's options, raising InvalidSolveParamsError, and checks that
         the version it solves meets the method's preconditions, raising
         MethodNotApplicableError. No ``method`` is the framework's default method. For a
-        method with an objective, an objective weighting of 0 at any snapshot raises
+        method with an objective, a weighting ``validate_money_weighting`` refuses raises
         InvalidSnapshotWeightingsError."""
         resolved_method = self._validate_solve(method, params, runner)
         if self.has_unsaved_changes:
@@ -1504,7 +1504,7 @@ class Network:
         resolved = framework.default_method if method is None else method
         found = framework.get_method(resolved)
         if found.has_objective:
-            self._model.validate_objective_weighting()
+            self._model.validate_money_weighting()
         if params:
             options = (runner or get_runner()).build_method_options(self.framework_name, resolved)
             options.validate_params(params)
