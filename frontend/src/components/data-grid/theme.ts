@@ -109,7 +109,9 @@ export const noRowsGridTheme = gridTheme.withParams({
 // and a filter button that shows on hover, focus or while it filters. Beside a column's
 // help it takes no room until the header is hovered or holds focus. Shown or filtering,
 // it sits after the badge and before the help, so the help stays at the edge of a column
-// that neither filters nor sorts and does not move under the pointer.
+// that neither filters nor sorts and does not move under the pointer. A clicked cell
+// hides its focus outline but keeps its column line. The tick box column's empty value
+// and header slots would push its box off centre.
 const sheetOverrides = createPart({
 	feature: "sheet",
 	css: `.ag-header-cell:not(:hover):not(:focus-within) .ag-header-cell-filter-button:not(.ag-filter-active) { opacity: 0; }
@@ -117,7 +119,12 @@ const sheetOverrides = createPart({
 .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button:not(.ag-filter-active) { width: 0; margin: 0; overflow: hidden; }
 :is(.ag-header-cell:hover, .ag-header-cell:focus-within) .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button:not(.ag-filter-active) { width: auto; margin-inline-start: 6px; }
 .ag-header-group-cell-label { font-size: 13px; font-weight: 600; color: var(--foreground); }
-.ag-header-group-muted .ag-header-group-cell-label { color: var(--muted-foreground); }`,
+.ag-header-group-muted .ag-header-group-cell-label { color: var(--muted-foreground); }
+.ag-cell.ag-cell-focus:not(.ag-cell-range-selected):not(:focus-visible):not([data-revealed] *) { border-right: var(--ag-column-border); }
+:is(.ag-cell, .ag-header-cell)[col-id="ag-Grid-SelectionColumn"] { padding-inline: 0; justify-content: center; }
+.ag-cell[col-id="ag-Grid-SelectionColumn"] .ag-cell-wrapper { justify-content: center; }
+.ag-cell[col-id="ag-Grid-SelectionColumn"] .ag-selection-checkbox { margin-inline: 0; }
+:is(.ag-cell[col-id="ag-Grid-SelectionColumn"] .ag-cell-value, .ag-header-cell[col-id="ag-Grid-SelectionColumn"] .ag-header-cell-comp-wrapper) { display: none; }`,
 });
 
 export const sheetGridTheme = gridTheme.withPart(sheetOverrides).withParams({
