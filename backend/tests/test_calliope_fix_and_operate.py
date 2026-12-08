@@ -540,6 +540,7 @@ def _build_node_bound_network(**node: float) -> Network:
     return network
 
 
+@pytest.mark.usefixtures("warehouse_kind")
 def test_a_ticked_plan_fixes_a_bound_its_nodes_hold_on_the_nodes_and_operate_runs() -> None:
     # Arrange
     network = _save(_build_node_bound_network())
@@ -586,3 +587,16 @@ def test_a_ticked_plan_on_a_results_version_fixes_its_own_optima_and_operate_run
         assert _read(written, "Tech", "ac", f"flow_cap_{bound}") == ac
     operated = _succeed(written.solve(method=OPERATE, params=_ROLLING))
     assert isinstance(operated.objective, float)
+
+
+def test_operate_runs_once_a_ticked_plan_fixes_a_network_whose_nodes_bound_no_area() -> None:
+    # Arrange
+    network = _save(_build_node_bound_network(area_use_max=float("inf")))
+    planned = _written_by(_succeed(network.solve(params={FIX_CAPACITIES: True})))
+
+    # Act
+    run = _succeed(planned.solve(method=OPERATE, params={"window": "2h", "horizon": "2h"}))
+
+    # Assert
+    assert _read(planned, "TechNode", "ccgt@region1", "area_use") is None
+    assert isinstance(run.objective, float)

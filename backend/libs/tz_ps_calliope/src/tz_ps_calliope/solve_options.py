@@ -101,7 +101,8 @@ CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
             value_type=SolveOptionType.BOOLEAN,
             default=False,
             description="Whether each capacity takes the optimum the plan found as both its "
-            "minimum and its maximum, on the version that holds the results, ready to operate.",
+            "minimum and its maximum, on the version that holds the results, ready to operate "
+            "once no storage is cyclic.",
             writes_inputs=True,
         ),
     )

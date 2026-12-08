@@ -7,6 +7,7 @@ and no storage is cyclic.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final
@@ -224,9 +225,19 @@ def _is_decided(holder: CapacityHolder, family: str, labels: _Labels) -> bool:
         return base_tech == "supply"
     if family == "area_use":
         units = (holder.read_value("sink_unit", labels), holder.read_value("source_unit", labels))
-        held = any(holder.find_value(name, labels) is not None for name in _AREA_INPUTS)
+        held = any(_is_finite(holder.find_value(name, labels)) for name in _AREA_INPUTS)
         return held or _PER_AREA in units
     return bool(holder.read_value("cap_method", labels) == "integer")
+
+
+def _is_finite(value: Any) -> bool:
+    """Calliope reads an infinite input as absent where it decides which variables exist."""
+    if value is None:
+        return False
+    try:
+        return math.isfinite(float(value))
+    except (TypeError, ValueError):
+        return True
 
 
 def _read_default(family: str) -> Any:

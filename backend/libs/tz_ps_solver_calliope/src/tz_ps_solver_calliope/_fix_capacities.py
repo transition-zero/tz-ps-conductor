@@ -44,7 +44,7 @@ _NODES: Final = "nodes"
 """A Tech input may not name it, so a bound on a transmission Tech holds its optima apart
 by its other dimensions alone."""
 
-_PER_UNIT_FAMILIES: Final = ("flow_cap_per_unit", "storage_cap_per_unit")
+_PER_UNIT_FAMILIES: Final = {"flow_cap": "flow_cap_per_unit", "storage_cap": "storage_cap_per_unit"}
 """Calliope's milp maths refuses a capacity's minimum or maximum beside its capacity per
 unit, whatever the tech's ``cap_method``."""
 
@@ -138,7 +138,7 @@ def build_fixed_bounds(
         key = (holder.component.component_type, holder.component.name)
         found = _read_optima(model, holder, by_component[key])
         if found:
-            _validate_continuous(holder, found)
+            _validate_fixable(holder, found)
             held.append((holder, found))
     bounds = [
         bound
@@ -179,7 +179,7 @@ def _read_optima(
     return optima
 
 
-def _validate_continuous(holder: CapacityHolder, optima: _Optima) -> None:
+def _validate_fixable(holder: CapacityHolder, optima: _Optima) -> None:
     """Calliope's integer units scale a capacity's bounds by the units bought, so a minimum
     equal to a maximum does not fix an integer tech's capacity."""
     tech = holder.tech.name
@@ -195,8 +195,11 @@ def _validate_continuous(holder: CapacityHolder, optima: _Optima) -> None:
     shared = holder.shared
     at_nodes = (shared.at_nodes.get(node, ()) for node in holder.nodes)
     levels = (*holder.levels, *at_nodes, shared.at_global)
+    held = {held.family for level in levels for held in level}
     per_unit = sorted(
-        {held.family for level in levels for held in level if held.family in _PER_UNIT_FAMILIES}
+        per_unit
+        for family, per_unit in _PER_UNIT_FAMILIES.items()
+        if optima.get(family) and per_unit in held
     )
     if per_unit:
         raise UnfixableCapacitiesError(
@@ -217,8 +220,8 @@ def _is_milp_active(shared: SharedInputs) -> bool:
 
 
 def _list_cells(family: str, held: Sequence[tuple[CapacityHolder, _Optima]]) -> list[_Cell]:
-    """Each optimum, raised to a bound the holder already holds within rounding of it, so a
-    held bound is kept rather than rewritten, and no capacity falls below what was solved."""
+    """Each optimum, raised to any bound the holder holds within rounding above it, so a
+    bound at or above the optimum is kept, and no capacity falls below what was solved."""
     cells: list[_Cell] = []
     for index, (holder, optima) in enumerate(held):
         for labels, value in optima.get(family, ()):
@@ -241,7 +244,9 @@ def _iterate_family_bounds(family: str, cells: Sequence[_Cell]) -> Iterator[_Bou
         (maximum, _list_bound_spots(maximum, minimum, shared, cells)),
     ]
     settled = _build_settled_values(
-        family, cells, [members for _, groups in placed for _, members in groups]
+        family,
+        cells,
+        [*(members for _, groups in placed for _, members in groups), *_list_line_ends(cells)],
     )
     for name, groups in placed:
         for spot, members in groups:
@@ -278,9 +283,24 @@ def _build_settled_values(
                 f"the optimal {family} capacities of {', '.join(map(repr, techs))}, which one "
                 "bound must hold, differ by more than rounding"
             )
+        largest = max(values)
         for index in members:
-            settled[index] = max(values)
+            settled[index] = largest
     return settled
+
+
+def _list_line_ends(cells: Sequence[_Cell]) -> list[list[int]]:
+    """The two ends of each line whose optima are equal within rounding, which Calliope's
+    symmetric transmission holds to one capacity even where each end's Node bounds its own."""
+    ends: defaultdict[tuple[int, _Labels], list[int]] = defaultdict(list)
+    for index, cell in enumerate(cells):
+        if cell.holder.node is None:
+            labels = tuple(item for item in cell.labels if item[0] != _NODES)
+            ends[(cell.holder_index, labels)].append(index)
+    values = {key: [cells[index].value for index in members] for key, members in ends.items()}
+    return [
+        members for key, members in ends.items() if _is_same(min(values[key]), max(values[key]))
+    ]
 
 
 def _list_bound_spots(
