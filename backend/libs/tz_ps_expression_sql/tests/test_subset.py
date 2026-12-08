@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from tz_ps_expression_sql import find_unsupported_part
 from tz_ps_expressions import parse_derived_value
+from tz_ps_models import Measure, OnceCharge
 from tz_ps_pypsa import PyPSAFramework
 
 FRAMEWORK = PyPSAFramework()
@@ -48,15 +51,15 @@ REFUSED = [
     ("sum(curtailment(Generator))", "curtailment is worked out from other values"),
     ("sum(capacity_factor(Generator))", "capacity_factor is worked out from other values"),
     ("sum(market_value(Generator))", "market_value is worked out from other values"),
-    ("mean(opex(Generator))", "a mean of opex, which charges a start-up once"),
-    ("mean(opex(Generator) / 2)", "a mean of opex, which charges a start-up once"),
+    ("mean(opex(Generator))", "a mean of opex, which charges a cost once"),
+    ("mean(opex(Generator) / 2)", "a mean of opex, which charges a cost once"),
     (
         "mean(where(Generator.p > 0, opex(Generator)))",
-        "a mean of opex, which charges a start-up once",
+        "a mean of opex, which charges a cost once",
     ),
     (
         "mean(abs(where(Generator.p > 0, opex(Generator))) * 2)",
-        "a mean of opex, which charges a start-up once",
+        "a mean of opex, which charges a cost once",
     ),
     ("sum(where(Generator.p > 0, Generator.p, 0))", "a where with its own otherwise value"),
     ("sum(Generator.p / objective())", "objective is not compiled yet"),
@@ -83,6 +86,27 @@ def test_a_formula_outside_the_subset_names_what_stops_it(text: str, reason: str
 
     assert found is not None
     assert reason in found.reason
+
+
+class _OnceChargedSupplyFramework(PyPSAFramework):
+    @property
+    def measures(self) -> tuple[Measure, ...]:
+        charges = {"supply": (OnceCharge("switch_on", "switch_fee"),)}
+        return tuple(
+            replace(measure, once_charges=charges.get(measure.name, ()))
+            for measure in super().measures
+        )
+
+
+def test_a_mean_is_refused_for_the_measure_that_declares_a_once_charge() -> None:
+    framework = _OnceChargedSupplyFramework()
+
+    charged = find_unsupported_part(parse_derived_value("mean(supply(Generator))"), framework)
+    uncharged = find_unsupported_part(parse_derived_value("mean(opex(Generator))"), framework)
+
+    assert charged is not None
+    assert "a mean of supply, which charges a cost once" in charged.reason
+    assert uncharged is None
 
 
 def test_the_refused_part_is_located_in_the_formula() -> None:

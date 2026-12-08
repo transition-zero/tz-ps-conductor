@@ -280,6 +280,14 @@ class Framework(Protocol):
         return None
 
     @property
+    def money_weighting_name(self) -> str | None:
+        """The snapshot weighting that counts money. A mean or a count over time of an
+        ``is_money`` measure or attribute reads it, and so does a sum over time of such an
+        attribute. It must be one of ``snapshot_weighting_names``, or None to count each
+        snapshot 1."""
+        return None
+
+    @property
     def has_curve_start_rule(self) -> bool:
         """Whether a curve's first breakpoint may not be above 0, on a generic component
         too."""

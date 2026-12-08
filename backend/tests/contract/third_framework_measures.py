@@ -42,6 +42,7 @@ from tests.steps.api_client import (
     network_url,
     poll_until_terminal,
     post,
+    put,
 )
 from tz_ps_conductor.dependencies import (
     build_object_store,
@@ -103,6 +104,14 @@ _OPTIMAL_CAPACITY = Measure(
     description="The capacity the solve chose for each component.",
     unit="GW",
     is_over_time=False,
+)
+
+_TOLL = Measure(
+    name="toll",
+    description="What each generator paid in each timestep.",
+    unit="credits",
+    is_over_time=True,
+    is_money=True,
 )
 
 Row = tuple[str, str, str, int | None, float]
@@ -207,6 +216,9 @@ def _build_runner() -> Runner:
             [
                 ("sunshine_hours", "Generator", "g1", None, 7.5),
                 ("withdrawal", "Generator", "g1", None, 4.0),
+                ("toll", "Generator", "g1", 0, 6.0),
+                ("toll", "Generator", "g1", 1, 2.0),
+                ("toll", "Generator", "g1", None, 8.0),
             ],
         )
     )
@@ -643,3 +655,40 @@ def test_a_language_function_on_an_unsolved_network_reads_no_measure_of_its_name
     # Assert
     assert [held["values"] for held in summed["series"]] == [[2.0]]
     assert weight["unit"] is None
+
+
+@pytest.mark.parametrize(("money_weighting_name", "expected"), [("money_hours", 2.0), (None, 4.0)])
+@pytest.mark.parametrize("group_by", [["component"], ["component_type"]])
+def test_a_values_query_averages_money_by_the_weighting_the_framework_names(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    group_by: list[str],
+    money_weighting_name: str | None,
+    expected: float,
+) -> None:
+    # Arrange
+    declared = {
+        "measures": (_TOLL,),
+        "snapshot_weighting_names": ("energy_hours", "money_hours"),
+        "energy_weighting_name": "energy_hours",
+        "money_weighting_name": money_weighting_name,
+    }
+    for name, value in declared.items():
+        monkeypatch.setattr(_StandInFramework, name, value, raising=False)
+    network = network_url(network="tolled")
+    _expect_ok(create_network(client, network="tolled", framework=_STAND_IN, timesteps=_TIMESTEPS))
+    weightings = {"energy_hours": [5.0, 5.0], "money_hours": [1.0, 3.0]}
+    _expect_ok(put(client, f"{network}/snapshot-weightings", {"weightings": weightings}))
+    for response in add_components(
+        client, ({"component_type": "Generator", "name": "g1"},), network="tolled"
+    ):
+        _expect_ok(response)
+    run_id = _expect_ok(post(client, f"{network}/runs", {})).json()["id"]
+    assert poll_until_terminal(client, run_id).json()["status"] == "succeeded"
+    body = {"expression": "toll(Generator)", "group_by": group_by, "over_time": "mean"}
+
+    # Act
+    answer = _expect_ok(post(client, f"{network}/values:query", body)).json()
+
+    # Assert
+    assert [held["values"] for held in answer["series"]] == [[expected]]
