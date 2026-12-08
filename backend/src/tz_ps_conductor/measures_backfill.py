@@ -6,10 +6,11 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import NamedTuple
+from typing import Final, NamedTuple
 
 from tz_ps_datawarehouse import NetworkWarehouse, VersionNotFoundError, Warehouse
 from tz_ps_models import (
@@ -40,7 +41,11 @@ from tz_ps_conductor.network_walk import iterate_network_keys, list_succeeded_ve
 
 logger = logging.getLogger(__name__)
 
-MEASURES_JOB = ScheduledJob("write-missing-measures", "0 */5 * * * *")
+MEASURES_JOB = ScheduledJob("write-missing-measures", "0 */5 * * * *", is_due_at_start=True)
+
+FIRING_SECONDS: Final = 120.0
+"""How long one firing of the measures job works for. A part is solve-sized, so the part
+limit alone lets a firing hold the queue's one slot for far longer than its cron interval."""
 
 
 class UnavailableMeasureReason(StrEnum):
@@ -190,6 +195,7 @@ class MeasuresBackfill:
         self._projects = warehouse.projects
         self._solvers = solvers
         self._handovers = handovers
+        self._firing_ends_at: float | None = None
         self._attempted: set[MissingMeasures] = set()
         """Every version a part already tried in this process, which the walk leaves out,
         so one version no write can fill does not hold up every other version. A walk that
@@ -217,12 +223,26 @@ class MeasuresBackfill:
         )
 
     def _write_measures_of_next_version(self) -> bool:
+        if self._is_the_firing_spent():
+            return False
         found = self.find_next_version_missing_measures()
         if found is None:
+            self._firing_ends_at = None
             self._attempted.clear()
             return False
         self._attempted.add(found)
         self._write_measures_of(found)
+        return True
+
+    def _is_the_firing_spent(self) -> bool:
+        """The firing's first part opens the window and the part that answers False closes it,
+        so the next firing gets a window of its own."""
+        if self._firing_ends_at is None:
+            self._firing_ends_at = time.monotonic() + FIRING_SECONDS
+            return False
+        if time.monotonic() < self._firing_ends_at:
+            return False
+        self._firing_ends_at = None
         return True
 
     def _write_measures_of(self, found: MissingMeasures) -> None:

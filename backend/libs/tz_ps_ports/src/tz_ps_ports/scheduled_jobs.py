@@ -9,6 +9,8 @@ class ScheduledJob:
     name: str
     cron: str
     """Six fields, seconds first: ``"0 */5 * * * *"`` runs at the start of every fifth minute."""
+    is_due_at_start: bool = False
+    """True runs the job once when the process starts, as well as on its cron."""
 
 
 class ScheduledJobs(Protocol):

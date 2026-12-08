@@ -28,6 +28,20 @@ OTHER_JOB = ScheduledJob("fill-missing-figures", "0 0 * * * *")
 
 FIRED_AT = datetime(2026, 11, 4, 12, 5, tzinfo=UTC)
 
+EARLIER = datetime(2026, 11, 4, 12, 0, tzinfo=UTC)
+
+LATER = datetime(2026, 11, 4, 12, 10, tzinfo=UTC)
+
+DUE_AT_START = ScheduledJob("fill-missing-answers", "0 */5 * * * *", is_due_at_start=True)
+
+
+def _build_cron_firing_id(fired_at: datetime) -> str:
+    return f"sched-{JOB.name}-{fired_at.isoformat()}"
+
+
+def _build_start_firing_id(fired_at: datetime) -> str:
+    return f"sched-{JOB.name}-trigger-{fired_at.isoformat()}"
+
 
 class CountedJobs:
     """Answers that more is left until it has run ``parts`` parts."""
@@ -76,6 +90,71 @@ def _wait_until(condition: Callable[[], bool], waiting_for: str) -> None:
             return
         time.sleep(0.02)
     raise AssertionError(f"{waiting_for} did not hold in {_TIMEOUT_SECONDS:.0f} seconds")
+
+
+@pytest.mark.parametrize(
+    ("waiting", "expected_parts"),
+    [
+        ([_build_cron_firing_id(LATER)], 0),
+        ([_build_start_firing_id(LATER)], 0),
+        ([_build_cron_firing_id(EARLIER)], 3),
+        ([], 3),
+    ],
+    ids=["newer-cron-firing", "newer-start-firing", "older-firing", "nothing-waiting"],
+)
+def test_a_firing_does_no_part_only_when_a_newer_firing_of_the_job_waits(
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
+    monkeypatch: pytest.MonkeyPatch,
+    waiting: list[str],
+    expected_parts: int,
+) -> None:
+    """A long firing holds the queue's one slot while more firings queue behind it. Each
+    waiting firing re-finds the same work, so only the newest of them has to run."""
+    # Arrange
+    jobs = CountedJobs(parts=3)
+    start_with_jobs((jobs,))
+    monkeypatch.setattr(runtime, "_list_waiting_firings", lambda job_name: waiting)
+
+    # Act
+    try:
+        handle = DBOS.start_workflow(run_scheduled_job, FIRED_AT, JOB.name)
+        handle.get_result()
+        _wait_until(lambda: len(jobs.runs) == expected_parts, "the job ran its parts")
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    assert jobs.runs == [JOB.name] * expected_parts
+
+
+@pytest.mark.parametrize(
+    ("job", "expected_triggers"),
+    [(DUE_AT_START, [DUE_AT_START.name]), (OTHER_JOB, [])],
+    ids=["due-at-start-fires-once", "cron-only-does-not-fire"],
+)
+def test_only_a_job_due_at_start_fires_once_when_the_process_starts(
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
+    monkeypatch: pytest.MonkeyPatch,
+    job: ScheduledJob,
+    expected_triggers: list[str],
+) -> None:
+    """The schedules are recorded first, because a trigger of a schedule the system
+    database does not hold yet raises."""
+    # Arrange
+    triggered: list[tuple[str, list[str]]] = []
+
+    def record(schedule_name: str) -> None:
+        triggered.append((schedule_name, [held["schedule_name"] for held in DBOS.list_schedules()]))
+
+    monkeypatch.setattr(DBOS, "trigger_schedule", record)
+
+    # Act
+    start_with_jobs((OtherJobs(job),))
+    stop_durable_runtime()
+
+    # Assert
+    assert [name for name, _ in triggered] == expected_triggers
+    assert all(name in held for name, held in triggered)
 
 
 def test_a_scheduled_job_runs_a_part_at_a_time_until_nothing_is_left(
