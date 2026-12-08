@@ -283,9 +283,48 @@ def test_text_this_codec_did_not_write_reads_as_nothing() -> None:
     assert parse_stored_grouped_values("not json") is None
 
 
+def _stored_document() -> dict[str, Any]:
+    stored: dict[str, Any] = json.loads(serialize_grouped_values_for_storage(_build_fixed_answer()))
+    return stored
+
+
+def test_a_document_without_an_answer_reads_as_nothing() -> None:
+    held = {"format": ANSWER_FORMAT}
+
+    assert parse_stored_grouped_values(json.dumps(held)) is None
+
+
+def test_a_number_spelled_another_way_reads_as_nothing() -> None:
+    held = _stored_document()
+    held["answer"]["series"][0]["negative"][0] = "inf"
+
+    assert parse_stored_grouped_values(json.dumps(held)) is None
+
+
+@pytest.mark.parametrize("answer", [5, "text", [], None])
+def test_an_answer_that_is_not_an_object_reads_as_nothing(answer: object) -> None:
+    held = {"format": ANSWER_FORMAT, "answer": answer}
+
+    assert parse_stored_grouped_values(json.dumps(held)) is None
+
+
+@pytest.mark.parametrize("marker", [True, 1.0, "1"])
+def test_a_format_marker_that_is_not_the_integer_reads_as_nothing(marker: object) -> None:
+    held = _stored_document()
+    held["format"] = marker
+
+    assert parse_stored_grouped_values(json.dumps(held)) is None
+
+
+def test_text_nested_too_deeply_to_read_reads_as_nothing() -> None:
+    assert parse_stored_grouped_values("[" * 100_000) is None
+
+
 def _build_fixed_answer() -> GroupedValues:
     time = ReducedTime(0, 2, OverTime.SUM, (0, 24))
+    column_time = ReducedTime(2, 4, OverTime.MEAN, None)
     series = GroupedSeries((0,), (1.5, None), (-math.inf, 2.0))
+    column_series = GroupedSeries((1, 2), (3.5, math.nan), None)
     return GroupedValues(
         version_id=VersionId("v1"),
         results_run_id="run-1",
@@ -298,12 +337,14 @@ def _build_fixed_answer() -> GroupedValues:
         keys=(GroupKey("carrier", ("gas", None), 2, True),),
         series=(series,),
         ignored_page_keys=("bus",),
-        columns=(GroupedColumn("Load.p_set", None, ("Load",), (series,), time),),
+        columns=(GroupedColumn("Load.p_set", None, ("Load",), (column_series,), column_time),),
     )
 
 
 _EXPECTED_SERIES = {"groups": [0], "values": [1.5, None], "negative": ["-Infinity", 2.0]}
 _EXPECTED_TIME = {"offset": 0, "limit": 2, "reduced_by": "sum", "starts": [0, 24]}
+_EXPECTED_COLUMN_SERIES = {"groups": [1, 2], "values": [3.5, "NaN"], "negative": None}
+_EXPECTED_COLUMN_TIME = {"offset": 2, "limit": 4, "reduced_by": "mean", "starts": None}
 _EXPECTED_STORED = {
     "format": 1,
     "answer": {
@@ -323,8 +364,8 @@ _EXPECTED_STORED = {
                 "expression": "Load.p_set",
                 "unit": None,
                 "component_types": ["Load"],
-                "series": [_EXPECTED_SERIES],
-                "time": _EXPECTED_TIME,
+                "series": [_EXPECTED_COLUMN_SERIES],
+                "time": _EXPECTED_COLUMN_TIME,
             }
         ],
     },

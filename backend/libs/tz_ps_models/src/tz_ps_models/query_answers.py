@@ -55,11 +55,15 @@ def serialize_grouped_values_for_storage(grouped: GroupedValues) -> str:
 def parse_stored_grouped_values(held: str) -> GroupedValues | None:
     try:
         stored = json.loads(held)
-        if not isinstance(stored, dict) or stored.get("format") != ANSWER_FORMAT:
+        if not isinstance(stored, dict) or not _is_answer_format(stored.get("format")):
             return None
         return _parse_answer(stored["answer"])
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, RecursionError):
         return None
+
+
+def _is_answer_format(held: object) -> bool:
+    return type(held) is int and held == ANSWER_FORMAT
 
 
 def _calculate_series_numbers(series: GroupedSeries) -> int:
