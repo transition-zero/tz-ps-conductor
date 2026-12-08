@@ -840,6 +840,18 @@ writes the history with its own earlier attempt still in it, because a re-run th
 nothing would otherwise replace a timed attempt with nothing. The release reference already
 had this guard; the history did not.
 
+**A copy of one blob out of a commit is timed under the git extraction phase, as a copy of
+several already was.** A measure read copies the version's run values out as one blob, so
+that phase said a measure read copied nothing out of git. It is the only copy a read makes
+once the JSON mirror serves the series.
+
+**One process reads every case, so the first case pays the parse of the stored document and
+the cases after it do not.** A review asked for a warehouse of its own for each case. Each
+first read would then pay one parse of the same document, which says nothing about the
+formula and costs the run one parse for each of the 58 cases. The order of the cases does
+not change, so one night's first read compares with another night's. The script says this
+where it says what a first read pays for.
+
 **The window of one case counts only the nights that read that case.** A night that read
 neither a timing nor a refusal for it answers no median and tells no refusal, so a slot it
 took was a slot the window read as empty.

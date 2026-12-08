@@ -1614,7 +1614,13 @@ def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:
 
 
 def extract_blob(root: Path, blob_sha: str, destination: Path) -> Path:
-    write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
+    """One blob, under the span a copy of several is timed under, so a read that copies a
+    version's run values reports what that copy cost rather than leaving it out."""
+    with _tracer.start_as_current_span(GIT_EXTRACTION_SPAN) as span:
+        write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
+        if span.is_recording():
+            span.set_attribute(ENTRY_COUNT_ATTRIBUTE, 1)
+            span.set_attribute(BYTE_COUNT_ATTRIBUTE, _read_extracted_bytes({blob_sha: destination}))
     return destination
 
 

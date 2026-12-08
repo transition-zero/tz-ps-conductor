@@ -4,10 +4,17 @@ Usage: ``uv run python ci_scripts/measure_value_queries.py --root PATH [--projec
 [--network NAME] [--json PATH] [--repeats R] [--only CASE_ID ...]``
 
 ``--root`` is a storage root ``build_elec_scale_fixture.py`` wrote. The script reads each
-case twice: the first read pays for whatever the warehouse must extract and parse, and the
+case twice: the first read pays for whatever that case's own plan must extract, and the
 repeat read pays for what a warm cache does not. Both are reported, because a regression in
 either one is a regression a user feels. ``--repeats`` raises the number of repeat reads,
 and their median becomes the repeat time.
+
+**One process reads every case, so the first case pays the parse of the stored document and
+the cases after it do not.** The warehouse keeps the parsed document of a commit, and every
+case reads one commit. Giving each case a warehouse of its own would make every first read
+pay one parse of the same document, which says nothing about the formula and costs the run
+one parse for each case. The order of the cases is the catalogue's own and does not change,
+so one night's first read compares with another night's.
 
 The cases are ``tz_ps_testing.expression_catalogue.list_cases``, which is the same
 catalogue the correctness suite of #3135 answers, plus the hourly availability charts

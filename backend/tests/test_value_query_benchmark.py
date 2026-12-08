@@ -21,7 +21,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tz_ps_datawarehouse import ANSWER_SQL_SPAN, SERIES_VALIDATION_SPAN
+from tz_ps_datawarehouse import (
+    ANSWER_SQL_SPAN,
+    ENTRY_COUNT_ATTRIBUTE,
+    GIT_EXTRACTION_SPAN,
+    SERIES_VALIDATION_SPAN,
+)
 from tz_ps_testing.paths import BACKEND
 
 from tests.support.waits import TIMEOUT_SECONDS
@@ -38,6 +43,10 @@ one number."""
 
 _GROUPED_CASE = "chart-hourly-day"
 """A read that answers one figure for each timestep, which the grouped plan answers."""
+
+_MEASURE_CASE = "measure-supply"
+"""A read of a measure, which copies the version's run values out of the commit. It is the
+one case here that copies anything out of git: the JSON mirror serves the series."""
 
 _TAG = "v9.9.9"
 
@@ -64,6 +73,7 @@ def measured(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
             "--only",
             _COMPILED_CASE,
             _GROUPED_CASE,
+            _MEASURE_CASE,
         ],
     )
     held: dict[str, Any] = json.loads(timings.read_text())
@@ -134,6 +144,19 @@ def test_the_benchmark_answers_every_case_it_was_given(measured: dict[str, Any])
         case = _get_case(measured, case_id)
         assert case["first"]["outcome"] == "answered"
         assert case["first"]["seconds"] > 0.0
+
+
+def test_the_benchmark_times_the_run_values_a_measure_read_copies_out(
+    measured: dict[str, Any],
+) -> None:
+    """The copy is one blob rather than the many a series takes, and it was outside the
+    span, so the phase said a measure read copied nothing out of git."""
+    # Arrange / Act in the fixture
+    # Assert
+    phases = _get_case(measured, _MEASURE_CASE)["first"]["phases"]
+    extractions = [phase for phase in phases if phase["span"] == GIT_EXTRACTION_SPAN]
+    assert extractions, phases
+    assert sum(phase["attributes"][ENTRY_COUNT_ATTRIBUTE] for phase in extractions) >= 1, phases
 
 
 def test_the_benchmark_reads_the_phase_spans_the_read_opened(measured: dict[str, Any]) -> None:

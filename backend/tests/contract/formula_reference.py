@@ -10,6 +10,11 @@ fixture's declared numbers and imports neither plan.
 
 A second test sends the cases the compiled aggregate answers as one number and asserts
 that it ran, because the suite would otherwise pass with every case on the grouped plan.
+
+**The suite reads a git warehouse, and ``--versioned-warehouse=postgresql`` fails its
+fixtures.** The solved fixture saves a result naming a run it does not record, which the
+PostgreSQL warehouse refuses by its foreign key, and that warehouse keeps no run values for
+a measure case to read. The design document says what running this suite there needs.
 """
 
 from __future__ import annotations
