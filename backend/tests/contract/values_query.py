@@ -514,12 +514,13 @@ Only sa_solar runs, so every other carrier answers zero.
 
 
 @pytest.mark.parametrize(
-    ("body", "keys", "series"),
+    ("body", "keys", "series", "unit"),
     [
         pytest.param(
             {"group_by": ["carrier"]},
             _CARRIER_KEYS,
             [([], [_SUPPLIED, 0.0, 0.0, 0.0])],
+            "MWh",
             id="by-carrier",
         ),
         pytest.param(
@@ -531,6 +532,7 @@ Only sa_solar runs, so every other carrier answers zero.
                 ([2], [0.0, 0.0, 0.0]),
                 ([3], [0.0, 0.0, 0.0]),
             ],
+            "MWh",
             id="by-time-and-carrier",
         ),
         pytest.param(
@@ -544,12 +546,14 @@ Only sa_solar runs, so every other carrier answers zero.
                 }
             ],
             [([], [_SUPPLIED / 6.0, 0.0, 0.0, 0.0])],
+            None,
             id="by-component-mean",
         ),
         pytest.param(
             {"group_by": ["control"]},
             [{"by": "control", "values": ["PQ"], "total": 1, "has_other": False}],
             [([], [_SUPPLIED])],
+            "MWh",
             id="by-a-key-with-a-default",
         ),
     ],
@@ -561,6 +565,7 @@ def test_a_plain_measure_answers_the_same_numbers_as_a_formula_that_reads_it(
     body: dict[str, Any],
     keys: list[dict[str, Any]],
     series: list[tuple[list[int], list[float]]],
+    unit: str | None,
 ) -> None:
     """A measure on its own is read from the run values the solve wrote. The same measure
     inside a formula is compiled into one statement. Both answer these numbers."""
@@ -571,7 +576,7 @@ def test_a_plain_measure_answers_the_same_numbers_as_a_formula_that_reads_it(
     # Assert
     expected = [(groups, pytest.approx(values)) for groups, values in series]
     assert measure["keys"] == keys
-    assert measure["unit"] == "MWh"
+    assert measure["unit"] == unit
     assert _series(measure) == expected
     assert formula["keys"] == keys
     assert formula["time"] == measure["time"]
@@ -2172,6 +2177,92 @@ def test_a_reference_through_a_step_answers_the_unit_of_the_attribute_it_reaches
     assert answer["unit"] == "kV"
 
 
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "sum(Generator.capital_cost)",
+        "mean(Generator.capital_cost)",
+        "min(Generator.capital_cost)",
+        "max(abs(-Generator.capital_cost))",
+    ],
+)
+def test_a_function_that_keeps_its_argument_s_unit_answers_that_unit(
+    inputs: TestClient, expression: str
+) -> None:
+    # Act
+    answer = _answer(inputs, {"expression": expression})
+
+    # Assert
+    assert answer["unit"] == "currency/MW"
+
+
+def test_a_sum_over_components_keeps_the_unit_of_a_series(inputs: TestClient) -> None:
+    # Act
+    answer = _answer(inputs, {"expression": "sum(Generator.p_max_pu, over=components)"})
+
+    # Assert
+    assert answer["unit"] == "per unit"
+
+
+@pytest.mark.parametrize(
+    ("expression", "unit"),
+    [
+        ("sum(Generator.capital_cost)", "currency/MW"),
+        ("sum(supply(Generator))", "MWh"),
+        ("sum(Generator.p_max_pu)", None),
+        ("mean(Generator.p_max_pu)", "per unit"),
+        ("mean(supply(Generator))", None),
+        ("mean(Generator.p_max_pu > 0.5)", None),
+        ("count(Generator.p_max_pu > 0.5)", None),
+        ("Generator.p_max_pu * 2", None),
+        ("sum(Generator.", None),
+    ],
+)
+def test_the_check_answers_the_unit_a_values_query_would(
+    inputs: TestClient, expression: str, unit: str | None
+) -> None:
+    # Arrange
+    body = {"derived_values": [{"name": "x", "expression": expression}]}
+
+    # Act
+    response = post(inputs, f"{network_url()}/derived-values:check", body)
+
+    # Assert
+    assert response.status_code == 200, response.text
+    (checked,) = response.json()["derived_values"]
+    assert checked["unit"] == unit
+
+
+def test_a_reduction_over_time_answers_a_unit_only_where_it_keeps_one(
+    client: TestClient, solved: str
+) -> None:
+    # Arrange
+    formulas = ["sum(Generator.p)", "mean(Generator.p)", "sum(supply(Generator))"]
+    formulas.append("mean(supply(Generator))")
+    reduced = [("Generator.p", "sum"), ("Generator.p", "mean")]
+    reduced += [("supply(Generator)", "sum"), ("supply(Generator)", "mean")]
+
+    # Act
+    units = {text: _answer(client, {"expression": text})["unit"] for text in formulas} | {
+        f"{text} over_time={over_time}": _answer(
+            client, {"expression": text, "over_time": over_time}
+        )["unit"]
+        for text, over_time in reduced
+    }
+
+    # Assert
+    assert units == {
+        "sum(Generator.p)": None,
+        "mean(Generator.p)": "MW",
+        "sum(supply(Generator))": "MWh",
+        "mean(supply(Generator))": None,
+        "Generator.p over_time=sum": None,
+        "Generator.p over_time=mean": "MW",
+        "supply(Generator) over_time=sum": "MWh",
+        "supply(Generator) over_time=mean": None,
+    }
+
+
 @pytest.mark.calliope
 def test_a_key_a_calliope_tech_node_inherits_from_its_tech_reads_as_a_formula_reads_it(
     client: TestClient,
@@ -3489,6 +3580,38 @@ def _page(*conditions: tuple[str, str, Sequence[str | None]]) -> list[dict[str, 
     return [
         {"key": key, "operator": operator, "values": values} for key, operator, values in conditions
     ]
+
+
+_PRODUCT = "sum(Generator.p_nom * Generator.marginal_cost)"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            {"expression": _PRODUCT, "filter": _filter(("carrier", "in", ["coal"]))}, id="filter"
+        ),
+        pytest.param(
+            {"expression": _PRODUCT, "page_conditions": _page(("carrier", "in", ["coal"]))},
+            id="page",
+        ),
+        pytest.param(
+            {
+                "expression": 'sum(Generator[carrier = "wind"].p_nom * Generator.marginal_cost)',
+                "filter": _filter(("carrier", "in", ["gas"])),
+            },
+            id="selection",
+        ),
+    ],
+)
+def test_a_sum_of_a_product_narrowed_until_its_sides_share_no_component_answers_no_unit(
+    filtered_network: TestClient, body: Mapping[str, Any]
+) -> None:
+    # Act
+    answer = _answer(filtered_network, body)
+
+    # Assert
+    assert answer["unit"] is None
 
 
 def test_a_page_condition_and_a_filter_that_matches_any_keep_what_meets_both(
