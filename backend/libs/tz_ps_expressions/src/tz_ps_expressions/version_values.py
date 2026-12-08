@@ -20,10 +20,12 @@ from tz_ps_models.expressions import (
 from tz_ps_models.framework import Framework, get_framework_or_fallback
 from tz_ps_models.measures import Measure
 from tz_ps_models.network import NetworkModel, parse_network_without_series
+from tz_ps_models.parameter import ValueKind
 from tz_ps_models.run_result import OBJECTIVE, OBJECTIVE_CONSTANT
 from tz_ps_models.run_values import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
+    RunValueGroup,
     RunValuesQuery,
     RunValueTable,
 )
@@ -51,6 +53,7 @@ class VersionValues:
         metadata: Mapping[str, object] | None = None,
         snapshot_weightings: Mapping[str, Sequence[float]] | None = None,
         energy_weighting_name: str | None = None,
+        stepped_inputs: frozenset[tuple[str, str]] | None = None,
     ) -> None:
         self.framework = framework
         self.is_solved = is_solved
@@ -65,6 +68,8 @@ class VersionValues:
         self._hides_results = False
         self._read_kept_names: Callable[[str], frozenset[str] | None] | None = None
         self._window = slice(0, timestep_count)
+        self._stepped_inputs = stepped_inputs
+        self._reads_stored_series_only = False
 
     @property
     def lookup(self) -> ValueLookup:
@@ -74,11 +79,46 @@ class VersionValues:
     def timestep_count(self) -> int:
         return self._window.stop - self._window.start
 
+    @property
+    def first_timestep(self) -> int:
+        return self._window.start
+
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         facts = self._lookup.find_attribute(component_type, attribute)
         if self._hides_results and facts is not None and facts.kind is AttributeKind.RESULT:
             return None
-        return facts
+        if facts is None or not self._holds_no_stepped_input(component_type, attribute, facts):
+            return facts
+        return replace(facts, is_over_time=False)
+
+    def build_as_read(self) -> VersionValues:
+        """These values as a read of this version answers them, which a value query's plan
+        compiles against. An input the version holds no series for then reads as one number
+        for each component, whatever the framework says the attribute may hold.
+
+        Every other caller asks what the attribute may hold, because a key is refused on
+        that: a version that happens to store no series for an attribute does not turn that
+        attribute into a key."""
+        read = copy(self)
+        read._reads_stored_series_only = True
+        return read
+
+    def _holds_no_stepped_input(
+        self, component_type: str, attribute: str, facts: AttributeFacts
+    ) -> bool:
+        """Whether this version holds no series for an input the framework says may vary
+        over time, so every component reads its one number.
+
+        Only an input is read this way. A variable and a result are written by a solve,
+        which the list of held series does not name. A version with no timestep at all is
+        read as it was before, because a value over no time answers no number."""
+        if not self._reads_stored_series_only or self._stepped_inputs is None:
+            return False
+        if not facts.is_over_time or facts.kind is not AttributeKind.INPUT:
+            return False
+        if not self.timestep_count:
+            return False
+        return (component_type.lower(), attribute) not in self._stepped_inputs
 
     def build_without_results(self) -> VersionValues:
         """These values with every result attribute hidden from the attribute lookup, so a
@@ -153,6 +193,13 @@ class VersionValues:
             return np.ones(self.timestep_count)
         return np.asarray(self._snapshot_weightings[name], dtype=np.float64)[self._window]
 
+    def read_series(
+        self, selection: SeriesSelection
+    ) -> Mapping[SeriesIdentity, npt.NDArray[np.float64]]:
+        """Each series over the version's whole time axis. A series the version holds none
+        of is left out, rather than answered as gaps."""
+        return self._read_series(selection)
+
     def read_values(
         self,
         component_type: str,
@@ -204,15 +251,43 @@ class VersionValues:
     def read_run_values(self, query: RunValuesQuery) -> RunValueTable:
         return self._read_run_values(query)
 
+    def list_measure_components(self, measure: Measure) -> list[tuple[str, str]]:
+        """The read keeps the total row of each component and no row over time, which is
+        every component a writer writes: each solver writes a total for every component
+        before that component's rows over time. A read that kept the rows over time would
+        gather one list of the whole horizon for each component."""
+        table = self._read_run_values(
+            RunValuesQuery(
+                names=frozenset({measure.name}),
+                group_by=(COMPONENT_TYPE_KEY, COMPONENT_KEY),
+                is_over_time=False,
+            )
+        )
+        return [(str(group.group[0]), str(group.group[1])) for group in table.groups]
+
     def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
-        filters: dict[str, frozenset[str]] = {}
-        names: list[str] | None = None
-        if selection is not None:
-            names = self.list_matches(selection)
-            filters = {
-                COMPONENT_TYPE_KEY: frozenset({selection.component_type}),
-                COMPONENT_KEY: frozenset(names),
-            }
+        if selection is None:
+            return self._build_measure_cells(measure, self._read_measure_groups(measure, {}))
+        names = self.list_matches(selection)
+        filters = _build_name_filters(selection.component_type, frozenset(names))
+        groups = self._read_measure_groups(measure, filters)
+        keys = [(selection.component_type, name) for name in names]
+        return self._build_measure_cells(measure, groups, keys)
+
+    def read_written_measure(
+        self, measure: Measure, components: Sequence[tuple[str, str]]
+    ) -> Cells:
+        """Of ``components``, each as its type and name, only those the run wrote a row
+        for, as a read with no selection names only those."""
+        groups: dict[tuple[str, str], RunValueGroup] = {}
+        for component_type, names in _build_names_by_type(components).items():
+            filters = _build_name_filters(component_type, names)
+            groups.update(self._read_measure_groups(measure, filters))
+        return self._build_measure_cells(measure, groups)
+
+    def _read_measure_groups(
+        self, measure: Measure, filters: dict[str, frozenset[str]]
+    ) -> dict[tuple[str, str], RunValueGroup]:
         table = self._read_run_values(
             RunValuesQuery(
                 names=frozenset({measure.name}),
@@ -221,25 +296,40 @@ class VersionValues:
                 is_over_time=measure.is_over_time,
             )
         )
-        by_key = {(str(group.group[0]), str(group.group[1])): group for group in table.groups}
-        if names is None:
-            types = [kind for kind, _ in by_key]
-            names = [name for _, name in by_key]
-        else:
-            assert selection is not None
-            types = [selection.component_type] * len(names)
+        return {(str(group.group[0]), str(group.group[1])): group for group in table.groups}
+
+    def _build_measure_cells(
+        self,
+        measure: Measure,
+        groups: dict[tuple[str, str], RunValueGroup],
+        keys: Sequence[tuple[str, str]] | None = None,
+    ) -> Cells:
+        rows = list(groups) if keys is None else list(keys)
         width = self.timestep_count if measure.is_over_time else 1
-        values = np.zeros((len(names), width))
-        is_held = np.zeros((len(names), width), dtype=np.bool_)
-        for row, key in enumerate(zip(types, names, strict=True)):
-            group = by_key.get(key)
+        values = np.zeros((len(rows), width))
+        is_held = np.zeros((len(rows), width), dtype=np.bool_)
+        for row, key in enumerate(rows):
+            group = groups.get(key)
             if group is None:
                 continue
             # A timestep no component of the group holds a row for reads None, which
             # numpy stores as NaN. Holding it would count a cell the run never wrote.
             values[row] = group.total if group.values is None else group.values[self._window]
             is_held[row] = ~np.isnan(values[row])
-        return Cells(values, is_held, tuple(names), tuple(types), measure.is_over_time)
+        names = tuple(name for _, name in rows)
+        types = tuple(component_type for component_type, _ in rows)
+        return Cells(values, is_held, names, types, measure.is_over_time)
+
+
+def _build_name_filters(component_type: str, names: frozenset[str]) -> dict[str, frozenset[str]]:
+    return {COMPONENT_TYPE_KEY: frozenset({component_type}), COMPONENT_KEY: names}
+
+
+def _build_names_by_type(components: Sequence[tuple[str, str]]) -> dict[str, frozenset[str]]:
+    by_type: dict[str, set[str]] = {}
+    for component_type, name in components:
+        by_type.setdefault(component_type, set()).add(name)
+    return {component_type: frozenset(names) for component_type, names in by_type.items()}
 
 
 def _build_lookup_model(document: Mapping[str, Any], network: NetworkModel | None) -> NetworkModel:
@@ -276,7 +366,24 @@ def build_version_values(
     document is not parsed again, unless that model answers True to
     ``has_a_generic_component_its_framework_declares``.
     """
-    model = _build_lookup_model(document, network)
+    return build_parsed_version_values(
+        _build_lookup_model(document, network),
+        read_series,
+        read_run_values,
+        is_solved=is_solved,
+        stepped_inputs=build_stepped_inputs(document),
+    )
+
+
+def build_parsed_version_values(
+    model: NetworkModel,
+    read_series: SeriesValuesReader,
+    read_run_values: RunValuesReader,
+    *,
+    is_solved: bool = True,
+    stepped_inputs: frozenset[tuple[str, str]] | None = None,
+) -> VersionValues | None:
+    """``model`` must hold no series, as ``parse_network_without_series`` builds it."""
     framework = get_framework_or_fallback(model.framework_name)
     lookup = framework.find_value_lookup(model)
     if lookup is None:
@@ -291,7 +398,23 @@ def build_version_values(
         metadata=model.metadata,
         snapshot_weightings=model.build_snapshot_weightings(),
         energy_weighting_name=framework.energy_weighting_name,
+        stepped_inputs=stepped_inputs,
     )
+
+
+def build_stepped_inputs(document: Mapping[str, Any]) -> frozenset[tuple[str, str]]:
+    """Each component type and input attribute the document holds a series for, with the
+    type folded to lower case, as a stored row names it.
+
+    An attribute the framework says may vary over time holds one number for every component
+    where this answers nothing, and a read of it reads that one number rather than a row for
+    every timestep."""
+    held = (
+        (str(parameter.get(COMPONENT_TYPE_KEY, "")).lower(), str(parameter.get("name", "")))
+        for parameter in document.get("parameters", ())
+        if parameter.get("value_kind") == ValueKind.SERIES
+    )
+    return frozenset(pair for pair in held if all(pair))
 
 
 def _as_number(value: object) -> float | None:
@@ -305,5 +428,7 @@ __all__ = [
     "RunValuesReader",
     "SeriesValuesReader",
     "VersionValues",
+    "build_parsed_version_values",
+    "build_stepped_inputs",
     "build_version_values",
 ]

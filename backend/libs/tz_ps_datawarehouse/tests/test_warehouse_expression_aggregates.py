@@ -7,6 +7,7 @@ over one version; here each backend is held to the same numbers.
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -24,6 +25,19 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound import _series_files
 from tz_ps_datawarehouse.adapters.outbound._series_files import GroupFile, find_group_file
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _expression_aggregates,
+    _mirrored_series,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    SERIES_DIRECTORY,
+    build_aggregates_path,
+    build_network_record_path,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
+    SERIES_KEY,
+    StoredNetwork,
+)
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
 from tz_ps_expressions import (
@@ -135,6 +149,8 @@ class _Facts:
         self._length = length
         self._names = tuple(names)
 
+    first_timestep = 0
+
     @property
     def timestep_count(self) -> int:
         return self._length
@@ -191,6 +207,9 @@ class _Facts:
         self, component_type: str, attribute: str, names: Sequence[str]
     ) -> list[str | None]:
         return [None for _ in names]
+
+    def list_measure_components(self, measure: Measure) -> list[tuple[str, str]]:
+        raise AssertionError("a plan reads a measure from storage, never from here")
 
     def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
         raise AssertionError("a plan reads a measure from storage, never from here")
@@ -281,7 +300,8 @@ def _build_plan(text: str, length: int, names: Sequence[str] = LOADS) -> Aggrega
 
 def _read(networks: NetworkWarehouse, text: str, length: int) -> tuple[float | None, bool]:
     answer = networks.read_expression_aggregate(KEY, _build_plan(text, length))
-    return answer.value, answer.is_held
+    cell = answer.cells.read_one()
+    return cell.value, cell.is_held
 
 
 def test_a_sum_of_a_series_adds_every_value_each_component_holds(
@@ -346,8 +366,9 @@ def test_an_infinity_is_held_as_a_number(
         INFINITE_KEY, _build_plan("max(Load.p_set)", length, (INFINITE_LOAD,))
     )
 
-    assert answer.is_held
-    assert answer.value == math.inf
+    cell = answer.cells.read_one()
+    assert cell.is_held
+    assert cell.value == math.inf
 
 
 def test_a_sum_over_nothing_answers_zero_and_holds_it(
@@ -432,7 +453,8 @@ def test_a_formula_over_one_component_opens_no_file_of_another_group(
     )
 
     assert corrupted
-    assert answer.value == pytest.approx(LONG * (LONG + 1) / 2)
+    cell = answer.cells.read_one()
+    assert cell.value == pytest.approx(LONG * (LONG + 1) / 2)
 
 
 def test_a_formula_over_one_component_extracts_the_files_of_its_group(
@@ -442,15 +464,21 @@ def test_a_formula_over_one_component_extracts_the_files_of_its_group(
     is_in_the_group_of: Callable[[str, str], bool],
     request: pytest.FixtureRequest,
 ) -> None:
+    """The git backend reads the current version from its mirror, so the read is of an
+    earlier version, which only the commit holds."""
     if not writes_json_records:
         pytest.skip("this backend stores rows, not parquet files")
+    read_at = split_stored.get_record(KEY).version.version_id if keeps_every_version else None
+    if read_at is not None:
+        split_stored.update(KEY, _build_network(LONG), "an edit of its own")
     extracted = request.getfixturevalue("extracted")
 
     answer = split_stored.read_expression_aggregate(
-        KEY, _build_plan("sum(Load.p_set)", LONG, ("north",))
+        KEY, _build_plan("sum(Load.p_set)", LONG, ("north",)), version_id=read_at
     )
 
-    assert answer.value == pytest.approx(LONG * (LONG + 1) / 2)
+    cell = answer.cells.read_one()
+    assert cell.value == pytest.approx(LONG * (LONG + 1) / 2)
     if not keeps_every_version:
         assert extracted == []
         return
@@ -487,7 +515,8 @@ def test_a_formula_answers_the_whole_series_where_its_group_file_holds_another(
         KEY, _build_plan("sum(Load.p_set)", LONG, ("north",))
     )
 
-    assert answer.value == pytest.approx(LONG * (LONG + 1) / 2)
+    cell = answer.cells.read_one()
+    assert cell.value == pytest.approx(LONG * (LONG + 1) / 2)
 
 
 def test_a_formula_over_an_attribute_whose_name_reads_as_a_timestamp_reads_its_series(
@@ -507,4 +536,123 @@ def test_a_formula_over_an_attribute_whose_name_reads_as_a_timestamp_reads_its_s
         KEY, _build_plan(f"sum(Load.{_TIMESTAMP_ATTRIBUTE})", LONG, ("north",))
     )
 
-    assert answer.value == pytest.approx(2.0 * LONG)
+    cell = answer.cells.read_one()
+    assert cell.value == pytest.approx(2.0 * LONG)
+
+
+@pytest.fixture()
+def shape_checks(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """One entry for each time a read checks series rows for a repeated timestep."""
+    checked: list[int] = []
+    real = _expression_aggregates._validate_no_repeated_timestep
+
+    def _count(found: Sequence[Sequence[object]]) -> None:
+        checked.append(len(found))
+        real(found)
+
+    monkeypatch.setattr(_expression_aggregates, "_validate_no_repeated_timestep", _count)
+    return checked
+
+
+@pytest.mark.parametrize("version", ["current", "earlier"])
+def test_a_saved_version_reads_its_series_with_no_shape_check(
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    writes_json_records: bool,
+    keeps_every_version: bool,
+    shape_checks: list[int],
+    version: str,
+) -> None:
+    """The save stored the aggregates file, which proves north's series. On git the current
+    version reads the mirror's file and an earlier one the commit's."""
+    if not writes_json_records:
+        pytest.skip("this backend stores rows, not parquet files")
+    if version == "earlier" and not keeps_every_version:
+        pytest.skip("only a versioned backend reads an earlier version")
+    projects.create(ProjectModel(name=KEY.project))
+    networks.add(_build_network(LONG), "create network")
+    read_at = networks.get_record(KEY).version.version_id if version == "earlier" else None
+    if read_at is not None:
+        networks.update(KEY, _build_network(LONG), "an edit of its own")
+
+    answer = networks.read_expression_aggregate(
+        KEY, _build_plan("sum(Load.p_set)", LONG, ("north",)), version_id=read_at
+    )
+
+    assert answer.cells.read_one().value == pytest.approx(LONG * (LONG + 1) / 2)
+    assert shape_checks == []
+
+
+def _write_earlier_aggregates(root: Path) -> None:
+    """The current version's aggregates file as a release before the distinct count wrote
+    it."""
+    import duckdb
+
+    record = build_network_record_path(root, KEY.project, KEY.name)
+    name = str(json.loads(record.read_text()).get(SERIES_KEY, SERIES_DIRECTORY))
+    held = build_aggregates_path(record, name)
+    earlier = held.with_name("earlier.parquet")
+    with duckdb.connect() as connection:
+        connection.execute(
+            "COPY (SELECT * EXCLUDE (distinct_timesteps) "
+            f"FROM read_parquet('{held.as_posix()}')) TO '{earlier.as_posix()}' (FORMAT PARQUET)"
+        )
+    earlier.replace(held)
+
+
+def test_a_version_an_earlier_release_saved_reads_with_no_shape_check_after_a_restart(
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    open_projects_again: Callable[[], ProjectWarehouse],
+    writes_json_records: bool,
+    keeps_every_version: bool,
+    shape_checks: list[int],
+    tmp_path: Path,
+) -> None:
+    """Opening the warehouse again stands in for the restart that runs the rewrite."""
+    if not writes_json_records:
+        pytest.skip("this backend stores rows, not parquet files")
+    if keeps_every_version and not _mirrored_series.READS_THE_MIRROR:
+        pytest.skip("this platform reads the commit's file, which this release wrote")
+    projects.create(ProjectModel(name=KEY.project))
+    networks.add(_build_network(LONG), "create network")
+    _write_earlier_aggregates(tmp_path)
+    plan = _build_plan("sum(Load.p_set)", LONG, ("north",))
+    networks.read_expression_aggregate(KEY, plan)
+    assert shape_checks == [1]
+
+    open_projects_again()
+    answer = networks.read_expression_aggregate(KEY, plan)
+
+    assert answer.cells.read_one().value == pytest.approx(LONG * (LONG + 1) / 2)
+    assert shape_checks == [1]
+
+
+def test_an_empty_series_directory_does_not_make_each_start_parse_the_record(
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    open_projects_again: Callable[[], ProjectWarehouse],
+    writes_json_records: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A save that stopped before it wrote leaves an empty directory, which no write
+    names, so the rewrite has nothing to prove in it."""
+    if not writes_json_records:
+        pytest.skip("this backend stores rows, not parquet files")
+    projects.create(ProjectModel(name=KEY.project))
+    networks.add(_build_network(LONG), "create network")
+    record = build_network_record_path(tmp_path, KEY.project, KEY.name)
+    (record.parent / f"{SERIES_DIRECTORY}_stopped").mkdir()
+    parsed: list[Path] = []
+    payload_in = StoredNetwork.payload_in
+
+    def count_parse(path: Path) -> dict[str, Any]:
+        parsed.append(path)
+        return payload_in(path)
+
+    monkeypatch.setattr(StoredNetwork, "payload_in", count_parse)
+
+    open_projects_again()
+
+    assert record not in parsed

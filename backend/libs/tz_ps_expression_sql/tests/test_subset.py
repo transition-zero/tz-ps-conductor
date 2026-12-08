@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import replace
-
 import pytest
 from tz_ps_expression_sql import find_unsupported_part
 from tz_ps_expressions import parse_derived_value
-from tz_ps_models import Measure, OnceCharge
 from tz_ps_pypsa import PyPSAFramework
 
 FRAMEWORK = PyPSAFramework()
@@ -35,8 +32,34 @@ COMPILED = [
     "mean(where(opex(Generator) > 0, Generator.p) * 2)",
     "sum(where(Generator.p / Generator.p_nom > 0, Generator.p))",
     "sum(where(abs(Generator.p / Generator.p_nom) > 0, Generator.p))",
+    "sum(Generator.p / objective())",
+    "sum(Generator.p / total_timestep_weight())",
     "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency "
     "* Generator.carrier.co2_emissions))",
+    "sum(Generator['g0'].p)",
+    "sum(Generator.p / Generator['g0'].p_nom)",
+    "sum(supply(Generator['g0']))",
+    "sum(supply())",
+    "sum(where(Generator.p > 0, Generator.p, 0))",
+    "sum(where(Generator.p > 0, Generator.p, -Generator.p))",
+    "sum(curtailment(Generator))",
+    "mean(curtailment(Generator[carrier = 'wind']))",
+    "sum(curtailment(Generator['g0']))",
+    "mean(supply() * 2)",
+    "sum(capacity_factor(Generator))",
+    "sum(market_value(Generator))",
+    "mean(capacity_factor(Generator[carrier = 'wind']))",
+    "sum(capacity_factor(Generator['g0']))",
+    "sum(capacity_factor())",
+    "sum(where(Generator.p > 0, where(Generator.p_nom > 0, Generator.p)))",
+    "sum(where(Generator.p > 0, Generator.p, where(Generator.p_nom > 0, 1)))",
+    "mean(opex(Generator))",
+    "mean(opex(Generator) / 2)",
+    "mean(where(Generator.p > 0, opex(Generator)))",
+    "mean(abs(where(Generator.p > 0, opex(Generator))) * 2)",
+    "sum(mean(opex(Generator), over=time))",
+    "sum(mean(opex(Generator), over=components))",
+    "sum(curtailment())",
 ]
 
 REFUSED = [
@@ -46,32 +69,11 @@ REFUSED = [
     ("sum(Generator.p) + 1", "answers one number only"),
     ("objective()", "answers one number only"),
     ("count(Generator.p > 0)", "answers one number only"),
-    ("sum(count(Generator.p > 0))", "a count inside a formula"),
-    ("sum(sum(Generator.p))", "a sum inside a formula"),
-    ("sum(curtailment(Generator))", "curtailment is worked out from other values"),
-    ("sum(capacity_factor(Generator))", "capacity_factor is worked out from other values"),
-    ("sum(market_value(Generator))", "market_value is worked out from other values"),
-    ("mean(opex(Generator))", "a mean of opex, which charges a cost once"),
-    ("mean(opex(Generator) / 2)", "a mean of opex, which charges a cost once"),
-    (
-        "mean(where(Generator.p > 0, opex(Generator)))",
-        "a mean of opex, which charges a cost once",
-    ),
-    (
-        "mean(abs(where(Generator.p > 0, opex(Generator))) * 2)",
-        "a mean of opex, which charges a cost once",
-    ),
-    ("sum(where(Generator.p > 0, Generator.p, 0))", "a where with its own otherwise value"),
-    ("sum(Generator.p / objective())", "objective is not compiled yet"),
-    ("sum(Generator.p / total_timestep_weight())", "total_timestep_weight is not compiled yet"),
-    ("sum(Generator['g0'].p)", "a reference naming one component"),
     (
         "sum(where(Generator.p and Generator.p_nom, Generator.p))",
         "and, or and not join conditions alone",
     ),
     ("sum(supply(Generator) + Generator.p > 0)", "a condition counted as a value"),
-    ("sum(supply())", "a measure with no selection"),
-    ("mean(supply() * 2)", "a measure with no selection"),
 ]
 
 
@@ -88,34 +90,13 @@ def test_a_formula_outside_the_subset_names_what_stops_it(text: str, reason: str
     assert reason in found.reason
 
 
-class _OnceChargedSupplyFramework(PyPSAFramework):
-    @property
-    def measures(self) -> tuple[Measure, ...]:
-        charges = {"supply": (OnceCharge("switch_on", "switch_fee"),)}
-        return tuple(
-            replace(measure, once_charges=charges.get(measure.name, ()))
-            for measure in super().measures
-        )
-
-
-def test_a_mean_is_refused_for_the_measure_that_declares_a_once_charge() -> None:
-    framework = _OnceChargedSupplyFramework()
-
-    charged = find_unsupported_part(parse_derived_value("mean(supply(Generator))"), framework)
-    uncharged = find_unsupported_part(parse_derived_value("mean(opex(Generator))"), framework)
-
-    assert charged is not None
-    assert "a mean of supply, which charges a cost once" in charged.reason
-    assert uncharged is None
-
-
 def test_the_refused_part_is_located_in_the_formula() -> None:
-    text = "sum(curtailment(Generator))"
+    text = "sum(Generator.p_nom + where(Generator.p and Generator.p_nom, 1))"
 
     found = find_unsupported_part(parse_derived_value(text), FRAMEWORK)
 
     assert found is not None
-    assert text[found.position : found.end] == "curtailment(Generator)"
+    assert text[found.position : found.end] == "Generator.p"
 
 
 @pytest.mark.parametrize("text", ["sum()", "mean()", "max()", "min()"])
