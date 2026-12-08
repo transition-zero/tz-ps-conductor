@@ -1894,3 +1894,38 @@ test("a ticked solve whose answer was lost clears its tick once its run is seen 
 	await waitFor(() => expect(panel.queryByRole("alert")).toBeNull());
 	expect(sent).toHaveLength(1);
 });
+
+test("the page's fix ticks clear when Save and solve's answer was lost and its run is seen already succeeded", async () => {
+	// Arrange
+	withFixTicks();
+	storeDraft();
+	saves("id6");
+	runsAnswer(() => HttpResponse.error());
+	const { panel, queryClient } = await openPage();
+	const capacities = () =>
+		panel.getByRole("checkbox", { name: "Fix optimal capacities" });
+	await userEvent.click(capacities());
+	await userEvent.click(await saveAndSolveOn(panel));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	await dialog.findByRole("alert");
+
+	// Act
+	listed = [
+		runOn("r1", "succeeded", "id6", {
+			output_version_id: "id7",
+			solve_params: { fix_optimal_capacities: true },
+		}),
+	];
+	await act(async () => queryClient.refetchQueries());
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(sent).toHaveLength(1);
+	expect(capacities()).not.toBeChecked();
+});

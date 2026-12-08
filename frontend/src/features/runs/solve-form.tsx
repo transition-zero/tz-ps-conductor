@@ -503,8 +503,11 @@ function OptionsForm({
 		const lost = lostIn(seen, post.versionId);
 		if (lost === undefined) return;
 		if (!isInFlight(lost)) {
-			if (fixesCleared.current !== lost.id) clearFixes(lost.method);
-			fixesCleared.current = lost.id;
+			if (fixesCleared.current !== lost.id) {
+				fixesCleared.current = lost.id;
+				chosen?.onStarted?.();
+				clearFixes(lost.method);
+			}
 			return;
 		}
 		post.key = crypto.randomUUID();
