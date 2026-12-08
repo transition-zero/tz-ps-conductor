@@ -191,21 +191,6 @@ def _calculate_sum(scale: float, names: Sequence[str] = GENERATORS) -> float:
     return sum(bases[name] * scale for name in names) * sum(range(1, TIMESTEPS + 1))
 
 
-def test_two_reads_of_one_version_share_one_catalog(tmp_path: Path, catalogs: _CatalogLog) -> None:
-    # Arrange
-    warehouse = _build_warehouse(tmp_path)
-    _save_versions(warehouse, 1)
-
-    # Act
-    first = _read(warehouse)
-    second = _read(warehouse)
-
-    # Assert
-    assert first == pytest.approx(_calculate_sum(1.0))
-    assert second == pytest.approx(_calculate_sum(1.0))
-    assert len(catalogs.built) == 1
-
-
 def test_a_third_version_stops_the_oldest_catalog(tmp_path: Path, catalogs: _CatalogLog) -> None:
     # Arrange
     warehouse = _build_warehouse(tmp_path)

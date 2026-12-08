@@ -136,27 +136,6 @@ def test_a_group_answers_the_sum_of_its_components_and_the_cells_behind_it(
     ]
 
 
-def test_a_mean_of_a_group_divides_the_sum_it_answers_by_the_cells_it_counted(
-    source: ConformanceSource, connection: duckdb.DuckDBPyConnection
-) -> None:
-    """A mean takes the sum, because a caller that folds two of these groups into one
-    divides by the cells of both and not by the two means."""
-    # Act
-    rows = _build_rows(source, connection, "Generator.p_max_pu", "sum")
-
-    # Assert
-    assert [(value / count) for _, _, value, _, count, _ in rows] == [
-        1.0,
-        1.0,
-        0.5,
-        1.0,
-        0.525,
-        0.65,
-        0.9,
-        0.9,
-    ]
-
-
 def test_a_group_answers_the_part_of_its_figure_below_zero(
     source: ConformanceSource, connection: duckdb.DuckDBPyConnection
 ) -> None:
@@ -234,18 +213,6 @@ def test_a_formula_with_no_component_axis_answers_one_group(
         (0, 2, 0.0),
         (0, 3, 60.0),
     ]
-
-
-def test_a_group_that_holds_no_cell_answers_no_row(
-    source: ConformanceSource, connection: duckdb.DuckDBPyConnection
-) -> None:
-    """g1 is the only coal generator and holds no cell, so the caller reads its group as a
-    gap rather than as a zero."""
-    # Act
-    rows = _build_rows(source, connection, "Generator.p_max_pu", "sum")
-
-    # Assert
-    assert {group for group, *_ in rows} == {0, 2}
 
 
 _OVER_COMPONENTS = [

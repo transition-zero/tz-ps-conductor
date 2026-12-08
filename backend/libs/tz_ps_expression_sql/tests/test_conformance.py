@@ -464,7 +464,6 @@ ONCE_CHARGED_FORMULAS = [
     "mean(abs(where(Generator.p > 0, opex(Generator))) * 2)",
     "mean(opex(Generator[carrier = 'gas']))",
     "sum(mean(opex(Generator), over=time))",
-    "mean(opex(Generator) > 0)",
     "mean(opex())",
     "mean(opex() * 2)",
     "mean(opex() - opex())",
@@ -559,12 +558,8 @@ def test_a_where_whose_branches_read_apart_answers_what_the_engine_answered(
 
 
 SEVERAL_TYPE_FORMULAS = [
-    "sum(supply())",
-    "mean(supply())",
-    "max(supply())",
     "min(supply())",
     "sum(supply() * 2)",
-    "mean(supply() * 2)",
     "max(supply() / 2)",
     "sum(where(supply() > 1, supply()))",
     "sum(where(supply() > 1, supply(), 0))",

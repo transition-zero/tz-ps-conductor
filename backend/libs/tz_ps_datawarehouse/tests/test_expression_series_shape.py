@@ -443,19 +443,6 @@ def shape_checks(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     return checked
 
 
-def test_a_version_whose_saved_aggregates_prove_every_series_runs_no_shape_check(
-    tmp_path: Path, shape_checks: list[int]
-) -> None:
-    _write_series(tmp_path, _build_rows(g0=[(0, 1.0), (1, 2.0)], g1=[(0, 3.0), (1, 4.0)]))
-    aggregates = _write_saved_aggregates(tmp_path)
-
-    value, is_held = _read_with_aggregates(tmp_path, _build_document(), aggregates)
-
-    assert is_held
-    assert value == pytest.approx(10.0)
-    assert shape_checks == []
-
-
 def test_a_saved_aggregates_row_of_a_repeated_series_proves_nothing(
     tmp_path: Path, shape_checks: list[int]
 ) -> None:

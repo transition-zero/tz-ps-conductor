@@ -148,5 +148,5 @@ unkept and 31 kept, because the nine charts after the first no longer parse.
   output are 31% and 18% of it, so a first read is as slow as it was.
 - A second version read in the same session parses again. A cache of two entries would
   cost another 110 MB for `Demo/elec`, which is why it holds one.
-- The availability chart still fails, for a reason this work does not touch. See the note
-  in `2026-12-03-engine-parity-in-storage-design.md`.
+- The availability chart still fails, for a reason this work does not touch. See section 15
+  of `2026-12-03-engine-parity-in-storage-design.md`.
