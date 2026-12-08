@@ -3292,10 +3292,10 @@ def _locate_the_item_refusal(if_match: VersionId | None) -> Iterator[None]:
         "column holding one entry per component, in the order of that type's `name`. One "
         "read answers every type a caller draws, so the stored document is parsed once "
         "for all of them, and `aggregate` reads the version once more. "
-        "`attribute` and `port_family` each name their type, as `buses.x` and `links.bus` "
-        "do, and the type must be one `type` names. A `port_family` must be one the type "
-        "declares, and adds each member a component of the page holds as a column of its "
-        "own, named as the member is.\n\n"
+        "`attribute` and `port_family` each name their type, as `{type}.{attribute}` and "
+        "`{type}.{family}`, and the type must be one `type` names. A `port_family` must "
+        "be one the type declares, and adds each member a component of the page holds as a "
+        "column of its own, named as the member is.\n\n"
         "Each entry is the component's own value, read as the attribute's own value type. "
         "A component holding a shape a column cannot carry answers a sentinel instead: "
         "`Series` where it holds the attribute as a series, `Curve` where it holds a "
@@ -3400,7 +3400,7 @@ def _parse_qualified_name(value: str, declared: Mapping[str, ComponentType]) -> 
     token, _, field = value.partition(".")
     if not field or token not in declared:
         raise UnknownComponentTypeError(
-            f"{value!r} must name a type this read answers and a field of it, as 'buses.x' does"
+            f"{value!r} must name a type this read answers and a field of it, as 'type.field'"
         )
     return token, field
 

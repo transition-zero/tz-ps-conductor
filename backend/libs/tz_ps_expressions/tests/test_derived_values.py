@@ -31,7 +31,10 @@ class _Lookup:
         held = json.loads(CASES.read_text(encoding="utf-8"))["checks"]["attributes"]
         self._facts = {
             name: AttributeFacts(
-                AttributeKind(facts["kind"]), facts["over_time"], facts.get("references")
+                AttributeKind(facts["kind"]),
+                facts["over_time"],
+                facts.get("references"),
+                paired_input=facts.get("paired_input"),
             )
             for name, facts in held.items()
         }
