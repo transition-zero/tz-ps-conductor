@@ -1,28 +1,61 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { type CSSProperties, memo, useId, useMemo, useRef } from "react";
+import {
+	type CSSProperties,
+	memo,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { flushSync } from "react-dom";
 import { finiteSum as sum } from "@/components/chart/range";
 import { entryId, useChartStore } from "@/components/chart/store";
 import type { ChartEntry } from "@/components/chart/types";
+import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
+import { SearchIcon, XIcon } from "@/ui/icons";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@/ui/input-group";
 import { ScrollArea } from "@/ui/scroll-area";
+
+const COLUMN_WIDTH = 160;
+const ROWS = 3;
+
+/** Whether `label` holds the filter text, ignoring case; any label holds an empty one. */
+export const matchesFilter = (label: string, filter: string) =>
+	label.toLowerCase().includes(filter.trim().toLowerCase());
 
 export const ChartLegend = memo(function ChartLegend({
 	entries,
 	pie,
 	maxHeight,
 	dashes,
+	width,
 	whole = false,
 }: {
 	entries: readonly ChartEntry[];
 	pie: boolean;
-	/** A pie's legend scrolls past this height; any other past three rows. */
+	/** A pie's legend scrolls past this height. */
 	maxHeight?: number;
 	/** Whether a dashed entry's swatch is a dash: true where its line is drawn dashed. */
 	dashes: boolean;
 	/**
-	 * Every entry shows, wrapped, with no scroll of its own, except a pie's beside its
-	 * plot, which scrolls past `maxHeight` so it never sets the card's height.
+	 * Any other legend lays its entries out in columns at least 160px wide across this
+	 * width, and past three rows shows "+N more" and a filter box. Unknown, it shows
+	 * every entry.
+	 */
+	width?: number;
+	/**
+	 * Every entry shows, wrapped: for an export, or a pie's legend in a container that
+	 * scrolls, which scrolls past `maxHeight` beside its plot so it never sets the card's
+	 * height.
 	 */
 	whole?: boolean;
 }) {
@@ -31,8 +64,14 @@ export const ChartLegend = memo(function ChartLegend({
 	const hidden = useChartStore((state) => state.hidden);
 	const toggle = useChartStore((state) => state.toggle);
 	const only = useChartStore((state) => state.only);
+	const setHidden = useChartStore((state) => state.setHidden);
 	const showAll = useChartStore((state) => state.showAll);
 	const highlight = useChartStore((state) => state.highlight);
+	const filter = useChartStore((state) => state.filter);
+	const setFilter = useChartStore((state) => state.setFilter);
+	const [opened, setOpened] = useState(false);
+	const grid = useRef<HTMLDivElement>(null);
+	const more = useRef<HTMLButtonElement>(null);
 	const focused = useRef<string | null>(null);
 	const pressing = useRef(false);
 	const pointed = useRef<string | null>(null);
@@ -58,142 +97,299 @@ export const ChartLegend = memo(function ChartLegend({
 	const isOnly = (id: string) =>
 		!hidden.has(id) && ids.every((other) => other === id || hidden.has(other));
 
-	return (
-		<div className="flex min-h-0 flex-col">
-			<ScrollArea
+	const columns =
+		width === undefined
+			? undefined
+			: Math.max(1, Math.floor(width / COLUMN_WIDTH));
+	const slots = columns === undefined ? Infinity : ROWS * columns;
+	const filterable = !pie && !whole && sorted.length > slots;
+	const query = filterable ? filter.trim() : "";
+	useEffect(() => {
+		if (!filterable && filter) setFilter("");
+	}, [filterable, filter, setFilter]);
+	const matching = query
+		? sorted.filter(({ entry }) => matchesFilter(entry.label, query))
+		: sorted;
+	const cut = !pie && !whole && !opened && matching.length > slots;
+	const listed = cut ? matching.slice(0, slots - 1) : matching;
+
+	const changeFilter = (text: string) => {
+		setFilter(text);
+		setOpened(false);
+	};
+	const open = (next: boolean) => {
+		flushSync(() => setOpened(next));
+		// The control pressed is gone: the focus moves to the first entry it showed, or back.
+		if (next)
+			(grid.current?.children[slots - 1] as HTMLElement | null)?.focus();
+		else more.current?.focus();
+	};
+	const matchIds = new Set(matching.map(({ entry }) => entryId(entry)));
+
+	const button = (entry: ChartEntry, total: number, index: number) => {
+		const shown = !hidden.has(entryId(entry));
+		const share = pie && shown && pieTotal > 0;
+		return (
+			<Button
+				key={entryId(entry)}
+				variant="ghost"
+				size="xs"
+				aria-pressed={shown}
+				aria-describedby={share ? `${shareId}-${index}` : undefined}
 				className={cn(
-					"flex min-h-0 flex-col",
-					!pie && !whole && "max-h-18",
-					pie && whole && "@lg/pie:max-h-(--legend-height)",
+					"font-normal",
+					(pie || columns !== undefined) && "w-full min-w-0 justify-start",
+					whole && "h-auto min-h-6 whitespace-normal text-start",
 				)}
-				style={
-					pie
-						? whole
+				onClick={(event) =>
+					event.altKey ? only(entryId(entry), ids) : toggle(entryId(entry))
+				}
+				// A double click's two clicks have toggled the entry and back already.
+				onDoubleClick={(event) => {
+					if (event.altKey) return;
+					if (isOnly(entryId(entry))) showAll();
+					else only(entryId(entry), ids);
+				}}
+				onPointerEnter={() => {
+					pointed.current = entryId(entry);
+					highlight(entryId(entry));
+				}}
+				onPointerLeave={() => {
+					pointed.current = null;
+					pressing.current = false;
+					highlight(focused.current);
+				}}
+				// A click focuses the entry too; only a keyboard's focus holds the dimming.
+				onPointerDown={() => {
+					pressing.current = true;
+				}}
+				onPointerUp={() => {
+					pressing.current = false;
+				}}
+				onFocus={() => {
+					if (pressing.current) return;
+					focused.current = entryId(entry);
+					highlight(entryId(entry));
+				}}
+				onBlur={() => {
+					focused.current = null;
+					highlight(pointed.current);
+				}}
+			>
+				{dashes && entry.dashed && shown ? (
+					<span
+						data-export-swatch
+						className="h-0 w-2.5 shrink-0"
+						style={{
+							borderTopWidth: 2,
+							borderTopStyle: "dashed",
+							borderColor: entry.colour,
+						}}
+					/>
+				) : (
+					<span
+						data-export-swatch
+						className="size-2.5 shrink-0 rounded-xs border-2"
+						style={{
+							borderColor: entry.colour,
+							backgroundColor: shown ? entry.colour : "transparent",
+						}}
+					/>
+				)}
+				{whole ? (
+					<span
+						data-export-text
+						className={cn(
+							"min-w-0 break-words",
+							!shown && "text-muted-foreground line-through",
+						)}
+					>
+						{entry.label}
+					</span>
+				) : (
+					<OverflowTooltip
+						text={entry.label}
+						render={
+							<span
+								data-export-text
+								className={cn(
+									"truncate",
+									!shown && "text-muted-foreground line-through",
+								)}
+							/>
+						}
+					/>
+				)}
+				{share && (
+					<span
+						id={`${shareId}-${index}`}
+						aria-hidden
+						data-export-text
+						className="ms-auto tabular-nums"
+					>
+						{i18n.number(Math.max(0, total) / pieTotal, {
+							style: "percent",
+							maximumFractionDigits: 1,
+						})}
+					</span>
+				)}
+			</Button>
+		);
+	};
+
+	const showAllButton = (
+		<Button variant="ghost" size="xs" onClick={showAll}>
+			{t`Show all`}
+		</Button>
+	);
+
+	if (pie)
+		return (
+			<div className="flex min-h-0 flex-col">
+				<ScrollArea
+					className={cn(
+						"flex min-h-0 flex-col",
+						whole && "@lg/pie:max-h-(--legend-height)",
+					)}
+					style={
+						whole
 							? ({ "--legend-height": `${maxHeight}px` } as CSSProperties)
 							: { maxHeight }
-						: undefined
-				}
-			>
-				<div
-					className={cn(
-						"flex flex-wrap items-center gap-x-1",
-						pie &&
-							"grid @max-lg/pie:grid-cols-2 @md:grid-cols-2 content-center gap-x-8",
-					)}
+					}
 				>
-					{sorted.map(({ entry, total }, index) => {
-						const shown = !hidden.has(entryId(entry));
-						const share = pie && shown && pieTotal > 0;
-						return (
-							<Button
-								key={entryId(entry)}
-								variant="ghost"
-								size="xs"
-								aria-pressed={shown}
-								aria-describedby={share ? `${shareId}-${index}` : undefined}
-								className={cn(
-									"font-normal",
-									pie && "w-full min-w-0 justify-start",
-									whole && "h-auto min-h-6 whitespace-normal text-start",
-								)}
-								onClick={(event) =>
-									event.altKey
-										? only(entryId(entry), ids)
-										: toggle(entryId(entry))
-								}
-								// A double click's two clicks have toggled the entry and back already.
-								onDoubleClick={(event) => {
-									if (event.altKey) return;
-									if (isOnly(entryId(entry))) showAll();
-									else only(entryId(entry), ids);
-								}}
-								onPointerEnter={() => {
-									pointed.current = entryId(entry);
-									highlight(entryId(entry));
-								}}
-								onPointerLeave={() => {
-									pointed.current = null;
-									pressing.current = false;
-									highlight(focused.current);
-								}}
-								// A click focuses the entry too; only a keyboard's focus holds the dimming.
-								onPointerDown={() => {
-									pressing.current = true;
-								}}
-								onPointerUp={() => {
-									pressing.current = false;
-								}}
-								onFocus={() => {
-									if (pressing.current) return;
-									focused.current = entryId(entry);
-									highlight(entryId(entry));
-								}}
-								onBlur={() => {
-									focused.current = null;
-									highlight(pointed.current);
-								}}
-							>
-								{dashes && entry.dashed && shown ? (
-									<span
-										data-export-swatch
-										className="h-0 w-2.5 shrink-0"
-										style={{
-											borderTopWidth: 2,
-											borderTopStyle: "dashed",
-											borderColor: entry.colour,
-										}}
-									/>
-								) : (
-									<span
-										data-export-swatch
-										className="size-2.5 shrink-0 rounded-xs border-2"
-										style={{
-											borderColor: entry.colour,
-											backgroundColor: shown ? entry.colour : "transparent",
-										}}
-									/>
-								)}
-								<span
-									data-export-text
-									className={cn(
-										whole ? "min-w-0 break-words" : "truncate",
-										!shown && "text-muted-foreground line-through",
-									)}
-								>
-									{entry.label}
-								</span>
-								{share && (
-									<span
-										id={`${shareId}-${index}`}
-										aria-hidden
-										data-export-text
-										className="ms-auto tabular-nums"
-									>
-										{i18n.number(Math.max(0, total) / pieTotal, {
-											style: "percent",
-											maximumFractionDigits: 1,
-										})}
-									</span>
-								)}
-							</Button>
-						);
-					})}
-					{/* Always drawn, so the legend keeps its height when it shows. */}
-					<Button
-						variant="ghost"
-						size="xs"
-						inert={!anyHidden}
-						aria-hidden={!anyHidden}
-						className={cn(
-							!anyHidden && "invisible",
-							pie && "justify-self-start",
+					<div className="grid @max-lg/pie:grid-cols-2 @md:grid-cols-2 content-center items-center gap-x-8">
+						{sorted.map(({ entry, total }, index) =>
+							button(entry, total, index),
 						)}
-						onClick={showAll}
-					>
-						{t`Show all`}
-					</Button>
+						{/* Always drawn, so the legend keeps its height when it shows. */}
+						<Button
+							variant="ghost"
+							size="xs"
+							inert={!anyHidden}
+							aria-hidden={!anyHidden}
+							className={cn("justify-self-start", !anyHidden && "invisible")}
+							onClick={showAll}
+						>
+							{t`Show all`}
+						</Button>
+					</div>
+				</ScrollArea>
+			</div>
+		);
+
+	return (
+		<div className="flex min-h-0 flex-col gap-2">
+			{filterable && (
+				<div className="flex flex-wrap items-center gap-2">
+					<InputGroup className="h-7 w-70">
+						<InputGroupAddon>
+							<SearchIcon />
+						</InputGroupAddon>
+						<InputGroupInput
+							type="search"
+							value={filter}
+							onChange={(event) => changeFilter(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key !== "Escape" || !filter) return;
+								// Clears the text, not the dialog the chart may sit in.
+								event.preventDefault();
+								event.stopPropagation();
+								changeFilter("");
+							}}
+							placeholder={t`${plural(sorted.length, {
+								one: "Filter # entry",
+								other: "Filter # entries",
+							})}`}
+							aria-label={t`Filter the legend`}
+							className="text-sm [&::-webkit-search-cancel-button]:hidden"
+						/>
+						{filter && (
+							<InputGroupAddon align="inline-end">
+								<InputGroupButton
+									size="icon-xs"
+									aria-label={t`Clear the filter`}
+									onClick={() => changeFilter("")}
+								>
+									<XIcon />
+								</InputGroupButton>
+							</InputGroupAddon>
+						)}
+					</InputGroup>
+					{query && matching.length > 0 && (
+						<>
+							<span className="text-muted-foreground text-xs">
+								{t`${plural(matching.length, {
+									one: `# of ${sorted.length} matches`,
+									other: `# of ${sorted.length} match`,
+								})}`}
+							</span>
+							<Button
+								variant="ghost"
+								size="sm"
+								onClick={() => setHidden(ids.filter((id) => !matchIds.has(id)))}
+							>
+								{t`Show only these`}
+							</Button>
+							<Button
+								variant="ghost"
+								size="sm"
+								onClick={() => setHidden([...hidden, ...matchIds])}
+							>
+								{t`Hide these`}
+							</Button>
+						</>
+					)}
 				</div>
+			)}
+			<ScrollArea className={cn("flex min-h-0 flex-col", opened && "max-h-39")}>
+				<div
+					ref={grid}
+					className={cn(
+						"items-center gap-x-1",
+						columns === undefined ? "flex flex-wrap" : "grid",
+					)}
+					style={
+						columns === undefined
+							? undefined
+							: { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }
+					}
+				>
+					{listed.map(({ entry, total }, index) => button(entry, total, index))}
+					{cut && (
+						<Button
+							ref={more}
+							variant="link"
+							size="xs"
+							aria-expanded={false}
+							className="justify-self-start"
+							onClick={() => open(true)}
+						>
+							{t`+${matching.length - listed.length} more`}
+						</Button>
+					)}
+					{columns === undefined && anyHidden && showAllButton}
+				</div>
+				{matching.length === 0 && (
+					<p className="px-2 text-muted-foreground text-xs/6">
+						{t`No entry matches “${query}”`}
+					</p>
+				)}
 			</ScrollArea>
+			{columns !== undefined && (opened || anyHidden) && (
+				<div className="flex items-center gap-2">
+					{opened && (
+						<Button
+							variant="link"
+							size="xs"
+							aria-expanded
+							onClick={() => open(false)}
+						>
+							{t`Show fewer`}
+						</Button>
+					)}
+					{anyHidden && showAllButton}
+				</div>
+			)}
 		</div>
 	);
 });

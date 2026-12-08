@@ -9,7 +9,7 @@ import {
 	useState,
 } from "react";
 import { formatValue } from "@/components/chart/format";
-import { ChartLegend } from "@/components/chart/legend";
+import { ChartLegend, matchesFilter } from "@/components/chart/legend";
 import { ChartOverviewStrip } from "@/components/chart/overview-strip";
 import {
 	PART_OF_WHOLE,
@@ -116,6 +116,7 @@ function ChartLayout({
 	zeroRows = false,
 	caption,
 	whole = false,
+	exported = false,
 	...panel
 }: ChartProps) {
 	const { t, i18n } = useLingui();
@@ -123,6 +124,7 @@ function ChartLayout({
 	const hidden = useChartStore((state) => state.hidden);
 	const hovered = useChartStore((state) => state.hovered);
 	const highlighted = useChartStore((state) => state.highlighted);
+	const filter = useChartStore((state) => state.filter);
 	const hover = useChartStore((state) => state.hover);
 	const timeWindow = useChartStore((state) => state.window);
 	const home = useChartStore((state) => state.home);
@@ -200,8 +202,12 @@ function ChartLayout({
 				entries: facet.entries
 					.filter((entry) => !hidden.has(entryId(entry)))
 					.map((entry) => {
+						const bright =
+							lit === null
+								? canvas || matchesFilter(entry.label, filter)
+								: lit === entryId(entry);
 						const dim = (colour: string) =>
-							lit === null || lit === entryId(entry)
+							bright
 								? colour
 								: `color-mix(in srgb, ${colour} ${DIMMED_SHARE}, transparent)`;
 						const sliced = snapshots ? sliceEntry(entry, start, end) : entry;
@@ -212,7 +218,7 @@ function ChartLayout({
 						};
 					}),
 			})),
-		[panels, hidden, lit, snapshots, start, end],
+		[panels, hidden, lit, canvas, filter, snapshots, start, end],
 	);
 	// A pie's legend gives each entry's share of the window.
 	const legendEntries = useMemo(
@@ -486,7 +492,8 @@ function ChartLayout({
 				entries={entries}
 				pie={false}
 				dashes={type === "line"}
-				whole={whole}
+				width={room}
+				whole={exported}
 			/>
 		));
 
