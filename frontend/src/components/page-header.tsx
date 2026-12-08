@@ -21,7 +21,7 @@ export function PageHeader({ children }: { children: ReactNode }) {
 
 export function PageHeaderTitle({ children }: { children: ReactNode }) {
 	return (
-		<h1 className="me-auto font-heading text-2xl/9 font-semibold transition-all duration-200 group-data-[scrolled=true]/page-header:text-xl/8 motion-reduce:transition-none">
+		<h1 className="me-auto font-heading text-title font-semibold transition-all duration-200 group-data-[scrolled=true]/page-header:text-xl/8 motion-reduce:transition-none">
 			{children}
 		</h1>
 	);

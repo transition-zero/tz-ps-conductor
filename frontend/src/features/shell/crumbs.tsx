@@ -105,7 +105,7 @@ function Switcher({
 					onPointerEnter={onIntent}
 					onFocus={onIntent}
 					className={cn(
-						"flex h-8 min-w-0 items-center gap-1.5 rounded-lg ps-1.5 pe-1 text-foreground-secondary transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground",
+						"flex h-8 min-w-0 items-center gap-1.5 rounded-lg ps-1.5 pe-1 text-md text-foreground-secondary transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground",
 						className,
 					)}
 				>
@@ -662,7 +662,7 @@ export function VersionBadge({
 			}
 			container={container}
 			className={cn(
-				"ms-1.5 h-7 shrink-0 ps-2.5 pe-2 font-medium",
+				"ms-1.5 h-7 shrink-0 rounded-md ps-2.5 pe-2 font-medium",
 				stale
 					? "border border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/20 hover:text-destructive aria-expanded:bg-destructive/20 aria-expanded:text-destructive"
 					: count > 0
