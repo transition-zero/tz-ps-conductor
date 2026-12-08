@@ -52,10 +52,8 @@ _PART = re.compile(
 _EVERYONES = {"Generator", "AsyncGenerator"}
 
 _WAREHOUSE = "libs/tz_ps_datawarehouse/src/tz_ps_datawarehouse/adapters/outbound"
-_HTTP = "libs/tz_ps_http/src/tz_ps_http"
 _STORED_COLUMN = "the run values column, which an older app must still read"
 _FROZEN = "a migration never changes"
-_HELP = "help text that names an example"
 _SHARED_GLYPH = "a glyph every framework shares"
 
 # By file, the one word or phrase that may stay, and why. The rest of its text is scanned.
@@ -77,13 +75,6 @@ _ALLOWED: dict[str, dict[str, str]] = {
         "generator": _SHARED_GLYPH,
         "storage_unit": _SHARED_GLYPH,
         "carrier": _SHARED_GLYPH,
-    },
-    "libs/tz_ps_expressions/src/tz_ps_expressions/_generated/functions.json": {
-        "generators for PyPSA": _HELP
-    },
-    f"{_HTTP}/routes.py": {
-        "buses.x": _HELP,
-        "links.bus": _HELP,
     },
 }
 
@@ -285,11 +276,11 @@ def test_the_scan_reads_a_file_s_name(tmp_path: Path) -> None:
 def test_an_allowed_phrase_leaves_the_rest_of_its_text_scanned() -> None:
     text = "such as PyPSA's `solver`. Skip this for Calliope."
 
-    assert _find_in_text(text, {"such as PyPSA's": _HELP}) == {"Calliope"}
+    assert _find_in_text(text, {"such as PyPSA's": "a test"}) == {"Calliope"}
 
 
 def test_an_allowed_phrase_leaves_the_rest_of_a_code_string_scanned() -> None:
-    assert _find_in_text("links.bus,Generator", {"links.bus": _HELP}) == {"generator"}
+    assert _find_in_text("links.bus,Generator", {"links.bus": "a test"}) == {"generator"}
 
 
 def test_the_scan_reads_json_keys_and_values(tmp_path: Path) -> None:
@@ -302,4 +293,4 @@ def test_the_scan_reads_json_keys_and_values(tmp_path: Path) -> None:
 def test_an_allowed_phrase_in_backticks_leaves_the_next_ones_scanned() -> None:
     text = "``Generator.p_nom``, or ``bus``"
 
-    assert _find_in_text(text, {"Generator.p_nom": _HELP}) == {"bus"}
+    assert _find_in_text(text, {"Generator.p_nom": "a test"}) == {"bus"}
