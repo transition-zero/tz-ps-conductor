@@ -167,8 +167,24 @@ class ExpressionAggregate:
     cells: AggregateCells
 
 
+SeriesAggregatesWriter: TypeAlias = Callable[..., bool]
+"""The statement that groups one stored version's values, which a backend calls with its
+own partitions, the file to write and its own limits. A caller holds one only to pass it
+back, and it answers False where it could not group them."""
+
+VersionAggregatesWriter: TypeAlias = Callable[
+    [NetworkKey, VersionId, SeriesAggregatesWriter | None], bool
+]
+
+
 def _stop_nothing() -> None:
     return None
+
+
+def _write_no_version_aggregates(
+    key: NetworkKey, version_id: VersionId, writer: SeriesAggregatesWriter | None
+) -> bool:
+    return False
 
 
 async def _stop_nothing_async() -> None:
@@ -184,6 +200,12 @@ class Warehouse:
     stop: Callable[[], None] = _stop_nothing
     """Ends what the backend started for this warehouse, such as a connection pool. Never
     raises; no call to either half may follow it."""
+    write_missing_version_aggregates: VersionAggregatesWriter = _write_no_version_aggregates
+    """Works out each series aggregate of one stored version and stores it, where the
+    version holds none, and answers True where it did. It records a version whose values
+    it could not group as tried, so a second call answers False for that version too.
+    False where the backend keeps no aggregates of its own, which is every backend but
+    git."""
 
 
 @dataclass(frozen=True)

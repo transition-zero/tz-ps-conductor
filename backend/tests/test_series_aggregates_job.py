@@ -1,0 +1,179 @@
+"""The second job of the tidy-up provider, over the current version of each network. A
+version saved before #2820 holds no file of its series aggregates, so a read that asks for
+one groups every stored value; the job works that file out and stores it behind the
+version."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from tz_ps_datawarehouse import SeriesAggregatesWriter, WarehouseKind
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _series_aggregates
+from tz_ps_models import NetworkKey, SeriesAggregate, VersionId
+
+# Discovery is off in the test process, so without this import the framework is registered
+# only if another test imported it first.
+from tz_ps_pypsa import PyPSAFramework  # noqa: F401
+
+from tz_ps_conductor.dependencies import (
+    ENV_VAR,
+    clear_dependencies,
+    get_series_staging_space,
+    get_warehouse,
+)
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project, ProjectFactory
+from tz_ps_conductor.query_answers import SERIES_AGGREGATES_JOB, QueryAnswers, TidyUpPace
+
+FRAMEWORK = "pypsa"
+KEY = NetworkKey(project="acme", name="baseline")
+
+LONG = 600
+"""Past the 512 values a stored version keeps in its document, so the version holds its
+series as parquet, which is what a stored aggregate answers for."""
+
+
+@pytest.fixture
+def git_storage(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Named, rather than left to the default: only a git warehouse keeps a file of its
+    own aggregates."""
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"warehouse_kind": WarehouseKind.GIT}}))
+    clear_dependencies()
+
+
+@pytest.fixture
+def projects(git_storage: None) -> ProjectFactory:
+    Project.create(KEY.project)
+    return Project.build_factory(get_warehouse(), get_series_staging_space())
+
+
+@pytest.fixture
+def unversioned_projects(unversioned: None) -> ProjectFactory:
+    Project.create(KEY.project)
+    return Project.build_factory(get_warehouse(), get_series_staging_space())
+
+
+def _sleep_nothing(seconds: float) -> None:
+    return None
+
+
+def _build_job(
+    projects: ProjectFactory, aggregates_writer: SeriesAggregatesWriter | None = None
+) -> QueryAnswers:
+    return QueryAnswers(projects, TidyUpPace(sleep=_sleep_nothing), aggregates_writer)
+
+
+def _a_writer_that_fails(*given: object) -> bool:
+    """``write_stored_aggregates`` where the statement could not group the values, which
+    its contract answers False for."""
+    return False
+
+
+def _refuse_the_query(*given: object, **named: object) -> dict[object, object]:
+    raise AssertionError("the read grouped the stored values")
+
+
+def _create_a_network_with_series(projects: ProjectFactory) -> NetworkKey:
+    network = Network(name=KEY.name, framework=FRAMEWORK)
+    network.timesteps = [f"t{step}" for step in range(LONG)]
+    network.add_component("Bus", "b0")
+    network.add_component("Load", "city", bus="b0", p_set=[float(step) for step in range(LONG)])
+    projects.get(KEY.project).save_network(network, title="a version")
+    return KEY
+
+
+def _create_a_network_saved_before_the_means_file(projects: ProjectFactory) -> NetworkKey:
+    """The save of a release before #2820, which wrote no aggregates file into the
+    version's commit."""
+    with pytest.MonkeyPatch.context() as before_the_means_file:
+        before_the_means_file.setattr(_git, "write_stored_aggregates", _a_writer_that_fails)
+        return _create_a_network_with_series(projects)
+
+
+def _save_the_network_again(projects: ProjectFactory) -> None:
+    project = projects.get(KEY.project)
+    network = project.get_network(KEY.name)
+    network.add_component("Bus", "b1")
+    project.save_network_version(network, title="a second version")
+
+
+def _read_current_version_id(projects: ProjectFactory) -> VersionId:
+    return projects.get(KEY.project).get_network_record(KEY.name).version.version_id
+
+
+def _the_map_read_runs_no_aggregate_query(key: NetworkKey, version_id: VersionId) -> bool:
+    """The read `GET …/components:columns` makes for its `aggregate`, with the query over
+    the stored values refused: it answers only from the file the job stored."""
+    with pytest.MonkeyPatch.context() as no_query:
+        no_query.setattr(_series_aggregates, "_read_parquet_aggregates", _refuse_the_query)
+        found = get_warehouse().networks.read_series_aggregates(
+            key, [SeriesAggregate.MEAN], version_id=version_id
+        )
+    return found.aggregates != {}
+
+
+def test_a_part_writes_the_aggregates_a_current_version_lacks(projects: ProjectFactory) -> None:
+    """The version is read after a second save, because that is where the file the job
+    stored is read: while the version is the current one, the warehouse answers the Map
+    from the copy it keeps outside git."""
+    # Arrange
+    key = _create_a_network_saved_before_the_means_file(projects)
+    filled = _read_current_version_id(projects)
+
+    # Act
+    assert _build_job(projects).run_scheduled_job(SERIES_AGGREGATES_JOB) is True
+
+    # Assert
+    _save_the_network_again(projects)
+    assert _the_map_read_runs_no_aggregate_query(key, filled)
+
+
+def test_a_part_answers_false_once_every_current_version_has_them(
+    projects: ProjectFactory,
+) -> None:
+    # Arrange
+    _create_a_network_with_series(projects)
+    job = _build_job(projects)
+
+    # Act, Assert
+    assert job.run_scheduled_job(SERIES_AGGREGATES_JOB) is False
+
+
+def test_a_version_the_statement_cannot_group_is_not_tried_again(
+    projects: ProjectFactory,
+) -> None:
+    """The part that could not group the values records the version as tried, so the next
+    firing, which walks the networks again, leaves it alone."""
+    # Arrange
+    _create_a_network_saved_before_the_means_file(projects)
+
+    # Act
+    assert (
+        _build_job(projects, _a_writer_that_fails).run_scheduled_job(SERIES_AGGREGATES_JOB) is True
+    )
+
+    # Assert
+    assert _build_job(projects).run_scheduled_job(SERIES_AGGREGATES_JOB) is False
+
+
+def test_a_part_answers_false_once_the_firing_has_spent_its_time(
+    projects: ProjectFactory,
+) -> None:
+    # Arrange
+    _create_a_network_saved_before_the_means_file(projects)
+    job = QueryAnswers(projects, TidyUpPace(firing_seconds=0.0, sleep=_sleep_nothing))
+
+    # Act, Assert
+    assert job.run_scheduled_job(SERIES_AGGREGATES_JOB) is False
+
+
+def test_a_part_answers_false_on_a_warehouse_that_keeps_no_aggregates(
+    unversioned_projects: ProjectFactory,
+) -> None:
+    """A backend that keeps no file of its own has nothing for the job to fill in."""
+    # Arrange
+    _create_a_network_with_series(unversioned_projects)
+
+    # Act, Assert
+    assert _build_job(unversioned_projects).run_scheduled_job(SERIES_AGGREGATES_JOB) is False

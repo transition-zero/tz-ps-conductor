@@ -1,5 +1,6 @@
-"""The job that fills the store of value-query answers ahead of the user, so a page load
-finds a saved panel's answer already there."""
+"""The two jobs that fill in ahead of the user what a page load would otherwise work out:
+the store of value-query answers, and the file of series aggregates a version saved before
+#2820 holds none of."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Final
 
+from tz_ps_datawarehouse import SeriesAggregatesWriter
 from tz_ps_models import NetworkKey, NetworkRecord, Panel, ValueQuery, VersionId
 from tz_ps_models.grouped_values import build_value_query
 from tz_ps_models.query_answers import hash_value_query, is_storable_answer
@@ -60,11 +62,18 @@ class MissingAnswer:
 class QueryAnswers:
     """``tz_ps_ports.ScheduledJobs`` over the panels of each network's first view."""
 
-    def __init__(self, projects: ProjectFactory, pace: TidyUpPace | None = None) -> None:
+    def __init__(
+        self,
+        projects: ProjectFactory,
+        pace: TidyUpPace | None = None,
+        aggregates_writer: SeriesAggregatesWriter | None = None,
+    ) -> None:
         self._projects = projects
         self._warehouse = projects.warehouse
         self._pace = TidyUpPace() if pace is None else pace
+        self._aggregates_writer = aggregates_writer
         self._missing: Iterator[MissingAnswer] | None = None
+        self._records: Iterator[NetworkRecord] | None = None
         self._firing_ends_at: float | None = None
 
     def list_scheduled_jobs(self) -> list[ScheduledJob]:
@@ -75,11 +84,42 @@ class QueryAnswers:
 
     def run_scheduled_job(self, name: str) -> bool:
         if name == SERIES_AGGREGATES_JOB:
-            return False
+            with set_log_context(job=SERIES_AGGREGATES_JOB):
+                return _PartOnItsOwnThread(self._pace, self._write_next_aggregates).run_part()
         if name != QUERY_ANSWERS_JOB:
             raise UnknownScheduledJobError(name)
         with set_log_context(job=QUERY_ANSWERS_JOB):
             return _PartOnItsOwnThread(self._pace, self._write_next_answer).run_part()
+
+    def _write_next_aggregates(self) -> bool:
+        if self._is_the_firing_spent():
+            return False
+        started_at = time.monotonic()
+        if not self._write_the_aggregates_of_the_next_version():
+            self._clear_the_firing()
+            return False
+        self._pace.sleep(self._pace.pause_multiple * (time.monotonic() - started_at))
+        return True
+
+    def _write_the_aggregates_of_the_next_version(self) -> bool:
+        """The walk keeps its place between the parts of one firing, as the walk over the
+        panels does."""
+        if self._records is None:
+            self._records = iterate_current_network_records(self._warehouse.projects)
+        return any(self._write_the_aggregates_of(record) for record in self._records)
+
+    def _write_the_aggregates_of(self, record: NetworkRecord) -> bool:
+        try:
+            return self._warehouse.write_missing_version_aggregates(
+                record.key, record.version.version_id, self._aggregates_writer
+            )
+        except Exception:
+            logger.warning(
+                "the series aggregates of network %r were not written",
+                record.key.name,
+                exc_info=True,
+            )
+            return False
 
     def _write_next_answer(self) -> bool:
         if self._is_the_firing_spent():
@@ -146,6 +186,7 @@ class QueryAnswers:
 
     def clear_the_walk(self) -> None:
         self._missing = None
+        self._records = None
 
     def _iterate_missing_answers(self) -> Iterator[MissingAnswer]:
         for record in iterate_current_network_records(self._warehouse.projects):
