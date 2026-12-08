@@ -643,11 +643,16 @@ export function DataGrid<TRow>({
 	useEffect(() => () => press.current?.end(), []);
 	// Marked as they arrive, as AG Grid can hand a click on after the press has ended.
 	const [fromOwnControl] = useState(() => new WeakSet<Event>());
+	// A click with no press, such as a screen reader's, has no `detail` and is never marked.
 	const markIfPressed = (event: {
-		nativeEvent: Event;
+		nativeEvent: MouseEvent;
 		target: EventTarget;
 	}) => {
-		if (press.current !== null && rowOf(event.target) === press.current.row)
+		if (
+			press.current !== null &&
+			event.nativeEvent.detail > 0 &&
+			rowOf(event.target) === press.current.row
+		)
 			fromOwnControl.add(event.nativeEvent);
 	};
 	const isFromOwnControl = (event: Event | null | undefined) =>

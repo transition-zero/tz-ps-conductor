@@ -728,6 +728,48 @@ test("just after a tap on a control in one row, a click with no press in another
 	);
 });
 
+test("just after a tap on a control, a click with no press in the same row opens it", async () => {
+	// Arrange
+	const onRowOpen = vi.fn();
+	const controlled: DataGridColumn<Plant>[] = [
+		{
+			field: "name",
+			headerName: "Name",
+			cellRenderer: ({ value }: { value: string }) => (
+				<span>
+					{value} <button type="button">{`Actions for ${value}`}</button>
+				</span>
+			),
+		},
+	];
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={controlled}
+			rows={PLANTS}
+			onRowOpen={onRowOpen}
+		/>,
+	);
+	const button = await screen.findByRole("button", {
+		name: "Actions for Tarifa",
+	});
+	await userEvent.pointer([
+		{ keys: "[TouchA>]", target: button },
+		{ keys: "[/TouchA]", target: button },
+	]);
+	const cell = button.closest<HTMLElement>("[role=gridcell]");
+	if (cell === null) throw new Error("the button is not in a cell");
+
+	// Act
+	fireEvent.click(cell);
+
+	// Assert
+	await waitFor(() =>
+		expect(onRowOpen).toHaveBeenCalledExactlyOnceWith(PLANTS[2]),
+	);
+});
+
 test("a click whose press began on a control in a cell does not open that cell's column, though the control moved before the release", async () => {
 	// Arrange
 	const onOpen = vi.fn();
