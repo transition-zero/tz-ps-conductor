@@ -461,6 +461,7 @@ export const MapLayers = memo(function MapLayers({
 								}
 								source="branches"
 								type="line"
+								beforeId={LAYER["transformer-symbols"]}
 								filter={["==", ["get", "direction"], direction]}
 								paint={{
 									"line-color": ink.halo,
@@ -498,6 +499,7 @@ export const MapLayers = memo(function MapLayers({
 					<Layer
 						id={LAYER["flow-arrows"]}
 						type="symbol"
+						beforeId={LAYER["bus-dots"]}
 						layout={{ ...arrowLayout, "icon-image": fill("arrow", ink.halo) }}
 						paint={{ "icon-opacity": FADE }}
 					/>

@@ -79,8 +79,9 @@ function arrowAt(
 export function withResults(given: Drawn, results: MapResults) {
 	const { branches, buses } = results;
 	const flows = branches?.flows ?? null;
-	// Parallel branches sit PARALLEL_GAP_PX apart for thin lines; spread them by the widest result.
-	const spread = ((flows ? FLOW_PX.max : RESULT_PX) + 2) / PARALLEL_GAP_PX;
+	// Parallel branches sit PARALLEL_GAP_PX apart for thin lines; spread them so the widest
+	// flows just touch and narrower ones keep a thin gap.
+	const spread = (flows ? FLOW_PX.max : RESULT_PX + 3) / PARALLEL_GAP_PX;
 	const apart = <F extends { properties: { offsetInPixels: number } }>(
 		each: F,
 	): F => ({
