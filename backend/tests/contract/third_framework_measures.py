@@ -421,6 +421,24 @@ def test_a_third_framework_groups_a_measure_by_an_attribute_its_components_inher
     assert zones == ["north"]
 
 
+def test_a_type_stored_in_another_casing_still_inherits(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    declared = _InheritingFramework("Generator").component_types
+    respelled = tuple(
+        held.model_copy(update={"name": held.name.upper()}) if held.name == "Generator" else held
+        for held in declared
+    )
+    monkeypatch.setattr(_InheritingFramework, "component_types", respelled)
+
+    # Act
+    zones = _group_by_zone(client, monkeypatch, "Generator", "withdrawal()")
+
+    # Assert
+    assert zones == ["north"]
+
+
 def test_a_type_that_inherits_leaves_a_measure_of_another_type_to_storage(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

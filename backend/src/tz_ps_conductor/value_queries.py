@@ -77,6 +77,7 @@ from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.grouped_values import GroupedValues
 from tz_ps_models.snapshot_weightings import OBJECTIVE_WEIGHTING
 
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.errors import (
     ConductorError,
     InvalidFormulaError,
@@ -717,7 +718,8 @@ def _is_read_by_step(measure: Measure, query: ValueQuery) -> bool:
 
 
 def _has_resolved_attributes(component_type: str, framework: str) -> bool:
-    declared = get_framework_or_fallback(framework).find_component_type(component_type)
+    spellings = ComponentTypeSpellings.build_for_framework(framework)
+    declared = spellings.find_declared_type(component_type)
     return declared is not None and declared.has_resolved_attributes
 
 
