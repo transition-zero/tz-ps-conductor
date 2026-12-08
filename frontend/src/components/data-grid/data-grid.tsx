@@ -627,6 +627,9 @@ export function DataGrid<TRow>({
 	}, [rowFilter]);
 
 	const root = useRef<HTMLDivElement | null>(null);
+	// A press on a cell's own control whose release lands elsewhere, such as when a
+	// refetch re-renders the cell mid-click, is clicked on the cell, not the control.
+	const pressedOwnControl = useRef(false);
 	const attach = range.attach;
 	const attachRoot = useCallback(
 		(element: HTMLDivElement | null) => {
@@ -819,9 +822,12 @@ export function DataGrid<TRow>({
 			data-grid=""
 			data-grid-scope={scope}
 			ref={attachRoot}
-			onPointerDownCapture={() =>
-				root.current?.removeAttribute("data-revealed")
-			}
+			onPointerDownCapture={(event) => {
+				root.current?.removeAttribute("data-revealed");
+				pressedOwnControl.current =
+					event.target instanceof Element &&
+					event.target.closest(OWN_CLICK) !== null;
+			}}
 			onBlurCapture={(event) => {
 				if (!event.currentTarget.contains(event.relatedTarget))
 					event.currentTarget.removeAttribute("data-revealed");
@@ -1027,6 +1033,7 @@ export function DataGrid<TRow>({
 								: undefined;
 						if (
 							data !== undefined &&
+							!pressedOwnControl.current &&
 							!(target instanceof Element && target.closest(OWN_CLICK)) &&
 							(colId == null || openerOf(colId) === undefined)
 						) {
@@ -1041,6 +1048,7 @@ export function DataGrid<TRow>({
 						!leaf?.openOnClick ||
 						data == null ||
 						click == null ||
+						pressedOwnControl.current ||
 						!isOpeningClick(click)
 					)
 						return;
