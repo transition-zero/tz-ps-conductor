@@ -42,3 +42,19 @@ test("@dnd-kit/dom is pinned to the release @dnd-kit/react is", () => {
 		manifest.dependencies["@dnd-kit/react"],
 	);
 });
+
+test("d3-hierarchy is pinned to the release @tanstack/charts depends on", () => {
+	const charts = JSON.parse(
+		readFileSync(
+			join(
+				import.meta.dirname,
+				"../node_modules/@tanstack/charts/package.json",
+			),
+			"utf8",
+		),
+	) as { dependencies: Record<string, string> };
+
+	expect(manifest.dependencies["d3-hierarchy"]).toBe(
+		charts.dependencies["d3-hierarchy"],
+	);
+});
