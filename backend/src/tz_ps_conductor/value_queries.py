@@ -542,10 +542,19 @@ count over time counts one cell for each timestep. A mean, a maximum and a minim
 number repeated are that number, so those three read the version's own series."""
 
 
+class _PlanChoice(NamedTuple):
+    plan: AggregatePlan | UnsupportedPart
+    declared: AggregatePlan | UnsupportedPart
+
+
 def _build_plan(
     expression: Expression, values: VersionValues, query: ValueQuery
 ) -> AggregatePlan | UnsupportedPart:
-    """The plan this request compiles to.
+    return _choose_plan(expression, values, query).plan
+
+
+def _choose_plan(expression: Expression, values: VersionValues, query: ValueQuery) -> _PlanChoice:
+    """The plan this request compiles to, and the plan of what each attribute may hold.
 
     A plan may read what the version holds rather than what each attribute may hold, so a
     leaf the version stores no series for is one number for each component. That short read
@@ -556,19 +565,20 @@ def _build_plan(
     reduction over time the request takes, which the value's own unit can decide.
     """
     declared = build_aggregate_plan(expression, values)
+    unchanged = _PlanChoice(declared, declared)
     if isinstance(declared, UnsupportedPart) or not declared.has_time:
-        return declared
+        return unchanged
     read = values.build_as_read()
     if not _can_read_shorter(declared, read):
-        return declared
+        return unchanged
     if _holds_a_reduction_that_counts_the_timesteps(expression, values.framework):
-        return declared
+        return unchanged
     if not _can_keep_time(declared, read) and not _is_answered_without_timesteps(query, declared):
-        return declared
+        return unchanged
     short = build_aggregate_plan(expression, read)
     if isinstance(short, UnsupportedPart) or not _can_take_short_plan(query, declared, short):
-        return declared
-    return short
+        return unchanged
+    return _PlanChoice(short, declared)
 
 
 def _can_read_shorter(plan: AggregatePlan, read: VersionValues) -> bool:
@@ -720,6 +730,9 @@ class _GroupedRead(NamedTuple):
     keyless_types: tuple[tuple[str, str], ...] = ()
     """For a count, each type that holds no key of the query, with its refusal, which
     stands only once a component of that type is counted."""
+    declared_time: ReducedTime | None = None
+    """The time the declared plan answers, where the plan read its time axis away. The short
+    read changes what is read, never what the answer says about time."""
 
 
 def _find_grouped_plan(
@@ -739,7 +752,8 @@ def _find_grouped_plan(
     caller that folds several rows into one group still answers the mean of their cells
     and the sign split of their values.
     """
-    plan = _build_plan(expression, values, query)
+    choice = _choose_plan(expression, values, query)
+    plan = choice.plan
     if isinstance(plan, UnsupportedPart) or plan.reduction is not None:
         return None
     keys = _list_keys(query)
@@ -775,7 +789,18 @@ def _find_grouped_plan(
         tuple(sorted(set(component_types))),
         tuple(str(combination[-1]) for combination in combinations) if is_count else (),
         tuple(keyless.items()),
+        _find_declared_time(choice, query),
     )
+
+
+def _find_declared_time(choice: _PlanChoice, query: ValueQuery) -> ReducedTime | None:
+    plan, declared = choice
+    if isinstance(plan, UnsupportedPart) or isinstance(declared, UnsupportedPart):
+        return None
+    if plan.has_time or not declared.has_time or query.aggregate is Aggregate.COUNT:
+        return None
+    over_time = _build_reduction_over_time(query, declared)
+    return ReducedTime(0, declared.timestep_count, over_time, None)
 
 
 def _find_statement_reduction(plan: AggregatePlan, query: ValueQuery) -> str | None:
@@ -956,6 +981,8 @@ def _read_grouped_plan(
         Weighting(plan.weighting_name, read.weighting) if has_time else None,
     )
     groups = build_grouped_values(cells, found.key_values, query, answered.build_pre_combined(read))
+    if found.declared_time is not None:
+        return groups._replace(time=found.declared_time), found.component_types, True
     if grouping.over_time is not None:
         groups = groups._replace(time=_build_reduced_time(plan, grouping.over_time))
     return groups, found.component_types, plan.has_time

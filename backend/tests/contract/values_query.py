@@ -2674,20 +2674,26 @@ def test_a_split_grid_of_two_keys_counts_each_column_twice(
     _assert_problem(split, 422, "query-too-large")
 
 
-def test_an_input_the_version_holds_no_series_for_reads_as_one_number(
-    inputs: TestClient,
+def test_an_input_the_version_holds_no_series_for_reads_one_number_but_answers_over_time(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The fixture stores a ``p_max_pu`` series and no ``marginal_cost`` series, although
-    the framework says both may vary over time. A read of the one it stores varies over
-    time, and a read of the other does not, so it reads one number for each component
-    rather than a row for each component and timestep."""
+    """The fixture stores no ``marginal_cost`` series, although the framework says it may
+    vary over time. Storage reads one number for each component rather than a row for each
+    component and timestep, but the answer says what the declared plan says: the value
+    varies over time, and the mean covers the four snapshots."""
+    # Arrange
+    body = {"expression": "Generator.marginal_cost", "group_by": ["carrier"]}
+    declared = _answer_on_the_declared_plan(inputs, body, monkeypatch)
+    answered = _record_statements(monkeypatch)
+
     # Act
-    stepped = _answer(inputs, {"expression": "Generator.p_max_pu", "group_by": ["carrier"]})
-    flat = _answer(inputs, {"expression": "Generator.marginal_cost", "group_by": ["carrier"]})
+    flat = _answer(inputs, body)
 
     # Assert
-    assert stepped["varies_over_time"] is True
-    assert flat["varies_over_time"] is False
+    assert not any(plan.has_time for plan in answered)
+    assert flat["varies_over_time"] is True
+    assert flat["time"] == declared["time"]
+    _assert_same_series(flat, declared)
 
 
 def test_an_answer_of_no_groups_still_counts_its_columns(
