@@ -26,7 +26,7 @@ import {
 	getListNetworkMethodsQueryOptions,
 	getListRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import {
 	holdHandover,
 	writeRefusal,
@@ -447,9 +447,11 @@ function OptionsForm({
 		);
 	};
 	// A live run a lost POST started is claimed as soon as the runs read anyway show
-	// it: Solve, which would claim it, is disabled while a run is live.
+	// it: Solve, which would claim it, is disabled while a run is live. An ended one is
+	// left for Solve to claim, but its fixes are cleared once, as they were chosen for it.
 	const shownRuns = runs.data;
 	const recentRuns = recent.data?.items;
+	const fixesCleared = useRef<string>(undefined);
 	useEffect(() => {
 		if (post.unconfirmed !== true || post.posting === true) return;
 		if (post.versionId === undefined) return;
@@ -458,8 +460,13 @@ function OptionsForm({
 			...(recentRuns ?? []),
 			...(shownRuns ?? []),
 		];
-		const lost = lostIn(seen.filter(isInFlight), post.versionId);
+		const lost = lostIn(seen, post.versionId);
 		if (lost === undefined) return;
+		if (!isInFlight(lost)) {
+			if (fixesCleared.current !== lost.id) clearFixes(lost.method);
+			fixesCleared.current = lost.id;
+			return;
+		}
 		post.key = crypto.randomUUID();
 		post.unconfirmed = false;
 		setAlert(undefined);

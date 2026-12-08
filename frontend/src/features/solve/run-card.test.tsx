@@ -1440,3 +1440,124 @@ test("a ticked run whose version cannot be read keeps its ticks among the chosen
 		"Optimise·HiGHS·Solve options:fix_optimal_capacities true",
 	);
 });
+
+test("a fix whose option defaults to ticked is named from the record though the run sent no ticks", async () => {
+	// Arrange
+	const [optimize, ...others] = METHODS as [RunMethod, ...RunMethod[]];
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimize,
+					options: [
+						...optimize.options,
+						option("fix_optimal_capacities", "boolean", {
+							default: true,
+							group: AFTER_THE_SOLVE,
+							writes_inputs: true,
+						}),
+					],
+				},
+				...others,
+			],
+		}),
+	);
+	versionBodies = {
+		id5: { metadata: { "fix_applied:fix_optimal_capacities": "capacities" } },
+	};
+	listed = [run("succeeded", { output_version_id: "id5", solve_params: {} })];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() =>
+		expect(optionsLine(card)).toBe(
+			"Optimise·HiGHS·Fix optimal capacities·Solve options: Defaults",
+		),
+	);
+});
+
+test("a record that is blank or runs over more than one line names no fix", async () => {
+	// Arrange
+	withFixTicks();
+	let read = false;
+	versionBodies = {
+		get id5() {
+			read = true;
+			return {
+				metadata: {
+					"fix_applied:fix_optimal_capacities": "   ",
+					"fix_applied:fix_optimal_dispatch": "dispatch\nand more",
+				},
+			};
+		},
+	};
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: {
+				fix_optimal_capacities: true,
+				fix_optimal_dispatch: true,
+			},
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() => expect(read).toBe(true));
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(await outcome.findByText("Results in")).toBeVisible();
+	expect(optionsLine(card)).toBe(
+		"Optimise·HiGHS·Solve options:fix_optimal_capacities truefix_optimal_dispatch true",
+	);
+});
+
+test("while the record is read, a ticked run shows neither its ticks as chosen options nor what its outcome wrote", async () => {
+	// Arrange
+	withFixTicks();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.get("*/projects/:project/networks/:name", async ({ request }) => {
+			if (new URL(request.url).searchParams.get("version") !== "id5") return;
+			await answered;
+			return HttpResponse.json(
+				getGetNetworkResponseMock({
+					project: "gb",
+					name: "zonal",
+					framework: "PyPSA",
+					version_id: "id5",
+					results_run_id: null,
+					metadata: { "fix_applied:fix_optimal_capacities": "capacities" },
+				}),
+			);
+		}),
+	);
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			solve_params: { fix_optimal_capacities: true },
+		}),
+	];
+	const card = await openCard();
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+
+	// Act
+	const pending = {
+		chip: card.queryByText("fix_optimal_capacities"),
+		results: outcome.queryByText(/^Results/),
+	};
+	await act(async () => answer());
+
+	// Assert
+	expect(pending).toEqual({ chip: null, results: null });
+	expect(await outcome.findByText("Results and fixed inputs in")).toBeVisible();
+	expect(optionsLine(card)).toBe(
+		"Optimise·HiGHS·Fix optimal capacities·Solve options: Defaults",
+	);
+});

@@ -218,7 +218,8 @@ export function chosenFixes(
 	params: Record<string, unknown>,
 ): SolveOption[] {
 	return (method?.options ?? []).filter(
-		(option) => option.writes_inputs && params[option.name] === true,
+		(option) =>
+			option.writes_inputs && (params[option.name] ?? option.default) === true,
 	);
 }
 

@@ -1773,3 +1773,34 @@ test("the page's fix ticks stay set when Save and solve is closed without solvin
 		panel.getByRole("checkbox", { name: "Fix optimal capacities" }),
 	).toBeChecked();
 });
+
+test("a ticked solve whose answer was lost clears its tick once its run is seen already succeeded, and the next Solve claims that run", async () => {
+	// Arrange
+	withFixTicks();
+	runsAnswer(() => HttpResponse.error());
+	const { panel, queryClient } = await openPage();
+	const dispatch = () =>
+		panel.getByRole("checkbox", { name: "Fix optimal dispatch" });
+	await userEvent.click(dispatch());
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await waitFor(() => expect(sent).toHaveLength(1));
+	await panel.findByRole("alert");
+
+	// Act
+	listed = [
+		runOn("r1", "succeeded", "id5", {
+			output_version_id: "id6",
+			solve_params: { fix_optimal_dispatch: true },
+		}),
+	];
+	await act(async () => queryClient.refetchQueries());
+
+	// Assert
+	await waitFor(() =>
+		expect(runRegion()).toHaveAccessibleDescription("Succeeded"),
+	);
+	await waitFor(() => expect(dispatch()).not.toBeChecked());
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await waitFor(() => expect(panel.queryByRole("alert")).toBeNull());
+	expect(sent).toHaveLength(1);
+});
