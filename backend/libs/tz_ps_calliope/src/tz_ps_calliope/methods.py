@@ -2,11 +2,13 @@ from typing import Final
 
 from tz_ps_models import HAS_RESULTS, MethodPrecondition, MethodWrites, RunMethod
 
-from tz_ps_calliope.solve_options import CALLIOPE_SOLVE_OPTIONS, OPERATE_SOLVE_OPTIONS
+from tz_ps_calliope.solve_options import (
+    CALLIOPE_SOLVE_OPTIONS,
+    FIX_OPTIMAL_CAPACITIES,
+    OPERATE_SOLVE_OPTIONS,
+)
 
 PLAN: Final = "plan"
-
-FIX_OPTIMAL_CAPACITIES: Final = "fix_optimal_capacities"
 
 OPERATE: Final = "operate"
 
@@ -40,6 +42,7 @@ CALLIOPE_METHODS: Final = (
         preconditions=(HAS_RESULTS,),
         writes=MethodWrites.INPUTS,
         has_objective=False,
+        is_offered=False,
     ),
     RunMethod(
         name=OPERATE,

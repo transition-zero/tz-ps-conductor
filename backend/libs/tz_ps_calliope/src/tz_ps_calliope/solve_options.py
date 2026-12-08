@@ -12,6 +12,7 @@ DEFAULT_BACKEND: Final = "highs"
 SOLVER_OPTIONS: Final = "solver_options"
 WINDOW: Final = "window"
 HORIZON: Final = "horizon"
+FIX_OPTIMAL_CAPACITIES: Final = "fix_optimal_capacities"
 ACCEPTED_BACKENDS: Final = (DEFAULT_BACKEND,)
 
 # A closed set: an unknown key fails the run rather than being ignored, so a
@@ -51,50 +52,64 @@ ACCEPTED_SOLVER_OPTIONS: Final = (
 )
 
 _CALLIOPE_GROUP = SolveOptionGroup(slug="calliope", label="Calliope")
+_AFTER_SOLVE_GROUP = SolveOptionGroup(slug="after-solve", label="After the solve")
+
+_SHARED_OPTIONS: Final = (
+    SolveOption(
+        name=BACKEND,
+        group=_CALLIOPE_GROUP,
+        label="Backend",
+        value_type=SolveOptionType.STRING,
+        default=DEFAULT_BACKEND,
+        description="The backend Calliope builds the optimisation problem on. Only HiGHS "
+        "is accepted.",
+        allowed_values=ACCEPTED_BACKENDS,
+    ),
+    SolveOption(
+        name=SOLVER_OPTIONS,
+        group=_CALLIOPE_GROUP,
+        label="Solver options",
+        value_type=SolveOptionType.MAPPING,
+        description="Further solver options, under the solver's own names, passed on as "
+        "given. Only the options listed in allowed_keys are accepted.",
+        allowed_keys=ACCEPTED_SOLVER_OPTIONS,
+    ),
+    SolveOption(
+        name="zero_threshold",
+        group=_CALLIOPE_GROUP,
+        label="Zero threshold",
+        value_type=SolveOptionType.NUMBER,
+        minimum=0,
+        description="Result values smaller than this are set to zero, as optimisation artefacts.",
+    ),
+    SolveOption(
+        name="postprocessing_active",
+        group=_CALLIOPE_GROUP,
+        label="Postprocessing",
+        value_type=SolveOptionType.BOOLEAN,
+        description="Whether Calliope runs its postprocessing after the solve.",
+    ),
+)
 
 CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
     options=(
+        *_SHARED_OPTIONS,
         SolveOption(
-            name=BACKEND,
-            group=_CALLIOPE_GROUP,
-            label="Backend",
-            value_type=SolveOptionType.STRING,
-            default=DEFAULT_BACKEND,
-            description="The backend Calliope builds the optimisation problem on. Only HiGHS "
-            "is accepted.",
-            allowed_values=ACCEPTED_BACKENDS,
-        ),
-        SolveOption(
-            name=SOLVER_OPTIONS,
-            group=_CALLIOPE_GROUP,
-            label="Solver options",
-            value_type=SolveOptionType.MAPPING,
-            description="Further solver options, under the solver's own names, passed on as "
-            "given. Only the options listed in allowed_keys are accepted.",
-            allowed_keys=ACCEPTED_SOLVER_OPTIONS,
-        ),
-        SolveOption(
-            name="zero_threshold",
-            group=_CALLIOPE_GROUP,
-            label="Zero threshold",
-            value_type=SolveOptionType.NUMBER,
-            minimum=0,
-            description="Result values smaller than this are set to zero, as optimisation "
-            "artefacts.",
-        ),
-        SolveOption(
-            name="postprocessing_active",
-            group=_CALLIOPE_GROUP,
-            label="Postprocessing",
+            name=FIX_OPTIMAL_CAPACITIES,
+            group=_AFTER_SOLVE_GROUP,
+            label="Fix optimal capacities",
             value_type=SolveOptionType.BOOLEAN,
-            description="Whether Calliope runs its postprocessing after the solve.",
+            default=False,
+            description="Whether each capacity takes the optimum the plan found as both its "
+            "minimum and its maximum, on the version that holds the results, ready to operate.",
+            writes_inputs=True,
         ),
     )
 )
 
 OPERATE_SOLVE_OPTIONS: Final = SolveOptions(
     options=(
-        *CALLIOPE_SOLVE_OPTIONS.options,
+        *_SHARED_OPTIONS,
         SolveOption(
             name=WINDOW,
             group=_CALLIOPE_GROUP,

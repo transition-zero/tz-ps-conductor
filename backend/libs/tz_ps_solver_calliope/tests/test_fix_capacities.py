@@ -4,7 +4,14 @@ import json
 from typing import Any
 
 import pytest
-from tz_ps_models import OBJECTIVE, FailureReason, NetworkModel, NetworkStatus
+from tz_ps_calliope.run_warnings import CAPACITIES_NOT_FIXED
+from tz_ps_models import (
+    OBJECTIVE,
+    FailureReason,
+    NetworkModel,
+    NetworkStatus,
+    build_fix_applied_key,
+)
 from tz_ps_ports import ObjectNotFoundError, SolveError, SolverDependencies
 from tz_ps_solver_calliope import CalliopeSolver
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -97,3 +104,162 @@ def test_a_bound_no_component_names_takes_the_fewest_dimensions_that_hold_the_op
         "flow_cap_min[carriers=heat]": [100.0],
         "flow_cap_max[carriers=heat]": [100.0],
     }
+
+
+def _read_topology(written: Any) -> dict[str, Any]:
+    with written.open_topology_for_read() as stream:
+        loaded: dict[str, Any] = json.loads(stream.read().decode("utf-8"))
+    return loaded
+
+
+def _read_constants(document: dict[str, Any], name: str) -> dict[str, float]:
+    return {
+        parameter["attribute"]: parameter["values"][0]
+        for parameter in document["parameters"]
+        if parameter["component_name"] == name and parameter["value_kind"] == "constant"
+    }
+
+
+def _hold_stale_capacity(model: NetworkModel) -> NetworkModel:
+    """As a version holding an earlier run's results does."""
+    document = model.model_dump(mode="json")
+    document["parameters"].append(
+        {
+            "component_type": "TechNode",
+            "component_name": "csp@region1_3",
+            "attribute": "flow_cap[carriers=power]",
+            "value_kind": "constant",
+            "values": [1.0],
+        }
+    )
+    return NetworkModel.model_validate(document)
+
+
+def test_a_ticked_plan_bounds_each_capacity_at_the_optimum_it_found_not_the_one_held(
+    load_calliope_fixture: Any, build_solve_request: Any
+) -> None:
+    # Arrange
+    model = _hold_stale_capacity(load_calliope_fixture("national_scale"))
+    request = build_solve_request(model, {FIX_CAPACITIES: True})
+    solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
+
+    # Act
+    written = solver.solve(request)
+
+    # Assert
+    document = _read_topology(written)
+    csp = _read_constants(document, "csp@region1_3")
+    optimum = csp["flow_cap[carriers=power]"]
+    assert optimum != 1.0
+    assert (csp["flow_cap_min"], csp["flow_cap_max"]) == (optimum, optimum)
+    assert document["metadata"][build_fix_applied_key(FIX_CAPACITIES)] == "capacities"
+    assert OBJECTIVE in document["metadata"]
+
+
+def test_an_unticked_plan_writes_no_bound_and_no_record_of_a_fix(
+    load_calliope_fixture: Any, build_solve_request: Any
+) -> None:
+    # Arrange
+    request = build_solve_request(load_calliope_fixture("national_scale"))
+    solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
+
+    # Act
+    written = solver.solve(request)
+
+    # Assert
+    document = _read_topology(written)
+    assert not [
+        parameter
+        for parameter in document["parameters"]
+        if parameter["attribute"].split("[")[0].endswith(("_min", "_max"))
+    ]
+    assert build_fix_applied_key(FIX_CAPACITIES) not in document["metadata"]
+
+
+def _build_unnamed_bound_plan() -> NetworkModel:
+    """Biogas and the heat demand sort before the turbine, so their bounds are worked out
+    before the turbine's ``flow_cap_max``, which names no carrier while the turbine's gas
+    and heat capacities differ, is refused."""
+    timesteps = ["2005-01-01 00:00", "2005-01-01 01:00"]
+    return NetworkModel.model_validate(
+        {
+            "name": "one-node",
+            "framework_name": "calliope",
+            "timesteps": timesteps,
+            "components": [
+                {"component_type": "Global", "name": "global"},
+                {"component_type": "Node", "name": "region1"},
+                {
+                    "component_type": "Tech",
+                    "name": "biogas",
+                    "base_tech": "supply",
+                    "carrier_out[carriers=gas]": True,
+                    "lifetime": 25.0,
+                    "cost_flow_cap[costs=monetary]": 1.0,
+                    "cost_interest_rate[costs=monetary]": 0.1,
+                },
+                {
+                    "component_type": "Tech",
+                    "name": "demand_heat",
+                    "base_tech": "demand",
+                    "carrier_in[carriers=heat]": True,
+                },
+                {
+                    "component_type": "Tech",
+                    "name": "turbine",
+                    "base_tech": "conversion",
+                    "carrier_in[carriers=gas]": True,
+                    "carrier_out[carriers=heat]": True,
+                    "flow_out_eff": 0.5,
+                    "flow_cap_max": 500.0,
+                    "lifetime": 25.0,
+                    "cost_flow_cap[costs=monetary]": 1.0,
+                    "cost_interest_rate[costs=monetary]": 0.1,
+                },
+                {
+                    "component_type": "TechNode",
+                    "name": "biogas@region1",
+                    "tech": "biogas",
+                    "node": "region1",
+                },
+                {
+                    "component_type": "TechNode",
+                    "name": "demand_heat@region1",
+                    "tech": "demand_heat",
+                    "node": "region1",
+                    "sink_use_equals": [10.0, 20.0],
+                },
+                {
+                    "component_type": "TechNode",
+                    "name": "turbine@region1",
+                    "tech": "turbine",
+                    "node": "region1",
+                },
+            ],
+        }
+    )
+
+
+def test_a_ticked_plan_that_cannot_name_a_bound_keeps_its_results_and_writes_no_bound(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    request = build_solve_request(_build_unnamed_bound_plan(), {FIX_CAPACITIES: True})
+    solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
+
+    # Act
+    written = solver.solve(request)
+
+    # Assert
+    document = _read_topology(written)
+    turbine = _read_constants(document, "turbine@region1")
+    assert turbine["flow_cap[carriers=gas]"] != turbine["flow_cap[carriers=heat]"]
+    assert not [
+        parameter
+        for parameter in document["parameters"]
+        if parameter["attribute"].split("[")[0].endswith(("_min", "_max"))
+    ]
+    metadata = document["metadata"]
+    assert build_fix_applied_key(FIX_CAPACITIES) not in metadata
+    assert "'turbine'" in metadata[CAPACITIES_NOT_FIXED]
+    assert OBJECTIVE in metadata

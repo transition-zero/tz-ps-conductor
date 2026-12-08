@@ -112,10 +112,16 @@ This reverses "Each method is its own run" in
 - `tz_ps_solver_pypsa`: the applied-fixes record (decision 18); a Process's `p_set` from its
   solved `p` (decision 17); the diff helpers from `_fix_methods.py` shared, and the fix run
   after `optimize`, with measures after it (decision 12).
-- `tz_ps_calliope`: the option on Plan only, `is_offered=False` on its fix method, and
-  Operate's options kept free of it.
+- `tz_ps_calliope`:
+  - the option on Plan only, `is_offered=False` on its fix method, and Operate's options
+    kept free of it;
+  - the `capacities-not-fixed` run warning, read from the metadata key
+    `capacities_not_fixed` (decision 14);
+  - the export leaves out an output series as it leaves out an output constant, so Operate
+    runs on a version that holds a plan's results.
 - `tz_ps_solver_calliope`:
-  - the fix taking optima from `placed.parameters`;
+  - the fix taking optima from `placed.parameters`, and leaving out a bound the version
+    already holds at the optimum, so a plan on fixed capacities records no fix;
   - the new option kept out of `Model.solve` (`parameters.py:50-61`);
   - a bound it cannot name becomes a warning (decision 14).
 - `tz_ps_http` and `contracts/`:

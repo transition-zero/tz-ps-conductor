@@ -1,12 +1,13 @@
-"""Calliope's fix_optimal_capacities: each capacity the results hold becomes its own minimum
-and maximum, written into the output handover."""
+"""Calliope's fix of optimal capacities: each capacity a plan found becomes its own minimum
+and maximum, written by a fix method of its own, or beside the results of the plan that
+ticked it."""
 
 from __future__ import annotations
 
 import itertools
 import math
 from collections import defaultdict
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Final
 
 from tz_ps_calliope.attribute_names import (
@@ -34,35 +35,74 @@ _Optima = dict[str, list[tuple[_Labels, float]]]
 """By capacity family, each labelled value the results hold."""
 
 
+class UnnamedBoundError(Exception):
+    """A tech names a bound by dimensions that cannot hold its optimal capacities apart."""
+
+
 def solve_fix(request: SolveRequest, limits: SolveLimits | None) -> None:
     """The handover holds only the bounds the fix wrote, because the warehouse lays them
     over the parent version."""
     validate_run_parameters(request.params, request.method)
     document = read_input_document(request.input_handover)
+    held = (
+        SolvedParameter(component.component_type, component.name, parameter)
+        for component in document.model.components
+        for parameter in component.parameters
+    )
+    try:
+        bounds = build_fixed_bounds(document.model, held)
+    except UnnamedBoundError as refused:
+        raise SolveError(FailureReason.INVALID, detail=str(refused)) from refused
     output = build_output_document(
         framework_name=document.model.framework_name,
         metadata={},
         timesteps=document.timesteps,
-        parameters=list(_iterate_fixed_bounds(document.model)),
+        parameters=bounds,
     )
     write_output_handover(request.output_handover, SolvedNetwork(output, ()), limits)
 
 
-def _iterate_fixed_bounds(model: NetworkModel) -> Iterator[SolvedParameter]:
+def build_fixed_bounds(
+    model: NetworkModel, optima: Iterable[SolvedParameter], *, is_changed_only: bool = False
+) -> list[SolvedParameter]:
+    """The bounds that fix each capacity of ``model`` at the constant output ``optima``
+    holds for it, all worked out before any is answered, so a refusal answers none. With
+    ``is_changed_only``, a bound ``model`` already holds at that value is left out. Raises
+    UnnamedBoundError."""
+    by_component: defaultdict[tuple[str, str], list[Parameter]] = defaultdict(list)
+    for solved in optima:
+        by_component[(solved.component_type, solved.component_name)].append(solved.parameter)
     by_tech: defaultdict[str, list[tuple[CapacityHolder, _Optima]]] = defaultdict(list)
     for holder in list_capacity_holders(model):
-        by_tech[holder.tech.name].append((holder, _read_optima(model, holder)))
+        key = (holder.component.component_type, holder.component.name)
+        by_tech[holder.tech.name].append((holder, _read_optima(model, holder, by_component[key])))
+    bounds: list[SolvedParameter] = []
     for tech, held in sorted(by_tech.items()):
         for family in CAPACITY_FAMILIES:
-            optima = [(holder, found[family]) for holder, found in held if found.get(family)]
-            if optima:
-                yield from _iterate_family_bounds(tech, family, optima)
+            found = [(holder, values[family]) for holder, values in held if values.get(family)]
+            if found:
+                bounds.extend(
+                    SolvedParameter(
+                        holder.component.component_type,
+                        holder.component.name,
+                        Parameter(
+                            attribute=build_attribute_name(name, dict(labels)),
+                            value_kind=ValueKind.CONSTANT,
+                            values=(value,),
+                        ),
+                    )
+                    for holder, name, labels, value in _iterate_family_bounds(tech, family, found)
+                    if not is_changed_only or not _is_held(holder, name, labels, value)
+                )
+    return bounds
 
 
-def _read_optima(model: NetworkModel, holder: CapacityHolder) -> _Optima:
+def _read_optima(
+    model: NetworkModel, holder: CapacityHolder, parameters: Sequence[Parameter]
+) -> _Optima:
     declared = model.find_component_type(holder.component.component_type)
     optima: _Optima = defaultdict(list)
-    for parameter in holder.component.parameters:
+    for parameter in parameters:
         if parameter.value_kind is not ValueKind.CONSTANT or declared is None:
             continue
         if not declared.is_output_attribute(parameter.attribute):
@@ -79,7 +119,7 @@ def _read_optima(model: NetworkModel, holder: CapacityHolder) -> _Optima:
 
 def _iterate_family_bounds(
     tech: str, family: str, optima: Sequence[tuple[CapacityHolder, list[tuple[_Labels, float]]]]
-) -> Iterator[SolvedParameter]:
+) -> Iterator[tuple[CapacityHolder, str, _Labels, float]]:
     holders = [holder for holder, _ in optima]
     held = {bound: _find_held_dimensions(holders, f"{family}_{bound}") for bound in _BOUNDS}
     for bound in _BOUNDS:
@@ -88,15 +128,15 @@ def _iterate_family_bounds(
         dimensions = _get_bound_dimensions(tech, name, named, [values for _, values in optima])
         for holder, values in optima:
             for labels, value in _build_projection(values, dimensions).items():
-                yield SolvedParameter(
-                    holder.component.component_type,
-                    holder.component.name,
-                    Parameter(
-                        attribute=build_attribute_name(name, dict(labels)),
-                        value_kind=ValueKind.CONSTANT,
-                        values=(value,),
-                    ),
-                )
+                yield holder, name, labels, value
+
+
+def _is_held(holder: CapacityHolder, name: str, labels: _Labels, value: float) -> bool:
+    found = holder.find_value(name, dict(labels))
+    try:
+        return found is not None and float(found) == value
+    except (TypeError, ValueError):
+        return False
 
 
 def _find_held_dimensions(holders: Sequence[CapacityHolder], name: str) -> frozenset[str] | None:
@@ -122,10 +162,9 @@ def _get_bound_dimensions(
     chosen = next((candidate for candidate in candidates if _is_enough(candidate, optima)), None)
     if chosen is None:
         phrase = _build_dimension_phrase(named or frozenset())
-        raise SolveError(
-            FailureReason.INVALID,
-            detail=f"tech {tech!r} names {name} by {phrase}, which cannot hold its optimal "
-            "capacities apart; name it by the dimensions they differ in first",
+        raise UnnamedBoundError(
+            f"tech {tech!r} names {name} by {phrase}, which cannot hold its optimal "
+            "capacities apart; name it by the dimensions they differ in first"
         )
     return chosen
 

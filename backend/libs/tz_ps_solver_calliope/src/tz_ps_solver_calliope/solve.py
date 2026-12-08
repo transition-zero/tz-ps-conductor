@@ -6,7 +6,8 @@ import itertools
 import logging
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
 import calliope.model
@@ -16,6 +17,8 @@ from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_mode
 from tz_ps_calliope.methods import CALLIOPE_METHODS, OPERATE
 from tz_ps_calliope.registry import load_registry
 from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME, list_network_problems
+from tz_ps_calliope.run_warnings import CAPACITIES_NOT_FIXED
+from tz_ps_calliope.solve_options import FIX_OPTIMAL_CAPACITIES
 from tz_ps_files_calliope.calliope_model import build_calliope_model
 from tz_ps_files_calliope.constraint_refusals import UnresolvedConstraintsError
 from tz_ps_files_calliope.custom_constraints import (
@@ -24,7 +27,16 @@ from tz_ps_files_calliope.custom_constraints import (
     build_constraint_data,
     build_constraint_math,
 )
-from tz_ps_models import HAS_RESULTS, OBJECTIVE, SOLVE_TIME, FailureReason, NetworkModel
+from tz_ps_models import (
+    HAS_RESULTS,
+    OBJECTIVE,
+    SOLVE_TIME,
+    FailureReason,
+    LogLine,
+    LogSource,
+    NetworkModel,
+    build_fix_applied_key,
+)
 from tz_ps_ports import MeasuresRequest, NetworkHandover, SolveError, SolveLimits, SolveRequest
 from tz_ps_solver_support import (
     SolvedNetwork,
@@ -38,6 +50,7 @@ from tz_ps_solver_support import (
 )
 
 from tz_ps_solver_calliope._constraint_values import build_constraint_values
+from tz_ps_solver_calliope._fix_capacities import UnnamedBoundError, build_fixed_bounds
 from tz_ps_solver_calliope._measures import (
     SolvedOutputs,
     build_measure_values,
@@ -71,6 +84,12 @@ class _Solved:
     seconds: float
     constraints: tuple[SolvedConstraint, ...]
     timesteps: pd.Index
+
+
+@dataclass(frozen=True)
+class _FixedCapacities:
+    bounds: tuple[SolvedParameter, ...] = ()
+    metadata: dict[str, str] = field(default_factory=dict)
 
 
 class _WindowNotOptimalError(Exception):
@@ -120,6 +139,11 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
         solved.seconds,
     )
     placed = place_outputs(solved.results, document.model)
+    fixed = (
+        _fix_capacities(request, document.model, placed.parameters)
+        if parameters.fixes_capacities
+        else _FixedCapacities()
+    )
     output = build_output_document(
         framework_name=document.model.framework_name,
         metadata={
@@ -127,9 +151,10 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
             SOLVE_TIME: solved.seconds,
             **placed.metadata,
             **build_constraint_metadata(solved.constraints),
+            **fixed.metadata,
         },
         timesteps=document.timesteps,
-        parameters=placed.parameters,
+        parameters=[*placed.parameters, *fixed.bounds],
     )
     solved_network = SolvedNetwork(output, tuple(placed.frames))
     if request.output_handover.run_values is not None:
@@ -154,6 +179,28 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
             solved_network, run_values=run_values, measures=list_measure_names()
         )
     write_output_handover(request.output_handover, solved_network, limits)
+
+
+def _fix_capacities(
+    request: SolveRequest, model: NetworkModel, optima: Sequence[SolvedParameter]
+) -> _FixedCapacities:
+    """From this plan's optima, never the results the version holds. A bound the fix cannot
+    name keeps the plan's results and fixes nothing, so a long solve is not lost."""
+    _write_log(request, f"Running {FIX_OPTIMAL_CAPACITIES}()")
+    try:
+        bounds = build_fixed_bounds(model, optima, is_changed_only=True)
+    except UnnamedBoundError as refused:
+        _write_log(request, f"{FIX_OPTIMAL_CAPACITIES}() fixed nothing: {refused}")
+        return _FixedCapacities(metadata={CAPACITIES_NOT_FIXED: str(refused)})
+    if not bounds:
+        return _FixedCapacities()
+    return _FixedCapacities(
+        tuple(bounds), {build_fix_applied_key(FIX_OPTIMAL_CAPACITIES): "capacities"}
+    )
+
+
+def _write_log(request: SolveRequest, text: str) -> None:
+    request.log.write([LogLine(at=datetime.now(UTC), source=LogSource.CONDUCTOR, text=text)])
 
 
 def write_measures_of_solved(request: MeasuresRequest, limits: SolveLimits | None) -> None:

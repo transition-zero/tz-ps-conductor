@@ -107,11 +107,18 @@ Feature: Choosing how a run is solved
       | fix_optimal_dispatch       | after-solve | After the solve |
 
   @calliope
-  Scenario: Each Calliope option is listed under the one Calliope group
+  Scenario: Each Calliope option is listed under the Calliope group, and the capacities fix after the solve
     Given a running API against an empty warehouse
     When the solve options of framework "calliope" are read
     Then the API answers 200
-    And every option is grouped under "calliope" labelled "Calliope"
+    And option "fix_optimal_capacities" is a boolean defaulting to false
+    And the options are grouped as follows
+      | name                   | slug        | label           |
+      | backend                | calliope    | Calliope        |
+      | solver_options         | calliope    | Calliope        |
+      | zero_threshold         | calliope    | Calliope        |
+      | postprocessing_active  | calliope    | Calliope        |
+      | fix_optimal_capacities | after-solve | After the solve |
 
   Scenario: The solve options are revalidated before reuse, and answer 304 while current
     Given a running API against an empty warehouse

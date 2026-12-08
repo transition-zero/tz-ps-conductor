@@ -1,4 +1,5 @@
-"""Calliope's fix_optimal_capacities and operate, through the real solver."""
+"""Calliope's fix_optimal_capacities, as a method of its own and as a tick on plan, and
+operate, through the real solver."""
 
 from __future__ import annotations
 
@@ -162,6 +163,12 @@ def _solved_from(network: Network) -> Network:
     the plan overwrote, where they are not."""
     project = Project.get("acme")
     return network if project.keeps_history else project.get_network("baseline")
+
+
+def _read_title(run: Run) -> str:
+    assert run.output_version_id is not None
+    record = Project.get("acme").get_network_record("baseline", version_id=run.output_version_id)
+    return record.version.title
 
 
 def _read(network: Network, component_type: str, name: str, attribute: str) -> Any:
@@ -339,3 +346,139 @@ def test_an_example_with_conversion_and_transmission_operates_once_its_capacitie
     # Assert
     assert isinstance(run.objective, float)
     assert run.objective > 0
+
+
+@pytest.mark.usefixtures("warehouse_kind")
+def test_a_ticked_plan_bounds_each_capacity_at_its_optimum_beside_the_results() -> None:
+    # Arrange
+    network = _save(_build_network())
+
+    # Act
+    run = _succeed(network.solve(params={FIX_CAPACITIES: True}))
+
+    # Assert
+    written = _written_by(run)
+    ccgt = _read(written, "TechNode", "ccgt@region1", "flow_cap[carriers=power]")
+    ac = _read(written, "Tech", "ac", "flow_cap[carriers=power,nodes=region1]")
+    assert 0 < ccgt < 30000.0
+    for bound in ("min", "max"):
+        assert _read(written, "TechNode", "ccgt@region1", f"flow_cap_{bound}") == ccgt
+        assert _read(written, "Tech", "ac", f"flow_cap_{bound}") == ac
+    assert written.has_results()
+    assert written.model.metadata[RESULTS_RUN_ID] == run.run_id
+
+
+def test_a_ticked_plan_s_version_is_titled_with_the_fix_it_applied() -> None:
+    # Arrange
+    network = _save(_build_network())
+
+    # Act
+    run = _succeed(network.solve(params={FIX_CAPACITIES: True}))
+
+    # Assert
+    assert _read_title(run) == "Plan run of v1, capacities fixed"
+
+
+def test_operate_runs_on_the_version_a_ticked_plan_wrote() -> None:
+    # Arrange
+    network = _save(_build_network())
+    planned = _written_by(_succeed(network.solve(params={FIX_CAPACITIES: True})))
+
+    # Act
+    run = _succeed(planned.solve(method=OPERATE, params=_ROLLING))
+
+    # Assert
+    assert isinstance(run.objective, float)
+    assert run.objective > 0
+
+
+def test_a_ticked_plan_on_capacities_already_fixed_reads_as_not_fixed() -> None:
+    # Arrange
+    network = _save(_build_fixed_network())
+
+    # Act
+    run = _succeed(network.solve(params={FIX_CAPACITIES: True}))
+
+    # Assert
+    assert _read_title(run) == "Plan run of v1"
+    assert _read(_written_by(run), "TechNode", "ccgt@region1", "flow_cap_min") == 3000.0
+
+
+def _build_unnamed_bound_network() -> Network:
+    """Biogas sorts before the turbine, so its bounds are worked out before the turbine's
+    ``flow_cap_max``, which names no carrier while the turbine's gas and heat capacities
+    differ, is refused."""
+    network = Network(name="baseline", framework=tz_ps_calliope.FRAMEWORK_NAME)
+    network.timesteps = _TIMESTEPS[:2]
+    invested = {
+        "lifetime": 25.0,
+        "cost_flow_cap[costs=monetary]": 1.0,
+        "cost_interest_rate[costs=monetary]": 0.1,
+    }
+    components: tuple[dict[str, Any], ...] = (
+        {"component_type": "Global", "name": "global"},
+        {"component_type": "Node", "name": "region1"},
+        {
+            "component_type": "Tech",
+            "name": "biogas",
+            "base_tech": "supply",
+            "carrier_out[carriers=gas]": True,
+            **invested,
+        },
+        {
+            "component_type": "Tech",
+            "name": "demand_heat",
+            "base_tech": "demand",
+            "carrier_in[carriers=heat]": True,
+        },
+        {
+            "component_type": "Tech",
+            "name": "turbine",
+            "base_tech": "conversion",
+            "carrier_in[carriers=gas]": True,
+            "carrier_out[carriers=heat]": True,
+            "flow_out_eff": 0.5,
+            "flow_cap_max": 500.0,
+            **invested,
+        },
+        {
+            "component_type": "TechNode",
+            "name": "biogas@region1",
+            "tech": "biogas",
+            "node": "region1",
+        },
+        {
+            "component_type": "TechNode",
+            "name": "demand_heat@region1",
+            "tech": "demand_heat",
+            "node": "region1",
+            "sink_use_equals": [10.0, 20.0],
+        },
+        {
+            "component_type": "TechNode",
+            "name": "turbine@region1",
+            "tech": "turbine",
+            "node": "region1",
+        },
+    )
+    for component in components:
+        body = dict(component)
+        network.add_component(body.pop("component_type"), body.pop("name"), **body)
+    return network
+
+
+def test_a_ticked_plan_that_cannot_name_a_bound_keeps_its_results_fixes_none_and_warns() -> None:
+    # Arrange
+    network = _save(_build_unnamed_bound_network())
+
+    # Act
+    run = _succeed(network.solve(params={FIX_CAPACITIES: True}))
+
+    # Assert
+    written = _written_by(run)
+    assert written.has_results()
+    assert _read(written, "TechNode", "biogas@region1", "flow_cap_min") is None
+    assert _read_title(run) == "Plan run of v1"
+    (warning,) = run.warnings
+    assert warning.type == "capacities-not-fixed"
+    assert "'turbine'" in warning.detail

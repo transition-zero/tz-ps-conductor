@@ -11,6 +11,7 @@ from tz_ps_calliope.solve_options import (
     ACCEPTED_SOLVER_OPTIONS,
     BACKEND,
     DEFAULT_BACKEND,
+    FIX_OPTIMAL_CAPACITIES,
     HORIZON,
     OPERATE_SOLVE_OPTIONS,
     SOLVER_OPTIONS,
@@ -21,6 +22,8 @@ from tz_ps_ports import SolveError
 
 _BUILD_OPERATE: frozenset[str] = frozenset({WINDOW, HORIZON})
 
+_NOT_SOLVE: frozenset[str] = frozenset({BACKEND, FIX_OPTIMAL_CAPACITIES, *_BUILD_OPERATE})
+
 
 @dataclass(frozen=True)
 class RunParameters:
@@ -29,6 +32,7 @@ class RunParameters:
     """Passed to ``Model.build`` as its ``operate`` configuration."""
     solve: dict[str, Any] = field(default_factory=dict)
     """Passed to ``Model.solve`` as keyword arguments; Calliope checks each value."""
+    fixes_capacities: bool = False
 
 
 def validate_run_parameters(params: Mapping[str, object], method: str) -> RunParameters:
@@ -53,11 +57,8 @@ def validate_run_parameters(params: Mapping[str, object], method: str) -> RunPar
     return RunParameters(
         backend=backend,
         operate=operate,
-        solve={
-            key: value
-            for key, value in params.items()
-            if key != BACKEND and key not in _BUILD_OPERATE
-        },
+        solve={key: value for key, value in params.items() if key not in _NOT_SOLVE},
+        fixes_capacities=params.get(FIX_OPTIMAL_CAPACITIES) is True,
     )
 
 

@@ -90,3 +90,27 @@ def test_shadow_prices_are_refused_as_an_unknown_run_parameter() -> None:
 
     assert raised.value.reason is FailureReason.SOLVER_ERROR
     assert "'shadow_prices'" in str(raised.value)
+
+
+def test_the_capacities_fix_is_kept_out_of_the_solve() -> None:
+    from tz_ps_solver_calliope.parameters import validate_run_parameters
+
+    # Act
+    parameters = validate_run_parameters(
+        {"fix_optimal_capacities": True, "zero_threshold": 1e-9}, "plan"
+    )
+
+    # Assert
+    assert parameters.solve == {"zero_threshold": 1e-9}
+    assert parameters.fixes_capacities is True
+
+
+def test_operate_refuses_the_capacities_fix_as_an_unknown_run_parameter() -> None:
+    from tz_ps_solver_calliope.parameters import validate_run_parameters
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        validate_run_parameters({"fix_optimal_capacities": True}, "operate")
+
+    # Assert
+    assert "'fix_optimal_capacities'" in str(raised.value)
