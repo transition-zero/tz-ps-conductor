@@ -280,6 +280,9 @@ function valueAxis(
 	} as const;
 }
 
+// TanStack draws ticks at 10px on a chart under 360px wide, else 11px.
+const tickFontSize = (input: PanelInput) => (input.width < 360 ? 10 : 11);
+
 function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 	const last = input.labels.length - 1;
 	return {
@@ -299,10 +302,10 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 					return value === 0 ? ("start" as const) : ("end" as const);
 				// The value axis leaves a band scale's first label room.
 				if (value === 0) return undefined;
-				// TanStack draws ticks at 10px on a chart under 360px wide, else 11px.
-				const fontSize = input.width < 360 ? 10 : 11;
 				const half =
-					(labelEms(shortLabel(input.labels[value] ?? "")) * fontSize) / 2;
+					(labelEms(shortLabel(input.labels[value] ?? "")) *
+						tickFontSize(input)) /
+					2;
 				const outerPadding = (BAND_PADDING * bandwidth) / (1 - BAND_PADDING);
 				return half > bandwidth / 2 + outerPadding + POSITION_LABEL_ROOM
 					? ("end" as const)
@@ -349,15 +352,20 @@ function shortLabel(label: string, maxEms = MAX_LABEL_EMS) {
 	return `${head}…${tail}`;
 }
 
-// Labels that would overlap level turn 45°, each ending under its bar, and are cut to
-// 110px, to the room left of their bar and to a strip of 40% of the chart's height.
-// Neighbours too close across their lines are thinned evenly, keeping both ends.
+// 1.25 is a label's line height, 10 the strip's gap under the plot, 4 the gap between turned lines.
 function slantedAxis(input: PanelInput) {
 	const count = input.labels.length;
-	const fontSize = input.width < 360 ? 10 : 11;
+	const fontSize = tickFontSize(input);
 	const step =
 		(input.width - MARGIN.left - MARGIN.right) / (count + BAND_PADDING);
 	const ems = input.labels.map((label) => labelEms(shortLabel(label)));
+	const last = ems[count - 1] ?? 0;
+	// positionAxis ends a long last label under its bar, so it reaches twice as far back.
+	if (
+		(last * fontSize) / 2 >
+		(step * (1 + BAND_PADDING)) / 2 + POSITION_LABEL_ROOM
+	)
+		ems[count - 1] = 2 * last;
 	const overlaps = ems.some(
 		(width, index) =>
 			index > 0 &&
@@ -377,7 +385,7 @@ function slantedAxis(input: PanelInput) {
 				Math.round((gap * (count - 1)) / gaps),
 			),
 			format: (position: number) => {
-				const centre = MARGIN.left + step * (position + BAND_PADDING + 0.4);
+				const centre = MARGIN.left + step * (position + (1 + BAND_PADDING) / 2);
 				const room = Math.min(cap, centre / Math.SQRT1_2 - line);
 				return shortLabel(input.labels[position] ?? "", room / fontSize);
 			},

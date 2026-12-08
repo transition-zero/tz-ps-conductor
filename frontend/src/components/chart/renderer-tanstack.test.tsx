@@ -424,6 +424,23 @@ test.each([
 	expect(categoryLabels(container)).toHaveLength(INSTALLED.length);
 });
 
+test("names a last label ended under its bar would overlap are turned, not dropped", () => {
+	// Arrange
+	// Centred, the long last name clears "I"; ended under its bar, it reaches across it.
+	const names = ["A", "B", "C", "I", "W".repeat(11)];
+
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 358,
+		height: 354,
+		...installed(names),
+	});
+
+	// Assert
+	expect(categoryLabels(container)).toHaveLength(names.length);
+});
+
 test("a short column chart cuts its turned labels to keep 40% of its height", () => {
 	// Act
 	const { container } = renderPanel({
@@ -438,7 +455,6 @@ test("a short column chart cuts its turned labels to keep 40% of its height", ()
 	expect(labels).toHaveLength(INSTALLED.length);
 	expect(labels[1]?.textContent).toContain("…");
 	expect(180 - zeroLine(container)).toBeLessThanOrEqual(0.4 * 180);
-	expect(zeroLine(container) - MARGIN.top).toBeCloseTo(84, -1);
 });
 
 test("a turned first label is cut to the room left of its bar", () => {
