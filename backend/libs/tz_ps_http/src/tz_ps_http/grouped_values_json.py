@@ -34,39 +34,39 @@ def serialize_grouped_values(grouped: GroupedValues) -> bytes:
     text = schemas.GroupedValues.model_validate(asdict(bare)).model_dump_json().encode()
     parts = text.split(_SERIES_SLOT)
     fills = [grouped.series, *(column.series for column in grouped.columns)]
-    assert len(parts) == len(fills) + 1, "one empty series list for each series to write"
+    assert len(parts) == len(fills) + 1, "one empty series list for each series to serialize"
     written = [parts[0]]
     for series, rest in zip(fills, parts[1:], strict=True):
-        written.extend((b'"series":', _write_series_list(series), rest))
+        written.extend((b'"series":', _serialize_series_list(series), rest))
     return b"".join(written)
 
 
-def _write_series_list(series: Sequence[GroupedSeries]) -> bytes:
-    return b"[" + b",".join(_write_series(one) for one in series) + b"]"
+def _serialize_series_list(series: Sequence[GroupedSeries]) -> bytes:
+    return b"[" + b",".join(_serialize_series(one) for one in series) + b"]"
 
 
-def _write_series(series: GroupedSeries) -> bytes:
-    negative = _NULL if series.negative is None else _write_numbers(series.negative)
+def _serialize_series(series: GroupedSeries) -> bytes:
+    negative = _NULL if series.negative is None else _serialize_numbers(series.negative)
     return (
         b'{"groups":'
         + json.dumps(list(series.groups), separators=(",", ":")).encode()
         + b',"values":'
-        + _write_numbers(series.values)
+        + _serialize_numbers(series.values)
         + b',"negative":'
         + negative
         + b"}"
     )
 
 
-def _write_numbers(values: Sequence[float | None]) -> bytes:
+def _serialize_numbers(values: Sequence[float | None]) -> bytes:
     if isinstance(values, NumberRow):
-        return _write_number_array(values.numbers, values.held)
+        return _serialize_number_array(values.numbers, values.held)
     held = np.asarray([value is not None for value in values], dtype=np.bool_)
     numbers = np.asarray([0.0 if value is None else value for value in values], dtype=np.float64)
-    return _write_number_array(numbers, held)
+    return _serialize_number_array(numbers, held)
 
 
-def _write_number_array(numbers: npt.NDArray[np.float64], held: npt.NDArray[np.bool_]) -> bytes:
+def _serialize_number_array(numbers: npt.NDArray[np.float64], held: npt.NDArray[np.bool_]) -> bytes:
     """A gap is null, and a non-finite number takes the spelling ``ExtendedFloat`` gives it.
 
     orjson writes a row with no non-finite number straight from its array, as Python's

@@ -2368,6 +2368,71 @@ def test_the_read_cap_counts_a_grid_wider_than_the_read(
     _assert_problem(response, 422, "query-too-large")
 
 
+_COUNT_BY_COMPONENT_AND_BUS = {
+    "filter": {
+        "component_type": "Generator",
+        "match": "all",
+        "conditions": [{"key": "carrier", "operator": "in", "values": ["wind", "gas", "solar"]}],
+    },
+    "aggregate": "count",
+    "group_by": ["component", "bus"],
+}
+_TWO_CAPACITIES_BY_COMPONENT_AND_BUS = {
+    "expressions": ["Generator.p_nom", "Generator.p_nom * 2"],
+    "group_by": ["component", "bus"],
+}
+
+
+def test_the_read_cap_counts_the_grid_of_a_count_of_a_filter(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    grid = _calculate_grid_numbers(inputs, _COUNT_BY_COMPONENT_AND_BUS)
+    _set_largest_read(monkeypatch, grid - 1)
+
+    # Act
+    response = _query(inputs, _COUNT_BY_COMPONENT_AND_BUS)
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+
+
+def test_the_read_cap_counts_the_grid_several_formulas_share(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each of the two formulas reads the four generators and lays out its own grid, and the
+    answer lays both out again on one grid of their own."""
+    # Arrange
+    grid = _calculate_grid_numbers(inputs, _CAPACITY_BY_COMPONENT_AND_BUS)
+    numbers = 2 * 4 + 2 * grid + 2 * grid
+    _set_largest_read(monkeypatch, numbers)
+    fits = _query(inputs, _TWO_CAPACITIES_BY_COMPONENT_AND_BUS)
+    _set_largest_read(monkeypatch, numbers - 1)
+
+    # Act
+    response = _query(inputs, _TWO_CAPACITIES_BY_COMPONENT_AND_BUS)
+
+    # Assert
+    assert fits.status_code == 200, fits.text
+    _assert_problem(response, 422, "query-too-large")
+
+
+def test_a_shared_grid_over_the_cap_is_refused_before_any_statement_runs(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    grid = _calculate_grid_numbers(inputs, _CAPACITY_BY_COMPONENT_AND_BUS)
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", 2 * grid - 1)
+    answered = _record_statements(monkeypatch)
+
+    # Act
+    response = _query(inputs, _TWO_CAPACITIES_BY_COMPONENT_AND_BUS)
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+    assert answered == []
+
+
 def test_an_answer_of_more_numbers_than_the_cap_is_refused(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

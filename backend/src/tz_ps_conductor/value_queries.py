@@ -128,6 +128,7 @@ _COMPARISONS = frozenset(
 
 
 ReadAggregate = Callable[[AggregatePlan], ExpressionAggregate]
+type KeyValues = Mapping[str, tuple[str | None, ...]]
 
 
 def read_value_plan(
@@ -145,7 +146,11 @@ def read_value_plan(
         _build_planned_formula(source, alone, position)
         for position, alone in _list_formula_queries(query)
     )
+    shared = _find_shared_shape(formulas, query)
+    if shared is not None:
+        validate_answer_size(*shared)
     numbers = sum(_calculate_formula_numbers(formula) for formula in formulas)
+    numbers += 0 if shared is None else math.prod(shared)
     limits.validate_read_size(numbers)
     return PlannedValues(
         stored.record, values, query, formulas, limits.calculate_reservation_bytes(numbers)
@@ -209,14 +214,23 @@ class PlannedRead(NamedTuple):
         return plan is not None and not self.has_measure_read
 
 
+class _CountedFilter(NamedTuple):
+    """A count of a filter, which reads no formula: the components it counts, in order,
+    and the value of each key for each."""
+
+    component_type: str
+    names: tuple[str, ...]
+    key_values: KeyValues
+    ignored_page_keys: tuple[str, ...]
+
+
 class _PlannedFormula(NamedTuple):
     """One formula of a query. ``position`` is its place in ``expressions``, None for a
-    query of one formula, and ``planned`` None is a count of a filter, which reads no
-    formula."""
+    query of one formula."""
 
     position: int | None
     query: ValueQuery
-    planned: PlannedRead | None
+    planned: PlannedRead | _CountedFilter
 
 
 class PlannedValues(NamedTuple):
@@ -243,9 +257,13 @@ def _build_planned_formula(
     source: _Source, query: ValueQuery, position: int | None
 ) -> _PlannedFormula:
     with _locate_formula(position):
-        if not query.expression and query.filter is not None:
-            return _PlannedFormula(position, query, None)
         stored, values, plans = source
+        if not query.expression and query.filter is not None:
+            counted = _read_counted_filter(stored.record, values, query)
+            _validate_formula_answer_size(
+                counted.key_values, len(counted.names), _calculate_sign_factor(query), query
+            )
+            return _PlannedFormula(position, query, counted)
         planned = plans.read_plan(stored, query, lambda: _build_formula_plan(stored, values, query))
         if planned.grouped is not None:
             _validate_grouped_answer_size(planned.grouped, planned.query)
@@ -263,22 +281,33 @@ def _locate_formula(position: int | None) -> Iterator[None]:
 
 
 def _validate_grouped_answer_size(found: _GroupedRead, query: ValueQuery) -> None:
-    grid = _find_grid_shape(found, query)
+    assert found.plan.grouping is not None, "a grouped read carries its grouping"
+    _validate_formula_answer_size(
+        found.key_values,
+        found.plan.grouping.count,
+        _calculate_answer_columns(found.plan, query),
+        query,
+    )
+
+
+def _validate_formula_answer_size(
+    key_values: KeyValues, group_count: int, column_count: int, query: ValueQuery
+) -> None:
+    grid = _find_grid_shape(key_values, query)
     if grid is None:
-        validate_answer_size(
-            _calculate_answer_groups(found, query), _calculate_answer_columns(found.plan, query)
-        )
+        bound = math.prod(_calculate_key_width(key_values, query, key) for key in key_values)
+        validate_answer_size(min(group_count, bound), column_count)
         return
     rows, width = grid
     validate_answer_size(rows, width * _calculate_sign_factor(query))
 
 
 def _calculate_formula_numbers(formula: _PlannedFormula) -> int:
-    """The numbers this process holds for the formula's rows: none for a count of a filter,
-    one for a single aggregate, and the grouped read's arrays otherwise."""
+    """The numbers this process holds for the formula's rows: a count of a filter holds
+    only its grid, a single aggregate one number, and a grouped read its arrays."""
     planned = formula.planned
-    if planned is None:
-        return 0
+    if isinstance(planned, _CountedFilter):
+        return _calculate_grid_numbers(planned.key_values, formula.query)
     if planned.grouped is None:
         return 1
     grouping = planned.grouped.plan.grouping
@@ -286,42 +315,66 @@ def _calculate_formula_numbers(formula: _PlannedFormula) -> int:
     read = calculate_read_numbers(
         grouping.count, _build_read_axis(planned.grouped.plan, grouping).width
     )
-    return read + _calculate_grid_numbers(planned.grouped, formula.query)
+    return read + _calculate_grid_numbers(planned.grouped.key_values, formula.query)
 
 
-def _calculate_grid_numbers(found: _GroupedRead, query: ValueQuery) -> int:
-    grid = _find_grid_shape(found, query)
+def _calculate_grid_numbers(key_values: KeyValues, query: ValueQuery) -> int:
+    grid = _find_grid_shape(key_values, query)
     if grid is None:
         return 0
     rows, width = grid
     return rows * width * _calculate_sign_factor(query)
 
 
-def _find_grid_shape(found: _GroupedRead, query: ValueQuery) -> tuple[int, int] | None:
+def _find_grid_shape(key_values: KeyValues, query: ValueQuery) -> tuple[int, int] | None:
     """The most rows and columns of the grid an answer of two or more keys and no time key
     is laid out as: each combination of the later keys across every value of the first."""
     keys = _list_keys(query)
     if TIME_KEY in query.group_by or len(keys) < 2:
         return None
     first, *later = keys
-    combinations = len(set(zip(*(found.key_values[key] for key in later), strict=True)))
-    bound = math.prod(_calculate_key_width(found, query, key) for key in later)
-    width = _calculate_key_width(found, query, first)
-    return min(combinations, bound), width
+    combinations = len(set(zip(*(key_values[key] for key in later), strict=True)))
+    bound = math.prod(_calculate_key_width(key_values, query, key) for key in later)
+    return min(combinations, bound), _calculate_key_width(key_values, query, first)
+
+
+def _find_shared_shape(
+    formulas: Sequence[_PlannedFormula], query: ValueQuery
+) -> tuple[int, int] | None:
+    """The rows and columns of the grid a query of several formulas lays every formula out
+    on: each value of the second key, if any, once for each formula, across each value of
+    the first key that any formula holds."""
+    if not query.expressions:
+        return None
+    held = [_list_formula_key_values(formula) for formula in formulas]
+    first, *later = _list_keys(query)
+    rows = len(formulas) * math.prod(_calculate_label_count(held, key) for key in later)
+    return rows, _calculate_label_count(held, first)
+
+
+def _list_formula_key_values(formula: _PlannedFormula) -> KeyValues:
+    planned = formula.planned
+    if isinstance(planned, _CountedFilter):
+        return planned.key_values
+    return {} if planned.grouped is None else planned.grouped.key_values
+
+
+def _calculate_label_count(held: Sequence[KeyValues], key: str) -> int:
+    return len({label for key_values in held for label in key_values.get(key, ())})
 
 
 def _read_formula(
     planned: PlannedValues, formula: _PlannedFormula, read_aggregate: ReadAggregate
 ) -> GroupedValues:
     with _locate_formula(formula.position):
-        if formula.planned is None:
-            return _read_filter_count(planned.record, planned.values, formula.query)
+        if isinstance(formula.planned, _CountedFilter):
+            return _build_filter_count(planned.record, formula.planned, formula.query)
         return _read_planned(planned.record, formula.planned, read_aggregate)
 
 
-def _read_filter_count(
+def _read_counted_filter(
     record: NetworkRecord, values: VersionValues, query: ValueQuery
-) -> GroupedValues:
+) -> _CountedFilter:
     assert query.filter is not None, "a count of a filter reads the filter's keys"
     framework = record.framework_name
     kept = _read_kept_names(query.filter, values, framework)
@@ -329,10 +382,12 @@ def _read_filter_count(
     paged, ignored = _read_names_the_page_keeps(
         component_type, query.page_conditions, values, framework
     )
-    counted = _build_filter_count(
-        component_type, kept if paged is None else kept & paged, values, query, record
-    )
-    return replace(counted, ignored_page_keys=tuple(sorted(ignored)))
+    for key in _list_keys(query):
+        _validate_key(key, (component_type,), values, framework)
+    names = tuple(sorted(kept if paged is None else kept & paged))
+    ones = _build_count_cells(names, component_type)
+    key_values = {key: _build_key_values(key, ones, values, framework) for key in _list_keys(query)}
+    return _CountedFilter(component_type, names, key_values, tuple(sorted(ignored)))
 
 
 def _build_formula_plan(
@@ -954,17 +1009,9 @@ def _build_bucket_slices(plan: AggregatePlan) -> list[AggregatePlan]:
     return slices
 
 
-def _calculate_answer_groups(found: _GroupedRead, query: ValueQuery) -> int:
-    """The most groups the answer can hold: each key's values, cut to its limit and its
-    ``other``, crossed, and never more than the groups the statement answers."""
-    assert found.plan.grouping is not None, "a grouped read carries its grouping"
-    bound = math.prod(_calculate_key_width(found, query, key) for key in found.key_values)
-    return min(found.plan.grouping.count, bound)
-
-
-def _calculate_key_width(found: _GroupedRead, query: ValueQuery, key: str) -> int:
+def _calculate_key_width(key_values: KeyValues, query: ValueQuery, key: str) -> int:
     """The key's distinct values, cut to its limit and its ``other``."""
-    distinct = len(set(found.key_values[key]))
+    distinct = len(set(key_values[key]))
     limit = query.limits.get(key)
     if limit is not None and distinct > limit.count:
         return limit.count + int(limit.other)
@@ -1069,19 +1116,10 @@ def _validate_keys_of_references(
 
 
 def _build_filter_count(
-    component_type: str,
-    names: frozenset[str],
-    values: VersionValues,
-    query: ValueQuery,
-    record: NetworkRecord,
+    record: NetworkRecord, counted: _CountedFilter, query: ValueQuery
 ) -> GroupedValues:
-    """Reads only the keys and builds no grid."""
-    for key in _list_keys(query):
-        _validate_key(key, (component_type,), values, record.framework_name)
-    matched = tuple(sorted(names))
-    groups = _build_count_groups(
-        matched, (component_type,) * len(matched), values, query, record.framework_name
-    )
+    component_type, matched, key_values, ignored = counted
+    groups = _build_count_groups(_build_count_cells(matched, component_type), key_values, query)
     return GroupedValues(
         version_id=record.version.version_id,
         results_run_id=None,
@@ -1093,21 +1131,20 @@ def _build_filter_count(
         time=None,
         keys=groups.keys,
         series=groups.series,
+        ignored_page_keys=ignored,
     )
 
 
-def _build_count_groups(
-    names: tuple[str, ...],
-    component_types: tuple[str, ...],
-    values: VersionValues,
-    query: ValueQuery,
-    framework: str,
-) -> Groups:
+def _build_count_cells(names: tuple[str, ...], component_type: str) -> Cells:
     rows = len(names)
-    ones = Cells(np.ones((rows, 1)), np.ones((rows, 1), dtype=np.bool_), names, component_types)
-    keys = {key: _build_key_values(key, ones, values, framework) for key in _list_keys(query)}
-    groups = build_grouped_values(ones, keys, replace(query, aggregate=Aggregate.SUM))
-    if rows or keys:
+    return Cells(
+        np.ones((rows, 1)), np.ones((rows, 1), dtype=np.bool_), names, (component_type,) * rows
+    )
+
+
+def _build_count_groups(ones: Cells, key_values: KeyValues, query: ValueQuery) -> Groups:
+    groups = build_grouped_values(ones, key_values, replace(query, aggregate=Aggregate.SUM))
+    if len(ones.values) or key_values:
         return groups
     return groups._replace(series=(GroupedSeries((), (0.0,)),))
 

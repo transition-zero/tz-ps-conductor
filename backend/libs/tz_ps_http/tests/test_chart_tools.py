@@ -108,7 +108,7 @@ class _RecordedBudget(ReadBudget):
 
 
 @pytest.mark.usefixtures("three_node")
-def test_a_chart_waits_for_room_in_the_read_budget_as_a_value_query_does(
+def test_a_chart_reserves_its_read_from_the_read_budget_as_a_value_query_does(
     call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange

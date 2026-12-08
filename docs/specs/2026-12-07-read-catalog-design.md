@@ -114,7 +114,8 @@ the plan and the document.
 Two catalogs can each hold up to the memory cap in their buffers. A catalog's mirror
 document shares its parse with the record `MirrorRecordCache` keeps, which is 35.9 MiB for
 the 16.1 MiB of JSON of the benchmark network. Two reads of one version at the same time
-now share one cap, where before each read had a cap of its own.
+now share one cap, where before each read had a cap of its own. When their work together
+outgrows that cap, one of them is refused as `query-too-large`, though it would fit alone.
 
 ## What this change leaves to a later part
 

@@ -1,6 +1,7 @@
 """``Project.create``/``get``/``list_projects`` use the shared warehouse
 and staging space. A caller with its own goes through
-``Project.build_factory(warehouse, staging_space, parsed_networks)``."""
+``Project.build_factory(warehouse, staging_space, parsed_networks, planned_reads,
+read_limits)``."""
 
 from __future__ import annotations
 
