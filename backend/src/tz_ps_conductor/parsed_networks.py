@@ -43,7 +43,7 @@ class ParsedNetworks:
     def read_model(self, stored: NetworkDocument) -> NetworkModel:
         key = build_version_key(stored)
         if key is None:
-            return self._parse_and_keep(stored, key)
+            return self._parse_model(stored)
         found = self._find_model(key)
         if found is not None:
             return found
@@ -76,7 +76,8 @@ class ParsedNetworks:
         # The outcome is set before the entry goes, so a read that arrives between the two
         # takes this parse's model rather than starting a parse of its own.
         try:
-            model = self._parse_and_keep(stored, key)
+            model = self._parse_model(stored)
+            self._set_held_model(stored, key, model)
         except BaseException as error:
             parse.set_exception(error)
             raise
@@ -87,14 +88,17 @@ class ParsedNetworks:
             with self._lock:
                 del self._parses[key]
 
-    def _parse_and_keep(self, stored: NetworkDocument, key: VersionKey | None) -> NetworkModel:
+    def _parse_model(self, stored: NetworkDocument) -> NetworkModel:
         # Dropped before the parse, and held in no local, so the cache never adds a
         # second model to the one this parse builds.
         self._held = None
-        model = parse_network_without_series(stored.document)
-        if key is not None and self._holds_few_enough_components(stored.document):
+        return parse_network_without_series(stored.document)
+
+    def _set_held_model(
+        self, stored: NetworkDocument, key: VersionKey, model: NetworkModel
+    ) -> None:
+        if self._holds_few_enough_components(stored.document):
             self._held = (key, model)
-        return model
 
     def _find_model(self, key: VersionKey | None) -> NetworkModel | None:
         # Read once: a second read could answer what another request has since written.

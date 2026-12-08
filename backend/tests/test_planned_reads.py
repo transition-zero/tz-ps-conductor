@@ -152,3 +152,19 @@ def test_the_oldest_query_plans_again_once_the_cap_is_reached() -> None:
     # Assert
     assert oldest_again is not oldest
     assert kept_again is kept
+
+
+def test_a_new_plan_leaves_the_plans_another_thread_reads_unchanged() -> None:
+    # Arrange
+    held: PlannedReads[_Plan] = PlannedReads(largest_count=2)
+    _find(held, _build_document(), ValueQuery(expression="Generator.p_nom"))
+    _find(held, _build_document(), ValueQuery(expression="Generator.marginal_cost"))
+    assert held._held is not None
+    read_by_another_thread = held._held[1]
+    before = dict(read_by_another_thread)
+
+    # Act
+    _find(held, _build_document(), ValueQuery(expression="Generator.capital_cost"))
+
+    # Assert
+    assert read_by_another_thread == before

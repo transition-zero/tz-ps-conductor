@@ -23,15 +23,22 @@ const problem = {
 
 let sent: string[];
 let releases: (() => void)[];
+let running: number;
+let mostRunning: number;
 
 beforeEach(() => {
 	sent = [];
 	releases = [];
+	running = 0;
+	mostRunning = 0;
 	server.use(
 		getQueryNetworkValuesMockHandler(async ({ request }) => {
 			const body = (await request.clone().json()) as ValueQuery;
 			sent.push(body.expression ?? "");
+			running += 1;
+			mostRunning = Math.max(mostRunning, running);
 			await new Promise<void>((resolve) => releases.push(resolve));
+			running -= 1;
 			if (body.expression === refused.expression)
 				throw HttpResponse.json(problem, { status: 422 });
 			return getQueryNetworkValuesResponseMock({ expression: body.expression });
@@ -54,14 +61,13 @@ test("at most six card reads run at once, and the next starts when one ends", as
 	const reads = Promise.all(expressions.map((body) => read(client, body)));
 
 	// Assert
-	await expect.poll(() => sent).toHaveLength(6);
-	await new Promise((resolve) => setTimeout(resolve, 50));
-	expect(sent).toEqual(expressions.slice(0, 6));
+	await expect.poll(() => releases).toHaveLength(6);
 	releases.shift()?.();
 	await expect.poll(() => sent).toEqual(expressions);
 	await expect.poll(() => releases).toHaveLength(6);
 	for (const release of releases) release();
 	await reads;
+	expect(mostRunning).toBe(RUNNING_CHARTS);
 });
 
 test("a refused read rejects with its own problem, and leaves the other reads answered", async () => {

@@ -35,8 +35,8 @@ class PlannedReads(Generic[_Read]):
 
     **A reader must not change the plan it gets back**, because the next request reads it.
 
-    Two requests at once may each plan the same query, which wastes one plan. Neither can
-    read the other's half-built plan: an entry is written whole.
+    Two requests at once may each plan the same query, which wastes one plan, or keep a
+    plan each, which drops one of the two.
     """
 
     def __init__(self, largest_count: int = LARGEST_KEPT_READS) -> None:
@@ -64,14 +64,14 @@ class PlannedReads(Generic[_Read]):
         return held[1].get(query_key)
 
     def _set_read(self, version: _PlanKey, query_key: str, planned: _Read) -> None:
+        # A new dict on each write, because another thread may be reading the one held.
         held = self._held
-        if held is None or held[0] != version:
-            self._held = (version, {query_key: planned})
-            return
-        reads = held[1]
+        reads = {} if held is None or held[0] != version else dict(held[1])
+        reads.pop(query_key, None)
         if len(reads) >= self._largest_count:
-            reads.pop(next(iter(reads)), None)
+            reads.pop(next(iter(reads)))
         reads[query_key] = planned
+        self._held = (version, reads)
 
 
 def _build_plan_key(stored: NetworkDocument) -> _PlanKey | None:

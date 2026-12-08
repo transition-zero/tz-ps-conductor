@@ -64,7 +64,10 @@ class ReadBudget:
 
     A read waits until its bytes are free, with no time limit and holding no thread. Reads
     start in the order they asked, so a small read never starts ahead of a large one that
-    waits, and the large one is never starved. Use it from one event loop only."""
+    waits, and the large one is never starved. Use it from one event loop only.
+
+    A cancel through an AnyIO cancel scope keeps a running read's bytes until its thread
+    ends, but a bare ``asyncio`` ``Task.cancel`` frees them at once."""
 
     def __init__(self, total_bytes: int) -> None:
         self._total_bytes = total_bytes
@@ -95,10 +98,10 @@ class ReadBudget:
         try:
             await waiter.granted.wait()
         except BaseException:
-            self._discard_waiter(waiter)
+            self._remove_waiter(waiter)
             raise
 
-    def _discard_waiter(self, waiter: _Waiter) -> None:
+    def _remove_waiter(self, waiter: _Waiter) -> None:
         # A waiter cancelled after its grant holds bytes; one cancelled before may have held
         # back the waiters behind it.
         if waiter.granted.is_set():

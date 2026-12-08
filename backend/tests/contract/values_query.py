@@ -2293,6 +2293,24 @@ def test_a_time_window_narrows_what_the_read_cap_counts(
     assert answer["time"]["limit"] == snapshots - 1
 
 
+def test_the_read_cap_counts_the_numbers_of_every_formula_of_a_query(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    # The statement reduces each generator's snapshots to one number.
+    generators = 4
+    _set_largest_read(monkeypatch, 2 * generators - 1)
+    body = {"group_by": ["component"]}
+
+    # Act
+    alone = _query(inputs, {**body, "expression": _AVAILABLE})
+    both = _query(inputs, {**body, "expressions": [_AVAILABLE, _AVAILABLE]})
+
+    # Assert
+    assert alone.status_code == 200, alone.text
+    _assert_problem(both, 422, "query-too-large")
+
+
 def test_an_answer_of_more_numbers_than_the_cap_is_refused(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

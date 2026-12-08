@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import threading
+from collections.abc import Awaitable
 from concurrent.futures import Future
 
+import anyio
 import pytest
 from anyio.from_thread import BlockingPortal, start_blocking_portal
 
@@ -22,6 +25,21 @@ class _HeldRead:
         self.is_running = True
         self.release.wait(TIMEOUT_SECONDS)
         return "held"
+
+
+async def _run_in_scope(scope: anyio.CancelScope, read: Awaitable[object]) -> None:
+    with scope:
+        await read
+
+
+class _Outcome:
+    def __init__(self) -> None:
+        self.answers: list[str] = []
+        self.is_done = False
+
+    async def run_read(self, budget: ReadBudget, size_bytes: int) -> None:
+        self.answers.append(await budget.run_read(size_bytes, lambda: "second"))
+        self.is_done = True
 
 
 def _start_read(
@@ -70,24 +88,36 @@ def test_a_read_waits_until_its_bytes_are_free_then_runs() -> None:
 
 
 def test_a_small_read_does_not_start_ahead_of_a_larger_read_that_waits() -> None:
-    """The small read fits beside the held one, but the larger read asked first."""
+    """The small read fits beside the first held read, but the larger read asked first, and
+    the two together do not fit."""
     # Arrange
     budget = ReadBudget(100)
+    started: list[str] = []
+    larger_read = _HeldRead()
+
+    def run_larger() -> str:
+        started.append("larger")
+        return larger_read()
+
+    def run_small() -> str:
+        started.append("small")
+        return "small"
 
     # Act
     with start_blocking_portal() as portal:
         held, first = _start_held_read(portal, budget, 60)
-        larger = _start_read(portal, budget, 50, "larger")
+        larger = portal.start_task_soon(budget.run_read, 70, run_larger)
         wait_until(lambda: budget.waiting_reads == 1, "the larger read waiting")
-        small = _start_read(portal, budget, 10, "small")
+        small = portal.start_task_soon(budget.run_read, 40, run_small)
         wait_until(lambda: small.done() or budget.waiting_reads == 2, "the small read")
-        was_small_waiting = not small.done()
         held.release.set()
+        wait_until(lambda: larger_read.is_running, "the larger read")
+        larger_read.release.set()
         answers = [future.result(TIMEOUT_SECONDS) for future in (first, larger, small)]
 
     # Assert
-    assert was_small_waiting
-    assert answers == ["held", "larger", "small"]
+    assert started == ["larger", "small"]
+    assert answers == ["held", "held", "small"]
 
 
 def test_a_cancelled_read_that_waits_lets_the_reads_behind_it_start() -> None:
@@ -109,6 +139,58 @@ def test_a_cancelled_read_that_waits_lets_the_reads_behind_it_start() -> None:
     # Assert
     assert answer == "small"
     assert was_held_running
+
+
+def test_a_read_cancelled_as_its_bytes_are_granted_gives_them_back() -> None:
+    async def run_scenario() -> str:
+        budget = ReadBudget(100)
+        held = _HeldRead()
+
+        async def run_first_then_cancel_larger() -> None:
+            await budget.run_read(60, held)
+            larger.cancel()
+
+        first = asyncio.create_task(run_first_then_cancel_larger())
+        larger = asyncio.create_task(budget.run_read(50, lambda: "larger"))
+        await anyio.to_thread.run_sync(wait_until, lambda: budget.waiting_reads == 1)
+        held.release.set()
+        await first
+        with pytest.raises(asyncio.CancelledError):
+            await larger
+        async with asyncio.timeout(TIMEOUT_SECONDS):
+            return await budget.run_read(100, lambda: "whole")
+
+    # Act
+    answer = asyncio.run(run_scenario())
+
+    # Assert
+    assert answer == "whole"
+
+
+def test_a_read_cancelled_through_anyio_keeps_its_bytes_until_its_thread_ends() -> None:
+    async def run_scenario() -> tuple[bool, list[str]]:
+        budget = ReadBudget(100)
+        held = _HeldRead()
+        async with anyio.create_task_group() as group:
+            first_scope = anyio.CancelScope()
+            group.start_soon(_run_in_scope, first_scope, budget.run_read(60, held))
+            await anyio.to_thread.run_sync(wait_until, lambda: held.is_running)
+            first_scope.cancel()
+            second = _Outcome()
+            group.start_soon(second.run_read, budget, 60)
+            await anyio.to_thread.run_sync(
+                wait_until, lambda: second.is_done or budget.waiting_reads == 1
+            )
+            was_waiting = not second.is_done
+            held.release.set()
+        return was_waiting, second.answers
+
+    # Act
+    was_waiting, answers = anyio.run(run_scenario)
+
+    # Assert
+    assert was_waiting
+    assert answers == ["second"]
 
 
 def test_a_read_reserves_the_duckdb_limit_and_its_numbers() -> None:
