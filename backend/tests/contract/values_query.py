@@ -74,7 +74,12 @@ from tz_ps_conductor import (
     grouped_values,
     value_queries,
 )
-from tz_ps_conductor.dependencies import clear_dependencies, get_warehouse, start_runner
+from tz_ps_conductor.dependencies import (
+    clear_dependencies,
+    get_read_limits,
+    get_warehouse,
+    start_runner,
+)
 from tz_ps_conductor.errors import InvalidValueQueryError
 from tz_ps_conductor.planned_reads import PlannedReads
 from tz_ps_conductor.read_limits import BYTES_PER_HELD_NUMBER, ReadBudget, ReadLimits
@@ -1089,6 +1094,21 @@ def test_a_scalar_formula_reads_no_series_into_memory(
 
     # Assert
     assert response.status_code == 200, response.text
+
+
+def test_a_zero_divisor_in_one_named_series_refuses_beside_a_part_matching_no_component(
+    inputs: TestClient,
+) -> None:
+    """g1's last snapshot holds a p_max_pu of zero. The division reads only that one
+    series, so the components the rest of the formula matches do not hide its zero."""
+    # Act
+    response = _query(
+        inputs,
+        {"expression": "Generator[carrier = 'missing'].p_nom + (1 / Generator['g1'].p_max_pu)"},
+    )
+
+    # Assert
+    _assert_problem(response, 422, "invalid-derived-values")
 
 
 def test_a_formula_no_plan_answers_is_refused_before_any_series_is_read(
@@ -2469,6 +2489,38 @@ def test_a_count_is_not_refused_for_a_grid_of_the_groups_that_hold_no_value(
 
     # Assert
     assert [series["values"] for series in answer["series"]] == [[1.0]]
+
+
+_COUNT_OF_CAPACITY_BY_COMPONENT_AND_BUS = ValueQuery(
+    expression="Generator.p_nom", aggregate=Aggregate.COUNT, group_by=("component", "bus")
+)
+
+
+def test_the_reservation_of_a_count_counts_the_grid_it_may_lay_out(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    grid = _calculate_grid_numbers(inputs, _CAPACITY_BY_COMPONENT_AND_BUS)
+    _set_largest_read(monkeypatch, 100)
+
+    # Act
+    planned = Project.get(PROJECT).read_value_plan(NETWORK, _COUNT_OF_CAPACITY_BY_COMPONENT_AND_BUS)
+
+    # Assert
+    assert planned.reservation_bytes == get_read_limits().calculate_reservation_bytes(4 + grid)
+
+
+def test_a_count_whose_grid_may_outgrow_the_budget_reserves_all_of_it(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _set_largest_read(monkeypatch, 6)
+
+    # Act
+    planned = Project.get(PROJECT).read_value_plan(NETWORK, _COUNT_OF_CAPACITY_BY_COMPONENT_AND_BUS)
+
+    # Assert
+    assert planned.reservation_bytes == get_read_limits().calculate_reservation_bytes(6)
 
 
 def test_an_answer_of_more_numbers_than_the_cap_is_refused(

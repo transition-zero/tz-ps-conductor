@@ -1009,7 +1009,9 @@ class _Walk:
 
     def _build_covered_components(self, aliases: frozenset[str]) -> tuple[ComponentKey, ...] | None:
         """A leaf matching no component keeps its empty list here, so the division covers
-        nothing and its check reads nothing, as the engine's alignment leaves it."""
+        nothing and its check reads nothing, as the engine's alignment leaves it. A division
+        that reads no leaf of one value per component has no component axis of its own, so
+        the formula's components, which may be none, do not hide its zero."""
         if not self.has_components:
             return None
         leaves: list[StoredLeaf | GivenLeaf | ReducedLeaf] = [
@@ -1018,9 +1020,11 @@ class _Walk:
             *(leaf for leaf in self.reduced if leaf.is_by_component and leaf.has_components),
         ]
         matched = [leaf.components for leaf in leaves if leaf.alias in aliases]
-        if not matched:
+        if matched:
+            return _build_shared_axis(matched)
+        if any(leaf.alias in aliases for leaf in self.reduced if leaf.is_by_component):
             return tuple(self.components)
-        return _build_shared_axis(matched)
+        return None
 
     def _build_condition(self, node: Condition) -> _Built:
         if isinstance(node, LogicalNot):

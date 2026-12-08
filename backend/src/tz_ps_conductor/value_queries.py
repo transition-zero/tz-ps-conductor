@@ -152,6 +152,8 @@ def read_value_plan(
     numbers = sum(_calculate_formula_numbers(formula) for formula in formulas)
     numbers += 0 if shared is None else math.prod(shared)
     limits.validate_read_size(numbers)
+    possible = sum(_calculate_count_grid_numbers(formula) for formula in formulas)
+    numbers += min(possible, limits.largest_read_numbers - numbers)
     return PlannedValues(
         stored.record, query, formulas, limits.calculate_reservation_bytes(numbers)
     )
@@ -318,6 +320,19 @@ def _calculate_formula_numbers(formula: _PlannedFormula) -> int:
     )
     grid = _find_read_grid_shape(planned.grouped, formula.query)
     return read + _calculate_grid_numbers(grid, formula.query)
+
+
+def _calculate_count_grid_numbers(formula: _PlannedFormula) -> int:
+    """The most a count of a formula may lay out once it answers. A count answers only the
+    groups that hold a value, so this bounds the grid without refusing for it: a count
+    whose grid may outgrow the budget reserves all of it, and runs alone."""
+    planned = formula.planned
+    if isinstance(planned, _CountedFilter) or planned.grouped is None:
+        return 0
+    if formula.query.aggregate is not Aggregate.COUNT:
+        return 0
+    grid = _find_grid_shape(planned.grouped.key_values, formula.query)
+    return _calculate_grid_numbers(grid, formula.query)
 
 
 def _calculate_grid_numbers(grid: tuple[int, int] | None, query: ValueQuery) -> int:

@@ -41,7 +41,7 @@ class ParsedNetworks:
         self._parses: dict[VersionKey, Future[NetworkModel]] = {}
 
     def read_model(self, stored: NetworkDocument) -> NetworkModel:
-        key = build_version_key(stored)
+        key = find_version_key(stored)
         if key is None:
             return self._parse_model(stored)
         found = self._find_model(key)
@@ -113,7 +113,7 @@ class ParsedNetworks:
         return count <= self._largest_components
 
 
-def build_version_key(stored: NetworkDocument) -> VersionKey | None:
+def find_version_key(stored: NetworkDocument) -> VersionKey | None:
     """None for a document that holds a part of its version, which no key separates from
     the whole of it."""
     if stored.component_total is not None:

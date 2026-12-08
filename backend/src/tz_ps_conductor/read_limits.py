@@ -4,7 +4,7 @@ import asyncio
 import threading
 import traceback
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from functools import partial
 
@@ -147,6 +147,24 @@ def _run_unless_abandoned[T](read: Callable[[], T], abandoned: threading.Event) 
     try:
         return read()
     except BaseException as error:
-        # The read's bytes are free once it ends, so its error must not keep its locals.
-        traceback.clear_frames(error.__traceback__)
+        _clear_error_frames(error)
         raise
+
+
+def _clear_error_frames(error: BaseException) -> None:
+    """The read's bytes are free once it ends, so neither its error nor any error that
+    error carries may keep the read's locals."""
+    for found in _iterate_error_chain(error):
+        traceback.clear_frames(found.__traceback__)
+
+
+def _iterate_error_chain(error: BaseException) -> Iterator[BaseException]:
+    seen: set[int] = set()
+    pending: list[BaseException | None] = [error]
+    while pending:
+        found = pending.pop()
+        if found is None or id(found) in seen:
+            continue
+        seen.add(id(found))
+        yield found
+        pending.extend((found.__cause__, found.__context__))

@@ -215,13 +215,19 @@ class _HeldParse:
     def __init__(self, error: Exception | None = None) -> None:
         self.release = threading.Event()
         self.calls = 0
+        self.most_held = 0
+        self._held = 0
         self._error = error
         self._lock = threading.Lock()
 
     def __call__(self, document: Mapping[str, Any]) -> NetworkModel:
         with self._lock:
             self.calls += 1
+            self._held += 1
+            self.most_held = max(self.most_held, self._held)
         self.release.wait(TIMEOUT_SECONDS)
+        with self._lock:
+            self._held -= 1
         if self._error is not None:
             raise self._error
         return parse_network_without_series(document)
@@ -319,7 +325,7 @@ def test_a_read_of_another_version_does_not_wait_for_a_parse(
         parse.release.set()
 
     # Assert
-    assert parse.calls == 2
+    assert parse.most_held == 2
     assert first.result() is not second.result()
 
 

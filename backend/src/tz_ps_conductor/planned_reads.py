@@ -5,7 +5,7 @@ from typing import Generic, Protocol, TypeVar
 
 from tz_ps_models import NetworkDocument, ValueQuery
 
-from tz_ps_conductor.parsed_networks import VersionKey, build_version_key
+from tz_ps_conductor.parsed_networks import VersionKey, find_version_key
 
 LARGEST_KEPT_READS = 64
 """A page of charts asks about twenty formulas. A grouped plan holds one group code for each
@@ -46,7 +46,7 @@ class PlannedReads(Generic[_Read]):
     def read_plan(
         self, stored: NetworkDocument, query: ValueQuery, plan: Callable[[], _Read]
     ) -> _Read:
-        version = _build_plan_key(stored)
+        version = _find_plan_key(stored)
         query_key = repr(query)
         found = self._find_kept(version, query_key)
         if found is not None:
@@ -74,8 +74,8 @@ class PlannedReads(Generic[_Read]):
         self._held = (version, reads)
 
 
-def _build_plan_key(stored: NetworkDocument) -> _PlanKey | None:
-    version = build_version_key(stored)
+def _find_plan_key(stored: NetworkDocument) -> _PlanKey | None:
+    version = find_version_key(stored)
     if version is None:
         return None
     return version, stored.record.version.status.value

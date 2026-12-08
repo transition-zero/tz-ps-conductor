@@ -294,6 +294,35 @@ def test_a_failed_read_holds_none_of_its_values_once_it_ends() -> None:
     assert held[0]() is None
 
 
+class _ReportedReadError(Exception):
+    pass
+
+
+def test_a_read_that_fails_through_a_chained_error_holds_none_of_its_values() -> None:
+    # Arrange
+    budget = ReadBudget(100)
+    held: list[weakref.ref[_ReadValues]] = []
+
+    def divide() -> None:
+        values = _ReadValues()
+        held.append(weakref.ref(values))
+        raise _FailedReadError
+
+    def read() -> None:
+        try:
+            divide()
+        except _FailedReadError as error:
+            raise _ReportedReadError from error
+
+    # Act
+    with start_blocking_portal() as portal, pytest.raises(_ReportedReadError) as raised:
+        portal.call(budget.run_read, 100, read)
+
+    # Assert
+    assert raised.value.__cause__ is not None
+    assert held[0]() is None
+
+
 def test_a_read_reserves_the_duckdb_limit_and_its_numbers() -> None:
     # Arrange
     limits = ReadLimits(budget_bytes=10_000, duckdb_memory_limit_bytes=1_000)
