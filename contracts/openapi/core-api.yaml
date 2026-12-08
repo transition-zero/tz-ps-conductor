@@ -9285,10 +9285,10 @@ paths:
             `<component_type>.<name>.<attribute>`, and `detail` gives the number
             of problems. A value kind the framework contradicts, a wrong value
             count and a curve the framework cannot solve are problems as well. An `If-Match` that is not
-            one strong entity-tag is refused here too. A piecewise curve must
-            not start above 0; one along a fraction of a capacity must
-            also reach 1, and that capacity must be a fixed positive
-            number.
+            one strong entity-tag is refused here too. A piecewise curve along a
+            fraction of a capacity needs that capacity to be a positive number.
+            On PyPSA, that capacity must also be fixed and the curve must reach 1,
+            and no curve may start above 0.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

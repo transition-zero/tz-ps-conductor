@@ -1107,6 +1107,14 @@ class _ScaledWithoutRules(ComponentModel):
     curve_scaled_by = {"p_max_pu": "p_nom"}
 
 
+class _ScaledWithReachRule(_ScaledWithoutRules):
+    has_curve_reach_rule = True
+
+
+class _ScaledWithSwitch(_ScaledWithoutRules):
+    curve_capacity_switches = {"p_nom": "is_p_nom_free"}
+
+
 class _StartingFramework(_RegisteredFramework):
     @property
     def has_curve_start_rule(self) -> bool:
@@ -1242,10 +1250,12 @@ class TestACurveOnAPerUnitAxis:
         ("framework", "holder", "expected"),
         [
             (_StartingFramework, _ScaledWithoutRules, ["start at 0"]),
+            (_RegisteredFramework, _ScaledWithReachRule, ["reach 1"]),
+            (_RegisteredFramework, _ScaledWithSwitch, ["must be fixed"]),
             (_RegisteredFramework, _Scaled, ["reach 1", "must be fixed"]),
             (_RegisteredFramework, _ScaledWithoutRules, []),
         ],
-        ids=["start-only", "model-only", "none"],
+        ids=["start-only", "reach-only", "switch-only", "model-only", "none"],
     )
     def test_a_curve_is_refused_by_each_rule_declared_and_no_other(
         self, framework: type[Framework], holder: type[ComponentModel], expected: list[str]

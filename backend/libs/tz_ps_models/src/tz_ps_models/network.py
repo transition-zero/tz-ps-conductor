@@ -946,13 +946,8 @@ class NetworkModel(NamedModel):
     def _list_curve_problems(
         self, key: ComponentKey, component: ComponentModel, parameter: Parameter
     ) -> list[Inconsistency]:
-        """The rules the framework and the component's model declare. A curve on a
-        per-unit axis is scaled by a capacity when the solver builds its model, so that
-        capacity must be positive and finite whatever they declare.
-
-        Checked here rather than left to the solver: save calls this, so without
-        it a network stores and then cannot be solved.
-        """
+        """Checked here rather than left to the solver: save calls this, so without
+        it a network stores and then cannot be solved."""
         holder = type(component)
         # ``set_parameter`` settles capability when a curve is written, but the
         # restore and import paths trust what was validated when the network was
