@@ -1,0 +1,149 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Fix ticks mockups</title>
+<style>
+:root{--bg:#f4f4f2;--card:#fff;--line:#e3e3e0;--ink:#1d1d1f;--muted:#6b6b70;--navy:#0b1450;--blue:#2457d6;--green:#1f9d3a;--amber:#a15c00;--amberbg:#fff6e5;--soft:#f1f1ef;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+:root[data-theme="dark"]{--bg:#141416;--card:#1c1c1f;--line:#2f2f33;--ink:#ececee;--muted:#9a9aa1;--navy:#3a4ad8;--blue:#7aa2ff;--green:#3fc35f;--amber:#f2b552;--amberbg:#2d2414;--soft:#26262a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.35 -apple-system,"Helvetica Neue",Arial,sans-serif}
+.frame{width:1440px;height:900px;display:none;flex-direction:column}
+.frame.on{display:flex}
+.top{height:48px;border-bottom:1px solid var(--line);background:var(--card);display:flex;align-items:center;padding:0 16px;gap:14px;font-size:15px}
+.ring{width:20px;height:20px;border:3px solid var(--ink);border-radius:50%}
+.chip{background:var(--soft);border-radius:6px;padding:3px 10px;font-weight:600}
+.jump{margin-left:auto;border:1px solid var(--line);border-radius:8px;padding:6px 12px;width:200px;color:var(--muted);font-size:13px;display:flex;justify-content:space-between}
+.tabs{height:46px;border-bottom:1px solid var(--line);background:var(--card);display:flex;align-items:center;padding:0 20px;gap:22px;font-size:14px}
+.tabs .right{margin-left:auto;display:flex;align-items:center;gap:14px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--green);display:inline-block;margin-right:6px}
+.btn{background:var(--navy);color:#fff;border-radius:6px;padding:7px 14px;font-weight:600;font-size:14px}
+.main{padding:40px 132px;display:flex;flex-direction:column;gap:22px}
+h1{margin:0;font-size:26px;font-weight:600}
+.cols{display:flex;gap:26px;align-items:flex-start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+.solver{width:399px;display:flex;flex-direction:column;gap:12px}
+.ct{font-weight:600;font-size:15px;margin-bottom:2px}
+.field{position:relative;border:1px solid var(--line);border-radius:8px;padding:14px 12px 10px;font-size:16px;display:flex;justify-content:space-between;align-items:center}
+.field .lab{position:absolute;top:-8px;left:9px;background:var(--card);padding:0 4px;font-size:12px;color:var(--muted)}
+.field .key{position:absolute;top:-8px;right:8px;background:var(--card);padding:0 4px;font:12px var(--mono);color:var(--muted)}
+.i{display:inline-block;width:12px;height:12px;border:1px solid var(--muted);border-radius:50%;font:9px/10px sans-serif;text-align:center;margin-left:3px;font-style:normal}
+.chev{color:var(--muted);font-size:11px}
+.group{border:1px solid var(--line);border-radius:8px;padding:10px 12px 6px}
+.group .gl{font-size:12px;color:var(--muted);margin-bottom:4px}
+.tick{display:flex;align-items:center;gap:8px;padding:7px 0;font-size:14px}
+.box{width:16px;height:16px;border:1.5px solid var(--muted);border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#fff;flex:none}
+.box.on{background:var(--navy);border-color:var(--navy)}
+.tick>span:nth-child(2){white-space:nowrap}
+.tick .k{margin-left:auto;font:10px var(--mono);color:var(--muted);white-space:nowrap}
+.adv{background:var(--soft);border-radius:8px;padding:10px 14px;font-size:15px}
+.solve{border:1px solid var(--line);border-radius:6px;padding:8px;text-align:center;font-size:14px}
+.warn{background:var(--amberbg);color:var(--amber);border-radius:6px;padding:8px 10px;font-size:13px;margin-top:-4px;display:flex;gap:8px}
+.menu{position:absolute;top:44px;left:-1px;right:-1px;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:4px;z-index:2;font-size:15px}
+.menu div{padding:8px 10px;border-radius:6px}
+.menu .sel{background:var(--soft)}
+.menu small{display:block;color:var(--muted);font-size:12px}
+.run{flex:1;display:flex;flex-direction:column;gap:12px}
+.rh{display:flex;align-items:center;gap:10px}
+.rh .id{margin-left:auto;color:var(--muted);font-size:13px}
+.sub{color:var(--muted);font-size:14px}
+.stats{border:1px solid var(--line);border-radius:8px;padding:10px 14px;display:flex;gap:26px}
+.stats div{font-size:12px;color:var(--muted)}
+.stats b{display:block;font-size:15px;color:var(--ink);font-weight:600;margin-top:2px}
+.stats a{color:var(--blue);text-decoration:none;font-weight:400}
+.tl{display:flex;gap:9px}
+.tl>div{flex:1;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--soft);font-size:14px}
+.tl span{color:var(--muted);font-size:13px}
+.tl .ok{margin-right:auto}
+.tl .r{display:flex;justify-content:space-between;margin-bottom:4px}
+.ok{color:var(--green)}
+.log{border:1px solid var(--line);border-radius:8px;padding:12px;font-size:14px;line-height:22px;height:200px;overflow:hidden}
+.log span{display:inline-block;width:62px;color:var(--muted)}
+.log em{color:var(--muted)}
+.note{position:absolute;font:600 13px -apple-system,sans-serif;color:#c2185b;border:2px solid #c2185b;border-radius:8px;pointer-events:none}
+.note b{position:absolute;top:-22px;left:-2px;background:#c2185b;color:#fff;padding:1px 7px;border-radius:5px;font-size:12px;white-space:nowrap}
+.hist{width:399px}
+.hrow{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.hrow:last-child{border:0}
+.hrow .v{font-weight:600;width:28px}
+.hrow small{display:block;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const P = new URLSearchParams(location.search);
+const frame = P.get("f") || "form";
+if (P.get("theme") === "dark") document.documentElement.dataset.theme = "dark";
+const fw = frame === "calliope" ? "calliope" : "pypsa";
+const chrome = (status) => `
+<div class="top"><div class="ring"></div><span>GB zonal · 20-zone models ⌄</span><span>/</span><span>GB zonal · 20 zones · 1 day ⌄</span><span>/</span><span class="chip">${status.v} ⌄</span><span>/</span><span>Solve</span><div class="jump"><span>Jump to…</span><span>⌘K</span></div></div>
+<div class="tabs"><span>◔ Overview</span><span>◫ Map</span><span>▦ Components</span><span>▥ Visualisation</span><span>↺ History</span><div class="right"><span><span class="dot"></span>${status.text}</span><span class="btn">▶ Solve</span></div></div>`;
+const field = (lab, key, val, extra = "") => `<div class="field"><span class="lab">${lab}</span><span class="key">${key} <i class="i">i</i></span><span>${val}</span><span class="chev">⌄</span>${extra}</div>`;
+const tick = (on, label, key) => `<div class="tick"><span class="box ${on ? "on" : ""}">${on ? "✓" : ""}</span><span>${label}</span><span class="k">${key} <i class="i">i</i></span></div>`;
+const after = (caps, disp) => `<div class="group"><div class="gl">After the solve</div>${tick(caps, "Then fix optimal capacities", "fix_optimal_capacities")}${fw === "pypsa" ? tick(disp, "Then fix optimal dispatch", "fix_optimal_dispatch") : ""}</div>`;
+
+function solverPanel({ menu = false, warn = false, caps = false, disp = false }) {
+  const pypsaMenu = `<div class="menu"><div class="sel">Optimise</div><div>Power flow</div></div>`;
+  const calMenu = `<div class="menu"><div class="sel">Plan</div><div>Operate</div></div>`;
+  if (fw === "calliope") {
+    return `<div class="card solver"><div class="ct">Solver</div>
+      ${field("Method", "method", "Plan", menu ? calMenu : "")}
+      ${field("Backend", "backend", "HiGHS")}
+      ${after(caps, false)}
+      <div class="adv">⌄ Advanced</div><div class="solve">▶ Solve</div></div>`;
+  }
+  return `<div class="card solver"><div class="ct">Solver</div>
+    ${field("Method", "method", "Optimise", menu ? pypsaMenu : "")}
+    ${warn ? `<div class="warn"><span>⚠</span><span>Dispatch is fixed on this version (p_set), so an optimise keeps it.</span></div>` : ""}
+    ${field("Solver", "solver", "HiGHS")}
+    ${field("Algorithm", "algorithm", "Automatic")}
+    ${after(caps, disp)}
+    <div class="adv">⌄ Advanced</div><div class="solve">▶ Solve</div></div>`;
+}
+
+function runPanel({ fixed }) {
+  const method = fw === "calliope" ? "Plan" : "Optimise";
+  const solver = "HiGHS";
+  const ticks = fixed.length ? ` · Then fix ${fixed.join(" and ")}` : "";
+  const outLabel = fixed.length ? "Results and fixed inputs in" : "Results in";
+  return `<div class="card run">
+    <div class="rh"><b>Run</b><span><span class="dot"></span>Succeeded</span><span class="id">4f2a9c1e ⧉</span><span class="btn">▥ View results</span></div>
+    <div class="sub">${method} · ${solver}${ticks} · Solve options: Defaults</div>
+    <div class="stats"><div>Objective<b>${fw === "calliope" ? "4.10" : "3.93"} × 10⁶</b></div><div>Solve time<b>3s</b></div><div>Solved<b><a>v6</a></b></div><div>${outLabel}<b><a>v7 →</a></b></div></div>
+    <div class="tl"><div><div class="r"><span class="ok">✓</span><span>15:20:00</span></div>Submitted</div><div><div class="r"><span class="ok">✓</span><span>15:20:01</span></div>Started</div><div><div class="r"><span class="ok">✓</span><span>15:20:03 · 3s</span></div>Finished</div></div>
+    ${fw === "calliope" ? `<div class="log">
+      <div><span>0.12s</span><em>Solving with Model.build() and Model.solve()</em></div>
+      <div><span>0.40s</span>calliope.model: Building the optimisation problem</div>
+      <div><span>3.02s</span>Model status        : Optimal</div>
+      <div><span>3.10s</span>calliope.model: Optimisation model solved</div>
+      <div><span>3.12s</span><em>Running fix_optimal_capacities()</em></div>
+    </div>` : ""}
+    <div class="log" style="${fw === "calliope" ? "display:none" : ""}">
+      <div><span>0.10s</span><em>Solving with optimize(solver_name='highs', io_api='direct')</em></div>
+      <div><span>0.27s</span>INFO:pypsa.optimization.optimize:Optimizing network with 24 snapshots</div>
+      <div><span>2.48s</span>Model status        : Optimal</div>
+      <div><span>2.71s</span>INFO:pypsa.optimization.optimize:Optimization successful</div>
+      ${fixed.length ? `<div><span>2.73s</span><em>Running fix_optimal_${fixed.includes("optimal capacities") ? "capacities" : "dispatch"}()</em></div>` : ""}
+      ${fixed.length > 1 ? `<div><span>2.75s</span><em>Running fix_optimal_dispatch()</em></div>` : ""}
+    </div></div>`;
+}
+
+function historyPanel() {
+  return `<div class="card hist"><div class="ct">History</div>
+    <div class="hrow"><span class="v">v7</span><span>Optimise run of v6, capacities and dispatch fixed<small>Run 4f2a9c1e · results and fixed inputs</small></span></div>
+    <div class="hrow"><span class="v">v6</span><span>Edited 3 generators<small>James · 15:12</small></span></div>
+    <div class="hrow"><span class="v">v5</span><span>Optimise run of v4<small>Run 0b77e2d1 · results</small></span></div></div>`;
+}
+
+const frames = {
+  form: () => ({ status: { v: "v6", text: "Succeeded · 3.93 × 10⁶" }, left: solverPanel({ caps: true, disp: true }), right: runPanel({ fixed: ["optimal capacities", "dispatch"] }) }),
+  methods: () => ({ status: { v: "v6", text: "Succeeded · 3.93 × 10⁶" }, left: solverPanel({ menu: true }), right: runPanel({ fixed: [] }) }),
+  warning: () => ({ status: { v: "v7", text: "Succeeded · 3.93 × 10⁶" }, left: solverPanel({ warn: true }), right: historyPanel() }),
+  calliope: () => ({ status: { v: "v6", text: "Succeeded · 4.10 × 10⁶" }, left: solverPanel({ menu: true, caps: true }), right: runPanel({ fixed: ["optimal capacities"] }) }),
+};
+const f = frames[frame]();
+document.getElementById("root").innerHTML = `<div class="frame on">${chrome(f.status)}<div class="main"><h1>Solve</h1><div class="cols">${f.left}${f.right}</div></div></div>`;
+</script>
+</body>
+</html>
