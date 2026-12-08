@@ -732,6 +732,7 @@ SCOPED_FORMULAS = [
     "sum(sum(Generator['g0'].p, over=time))",
     "sum(where(1 > 2, objective(), 7))",
     "mean(where(1 > 0, where(Generator['g1'].p_max_pu > 0, 1, 2), 3))",
+    "mean(where(1 > 2, Generator['missing'].p_max_pu, Generator['g2'].p_max_pu))",
     "sum(where(Generator.p > 100, sum(1 / Generator.p, over=time), 0))",
 ]
 """Each part of a formula keeps to its own cells.
@@ -739,6 +740,8 @@ SCOPED_FORMULAS = [
 - A sum over time of one named series has no component axis left, so it is one number: 85.
 - A branch that is not taken cannot take a gap from a missing objective to the other.
 - A condition that is a gap at every timestep leaves a gap, and never takes ``else``.
+- A branch that is not taken cannot take a gap from a component that does not exist to the
+  other: 0.75, as ``mean(Generator['g2'].p_max_pu)`` answers.
 - A division inside a reduction refuses only where a branch selects that reduction, and
   here no timestep selects it.
 """

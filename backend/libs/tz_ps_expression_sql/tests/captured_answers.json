@@ -829,6 +829,10 @@
    "is_held": false,
    "value": null
   },
+  "mean(where(1 > 2, Generator['missing'].p_max_pu, Generator['g2'].p_max_pu))": {
+   "is_held": true,
+   "value": 0.75
+  },
   "mean(where(Generator.efficiency > 0, Generator.p))": {
    "is_held": true,
    "value": 9.678571428571429
