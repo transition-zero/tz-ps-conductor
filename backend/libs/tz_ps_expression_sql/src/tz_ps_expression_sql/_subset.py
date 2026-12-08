@@ -35,11 +35,6 @@ _WHERE_ARGUMENTS = 2
 
 _MEAN = "mean"
 
-_OPEX = "opex"
-"""A mean of opex charges each start-up and shut-down once, however many hours its
-snapshot stands for, so the engine divides that part of the value by the number of
-snapshots instead of by the weighting. One aggregate does not carry that part."""
-
 _NOT_YET = "which one aggregate does not do yet"
 
 
@@ -77,7 +72,7 @@ def find_unsupported_part(expression: Expression, framework: Framework) -> Unsup
         return _build_part(
             f"a {expression.function} with no argument has no value to answer", expression
         )
-    refusal = _find_once_charged_measure(expression)
+    refusal = _find_once_charged_measure(expression, framework)
     if refusal is not None:
         return refusal
     held = expression.arguments[0]
@@ -88,39 +83,49 @@ def find_unsupported_part(expression: Expression, framework: Framework) -> Unsup
     return _find_unsupported_operand(held, framework)
 
 
-def _find_once_charged_measure(root: Call) -> UnsupportedPart | None:
-    """A mean of ``opex`` divides the start-up and shut-down part by the snapshot count and
-    the rest by the weighting, which one aggregate does not carry.
+def _find_once_charged_measure(root: Call, framework: Framework) -> UnsupportedPart | None:
+    """A mean of a measure with ``once_charges`` divides that part by the number of values
+    it reads and the rest by the weighting, which one aggregate does not carry.
 
     Only the value a mean reads carries that part. A condition answers 1 or 0, and a
-    ``where`` reads its condition for which cells to keep and nothing else, so ``opex``
+    ``where`` reads its condition for which cells to keep and nothing else, so the measure
     inside either one reaches the mean as neither a cost nor a count.
     """
     if root.function != _MEAN:
         return None
-    return _find_once_charged_value(root.arguments[0])
+    return _find_once_charged_value(root.arguments[0], framework)
 
 
-def _find_once_charged_value(node: Expression) -> UnsupportedPart | None:
+def _find_once_charged_value(node: Expression, framework: Framework) -> UnsupportedPart | None:
     """The walk follows the value a mean reads and stops at a condition, which answers 1
     or 0 and carries no cost. A scan of every call under the node would read a condition
     too, and refuse a formula whose mean the aggregate answers."""
     match node:
         case Negation(operand=operand):
-            return _find_once_charged_value(operand)
+            return _find_once_charged_value(operand, framework)
         case Operation():
-            return _find_once_charged_value(node.left) or _find_once_charged_value(node.right)
+            return _find_once_charged_value(node.left, framework) or _find_once_charged_value(
+                node.right, framework
+            )
         case Call():
-            return _find_once_charged_call(node)
+            return _find_once_charged_call(node, framework)
         case _:
             return None
 
 
-def _find_once_charged_call(node: Call) -> UnsupportedPart | None:
-    if node.function == _OPEX:
-        return _build_part(f"a mean of {_OPEX}, which charges a start-up once, {_NOT_YET}", node)
+def _find_once_charged_call(node: Call, framework: Framework) -> UnsupportedPart | None:
+    measure = find_declared(framework, node.function)
+    if measure is not None and measure.once_charges:
+        return _build_part(f"a mean of {measure.name}, which charges a cost once, {_NOT_YET}", node)
     read = node.arguments[1:_WHERE_ARGUMENTS] if node.function == _WHERE else node.arguments
-    return next((found for found in map(_find_once_charged_value, read) if found is not None), None)
+    return next(
+        (
+            found
+            for argument in read
+            if (found := _find_once_charged_value(argument, framework)) is not None
+        ),
+        None,
+    )
 
 
 def _find_unsupported_operand(node: Expression, framework: Framework) -> UnsupportedPart | None:
