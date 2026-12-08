@@ -480,14 +480,16 @@ def test_a_type_stored_in_another_casing_still_inherits(
     assert zones == ["north"]
 
 
-def test_a_type_that_inherits_leaves_a_measure_of_another_type_to_storage(
+def test_a_measure_of_a_type_that_does_not_inherit_groups_as_the_framework_answers(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Every group key is read through the framework, so which type declares resolved
+    attributes does not change the answer."""
     # Act
     zones = _group_by_zone(client, monkeypatch, "Bus", "withdrawal(Generator)")
 
     # Assert
-    assert None in zones
+    assert zones == ["north"]
 
 
 def test_a_third_framework_run_reports_a_warning_and_a_log_source_of_its_own(

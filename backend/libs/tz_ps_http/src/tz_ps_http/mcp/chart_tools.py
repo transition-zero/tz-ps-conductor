@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Annotated, Any, Literal, TypedDict
 
+import anyio
 from mcp.server import MCPServer
 from mcp.server.apps import Apps, client_supports_apps
 from mcp.server.mcpserver import Context
@@ -14,6 +15,7 @@ from tz_ps_models import (
     ComponentSelection,
     GroupedValues,
     GroupLimit,
+    NetworkRecord,
     OverTime,
     TimeWindow,
     ValueQuery,
@@ -21,6 +23,8 @@ from tz_ps_models import (
 
 from tz_ps_conductor import Project
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.dependencies import get_read_budget
+from tz_ps_conductor.value_queries import PlannedValues
 from tz_ps_http import schemas
 from tz_ps_http.mcp.errors import McpError
 from tz_ps_http.mcp.tool_support import (
@@ -87,7 +91,7 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         annotations=READ_ONLY,
         meta={"ui": {"resourceUri": CHART_VIEW_URI}} if has_view else None,
     )
-    def show_chart(
+    async def show_chart(
         project: str,
         network: str,
         expression: str,
@@ -150,8 +154,9 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         bucketed period's buckets, not every timestep, and only the largest groups of a
         limited key: say so.
         """
-        held = as_version_id(version_id)
-        with raise_refusals_as_tool_errors():
+
+        def read_plan() -> tuple[Project, NetworkRecord, PlannedValues]:
+            held = as_version_id(version_id)
             by_time = bool(group_by) and group_by[0] == TIME_KEY
             if chart_type == "pie" and (len(group_by) != 1 or by_time):
                 raise McpError(
@@ -169,9 +174,12 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
                 limits=_build_limits(group_by),
                 split_by_sign=chart_type in _STACKED and aggregate == "sum",
             )
-            grouped = owner.read_grouped_values(
-                network, query, version_id=record.version.version_id
-            )
+            planned = owner.read_value_plan(network, query, version_id=record.version.version_id)
+            return owner, record, planned
+
+        def build_chart(
+            owner: Project, record: NetworkRecord, grouped: GroupedValues
+        ) -> CallToolResult:
             data: ChartData = {
                 "project": owner.name,
                 "name": network,
@@ -189,7 +197,16 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
                     f"the chart's numbers are {size} bytes, over the {cap.max_bytes} a "
                     "response may hold; send a smaller max_points or fewer group_by keys"
                 )
-        return build_result(data)
+            return build_result(data)
+
+        # Async, so the chart waits for its read's bytes holding no thread.
+        with raise_refusals_as_tool_errors():
+            owner, record, planned = await anyio.to_thread.run_sync(read_plan)
+            # The chart is built under the read's bytes, because it holds every number again.
+            return await get_read_budget().run_read(
+                planned.reservation_bytes,
+                lambda: build_chart(owner, record, owner.read_planned_values(planned)),
+            )
 
 
 def _build_window(timestep_count: int, max_points: int) -> TimeWindow:

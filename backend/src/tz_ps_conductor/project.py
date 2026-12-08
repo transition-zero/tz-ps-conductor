@@ -1,33 +1,40 @@
 """``Project.create``/``get``/``list_projects`` use the shared warehouse
 and staging space. A caller with its own goes through
-``Project.build_factory(warehouse, staging_space, evaluation_lock)``."""
+``Project.build_factory(warehouse, staging_space, parsed_networks, planned_reads,
+read_limits)``."""
 
 from __future__ import annotations
 
 import warnings
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, suppress
-from dataclasses import dataclass, replace
+from contextlib import suppress
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
 from tz_ps_datawarehouse import (
+    AggregateCells,
     ComponentsChange,
     ConstraintsChange,
     DerivedValuesChange,
+    ExpressionAggregate,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectNotFoundError,
+    ReadCells,
     SeriesChange,
     SeriesChangeRefusedError,
     SnapshotWeightingsChange,
     StepSave,
     TimestepsChange,
     VersionConflictError,
+    VersionNotFoundError,
     Warehouse,
+    build_held_aggregate_reader,
 )
+from tz_ps_expression_sql import AggregatePlan
 from tz_ps_expressions import VersionValues, build_version_values
 from tz_ps_models import (
     WHOLE_AXIS,
@@ -41,6 +48,7 @@ from tz_ps_models import (
     CustomConstraint,
     DerivedValue,
     DerivedValueResults,
+    DivisionByZeroError,
     ExpressionMode,
     ExtendedFloat,
     FloatArray,
@@ -103,8 +111,10 @@ from tz_ps_conductor.component_edits import (
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     build_network_exports,
-    get_evaluation_lock,
     get_export_executor,
+    get_parsed_networks,
+    get_planned_reads,
+    get_read_limits,
     get_series_staging_space,
     get_warehouse,
 )
@@ -131,6 +141,9 @@ from tz_ps_conductor.expression_checks import (
 )
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
+from tz_ps_conductor.parsed_networks import ParsedNetworks
+from tz_ps_conductor.planned_reads import PlannedReads
+from tz_ps_conductor.read_limits import ReadLimits
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_patch import (
     SeriesChangeStaging,
@@ -142,7 +155,13 @@ from tz_ps_conductor.series_patch import (
 )
 from tz_ps_conductor.series_read import NetworkSeriesRead, build_selection
 from tz_ps_conductor.timestep_slices import build_kept_indices
-from tz_ps_conductor.value_queries import find_formula_unit, read_grouped_values
+from tz_ps_conductor.value_queries import (
+    PlannedRead,
+    PlannedValues,
+    find_formula_unit,
+    read_grouped_values,
+    read_value_plan,
+)
 from tz_ps_conductor.version_comparison import VersionComparison, build_version_comparison
 from tz_ps_conductor.views import NetworkViews, copy_views
 
@@ -169,13 +188,24 @@ class Project:
         cls,
         warehouse: Warehouse,
         staging_space: SeriesStagingSpace,
-        evaluation_lock: AbstractContextManager[object],
+        parsed_networks: ParsedNetworks | None = None,
+        planned_reads: PlannedReads[PlannedRead] | None = None,
+        read_limits: ReadLimits | None = None,
     ) -> ProjectFactory:
-        return ProjectFactory(warehouse, staging_space, evaluation_lock)
+        held = ParsedNetworks() if parsed_networks is None else parsed_networks
+        planned = PlannedReads[PlannedRead]() if planned_reads is None else planned_reads
+        limits = ReadLimits() if read_limits is None else read_limits
+        return ProjectFactory(warehouse, staging_space, held, planned, limits)
 
     @classmethod
     def build_default_factory(cls) -> ProjectFactory:
-        return ProjectFactory(get_warehouse(), get_series_staging_space(), get_evaluation_lock())
+        return ProjectFactory(
+            get_warehouse(),
+            get_series_staging_space(),
+            get_parsed_networks(),
+            get_planned_reads(),
+            get_read_limits(),
+        )
 
     @classmethod
     def create(cls, name: str, description: str = "") -> Project:
@@ -931,21 +961,61 @@ class Project:
         values = self._build_version_values(stored)
         held = record.derived_values if derived_values is None else tuple(derived_values)
         return DerivedValueResults(
-            record, build_derived_value_results(held, record.framework_name, values)
+            record,
+            build_derived_value_results(
+                held,
+                record.framework_name,
+                values,
+                self._build_aggregate_reader(record),
+                self._projects.read_limits,
+            ),
         )
+
+    def _build_aggregate_reader(self, record: NetworkRecord) -> ReadCells:
+        return lambda plan: self._read_aggregate_of(record, plan).cells
+
+    def _read_aggregate_of(self, record: NetworkRecord, plan: AggregatePlan) -> ExpressionAggregate:
+        """``record`` is the document the caller read, so the values and the formula come
+        from one version whatever a save does meanwhile. On PostgreSQL a network deleted and
+        created again under its name reuses its version ids, so ``created_at`` tells the two
+        networks apart."""
+        version_id = record.version.version_id
+        try:
+            found = self._warehouse.networks.read_expression_aggregate(
+                record.key, plan, version_id=version_id
+            )
+        except DivisionByZeroError:
+            # The warehouse refuses a zero divisor before it answers the record it read.
+            read = self._warehouse.networks.get_record(record.key, version_id=version_id)
+            _validate_same_network(record, read)
+            raise
+        _validate_same_network(record, found.record)
+        return found
 
     def read_grouped_values(
         self, name: str, query: ValueQuery, *, version_id: VersionId | None = None
     ) -> GroupedValues:
         """``query.expression`` worked out on ``version_id``, by default the current version,
-        then grouped and reduced over time as ``query`` says. A formula of inputs alone
-        answers on any version.
+        then grouped and reduced over time as ``query`` says: ``read_value_plan``, then
+        ``read_planned_values``. Raises what both raise."""
+        return self.read_planned_values(self.read_value_plan(name, query, version_id=version_id))
 
-        A request for one number whose formula states its own reduction is worked out in
-        storage, with no cell limit and no lock, where ``tz_ps_expression_sql`` can compile
-        it. A formula of one measure is grouped in storage. Any other is counted before it
-        is read and worked out one at a time. A count of a filter reads no formula, only
-        the filter's keys, and takes no evaluation lock.
+    def read_value_plan(
+        self, name: str, query: ValueQuery, *, version_id: VersionId | None = None
+    ) -> PlannedValues:
+        """How storage answers ``query`` on ``version_id``, by default the current version,
+        and the bytes the read holds while it runs. A formula of inputs alone answers on any
+        version.
+
+        Storage works every formula out. A request for one number whose formula states its
+        own reduction compiles to one aggregate. A request that asks for no time axis, no
+        window and no limit compiles to one row for each group, because the statement
+        reduces over time itself. Every other formula compiles to one row for each group and
+        timestep, which this process holds as one number for each. A count of a filter reads
+        no formula, only the filter's keys.
+
+        The plan refuses a read larger than the factory's ``ReadLimits`` allow, and an
+        answer of more numbers than ``grouped_values`` allows.
 
         Raises InvalidFormulaError for a formula the language refuses,
         NetworkNotSolvedError for one reading a result the version does not hold,
@@ -957,15 +1027,16 @@ class Project:
         values = self._build_version_values(stored)
         if values is None:
             raise DerivedValuesNotSupportedError(stored.record.framework_name)
-        read_at = stored.record.version.version_id
+        return read_value_plan(
+            stored, values, query, self._projects.planned_reads, self._projects.read_limits
+        )
+
+    def read_planned_values(self, planned: PlannedValues) -> GroupedValues:
+        """Reads the version the plan was made on, whatever a save does meanwhile. Raises
+        InvalidFormulaError for a division by zero and QueryTooLargeError for a statement
+        DuckDB cannot fit."""
         return read_grouped_values(
-            stored,
-            values,
-            query,
-            self._projects.evaluation_lock,
-            lambda plan: self._warehouse.networks.read_expression_aggregate(
-                key, plan, version_id=read_at
-            ),
+            planned, lambda plan: self._read_aggregate_of(planned.record, plan)
         )
 
     def read_reference_preview(
@@ -1000,7 +1071,13 @@ class Project:
         stored = self._warehouse.networks.get_document(key, version_id=version_id)
         record = stored.record
         matched, components, cells, problem = build_reference_preview(
-            reference, mode, self._build_version_values(stored), record.framework_name, limit
+            reference,
+            mode,
+            self._build_version_values(stored),
+            record.framework_name,
+            limit,
+            self._build_aggregate_reader(record),
+            self._projects.read_limits,
         )
         return ReferencePreview(
             record, matched, components, min(limit, len(record.timesteps)), cells, problem
@@ -1041,8 +1118,19 @@ class Project:
             lambda query: self.read_run_values(name, query, version_id=record.version.version_id),
             is_solved=False,
         )
+
+        def read_aggregate(plan: AggregatePlan) -> AggregateCells:
+            assert values is not None, "a preview with no values answers before it reads a plan"
+            return self._projects.build_held_aggregate_reader(values)(plan)
+
         matched, components, cells, problem = build_reference_preview(
-            reference, mode, values, record.framework_name, limit
+            reference,
+            mode,
+            values,
+            record.framework_name,
+            limit,
+            read_aggregate,
+            self._projects.read_limits,
         )
         return ReferencePreview(
             record, matched, components, min(limit, len(record.timesteps)), cells, problem
@@ -1050,7 +1138,10 @@ class Project:
 
     def _build_version_values(self, stored: NetworkDocument) -> VersionValues | None:
         return build_stored_version_values(
-            self._warehouse.networks, self._projects.staging_space, stored
+            self._warehouse.networks,
+            self._projects.staging_space,
+            stored,
+            self._projects.parsed_networks.read_model(stored),
         )
 
     def _read_result_series(
@@ -2187,10 +2278,15 @@ class ProjectFactory:
 
     warehouse: Warehouse
     staging_space: SeriesStagingSpace
-    evaluation_lock: AbstractContextManager[object]
+    parsed_networks: ParsedNetworks = field(default_factory=ParsedNetworks)
+    planned_reads: PlannedReads[PlannedRead] = field(default_factory=PlannedReads)
+    read_limits: ReadLimits = field(default_factory=ReadLimits)
 
     def has_project(self, name: str) -> bool:
         return self.warehouse.projects.exists(name)
+
+    def build_held_aggregate_reader(self, values: VersionValues) -> ReadCells:
+        return build_held_aggregate_reader(values, self.staging_space.limits)
 
     def create(self, name: str, description: str = "") -> Project:
         record = self.warehouse.projects.create(ProjectModel(name=name, description=description))
@@ -2229,3 +2325,8 @@ class ProjectFactory:
         return self.warehouse.networks.list_summaries(
             order, search=search, limit=limit, offset=offset
         )
+
+
+def _validate_same_network(planned: NetworkRecord, read: NetworkRecord) -> None:
+    if read.created_at != planned.created_at:
+        raise VersionNotFoundError(planned.key, planned.version.version_id)

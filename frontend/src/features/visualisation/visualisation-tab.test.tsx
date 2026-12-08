@@ -1765,7 +1765,7 @@ test("a card whose answer is cached still draws nothing until it nears the viewp
 	).toBeNull();
 });
 
-test("at most two chart requests run at once, in list order", async () => {
+test("each card sends its own request, all five at once, in list order", async () => {
 	// Arrange
 	const releases: (() => void)[] = [];
 	respond = async (body) => {
@@ -1777,16 +1777,18 @@ test("at most two chart requests run at once, in list order", async () => {
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	await waitFor(() => expect(bodies).toHaveLength(2));
-	await delay(50);
+	await waitFor(() => expect(bodies).toHaveLength(5));
 	expect(bodies.map(({ body }) => body.group_by)).toEqual([
 		["carrier"],
 		["bus", "carrier"],
+		["carrier"],
+		["carrier"],
+		["time", "carrier"],
 	]);
-	await act(async () => releases.shift()?.());
-	await waitFor(() => expect(bodies).toHaveLength(3));
 	for (const release of releases) release();
-	await waitFor(() => expect(bodies).toHaveLength(5));
+	await within(await card("Capital cost by carrier")).findByRole("img", {
+		name: "Capital cost by carrier",
+	});
 });
 
 test("a card sends the filter its applied rows describe, for its type, and says it in its title and caption", async () => {
