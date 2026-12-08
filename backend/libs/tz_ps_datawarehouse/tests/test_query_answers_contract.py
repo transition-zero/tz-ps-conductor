@@ -326,6 +326,8 @@ class TestAnAnswerAndAVersionHistory:
 
         # Act and assert
         if not keeps_every_version:
+            # An update on a backend that keeps one version gives that version a new id,
+            # so the id read before the update names no version afterwards.
             with pytest.raises(VersionNotFoundError):
                 stored.write_query_answers(KEY, {SUPPLY_DIGEST: text}, version_id=older)
             with pytest.raises(VersionNotFoundError):
