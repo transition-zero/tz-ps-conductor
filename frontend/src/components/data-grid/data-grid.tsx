@@ -59,6 +59,7 @@ import {
 import { gridEdition } from "@/components/data-grid/register";
 import {
 	gridTheme,
+	HEADER_END_ON_HOVER_CLASS,
 	noRowsGridTheme,
 	RANGE_HEAD_STYLE,
 	sheetGridTheme,
@@ -147,6 +148,12 @@ export interface DataGridProps<TRow> {
 	rowId: (row: TRow) => string;
 	empty?: ReactNode;
 	fitRows?: boolean;
+	// Shrinks to its rows, up to the space it has, rather than filling it, as a `foot`
+	// or pinned rows make it do.
+	shrinkToRows?: boolean;
+	// Each header's `headerEnd` takes no room and shows only while the header is
+	// hovered, holds focus or has the end's popup open.
+	headerEndOnHover?: boolean;
 	// False draws no border of its own, for a grid that fills a card.
 	framed?: boolean;
 	// `sheet` is the dense look of a spreadsheet, with column borders and group bands.
@@ -335,6 +342,8 @@ export function DataGrid<TRow>({
 	rowId,
 	empty,
 	fitRows = false,
+	shrinkToRows = false,
+	headerEndOnHover = false,
 	framed = true,
 	look = "list",
 	quickFilter,
@@ -632,7 +641,8 @@ export function DataGrid<TRow>({
 		[attach],
 	);
 	const pinned = pinnedBottomRows?.length ?? 0;
-	const sizesToRows = (foot !== undefined || pinned > 0) && !fitRows;
+	const sizesToRows =
+		(shrinkToRows || foot !== undefined || pinned > 0) && !fitRows;
 	const [rowsHeight, setRowsHeight] = useState<number>();
 	// The grid shows its horizontal scrollbar a while after the columns change, and
 	// says nothing when it does.
@@ -672,7 +682,7 @@ export function DataGrid<TRow>({
 		const count = api.getDisplayedRowCount();
 		const body =
 			count === 0
-				? rows.length === 0 && noRows === undefined
+				? rows.length === 0 && noRows == null
 					? 0
 					: EMPTY_BODY
 				: count * api.getSizesForCurrentTheme().rowHeight;
@@ -852,6 +862,7 @@ export function DataGrid<TRow>({
 				!fitRows && "min-h-0 flex-1",
 				sizesToRows && "flex flex-col",
 				framed && "rounded-xl border border-border",
+				headerEndOnHover && HEADER_END_ON_HOVER_CLASS,
 				className,
 			)}
 		>
