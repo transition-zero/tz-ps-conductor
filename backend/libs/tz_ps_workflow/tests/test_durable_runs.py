@@ -45,6 +45,7 @@ from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._run_ends import build_run_end
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow._stored_code import write_module_text
+from tz_ps_workflow._stored_runs import StoredRun
 
 from tz_ps_conductor.dependencies import (
     get_object_store,
@@ -834,8 +835,38 @@ def test_a_clean_stop_keeps_its_beat_while_a_step_runs_in_a_thread(
     # Assert
     assert heartbeats.list_live_executor_ids(since=0.0) != []
     assert not get_workflow_run_store().get(run.run_id).status.is_terminal
+    # The run holds the engine until its thread ends, so the wait below is what keeps it out
+    # of the stop of the next test.
+    assert stop_runs_in_this_process(0.0) == [run.run_id]
     # Frees the step's thread, which the stop left running.
     Path(f"{calls}.released").touch()
+    assert stop_runs_in_this_process(_WAIT_SECONDS) == []
+
+
+def test_a_start_fault_of_a_run_the_stop_marked_records_no_end(
+    counted: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fault of the start obeys the stop's no-end rule too: a record of FAILED is terminal,
+    and the next process leaves a run that has ended as it is."""
+    # Arrange
+    workflow = Workflow("counted").add_variable("start", float).add_variable("path", str)
+    workflow.add_step("add", counted.add_one, Var("start"), path=Var("path"))
+    text = build_module_text(workflow._graph, "counted.py")
+    run_id = _create_run(text, {"start": 1.0, "path": str(tmp_path / "calls.txt")})
+    engine = WorkflowEngine(get_workflow_run_store(), get_object_store())
+
+    def stop_the_runs_then_fail(record: WorkflowRunRecord, object_store: object) -> StoredRun:
+        stop_runs_in_this_process(0.0)
+        raise RuntimeError("the stored code could not be read")
+
+    monkeypatch.setattr("tz_ps_workflow._durable_runs.load_stored_run", stop_the_runs_then_fail)
+
+    # Act
+    with pytest.raises(WorkflowRunStoppedError):
+        engine.run(run_id, InProcessStepRecorder())
+
+    # Assert
+    assert not get_workflow_run_store().get(run_id).status.is_terminal
 
 
 def test_a_run_whose_step_ends_after_the_stop_records_no_end(
