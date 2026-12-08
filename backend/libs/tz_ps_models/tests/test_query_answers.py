@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import json
+import math
 from dataclasses import fields, replace
 from typing import Any
 
 import numpy as np
+import pytest
 from tz_ps_models.expressions import FilterOperator
 from tz_ps_models.grouped_values import (
     Aggregate,
@@ -16,15 +19,19 @@ from tz_ps_models.grouped_values import (
     GroupLimit,
     NumberRow,
     OverTime,
+    ReducedTime,
     TimeWindow,
     ValueFilter,
     ValueQuery,
 )
 from tz_ps_models.query_answers import (
+    ANSWER_FORMAT,
     MAX_STORED_ANSWER_NUMBERS,
     calculate_answer_numbers,
     hash_value_query,
     is_storable_answer,
+    parse_stored_grouped_values,
+    serialize_grouped_values_for_storage,
 )
 from tz_ps_models.version import VersionId
 
@@ -159,13 +166,31 @@ def test_a_full_value_query_keeps_the_digest_that_stored_answers_are_named_by() 
     )
 
 
-def _build_answer(series_count: int, numbers_each: int, *, negative: bool = False) -> GroupedValues:
+def _build_answer(
+    series_count: int,
+    numbers_each: int,
+    *,
+    negative: bool = False,
+    gaps: bool = False,
+    columns: int = 0,
+    over_time: bool = False,
+    numbers: list[float] | None = None,
+) -> GroupedValues:
     def build_row() -> NumberRow:
-        return NumberRow(np.zeros(numbers_each), np.ones(numbers_each, dtype=np.bool_))
+        held = np.ones(numbers_each, dtype=np.bool_)
+        if gaps:
+            held[::2] = False
+        row = np.array(numbers if numbers is not None else np.arange(numbers_each) + 0.5)
+        return NumberRow(row, held)
 
     series = tuple(
         GroupedSeries((index,), build_row(), build_row() if negative else None)
         for index in range(series_count)
+    )
+    time = ReducedTime(0, numbers_each, OverTime.MEAN, (0, 24)) if over_time else None
+    built_columns = tuple(
+        GroupedColumn(f"Load.p_set{index}", "MW", ("Load",), series, time)
+        for index in range(columns)
     )
     return GroupedValues(
         version_id=VersionId("v1"),
@@ -175,9 +200,10 @@ def _build_answer(series_count: int, numbers_each: int, *, negative: bool = Fals
         varies_over_time=True,
         component_types=("Generator",),
         aggregate=Aggregate.SUM,
-        time=None,
+        time=time,
         keys=(GroupKey("carrier", ("gas",), 1, False),),
         series=series,
+        columns=built_columns,
     )
 
 
@@ -211,3 +237,104 @@ def test_an_answer_at_the_limit_is_storable() -> None:
     grouped = _build_answer(series_count=1, numbers_each=MAX_STORED_ANSWER_NUMBERS)
 
     assert is_storable_answer(grouped) is True
+
+
+@pytest.mark.parametrize(
+    "grouped",
+    [
+        pytest.param(_build_answer(series_count=2, numbers_each=3), id="two-series"),
+        pytest.param(_build_answer(series_count=1, numbers_each=3, negative=True), id="negative"),
+        pytest.param(_build_answer(series_count=1, numbers_each=3, gaps=True), id="gaps"),
+        pytest.param(_build_answer(series_count=1, numbers_each=3, columns=2), id="two-columns"),
+        pytest.param(_build_answer(series_count=1, numbers_each=3, over_time=True), id="over-time"),
+    ],
+)
+def test_a_stored_answer_reads_back_as_the_answer_it_was(grouped: GroupedValues) -> None:
+    read = parse_stored_grouped_values(serialize_grouped_values_for_storage(grouped))
+
+    assert read == grouped
+
+
+def test_a_non_finite_number_reads_back_as_itself() -> None:
+    grouped = _build_answer(series_count=1, numbers_each=3, numbers=[math.inf, -math.inf, math.nan])
+
+    held = serialize_grouped_values_for_storage(grouped)
+    read = parse_stored_grouped_values(held)
+
+    assert read is not None
+    assert list(read.series[0].values[:2]) == [math.inf, -math.inf]
+    assert math.isnan(read.series[0].values[2] or 0.0) is True
+    assert json.loads(held, parse_constant=_refuse_constant)
+
+
+def _refuse_constant(name: str) -> None:
+    raise AssertionError(f"the stored text holds the bare token {name}")
+
+
+def test_an_answer_stored_under_another_format_reads_as_nothing() -> None:
+    held = json.loads(serialize_grouped_values_for_storage(_build_answer(1, 1)))
+    held["format"] = ANSWER_FORMAT + 1
+
+    assert parse_stored_grouped_values(json.dumps(held)) is None
+
+
+def test_text_this_codec_did_not_write_reads_as_nothing() -> None:
+    assert parse_stored_grouped_values("{}") is None
+    assert parse_stored_grouped_values("not json") is None
+
+
+def _build_fixed_answer() -> GroupedValues:
+    time = ReducedTime(0, 2, OverTime.SUM, (0, 24))
+    series = GroupedSeries((0,), (1.5, None), (-math.inf, 2.0))
+    return GroupedValues(
+        version_id=VersionId("v1"),
+        results_run_id="run-1",
+        expression="Generator.p",
+        unit="MW",
+        varies_over_time=True,
+        component_types=("Generator",),
+        aggregate=Aggregate.MAX,
+        time=time,
+        keys=(GroupKey("carrier", ("gas", None), 2, True),),
+        series=(series,),
+        ignored_page_keys=("bus",),
+        columns=(GroupedColumn("Load.p_set", None, ("Load",), (series,), time),),
+    )
+
+
+_EXPECTED_SERIES = {"groups": [0], "values": [1.5, None], "negative": ["-Infinity", 2.0]}
+_EXPECTED_TIME = {"offset": 0, "limit": 2, "reduced_by": "sum", "starts": [0, 24]}
+_EXPECTED_STORED = {
+    "format": 1,
+    "answer": {
+        "version_id": "v1",
+        "results_run_id": "run-1",
+        "expression": "Generator.p",
+        "unit": "MW",
+        "varies_over_time": True,
+        "component_types": ["Generator"],
+        "aggregate": "max",
+        "time": _EXPECTED_TIME,
+        "keys": [{"by": "carrier", "values": ["gas", None], "total": 2, "has_other": True}],
+        "series": [_EXPECTED_SERIES],
+        "ignored_page_keys": ["bus"],
+        "columns": [
+            {
+                "expression": "Load.p_set",
+                "unit": None,
+                "component_types": ["Load"],
+                "series": [_EXPECTED_SERIES],
+                "time": _EXPECTED_TIME,
+            }
+        ],
+    },
+}
+
+
+def test_the_stored_shape_is_the_one_answer_format_names() -> None:
+    """Fails when the stored shape moves without ANSWER_FORMAT moving. Read the docstring
+    of ANSWER_FORMAT before changing the expected text."""
+    grouped = _build_fixed_answer()
+
+    assert json.loads(serialize_grouped_values_for_storage(grouped)) == _EXPECTED_STORED
+    assert _EXPECTED_STORED["format"] == ANSWER_FORMAT

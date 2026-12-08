@@ -2,17 +2,29 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Final
+from collections.abc import Mapping, Sequence
+from typing import Any, Final
 
+from tz_ps_models.float_array import NON_FINITE_BY_SPELLING, serialize_json_number
 from tz_ps_models.grouped_values import (
+    Aggregate,
     FilterCondition,
+    GroupedColumn,
     GroupedSeries,
     GroupedValues,
+    GroupKey,
     GroupLimit,
+    OverTime,
+    ReducedTime,
     TimeWindow,
     ValueFilter,
     ValueQuery,
 )
+from tz_ps_models.version import VersionId
+
+ANSWER_FORMAT: Final = 1
+"""Raise this on any change to ``GroupedValues`` or to the stored codec below. A stored
+answer under another format reads as nothing, so every stored answer is worked out again."""
 
 MAX_STORED_ANSWER_NUMBERS: Final = 250_000
 """The most numbers, over every series and column, that one stored answer holds."""
@@ -33,6 +45,21 @@ def calculate_answer_numbers(grouped: GroupedValues) -> int:
 
 def is_storable_answer(grouped: GroupedValues) -> bool:
     return calculate_answer_numbers(grouped) <= MAX_STORED_ANSWER_NUMBERS
+
+
+def serialize_grouped_values_for_storage(grouped: GroupedValues) -> str:
+    stored = {"format": ANSWER_FORMAT, "answer": _serialize_answer(grouped)}
+    return json.dumps(stored, allow_nan=False, separators=(",", ":"))
+
+
+def parse_stored_grouped_values(held: str) -> GroupedValues | None:
+    try:
+        stored = json.loads(held)
+        if not isinstance(stored, dict) or stored.get("format") != ANSWER_FORMAT:
+            return None
+        return _parse_answer(stored["answer"])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 def _calculate_series_numbers(series: GroupedSeries) -> int:
@@ -81,3 +108,133 @@ def _serialize_condition(condition: FilterCondition) -> dict[str, object]:
         "operator": condition.operator.value,
         "values": list(condition.values),
     }
+
+
+def _serialize_answer(grouped: GroupedValues) -> dict[str, object]:
+    return {
+        "version_id": str(grouped.version_id),
+        "results_run_id": grouped.results_run_id,
+        "expression": grouped.expression,
+        "unit": grouped.unit,
+        "varies_over_time": grouped.varies_over_time,
+        "component_types": list(grouped.component_types),
+        "aggregate": grouped.aggregate.value,
+        "time": _serialize_reduced_time(grouped.time),
+        "keys": [_serialize_group_key(each) for each in grouped.keys],
+        "series": [_serialize_series(each) for each in grouped.series],
+        "ignored_page_keys": list(grouped.ignored_page_keys),
+        "columns": [_serialize_column(each) for each in grouped.columns],
+    }
+
+
+def _serialize_reduced_time(time: ReducedTime | None) -> dict[str, object] | None:
+    if time is None:
+        return None
+    return {
+        "offset": time.offset,
+        "limit": time.limit,
+        "reduced_by": time.reduced_by.value,
+        "starts": None if time.starts is None else list(time.starts),
+    }
+
+
+def _serialize_group_key(key: GroupKey) -> dict[str, object]:
+    return {
+        "by": key.by,
+        "values": list(key.values),
+        "total": key.total,
+        "has_other": key.has_other,
+    }
+
+
+def _serialize_series(series: GroupedSeries) -> dict[str, object]:
+    return {
+        "groups": list(series.groups),
+        "values": _serialize_numbers(series.values),
+        "negative": None if series.negative is None else _serialize_numbers(series.negative),
+    }
+
+
+def _serialize_numbers(numbers: Sequence[float | None]) -> list[object]:
+    return [serialize_json_number(each) for each in numbers]
+
+
+def _serialize_column(column: GroupedColumn) -> dict[str, object]:
+    return {
+        "expression": column.expression,
+        "unit": column.unit,
+        "component_types": list(column.component_types),
+        "series": [_serialize_series(each) for each in column.series],
+        "time": _serialize_reduced_time(column.time),
+    }
+
+
+def _parse_answer(stored: Mapping[str, Any]) -> GroupedValues:
+    return GroupedValues(
+        version_id=VersionId(stored["version_id"]),
+        results_run_id=stored["results_run_id"],
+        expression=stored["expression"],
+        unit=stored["unit"],
+        varies_over_time=stored["varies_over_time"],
+        component_types=tuple(stored["component_types"]),
+        aggregate=Aggregate(stored["aggregate"]),
+        time=_parse_reduced_time(stored["time"]),
+        keys=tuple(_parse_group_key(each) for each in stored["keys"]),
+        series=tuple(_parse_series(each) for each in stored["series"]),
+        ignored_page_keys=tuple(stored["ignored_page_keys"]),
+        columns=tuple(_parse_column(each) for each in stored["columns"]),
+    )
+
+
+def _parse_reduced_time(stored: Mapping[str, Any] | None) -> ReducedTime | None:
+    if stored is None:
+        return None
+    starts = stored["starts"]
+    return ReducedTime(
+        offset=stored["offset"],
+        limit=stored["limit"],
+        reduced_by=OverTime(stored["reduced_by"]),
+        starts=None if starts is None else tuple(starts),
+    )
+
+
+def _parse_group_key(stored: Mapping[str, Any]) -> GroupKey:
+    return GroupKey(
+        by=stored["by"],
+        values=tuple(stored["values"]),
+        total=stored["total"],
+        has_other=stored["has_other"],
+    )
+
+
+def _parse_series(stored: Mapping[str, Any]) -> GroupedSeries:
+    negative = stored["negative"]
+    return GroupedSeries(
+        groups=tuple(stored["groups"]),
+        values=_parse_numbers(stored["values"]),
+        negative=None if negative is None else _parse_numbers(negative),
+    )
+
+
+def _parse_numbers(stored: Sequence[object]) -> tuple[float | None, ...]:
+    return tuple(_parse_number(each) for each in stored)
+
+
+def _parse_number(stored: object) -> float | None:
+    if stored is None:
+        return None
+    if isinstance(stored, str):
+        return NON_FINITE_BY_SPELLING[stored]
+    if isinstance(stored, bool) or not isinstance(stored, int | float):
+        raise TypeError(stored)
+    return float(stored)
+
+
+def _parse_column(stored: Mapping[str, Any]) -> GroupedColumn:
+    return GroupedColumn(
+        expression=stored["expression"],
+        unit=stored["unit"],
+        component_types=tuple(stored["component_types"]),
+        series=tuple(_parse_series(each) for each in stored["series"]),
+        time=_parse_reduced_time(stored["time"]),
+    )
