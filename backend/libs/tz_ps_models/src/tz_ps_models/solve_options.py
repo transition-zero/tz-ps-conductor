@@ -48,6 +48,14 @@ class SolveOptionGroup(BaseModel):
 _OTHER_GROUP = SolveOptionGroup(slug="other", label="Other")
 
 
+class SolveOptionChoice(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    value: str
+    label: str | None = None
+    """``None`` leaves the client to show ``value``."""
+
+
 class SolveOption(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -59,8 +67,9 @@ class SolveOption(BaseModel):
     solver."""
 
     description: str
-    allowed_values: tuple[str, ...] | None = None
-    """``None`` admits any value of ``value_type``."""
+    allowed_values: tuple[SolveOptionChoice, ...] | None = None
+    """``None`` admits any value of ``value_type``. A solver narrows the labels as well as
+    the choices, so two deployments can name one value differently."""
 
     minimum: float | None = None
     allowed_keys: tuple[str, ...] = ()
@@ -72,6 +81,11 @@ class SolveOption(BaseModel):
         default=_OTHER_GROUP,
         description="A framework plug-in that names no group lists the option under other",
     )
+
+    def list_allowed_values(self) -> tuple[str, ...]:
+        """Empty for an option that admits any value of its type, and for one narrowed to
+        nothing. ``allowed_values`` tells the two apart."""
+        return tuple(choice.value for choice in self.allowed_values or ())
 
 
 class SolveOptions(BaseModel):
@@ -94,20 +108,17 @@ class SolveOptions(BaseModel):
         return found
 
     def build_with_allowed_values(
-        self, name: str, offered: Iterable[str], description: str | None = None
+        self, name: str, offered: Iterable[SolveOptionChoice], description: str | None = None
     ) -> SolveOptions:
-        """Narrows a choice to ``offered``, keeping the declared order; an open choice
-        takes ``offered`` as it is. A ``description`` replaces the declared one. A default
-        that ``offered`` leaves out is cleared."""
+        """Narrows a choice to ``offered``, keeping the declared order and taking the
+        label of each offered choice; an open choice takes ``offered`` as it is. A
+        ``description`` replaces the declared one. A default that ``offered`` leaves out is
+        cleared."""
         option = self.get_option(name)
-        offered = tuple(offered)
-        allowed = (
-            offered
-            if option.allowed_values is None
-            else tuple(value for value in option.allowed_values if value in offered)
-        )
+        allowed = _build_narrowed_choices(option, offered)
+        values = tuple(choice.value for choice in allowed)
         kept_default = (
-            option.default if option.default is None or option.default in allowed else None
+            option.default if option.default is None or option.default in values else None
         )
         narrowed = option.model_copy(
             update={
@@ -120,6 +131,18 @@ class SolveOptions(BaseModel):
             update={
                 "options": tuple(
                     narrowed if candidate.name == name else candidate for candidate in self.options
+                )
+            }
+        )
+
+    def build_with_group_label(self, slug: str, label: str) -> SolveOptions:
+        return self.model_copy(
+            update={
+                "options": tuple(
+                    option.model_copy(update={"group": SolveOptionGroup(slug=slug, label=label)})
+                    if option.group.slug == slug
+                    else option
+                    for option in self.options
                 )
             }
         )
@@ -201,6 +224,16 @@ class SolveOptions(BaseModel):
         return None if option is None else option.default
 
 
+def _build_narrowed_choices(
+    option: SolveOption, offered: Iterable[SolveOptionChoice]
+) -> tuple[SolveOptionChoice, ...]:
+    chosen = tuple(offered)
+    if option.allowed_values is None:
+        return chosen
+    by_value = {choice.value: choice for choice in chosen}
+    return tuple(by_value[value] for value in option.list_allowed_values() if value in by_value)
+
+
 def _iterate_value_failures(option: SolveOption, value: JsonValue) -> Iterator[SolveParamFailure]:
     if option.value_type is SolveOptionType.MAPPING:
         yield from _iterate_mapping_failures(option, value)
@@ -240,9 +273,9 @@ _NOUN_BY_TYPE = {
 
 
 def _find_range_failure(option: SolveOption, value: JsonValue) -> str | None:
-    if option.allowed_values is not None and value not in option.allowed_values:
-        offered = ", ".join(option.allowed_values) or "nothing on this machine"
-        return f"must be one of: {offered}"
+    refused = _find_choice_failure(option, value)
+    if refused is not None:
+        return refused
     if (
         option.minimum is not None
         and isinstance(value, int | float)
@@ -251,6 +284,15 @@ def _find_range_failure(option: SolveOption, value: JsonValue) -> str | None:
     ):
         return f"must be at least {option.minimum:g}"
     return None
+
+
+def _find_choice_failure(option: SolveOption, value: JsonValue) -> str | None:
+    if option.allowed_values is None:
+        return None
+    allowed = option.list_allowed_values()
+    if value in allowed:
+        return None
+    return f"must be one of: {', '.join(allowed) or 'nothing on this machine'}"
 
 
 def _iterate_mapping_failures(option: SolveOption, value: JsonValue) -> Iterator[SolveParamFailure]:

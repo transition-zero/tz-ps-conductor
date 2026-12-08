@@ -10,9 +10,11 @@ from typing import Any
 import pypsa
 import pytest
 from mcp.types import CallToolResult, TextContent
+from tz_ps_files_pypsa import PyPSANetCDF
 from tz_ps_http.mcp import export_tools
 
 from tz_ps_conductor import Network, Project
+from tz_ps_conductor.network_exports import NetworkExports
 
 CallTool = Callable[..., CallToolResult]
 _HANG_SECONDS = 600
@@ -165,6 +167,47 @@ def test_a_version_with_no_results_is_not_exported(
     # Assert
     assert result.is_error
     assert "no results" in _text(result)
+
+
+def test_an_export_is_submitted_in_the_framework_s_results_format(
+    call_tool: CallTool,
+    save_solved_network: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    solved = save_solved_network()
+    monkeypatch.setattr(PyPSANetCDF, "format", "another-slug")
+    monkeypatch.setattr(
+        NetworkExports, "_submit_to_the_executor", lambda exports, submitted: submitted
+    )
+
+    # Act
+    started = _content(
+        call_tool("export_results", {"project": "aus", "network": "grid", "version_id": solved})
+    )
+
+    # Assert
+    submitted = export_tools._build_network_exports().get(started["export_id"])
+    assert submitted.request.format == "another-slug"
+
+
+def test_a_network_whose_framework_has_no_format_that_holds_results_is_not_exported(
+    call_tool: CallTool,
+    save_solved_network: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    solved = save_solved_network()
+    monkeypatch.setattr(PyPSANetCDF, "holds_results", False)
+
+    # Act
+    result = call_tool(
+        "export_results", {"project": "aus", "network": "grid", "version_id": solved}
+    )
+
+    # Assert
+    assert result.is_error
+    assert "no file format that holds the results of a pypsa network" in _text(result)
 
 
 def test_an_export_whose_file_is_gone_is_refused_and_says_to_export_again(

@@ -124,12 +124,17 @@ def call_until_ended(call_tool: Callable[..., CallToolResult]) -> Callable[..., 
 
 
 @pytest.fixture
-def tools(mcp_settings: McpSettings) -> dict[str, Tool]:
+def read_tools(mcp_settings: McpSettings) -> Callable[[], dict[str, Tool]]:
     async def read() -> dict[str, Tool]:
         async with Client(build_mcp_server(mcp_settings)) as client:
             return {tool.name: tool for tool in (await client.list_tools()).tools}
 
-    return anyio.run(read)
+    return lambda: anyio.run(read)
+
+
+@pytest.fixture
+def tools(read_tools: Callable[[], dict[str, Tool]]) -> dict[str, Tool]:
+    return read_tools()
 
 
 @pytest.fixture

@@ -78,14 +78,7 @@ const SUPPLY: McpChartData = {
 		"2030-01-02T00:00:00",
 		"2030-01-03T00:00:00",
 	],
-	carriers: [
-		{
-			component_type: "Carrier",
-			name: "solar",
-			color: "#f9d002",
-			nice_name: "Solar",
-		},
-	],
+	looks: [{ key: "carrier", name: "solar", color: "#f9d002", label: "Solar" }],
 	notes: [],
 };
 const CAPACITY: McpChartData = {
@@ -159,6 +152,33 @@ test("titles a measure with its label, and names the project and the network", a
 		}),
 	).toBeVisible();
 	expect(screen.getByText("demo / three-node")).toBeVisible();
+});
+
+test("labels the groups of any key the answer gives looks for", async () => {
+	await renderView();
+
+	act(() =>
+		host.answer({
+			...SUPPLY,
+			group_by: ["time", "zone"],
+			values: {
+				...SUPPLY.values,
+				keys: [{ by: "zone", values: ["n", "s"], total: 2, has_other: false }],
+			},
+			looks: [{ key: "zone", name: "n", color: null, label: "North" }],
+		}),
+	);
+
+	expect(screen.getByText("North")).toBeVisible();
+	expect(screen.getByText("s")).toBeVisible();
+});
+
+test("draws a chart an older server answered, which holds no looks", async () => {
+	await renderView();
+
+	act(() => host.answer({ ...SUPPLY, looks: undefined }));
+
+	expect(screen.getByText("solar")).toBeVisible();
 });
 
 test("titles one plain attribute with the attribute's name", async () => {

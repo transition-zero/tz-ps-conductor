@@ -56,6 +56,7 @@ from tz_ps_conductor.dependencies import (
     clear_dependencies,
     get_config,
     get_persistence,
+    get_read_limits,
     get_runner,
     get_warehouse,
     start_root_lock,
@@ -65,6 +66,8 @@ from tz_ps_conductor.dependencies import (
 )
 from tz_ps_conductor.errors import InvalidConfigError
 from tz_ps_conductor.logging_config import FileLoggingConfig, configure_logging
+from tz_ps_conductor.project import Project
+from tz_ps_conductor.read_limits import BYTES_PER_HELD_NUMBER, ReadLimits
 
 _THREAD_COUNT = 8
 
@@ -1130,3 +1133,59 @@ def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(
 
     assert dependencies._sections is None
     assert dependencies._frameworks_discovered is False
+
+
+def test_the_read_limits_are_the_storage_config_s_read_budget_and_duckdb_limit(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    # Arrange
+    storage = {"duckdb_memory_limit_bytes": 1_000, "read_memory_budget_bytes": 3_500}
+    _use_config(monkeypatch, write_config, tmp_path, {"storage": storage})
+
+    # Act
+    limits = get_read_limits()
+
+    # Assert
+    assert limits == ReadLimits(3_500, 1_000)
+
+
+def test_the_default_read_budget_holds_six_gibibytes_and_reads_one_gibibyte_of_duckdb(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    # Arrange
+    _use_config(monkeypatch, write_config, tmp_path, {})
+
+    # Act
+    limits = get_read_limits()
+
+    # Assert
+    assert limits == ReadLimits(6 * 1024**3, 1024**3)
+    assert limits.largest_read_numbers == 5 * 1024**3 // BYTES_PER_HELD_NUMBER
+
+
+@pytest.mark.parametrize("budget", [1_000, 999], ids=["equal", "smaller"])
+def test_a_read_budget_no_larger_than_the_duckdb_limit_is_refused(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path, budget: int
+) -> None:
+    """Each read holds the DuckDB limit, so such a budget could run no read."""
+    # Arrange
+    storage = {"duckdb_memory_limit_bytes": 1_000, "read_memory_budget_bytes": budget}
+    _use_config(monkeypatch, write_config, tmp_path, {"storage": storage})
+
+    # Act / Assert
+    with pytest.raises(InvalidConfigError, match="read_memory_budget_bytes"):
+        get_read_limits()
+
+
+def test_the_projects_a_root_builds_hold_the_config_s_read_limits(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    # Arrange
+    storage = {"duckdb_memory_limit_bytes": 1_000, "read_memory_budget_bytes": 3_500}
+    _use_config(monkeypatch, write_config, tmp_path, {"storage": storage})
+
+    # Act
+    projects = Project.build_default_factory()
+
+    # Assert
+    assert projects.read_limits == ReadLimits(3_500, 1_000)

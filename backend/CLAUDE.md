@@ -279,9 +279,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and `Network.solve`. A
   caller with its own instance goes through a factory holding it,
-  `Project.build_factory(warehouse, staging_space, evaluation_lock)`, which a `Network`
-  read through it keeps. Everything deeper takes what it needs as constructor arguments,
-  so a test never has to mutate process state.
+  `Project.build_factory(warehouse, staging_space, parsed_networks, planned_reads,
+  read_limits)`, which a `Network` read through it keeps. Everything deeper takes what it
+  needs as constructor arguments, so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** `Runner` requires each
   collaborator the root derives from config, and defaults only `solvers`, because an empty
   registry is a working one.
@@ -332,10 +332,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   rest, because every package depends on that one and none may import a sibling for an
   error type. The four a formula refuses with sit there: `ConstraintError`,
   `ConstraintSyntaxError`, `ConstraintCheckError` and `DivisionByZeroError`. The parser and
-  the engine in `tz_ps_expressions` raise the first three, and both `tz_ps_expressions` and
-  `tz_ps_datawarehouse` raise `DivisionByZeroError`, because a formula is worked out in
-  either place (owner, 2026-12-01). Callers catch them as one family, so they keep one base
-  class and the same `message`, `position` and `end`.
+  the checks in `tz_ps_expressions` raise the first three, and `tz_ps_datawarehouse` raises
+  `DivisionByZeroError`, because one statement works every formula out. Callers catch them
+  as one family, so they keep one base class and the same `message`, `position` and `end`.
 - **A library turns a third-party error into its own typed error,** as `Network` turns the
   framework's `pydantic.ValidationError` into `InvalidComponentAttributesError`. An error
   no transport maps is a 500.
@@ -1032,7 +1031,7 @@ found nothing, which is every storage read: `NetworkNotFoundError`,
 `ProjectNotFoundError`, `VersionNotFoundError`, `ComponentNotFoundError`,
 `RunNotFoundError`.
 
-**The slug is the check on that pair.** A class in `_PROBLEM_BY_ERROR` named
+**The slug is the check on that pair.** A class in `PROBLEM_BY_ERROR` named
 `Unknown...` must not publish `...-not-found`, nor a `...NotFound...` class `unknown-...`.
 Other classes and slugs may use different words (`DuplicateComponentError` publishes
 `component-exists`). Do not fix a mismatch by changing the slug, which clients match on;

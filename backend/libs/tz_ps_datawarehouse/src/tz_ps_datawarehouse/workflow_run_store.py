@@ -109,10 +109,16 @@ class WorkflowRunStore(Protocol):
         and a repeated start keeps the first ``started_at``."""
         ...
 
-    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
+    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult:
         """Adds each step that the store does not hold, and replaces each step that it holds
         as running, keeping its first ``started_at``. A step that ended is never replaced,
-        so a replay of the run writes again only what the store does not hold as ended."""
+        so a replay of the run writes again only what the store does not hold as ended.
+
+        A write for a run that ended writes nothing and answers CONFLICT: a process that
+        stalled past its beat reaches the store after a cancel ended its run, and a step
+        added then would stay running for ever, because no take-over of an ended run ends
+        it. The caller must run no further step of a run that answers CONFLICT, because
+        another process may hold it."""
         ...
 
     def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
@@ -135,9 +141,16 @@ class WorkflowRunStore(Protocol):
         NUL character."""
         ...
 
-    def record_cancel_request(self, run_id: str) -> RecordResult:
-        """Marks a live run to stop before its next step. A run that has ended is left as it
-        is, and the answer is CONFLICT."""
+    def record_cancel(self, run_id: str, since: float) -> RecordResult:
+        """Cancels a live run: it is marked to stop before its next step, and ended as
+        cancelled at once when no executor with a beat at or after ``since`` holds it. Both
+        writes go in one transaction, so no reader sees a run that is ended but not marked.
+        The mark stands whether or not a live process holds the run, so a held run stops at
+        its next step. ``since`` is the take-over limit, so a run whose process stopped does
+        not wait for one that will never read the mark. A run that has ended is left as it
+        is, and the answer is CONFLICT. The run's RUNNING steps end as cancelled with it,
+        because no process is left to end them, and its note goes with it, because such a
+        run carries the note that it waits for a process with its step package."""
         ...
 
     def record_outcome(
@@ -214,7 +227,7 @@ class AsyncWorkflowRunStore(Protocol):
 
     async def mark_running(self, run_id: str) -> WorkflowRunStatus: ...
 
-    async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None: ...
+    async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult: ...
 
     async def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]: ...
 
@@ -224,7 +237,7 @@ class AsyncWorkflowRunStore(Protocol):
 
     async def record_note(self, run_id: str, held_by: str | None, note: str) -> RecordResult: ...
 
-    async def record_cancel_request(self, run_id: str) -> RecordResult: ...
+    async def record_cancel(self, run_id: str, since: float) -> RecordResult: ...
 
     async def record_outcome(
         self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
