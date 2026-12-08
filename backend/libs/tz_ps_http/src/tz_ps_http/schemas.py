@@ -67,9 +67,7 @@ from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.expressions import AttributeKind
-from tz_ps_models.query_body import FilterCondition, QueryBody
-from tz_ps_models.query_body import GroupLimitBody as GroupLimit
-from tz_ps_models.query_body import TimeWindowBody as TimeWindow
+from tz_ps_models.query_body import FilterCondition, GroupLimit, QueryBody, TimeWindow
 from tz_ps_models.values import MetadataValue, normalise_extended_float
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow import SAVE_TITLE

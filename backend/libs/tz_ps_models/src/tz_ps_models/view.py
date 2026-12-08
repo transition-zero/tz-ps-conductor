@@ -17,7 +17,7 @@ from pydantic import (
     model_validator,
 )
 
-from tz_ps_models.query_body import GroupLimitBody, QueryBody, TimeWindowBody
+from tz_ps_models.query_body import GroupLimit, QueryBody, TimeWindow
 from tz_ps_models.types import StorableText, validate_storable_text
 
 MAXIMUM_PANELS = 40
@@ -46,8 +46,8 @@ class PanelQuery(QueryBody):
     # Left out when empty, as a query of `expressions` holds none: sent back, "" is refused.
     expression: Annotated[str, Field(min_length=1, exclude_if=lambda held: held == "")] = ""
 
-    time: TimeWindowBody | None = None
-    limits: dict[str, GroupLimitBody] = {}
+    time: TimeWindow | None = None
+    limits: dict[str, GroupLimit] = {}
     split_by_sign: bool = False
 
 

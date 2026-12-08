@@ -37,9 +37,7 @@ class ValueFilter(BaseModel):
     conditions: list[FilterCondition] = []
 
 
-class TimeWindowBody(BaseModel):
-    # The qualified name keeps the published component name; a title does not.
-    __qualname__ = "TimeWindow"
+class TimeWindow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     offset: Annotated[int, Field(ge=0)] = 0
@@ -47,8 +45,7 @@ class TimeWindowBody(BaseModel):
     bucket_starts: Annotated[list[Annotated[int, Field(ge=0)]], Field(min_length=1)] | None = None
 
 
-class GroupLimitBody(BaseModel):
-    __qualname__ = "GroupLimit"
+class GroupLimit(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     count: Annotated[int, Field(ge=1)]
