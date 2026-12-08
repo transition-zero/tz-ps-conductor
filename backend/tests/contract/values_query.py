@@ -49,6 +49,7 @@ from tz_ps_models import (
     ValueFilter,
     ValueKind,
     ValueQuery,
+    json_numbers,
 )
 from tz_ps_models.expressions import FilterOperator
 from tz_ps_ports import NetworkHandover
@@ -4886,9 +4887,13 @@ def test_a_value_query_writes_its_numbers_without_a_python_object_for_each(
         return dumps(content, **options)
 
     monkeypatch.setattr(
-        grouped_values_json,
+        json_numbers,
         "orjson",
-        SimpleNamespace(dumps=record_dumps, OPT_SERIALIZE_NUMPY=orjson.OPT_SERIALIZE_NUMPY),
+        SimpleNamespace(
+            dumps=record_dumps,
+            Fragment=orjson.Fragment,
+            OPT_SERIALIZE_NUMPY=orjson.OPT_SERIALIZE_NUMPY,
+        ),
     )
     body = {"expression": _AVAILABLE, "group_by": ["time", "component"]}
 

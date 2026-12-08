@@ -5,7 +5,9 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
-from tz_ps_models.float_array import NON_FINITE_BY_SPELLING, serialize_json_number
+import orjson
+
+from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
 from tz_ps_models.grouped_values import (
     Aggregate,
     FilterCondition,
@@ -20,6 +22,7 @@ from tz_ps_models.grouped_values import (
     ValueFilter,
     ValueQuery,
 )
+from tz_ps_models.json_numbers import serialize_json_number_row
 from tz_ps_models.version import VersionId
 
 ANSWER_FORMAT: Final = 1
@@ -49,7 +52,7 @@ def is_storable_answer(grouped: GroupedValues) -> bool:
 
 def serialize_grouped_values_for_storage(grouped: GroupedValues) -> str:
     stored = {"format": ANSWER_FORMAT, "answer": _serialize_answer(grouped)}
-    return json.dumps(stored, allow_nan=False, separators=(",", ":"))
+    return orjson.dumps(stored).decode()
 
 
 def parse_stored_grouped_values(held: str) -> GroupedValues | None:
@@ -159,8 +162,8 @@ def _serialize_series(series: GroupedSeries) -> dict[str, object]:
     }
 
 
-def _serialize_numbers(numbers: Sequence[float | None]) -> list[object]:
-    return [serialize_json_number(each) for each in numbers]
+def _serialize_numbers(numbers: Sequence[float | None]) -> orjson.Fragment:
+    return orjson.Fragment(serialize_json_number_row(numbers))
 
 
 def _serialize_column(column: GroupedColumn) -> dict[str, object]:

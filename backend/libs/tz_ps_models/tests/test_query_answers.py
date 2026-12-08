@@ -271,6 +271,38 @@ def _refuse_constant(name: str) -> None:
     raise AssertionError(f"the stored text holds the bare token {name}")
 
 
+_EDGE_NUMBERS = [
+    math.nan,
+    math.inf,
+    -math.inf,
+    0.0,
+    0.1 + 0.2,
+    1.2345678901234567e-308,
+    -4.9406564584124654e-324,
+    1.7976931348623157e308,
+]
+"""A row that reaches every path of the stored form: the three non-finite spellings, a gap,
+a number no decimal form holds exactly, and the widest float64 numpy writes."""
+
+
+def test_a_row_of_edge_numbers_reads_back_as_the_same_float64() -> None:
+    held = np.ones(len(_EDGE_NUMBERS), dtype=np.bool_)
+    held[3] = False
+    row = NumberRow(np.array(_EDGE_NUMBERS, dtype=np.float64), held)
+    grouped = replace(
+        _build_answer(series_count=1, numbers_each=1),
+        series=(GroupedSeries((0,), row, None),),
+    )
+
+    read = parse_stored_grouped_values(serialize_grouped_values_for_storage(grouped))
+
+    assert read is not None
+    numbers = list(read.series[0].values)
+    assert numbers[0] is not None and math.isnan(numbers[0])
+    assert numbers[1:4] == [math.inf, -math.inf, None]
+    assert numbers[4:] == _EDGE_NUMBERS[4:]
+
+
 def test_an_answer_stored_under_another_format_reads_as_nothing() -> None:
     held = json.loads(serialize_grouped_values_for_storage(_build_answer(1, 1)))
     held["format"] = ANSWER_FORMAT + 1
