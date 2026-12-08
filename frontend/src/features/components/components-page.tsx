@@ -1914,6 +1914,7 @@ export function ComponentsPageCard({
 					grid={
 						<TypeCard
 							ref={setGridCard}
+							fill={full}
 							aria-labelledby={title}
 							aria-busy={!error && !loaded}
 							onKeyDownCapture={deleteTicked}
@@ -2191,6 +2192,7 @@ export function ComponentsPageCard({
 										) : undefined
 									}
 									clearOf={barUp ? bar : undefined}
+									shrinkToRows={!full}
 								/>
 							)}
 							{showsGrid && version === undefined && (
