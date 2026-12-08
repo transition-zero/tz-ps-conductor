@@ -168,6 +168,13 @@ export function grouping(
 	);
 }
 
+// PyPSA's and Calliope's word for money, as neither fixes a currency.
+const MONEY_UNITS = new Set(["currency", "cost"]);
+
+/** A unit as the Overview's card shows it: none for money. */
+export const cardUnit = (unit: string | null | undefined) =>
+	unit != null && MONEY_UNITS.has(unit) ? null : unit;
+
 const CARD_MEASURES = ["optimal_capacity", "supply", "capex", "opex"];
 
 /**

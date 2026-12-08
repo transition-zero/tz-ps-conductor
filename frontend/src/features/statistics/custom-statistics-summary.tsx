@@ -17,6 +17,8 @@ import {
 import { ReadFailed } from "@/features/networks/read-failed";
 import { cellText, isNotSolved } from "@/features/statistics/derived-values";
 import { useDerivedValueResults } from "@/features/statistics/use-derived-value-results";
+import { cardUnit } from "@/features/statistics/utils";
+import { summaryNumber } from "@/lib/format-number";
 import { Skeleton } from "@/ui/skeleton";
 
 export interface CustomStatisticsSummaryProps {
@@ -42,7 +44,7 @@ export function CustomStatisticsSummary({
 	if (earlier && results.data === undefined) {
 		if (isNotSolved(results.error))
 			return (
-				<p className="text-foreground-secondary text-sm">
+				<p className="text-sm text-muted-foreground">
 					{t`No solve wrote this version's results.`}
 				</p>
 			);
@@ -88,7 +90,7 @@ export function CustomStatisticsSummary({
 	if (isNotSolved(results.error)) {
 		withheld = true;
 		notice = (
-			<p className="text-foreground-secondary text-sm">
+			<p className="text-sm text-muted-foreground">
 				{earlier
 					? t`No solve wrote this version's results.`
 					: t`Solve the network to see its value.`}
@@ -188,10 +190,15 @@ function Outcome({
 	const overTime = value.dimensions.includes("time");
 	if (!byComponent && !overTime) {
 		if (value.rows.length === 0) return quiet("—");
+		const total = value.rows[0]?.total;
 		return (
 			<OverviewListValue
-				value={cellText(i18n, value.rows[0]?.total)}
-				unit={unit}
+				value={
+					typeof total === "number" && Number.isFinite(total)
+						? summaryNumber(i18n, total)
+						: cellText(i18n, total)
+				}
+				unit={cardUnit(unit)}
 			/>
 		);
 	}
@@ -205,5 +212,5 @@ function Outcome({
 	else if (byComponent)
 		words = t`${plural(components, { one: "# component", other: "# components" })}`;
 	else words = t`${plural(steps, { one: "# value", other: "# values" })}`;
-	return <OverviewListValue value={words} unit={unit} />;
+	return <OverviewListValue value={words} unit={cardUnit(unit)} />;
 }

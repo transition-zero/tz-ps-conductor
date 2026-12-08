@@ -5,6 +5,7 @@ import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/c
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkMeasuresQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
+import type { ReactNode } from "react";
 import { FieldHelp } from "@/features/forms/field-help";
 import {
 	OverviewList,
@@ -17,18 +18,15 @@ import { formatObjective } from "@/features/runs/utils";
 import { ResultsExpired } from "@/features/statistics/results-expired";
 import {
 	cardMeasures,
+	cardUnit,
 	isResultsExpired,
 	measureLabel,
 	measuresQueryOptions,
 } from "@/features/statistics/utils";
+import { problemOf } from "@/lib/errors";
 import { summaryNumber } from "@/lib/format-number";
+import { Button } from "@/ui/button";
 import { Skeleton } from "@/ui/skeleton";
-
-// The quantity a framework with no units names for money, which says nothing beside a value.
-const NO_UNIT = "currency";
-
-const shownUnit = (unit: string | null | undefined) =>
-	unit === NO_UNIT ? null : unit;
 
 export function BuiltInTotals({
 	network,
@@ -67,9 +65,13 @@ export function BuiltInTotals({
 				onRetry={() => void capabilities.refetch()}
 			/>
 		);
-	if (isResultsExpired(totals.error))
-		return <ResultsExpired error={totals.error} earlier={earlier} />;
-	if (runMeasures?.is_available && totals.data === undefined && totals.error)
+	const expired = isResultsExpired(totals.error);
+	if (
+		runMeasures?.is_available &&
+		totals.data === undefined &&
+		totals.error &&
+		!expired
+	)
 		return (
 			<ReadFailed
 				title={t`Couldn't read the statistics.`}
@@ -79,8 +81,7 @@ export function BuiltInTotals({
 		);
 	if (
 		runMeasures === undefined ||
-		run.isPending ||
-		(runMeasures.is_available && totals.data === undefined)
+		(runMeasures.is_available && totals.data === undefined && !expired)
 	)
 		return (
 			<div
@@ -102,6 +103,42 @@ export function BuiltInTotals({
 	);
 	const objectiveHelp =
 		descriptions.get("objective") ?? objectiveFact?.description;
+	let objectiveValue: ReactNode;
+	let objectiveAside: ReactNode = objectiveHelp && (
+		<FieldHelp label={t`Objective`} description={objectiveHelp} />
+	);
+	if (run.data === undefined && run.error) {
+		objectiveAside = (
+			<span className="flex shrink-0 items-center gap-2">
+				<span
+					className="text-foreground-secondary"
+					title={problemOf(run.error)?.detail}
+				>
+					{t`Couldn't read`}
+				</span>
+				<Button variant="outline" size="xs" onClick={() => void run.refetch()}>
+					{t`Try again`}
+				</Button>
+			</span>
+		);
+	} else if (run.data === undefined)
+		objectiveValue = (
+			<span role="status" aria-label={t`Loading the objective`}>
+				<Skeleton className="h-4 w-20 bg-foreground/8" />
+			</span>
+		);
+	else if (objective == null) objectiveValue = quiet("—");
+	else
+		objectiveValue = (
+			<OverviewListValue
+				value={
+					typeof objective === "number"
+						? summaryNumber(i18n, objective)
+						: formatObjective(objective, i18n)
+				}
+				unit={cardUnit(objectiveFact?.unit)}
+			/>
+		);
 	const offered = totals.data?.measures ?? [];
 	const computing = totals.data?.measures_computing ?? [];
 	const unavailable = new Map(
@@ -119,25 +156,8 @@ export function BuiltInTotals({
 				<OverviewListRow
 					link={link}
 					name={t`Objective`}
-					value={
-						objective == null ? (
-							quiet("—")
-						) : (
-							<OverviewListValue
-								value={
-									typeof objective === "number"
-										? summaryNumber(i18n, objective)
-										: formatObjective(objective, i18n)
-								}
-								unit={shownUnit(objectiveFact?.unit)}
-							/>
-						)
-					}
-					help={
-						objectiveHelp && (
-							<FieldHelp label={t`Objective`} description={objectiveHelp} />
-						)
-					}
+					value={objectiveValue}
+					help={objectiveAside}
 				/>
 				{shown.map(({ name, unit, rows }) => {
 					const label = measureLabel(i18n, name);
@@ -151,7 +171,7 @@ export function BuiltInTotals({
 								total != null ? (
 									<OverviewListValue
 										value={summaryNumber(i18n, total)}
-										unit={shownUnit(unit)}
+										unit={cardUnit(unit)}
 									/>
 								) : computing.includes(name) ? (
 									quiet(t`Still being worked out`)
@@ -171,14 +191,15 @@ export function BuiltInTotals({
 					</OverviewListMore>
 				)}
 			</OverviewList>
-			{totals.error && totals.data !== undefined && (
+			{expired && <ResultsExpired error={totals.error} earlier={earlier} />}
+			{totals.error && !expired && totals.data !== undefined && (
 				<ReadFailed
 					title={t`Couldn't read the statistics.`}
 					error={totals.error}
 					onRetry={() => void totals.refetch()}
 				/>
 			)}
-			{runMeasures?.is_available === false && (
+			{runMeasures.is_available === false && (
 				<div className="flex flex-col gap-1 text-sm">
 					<p>
 						{t`Built-in statistics need run values, which this server does not keep.`}

@@ -559,6 +559,14 @@ test("a valid statistic saves with If-Match and the whole new list, closes, and 
 			list.getAllByRole("listitem").map((item) => item.textContent),
 		).toEqual(["Wind share42.5%", "Solar output1,250MWh"]),
 	);
+	const builtIn = within(
+		within(await card()).getByRole("list", { name: "Built-in" }),
+	);
+	await waitFor(() =>
+		expect(
+			builtIn.getAllByRole("listitem").map((item) => item.textContent),
+		).toContain("Supply4,000MWh"),
+	);
 });
 
 test("a valid statistic saved from the tab shows there with its value", async () => {
@@ -3020,6 +3028,40 @@ test("Escape while Reload is still reading a version without the statistic retur
 
 	// Assert
 	await waitFor(() => expect(tabAdd()).toHaveFocus());
+});
+
+test("after an edit on a warehouse that keeps no versions the card hides the old outcome until the values are read again", async () => {
+	// Arrange
+	let gate: Promise<void> | undefined;
+	let release = () => {};
+	const { state } = setUp({
+		unversioned: true,
+		derived: TWO,
+		holdResults: () => gate,
+	});
+	const { queryClient } = await openOverview();
+	const firstRow = async () =>
+		(await cardList()).getAllByRole("listitem")[0]?.textContent;
+	await waitFor(async () => expect(await firstRow()).toBe("Wind share42.5%"));
+	gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const edited = `${WIND_SHARE.expression}+0`;
+
+	// Act
+	state.derived = [{ ...WIND_SHARE, expression: edited }, SOLAR];
+	await act(async () => {
+		void queryClient.invalidateQueries();
+	});
+
+	// Assert
+	await userEvent.click(
+		await (await cardList()).findByRole("button", { name: "About Wind share" }),
+	);
+	expect(await screen.findByText(edited)).toBeVisible();
+	expect(await firstRow()).not.toContain("42.5");
+	release();
+	await waitFor(async () => expect(await firstRow()).toBe("Wind share42.5%"));
 });
 
 test("after an edit on a warehouse that keeps no versions the tab hides the old outcome until the values are read again", async () => {

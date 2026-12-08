@@ -97,7 +97,7 @@ const CALLIOPE_RUN: Fake = {
 				nodes: "region1",
 				techs: "ccgt",
 			},
-			totals: { flow_cap: 30, supply: 120, flow_in: 4, opex: 5.25 },
+			totals: { optimal_capacity: 30, supply: 120, capex: 2.5, opex: 5.25 },
 		},
 		{
 			group: {
@@ -106,7 +106,7 @@ const CALLIOPE_RUN: Fake = {
 				nodes: "region1",
 				techs: "pv",
 			},
-			totals: { flow_cap: 12, supply: 20, flow_in: 2 },
+			totals: { optimal_capacity: 12, supply: 20, withdrawal: 2 },
 		},
 		{
 			group: {
@@ -115,17 +115,46 @@ const CALLIOPE_RUN: Fake = {
 				nodes: "region2",
 				techs: "pv",
 			},
-			totals: { flow_cap: 8, supply: 14, flow_in: 1 },
+			totals: { optimal_capacity: 8, supply: 14, withdrawal: 1 },
 		},
 	],
-	// Neither capacity nor capex, so the card fills their places with the others.
 	units: {
-		flow_cap: "power",
+		optimal_capacity: "power",
 		supply: "energy",
-		flow_in: "energy",
+		withdrawal: "energy",
+		capex: "cost",
 		opex: "cost",
-		storage_cap: "energy",
 	},
+};
+
+// Neither capacity nor capex, so the card fills their places with the others.
+const FILL_RUN: Fake = {
+	components: [
+		{
+			group: { component_type: "Generator", component: "Z1 wind" },
+			totals: {
+				revenue: 10,
+				supply: 40,
+				curtailment: 3,
+				opex: 6,
+				withdrawal: 2,
+			},
+		},
+	],
+	units: {
+		revenue: "currency",
+		supply: "MWh",
+		curtailment: "MWh",
+		opex: "currency",
+		withdrawal: "MWh",
+	},
+};
+
+// Each run's objective, so a test can tell which run the card read.
+const OBJECTIVES: Record<string, number> = {
+	"run-1": 9038530.2,
+	"run-3": 512.25,
+	"run-4": 777,
 };
 
 function answer(
@@ -424,25 +453,26 @@ function setUp({
 				is_live: true,
 			} satisfies DerivedValueResults;
 		}),
-		getGetRunMockHandler(
-			getGetRunResponseMock({
-				id: "run-1",
+		getGetRunMockHandler(({ params }) => {
+			const objective = OBJECTIVES[String(params.id)] ?? 0;
+			return getGetRunResponseMock({
+				id: String(params.id),
 				status: "succeeded",
 				output_version_id: "v7",
 				started_at: "2026-12-06T14:00:00Z",
 				finished_at: "2026-12-06T14:05:00Z",
-				objective: 9038530.2,
+				objective,
 				facts: [
 					{
 						name: "objective",
 						label: "Objective",
-						value: 9038530.2,
-						unit: "currency",
+						value: objective,
+						unit: calliope ? "cost" : "currency",
 						description: "The objective the solve reached.",
 					},
 				],
-			}),
-		),
+			});
+		}),
 		getGetFrameworkMeasuresMockHandler({
 			measures: [
 				{
@@ -660,7 +690,7 @@ test("Built-in lists the objective, then the totals of capacity, supply, capex a
 	).toHaveAttribute("href", `${NETWORK}/statistics`);
 });
 
-test("a framework without capacity or capex fills their places with its other measures, in its own order", async () => {
+test("Calliope's Built-in totals its capacity, supply, capex and opex, with no unit beside its cost", async () => {
 	// Arrange
 	setUp({ calliope: true });
 
@@ -671,13 +701,95 @@ test("a framework without capacity or capex fills their places with its other me
 	await waitFor(async () =>
 		expect(await builtInText()).toEqual([
 			"Objective9,038,530",
+			"Optimal capacity50power",
 			"Supply154energy",
-			"Opex5.25cost",
-			"Flow cap50power",
-			"Flow in7energy",
+			"Capex2.5",
+			"Opex5.25",
 			"All 5",
 		]),
 	);
+});
+
+test("a framework without capacity or capex fills their places with its other measures, in its own order", async () => {
+	// Arrange
+	setUp({ respond: (query) => answer(FILL_RUN, query) });
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(async () =>
+		expect(await builtInText()).toEqual([
+			"Objective9,038,530",
+			"Supply40MWh",
+			"Opex6",
+			"Revenue10",
+			"Curtailment3MWh",
+			"All 5",
+		]),
+	);
+});
+
+test("while the solve's record is read, the totals show and the objective waits in its row", async () => {
+	// Arrange
+	setUp();
+	server.use(
+		getGetRunMockHandler(async () => {
+			await delay("infinite");
+			return getGetRunResponseMock();
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(async () =>
+		expect(await builtInText()).toEqual([
+			"Objective",
+			...PYPSA_TOTALS.slice(1),
+		]),
+	);
+	const objective = within(await builtIn()).getAllByRole("listitem")[0];
+	expect(
+		within(objective as HTMLElement).getByRole("status", {
+			name: "Loading the objective",
+		}),
+	).toBeVisible();
+});
+
+test("a failed read of the solve's record says so in the objective's row, keeps the totals, and Try again reads it again", async () => {
+	// Arrange
+	setUp();
+	let failing = true;
+	server.use(
+		getGetRunMockHandler(() => {
+			if (failing)
+				throw problem(500, "/problems/internal", "The runs did not answer.");
+			return getGetRunResponseMock({
+				id: "run-1",
+				status: "succeeded",
+				objective: OBJECTIVES["run-1"],
+				facts: [],
+			});
+		}),
+	);
+	await open();
+	const list = within(await builtIn());
+	const retry = await list.findByRole("button", { name: "Try again" });
+	await waitFor(async () =>
+		expect(await builtInText()).toEqual([
+			"ObjectiveCouldn't readTry again",
+			...PYPSA_TOTALS.slice(1),
+		]),
+	);
+
+	// Act
+	failing = false;
+	await userEvent.click(retry);
+
+	// Assert
+	await waitFor(async () => expect(await builtInText()).toEqual(PYPSA_TOTALS));
 });
 
 test("a measure's ⓘ says what it measures, and the objective's what it is", async () => {
@@ -816,6 +928,13 @@ test("a solve whose results are no longer kept says so, and that solving again s
 
 	// Assert
 	const alert = await within(await card()).findByRole("alert");
+	await waitFor(async () =>
+		expect(await builtInText()).toEqual(["Objective9,038,530"]),
+	);
+	expect(
+		(await builtIn()).compareDocumentPosition(alert) &
+			Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
 	expect(alert).toHaveTextContent("This solve's results are no longer kept");
 	expect(alert).toHaveTextContent(
 		"Run run-1's results are no longer available.",
@@ -911,7 +1030,9 @@ test.each(FRAMEWORKS)(
 		await open(`${NETWORK}/versions/v6`);
 
 		// Assert
-		await builtIn();
+		await waitFor(async () =>
+			expect((await builtInText())[0]).toBe("Objective512.3"),
+		);
 		expect(reads.map(({ run }) => run)).toEqual(["run-3"]);
 		const body = within(await card());
 		expect(body.queryByText(/read only/)).toBeNull();
@@ -924,6 +1045,39 @@ test.each(FRAMEWORKS)(
 		).toHaveAttribute("href", `${NETWORK}/versions/v6/statistics`);
 	},
 );
+
+test("a custom statistic's figure takes the card's format, and a money unit is not shown", async () => {
+	// Arrange
+	setUp({
+		statistics: [
+			{ ...WIND_SHARE, value: figure(42.123456) },
+			{
+				...WIND_SHARE,
+				name: "System cost",
+				unit: "currency",
+				value: figure(1234567.891),
+			},
+			{
+				...WIND_SHARE,
+				name: "Calliope cost",
+				unit: "cost",
+				value: figure(98.76543),
+			},
+		],
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(async () =>
+		expect(await customText()).toEqual([
+			"Wind share42.12%",
+			"System cost1,234,568",
+			"Calliope cost98.77",
+		]),
+	);
+});
 
 test("the card has no Custom section while the network holds no custom statistics", async () => {
 	// Arrange
@@ -1279,9 +1433,9 @@ test("an earlier version whose custom statistics were never worked out says no s
 
 	// Assert
 	const body = within(await card());
-	expect(
-		await body.findByText("No solve wrote this version's results."),
-	).toBeVisible();
+	const empty = await body.findByText("No solve wrote this version's results.");
+	expect(empty).toBeVisible();
+	expect(empty).toHaveClass("text-sm", "text-muted-foreground");
 	expect(body.queryByText("Solve the network to see its value.")).toBeNull();
 });
 
@@ -1350,6 +1504,7 @@ test("moving between versions shows each version's own figures and custom statis
 	await waitFor(() =>
 		expect(capacity()).resolves.toBe("Optimal capacity3,293MW"),
 	);
+	expect((await builtInText())[0]).toBe("Objective9,038,530");
 	await waitFor(() => expect(names()).resolves.toEqual(["Wind share"]));
 
 	// Act
@@ -1357,6 +1512,7 @@ test("moving between versions shows each version's own figures and custom statis
 
 	// Assert
 	await waitFor(() => expect(capacity()).resolves.toBe("Optimal capacity70MW"));
+	expect((await builtInText())[0]).toBe("Objective512.3");
 	await waitFor(() =>
 		expect(names()).resolves.toEqual(["Capacity by component"]),
 	);
@@ -1379,6 +1535,9 @@ test("moving between versions shows each version's own figures and custom statis
 	expect(within(await card()).queryByText("4 components")).toBeNull();
 	release();
 	await waitFor(() => expect(capacity()).resolves.toBe("Optimal capacity33MW"));
+	await waitFor(async () =>
+		expect((await builtInText())[0]).toBe("Objective777"),
+	);
 	expect(await names()).toEqual([]);
 	releaseCustom();
 	await waitFor(() => expect(names()).resolves.toEqual(["System price"]));

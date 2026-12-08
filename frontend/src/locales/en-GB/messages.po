@@ -3952,6 +3952,10 @@ msgstr "Couldn't load this project's networks."
 msgid "Couldn't put back the name of {component}."
 msgstr "Couldn't put back the name of {component}."
 
+#: src/features/statistics/built-in-totals.tsx
+msgid "Couldn't read"
+msgstr "Couldn't read"
+
 #: src/features/statistics/statistics-tab.tsx
 msgid "Couldn't read the {label} values."
 msgstr "Couldn't read the {label} values."
@@ -6102,6 +6106,10 @@ msgstr "Loading statistics"
 #: src/features/networks/network-card.tsx
 msgid "Loading the map"
 msgstr "Loading the map"
+
+#: src/features/statistics/built-in-totals.tsx
+msgid "Loading the objective"
+msgstr "Loading the objective"
 
 #: src/components/set-cells-dialog.tsx
 #: src/features/components/reference-editor.tsx
@@ -10205,6 +10213,7 @@ msgstr "Try a different name."
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/networks/read-failed.tsx
 #: src/features/solve/solver-log.tsx
+#: src/features/statistics/built-in-totals.tsx
 #: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/statistics/statistics-tab.tsx
 msgid "Try again"
