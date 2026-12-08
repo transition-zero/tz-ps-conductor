@@ -8,12 +8,17 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { CARD_WIDTHS } from "@/features/visualisation/grid";
 import type {
+	BranchView,
+	BusView,
 	Card,
 	CardContent,
 	ChartCard,
 	ChartCardCols,
 	Dashboard,
 	Formula,
+	MapBuses,
+	MapCard,
+	MapValue,
 	MetricCard,
 	TableCard,
 	TableRowCondition,
@@ -219,6 +224,77 @@ function readMarkdown({ markdown }: Fields) {
 		: undefined;
 }
 
+const BRANCH_VIEWS = oneOf<BranchView>([
+	"power-flow",
+	"peak-loading",
+	"average-loading",
+	"hours-at-limit",
+	"energy-moved",
+	"capacity-added",
+]);
+const BUS_VIEWS = oneOf<BusView>([
+	"price",
+	"average-price",
+	"net-import-export",
+	"generation",
+	"installed-capacity",
+	"demand",
+	"storage-level",
+]);
+
+const isFormula = (value: unknown): value is Formula =>
+	isNamed(value) && isText((value as Fields).expression);
+
+function readMapValue<V extends string>(
+	fields: Fields,
+	isView: (value: unknown) => value is V,
+): MapValue<V> | null | undefined {
+	if (isView(fields.view)) return { view: fields.view };
+	if (isFormula(fields.formula)) {
+		const { id, name, expression, unit } = fields.formula;
+		return { formula: { id, name, expression, unit } };
+	}
+	return fields.view === null && fields.formula === undefined
+		? null
+		: undefined;
+}
+
+function readMap(display: Fields, query: PanelQuery | null) {
+	const { title, branches, buses } = display;
+	if (query !== null || !isTextOrNull(title)) return undefined;
+	const lines =
+		branches === null
+			? null
+			: isFields(branches)
+				? readMapValue(branches, BRANCH_VIEWS)
+				: undefined;
+	let bus: MapBuses | null | undefined;
+	if (buses === null) bus = null;
+	else if (isFields(buses) && isText(buses.component_type)) {
+		const value = readMapValue(buses, BUS_VIEWS);
+		const aggregate = buses.aggregate;
+		bus =
+			value === undefined ||
+			!(aggregate === null || CHART_AGGREGATES(aggregate))
+				? undefined
+				: { component_type: buses.component_type, value, aggregate };
+	}
+	if (lines === undefined || bus === undefined) return undefined;
+	return {
+		kind: "map",
+		title,
+		branches: lines,
+		buses: bus,
+	} satisfies Omit<MapCard, "id" | "cols" | "rows">;
+}
+
+const writeMapValue = <V>(value: MapValue<V> | null) =>
+	value === null
+		? { view: null }
+		: "view" in value
+			? { view: value.view }
+			: { formula: { ...value.formula } };
+
 const labelOf = (display: Fields) =>
 	[display.title, display.label, display.heading].find(isText) ?? "";
 
@@ -253,7 +329,9 @@ export function readPanel(panel: Panel): Card {
 						? readMetric(fields, query)
 						: fields.kind === "markdown"
 							? readMarkdown(fields)
-							: undefined
+							: fields.kind === "map"
+								? readMap(fields, query)
+								: undefined
 			: undefined;
 	return read
 		? ({ ...read, id, cols, rows, ...cell } as Card)
@@ -363,6 +441,21 @@ export function writePanel(card: Card): Panel {
 				id,
 				query: null,
 				display: { ...placed, markdown: card.markdown },
+			};
+		case "map":
+			return {
+				id,
+				query: null,
+				display: {
+					...placed,
+					title: card.title,
+					branches: card.branches && writeMapValue(card.branches),
+					buses: card.buses && {
+						component_type: card.buses.component_type,
+						...writeMapValue(card.buses.value),
+						aggregate: card.buses.aggregate,
+					},
+				},
 			};
 	}
 }

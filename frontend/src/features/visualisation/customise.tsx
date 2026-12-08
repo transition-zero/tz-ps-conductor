@@ -1223,11 +1223,20 @@ export function CustomiseValue({
 							<ComboboxLabel>{group.value}</ComboboxLabel>
 							<ComboboxCollection>
 								{(choice: ValueChoice) => (
-									<ComboboxItem key={choice.formula.id} value={choice}>
+									<ComboboxItem
+										key={choice.formula.id}
+										value={choice}
+										disabled={choice.refused !== undefined}
+									>
 										<span className="truncate">{choice.label}</span>
 										{choice.formula.unit && (
 											<span className="text-muted-foreground">
 												· {choice.formula.unit}
+											</span>
+										)}
+										{choice.refused && (
+											<span className="ms-auto truncate text-muted-foreground text-xs">
+												{choice.refused}
 											</span>
 										)}
 									</ComboboxItem>

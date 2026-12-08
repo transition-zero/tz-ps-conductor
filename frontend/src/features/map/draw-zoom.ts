@@ -78,6 +78,9 @@ export type Bubble = {
 
 export type End = { key: string; at: Position };
 
+/** A line or a link's first leg in a merged line, and whether its `bus0` is the first end. */
+export type MergedMember = { key: string; forward: boolean };
+
 function pixelsAt(zoom: number) {
 	const scale = (512 * 2 ** zoom) / (2 * Math.PI);
 	return (at: Position): Position => {
@@ -164,6 +167,7 @@ export function drawZoom(
 	const drawing = drawings;
 
 	const gathered = new Map<string, End>();
+	const gatheredNames = new Map<number, string[]>();
 	const points = index?.getClusters([-180, -90, 180, 90], zoom) ?? [];
 	let maxMw = 0;
 	let maxBuses = 0;
@@ -179,11 +183,14 @@ export function drawZoom(
 		const at = point.geometry.coordinates as Position;
 		const end = { key: `bubble ${properties.cluster_id}`, at };
 		let fade = faded?.fade ?? 1;
+		const names: string[] = [];
+		gatheredNames.set(properties.cluster_id, names);
 		for (const leaf of index.getLeaves(
 			properties.cluster_id,
 			Number.POSITIVE_INFINITY,
 		)) {
 			gathered.set(leaf.properties.id, end);
+			names.push(...(network.spotById.get(leaf.properties.id)?.names ?? []));
 			if (spotFade(network.spotById.get(leaf.properties.id)) === 1) fade = 1;
 		}
 		endFade.set(end.key, fade);
@@ -242,6 +249,8 @@ export function drawZoom(
 		{
 			name: string;
 			type: "line" | "transformer";
+			/** Whether the line is drawn from its `bus1` to its `bus0`. */
+			reversed: boolean;
 			width: number;
 			offsetInPixels: number;
 			selected: boolean;
@@ -267,12 +276,18 @@ export function drawZoom(
 	>;
 	const merged = new Map<
 		string,
-		{ ends: [End, End]; branches: Set<string>; capacity: number; by: Tally }
+		{
+			ends: [End, End];
+			branches: Set<string>;
+			capacity: number;
+			by: Tally;
+			members: MergedMember[];
+		}
 	>();
 	for (const branch of network.branches) {
 		const off = hidden.has(`${branch.type}s`);
 		const real: Leg[] = [];
-		for (const leg of branch.legs) {
+		for (const [at, leg] of branch.legs.entries()) {
 			if (!gathered.has(leg.from.id) && !gathered.has(leg.to.id)) {
 				real.push(leg);
 				continue;
@@ -285,6 +300,7 @@ export function drawZoom(
 			const line = merged.get(key) ?? {
 				ends,
 				branches: new Set<string>(),
+				members: [],
 				capacity: 0,
 				by: {
 					lines: { count: 0, capacity: 0 },
@@ -301,6 +317,8 @@ export function drawZoom(
 					tally.count += 1;
 					tally.capacity += capacity;
 				}
+				if (!off && branch.type !== "transformer" && at === 0)
+					line.members.push({ key: id, forward: ends[0] === a });
 			}
 			line.branches.add(id);
 			merged.set(key, line);
@@ -348,7 +366,11 @@ export function drawZoom(
 		lines.push(
 			feature(
 				{ type: "LineString", coordinates: ends },
-				{ ...properties, type: branch.type },
+				{
+					...properties,
+					type: branch.type,
+					reversed: first.from.id > first.to.id,
+				},
 			),
 		);
 		if (
@@ -366,13 +388,17 @@ export function drawZoom(
 	let maxMerged = 0;
 	for (const { capacity } of merged.values())
 		maxMerged = Math.max(maxMerged, capacity);
-	const mergedLines = [...merged.values()].flatMap(({ ends, by }) => {
+	const mergedMembers = new Map<string, MergedMember[]>();
+	const mergedLines = [...merged.values()].flatMap(({ ends, by, members }) => {
 		if (by.lines.count + by.transformers.count + by.links.count === 0)
 			return [];
+		const id = `${ends[0].key}\u0000${ends[1].key}`;
+		mergedMembers.set(id, members);
 		return feature(
 			{ type: "LineString" as const, coordinates: [ends[0].at, ends[1].at] },
 			{
 				drawing,
+				id,
 				lines: by.lines.count,
 				lineCapacity: by.lines.capacity,
 				transformers: by.transformers.count,
@@ -412,6 +438,12 @@ export function drawZoom(
 		);
 	return {
 		drawing,
+		/** The buses each bubble gathers, by its id. */
+		gatheredNames,
+		/** The lines and links' first legs each merged line holds, by its id. */
+		mergedMembers,
+		/** The buses at each spot a bus feature names. */
+		spotNames: (spot: string) => network.spotById.get(spot)?.names ?? [],
 		bubbles: collection(hidden.has("buses") ? [] : bubbles),
 		buses: {
 			version: network.version,

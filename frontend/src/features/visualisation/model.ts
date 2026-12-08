@@ -97,6 +97,42 @@ export interface MarkdownCard extends Placed {
 	markdown: string;
 }
 
+export type BranchView =
+	| "power-flow"
+	| "peak-loading"
+	| "average-loading"
+	| "hours-at-limit"
+	| "energy-moved"
+	| "capacity-added";
+
+export type BusView =
+	| "price"
+	| "average-price"
+	| "net-import-export"
+	| "generation"
+	| "installed-capacity"
+	| "demand"
+	| "storage-level";
+
+/** A map layer's value: one of the client's views by id, or a formula copied in whole. */
+export type MapValue<V> = { view: V } | { formula: Formula };
+
+export interface MapBuses {
+	component_type: string;
+	/** Null while a component is picked and its value is not. */
+	value: MapValue<BusView> | null;
+	/** Null for buses, which take one value each. */
+	aggregate: Exclude<PanelQueryAggregate, "count"> | null;
+}
+
+export interface MapCard extends Placed {
+	kind: "map";
+	/** Null shows the title the layers make. */
+	title: string | null;
+	branches: MapValue<BranchView> | null;
+	buses: MapBuses | null;
+}
+
 /** A panel this build cannot read, kept as it came so a save writes it back unchanged. */
 export interface UnreadableCard extends Placed {
 	kind: "unreadable";
@@ -109,11 +145,12 @@ export type Card =
 	| TableCard
 	| MetricCard
 	| MarkdownCard
+	| MapCard
 	| UnreadableCard;
 
 type Unplaced<T> = T extends Placed ? Omit<T, "id"> : never;
 export type CardContent = Unplaced<
-	ChartCard | TableCard | MetricCard | MarkdownCard
+	ChartCard | TableCard | MetricCard | MarkdownCard | MapCard
 >;
 
 /**

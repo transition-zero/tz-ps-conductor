@@ -762,6 +762,8 @@ export interface ValueChoice {
 	result: boolean;
 	types: string[];
 	shape: Shape;
+	/** Why the choice is listed but cannot be picked. */
+	refused?: string;
 }
 
 export interface ValueGroup {

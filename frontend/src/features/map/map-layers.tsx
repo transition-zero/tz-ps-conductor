@@ -25,7 +25,9 @@ import {
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
 import type { drawZoom } from "@/features/map/draw-zoom";
+import type { Collection, Point } from "@/features/map/geojson";
 import { LAYER } from "@/features/map/map-hits";
+import type { BranchSymbol } from "@/features/map/network";
 
 export type MapInk = {
 	foreground: string;
@@ -56,6 +58,16 @@ const MARKED: ExpressionSpecification = ["==", ["get", "marked"], true];
 const KEPT: ExpressionSpecification = ["get", "kept"];
 const NOT_KEPT: ExpressionSpecification = ["!", KEPT];
 const ON_TOP: ExpressionSpecification = ["any", KEPT, SELECTED];
+const COLOURED: ExpressionSpecification = ["has", "colour"];
+const RESULT_WIDTH: ExpressionSpecification = ["get", "resultWidth"];
+
+const DOTS_PX = 3;
+
+/** Dash steps that move a dot one unit long every four along a line, half a unit a step. */
+export const DOT_STEPS = Array.from({ length: 8 }, (_, step) => {
+	const at = step / 2;
+	return at + 1 <= 4 ? [0, at, 1, 3 - at] : [at - 3, 3, 4 - at];
+});
 
 const FONT = [MAP_FONT_BOLD, "Noto Sans Bold"];
 const DOT_LABEL_TEXT_PX = 11;
@@ -88,12 +100,15 @@ const spreadOffset = (x: string, y: string) =>
 		],
 	]);
 
-const dashes = ({ on, off }: { on: number; off: number }) =>
+const dashes = (
+	{ on, off }: { on: number; off: number },
+	width: ExpressionSpecification = ["get", "width"],
+) =>
 	[
 		"semiliteral",
 		[
-			["/", on, ["get", "width"]],
-			["/", off, ["get", "width"]],
+			["/", on, width],
+			["/", off, width],
 		],
 	] as ExpressionSpecification;
 
@@ -109,12 +124,20 @@ export const MapLayers = memo(function MapLayers({
 	drawn,
 	ink,
 	hovered,
+	results,
 }: {
-	drawn: ReturnType<typeof drawZoom>;
+	drawn: ReturnType<typeof drawZoom> & {
+		arrows?: Collection<Point, BranchSymbol>;
+	};
 	hovered: { layer: string; properties: Record<string, unknown> } | null;
 	ink: MapInk;
+	/** A map card's results: `flow` draws flow arrows over the links' own. */
+	results?: { flow: boolean; dots: boolean };
 }) {
 	const fill = (glyph: string, color: string) => `${glyph}|${color}|fill`;
+	// A colour a map card gives a feature, or the one the map tab draws it in.
+	const colourOr = (colour: string): ExpressionSpecification | string =>
+		results ? ["coalesce", ["get", "colour"], colour] : colour;
 	const hoverOn = (
 		layers: string[],
 		keys: string[],
@@ -208,7 +231,7 @@ export const MapLayers = memo(function MapLayers({
 	};
 	const dotPaint: CircleLayerSpecification["paint"] = {
 		"circle-radius": byZoom((px) => px / 2),
-		"circle-color": ["case", MARKED, ink.draft, ink.muted],
+		"circle-color": ["case", MARKED, ink.draft, colourOr(ink.muted)],
 		"circle-stroke-color": ink.halo,
 		"circle-stroke-width": DOT_RING_PX,
 		"circle-opacity": FADE,
@@ -236,8 +259,11 @@ export const MapLayers = memo(function MapLayers({
 			"case",
 			MARKED,
 			fill("node", ink.draft),
+			...(results
+				? [COLOURED, ["concat", "node|", ["get", "colour"], "|fill"]]
+				: []),
 			fill("node", ink.bus),
-		],
+		] as ExpressionSpecification,
 		"icon-size": busSize,
 		"icon-allow-overlap": true,
 		"icon-ignore-placement": true,
@@ -301,9 +327,13 @@ export const MapLayers = memo(function MapLayers({
 					type="line"
 					layout={{ "line-cap": "round" }}
 					paint={{
-						"line-color": ink.muted,
-						"line-opacity": ["*", 0.4, FADE],
-						"line-width": ["get", "width"],
+						"line-color": colourOr(ink.muted),
+						"line-opacity": results
+							? ["*", ["case", COLOURED, 1, 0.4], FADE]
+							: ["*", 0.4, FADE],
+						"line-width": results
+							? ["case", COLOURED, RESULT_WIDTH, ["get", "width"]]
+							: ["get", "width"],
 					}}
 				/>
 				<Layer
@@ -366,6 +396,83 @@ export const MapLayers = memo(function MapLayers({
 					}}
 				/>
 			</Source>
+			{results && (
+				<>
+					<Layer
+						id={LAYER["result-casings"]}
+						source="branches"
+						type="line"
+						filter={COLOURED}
+						layout={{ "line-cap": "round", "line-join": "round" }}
+						paint={{
+							"line-color": ink.foreground,
+							"line-opacity": ["*", 0.3, FADE],
+							"line-width": ["+", RESULT_WIDTH, 2],
+							"line-offset": ["get", "offsetInPixels"],
+						}}
+					/>
+					<Layer
+						id={LAYER["result-lines"]}
+						source="branches"
+						type="line"
+						filter={COLOURED}
+						layout={{ "line-cap": "round", "line-join": "round" }}
+						paint={{
+							"line-color": ["get", "colour"],
+							"line-opacity": FADE,
+							"line-width": RESULT_WIDTH,
+							"line-offset": ["get", "offsetInPixels"],
+						}}
+					/>
+					<Layer
+						id={LAYER["result-link-casings"]}
+						source="links"
+						type="line"
+						filter={COLOURED}
+						paint={{
+							"line-color": ink.foreground,
+							"line-opacity": ["*", 0.3, FADE],
+							"line-width": ["+", RESULT_WIDTH, 2],
+							"line-offset": ["get", "offsetInPixels"],
+							"line-dasharray": dashes(LINK_DASH_PX, RESULT_WIDTH),
+						}}
+					/>
+					<Layer
+						id={LAYER["result-links"]}
+						source="links"
+						type="line"
+						filter={COLOURED}
+						paint={{
+							"line-color": ["get", "colour"],
+							"line-opacity": FADE,
+							"line-width": RESULT_WIDTH,
+							"line-offset": ["get", "offsetInPixels"],
+							"line-dasharray": dashes(LINK_DASH_PX, RESULT_WIDTH),
+						}}
+					/>
+					{results.dots &&
+						([1, -1] as const).map((direction) => (
+							<Layer
+								key={direction}
+								id={
+									direction > 0
+										? LAYER["flow-dots-forward"]
+										: LAYER["flow-dots-backward"]
+								}
+								source="branches"
+								type="line"
+								filter={["==", ["get", "direction"], direction]}
+								paint={{
+									"line-color": ink.halo,
+									"line-opacity": ["*", 0.9, FADE],
+									"line-width": DOTS_PX,
+									"line-offset": ["get", "offsetInPixels"],
+									"line-dasharray": DOT_STEPS[0],
+								}}
+							/>
+						))}
+				</>
+			)}
 			<Source id="branch-symbols" type="geojson" data={drawn.symbols}>
 				<Layer
 					id={LAYER["transformer-symbols"]}
@@ -381,11 +488,26 @@ export const MapLayers = memo(function MapLayers({
 				<Layer
 					id={LAYER["link-arrows"]}
 					type="symbol"
-					filter={["all", ["==", ["get", "glyph"], "arrow"], NOT_SELECTED]}
+					filter={[
+						"all",
+						["==", ["get", "glyph"], "arrow"],
+						NOT_SELECTED,
+						!results?.flow,
+					]}
 					layout={arrowLayout}
 					paint={{ "icon-opacity": ["*", 0.65, FADE] }}
 				/>
 			</Source>
+			{drawn.arrows && (
+				<Source id="flow-arrows" type="geojson" data={drawn.arrows}>
+					<Layer
+						id={LAYER["flow-arrows"]}
+						type="symbol"
+						layout={{ ...arrowLayout, "icon-image": fill("arrow", ink.halo) }}
+						paint={{ "icon-opacity": FADE }}
+					/>
+				</Source>
+			)}
 			<Source id="buses" type="geojson" data={drawn.buses}>
 				<Layer
 					id={LAYER["bus-dots"]}
@@ -437,7 +559,7 @@ export const MapLayers = memo(function MapLayers({
 						"circle-radius": ["/", ["get", "size"], 2],
 						"circle-opacity": FADE,
 						"circle-stroke-opacity": FADE,
-						"circle-color": ink.halo,
+						"circle-color": colourOr(ink.halo),
 						"circle-stroke-color": [
 							"case",
 							hoveredBubble,

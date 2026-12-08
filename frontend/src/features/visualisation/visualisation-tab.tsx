@@ -1,6 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { notFound, useLocation, useNavigate } from "@tanstack/react-router";
+import {
+	Link,
+	notFound,
+	useLocation,
+	useNavigate,
+} from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
@@ -31,6 +36,7 @@ import {
 	minMaxSize,
 } from "react-grid-layout/core";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -106,6 +112,9 @@ import {
 	stepCard,
 	swappingCompactor,
 } from "@/features/visualisation/layout";
+import { MapCard } from "@/features/visualisation/map-card";
+import { MapSettings } from "@/features/visualisation/map-settings";
+import { mapTitle } from "@/features/visualisation/map-views";
 import { MetricCard } from "@/features/visualisation/metric-card";
 import { MetricSettings } from "@/features/visualisation/metric-settings";
 import type {
@@ -132,7 +141,7 @@ import {
 } from "@/features/visualisation/utils";
 import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
+import { Button, buttonVariants } from "@/ui/button";
 import { Editable, EditableInput, EditablePreview } from "@/ui/editable";
 import {
 	GripVerticalIcon,
@@ -590,6 +599,16 @@ function VisualisationTabCharts({
 		setFocus(undefined);
 	});
 	const solved = network.results_run_id != null;
+	const access = useDraftAccess();
+	const solve = current && access === "writer" && (
+		<Link
+			to="/projects/$project/networks/$name/solve"
+			params={{ project, name }}
+			className={buttonVariants({ variant: "outline", size: "sm" })}
+		>
+			{t`Solve`}
+		</Link>
+	);
 	// A dashboard only of cards this build does not draw, or of Markdown, reads nothing.
 	const active =
 		adding !== undefined ||
@@ -680,6 +699,12 @@ function VisualisationTabCharts({
 		...(solved ? [] : results),
 	].filter((read) => read.isError);
 	const add = (kind: CardContent["kind"]) => edit(NEW_CARD, { kind });
+	// Gated as the Map tab is: a framework that declares no buses has nothing to draw.
+	const refusedKinds = summaries.data?.items.some(
+		({ url_token }) => url_token === "buses",
+	)
+		? undefined
+		: { map: t`Maps are for PyPSA networks only` };
 	const filterable = framework.toLowerCase() === "pypsa";
 	const pageContext = useMemo(
 		() => ({
@@ -719,7 +744,12 @@ function VisualisationTabCharts({
 						})
 					}
 				/>
-				<AddCardMenu triggerRef={addRef} kinds={KINDS} onPick={add} />
+				<AddCardMenu
+					triggerRef={addRef}
+					kinds={KINDS}
+					refused={refusedKinds}
+					onPick={add}
+				/>
 			</div>
 			{children}
 			{notice}
@@ -728,7 +758,12 @@ function VisualisationTabCharts({
 	);
 	if (cards.length === 0 && adding === undefined)
 		return page(
-			<AddCardBox heading={t`No cards yet`} className="h-75" onPick={add}>
+			<AddCardBox
+				heading={t`No cards yet`}
+				className="h-75"
+				refused={refusedKinds}
+				onPick={add}
+			>
 				<p className="mb-2.5 text-muted-foreground text-sm">
 					{t`Add a card to start this dashboard.`}
 				</p>
@@ -857,9 +892,11 @@ function VisualisationTabCharts({
 					? markdownName(card.markdown)
 					: card.kind === "table"
 						? tableTitle(i18n, card, catalogue.descriptions)
-						: card.kind === "unreadable"
-							? card.label
-							: "";
+						: card.kind === "map"
+							? mapTitle(i18n, card)
+							: card.kind === "unreadable"
+								? card.label
+								: "";
 	const size = (id: string, change: (card: Card) => Partial<Card>) =>
 		onChange((held) =>
 			held.map((card) =>
@@ -922,6 +959,7 @@ function VisualisationTabCharts({
 		table: t`New table`,
 		metric: t`New metric`,
 		markdown: t`New Markdown`,
+		map: t`New map`,
 	};
 	let editorCard: ReactNode = null;
 	let editorPanel: ReactNode = null;
@@ -1012,6 +1050,30 @@ function VisualisationTabCharts({
 				onChange={replaced}
 			/>
 		);
+	} else if (editing && target?.kind === "map") {
+		// At the card's dashboard height, and as wide as the editor leaves room for.
+		editorCard = (
+			<div className="flex min-h-0 min-w-0 flex-1 flex-col justify-center">
+				<div className="max-h-full" style={{ height: cardHeight(target.rows) }}>
+					<MapCard
+						network={network}
+						card={target}
+						catalogue={catalogue}
+						solve={solve}
+					/>
+				</div>
+			</div>
+		);
+		editorPanel = (
+			<MapSettings
+				key={target.id}
+				card={target}
+				network={network}
+				catalogue={catalogue}
+				onHide={() => edit(editing.card, { ...search(), panel: "hidden" })}
+				onChange={replaced}
+			/>
+		);
 	} else if (editing && target?.kind === "markdown")
 		editorCard = (
 			<ScrollArea
@@ -1048,7 +1110,9 @@ function VisualisationTabCharts({
 					draft.source.value.expression !== ""
 				: draft.kind === "markdown"
 					? draft.markdown.trim() !== ""
-					: draft.columns.length > 0);
+					: draft.kind === "map"
+						? draft.branches !== null || draft.buses?.value != null
+						: draft.columns.length > 0);
 	const onAdd = () => {
 		if (draft === undefined) return;
 		const card: Card =
@@ -1385,7 +1449,9 @@ function VisualisationTabCharts({
 										? SMALLEST_CHART.rows
 										: LEAST_ROWS[card.kind];
 								const leastCols =
-									card.kind === "table" ? TABLE_COLS : undefined;
+									card.kind === "table" || card.kind === "map"
+										? TABLE_COLS
+										: undefined;
 								const title = titled(card);
 								return (
 									<div key={id} {...cellProps(card)}>
@@ -1448,6 +1514,19 @@ function VisualisationTabCharts({
 																}
 															/>
 														</Suspense>,
+													);
+												if (card.kind === "map")
+													return withMenu(
+														<MapCard
+															key={`${network.version_id}/${network.results_run_id}`}
+															network={network}
+															card={card}
+															catalogue={catalogue}
+															handle={grip}
+															menu={menu}
+															onEdit={(search) => edit(id, search)}
+															solve={solve}
+														/>,
 													);
 												if (card.kind === "unreadable")
 													return withMenu(
@@ -1522,7 +1601,12 @@ function VisualisationTabCharts({
 					</GridLayout>
 				</div>
 				{!moving && !resizing && (
-					<AddCardBox heading={t`Add a card`} className="h-41" onPick={add} />
+					<AddCardBox
+						heading={t`Add a card`}
+						className="h-41"
+						refused={refusedKinds}
+						onPick={add}
+					/>
 				)}
 			</div>
 		</>,
@@ -1533,11 +1617,13 @@ function VisualisationTabCharts({
 function AddCardBox({
 	heading,
 	className,
+	refused,
 	onPick,
 	children,
 }: {
 	heading: string;
 	className?: string;
+	refused?: Partial<Record<CardContent["kind"], string>>;
 	onPick: (kind: CardContent["kind"]) => void;
 	children?: ReactNode;
 }) {
@@ -1555,7 +1641,12 @@ function AddCardBox({
 			/>
 			<h2 className="mt-1.5 font-semibold text-base">{heading}</h2>
 			{children}
-			<AddCardMenu variant="default" kinds={KINDS} onPick={onPick} />
+			<AddCardMenu
+				variant="default"
+				kinds={KINDS}
+				refused={refused}
+				onPick={onPick}
+			/>
 		</div>
 	);
 }
@@ -1566,6 +1657,7 @@ const KINDS: readonly CardContent["kind"][] = [
 	"table",
 	"metric",
 	"markdown",
+	"map",
 ];
 
 const MarkdownCard = lazy(() =>
@@ -1584,9 +1676,10 @@ const LEAST_ROWS: Record<Exclude<Card["kind"], "chart">, number> = {
 	metric: 2,
 	markdown: 1,
 	table: 4,
+	map: 8,
 	unreadable: 2,
 };
-// A table is never narrower than half the grid.
+// A table or a map is never narrower than half the grid.
 const TABLE_COLS = 6;
 
 const leastRowsOf = (card: Card | ChartSettings) =>
@@ -1595,7 +1688,9 @@ const leastRowsOf = (card: Card | ChartSettings) =>
 		: LEAST_ROWS[card.kind];
 
 const leastColsOf = (card: Card | ChartSettings) =>
-	"kind" in card && card.kind === "table" ? TABLE_COLS : SMALLEST_CHART.cols;
+	"kind" in card && (card.kind === "table" || card.kind === "map")
+		? TABLE_COLS
+		: SMALLEST_CHART.cols;
 
 /** A card resized takes the nearest of the six widths that fits beside its fixed edge. */
 const widthSteps: LayoutConstraint = {

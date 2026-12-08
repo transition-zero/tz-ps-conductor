@@ -1,0 +1,198 @@
+import type { drawZoom } from "@/features/map/draw-zoom";
+import {
+	collection,
+	type Feature,
+	feature,
+	type LineString,
+	type MultiLineString,
+	type Point,
+	type Position,
+} from "@/features/map/geojson";
+import { type BranchSymbol, branchSymbol } from "@/features/map/network";
+
+export const FLOW_PX = { min: 2.5, max: 11.5 };
+export const RESULT_PX = 5;
+
+/**
+ * What a map card shows at one step, keyed as the map draws it: a branch by
+ * `"line <name>"` or `"link <name>"`, a bus by its name. `colour` turns a value into its
+ * colour on the card's scale, so a merged line past the top takes the darkest.
+ */
+export interface MapResults {
+	branches: {
+		values: ReadonlyMap<string, number>;
+		/** Power flow's signed flow, which sets width and direction. */
+		flows: ReadonlyMap<string, number> | null;
+		/** The largest absolute flow in the window, so width holds still while scrubbing. */
+		largestFlow: number;
+		merge: "total" | "highest";
+	} | null;
+	buses: ReadonlyMap<string, number> | null;
+	branchColour: (value: number) => string;
+	busColour: (value: number) => string;
+	/** Moving dots along the lines; off under reduced motion. */
+	dots: boolean;
+}
+
+type Drawn = ReturnType<typeof drawZoom>;
+
+const flowWidth = (flow: number, largest: number) =>
+	Math.min(
+		FLOW_PX.max,
+		FLOW_PX.min +
+			(FLOW_PX.max - FLOW_PX.min) *
+				Math.sqrt(largest > 0 ? Math.abs(flow) / largest : 0),
+	);
+
+/** The sign of a flow along a drawing, which runs from `bus0` unless `reversed`. */
+const along = (flow: number, reversed: boolean) =>
+	flow === 0 ? 0 : Math.sign(flow) * (reversed ? -1 : 1);
+
+function arrowAt(
+	name: string,
+	from: Position,
+	to: Position,
+	offset: number,
+	direction: number,
+): Feature<Point, BranchSymbol> {
+	const arrow = branchSymbol("arrow", name, from, to, offset, 1);
+	if (direction > 0) return arrow;
+	const { properties } = arrow;
+	return {
+		...arrow,
+		properties: {
+			...properties,
+			rotate: properties.rotate + 180,
+			offsetYInIconUnits: -properties.offsetYInIconUnits,
+		},
+	};
+}
+
+/**
+ * The drawing with each branch, merged line, bus and bubble given its `colour`, and for
+ * Power flow each branch its `flowWidth` and `direction` along its drawing, with one
+ * arrow feature at its middle pointing the way power flows. A merged line totals or
+ * takes the highest of the branches inside; a bubble the highest bus.
+ */
+export function withResults(drawn: Drawn, results: MapResults) {
+	const { branches, buses } = results;
+	const flows = branches?.flows ?? null;
+	const arrows: Feature<Point, BranchSymbol>[] = [];
+	const styled = <G extends LineString | MultiLineString, P extends object>(
+		each: Feature<G, P & { name: string; offsetInPixels: number }>,
+		key: string,
+		reversed: boolean,
+	) => {
+		const value = branches?.values.get(key);
+		if (value === undefined) return each;
+		const flow = flows?.get(key);
+		const direction = flow === undefined ? 0 : along(flow, reversed);
+		const line =
+			each.geometry.type === "LineString"
+				? each.geometry.coordinates
+				: each.geometry.coordinates[0];
+		const [from, to] = line ?? [];
+		if (direction !== 0 && from && to)
+			arrows.push(
+				arrowAt(
+					each.properties.name,
+					from,
+					to,
+					each.properties.offsetInPixels,
+					direction,
+				),
+			);
+		return feature(each.geometry, {
+			...each.properties,
+			colour: results.branchColour(value),
+			resultWidth:
+				flow === undefined
+					? RESULT_PX
+					: flowWidth(flow, branches?.largestFlow ?? 0),
+			direction,
+		});
+	};
+	const merged = drawn.merged.features.map((line) => {
+		const members = drawn.mergedMembers.get(line.properties.id) ?? [];
+		const held = members.flatMap(({ key, forward }) => {
+			const value = branches?.values.get(key);
+			return value === undefined
+				? []
+				: [{ value, flow: flows?.get(key), forward }];
+		});
+		if (held.length === 0 || branches === null) return line;
+		const values = held.map(({ value }) => value);
+		const value =
+			branches.merge === "total"
+				? values.reduce((sum, each) => sum + each, 0)
+				: Math.max(...values);
+		const signs = new Set(
+			held.map(({ flow, forward }) =>
+				flow === undefined ? 0 : along(flow, !forward),
+			),
+		);
+		const [only] = signs;
+		const direction = signs.size === 1 && only !== undefined ? only : 0;
+		const total = held.reduce((sum, { flow }) => sum + Math.abs(flow ?? 0), 0);
+		const [from, to] = line.geometry.coordinates;
+		if (flows && direction !== 0 && from && to)
+			arrows.push(arrowAt(line.properties.id, from, to, 0, direction));
+		return feature(line.geometry, {
+			...line.properties,
+			colour: results.branchColour(value),
+			resultWidth: flows ? flowWidth(total, branches.largestFlow) : RESULT_PX,
+		});
+	});
+	const busValue = (names: readonly string[]) => {
+		const values = names.flatMap((name) => {
+			const value = buses?.get(name);
+			return value === undefined ? [] : [value];
+		});
+		return values.length === 0 ? undefined : Math.max(...values);
+	};
+	const coloured = <G, P extends object>(
+		each: Feature<G, P>,
+		value: number | undefined,
+	) =>
+		value === undefined
+			? each
+			: feature(each.geometry, {
+					...each.properties,
+					colour: results.busColour(value),
+				});
+	return {
+		...drawn,
+		branches: collection(
+			drawn.branches.features.map((line) =>
+				line.properties.type === "line"
+					? styled(
+							line,
+							`line ${line.properties.name}`,
+							line.properties.reversed,
+						)
+					: line,
+			),
+		),
+		links: collection(
+			drawn.links.features.map((link) =>
+				styled(link, `link ${link.properties.name}`, false),
+			),
+		),
+		merged: collection(merged),
+		buses: {
+			...drawn.buses,
+			features: drawn.buses.features.map((bus) =>
+				coloured(bus, busValue(drawn.spotNames(bus.properties.name))),
+			),
+		},
+		bubbles: collection(
+			drawn.bubbles.features.map((bubble) =>
+				coloured(
+					bubble,
+					busValue(drawn.gatheredNames.get(bubble.properties.id) ?? []),
+				),
+			),
+		),
+		arrows: collection(arrows),
+	};
+}

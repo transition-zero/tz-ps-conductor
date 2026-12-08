@@ -14,6 +14,7 @@ import {
 	ChevronDownIcon,
 	FileText,
 	Hash,
+	MapIcon,
 	PanelsTopLeft,
 	PlusIcon,
 } from "@/ui/icons";
@@ -21,12 +22,15 @@ import {
 export function AddCardMenu({
 	triggerRef,
 	kinds,
+	refused,
 	variant = "outline",
 	onPick,
 }: {
 	triggerRef?: Ref<HTMLButtonElement>;
 	/** The kinds offered, in the menu's order. */
 	kinds: readonly CardContent["kind"][];
+	/** Kinds shown turned off, each with why. */
+	refused?: Partial<Record<CardContent["kind"], string>>;
 	variant?: "outline" | "default";
 	onPick: (kind: CardContent["kind"]) => void;
 }) {
@@ -55,6 +59,11 @@ export function AddCardMenu({
 			name: t`Markdown`,
 			line: t`Headings, lists, tables and links`,
 		},
+		map: {
+			icon: <MapIcon />,
+			name: t`Map`,
+			line: t`Power flow on lines and links, over time`,
+		},
 	};
 	return (
 		<DropdownMenu>
@@ -77,13 +86,14 @@ export function AddCardMenu({
 					<DropdownMenuItem
 						key={kind}
 						className="h-auto items-start gap-2.5 p-2 [&_svg]:mt-0.5"
+						disabled={refused?.[kind] !== undefined}
 						onClick={() => onPick(kind)}
 					>
 						{items[kind].icon}
 						<span className="flex flex-col">
 							<span className="font-medium">{items[kind].name}</span>
 							<span className="text-muted-foreground text-xs">
-								{items[kind].line}
+								{refused?.[kind] ?? items[kind].line}
 							</span>
 						</span>
 					</DropdownMenuItem>
