@@ -45,6 +45,10 @@ class StorageUnit(ComponentModel):
 
     curve_scaled_by: ClassVar[Mapping[str, str]] = {"marginal_cost": "p_nom"}
 
+    has_curve_reach_rule: ClassVar[bool] = True
+
+    curve_capacity_switches: ClassVar[Mapping[str, str]] = {"p_nom": "p_nom_extendable"}
+
     capacities: ClassVar[frozenset[str]] = frozenset(
         {"p_nom", "p_nom_max", "p_nom_min", "p_nom_mod", "p_nom_set"}
     )

@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Mapping
 from functools import cache
 from typing import Any
 
@@ -12,12 +13,14 @@ from tz_ps_models import (
     Measure,
     NetworkModel,
     RunMethod,
+    RunWarning,
     SolveOptions,
     StandardType,
     ViewPreset,
 )
 from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import ParameterType
+from tz_ps_models.values import MetadataValue
 
 from tz_ps_pypsa._constants import (
     ENERGY_WEIGHTING_NAME,
@@ -34,6 +37,7 @@ from tz_ps_pypsa.models import component_types, parse_component
 from tz_ps_pypsa.network_lookup import NetworkLookup
 from tz_ps_pypsa.parameters import list_parameter_types
 from tz_ps_pypsa.presets import VIEW_PRESETS
+from tz_ps_pypsa.run_warnings import build_run_warnings
 from tz_ps_pypsa.solve_options import PYPSA_SOLVE_OPTIONS
 
 
@@ -73,6 +77,9 @@ class PyPSAFramework(Framework):
     def snapshot_weighting_names(self) -> tuple[str, ...]:
         return SNAPSHOT_WEIGHTING_NAMES
 
+    def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
+        return build_run_warnings(metadata)
+
     @property
     def energy_weighting_name(self) -> str | None:
         return ENERGY_WEIGHTING_NAME
@@ -90,6 +97,10 @@ class PyPSAFramework(Framework):
     @property
     def part_year_cost_attribute(self) -> str | None:
         return "overnight_cost"
+
+    @property
+    def has_curve_start_rule(self) -> bool:
+        return True
 
     @property
     def supports_constraints(self) -> bool:

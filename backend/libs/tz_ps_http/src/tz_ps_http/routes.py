@@ -4656,7 +4656,7 @@ def list_network_methods(
             schemas.NetworkMethod(
                 name=availability.method,
                 is_available=availability.is_available,
-                reason=availability.reason,
+                reason=None if availability.reason is None else availability.reason.name,
                 detail=availability.detail,
             )
             for availability in network.list_method_availability()

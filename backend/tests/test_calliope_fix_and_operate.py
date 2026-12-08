@@ -8,12 +8,12 @@ from typing import Any
 import numpy as np
 import pytest
 import tz_ps_calliope
+from tz_ps_calliope.methods import FIXED_CAPACITIES, NO_CYCLIC_STORAGE
 from tz_ps_datawarehouse import WarehouseKind
 from tz_ps_models import (
     RESULTS_RUN_ID,
     ComponentKey,
     MethodNotApplicableError,
-    MethodPrecondition,
     NetworkStatus,
     Outcome,
     Run,
@@ -244,7 +244,7 @@ def test_operate_is_refused_while_a_capacity_is_free() -> None:
     # Assert
     assert (refused.value.method, refused.value.reason) == (
         OPERATE,
-        MethodPrecondition.FIXED_CAPACITIES,
+        FIXED_CAPACITIES,
     )
 
 
@@ -274,7 +274,7 @@ def test_operate_is_refused_while_storage_is_cyclic() -> None:
         network.solve(method=OPERATE, params=_ROLLING)
 
     # Assert
-    assert refused.value.reason is MethodPrecondition.NO_CYCLIC_STORAGE
+    assert refused.value.reason == NO_CYCLIC_STORAGE
 
 
 def test_operate_after_a_fix_succeeds_with_the_operating_cost_as_its_objective() -> None:
