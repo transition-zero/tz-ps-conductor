@@ -229,15 +229,18 @@ The job is not started by a write. Nothing in a write path reaches it. It runs o
 scheduled-job seam, `ScheduledJobs` (`tz_ps_ports.scheduled_jobs`), which the durable
 runner already drives:
 
-- `run_scheduled_job` is a DBOS workflow. It runs up to `MAX_PARTS_PER_SCHEDULED_RUN` (100)
-  bounded parts for each firing, and stops early when a part answers "nothing left to do".
+- `run_scheduled_job` is a DBOS workflow. It runs one bounded part, then enqueues the next
+  part as a workflow of its own. One firing runs up to `MAX_PARTS_PER_SCHEDULED_RUN` (100)
+  parts, and the chain stops as soon as a part answers "nothing left to do".
 - Its queue has `global_concurrency=1`, so one part runs at a time across every process.
   The job therefore never overlaps itself, and two API processes never answer one panel
-  twice.
+  twice. Each part is a workflow of its own, so the queue frees between parts and an export
+  waits for one part, not for a whole firing.
 - DBOS records each finished part, so a restart in the middle of a firing does not repeat
-  the part that finished. It also catches up a firing missed while the app was closed,
-  which is what makes the job start working soon after start-up without a submission of its
-  own.
+  the part that finished. DBOS does not catch up a firing missed while the app was closed:
+  `apply_schedules` leaves `automatic_backfill` False, and a start arms each schedule only
+  30 seconds back. The job therefore does its first work at the schedule's next firing,
+  which is within five minutes of a start.
 
 **One part is one panel's answer.** A part reads the next network whose current version and
 first view hold a panel with no answer, works that panel out, stores it, and answers True.

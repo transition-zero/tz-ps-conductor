@@ -69,8 +69,8 @@ SCHEDULED_JOB_QUEUE_NAME = "tz-ps-scheduled-job"
 # On the scheduled jobs' queue, which runs one part at a time across every process, so the
 # one solve-sized process the memory limits leave beside the solves is never two.
 EXPORT_QUEUE_NAME = SCHEDULED_JOB_QUEUE_NAME
-# About a minute of PostgreSQL deletes; the schedule's next run takes what is left, so one job
-# cannot hold the queue's only slot.
+# How many parts one firing of a schedule runs; the schedule's next firing takes what is
+# left. Each part is a workflow of its own, so the queue frees between parts.
 MAX_PARTS_PER_SCHEDULED_RUN = 100
 
 # Bump when a step is added, removed, reordered or renamed in solve_durably, or when its
@@ -104,15 +104,20 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 27: write_missing_figures_durably joins, which a process on 26 has not registered.
 # 28: write_missing_measures_durably walks networks rather than runs, so its steps take and
 #     answer other types.
-# 29: write_missing_measures_durably and write_missing_figures_durably go, and a process on
-#     28 can still be offered one of them.
-APPLICATION_VERSION = "29"
+# 29: write_missing_measures_durably and write_missing_figures_durably go, so a process on
+#     29 is never offered one of them that a process on 28 left behind.
+# 30: run_next_part_of_scheduled_job joins, which a process on 29 has not registered.
+APPLICATION_VERSION = "30"
 
 _SUFFIX_LENGTH = 8
 
 _IMPORT_OUTCOME_ATTEMPTS: Final = 4
 
 _RUN_WORKFLOW_PREFIX: Final = "workflow-run:"
+
+_SCHEDULED_PART_PREFIX: Final = "scheduled-job-part:"
+
+_FIRST_PART: Final = 1
 
 # How long the stop waits for a step that it cannot end, such as one that runs in a thread.
 # A step that ends inside this limit lets the stop remove the beat, so the next process
@@ -723,9 +728,44 @@ def run_workflow_durably(run_id: str) -> None:
 @DBOS.workflow()
 def run_scheduled_job(scheduled_at: datetime, job_name: str) -> None:
     """DBOS passes the time the schedule fired first and the schedule's context second."""
-    for _ in range(MAX_PARTS_PER_SCHEDULED_RUN):
-        if not _run_part_of_scheduled_job(job_name):
-            return
+    _run_part_and_submit_the_next(job_name, scheduled_at, _FIRST_PART)
+
+
+@DBOS.workflow()
+def run_next_part_of_scheduled_job(job_name: str, scheduled_at: datetime, part: int) -> None:
+    """Every part after the first, each its own workflow, so the queue's one slot frees
+    between parts and an export waits for one part rather than a whole firing."""
+    _run_part_and_submit_the_next(job_name, scheduled_at, part)
+
+
+def _run_part_and_submit_the_next(job_name: str, scheduled_at: datetime, part: int) -> None:
+    if _holds_scheduled_jobs() and not _run_part_of_scheduled_job(job_name):
+        return
+    if part < MAX_PARTS_PER_SCHEDULED_RUN:
+        _submit_part_of_scheduled_job(job_name, scheduled_at, part + 1)
+
+
+def _holds_scheduled_jobs() -> bool:
+    """A process that listens to this queue for its exports alone holds no provider, so it
+    hands the part on instead of answering for a job another process owns."""
+    return bool(_get_runtime().scheduled_jobs)
+
+
+def _submit_part_of_scheduled_job(job_name: str, scheduled_at: datetime, part: int) -> None:
+    submit_root_workflow(
+        _build_scheduled_part_workflow_id(job_name, scheduled_at, part),
+        SCHEDULED_JOB_QUEUE_NAME,
+        run_next_part_of_scheduled_job,
+        job_name,
+        scheduled_at,
+        part,
+    )
+
+
+def _build_scheduled_part_workflow_id(job_name: str, scheduled_at: datetime, part: int) -> str:
+    """The firing and the part, so a part submitted again after a recovery is the workflow
+    DBOS already holds and runs once."""
+    return f"{_SCHEDULED_PART_PREFIX}{job_name}:{scheduled_at.isoformat()}:{part}"
 
 
 @DBOS.step()

@@ -1,19 +1,26 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 
 import pytest
-from dbos import DBOS
-from tz_ps_durable_runner import start_durable_runtime, stop_durable_runtime
+from dbos import DBOS, WorkflowStatusString
+from tz_ps_durable_runner import runtime, start_durable_runtime, stop_durable_runtime
 from tz_ps_durable_runner.runtime import (
-    MAX_PARTS_PER_SCHEDULED_RUN,
     SCHEDULED_JOB_QUEUE_NAME,
     DurableRuntime,
+    _build_scheduled_part_workflow_id,
     run_scheduled_job,
 )
 from tz_ps_ports import ScheduledJob, SolveSteps, UnknownScheduledJobError
+
+_TIMEOUT_SECONDS = 30.0
+
+_PART_LIMIT = 3
+
+_RUNTIME_LOGGER = "tz_ps_durable_runner.runtime"
 
 JOB = ScheduledJob("remove-deleted-networks", "0 */5 * * * *")
 
@@ -62,9 +69,17 @@ def start_with_jobs(
     return start
 
 
+def _wait_until(condition: Callable[[], bool], waiting_for: str) -> None:
+    deadline = time.monotonic() + _TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        if condition():
+            return
+        time.sleep(0.02)
+    raise AssertionError(f"{waiting_for} did not hold in {_TIMEOUT_SECONDS:.0f} seconds")
+
+
 def test_a_scheduled_job_runs_a_part_at_a_time_until_nothing_is_left(
     start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
-    run_through_dbos: Callable[..., None],
 ) -> None:
     # Arrange
     jobs = CountedJobs(parts=3)
@@ -72,7 +87,8 @@ def test_a_scheduled_job_runs_a_part_at_a_time_until_nothing_is_left(
 
     # Act
     try:
-        run_through_dbos(run_scheduled_job, FIRED_AT, JOB.name)
+        DBOS.start_workflow(run_scheduled_job, FIRED_AT, JOB.name)
+        _wait_until(lambda: len(jobs.runs) == 3, "the job ran three parts")
     finally:
         stop_durable_runtime()
 
@@ -80,22 +96,82 @@ def test_a_scheduled_job_runs_a_part_at_a_time_until_nothing_is_left(
     assert jobs.runs == [JOB.name] * 3
 
 
-def test_a_scheduled_run_stops_at_its_part_limit(
+def test_each_part_after_the_first_runs_as_a_workflow_of_its_own(
     start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
-    run_through_dbos: Callable[..., None],
 ) -> None:
+    """The queue's one slot then frees between parts, so an export waits for one part."""
     # Arrange
-    jobs = CountedJobs(parts=MAX_PARTS_PER_SCHEDULED_RUN + 1)
+    jobs = CountedJobs(parts=3)
     start_with_jobs((jobs,))
 
     # Act
     try:
-        run_through_dbos(run_scheduled_job, FIRED_AT, JOB.name)
+        DBOS.start_workflow(run_scheduled_job, FIRED_AT, JOB.name)
+        _wait_until(lambda: len(jobs.runs) == 3, "the job ran three parts")
+        ended = {workflow.workflow_id for workflow in DBOS.list_workflows()}
     finally:
         stop_durable_runtime()
 
     # Assert
-    assert len(jobs.runs) == MAX_PARTS_PER_SCHEDULED_RUN
+    assert {_build_scheduled_part_workflow_id(JOB.name, FIRED_AT, part) for part in (2, 3)} <= ended
+
+
+def _has_ended(workflow_id: str) -> bool:
+    ended = WorkflowStatusString.SUCCESS.value
+    return any(
+        workflow.workflow_id == workflow_id and workflow.status == ended
+        for workflow in DBOS.list_workflows()
+    )
+
+
+def test_a_scheduled_run_stops_at_its_part_limit(
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The last part's workflow ends before the assert, so the part over the limit is
+    absent because nothing submitted it, not because the test did not wait."""
+    # Arrange
+    monkeypatch.setattr(runtime, "MAX_PARTS_PER_SCHEDULED_RUN", _PART_LIMIT)
+    jobs = CountedJobs(parts=_PART_LIMIT + 1)
+    last = _build_scheduled_part_workflow_id(JOB.name, FIRED_AT, _PART_LIMIT)
+    start_with_jobs((jobs,))
+
+    # Act
+    try:
+        DBOS.start_workflow(run_scheduled_job, FIRED_AT, JOB.name)
+        _wait_until(lambda: _has_ended(last), "the last part of the firing ended")
+        submitted = {workflow.workflow_id for workflow in DBOS.list_workflows()}
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    assert len(jobs.runs) == _PART_LIMIT
+    assert _build_scheduled_part_workflow_id(JOB.name, FIRED_AT, _PART_LIMIT + 1) not in submitted
+
+
+def test_a_process_holding_no_provider_hands_the_part_on(
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
+    dbos_errors: list[logging.LogRecord],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Two processes against one database share the queue, and only one holds the
+    providers, so the other must lose the part rather than answer for the job."""
+    # Arrange
+    start_with_jobs(())
+
+    # Act
+    with caplog.at_level(logging.WARNING, logger=_RUNTIME_LOGGER):
+        try:
+            handle = DBOS.start_workflow(run_scheduled_job, FIRED_AT, JOB.name)
+            handle.get_result()
+            enqueued = {workflow.workflow_id for workflow in DBOS.list_workflows()}
+        finally:
+            stop_durable_runtime()
+
+    # Assert
+    assert dbos_errors == []
+    assert [record for record in caplog.records if record.name == _RUNTIME_LOGGER] == []
+    assert _build_scheduled_part_workflow_id(JOB.name, FIRED_AT, 2) in enqueued
 
 
 def test_a_run_of_a_job_no_backend_holds_ends_with_a_warning(
@@ -109,7 +185,7 @@ def test_a_run_of_a_job_no_backend_holds_ends_with_a_warning(
     start_with_jobs((CountedJobs(parts=1),))
 
     # Act
-    with caplog.at_level(logging.WARNING, logger="tz_ps_durable_runner.runtime"):
+    with caplog.at_level(logging.WARNING, logger=_RUNTIME_LOGGER):
         try:
             run_through_dbos(run_scheduled_job, FIRED_AT, "gone")
         finally:
@@ -249,7 +325,7 @@ def test_a_run_of_a_job_no_provider_holds_ends_with_a_warning(
     start_with_jobs((first, second))
 
     # Act
-    with caplog.at_level(logging.WARNING, logger="tz_ps_durable_runner.runtime"):
+    with caplog.at_level(logging.WARNING, logger=_RUNTIME_LOGGER):
         try:
             run_through_dbos(run_scheduled_job, FIRED_AT, "no-such-job")
         finally:
@@ -272,7 +348,7 @@ def test_a_job_name_that_two_providers_hold_ends_with_a_warning_naming_it(
     start_with_jobs((CountedJobs(parts=1), OtherJobs(JOB)))
 
     # Act
-    with caplog.at_level(logging.WARNING, logger="tz_ps_durable_runner.runtime"):
+    with caplog.at_level(logging.WARNING, logger=_RUNTIME_LOGGER):
         try:
             run_through_dbos(run_scheduled_job, FIRED_AT, JOB.name)
         finally:
