@@ -262,7 +262,7 @@ test("a compare opened from the Overview keeps Back after Swap and the stepper",
 	);
 	await expectComparing("v6", "v5");
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
-	await expectComparing("v6", "v4");
+	await expectComparing("v5", "v4");
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -582,7 +582,7 @@ test("a pick order from one comparison does not carry into the pair a way in ope
 	});
 	await expectComparing("v6", "v7");
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
-	await expectComparing("v6", "v5");
+	await expectComparing("v5", "v6");
 	const menu = await openSwitcher();
 	await userEvent.click(
 		await menu.findByRole("menuitem", { name: "Changes in v6, Edit 6" }),

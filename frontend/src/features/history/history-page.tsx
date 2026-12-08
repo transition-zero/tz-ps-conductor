@@ -25,6 +25,7 @@ import {
 	pickVersion,
 	pinnedPair,
 	resolvePair,
+	stepPair,
 } from "@/features/history/utils";
 import { VersionPanel } from "@/features/history/version-panel";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
@@ -119,14 +120,11 @@ export function HistoryPage({
 		...rows
 			.map((row) => row.version.version_id)
 			.filter((id) => id !== DRAFT_PICK),
-	].filter((id) => id !== pair.from);
-	const at = steps.indexOf(pair.to ?? "");
-	const stepTo = (id: string | undefined) =>
-		at === -1 || id === undefined
-			? null
-			: id === DRAFT_PICK
-				? () => pick(DRAFT_PICK)
-				: () => choose({ from: pair.from, to: id }, id);
+	];
+	const step = (by: -1 | 1) => {
+		const next = stepPair(pair, steps, draftBase, by);
+		return next === null ? null : () => void show(next, [next.to, next.from]);
+	};
 
 	// A Save that wrote a version moves Compare from the draft onto it. One that wrote
 	// nothing clears it, whatever it left in the draft, as does anything that leaves no
@@ -251,8 +249,8 @@ export function HistoryPage({
 				}}
 				listFailed={versions.isError}
 				onSwap={swap}
-				newer={stepTo(steps[at - 1])}
-				older={stepTo(steps[at + 1])}
+				newer={step(-1)}
+				older={step(1)}
 				onClose={close}
 				draft={pair.to === DRAFT_PICK ? record : undefined}
 				draftPickable={draftBase !== null}

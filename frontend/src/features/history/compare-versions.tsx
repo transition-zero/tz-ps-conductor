@@ -243,7 +243,9 @@ export function CompareVersions({
 			: items?.find((item) => item.version_id === id);
 	const picked = pair.from !== null && pair.to !== null;
 	const drafted = pair.to === DRAFT_PICK;
+	const based = find(pair.from);
 	const compared = find(pair.to);
+	const stepping = based !== undefined && (compared !== undefined || drafted);
 	const onlyVersion = items?.length === 1 && draftPickable !== true;
 	const loading = items === undefined && !listFailed;
 	const comparison = useQuery({
@@ -335,12 +337,12 @@ export function CompareVersions({
 						{t`${plural(changes, { one: "# change", other: "# changes" })}`}
 					</span>
 				)}
-				{(compared !== undefined || drafted) && (
+				{stepping && (
 					<div className="ms-auto flex items-center">
 						<span className="me-1.5 text-sm whitespace-nowrap text-muted-foreground tabular-nums">
 							{compared === undefined
-								? t`Compare · Draft`
-								: t`Compare · v${i18n.number(compared.version_number)}`}
+								? t`Compare Draft with v${i18n.number(based.version_number)}`
+								: t`Compare v${i18n.number(compared.version_number)} with v${i18n.number(based.version_number)}`}
 						</span>
 						<HeaderButton label={t`Newer version`} onClick={newer}>
 							<ChevronUp />
@@ -351,13 +353,8 @@ export function CompareVersions({
 					</div>
 				)}
 				{onClose && (
-					<div
-						className={cn(
-							"flex items-center",
-							compared === undefined && !drafted && "ms-auto",
-						)}
-					>
-						{(compared !== undefined || drafted) && (
+					<div className={cn("flex items-center", !stepping && "ms-auto")}>
+						{stepping && (
 							<span aria-hidden className="mx-2 h-5 w-px bg-border" />
 						)}
 						<HeaderButton label={t`Close`} onClick={onClose}>

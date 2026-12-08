@@ -1464,31 +1464,31 @@ test("a third pick after a Swap still replaces the pick made longest ago, and pu
 	expect(searchOf(router)).toEqual({ from: "v4", to: "v5" });
 });
 
-test("the stepper moves Compare to the next version in the panel's order, and says which", async () => {
+test("the stepper moves Base to the next version in the panel's order, and says what is compared", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=v2&to=v5`,
 	});
 	await expectPair("v2", "v5");
-	expect(screen.getByText("Compare · v5")).toBeVisible();
+	expect(screen.getByText("Compare v5 with v2")).toBeVisible();
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
 
 	// Assert
-	await expectPair("v2", "v6");
-	expect(searchOf(router)).toEqual({ from: "v2", to: "v6" });
-	expect(screen.getByText("Compare · v6")).toBeVisible();
+	await expectPair("v3", "v5");
+	expect(searchOf(router)).toEqual({ from: "v3", to: "v5" });
+	expect(screen.getByText("Compare v5 with v3")).toBeVisible();
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
 
 	// Assert
-	await expectPair("v2", "v4");
+	await expectPair("v1", "v5");
 });
 
-test("the stepper steps over Base's version", async () => {
+test("with Base and Compare one apart, the stepper moves both", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v6` });
 	await expectPair("v5", "v6");
@@ -1497,35 +1497,33 @@ test("the stepper steps over Base's version", async () => {
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
 
 	// Assert
-	await expectPair("v5", "v4");
+	await expectPair("v4", "v5");
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
 	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
 
 	// Assert
-	await expectPair("v5", "v7");
+	await expectPair("v6", "v7");
 });
 
-test("Newer is off at the top row and Older at the bottom row", async () => {
+test("Newer is off when the pair one apart reaches the top row, and Older when Base is on the bottom row", async () => {
 	// Arrange
-	await renderWithRouter({ initialLocation: `${HISTORY}?from=v2&to=v7` });
-	await expectPair("v2", "v7");
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v6&to=v7` });
+	await expectPair("v6", "v7");
 
 	// Assert
 	expect(screen.getByRole("button", { name: "Newer version" })).toBeDisabled();
 	expect(screen.getByRole("button", { name: "Older version" })).toBeEnabled();
 
 	// Act
-	await userEvent.click(await row(7));
+	await userEvent.click(await row(6));
 	await userEvent.click(await row(1));
-	await userEvent.click(
-		screen.getByRole("button", { name: "Swap Base and Compare" }),
-	);
 
 	// Assert
-	await expectPair("v2", "v1");
+	await expectPair("v1", "v7");
 	expect(screen.getByRole("button", { name: "Older version" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Newer version" })).toBeEnabled();
 });
 
 test("the stepper reaches a run newer than Current, by its id, and the run's own number is shared", async () => {
@@ -1553,7 +1551,7 @@ test("the stepper reaches a run newer than Current, by its id, and the run's own
 
 	// Assert
 	await waitFor(() =>
-		expect(searchOf(router)).toEqual({ from: "v6", to: "later-run" }),
+		expect(searchOf(router)).toEqual({ from: "v7", to: "later-run" }),
 	);
 	expect(screen.getByRole("button", { name: "Newer version" })).toBeDisabled();
 
@@ -1595,7 +1593,7 @@ test("Swap and the stepper do not read the versions again", async () => {
 	);
 	await expectPair("v5", "v2");
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
-	await expectPair("v5", "v1");
+	await expectPair("v4", "v2");
 
 	// Assert
 	expect(reads).toBe(before);
@@ -1861,7 +1859,7 @@ test("a network with one version and a draft on it lists the draft to pick again
 	expect(await screen.findByText("Pick two versions to compare")).toBeVisible();
 	expect(screen.queryByText("This network has one version")).toBeNull();
 	await userEvent.click(within(item).getByRole("button"));
-	expect(await screen.findByText("Compare · Draft")).toBeVisible();
+	expect(await screen.findByText("Compare Draft with v1")).toBeVisible();
 	expect(
 		readout("Base").getByRole("link", { name: "Open zonal v1" }),
 	).toBeVisible();
@@ -2185,7 +2183,7 @@ test("picking the draft sets Base to the draft's base and Compare to the draft",
 	expect(
 		readout("Base").getByRole("link", { name: "Open zonal v7" }),
 	).toBeVisible();
-	expect(screen.getByText("Compare · Draft")).toBeVisible();
+	expect(screen.getByText("Compare Draft with v7")).toBeVisible();
 	expect(
 		screen.getByRole("button", { name: "Swap Base and Compare" }),
 	).toBeDisabled();
@@ -2261,13 +2259,13 @@ test("the accent line follows a picked draft down its own lane to Current", asyn
 	expect(accent(c as HTMLElement, "join")).toBe(true);
 });
 
-test("Newer from the newest version steps Compare onto the draft, with the draft's base as Base", async () => {
+test("Newer from a pair one apart at the newest version slides Compare onto the draft, with the draft's base as Base", async () => {
 	// Arrange
 	seedDraft();
 	const { router } = await renderWithRouter({
-		initialLocation: `${HISTORY}?from=v4&to=v7`,
+		initialLocation: `${HISTORY}?from=v6&to=v7`,
 	});
-	await expectPair("v4", "v7");
+	await expectPair("v6", "v7");
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
@@ -2276,7 +2274,7 @@ test("Newer from the newest version steps Compare onto the draft, with the draft
 	await waitFor(() =>
 		expect(searchOf(router)).toEqual({ from: "v7", to: DRAFT }),
 	);
-	expect(await screen.findByText("Compare · Draft")).toBeVisible();
+	expect(await screen.findByText("Compare Draft with v7")).toBeVisible();
 	expect(screen.getByRole("button", { name: "Newer version" })).toBeDisabled();
 });
 
@@ -2401,7 +2399,7 @@ test("no server compare is read for a draft pair, on arrival or on a pick", asyn
 	await userEvent.click(await draftButton());
 
 	// Assert
-	expect(await screen.findByText("Compare · Draft")).toBeVisible();
+	expect(await screen.findByText("Compare Draft with v7")).toBeVisible();
 	expect(asked).toEqual([{ from: "v5", to: "v7" }]);
 });
 
@@ -2604,7 +2602,7 @@ test("clicking Base while the draft is picked keeps Base and empties Compare", a
 	expect(searchOf(router)).toEqual({ from: "v7", to: "" });
 });
 
-test("Older from the draft steps Compare to the newest version other than Base", async () => {
+test("Older from the draft slides the pair back, so Compare is the draft's base", async () => {
 	// Arrange
 	seedDraft();
 	const { router } = await renderWithRouter({
@@ -2616,8 +2614,8 @@ test("Older from the draft steps Compare to the newest version other than Base",
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
 
 	// Assert
-	await expectPair("v7", "v6");
-	expect(searchOf(router)).toEqual({ from: "v7", to: "v6" });
+	await expectPair("v6", "v7");
+	expect(searchOf(router)).toEqual({ from: "v6", to: "v7" });
 });
 
 test("the picked draft row says it is Compare", async () => {
@@ -2696,7 +2694,7 @@ test("beside a saved version spelled as the token, the picked draft is the one c
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v7&to=${DRAFT}` });
 
 	// Assert
-	expect(await screen.findByText("Compare · Draft")).toBeVisible();
+	expect(await screen.findByText("Compare Draft with v7")).toBeVisible();
 	expect(compareReadsDraft()).toBeVisible();
 	const list = screen.getByRole("list", { name: "Versions" });
 	const saved = within(list)
@@ -2715,7 +2713,7 @@ test("beside a saved version spelled as the token, the picked draft is the one c
 	expect(brand("above")).toBe(true);
 	expect(brand("below")).toBe(false);
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
-	await expectPair("v7", "v5");
+	await expectPair("v5", "v7");
 	expect(
 		asked.filter(({ from, to }) => from === DRAFT || to === DRAFT),
 	).toEqual([]);

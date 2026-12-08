@@ -184,6 +184,37 @@ export function orderByAge(pair: Pair, items: readonly NetworkVersion[]): Pair {
 		: pair;
 }
 
+/**
+ * The pair one step newer (`by` -1) or older (1) through `order`, newest first: Base
+ * alone, or both when they are one apart. Base never lands on Compare or the draft, and
+ * the draft is Compare only beside its own base. Null when there is no such step.
+ */
+export function stepPair(
+	pair: Pair,
+	order: readonly string[],
+	draftBase: string | null,
+	by: -1 | 1,
+): { from: string; to: string } | null {
+	const { from, to } = pair;
+	if (from === null || to === null) return null;
+	const base = order.indexOf(from);
+	const compare = order.indexOf(to);
+	if (base === -1 || compare === -1) return null;
+	const next = {
+		from: order[base + by],
+		to: Math.abs(base - compare) === 1 ? order[compare + by] : to,
+	};
+	if (
+		next.from === undefined ||
+		next.to === undefined ||
+		next.from === DRAFT_PICK ||
+		next.from === next.to ||
+		(next.to === DRAFT_PICK && next.from !== draftBase)
+	)
+		return null;
+	return { from: next.from, to: next.to };
+}
+
 export interface HistoryRow {
 	version: NetworkVersion;
 	lane: number;
