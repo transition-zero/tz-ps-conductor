@@ -11,11 +11,12 @@ import numpy.typing as npt
 import pytest
 from tz_ps_expressions import (
     build_derived_shape,
+    calculate_cell_count,
     calculate_derived_value,
     list_built_ins,
     parse_derived_value,
 )
-from tz_ps_models import BuiltIn, ConstraintCheckError, DivisionByZeroError, Measure
+from tz_ps_models import BuiltIn, ConstraintCheckError, DivisionByZeroError, Measure, OnceCharge
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
@@ -30,7 +31,7 @@ _PYPSA = PyPSAFramework()
 
 _FACTS = {
     "Generator.p": AttributeFacts(AttributeKind.VARIABLE, True),
-    "Generator.p_nom": AttributeFacts(AttributeKind.VARIABLE, False),
+    "Generator.p_nom": AttributeFacts(AttributeKind.VARIABLE, False, solved_name="p_nom_opt"),
     "Generator.p_nom_opt": AttributeFacts(AttributeKind.RESULT, False),
     "Generator.p_max_pu": AttributeFacts(AttributeKind.INPUT, True),
     "Link.p": AttributeFacts(AttributeKind.VARIABLE, True),
@@ -38,7 +39,7 @@ _FACTS = {
     "Link.p_nom_opt": AttributeFacts(AttributeKind.RESULT, False),
     "Generator.bus": AttributeFacts(AttributeKind.INPUT, False, "Bus"),
     "Generator.marginal_cost": AttributeFacts(AttributeKind.INPUT, False),
-    "Bus.marginal_price": AttributeFacts(AttributeKind.RESULT, True),
+    "Bus.marginal_price": AttributeFacts(AttributeKind.RESULT, True, is_money=True),
 }
 
 _VALUES: dict[tuple[str, str, str], list[float]] = {
@@ -265,7 +266,7 @@ class _OwnBuiltInFramework(PyPSAFramework):
 
 
 def _calculate(
-    text: str, source: _Source | None = None, framework: PyPSAFramework = _PYPSA
+    text: str, source: _Source | None = None, framework: Framework = _PYPSA
 ) -> tuple[tuple[str, ...] | None, list[list[float | None]]]:
     cells = calculate_derived_value(parse_derived_value(text), source or _Source(), framework)
     rows = [
@@ -815,6 +816,141 @@ def test_a_mean_over_time_of_opex_divides_a_start_up_or_shut_down_by_the_timeste
 
     # Assert
     assert found == expected
+
+
+class _TollFramework(PyPSAFramework):
+    def __init__(self, money_weighting_name: str | None) -> None:
+        self._money_weighting_name = money_weighting_name
+
+    @property
+    def money_weighting_name(self) -> str | None:
+        return self._money_weighting_name
+
+    @property
+    def measures(self) -> tuple[Measure, ...]:
+        supply = Measure(name="supply", description="", unit="MWh", is_over_time=True)
+        toll = Measure(
+            name="toll",
+            description="",
+            unit="credits",
+            is_over_time=True,
+            is_money=True,
+            once_charges=(OnceCharge("switch_on", "switch_fee"),),
+        )
+        return (supply, toll)
+
+
+_TOLL_FACTS = {
+    "Generator.tariff": AttributeFacts(AttributeKind.RESULT, True, is_money=True),
+    "Generator.size": AttributeFacts(AttributeKind.VARIABLE, False, solved_name="chosen_size"),
+    "Generator.chosen_size": AttributeFacts(AttributeKind.RESULT, False),
+    "Generator.switch_on": AttributeFacts(AttributeKind.VARIABLE, True, solved_name="switched_on"),
+    "Generator.switched_on": AttributeFacts(AttributeKind.RESULT, True),
+    "Generator.switch_fee": AttributeFacts(AttributeKind.VARIABLE, False, solved_name="chosen_fee"),
+    "Generator.chosen_fee": AttributeFacts(AttributeKind.RESULT, False),
+}
+
+_TOLL_VALUES: dict[tuple[str, str], list[float]] = {
+    ("gas", "tariff"): [2.0, 6.0],
+    ("gas", "size"): [999.0],
+    ("gas", "chosen_size"): [40.0],
+    ("gas", "switch_on"): [0.0, 0.0],
+    ("gas", "switched_on"): [1.0, 0.0],
+    ("gas", "switch_fee"): [999.0],
+    ("gas", "chosen_fee"): [0.5],
+}
+
+
+class _TollSource(_Source):
+    """The ``energy`` weighting is 3 and 3, the ``money`` weighting 1 and 3."""
+
+    def __init__(self, money_weighting_name: str | None = "money") -> None:
+        self._money_weighting_name = money_weighting_name
+
+    @property
+    def framework(self) -> Framework:
+        return _TollFramework(self._money_weighting_name)
+
+    @property
+    def energy_weighting_name(self) -> str | None:
+        return "energy"
+
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        if name == "energy":
+            return np.array([3.0, 3.0])
+        return np.array([1.0, 3.0]) if name == "money" else np.ones(2)
+
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
+        return _TOLL_FACTS.get(f"{component_type}.{attribute}")
+
+    def read_values(
+        self,
+        component_type: str,
+        attribute: str,
+        names: Sequence[str | None],
+        is_over_time: bool,
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
+        values = np.zeros((len(names), 2 if is_over_time else 1))
+        is_held = np.zeros(values.shape, dtype=np.bool_)
+        for row, name in enumerate(names):
+            found = _TOLL_VALUES.get((name or "", attribute))
+            if found is not None:
+                values[row], is_held[row] = found, True
+        return values, is_held
+
+
+@pytest.mark.parametrize(
+    ("text", "by_money_weighting", "by_snapshot"),
+    [
+        ("mean(Generator.tariff, over=time)", [[5.0], [None]], [[4.0], [None]]),
+        (
+            "mean(Generator.tariff * supply(Generator), over=time)",
+            [[3.5], [None]],
+            [[7.0], [None]],
+        ),
+        (
+            "mean(supply(Generator) * Generator.tariff, over=time)",
+            [[3.5], [None]],
+            [[7.0], [None]],
+        ),
+        # gas: (2.5 weighted / the weighting's total) + (0.5 once / 2 timesteps)
+        ("mean(toll(Generator), over=time)", [[0.875], [1.75]], [[1.5], [3.5]]),
+    ],
+)
+def test_a_mean_of_money_reads_what_the_framework_of_the_source_declares(
+    text: str, by_money_weighting: list[list[float | None]], by_snapshot: list[list[float | None]]
+) -> None:
+    # Arrange
+    framework = _TollFramework("money")
+
+    # Act
+    named = _calculate(text, _TollSource("money"), framework)
+    nameless = _calculate(text, _TollSource(None), framework)
+
+    # Assert
+    assert named == (("gas", "wind"), by_money_weighting)
+    assert nameless == (("gas", "wind"), by_snapshot)
+
+
+def test_a_mean_counts_two_more_grids_for_each_once_charge() -> None:
+    # Act
+    count = calculate_cell_count(
+        parse_derived_value("mean(toll(Generator))"),
+        _TollSource(),
+        timestep_count=2,
+        component_counts={"Generator": 2},
+    )
+
+    # Assert
+    assert count == 12
+
+
+def test_a_variable_reads_the_solved_value_its_facts_name() -> None:
+    # Act
+    found = _calculate("Generator.size", _TollSource(), _TollFramework("money"))
+
+    # Assert
+    assert found == (("gas", "wind"), [[40.0], [None]])
 
 
 class _CountingMoneySource(_MoneySource):

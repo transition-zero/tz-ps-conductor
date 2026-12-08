@@ -184,7 +184,12 @@ async function launch(
 	{
 		userData = path.join(scratch, "user-data"),
 		welcomeShown = true,
-	}: { userData?: string | null; welcomeShown?: boolean } = {},
+		preferences = {},
+	}: {
+		userData?: string | null;
+		welcomeShown?: boolean;
+		preferences?: Record<string, unknown>;
+	} = {},
 ): Promise<Launched> {
 	const root = path.join(scratch, "root");
 	if (userData !== null) {
@@ -194,6 +199,7 @@ async function launch(
 			JSON.stringify({
 				...(welcomeShown ? { welcomeShown } : {}),
 				...(packaged === undefined ? {} : { productTipsNoticeShown: true }),
+				...preferences,
 			}),
 		);
 	}
@@ -900,6 +906,91 @@ test("serves the next launch from the same origin, so the page keeps its storage
 		"yes",
 	);
 	await second.app.close();
+});
+
+test("opens the main window where it was closed", async () => {
+	// Arrange
+	const first = await launch();
+	const moved = await first.app.evaluate(({ BrowserWindow, screen }) => {
+		const area = screen.getPrimaryDisplay().workArea;
+		const bounds = {
+			x: area.x + 20,
+			y: area.y + 20,
+			width: 1000,
+			height: 700,
+		};
+		BrowserWindow.getAllWindows()[0]?.setBounds(bounds);
+		return BrowserWindow.getAllWindows()[0]?.getBounds();
+	});
+	await first.app.close();
+	const { mainWindow } = JSON.parse(
+		readFileSync(path.join(first.userData, "preferences.json"), "utf8"),
+	);
+
+	// Act
+	const second = await launch({}, { preferences: { mainWindow } });
+	const reopened = await second.app.evaluate(({ BrowserWindow }) =>
+		BrowserWindow.getAllWindows()[0]?.getBounds(),
+	);
+	await second.app.close();
+
+	// Assert
+	expect(reopened).toEqual(moved);
+});
+
+test("opens the main window at its saved size when its title bar was under a bar at the top of the display", async () => {
+	// Arrange
+	const probe = await launch();
+	const { bounds, workArea } = await probe.app.evaluate(({ screen }) =>
+		screen.getPrimaryDisplay(),
+	);
+	await probe.app.close();
+	test.skip(
+		workArea.y === bounds.y,
+		"The primary display has no menu bar or taskbar at its top",
+	);
+	const mainWindow = {
+		x: workArea.x + 20,
+		y: bounds.y + Math.floor((workArea.y - bounds.y) / 2),
+		width: 1000,
+		height: 700,
+	};
+
+	// Act
+	const reopened = await launch({}, { preferences: { mainWindow } });
+	const opened = await reopened.app.evaluate(({ BrowserWindow }) =>
+		BrowserWindow.getAllWindows()[0]?.getBounds(),
+	);
+	await reopened.app.close();
+
+	// Assert
+	expect(opened?.width).toBe(mainWindow.width);
+});
+
+test("opens the main window at the default size when its title bar was off every display", async () => {
+	// Arrange
+	const probe = await launch();
+	const { area, top } = await probe.app.evaluate(({ screen }) => ({
+		area: screen.getPrimaryDisplay().workArea,
+		top: Math.min(...screen.getAllDisplays().map(({ bounds }) => bounds.y)),
+	}));
+	await probe.app.close();
+	const mainWindow = {
+		x: area.x + 20,
+		y: top - 300,
+		width: 1000,
+		height: 700,
+	};
+
+	// Act
+	const reopened = await launch({}, { preferences: { mainWindow } });
+	const bounds = await reopened.app.evaluate(({ BrowserWindow }) =>
+		BrowserWindow.getAllWindows()[0]?.getBounds(),
+	);
+	await reopened.app.close();
+
+	// Assert
+	expect(bounds?.width).not.toBe(mainWindow.width);
 });
 
 test("a packaged app keeps its projects in the PostgreSQL database its config names, and solves with DuckDB downloading nothing", async () => {

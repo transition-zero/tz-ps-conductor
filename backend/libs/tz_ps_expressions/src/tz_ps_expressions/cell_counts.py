@@ -57,14 +57,9 @@ def calculate_cell_count(
         measure = find_declared(source.framework, call.function)
         if measure is None or not measure.is_per_component:
             continue
-        grids = measure.grids_read_in_mean if is_in_mean or id(call) in in_mean else None
-        width = (
-            timestep_count * grids
-            if grids is not None
-            else timestep_count
-            if measure.is_over_time
-            else 1
-        )
+        # A mean over time also reads each once charge's events and their cost.
+        charges = len(measure.once_charges) if is_in_mean or id(call) in in_mean else 0
+        width = timestep_count * (1 + 2 * charges) if measure.is_over_time else 1
         if call.arguments:
             by_selection[id(call.arguments[0])] = width
         else:

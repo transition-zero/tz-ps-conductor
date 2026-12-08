@@ -47,11 +47,7 @@ from tz_ps_models.errors import InvalidNetworkValuesError
 from tz_ps_models.framework import get_framework_or_fallback
 
 from tz_ps_conductor import Network, Project
-from tz_ps_conductor.component_edits import (
-    ComponentEdit,
-    ComponentEditKind,
-    get_component,
-)
+from tz_ps_conductor.component_edits import ComponentEdit, ComponentEditKind
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_warehouse
 from tz_ps_conductor.errors import (
     ComponentEditRefusedError,
@@ -118,6 +114,12 @@ def saved_changes(monkeypatch: pytest.MonkeyPatch) -> list[ComponentsChange]:
 
     monkeypatch.setattr(Project, "update_components", update_components)
     return changes
+
+
+def _read_component(network: Network, component_type: str, name: str) -> ComponentModel:
+    held = network.find_component(component_type, name)
+    assert held is not None
+    return held
 
 
 def _read_series(project: Project) -> dict[tuple[str, str], tuple[float, ...]]:
@@ -940,7 +942,7 @@ def test_a_swap_of_two_names_writes_the_references_it_moved(project: Project) ->
     # Assert
     assert project.get_network_record("baseline").version.version_id != before
     stored = project.get_network_without_series_values("baseline")
-    assert get_component(stored, "Generator", "gas").model_dump()["bus"] == "zone_2"
+    assert _read_component(stored, "Generator", "gas").model_dump()["bus"] == "zone_2"
 
 
 def test_a_python_caller_sets_a_number_the_framework_leaves_unbounded(project: Project) -> None:
@@ -976,7 +978,7 @@ def test_a_python_caller_sets_a_number_the_framework_leaves_unbounded(project: P
     # Assert
     assert outcome.version_id != bounded
     stored = project.get_network_without_series_values("baseline")
-    assert get_component(stored, "Generator", "gas").model_dump()["p_nom_max"] == math.inf
+    assert _read_component(stored, "Generator", "gas").model_dump()["p_nom_max"] == math.inf
 
 
 def test_a_create_naming_its_own_name_among_its_attributes_is_refused(project: Project) -> None:
@@ -1098,3 +1100,77 @@ def test_a_save_does_not_follow_a_rename_of_the_project_it_was_read_through(
     # Act / Assert
     with pytest.raises(ProjectNotFoundError):
         _save(network)
+
+
+def _count_the_listings(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
+    """How many times a run lists the components of each type."""
+    counts: dict[str, int] = {}
+    listed = Network.list_components
+
+    def list_components(self: Network, component_type: Any) -> Any:
+        name = component_type if isinstance(component_type, str) else str(component_type)
+        counts[name] = counts.get(name, 0) + 1
+        return listed(self, component_type)
+
+    monkeypatch.setattr(Network, "list_components", list_components)
+    return counts
+
+
+def test_a_run_of_updates_lists_a_type_once(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A listing for each edit costs the square of the batch size."""
+    # Arrange
+    counts = _count_the_listings(monkeypatch)
+
+    # Act
+    project.update_components_from_edits(
+        "baseline",
+        [
+            ComponentEdit(
+                kind=ComponentEditKind.UPDATE,
+                component_type="generators",
+                name=name,
+                attributes={"p_nom": 120.0},
+            )
+            for name in ("gas", "wind")
+        ],
+    )
+
+    # Assert
+    assert counts.get("Generator") == 1
+
+
+def test_an_update_after_a_create_in_the_same_run_finds_the_new_component(
+    project: Project,
+) -> None:
+    """The create changes which components the network holds, so the listing the first
+    update took does not name the new one."""
+    # Act
+    project.update_components_from_edits(
+        "baseline",
+        [
+            ComponentEdit(
+                kind=ComponentEditKind.UPDATE,
+                component_type="generators",
+                name="gas",
+                attributes={"p_nom": 110.0},
+            ),
+            ComponentEdit(
+                kind=ComponentEditKind.CREATE,
+                component_type="generators",
+                name="solar",
+                attributes={"bus": "zone_1", "p_nom": 10.0},
+            ),
+            ComponentEdit(
+                kind=ComponentEditKind.UPDATE,
+                component_type="generators",
+                name="solar",
+                attributes={"p_nom": 20.0},
+            ),
+        ],
+    )
+
+    # Assert
+    stored = project.get_network_without_series_values("baseline")
+    assert _read_component(stored, "Generator", "solar").model_dump()["p_nom"] == 20.0

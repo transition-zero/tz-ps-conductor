@@ -5,6 +5,7 @@ import logging
 import os
 from pathlib import Path
 
+import psutil
 from tz_ps_datawarehouse import StorageConfig
 
 from tz_ps_conductor import get_config
@@ -50,21 +51,16 @@ def find_served_url(state_path: Path) -> str | None:
     if not isinstance(document, dict):
         return None
     url, pid = document.get("url"), document.get("pid")
-    # pid 0 would signal this process's own group, and so always read as running.
+    # pid 0 is the system's own on Windows and macOS, and so always reads as running.
     if not isinstance(url, str) or type(pid) is not int or pid <= 0 or not _is_running(pid):
         return None
     return url
 
 
 def _is_running(pid: int) -> bool:
-    # On Windows os.kill with signal 0 ends the process, so the record is trusted there.
-    if os.name == "nt":
-        return True
+    # Not os.kill with signal 0, which ends the process on Windows.
     try:
-        os.kill(pid, 0)
+        return bool(psutil.pid_exists(pid))
     # A pid too large for the platform's pid type names no process.
-    except (ProcessLookupError, OverflowError):
+    except OverflowError:
         return False
-    except PermissionError:
-        return True
-    return True

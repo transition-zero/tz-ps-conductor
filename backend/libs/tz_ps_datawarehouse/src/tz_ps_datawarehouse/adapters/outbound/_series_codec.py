@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
@@ -13,6 +14,11 @@ from shutil import copytree, rmtree
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Generic, NamedTuple, Protocol, TypeVar
 from urllib.parse import unquote
+
+try:
+    import resource
+except ImportError:  # Windows has no descriptor limit of this kind.
+    resource = None  # type: ignore[assignment]
 
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
@@ -67,6 +73,9 @@ _COMPONENTS = "components"
 _PARAMETERS = "parameters"
 
 _PARTITION_BY = ("component_type", "attribute")
+
+_DUCKDB_OPEN_FILES = 100
+"""DuckDB's own default for ``partitioned_write_max_open_files``."""
 
 _PARTITION_FLUSH_ROWS = 122_880
 """DuckDB's own parquet row group size. The default, 524,288 rows, holds four times as many
@@ -436,6 +445,9 @@ class StoredSeries:
                 rows_to_write = _build_grouped_rows_query(rows_to_write)
                 partition_by.append(SERIES_GROUP_COLUMN)
             connection.execute(f"SET partitioned_write_flush_threshold = {_PARTITION_FLUSH_ROWS}")
+            if group_plan:
+                open_files = _calculate_open_files(group_plan, [*series_values, *copied])
+                connection.execute(f"SET partitioned_write_max_open_files = {open_files}")
             connection.execute(
                 f"COPY ({rows_to_write}) "
                 f"TO {encode_sql_literal(self.location.as_posix())} "
@@ -692,6 +704,35 @@ def _open_connection(
 
 
 _GROUP_PLAN = "series_group_plan"
+
+
+def _calculate_open_files(group_plan: GroupPlan, identities: Collection[SeriesIdentity]) -> int:
+    """DuckDB closes an idle writer once the ``COPY`` holds this many files open and
+    writes a second file for a group whose rows arrive again, and each open writer holds a
+    file descriptor, so the count is held between DuckDB's own default and the budget."""
+    files = _calculate_files_to_write(group_plan, identities)
+    return max(_DUCKDB_OPEN_FILES, min(files, _read_descriptor_budget()))
+
+
+def _calculate_files_to_write(group_plan: GroupPlan, identities: Collection[SeriesIdentity]) -> int:
+    return len(
+        {
+            (identity.component_type, identity.attribute, group_plan.get_group_or_zero(identity))
+            for identity in identities
+        }
+    )
+
+
+def _read_descriptor_budget() -> int:
+    """Half of this process's descriptors, which leaves the rest for the source parquet,
+    the database, git and the files the caller holds. One save's share: two saves at once
+    each take half."""
+    if resource is None:
+        return sys.maxsize
+    soft, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft == resource.RLIM_INFINITY:
+        return sys.maxsize
+    return soft // 2
 
 
 def _create_group_plan_table(

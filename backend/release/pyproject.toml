@@ -36,6 +36,7 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-http>=1.45.1,<1.46",
     "opentelemetry-sdk>=1.45.1,<1.46",
     "pandas>=3.0.5",
+    "psutil>=7",
     "pydantic>=2.12",
     "pydantic>=2.7",
     "pypsa==1.4.0",
