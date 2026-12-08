@@ -384,7 +384,6 @@ test("a column chart whose names would overlap turns every one 45° rather than 
 	]);
 	for (const label of labels)
 		expect(label.getAttribute("transform")).toMatch(/^rotate\(-45 /);
-	// The library sizes the strip under the plot to hold the turned labels.
 	expect(zeroLine(container)).toBeLessThan(354 - MARGIN.bottom - 40);
 });
 

@@ -102,7 +102,7 @@ export function ChartExport({
 				</p>
 			))}
 			<ChartStoreContext value={store}>
-				<Chart {...chart} timeWindowControl={false} />
+				<Chart {...chart} timeWindowControl={false} scrolls={false} />
 			</ChartStoreContext>
 			{notes.map((line) => (
 				<p

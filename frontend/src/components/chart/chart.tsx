@@ -116,6 +116,7 @@ function ChartLayout({
 	zeroRows = false,
 	caption,
 	whole = false,
+	scrolls = true,
 	...panel
 }: ChartProps) {
 	const { t, i18n } = useLingui();
@@ -392,8 +393,9 @@ function ChartLayout({
 	};
 
 	// A column chart over groups too narrow for its bars is drawn wider, to scroll.
+	// Counted over every entry, hidden or not, so hiding one moves no label.
 	const bars =
-		type === "column" ? Math.max(1, drawn[0]?.entries.length ?? 1) : 1;
+		type === "column" ? Math.max(1, panels[0]?.entries.length ?? 1) : 1;
 	const needed =
 		MARGIN.left +
 		MARGIN.right +
@@ -402,6 +404,7 @@ function ChartLayout({
 		);
 	const room = panel.width ?? measured;
 	const wide =
+		scrolls &&
 		!facets &&
 		positions.kind === "groups" &&
 		(type === "column" || type === "stacked-column") &&

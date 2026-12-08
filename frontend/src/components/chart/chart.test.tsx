@@ -1092,6 +1092,48 @@ test.each([
 	},
 );
 
+test("hiding an entry keeps a scrolling column chart its width, so its labels stay put", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	render(
+		<Chart
+			type="column"
+			title="Dispatch"
+			unit="MW"
+			width={WIDTH}
+			height={HEIGHT}
+			{...groupsOf(20, 3)}
+		/>,
+	);
+
+	// Act
+	await user.click(legendEntry("Gas"));
+
+	// Assert
+	expect(scroller()?.querySelector('[data-slot="chart-panel"]')).toHaveStyle({
+		width: `${widthFor(20, 3)}px`,
+	});
+});
+
+test("a column chart that may not scroll keeps its width however many bars it has", () => {
+	// Act
+	render(
+		<Chart
+			type="column"
+			title="Dispatch"
+			unit="MW"
+			width={WIDTH}
+			height={HEIGHT}
+			scrolls={false}
+			{...groupsOf(60, 1)}
+		/>,
+	);
+
+	// Assert
+	expect(scroller()).toBeNull();
+	expect(pinnedYAxis()).toBeNull();
+});
+
 test.each([
 	["column", 40, 1],
 	["column", 10, 3],
