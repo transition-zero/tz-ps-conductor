@@ -378,16 +378,26 @@ test.each(["pie", "treemap"] as const)(
 	},
 );
 
-test("hiding a treemap's entry removes its tile", async () => {
+test("hiding a treemap's entry removes its tile and re-tiles the rest", async () => {
 	// Arrange
 	renderChart({ type: "treemap", entries: [WIND, GAS] });
+	const area = () => {
+		const [tile] = rectsOf(WIND.colour);
+		return (
+			Number(tile?.getAttribute("width")) * Number(tile?.getAttribute("height"))
+		);
+	};
+	const before = area();
 
 	// Act
 	await userEvent.click(legendEntry("Gas"));
 
 	// Assert
-	expect(rectsOf(WIND.colour)).toHaveLength(1);
 	expect(rectsOf(GAS.colour)).toEqual([]);
+	expect(area()).toBeGreaterThan(before);
+	expect(
+		screen.getByText("100%", { selector: "[aria-hidden] > span" }),
+	).toBeVisible();
 });
 
 const MANY: ChartEntry[] = Array.from({ length: 14 }, (_, index) => ({

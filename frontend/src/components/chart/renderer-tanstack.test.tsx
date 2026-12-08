@@ -609,6 +609,33 @@ test("a pointer over a treemap's tile dims the others and reads out its value an
 	);
 });
 
+test("a treemap's readout opens leftward over a tile at the plot's right edge", () => {
+	// Arrange
+	stubPlotRect(600, 280);
+	const { container } = renderPanel({
+		type: "treemap",
+		entries: [
+			{ ...WIND, values: [400_000, 300_000, 200_000] },
+			{ ...GAS, values: [100_000, 100_000, 100_000] },
+		],
+	});
+	const [gas] = rectsOf(container, GAS.colour);
+	if (!gas) throw new Error("No tile drawn");
+
+	// Act
+	fireEvent.pointerMove(plot(container), {
+		clientX: gas.x + gas.width / 2,
+		clientY: gas.y + gas.height / 2,
+	});
+
+	// Assert
+	const card = screen
+		.getByRole("status")
+		.closest<HTMLElement>('[data-slot="chart-readout"]');
+	expect(card?.style.left).toBe("");
+	expect(Number.parseFloat(card?.style.right ?? "")).toBeGreaterThan(0);
+});
+
 test("a treemap's tile shows its name and share, its share alone, or nothing, by what fits", () => {
 	// Act: Wind fills the left of the plot; the rest share a column 60px wide.
 	renderPanel({

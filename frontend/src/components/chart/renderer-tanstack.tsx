@@ -21,6 +21,7 @@ import {
 	stackedLineDefinition,
 	treemapDefinition,
 } from "@/components/chart/renderer-tanstack-definitions";
+import { entryId } from "@/components/chart/store";
 import { timeLabels } from "@/components/chart/time";
 import type {
 	ChartPanelProps,
@@ -44,8 +45,7 @@ const DOT_RADIUS = 3.5;
 // A tile's label sits this far inside its corner, in lines this tall.
 const TILE_PADDING = 8;
 const TILE_LINE = 16;
-// shortcut: a tile label's width is estimated at 0.6em a character of 12px text, wide
-// enough for most names; measure the text if a long narrow name spills.
+// jsdom has no canvas to measure with: there a character of 12px text is taken as 0.6em.
 const TILE_CHAR = 7.2;
 export const CROSSHAIR_TYPES = new Set<ChartType>([
 	"line",
@@ -403,31 +403,32 @@ export function ChartPanel({
 			)}
 			{type === "treemap" &&
 				tilesOf(scene).map((tile) => {
-					const entry = entries[tile.entry];
-					if (!entry || total <= 0) return null;
+					const entry = entries.find((entry) => entryId(entry) === tile.id);
+					if (!entry) return null;
 					const share = i18n.number(tile.value / total, {
 						style: "percent",
 						maximumFractionDigits: 1,
 					});
-					const fits = (text: string) =>
-						text.length * TILE_CHAR <= tile.width - 2 * TILE_PADDING;
+					const room = tile.width - 2 * TILE_PADDING;
 					const lines = (tile.height - 2 * TILE_PADDING) / TILE_LINE;
-					if (!fits(share) || lines < 1) return null;
+					if (textWidth(share, 400) > room || lines < 1) return null;
 					return (
 						<div
-							key={tile.entry}
+							key={tile.id}
 							aria-hidden
-							className="pointer-events-none absolute flex flex-col text-xs leading-4"
+							// The foreground colour stands in where the tile colour cannot be read.
+							className="pointer-events-none absolute flex flex-col overflow-hidden whitespace-nowrap text-foreground text-xs leading-4"
 							style={{
 								left: tile.x + TILE_PADDING,
 								top: tile.y + TILE_PADDING,
+								maxWidth: room,
 								color: readableOn(entry.colour),
 								// A label fades with its tile while another tile is hovered.
 								opacity:
-									slice && slice.entry !== tile.entry ? DIMMED_OPACITY : 1,
+									sliceEntry && sliceEntry !== entry ? DIMMED_OPACITY : 1,
 							}}
 						>
-							{fits(entry.label) && lines >= 2 && (
+							{textWidth(entry.label, 600) <= room && lines >= 2 && (
 								<span data-export-text className="font-semibold">
 									{entry.label}
 								</span>
@@ -443,8 +444,13 @@ export function ChartPanel({
 					data-slot="chart-readout"
 					className="pointer-events-none absolute z-10"
 					style={{
-						left: slice.x + READOUT_GAP,
-						top: slice.y + READOUT_GAP,
+						// Opens away from the nearer edges, so a tile at the right or foot keeps it in view.
+						...(scene && slice.x + READOUT_GAP + READOUT_WIDTH > scene.width
+							? { right: scene.width - slice.x + READOUT_GAP }
+							: { left: slice.x + READOUT_GAP }),
+						...(scene && slice.y > scene.height / 2
+							? { bottom: scene.height - slice.y + READOUT_GAP }
+							: { top: slice.y + READOUT_GAP }),
 						maxWidth: READOUT_WIDTH,
 					}}
 				>
@@ -527,24 +533,36 @@ function readoutAnchor(
 }
 
 // Black on a tile lighter than luminance 0.179, white on a darker one: there the two
-// contrasts meet, so every tile colour keeps at least 4.58:1. The label keeps the tile
-// colour's alpha, so it fades with a tile the legend dims.
-const BLACK_OR_WHITE = "clamp(0, (0.179 - y) * 1e6, 1)";
+// contrasts meet, so every tile colour keeps at least 4.58:1. `round(up)` is a true step,
+// where a steep clamp leaves a band of grey. The label keeps the tile colour's alpha, so
+// it fades with a tile the legend dims.
+const BLACK_OR_WHITE = "clamp(0, round(up, 0.179 - y, 1), 1)";
 const readableOn = (colour: string) =>
 	`color(from ${colour} xyz-d65 calc(${BLACK_OR_WHITE} * 0.9505) ${BLACK_OR_WHITE} calc(${BLACK_OR_WHITE} * 1.089) / alpha)`;
 
+let measurer: CanvasRenderingContext2D | null | undefined;
+function textWidth(text: string, weight: number) {
+	measurer ??=
+		typeof CanvasRenderingContext2D === "undefined"
+			? null
+			: document.createElement("canvas").getContext("2d");
+	if (!measurer) return text.length * TILE_CHAR;
+	measurer.font = `${weight} 12px ${getComputedStyle(document.body).fontFamily}`;
+	return measurer.measureText(text).width;
+}
+
 const isTile = (
 	datum: unknown,
-): datum is { data: { entry: number; value: number } } =>
+): datum is { data: { id: string; value: number } } =>
 	typeof datum === "object" &&
 	datum !== null &&
 	"data" in datum &&
-	isRow(datum.data);
+	isRow(datum.data) &&
+	"id" in datum.data;
 
-// Each treemap tile's painted rectangle, as the scene drew it.
 function tilesOf(scene: ChartScene | null) {
 	const tiles: {
-		entry: number;
+		id: string;
 		value: number;
 		x: number;
 		y: number;
@@ -555,8 +573,17 @@ function tilesOf(scene: ChartScene | null) {
 		for (const node of nodes) {
 			if (node.kind === "group") walk(node.children);
 			const datum = node.kind === "rect" && node.interaction?.point?.datum;
-			if (node.kind === "rect" && isTile(datum))
-				tiles.push({ ...datum.data, ...node });
+			if (node.kind === "rect" && isTile(datum)) {
+				const { x, y, width, height } = node;
+				tiles.push({
+					id: datum.data.id,
+					value: datum.data.value,
+					x,
+					y,
+					width,
+					height,
+				});
+			}
 		}
 	};
 	walk(scene?.nodes ?? []);

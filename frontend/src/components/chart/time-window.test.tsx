@@ -619,28 +619,31 @@ test("To in an hour the clocks repeat ends on its second run", async () => {
 	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 0, length: 9 });
 });
 
-test("a pie over time gives each entry's share of the window", async () => {
-	// Arrange
-	const gas = {
-		label: "Gas",
-		colour: "#e8833a",
-		values: Array.from({ length: COUNT }, (_, index) =>
-			index < 24 ? 1000 : 0,
-		),
-		negative: Array.from({ length: COUNT }, () => 0),
-	};
-	renderChart({ type: "pie", entries: [WIND, gas] });
-	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+test.each(["pie", "treemap"] as const)(
+	"a %s over time gives each entry's share of the window",
+	async (type) => {
+		// Arrange
+		const gas = {
+			label: "Gas",
+			colour: "#e8833a",
+			values: Array.from({ length: COUNT }, (_, index) =>
+				index < 24 ? 1000 : 0,
+			),
+			negative: Array.from({ length: COUNT }, () => 0),
+		};
+		renderChart({ type, entries: [WIND, gas] });
+		await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
 
-	// Act
-	setWindow("2011-01-02T00:00", "2011-01-02T23:00");
+		// Act
+		setWindow("2011-01-02T00:00", "2011-01-02T23:00");
 
-	// Assert
-	expect(
-		screen.getByRole("button", { name: "Wind", description: "100%" }),
-	).toBeInTheDocument();
-	expect(screen.getByRole("slider", { name: /start/i })).toBeInTheDocument();
-});
+		// Assert
+		expect(
+			screen.getByRole("button", { name: "Wind", description: "100%" }),
+		).toBeInTheDocument();
+		expect(screen.getByRole("slider", { name: /start/i })).toBeInTheDocument();
+	},
+);
 
 test("a time window control placed beside a chart under one store sets the chart's window", async () => {
 	// Arrange

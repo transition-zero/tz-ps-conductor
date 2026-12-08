@@ -29,6 +29,7 @@ import { scaleLinear } from "@tanstack/charts/scales/linear";
 import { scalePoint } from "@tanstack/charts/scales/point";
 import { m4Positions, seriesValues } from "@/components/chart/m4";
 import { finiteSum } from "@/components/chart/range";
+import { entryId } from "@/components/chart/store";
 import type { ChartEntry } from "@/components/chart/types";
 
 export interface PanelInput {
@@ -779,6 +780,7 @@ export function pieTotals({ entries }: PanelInput) {
 	return entries
 		.map((entry, index) => ({
 			entry: index,
+			id: entryId(entry),
 			colour: entry.colour,
 			value: Math.max(0, finiteSum(entry.values) + finiteSum(entry.negative)),
 		}))
@@ -811,6 +813,9 @@ export function pieDefinition(input: PanelInput) {
 	});
 }
 
+// A character no entry id holds.
+const DELIMITER = "\u001f";
+
 export function treemapDefinition(input: PanelInput) {
 	const tiles = pieTotals(input).sort((a, b) => b.value - a.value);
 	return defineChart({
@@ -818,9 +823,10 @@ export function treemapDefinition(input: PanelInput) {
 		marks:
 			tiles.length > 0
 				? [
-						// The path is the entry's index under one root: a name may hold the delimiter.
+						// Keyed by the entry's id, so focus stays on its tile when others come or go.
 						treemap(tiles, {
-							path: (tile) => `all/${tile.entry}`,
+							path: (tile) => `all${DELIMITER}${tile.id}`,
+							delimiter: DELIMITER,
 							value: "value",
 							fill: (node) => node.data?.colour ?? "",
 							inset: 1.5,

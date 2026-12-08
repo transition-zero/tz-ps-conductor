@@ -6,7 +6,6 @@ export const STACKED: ReadonlySet<ChartType> = new Set([
 	"stacked-line",
 ]);
 
-/** The types that show each entry's share of the whole, from one grouping. */
 export const PART_OF_WHOLE: ReadonlySet<ChartType> = new Set([
 	"pie",
 	"treemap",
