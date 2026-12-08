@@ -723,8 +723,8 @@ def _find_aggregate_plan(
 def _read_aggregate_groups(
     plan: AggregatePlan, query: ValueQuery, read_aggregate: ReadAggregate
 ) -> tuple[Groups, tuple[str, ...], bool]:
-    """The one number storage worked out, grouped by the same code the engine's cells go
-    through."""
+    """The one number storage worked out, grouped by the same code every other value
+    query's cells go through."""
     answer = _read_aggregate(plan, read_aggregate).cells.read_one()
     cells = Cells(
         np.full((1, 1), 0.0 if answer.value is None else answer.value),
@@ -735,8 +735,8 @@ def _read_aggregate_groups(
 
 
 def _read_aggregate(plan: AggregatePlan, read_aggregate: ReadAggregate) -> ExpressionAggregate:
-    """Storage raises a zero divisor as the engine does, so the refusal reaches the caller
-    in the one form a transport maps."""
+    """A zero divisor that storage raises reaches the caller in the one form a transport
+    maps."""
     try:
         return read_aggregate(plan)
     except DivisionByZeroError as refusal:

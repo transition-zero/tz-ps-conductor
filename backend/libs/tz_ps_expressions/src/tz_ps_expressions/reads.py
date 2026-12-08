@@ -48,7 +48,7 @@ def has_a_measure_read(expression: Expression, framework: Framework) -> bool:
 def list_measure_reads(expression: Expression, framework: Framework) -> frozenset[str]:
     """Each measure it reads by name, through the formula of a built-in as well as through
     a call written in the expression. A built-in's own name is left out: a solver records
-    the measures it computed, never the built-ins an engine works out from them, so a set
+    the measures it computed, never the built-ins a formula works out from them, so a set
     holding one would refuse a figure whose measures the run did compute."""
     expanded = (
         call
