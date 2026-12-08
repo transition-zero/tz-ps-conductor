@@ -820,10 +820,11 @@ test("a project and network named like an object's own properties start from the
 
 test("a zoom is not carried to the card on an earlier version", async () => {
 	// Arrange
+	withChanged("availability", { resolution: "daily" });
 	const { router } = await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Availability over time by carrier");
+	const chart = await card("p_max_pu over time, coloured by carrier");
 	await within(chart).findByRole("img", {
-		name: "Availability over time by carrier",
+		name: "p_max_pu over time, coloured by carrier",
 	});
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
@@ -1168,16 +1169,17 @@ async function zoomIn(chart: HTMLElement) {
 
 test("a Customise change on a zoomed card starts it over the whole period", async () => {
 	// Arrange
+	withChanged("availability", { resolution: "daily" });
 	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Availability over time by carrier");
+	const chart = await card("p_max_pu over time, coloured by carrier");
 	await within(chart).findByRole("img", {
-		name: "Availability over time by carrier",
+		name: "p_max_pu over time, coloured by carrier",
 	});
 	await zoomIn(chart);
 
 	// Act
 	await choose(
-		await customise("Availability over time by carrier"),
+		await customise("p_max_pu over time, coloured by carrier"),
 		"Aggregation",
 		"Sum",
 	);
@@ -1197,6 +1199,7 @@ test("a Customise change on a zoomed card starts it over the whole period", asyn
 
 test("a change of time resolution shows loading, not the answer at the old one", async () => {
 	// Arrange
+	withChanged("availability", { resolution: "daily" });
 	const { held, release } = gate();
 	respond = async (body) => {
 		if (body.expression === "Generator.p_max_pu" && !body.time?.bucket_starts)
@@ -1204,20 +1207,21 @@ test("a change of time resolution shows loading, not the answer at the old one",
 		return answer(body);
 	};
 	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Availability over time by carrier");
+	const chart = await card("p_max_pu over time, coloured by carrier");
 	await within(chart).findByRole("img", {
-		name: "Availability over time by carrier",
+		name: "p_max_pu over time, coloured by carrier",
 	});
 
 	// Act
 	await choose(
-		await customise("Availability over time by carrier"),
+		await customise("p_max_pu over time, coloured by carrier"),
 		"Time resolution",
 		"As modelled",
 	);
 
 	// Assert
-	const changed = await card("p_max_pu over time, coloured by carrier");
+	// As modelled is the preset's own resolution, so the card takes its title back.
+	const changed = await card("Availability over time by carrier");
 	expect(
 		await within(changed).findByRole("status", { name: /^Loading/ }),
 	).toBeTruthy();
@@ -1463,9 +1467,10 @@ test("a saved card whose statistic was edited takes its axes from the formula it
 
 test("a time resolution the window rules out stays shown, disabled", async () => {
 	// Arrange
+	withChanged("availability", { resolution: "daily" });
 	current = { ...current, timesteps: LABELS.slice(0, 24) };
 	await renderWithRouter({ initialLocation: PAGE });
-	const popover = await customise("Availability over time by carrier");
+	const popover = await customise("p_max_pu over time, coloured by carrier");
 
 	// Act
 	await userEvent.click(within(popover).getByLabelText("Time resolution"));
@@ -1496,7 +1501,7 @@ test("a chart opened on its first week still offers every time resolution", asyn
 	);
 
 	// Act
-	const popover = await customise("p_max_pu over time, coloured by carrier");
+	const popover = await customise("Availability over time by carrier");
 
 	// Assert
 	expect(await selectOptions(popover, "Time resolution")).toEqual([
@@ -4828,11 +4833,12 @@ test("a zoom on a filtered chart whose window holds no rows keeps the chart and 
 			: chart(body);
 	withCards([
 		changedPreset("availability", {
+			resolution: "daily",
 			filter: { match: "all", conditions: [row("carrier", ["coal"])] },
 		}),
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
-	const title = "Availability over time by carrier for coal";
+	const title = "p_max_pu over time, coloured by carrier for coal";
 	const filtered = await card(title);
 	await within(filtered).findByRole("img", { name: title });
 

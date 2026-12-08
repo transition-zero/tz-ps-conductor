@@ -102,7 +102,14 @@ _PRESETS = [
         ["time", "carrier"],
         "mean",
     ),
-    ("line-capacity", "Line capacity", "Line", "Line.s_nom", ["component"], "sum"),
+    (
+        "line-capacity",
+        "Line capacity, coloured by type",
+        "Line",
+        "Line.s_nom",
+        ["component", "type"],
+        "sum",
+    ),
     ("link-capacity", "Link capacity", "Link", "Link.p_nom", ["component"], "sum"),
     (
         "storage-dispatch",

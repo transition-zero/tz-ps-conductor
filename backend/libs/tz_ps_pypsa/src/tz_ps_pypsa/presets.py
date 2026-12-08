@@ -141,7 +141,14 @@ VIEW_PRESETS = (
         _CARRIER,
         aggregate=Aggregate.MEAN,
     ),
-    _build_preset("line-capacity", "Line capacity", "Line", "Line.s_nom", _COMPONENT),
+    _build_preset(
+        "line-capacity",
+        "Line capacity, coloured by type",
+        "Line",
+        "Line.s_nom",
+        _COMPONENT,
+        "type",
+    ),
     _build_preset("link-capacity", "Link capacity", "Link", "Link.p_nom", _COMPONENT),
     _build_preset(
         "storage-dispatch",

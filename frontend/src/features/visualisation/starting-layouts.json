@@ -12,9 +12,9 @@
 			{ "preset": "capacity-by-bus", "cols": 12 },
 			{ "preset": "input-investment-cost", "cols": 6, "rows": 8 },
 			{ "preset": "marginal-cost", "cols": 6, "rows": 8 },
-			{ "preset": "line-capacity", "colour": "type", "cols": 12 },
+			{ "preset": "line-capacity", "cols": 12 },
 			{ "preset": "link-capacity", "cols": 12 },
-			{ "preset": "availability", "resolution": "as-modelled", "cols": 12 }
+			{ "preset": "availability", "cols": 12 }
 		],
 		"results": [
 			{
@@ -34,7 +34,7 @@
 			{ "preset": "input-investment-cost", "cols": 6, "rows": 8 },
 			{ "preset": "curtailment", "cols": 6, "rows": 8 },
 			{ "preset": "curtailment-by-bus", "cols": 12 },
-			{ "preset": "availability", "resolution": "as-modelled", "cols": 12 },
+			{ "preset": "availability", "cols": 12 },
 			{ "preset": "line-energy-flow", "cols": 6, "rows": 8 },
 			{ "preset": "line-loading", "cols": 6, "rows": 8 },
 			{ "preset": "line-flows", "cols": 12 },

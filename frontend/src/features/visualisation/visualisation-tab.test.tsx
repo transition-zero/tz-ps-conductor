@@ -1087,11 +1087,14 @@ test("a card sends the request its settings describe, and prints its caption and
 });
 
 test("a chart over time asks for its window in buckets that fit the card", async () => {
+	// Arrange
+	serve([presetCard("availability", { resolution: "daily" })]);
+
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	const chart = await card("Availability over time by carrier");
+	const chart = await card("p_max_pu over time, coloured by carrier");
 	await within(chart).findByText(
 		"Average of p_max_pu across components, daily, coloured by carrier",
 	);
@@ -1153,7 +1156,7 @@ test("a chart over hourly snapshots opens on the first week, and Reset zoom show
 		),
 	);
 	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("p_max_pu over time, coloured by carrier");
+	const chart = await card("Availability over time by carrier");
 	await waitFor(() =>
 		expect(
 			within(chart).getByRole("button", { name: /^Time window/ }),
@@ -1207,7 +1210,7 @@ test("a chart whose first week holds no values opens on the whole period", async
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	const chart = await card("p_max_pu over time, coloured by carrier");
+	const chart = await card("Availability over time by carrier");
 	await waitFor(() =>
 		expect(sent("Generator.p_max_pu").map(({ body }) => body.time)).toEqual([
 			{ offset: 0, limit: 168 },
@@ -1248,7 +1251,7 @@ test("a chart changed from outside after an empty first week tries the first wee
 			: answered;
 	};
 	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("p_max_pu over time, coloured by carrier");
+	const chart = await card("Availability over time by carrier");
 	const dates = () =>
 		within(chart).getByRole("button", { name: /^Time window/ });
 	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 30 Jan 2011"));
@@ -1280,7 +1283,7 @@ test("a zoom stays on a chart changed from outside after an empty first week", a
 			: answered;
 	};
 	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("p_max_pu over time, coloured by carrier");
+	const chart = await card("Availability over time by carrier");
 	const dates = () =>
 		within(chart).getByRole("button", { name: /^Time window/ });
 	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 30 Jan 2011"));
@@ -1323,7 +1326,7 @@ test("a chart moved back to As modelled from outside the card opens on its first
 	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
 	const at = (resolution: ChartCard["resolution"]) =>
 		changeElsewhere(queryClient, [{ ...AS_MODELLED, resolution }]);
-	const chart = await card("p_max_pu over time, coloured by carrier");
+	const chart = await card("Availability over time by carrier");
 	const dates = () =>
 		within(chart).getByRole("button", { name: /^Time window/ });
 	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 7 Jan 2011"));
@@ -1352,9 +1355,9 @@ test("a chart over daily snapshots opens on the whole period", async () => {
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	const chart = await card("p_max_pu over time, coloured by carrier");
+	const chart = await card("Availability over time by carrier");
 	await within(chart).findByRole("img", {
-		name: "p_max_pu over time, coloured by carrier",
+		name: "Availability over time by carrier",
 	});
 	expect(
 		within(chart).queryByRole("button", { name: "Reset zoom" }),
@@ -5390,7 +5393,7 @@ test("a page window set to, then cleared from, the chart's first week replaces i
 		),
 	);
 	const { router } = await renderWithRouter({ initialLocation: filtered([]) });
-	const title = "p_max_pu over time, coloured by carrier";
+	const title = "Availability over time by carrier";
 	const timeWindow = async () =>
 		within(await card(title)).getByRole("button", { name: /^Time window/ });
 	const zoom = async () => {

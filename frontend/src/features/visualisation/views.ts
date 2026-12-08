@@ -447,7 +447,7 @@ const PRESET_LOOKS: Record<string, PresetLook> = {
 	"installed-capacity": { type: "column", result: false },
 	"capacity-by-bus": { type: "stacked-column", result: false },
 	demand: { type: "area", result: false },
-	availability: { type: "line", result: false, resolution: "daily" },
+	availability: { type: "line", result: false },
 	"line-capacity": { type: "bar", result: false },
 	"link-capacity": { type: "bar", result: false },
 	"storage-power": { type: "column", result: false },

@@ -229,7 +229,7 @@ export const CHART_PRESETS: readonly ChartPreset[] = [
 		"time",
 		"line",
 		false,
-		{ colour: "carrier", aggregate: "mean", resolution: "daily" },
+		{ colour: "carrier", aggregate: "mean" },
 	),
 	preset(
 		"line-capacity",
@@ -239,6 +239,7 @@ export const CHART_PRESETS: readonly ChartPreset[] = [
 		"component",
 		"bar",
 		false,
+		{ colour: "type" },
 	),
 	preset(
 		"link-capacity",
@@ -675,7 +676,7 @@ export const OVERVIEW_CARDS: Card[] = [
 	placed("capacity-by-bus", {}),
 	placed("input-investment-cost", { cols: 6, rows: 8 }),
 	placed("marginal-cost", { cols: 6, rows: 8 }),
-	placed("line-capacity", { colour: "type" }),
+	placed("line-capacity", {}),
 	placed("link-capacity", {}),
 	placed("availability", { resolution: "as-modelled" }),
 ];
