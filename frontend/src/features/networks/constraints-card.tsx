@@ -326,10 +326,6 @@ export function ConstraintsCard({
 				link={link}
 			/>
 		);
-	else
-		globalBody = (
-			<p className="text-sm text-muted-foreground">{t`No global constraints.`}</p>
-		);
 
 	let customBody: ReactNode = null;
 	if (customFailed)
@@ -348,12 +344,6 @@ export function ConstraintsCard({
 				name={name}
 				version={version}
 			/>
-		);
-	else if (takesCustom)
-		customBody = (
-			<p className="text-sm text-muted-foreground">
-				{t`No custom constraints.`}
-			</p>
 		);
 
 	return (
@@ -386,7 +376,7 @@ export function ConstraintsCard({
 						)}
 						{declared === undefined && !failed
 							? skeleton(t`Loading global constraints`)
-							: (declared || failed) && (
+							: globalBody !== null && (
 									<Section
 										label={t({ message: "Global", context: "constraints" })}
 									>
