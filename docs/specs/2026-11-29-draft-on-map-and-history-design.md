@@ -152,5 +152,5 @@ amend 4, 7, 8, 10 and 18.
 | A reader tab draws the draft and redraws on another tab's write | Deferred to #2784, after #2675 |
 | The draft row appears with the chip's count; none with no changes | Vitest at `HistoryPage` (`history-page.test.tsx`) |
 | Picking the draft sets `?to=~draft`, survives reload, and turns into the new id after Save | Vitest at `HistoryPage` through the router |
-| Compare · Draft lists the draft's added, changed and removed components and constraints | Vitest at `HistoryPage` |
+| Comparing the draft lists its added, changed and removed components and constraints | Vitest at `HistoryPage` |
 | Draft a bus, see it on the map, compare it in History | Playwright journey seeded through `components:batch` as `e2e/draft-dialogs.spec.ts` does |

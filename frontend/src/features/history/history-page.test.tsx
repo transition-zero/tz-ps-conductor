@@ -1506,6 +1506,52 @@ test("a step that would put Base on Compare moves both, and a step away moves Ba
 	await expectPair("v5", "v7");
 });
 
+test("after a step moves both, the next pick replaces the version stepped onto, not the one kept", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v5&to=v6`,
+	});
+	await expectPair("v5", "v6");
+	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
+	await expectPair("v6", "v7");
+
+	// Act
+	await userEvent.click(await row(4));
+
+	// Assert
+	expect(searchOf(router)).toEqual({ from: "v4", to: "v7" });
+});
+
+test("two versions of the same time and number take Base and Compare in the panel's order, whichever is clicked first", async () => {
+	// Arrange
+	const run = (title: string) => ({
+		...version(6),
+		version_id: title.toLowerCase().replace(" ", "-"),
+		title,
+	});
+	versions = [...upTo(5), run("Run A"), run("Run B")];
+	const pairAfter = async (first: string, second: string) => {
+		const { router } = await renderWithRouter({
+			initialLocation: `${HISTORY}?from=&to=`,
+		});
+		const list = await screen.findByRole("list", { name: "Versions" });
+		const named = (title: string) =>
+			within(list).getByRole("button", { name: new RegExp(`^v6, ${title}, `) });
+		await userEvent.click(named(first));
+		await userEvent.click(named(second));
+		const picked = searchOf(router);
+		cleanup();
+		return picked;
+	};
+
+	// Act
+	const forward = await pairAfter("Run A", "Run B");
+	const backward = await pairAfter("Run B", "Run A");
+
+	// Assert
+	expect(backward).toEqual(forward);
+});
+
 test("Newer is off when the pair one apart is at the top row, and Older when Base is on the bottom row", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v6&to=v7` });
@@ -2616,6 +2662,36 @@ test("Older from the draft moves both, so the draft's base becomes Compare", asy
 	// Assert
 	await expectPair("v6", "v7");
 	expect(searchOf(router)).toEqual({ from: "v6", to: "v7" });
+});
+
+test("Older from the draft makes the draft's base Compare, under a run newer than Current", async () => {
+	// Arrange
+	versions = [
+		...upTo(7).map((each, index) => ({
+			...each,
+			created_at: `2026-11-0${index + 1}T10:00:00Z`,
+		})),
+		{
+			...version(7),
+			version_id: "later-run",
+			parent_version_id: "v6",
+			created_at: "2026-11-09T10:00:00Z",
+			authoring_run_id: RUN_ID,
+		},
+	];
+	seedDraft();
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v7&to=${DRAFT}`,
+	});
+	await draftButton();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(searchOf(router)).toEqual({ from: "v6", to: "v7" }),
+	);
 });
 
 test("the picked draft row says it is Compare", async () => {

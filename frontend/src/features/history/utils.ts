@@ -170,25 +170,25 @@ export function pickVersion(
 	return oldest === pair.to ? { ...pair, to: id } : { ...pair, from: id };
 }
 
-/** The pair with its older version as Base and its newer as Compare; the draft is newest. */
-export function orderByAge(pair: Pair, items: readonly NetworkVersion[]): Pair {
+/**
+ * The pair with the one lower in `order`, the panel's rows newest first, as Base, so two
+ * versions of the same time and number are ordered as the panel shows them.
+ */
+export function orderByAge(pair: Pair, order: readonly string[]): Pair {
 	const { from, to } = pair;
-	if (from === null || to === null || to === DRAFT_PICK) return pair;
-	if (from === DRAFT_PICK) return { from: to, to: from };
-	const older = items.find((item) => item.version_id === from);
-	const newer = items.find((item) => item.version_id === to);
-	return older !== undefined &&
-		newer !== undefined &&
-		newestFirst(older, newer) < 0
+	if (from === null || to === null) return pair;
+	const base = order.indexOf(from);
+	const compare = order.indexOf(to);
+	return base !== -1 && compare !== -1 && base < compare
 		? { from: to, to: from }
 		: pair;
 }
 
 /**
- * The pair one step newer (`by` -1) or older (1) through `order`, newest first: Base
- * alone, or both when Base would land on Compare or Compare is the draft, which is
- * Compare only beside its own base. Base never lands on the draft. Null when there is no
- * such step.
+ * The pair one step newer (`by` -1) or older (1) through `order`, the panel's rows newest
+ * first: Base alone, or both when Base would land on Compare. From the draft, which is
+ * Compare only beside its own base, only Older moves, making that base Compare. Base
+ * never lands on the draft. Null when there is no such step.
  */
 export function stepPair(
 	pair: Pair,
@@ -201,15 +201,17 @@ export function stepPair(
 	const base = order.indexOf(from);
 	const compare = order.indexOf(to);
 	if (base === -1 || compare === -1) return null;
-	const next = {
-		from: order[base + by],
-		to: base + by === compare || to === DRAFT_PICK ? order[compare + by] : to,
-	};
+	const next =
+		to === DRAFT_PICK
+			? { from: by === 1 ? order[base + 1] : undefined, to: from }
+			: {
+					from: order[base + by],
+					to: base + by === compare ? order[compare + by] : to,
+				};
 	if (
 		next.from === undefined ||
 		next.to === undefined ||
 		next.from === DRAFT_PICK ||
-		next.from === next.to ||
 		(next.to === DRAFT_PICK && next.from !== draftBase)
 	)
 		return null;

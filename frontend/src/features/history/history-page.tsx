@@ -103,17 +103,6 @@ export function HistoryPage({
 			...(kept.includes(id) ? [id] : []),
 		]);
 	};
-	const pick = (id: string) =>
-		choose(
-			orderByAge(
-				pickVersion(pair, aged[0] ?? null, id, draftBase),
-				items ?? [],
-			),
-			id,
-		);
-	const swap = () => {
-		void show({ from: pair.to, to: pair.from }, aged);
-	};
 	const { rows } = buildHistory(items ?? [], current);
 	const steps = [
 		...(draftBase === null ? [] : [DRAFT_PICK]),
@@ -121,9 +110,25 @@ export function HistoryPage({
 			.map((row) => row.version.version_id)
 			.filter((id) => id !== DRAFT_PICK),
 	];
+	const pick = (id: string) =>
+		choose(
+			orderByAge(pickVersion(pair, aged[0] ?? null, id, draftBase), steps),
+			id,
+		);
+	const swap = () => {
+		void show({ from: pair.to, to: pair.from }, aged);
+	};
+	// A version the step kept counts as picked before the one it stepped onto.
 	const step = (by: -1 | 1) => {
 		const next = stepPair(pair, steps, draftBase, by);
-		return next === null ? null : () => void show(next, [next.to, next.from]);
+		if (next === null) return null;
+		const kept = (id: string) => id === pair.from || id === pair.to;
+		const moved = [next.from, next.to];
+		return () =>
+			void show(next, [
+				...moved.filter(kept),
+				...moved.filter((id) => !kept(id)),
+			]);
 	};
 
 	// A Save that wrote a version moves Compare from the draft onto it. One that wrote

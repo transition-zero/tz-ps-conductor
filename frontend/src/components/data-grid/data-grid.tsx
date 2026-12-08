@@ -630,6 +630,13 @@ export function DataGrid<TRow>({
 	// A press on a cell's own control whose release lands elsewhere, such as when a
 	// refetch re-renders the cell mid-click, is clicked on the cell, not the control.
 	const pressedOwnControl = useRef(false);
+	// Marked as they arrive, as AG Grid can hand a click on after the press is cleared.
+	const [fromOwnControl] = useState(() => new WeakSet<Event>());
+	const markIfPressed = (event: { nativeEvent: Event }) => {
+		if (pressedOwnControl.current) fromOwnControl.add(event.nativeEvent);
+	};
+	const isFromOwnControl = (event: Event | null | undefined) =>
+		event != null && fromOwnControl.has(event);
 	const attach = range.attach;
 	const attachRoot = useCallback(
 		(element: HTMLDivElement | null) => {
@@ -827,7 +834,22 @@ export function DataGrid<TRow>({
 				pressedOwnControl.current =
 					event.target instanceof Element &&
 					event.target.closest(OWN_CLICK) !== null;
+				if (!pressedOwnControl.current) return;
+				// The release's click runs in the release's task, so it still sees the press;
+				// a later click without a press, such as a screen reader's, does not.
+				const owner = event.currentTarget.ownerDocument;
+				const release = () => {
+					owner.removeEventListener("pointerup", release, true);
+					owner.removeEventListener("pointercancel", release, true);
+					setTimeout(() => {
+						pressedOwnControl.current = false;
+					});
+				};
+				owner.addEventListener("pointerup", release, true);
+				owner.addEventListener("pointercancel", release, true);
 			}}
+			onClickCapture={markIfPressed}
+			onDoubleClickCapture={markIfPressed}
 			onBlurCapture={(event) => {
 				if (!event.currentTarget.contains(event.relatedTarget))
 					event.currentTarget.removeAttribute("data-revealed");
@@ -1033,7 +1055,7 @@ export function DataGrid<TRow>({
 								: undefined;
 						if (
 							data !== undefined &&
-							!pressedOwnControl.current &&
+							!isFromOwnControl(event) &&
 							!(target instanceof Element && target.closest(OWN_CLICK)) &&
 							(colId == null || openerOf(colId) === undefined)
 						) {
@@ -1048,7 +1070,7 @@ export function DataGrid<TRow>({
 						!leaf?.openOnClick ||
 						data == null ||
 						click == null ||
-						pressedOwnControl.current ||
+						isFromOwnControl(click) ||
 						!isOpeningClick(click)
 					)
 						return;
@@ -1058,6 +1080,7 @@ export function DataGrid<TRow>({
 					const target = event?.target;
 					if (
 						leafOf(column.getColId())?.openOnClick ||
+						isFromOwnControl(event) ||
 						data === undefined ||
 						data === null ||
 						(target instanceof Element && target.closest(OWN_CLICK))

@@ -600,6 +600,44 @@ test("a click whose press began on a control in a cell does not open its row, th
 	expect(onRowOpen).not.toHaveBeenCalled();
 });
 
+test("a click whose press began on a control in a cell does not open that cell's column, though the control moved before the release", async () => {
+	// Arrange
+	const onOpen = vi.fn();
+	const controlled: DataGridColumn<Plant>[] = [
+		{
+			field: "name",
+			headerName: "Name",
+			openOnClick: true,
+			onOpen,
+			cellRenderer: ({ value }: { value: string }) => (
+				<button type="button">{`Actions for ${value}`}</button>
+			),
+		},
+	];
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={controlled}
+			rows={PLANTS}
+		/>,
+	);
+	const button = await screen.findByRole("button", {
+		name: "Actions for Tarifa",
+	});
+	const cell = button.closest<HTMLElement>("[role=gridcell]");
+	if (cell === null) throw new Error("the button is not in a cell");
+
+	// Act
+	await userEvent.pointer([
+		{ keys: "[MouseLeft>]", target: button },
+		{ keys: "[/MouseLeft]", target: cell },
+	]);
+
+	// Assert
+	expect(onOpen).not.toHaveBeenCalled();
+});
+
 test("under .dark the header and rows take the dark tokens", async () => {
 	// Arrange
 	const style = document.createElement("style");
