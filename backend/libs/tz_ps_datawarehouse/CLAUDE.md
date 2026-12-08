@@ -37,6 +37,14 @@ storage rules other packages can break.
 - **A new version copies its parent's parquet series by name (`SeriesToCopy`), never the
   parent's directory whole,** which holds the parent's results.
 
+## Figures
+
+Design: `docs/specs/2026-12-07-faster-many-component-edit-design.md`.
+
+- **Every adapter reads one `ChangedInputs`, from `build_changed_inputs`.** Two adapters
+  that each read the change their own way can name different types for one change, and one
+  that names fewer types than the change wrote stores a stale number.
+
 ## The JSON adapters
 
 - **A version's parquet stays on local disk** (`StoredSeries.location: Path`). The
@@ -45,6 +53,10 @@ storage rules other packages can break.
   document does not name,** because `write_handover` copies every row of every partition
   file. A change of components keeps them only when `is_kept_in_place` says so: it
   renames no series held in parquet, and drops none from a partition it still names.
+- **A save's partitioned `COPY` sets `partitioned_write_max_open_files`, from
+  `_series_codec._calculate_open_files`.** Left at DuckDB's default of 100, a save over
+  more groups than that writes a second file for a group it comes back to, and no later
+  save joins the two back.
 - **Do not add an `ORDER BY` to make stored parquet byte-stable:** it costs the write its
   parallel speed.
 - **The record lock guards one call, never two.** `_paths.record_lock` makes one call's

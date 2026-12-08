@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
 	getGetNetworkQueryKey,
+	getListNetworksQueryKey,
 	useDeleteNetwork,
 	useUpdateNetwork,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -22,6 +23,7 @@ import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { ExportMenuItems } from "@/features/networks/export-menu-items";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { renameInLists } from "@/features/networks/utils";
 import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { isApiNotFound, problemOf } from "@/lib/errors";
@@ -74,6 +76,13 @@ export function NetworkMenu({
 	const refresh = useRefreshLists();
 	const { project, name } = network;
 
+	const refreshWithProjectNetworks = () => {
+		void queryClient.invalidateQueries({
+			queryKey: getListNetworksQueryKey(project),
+		});
+		void refresh();
+	};
+
 	const rename = async (to: string) => {
 		const held = await holdNetwork(project, name, () => renameNow(to), "moves");
 		return held.ran ? held.value : held.why;
@@ -99,7 +108,7 @@ export function NetworkMenu({
 					version = saved.version_id ?? undefined;
 				} catch (error) {
 					reservation.cancel();
-					void refresh();
+					refreshWithProjectNetworks();
 					return (
 						problemOf(error)?.detail ??
 						t`Could not rename the network. Try again.`
@@ -113,11 +122,13 @@ export function NetworkMenu({
 					renamed === to ? reservation : unreserved,
 					version,
 				);
+				await renameInLists(queryClient, { project, from: name, to: renamed });
+				removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 				queryClient.removeQueries({
 					queryKey: getListRunsQueryKey({ project, network: name }),
 				});
 				toast.add({ title: t`Renamed to ${to}`, type: "success" });
-				void refresh();
+				refreshWithProjectNetworks();
 				return undefined;
 			})(),
 		);
