@@ -175,8 +175,28 @@ Two consequences to accept:
 - **A resize changes the stored query.** The width lands in `limits`, so a user who makes a
   panel wider saves a new query, and the job answers that panel again. The next load of
   that panel is slow once more.
-- **A panel saved before this change holds none of the three.** The job leaves it out until
-  the client saves it again.
+- **A panel saved before this change is answered, and that answer is never read.** The job
+  builds the request from a query with no window and no limits, and the client sends one
+  with both, so the digests differ. The job does not try to tell such a panel apart. There
+  is nothing it could read to do so: a metric card over no time axis legitimately sets none
+  of the three, so "holds none of the three" does not mean "saved before this change". The
+  cost is one wasted answer for each old panel on each version, paid out of the spare
+  capacity the job runs in, and it stops once the client saves that panel again. No answer
+  is wrong, and nothing is retried, because the job stores the answer under the digest it
+  worked out and the next firing finds it there.
+
+#### Two pydantic classes move down
+
+`PanelQuery` is a pydantic model stored as JSON, so `time` and `limits` need pydantic
+forms. Those exist only as `tz_ps_http.schemas.TimeWindow` and `GroupLimit`, which sit
+above `tz_ps_models` in the import layers, and as frozen dataclasses of the same names in
+`tz_ps_models.grouped_values`, which a stored model cannot use.
+
+So the two pydantic classes move into `tz_ps_models.query_body`, named `TimeWindowBody` and
+`GroupLimitBody` after `QueryBody` beside them, and `tz_ps_http.schemas` imports them under
+the names the contract already publishes. One definition then serves the stored panel and
+the request body, so the two cannot drift apart. The two names also stop a reader having to
+ask which of two `TimeWindow`s a line means.
 
 ### 5. An answer above a size limit is not stored
 
@@ -322,6 +342,8 @@ nothing there. Its Map read needs measuring before anyone designs one.
 ### `tz_ps_models`
 
 - `PanelQuery` gains `time`, `limits` and `split_by_sign`, matching `ValueQuery`'s types.
+- `TimeWindowBody` and `GroupLimitBody` move into `query_body.py` from `tz_ps_http.schemas`,
+  which then imports them under its published names.
 - `hash_value_query(query)` beside `ValueQuery`, and `MAX_STORED_ANSWER_NUMBERS`.
 - `build_value_query(panel_query)`, which makes the `ValueQuery` a stored panel asks for.
   `component_type` is dropped, because a value query reads its types from the formula.
@@ -378,8 +400,8 @@ nothing there. Its Map read needs measuring before anyone designs one.
   agree for every preset view.
 - A scenario proves a request with page conditions, and one over another window, answer as
   they did before this change.
-- A scenario proves the job leaves out a panel that holds no `time`, `limits` or
-  `split_by_sign`.
+- A test proves the job answers a metric card that sets no window and no limits, so the
+  three parts being absent never stops a panel being answered.
 - A test proves an answer above `MAX_STORED_ANSWER_NUMBERS` is not stored and is still
   answered.
 - A test proves an answer stored under another `ANSWER_FORMAT` is ignored and worked out
