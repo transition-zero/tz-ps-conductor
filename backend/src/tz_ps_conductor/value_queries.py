@@ -222,9 +222,9 @@ class PlannedRead(NamedTuple):
         the plan lists the components those rows name or holds their numbers."""
         return self._find_plan() is not None and not self.has_measure_read
 
-    def count_component_entries(self) -> int:
+    def calculate_component_entries(self) -> int:
         plan = self._find_plan()
-        return 0 if plan is None else plan.count_component_entries()
+        return 0 if plan is None else plan.calculate_component_entries()
 
     def _find_plan(self) -> AggregatePlan | None:
         return self.compiled if self.grouped is None else self.grouped.plan
@@ -551,10 +551,12 @@ class _PlanChoice(NamedTuple):
 def _build_plan(
     expression: Expression, values: VersionValues, query: ValueQuery
 ) -> AggregatePlan | UnsupportedPart:
-    return _choose_plan(expression, values, query).plan
+    return _build_plan_choice(expression, values, query).plan
 
 
-def _choose_plan(expression: Expression, values: VersionValues, query: ValueQuery) -> _PlanChoice:
+def _build_plan_choice(
+    expression: Expression, values: VersionValues, query: ValueQuery
+) -> _PlanChoice:
     """The plan this request compiles to, and the plan of what each attribute may hold.
 
     A plan may read what the version holds rather than what each attribute may hold, so a
@@ -753,7 +755,7 @@ def _find_grouped_plan(
     caller that folds several rows into one group still answers the mean of their cells
     and the sign split of their values.
     """
-    choice = _choose_plan(expression, values, query)
+    choice = _build_plan_choice(expression, values, query)
     plan = choice.plan
     if isinstance(plan, UnsupportedPart) or plan.reduction is not None:
         return None

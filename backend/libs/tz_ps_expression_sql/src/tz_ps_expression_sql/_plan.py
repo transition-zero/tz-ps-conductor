@@ -395,7 +395,7 @@ class AggregatePlan:
     first_timestep: int = 0
     """As ``AggregateFacts.first_timestep``."""
 
-    def count_component_entries(self) -> int:
+    def calculate_component_entries(self) -> int:
         """How many component keys and group codes the plan holds, which its memory grows
         with."""
         leaves: list[Sequence[ComponentKey]] = [

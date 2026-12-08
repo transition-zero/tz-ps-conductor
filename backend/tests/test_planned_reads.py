@@ -34,7 +34,7 @@ class _Plan:
     def can_be_kept(self) -> bool:
         return self.is_kept
 
-    def count_component_entries(self) -> int:
+    def calculate_component_entries(self) -> int:
         return self.entries
 
 

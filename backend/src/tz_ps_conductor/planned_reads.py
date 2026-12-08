@@ -24,7 +24,7 @@ class KeptRead(Protocol):
         version id."""
         ...
 
-    def count_component_entries(self) -> int: ...
+    def calculate_component_entries(self) -> int: ...
 
 
 _Read = TypeVar("_Read", bound=KeptRead)
@@ -86,7 +86,8 @@ class PlannedReads(Generic[_Read]):
         if len(reads) > self._largest_count:
             return True
         return (
-            sum(read.count_component_entries() for read in reads.values()) > self._largest_entries
+            sum(read.calculate_component_entries() for read in reads.values())
+            > self._largest_entries
         )
 
 
