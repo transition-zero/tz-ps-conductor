@@ -1,15 +1,17 @@
 import { useLingui } from "@lingui/react";
-import type { ChartScene } from "@tanstack/charts";
+import type { ChartScene, SceneNode } from "@tanstack/charts";
 import { createChartCursor } from "@tanstack/charts/cursor";
 import { serializeChartSvg } from "@tanstack/charts/export";
 import { Chart } from "@tanstack/charts/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatTick, formatValue } from "@/components/chart/format";
+import { PART_OF_WHOLE } from "@/components/chart/range";
 import { ChartPieReadout } from "@/components/chart/readout";
 import {
 	areaDefinition,
 	barDefinition,
 	columnDefinition,
+	DIMMED_OPACITY,
 	lineDefinition,
 	type PanelInput,
 	pieDefinition,
@@ -17,6 +19,7 @@ import {
 	stackedAreaDefinition,
 	stackedColumnDefinition,
 	stackedLineDefinition,
+	treemapDefinition,
 } from "@/components/chart/renderer-tanstack-definitions";
 import { timeLabels } from "@/components/chart/time";
 import type {
@@ -38,6 +41,12 @@ const COMPACT_READOUT_WIDTH = 176;
 // Plot left beside a readout that opens to the side, so it can flip at either edge.
 const FLIP_ROOM = 40;
 const DOT_RADIUS = 3.5;
+// A tile's label sits this far inside its corner, in lines this tall.
+const TILE_PADDING = 8;
+const TILE_LINE = 16;
+// shortcut: a tile label's width is estimated at 0.6em a character of 12px text, wide
+// enough for most names; measure the text if a long narrow name spills.
+const TILE_CHAR = 7.2;
 export const CROSSHAIR_TYPES = new Set<ChartType>([
 	"line",
 	"area",
@@ -105,8 +114,32 @@ function chartFor(
 					}
 				/>
 			);
+		case "treemap":
+			return (
+				<Chart
+					definition={treemapDefinition(input)}
+					{...surface}
+					onFocusChange={(point) => {
+						const tile = point?.datum.data;
+						onSlice(
+							tile && point
+								? {
+										entry: tile.entry,
+										value: tile.value,
+										fraction: tile.value / totalOf(input),
+										x: point.x,
+										y: point.y,
+									}
+								: null,
+						);
+					}}
+				/>
+			);
 	}
 }
+
+const totalOf = (input: PanelInput) =>
+	pieTotals(input).reduce((sum, slice) => sum + slice.value, 0);
 
 // Made outside ChartPanel on purpose: a closure made inside it shares the scope that holds
 // the last scene, and a definition keeps its closures, so each scene would keep the one
@@ -253,10 +286,7 @@ export function ChartPanel({
 				height: pinAxis ? height - PINNED_STRIP : height,
 				...surfaceCallbacks(setScene, setSlice),
 			}),
-			total:
-				type === "pie"
-					? pieTotals(input).reduce((sum, slice) => sum + slice.value, 0)
-					: 0,
+			total: PART_OF_WHOLE.has(type) ? totalOf(input) : 0,
 		}),
 		[type, overTime, input, title, width, height, pinAxis],
 	);
@@ -364,13 +394,51 @@ export function ChartPanel({
 				</div>
 			) : (
 				unit &&
-				!horizontal && (
+				!horizontal &&
+				type !== "treemap" && (
 					<span data-export-text className="absolute top-0 start-0">
 						{unit}
 					</span>
 				)
 			)}
-			{type === "pie" && slice && sliceEntry && (
+			{type === "treemap" &&
+				tilesOf(scene).map((tile) => {
+					const entry = entries[tile.entry];
+					if (!entry || total <= 0) return null;
+					const share = i18n.number(tile.value / total, {
+						style: "percent",
+						maximumFractionDigits: 1,
+					});
+					const fits = (text: string) =>
+						text.length * TILE_CHAR <= tile.width - 2 * TILE_PADDING;
+					const lines = (tile.height - 2 * TILE_PADDING) / TILE_LINE;
+					if (!fits(share) || lines < 1) return null;
+					return (
+						<div
+							key={tile.entry}
+							aria-hidden
+							className="pointer-events-none absolute flex flex-col text-xs leading-4"
+							style={{
+								left: tile.x + TILE_PADDING,
+								top: tile.y + TILE_PADDING,
+								color: readableOn(entry.colour),
+								// A label fades with its tile while another tile is hovered.
+								opacity:
+									slice && slice.entry !== tile.entry ? DIMMED_OPACITY : 1,
+							}}
+						>
+							{fits(entry.label) && lines >= 2 && (
+								<span data-export-text className="font-semibold">
+									{entry.label}
+								</span>
+							)}
+							<span data-export-text className="tabular-nums">
+								{share}
+							</span>
+						</div>
+					);
+				})}
+			{PART_OF_WHOLE.has(type) && slice && sliceEntry && (
 				<div
 					data-slot="chart-readout"
 					className="pointer-events-none absolute z-10"
@@ -456,6 +524,43 @@ function readoutAnchor(
 			: at + READOUT_GAP;
 	const left = Math.max(chart.x, Math.min(side, chart.x + chart.width - width));
 	return { left, top: chart.y, width };
+}
+
+// Black on a tile lighter than luminance 0.179, white on a darker one: there the two
+// contrasts meet, so every tile colour keeps at least 4.58:1. The label keeps the tile
+// colour's alpha, so it fades with a tile the legend dims.
+const BLACK_OR_WHITE = "clamp(0, (0.179 - y) * 1e6, 1)";
+const readableOn = (colour: string) =>
+	`color(from ${colour} xyz-d65 calc(${BLACK_OR_WHITE} * 0.9505) ${BLACK_OR_WHITE} calc(${BLACK_OR_WHITE} * 1.089) / alpha)`;
+
+const isTile = (
+	datum: unknown,
+): datum is { data: { entry: number; value: number } } =>
+	typeof datum === "object" &&
+	datum !== null &&
+	"data" in datum &&
+	isRow(datum.data);
+
+// Each treemap tile's painted rectangle, as the scene drew it.
+function tilesOf(scene: ChartScene | null) {
+	const tiles: {
+		entry: number;
+		value: number;
+		x: number;
+		y: number;
+		width: number;
+		height: number;
+	}[] = [];
+	const walk = (nodes: readonly SceneNode[]) => {
+		for (const node of nodes) {
+			if (node.kind === "group") walk(node.children);
+			const datum = node.kind === "rect" && node.interaction?.point?.datum;
+			if (node.kind === "rect" && isTile(datum))
+				tiles.push({ ...datum.data, ...node });
+		}
+	};
+	walk(scene?.nodes ?? []);
+	return tiles;
 }
 
 const isRow = (datum: unknown): datum is { entry: number; value: number } =>

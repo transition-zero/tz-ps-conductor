@@ -22,6 +22,7 @@ import {
 	cursorHost,
 } from "@tanstack/charts/cursor";
 import { focusGroupX, focusGroupY } from "@tanstack/charts/focus";
+import { treemap } from "@tanstack/charts/hierarchy/treemap";
 import { pie, polar, radialArc } from "@tanstack/charts/polar";
 import { scaleBand } from "@tanstack/charts/scales/band";
 import { scaleLinear } from "@tanstack/charts/scales/linear";
@@ -83,7 +84,7 @@ const ISOLATED_BAND_WIDTH = 2;
 const DASH = "3 3";
 const DASHED_WIDTH = 1.5;
 const MAX_DOTS = 48;
-const DIMMED_OPACITY = 0.35;
+export const DIMMED_OPACITY = 0.35;
 /** Above this many bars, a column chart paints its bars on a canvas; its axes stay SVG. */
 export const CANVAS_BARS = 5000;
 
@@ -804,6 +805,30 @@ export function pieDefinition(input: PanelInput) {
 				scales: { angle: null, radius: null },
 			}),
 		],
+		scales: { x: null, y: null },
+		guides: false,
+		focusRing: false,
+	});
+}
+
+export function treemapDefinition(input: PanelInput) {
+	const tiles = pieTotals(input).sort((a, b) => b.value - a.value);
+	return defineChart({
+		// The library throws on a treemap of no tiles, as when every entry is hidden.
+		marks:
+			tiles.length > 0
+				? [
+						// The path is the entry's index under one root: a name may hold the delimiter.
+						treemap(tiles, {
+							path: (tile) => `all/${tile.entry}`,
+							value: "value",
+							fill: (node) => node.data?.colour ?? "",
+							inset: 1.5,
+							radius: 3,
+							states: DIMMED,
+						}),
+					]
+				: [],
 		scales: { x: null, y: null },
 		guides: false,
 		focusRing: false,

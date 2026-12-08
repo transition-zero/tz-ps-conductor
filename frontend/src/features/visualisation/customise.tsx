@@ -23,6 +23,7 @@ import {
 } from "react";
 import {
 	type ChartWindow,
+	PART_OF_WHOLE,
 	RESOLUTION_NAMES,
 	type Resolution,
 	resolutionsFor,
@@ -92,6 +93,7 @@ import {
 	CustomSwatchesIcon,
 	Grid2x2,
 	Hash,
+	LayoutPanelLeft,
 	LineChart,
 	PanelRightCloseIcon,
 	RotateCcw,
@@ -160,7 +162,7 @@ function valueChange(
 	choice: ValueChoice,
 ): Partial<ChartSettings> {
 	const { x, colour, facet } = settings;
-	const pie = settings.type === "pie";
+	const pie = PART_OF_WHOLE.has(settings.type);
 	// A pie needs a grouping; without one the value takes its shape's own chart.
 	const asPie = pie && choice.shape.components;
 	const groupings = choice.shape.components
@@ -453,7 +455,7 @@ function CustomiseOptions({
 	const current =
 		picked?.formula.expression === value?.expression ? picked : undefined;
 	const none = { value: NONE, label: t`None` };
-	const pie = settings.type === "pie";
+	const pie = PART_OF_WHOLE.has(settings.type);
 	const axesOf = (shape: Shape, types: readonly string[], asPie = pie) => {
 		const groupings = shape.components
 			? groupingsOf(i18n, types, catalogue.descriptions, solved).map(
@@ -753,6 +755,12 @@ function CustomiseOptions({
 									icon: <ChartPie />,
 									disabled: axes.groupings.length === 0,
 								},
+								{
+									value: "treemap",
+									label: t`Treemap`,
+									icon: <LayoutPanelLeft />,
+									disabled: axes.groupings.length === 0,
+								},
 								{ value: "line", label: t`Line`, icon: <LineChart /> },
 								{ value: "area", label: t`Area`, icon: <AreaChart /> },
 								{
@@ -769,7 +777,7 @@ function CustomiseOptions({
 							onChange={(next) =>
 								onChange({
 									type: next as ChartSettings["type"],
-									...(next === "pie" && {
+									...(PART_OF_WHOLE.has(next as ChartSettings["type"]) && {
 										x: axes.groupings.some((item) => item.value === x)
 											? x
 											: "component",
