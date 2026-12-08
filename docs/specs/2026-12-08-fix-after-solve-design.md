@@ -1,6 +1,7 @@
 # Fix ticks on a solve
 
-The design of epic #3235.
+The design of epic #3235. Each numbered decision this spec cites is one recorded under
+Decisions on [epic #3235](https://github.com/transition-zero/tz-ps-conductor/issues/3235).
 
 ## Goal and scope
 
@@ -84,7 +85,8 @@ This reverses "Each method is its own run" in
   loaded without series values (`tz_ps_models/framework.py:203-208`).
 - **A boolean option with a default is drawn as a switch,** not a tick box
   (`frontend/src/features/runs/utils.ts:168-171`). Anything not in `TOP_OPTIONS` falls under
-  Advanced (`utils.ts:186-200`).
+  Advanced (`utils.ts:186-200`), unless the method has at most six options and none of them
+  is in `TOP_OPTIONS`; then every option is shown and there is no Advanced.
 - **The order of measures matters.** `installed_capacity` and `optimal_capacity`
   (`tz_ps_solver_pypsa/_measures.py:63-71`) read differently before and after a capacity
   fix. The backfill computes measures from the stored version, which holds the fixed
