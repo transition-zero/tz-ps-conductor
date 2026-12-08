@@ -177,8 +177,9 @@ def add_run_tools(server: MCPServer, cap: ResponseCap) -> None:
         ``status`` decides whether the run succeeded; the log does not. ``writes`` says
         what ``output_version_id`` holds: ``results`` to read with get_results_summary, or
         ``inputs``, a version with new inputs and no results, ready for another method. A
-        ``results`` run whose params chose an option such as fix_optimal_capacities also
-        holds the inputs it fixed, and its version's title names them.
+        ``results`` run whose params chose an option such as fix_optimal_capacities holds
+        the inputs that fix changed as well only when the solver applied it, and then its
+        version's title names the fix; a fix that changed nothing leaves the results alone.
         ``log`` holds the last ``log_limit`` lines, or with ``log_after`` the lines after
         that ``seq``: pass ``next_after`` back to read on, or 0 to read from the first line
         kept. ``log_limit`` 0 reads no log. ``is_complete`` says no later line will come.

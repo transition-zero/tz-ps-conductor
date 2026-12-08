@@ -28,11 +28,15 @@ FIX_DISPATCH = "fix_optimal_dispatch"
 @pytest.fixture
 def network() -> Network:
     """Wind is extendable and cheaper than gas, which cannot meet the load alone, so the
-    solve builds wind and dispatches both."""
+    solve builds wind and dispatches both. The cable loses a tenth of what it carries to the
+    far load, so its p_set must be its flow at b0, not at b1. The backup never runs; it is
+    b1's slack in a power flow."""
     network = Network(name="baseline", framework=tz_ps_pypsa.FRAMEWORK_NAME)
     network.timesteps = ["t0", "t1"]
     network.add_component("Bus", "b0")
+    network.add_component("Bus", "b1")
     network.add_component("Load", "demand", bus="b0", p_set=60.0)
+    network.add_component("Load", "far", bus="b1", p_set=18.0)
     network.add_component("Generator", "gas", bus="b0", p_nom=50.0, marginal_cost=50.0)
     network.add_component(
         "Generator",
@@ -42,6 +46,8 @@ def network() -> Network:
         capital_cost=10.0,
         p_max_pu=[0.3, 0.6],
     )
+    network.add_component("Generator", "backup", bus="b1", p_nom=100.0, marginal_cost=1000.0)
+    network.add_component("Link", "cable", bus0="b0", bus1="b1", p_nom=50.0, efficiency=0.9)
     Project.create("acme").save_network(network, title="v1")
     return network
 
@@ -156,7 +162,114 @@ def test_a_ticked_dispatch_fix_writes_each_set_point_from_the_dispatch_beside_th
         written, "Generator", "wind", "p"
     )
     assert _read_values(written, "Generator", "wind", "p_nom_extendable") == [1.0]
+    assert _read_values(written, "Link", "cable", "p_set") == _read_values(
+        written, "Link", "cable", "p0"
+    )
+    assert _read_values(written, "Link", "cable", "p0") == pytest.approx([20.0, 20.0])
     assert written.model.metadata[RESULTS_RUN_ID] == run.run_id
+
+
+def _list_held_series(network: Network, component_type: str, name: str) -> set[str]:
+    component = network.model.find_component(ComponentKey(name=name, component_type=component_type))
+    assert component is not None
+    return {parameter.attribute for parameter in component.parameters}
+
+
+def test_a_dispatch_fix_leaves_a_set_point_it_did_not_change_as_it_was(network: Network) -> None:
+    # Act
+    _, written = _solve(network, fix_optimal_dispatch=True)
+
+    # Assert
+    assert "p_set" not in _list_held_series(written, "Load", "demand")
+    assert _read_values(written, "Load", "demand", "p_set") == [60.0]
+
+
+def test_a_dispatch_fix_that_changes_no_set_point_reads_as_not_fixed(network: Network) -> None:
+    # Arrange
+    _, fixed = _solve(network, fix_optimal_dispatch=True)
+
+    # Act
+    run, written = _solve(fixed, fix_optimal_dispatch=True)
+
+    # Assert
+    assert _read_title(network, run) == "Optimize run of v2"
+    assert _read_values(written, "Generator", "gas", "p_set") == _read_values(
+        fixed, "Generator", "gas", "p_set"
+    )
+
+
+def test_a_capacities_fix_that_only_ends_an_extension_reads_as_fixed() -> None:
+    """The solve builds none of the extendable wind, so its capacity stays 0 and only its
+    flag changes."""
+    # Arrange
+    network = Network(name="idle", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.timesteps = ["t0", "t1"]
+    network.add_component("Bus", "b0")
+    network.add_component("Load", "demand", bus="b0", p_set=60.0)
+    network.add_component("Generator", "gas", bus="b0", p_nom=100.0, marginal_cost=50.0)
+    network.add_component(
+        "Generator", "wind", bus="b0", p_nom_extendable=True, capital_cost=1e6, p_max_pu=0.5
+    )
+    Project.create("acme").save_network(network, title="v1")
+
+    # Act
+    run, written = _solve(network, fix_optimal_capacities=True)
+
+    # Assert
+    assert _read_title(network, run) == "Optimize run of v1, capacities fixed"
+    assert _read_values(written, "Generator", "wind", "p_nom_opt") == [0.0]
+    assert _read_values(written, "Generator", "wind", "p_nom_extendable") == [0.0]
+
+
+def _build_network_with_inactive_assets() -> Network:
+    """The spare is extendable and the mothballed unit holds a set point, but neither is
+    active, so the solve gives neither a result."""
+    network = Network(name="fleet", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.timesteps = ["t0", "t1"]
+    network.add_component("Bus", "b0")
+    network.add_component("Load", "demand", bus="b0", p_set=60.0)
+    network.add_component(
+        "Generator", "wind", bus="b0", p_nom_extendable=True, capital_cost=10.0, p_max_pu=0.5
+    )
+    network.add_component("Generator", "gas", bus="b0", p_nom=50.0, marginal_cost=50.0)
+    network.add_component(
+        "Generator", "spare", bus="b0", p_nom_extendable=True, capital_cost=1.0, active=False
+    )
+    network.add_component("Generator", "mothballed", bus="b0", p_nom=20.0, p_set=5.0, active=False)
+    Project.create("acme").save_network(network, title="v1")
+    return network
+
+
+def _fix_on_their_own(solved: Network) -> tuple[Network, Network]:
+    """Each fix method on the solved version, because the version a fix writes holds no
+    results for another to read."""
+    written = []
+    for fix in (FIX_CAPACITIES, FIX_DISPATCH):
+        run = _settled(solved.solve(method=fix))
+        assert run.output_version_id is not None
+        written.append(Project.get("acme").get_network("fleet", version_id=run.output_version_id))
+    return written[0], written[1]
+
+
+@pytest.mark.parametrize("method", ["tick", "standalone"])
+def test_a_fix_leaves_an_inactive_asset_s_flag_and_set_point_as_they_were(method: str) -> None:
+    # Arrange
+    network = _build_network_with_inactive_assets()
+
+    # Act
+    if method == "tick":
+        _, written = _solve(network, fix_optimal_capacities=True, fix_optimal_dispatch=True)
+        capacities, dispatch = written, written
+    else:
+        _, solved = _solve(network)
+        capacities, dispatch = _fix_on_their_own(solved)
+
+    # Assert
+    assert _read_values(capacities, "Generator", "wind", "p_nom_extendable") == [0.0]
+    assert _read_values(capacities, "Generator", "spare", "p_nom_extendable") == [1.0]
+    assert "p_set" in _list_held_series(dispatch, "Generator", "gas")
+    assert "p_set" not in _list_held_series(dispatch, "Generator", "mothballed")
+    assert _read_values(dispatch, "Generator", "mothballed", "p_set") == [5.0]
 
 
 def test_a_power_flow_on_the_version_a_ticked_dispatch_fix_wrote_keeps_the_dispatch(
@@ -175,6 +288,9 @@ def test_a_power_flow_on_the_version_a_ticked_dispatch_fix_wrote_keeps_the_dispa
         assert _read_values(flowed, "Generator", generator, "p") == pytest.approx(
             _read_values(written, "Generator", generator, "p")
         )
+    assert _read_values(flowed, "Link", "cable", "p0") == pytest.approx(
+        _read_values(written, "Link", "cable", "p0")
+    )
 
 
 def _build_process_network() -> Network:

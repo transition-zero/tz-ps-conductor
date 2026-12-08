@@ -187,7 +187,7 @@ class Framework(Protocol):
 
     @property
     def default_method(self) -> str:
-        """The first method, where the framework offers none."""
+        """Falls back to the first method when none is offered."""
         methods = self.methods
         return next((method for method in methods if method.is_offered), methods[0]).name
 

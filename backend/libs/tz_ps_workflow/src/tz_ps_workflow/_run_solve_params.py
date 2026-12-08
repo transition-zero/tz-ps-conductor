@@ -45,8 +45,6 @@ def _get_unclaimed_name(framework: str, run_params: SolveParamsByFramework) -> s
 
 
 def _validate_framework_params(framework: str, params: Mapping[str, JsonValue]) -> None:
-    """A run's params reach every solve step, so an option that writes inputs is refused
-    here and left to a step's own params."""
     options = get_runner().build_solve_options(framework)
     failures = [
         SolveParamFailure(name, _WRITES_INPUTS)

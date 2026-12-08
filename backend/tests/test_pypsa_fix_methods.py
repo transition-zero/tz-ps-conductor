@@ -135,7 +135,7 @@ def test_fixing_dispatch_sets_each_set_point_to_the_dispatch_the_solve_found(
     # Assert
     assert _read_values(written, "gas", "p_set") == _read_values(solved, "gas", "p")
     assert _read_values(written, "wind", "p_set") == _read_values(solved, "wind", "p")
-    assert _read_values(written, "demand", "p_set") == [60.0, 60.0]
+    assert _read_values(written, "demand", "p_set") == [60.0]
     assert _read_values(written, "wind", "p_nom_extendable") == [1.0]
 
 

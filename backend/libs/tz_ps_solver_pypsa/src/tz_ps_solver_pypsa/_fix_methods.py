@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Collection, Iterator, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
-from pandas import DataFrame
+import numpy as np
+from pandas import DataFrame, Series
 from tz_ps_models import (
     ComponentType,
     LogLine,
@@ -94,26 +96,46 @@ def update_with_fixes(
     model: NetworkModel, network: pypsa.Network, fixes: Collection[str]
 ) -> FixedInputs:
     """Each fix of ``fixes`` changes ``network`` in place, in PyPSA's order, and answers
-    only the inputs it changed: a fix that changed none has no record."""
+    only the inputs whose value it changed, of the assets the solve gave a result: a fix
+    that changed none has no record. PyPSA's fixes also write an inactive asset's flag and
+    set point, so the network in memory may differ from what is answered there."""
     declared_types = build_component_types_by_name(model)
+    inactive = {name: _list_inactive_names(network.components[name]) for name in declared_types}
     parameters: list[SolvedParameter] = []
     frames: list[SolvedFrame] = []
     records: dict[str, str] = {}
     for option, (fix, noun) in _FIXES.items():
         if option not in fixes:
             continue
-        statics = {name: network.components[name].static.copy() for name in declared_types}
-        # PyPSA's fixes assign a new frame rather than writing into the one held, so a frame
-        # that is not the one held before is a frame the fix wrote.
-        dynamics = {name: dict(network.components[name].dynamic) for name in declared_types}
+        held = _HeldInputs(
+            statics={name: network.components[name].static.copy() for name in declared_types},
+            # PyPSA's fixes assign a new frame rather than writing into the one held, so the
+            # frames held before stay as they were.
+            dynamics={name: dict(network.components[name].dynamic) for name in declared_types},
+            inactive=inactive,
+        )
         fix(network)
-        changed = tuple(_iterate_changed_constants(model, declared_types, statics, network))
-        written = tuple(_iterate_changed_frames(declared_types, dynamics, network))
+        changed = tuple(_iterate_changed_constants(model, declared_types, held, network))
+        written = tuple(_iterate_changed_frames(declared_types, held, network))
         if changed or written:
             records[build_fix_applied_key(option)] = noun
         parameters.extend(changed)
         frames.extend(written)
     return FixedInputs(tuple(parameters), tuple(frames), records)
+
+
+@dataclass(frozen=True)
+class _HeldInputs:
+    statics: Mapping[str, DataFrame]
+    dynamics: Mapping[str, Mapping[str, DataFrame]]
+    inactive: Mapping[str, frozenset[str]]
+
+
+def _list_inactive_names(components: Any) -> frozenset[str]:
+    """PyPSA raises for the inactive assets of a type that declares no ``active``."""
+    if "active" not in components.static.columns:
+        return frozenset()
+    return frozenset(str(name) for name in components.inactive_assets)
 
 
 def _is_input(component_type: ComponentType, attribute: str) -> bool:
@@ -124,13 +146,16 @@ def _is_input(component_type: ComponentType, attribute: str) -> bool:
 def _iterate_changed_constants(
     model: NetworkModel,
     declared_types: Mapping[str, ComponentType],
-    before: Mapping[str, DataFrame],
+    before: _HeldInputs,
     fixed: pypsa.Network,
 ) -> Iterator[SolvedParameter]:
     for component in model.components:
-        held = before[component.component_type]
+        held = before.statics[component.component_type]
         after = fixed.components[component.component_type].static
-        if component.name not in after.index:
+        if (
+            component.name not in after.index
+            or component.name in before.inactive[component.component_type]
+        ):
             continue
         declared = declared_types[component.component_type]
         for attribute in after.columns:
@@ -169,17 +194,42 @@ def _as_number(value: Any) -> float | None:
 
 def _iterate_changed_frames(
     declared_types: Mapping[str, ComponentType],
-    before: Mapping[str, Mapping[str, DataFrame]],
+    before: _HeldInputs,
     fixed: pypsa.Network,
 ) -> Iterator[SolvedFrame]:
+    """Each changed frame holds only the columns whose values changed."""
     for name in sorted(declared_types):
         dynamic = fixed.components[name].dynamic
         for attribute in dynamic:
             frame = dynamic[attribute]
-            if (
-                frame is before[name].get(attribute)
-                or frame.empty
-                or not _is_input(declared_types[name], str(attribute))
-            ):
+            held = before.dynamics[name].get(attribute)
+            if frame is held or frame.empty or not _is_input(declared_types[name], str(attribute)):
                 continue
-            yield SolvedFrame(name, str(attribute), frame)
+            changed = [
+                column
+                for column in frame.columns
+                if str(column) not in before.inactive[name]
+                and not _is_same_series(
+                    frame[column], held, before.statics[name], column, attribute
+                )
+            ]
+            if changed:
+                kept = frame if len(changed) == len(frame.columns) else frame[changed]
+                yield SolvedFrame(name, str(attribute), kept)
+
+
+def _is_same_series(
+    values: Series, held: DataFrame | None, static: DataFrame, name: Any, attribute: Any
+) -> bool:
+    """A component with no column in the held frame held its constant at every timestep,
+    as PyPSA reads it."""
+    after = values.to_numpy(dtype=np.float64)
+    if held is not None and name in held.columns:
+        before = held[name].to_numpy(dtype=np.float64)
+        return bool(np.array_equal(after, before, equal_nan=True))
+    constant = _find_held(static, name, attribute)
+    if constant is None:
+        return False
+    if math.isnan(constant):
+        return bool(np.isnan(after).all())
+    return bool((after == constant).all())
