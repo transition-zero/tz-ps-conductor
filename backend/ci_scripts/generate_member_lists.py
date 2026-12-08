@@ -3,11 +3,14 @@
 A framework is ``tz_ps_<slug>``, ``tz_ps_files_<slug>`` and ``tz_ps_solver_<slug>``, each found
 by the entry point it declares. Add them under ``libs/``, run this, then ``uv lock`` and
 ``make release-manifest``. The import contracts ban a framework's runtime only where one of its
-packages names the runtime's logger under ``tz_ps_conductor.library_loggers``.
+packages names the runtime's logger under ``tz_ps_conductor.library_loggers``, and they ban
+every library named there.
 
 What stays by hand: the layer of any other member, and for a framework, its extra in
 ``tz_ps_http``, how ``scripts/serve.sh`` installs it, its version pins and their Dependabot
-rules, and a CI shard if its runtime is too heavy for the others.
+rules, a CI shard if its runtime is too heavy for the others, and, where it is not released,
+its packages in ``_NOT_RELEASED`` in ``tests/test_release_manifest.py``. After a package is
+deleted, this names each line written by hand that still holds its name.
 
 Usage, without the project, which uv cannot load while a list names a deleted package:
     uv run --no-project python ci_scripts/generate_member_lists.py
@@ -69,7 +72,7 @@ def read_workspace(backend: Path) -> Workspace:
         members.add(package)
         project = tomllib.loads(path.read_text("utf-8"))["project"]
         declared = project.get("entry-points", {})
-        group = next((group for group in _PREFIXES if group in declared), None)
+        group = next((group for group in _PREFIXES if declared.get(group)), None)
         if group is None:
             continue
         if not package.startswith(_PREFIXES[group]):
@@ -96,6 +99,8 @@ def _build_layers(workspace: Workspace, layers: list[str]) -> list[str]:
     rows = [[name.strip() for name in row.split("|")] for row in layers]
     added: dict[int, set[str]] = {}
     for group, packages in workspace.plugins.items():
+        if not packages:
+            continue
         at = next((at for at, row in enumerate(rows) if packages & set(row)), None)
         if at is None:
             raise ValueError(f"no layer holds a package that declares {group}")
@@ -147,30 +152,25 @@ def _write_list(text: str, start: str, key: str, values: list[str]) -> str:
     if len(written) > 101:
         written = f"{key} = [\n" + "".join(f"    {item},\n" for item in items) + "]\n"
     pattern = re.compile(rf"^{re.escape(key)} = \[[^\]]*\]\n", re.MULTILINE)
-    if pattern.search(table):
-        table = pattern.sub(lambda _: written, table, count=1)
-    else:
-        table = written + table
+    found = pattern.search(table)
+    if found and "#" in found[0]:
+        raise ValueError(f"cannot edit a list that holds a comment: {key}")
+    table = table.replace(found[0], written, 1) if found else written + table
     return before + table + after
 
 
-def _remove_old_extras(workspace: Workspace, text: str, extras: dict[str, list[str]]) -> str:
-    """The extras of a framework that is gone: every package they name is."""
-    known = {*_name_distributions(workspace.members), "tz-ps-conductor-backend"}
-    before, table, after = _split_table(text, "[project.optional-dependencies]")
-    for extra, requirements in extras.items():
-        names = {requirement.partition("[")[0] for requirement in requirements}
-        if not names & known and all(name.startswith("tz-ps-") for name in names):
-            table = re.sub(
-                rf"^{re.escape(extra)} = \[[^\]]*\]\n", "", table, count=1, flags=re.MULTILINE
-            )
-    return before + table + after
+def _write_extras(workspace: Workspace, text: str, current: dict[str, list[str]]) -> str:
+    for extra, distributions in _build_extras(workspace).items():
+        framework = distributions[0].removeprefix("tz-ps-")
+        own = {f"tz-ps-{framework}", f"tz-ps-files-{framework}", f"tz-ps-solver-{framework}"}
+        if not own.issuperset(current.get(extra, [])):
+            raise ValueError(f"the extra {extra!r} of tz-ps-{framework} is taken by another")
+        text = _write_list(text, "[project.optional-dependencies]", extra, distributions)
+    return text
 
 
 def _write_sources(workspace: Workspace, text: str, listed: Iterable[str]) -> str:
     before, table, after = _split_table(text, "[tool.uv.sources]")
-    for name in set(listed) - set(_name_distributions(workspace.members)):
-        table = re.sub(rf"^{re.escape(name)} = .*\n", "", table, flags=re.MULTILINE)
     missing = set(_name_distributions(workspace.plugin_packages)) - set(listed)
     added = "".join(f"{name} = {{ workspace = true }}\n" for name in sorted(missing))
     return before + added + table + after
@@ -222,9 +222,7 @@ def build_pyproject(workspace: Workspace, text: str) -> str:
         ),
     ]
     sources = ["src", *(f"libs/{member}/src" for member in sorted(workspace.members))]
-    text = _remove_old_extras(workspace, text, document["project"]["optional-dependencies"])
-    for extra, distributions in _build_extras(workspace).items():
-        text = _write_list(text, "[project.optional-dependencies]", extra, distributions)
+    text = _write_extras(workspace, text, document["project"]["optional-dependencies"])
     text = _write_list(text, "[tool.mypy]", "mypy_path", sources)
     text = _write_list(text, "[tool.importlinter]", "root_packages", sorted(packages))
     text = _write_list(text, "[tool.coverage.run]", "source", sorted(packages - {_FIXTURES}))
@@ -237,14 +235,30 @@ def build_pyproject(workspace: Workspace, text: str) -> str:
 def build_mutation(workspace: Workspace, text: str) -> str:
     listed = {package["name"] for package in tomllib.loads(text)["packages"]}
     missing = sorted(workspace.members - listed - {_FIXTURES})
-    for name in listed - workspace.members - {_ROOT}:
-        before, _, after = _split_table(text, f'name = "{name}"')
-        text = before.removesuffix(f'[[packages]]\nname = "{name}"\n') + after
-    return (
-        text.rstrip("\n")
-        + "\n"
-        + "".join(f'\n[[packages]]\nname = "{name}"\npath = "libs/{name}"\n' for name in missing)
+    return text + "".join(
+        f'\n[[packages]]\nname = "{name}"\npath = "libs/{name}"\n' for name in missing
     )
+
+
+def _list_deleted(workspace: Workspace, held: object, at: str = "") -> list[str]:
+    """Where a parsed file still names a package that is not under ``libs/``."""
+    match held:
+        case dict():
+            return [
+                found
+                for key, value in held.items()
+                for found in [
+                    *_list_deleted(workspace, key, at),
+                    *_list_deleted(workspace, value, f"{at}.{key}".lstrip(".")),
+                ]
+            ]
+        case list():
+            return [found for value in held for found in _list_deleted(workspace, value, at)]
+        case str():
+            known = workspace.members | {_ROOT, "tz_ps_conductor_backend"}
+            names = re.findall(r"\btz[-_]ps[-_][a-z0-9_-]+", held)
+            return [f"{at}: {name}" for name in names if name.replace("-", "_") not in known]
+    return []
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -253,16 +267,17 @@ def main(argv: list[str] | None = None) -> int:
     is_check = parser.parse_args(argv).check
     workspace = read_workspace(BACKEND_DIR)
     stale = {}
+    deleted: list[str] = []
     for name, build in (("pyproject.toml", build_pyproject), ("mutation.toml", build_mutation)):
         path = BACKEND_DIR / name
         current = path.read_text(encoding="utf-8")
         generated = build(workspace, current)
-        # A list written in a way the text edits do not expect. uv cannot start on a file
-        # that does not parse, so nothing is written until both do.
+        # uv cannot start on a file that does not parse, so nothing is written until both do.
         try:
-            tomllib.loads(generated)
+            parsed = tomllib.loads(generated)
         except tomllib.TOMLDecodeError as error:
             raise ValueError(f"cannot edit a list in {path}: {error}") from error
+        deleted += [f"{name}: {found}" for found in _list_deleted(workspace, parsed)]
         if generated != current:
             stale[path] = generated
     if is_check and stale:
@@ -271,6 +286,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     for path, generated in stale.items():
         path.write_text(generated, encoding="utf-8", newline="\n")
+    if deleted:
+        print("Not under libs/; remove by hand:", *deleted, sep="\n  ")
+        return 1
     return 0
 
 

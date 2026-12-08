@@ -142,30 +142,40 @@ def test_the_check_fails_until_the_lists_are_written(
     assert gen.main(["--check"]) == 0
 
 
-def test_a_removed_framework_leaves_every_list(workspace: Path) -> None:
+def test_a_deleted_package_leaves_the_written_lists_and_the_rest_is_named(
+    workspace: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # Arrange
-    before = {name: (workspace / name).read_text("utf-8") for name in _FILES}
-    _add_framework(workspace)
-    gen.main([])
-    for package in ("tz_ps_third", "tz_ps_files_third", "tz_ps_solver_third"):
-        shutil.rmtree(workspace / "libs" / package)
-
-    # Act
-    gen.main([])
-
-    # Assert
-    assert {name: (workspace / name).read_text("utf-8") for name in _FILES} == before
-
-
-def test_a_removed_solver_leaves_its_framework_s_extra(workspace: Path) -> None:
     shutil.rmtree(workspace / "libs" / "tz_ps_solver_calliope")
 
-    gen.main([])
+    # Act
+    exit_code = gen.main([])
 
+    # Assert
     document, _ = _read(workspace)
-    extras = document["project"]["optional-dependencies"]
-    assert extras["calliope"] == ["tz-ps-calliope", "tz-ps-files-calliope"]
-    assert "tz-ps-solver-calliope" not in document["tool"]["uv"]["sources"]
+    assert "tz_ps_solver_calliope" not in str(document["tool"]["importlinter"])
+    assert document["project"]["optional-dependencies"]["calliope"] == [
+        "tz-ps-calliope",
+        "tz-ps-files-calliope",
+    ]
+    assert exit_code == 1
+    assert [line.strip() for line in capsys.readouterr().out.splitlines()[1:]] == [
+        "pyproject.toml: tool.uv.sources: tz-ps-solver-calliope",
+        "mutation.toml: packages.name: tz_ps_solver_calliope",
+        "mutation.toml: packages.path: tz_ps_solver_calliope",
+    ]
+    assert gen.main(["--check"]) == 1
+
+
+def test_an_extra_that_another_package_holds_is_refused(workspace: Path) -> None:
+    _add_member(
+        workspace,
+        "tz_ps_git",
+        '[project.entry-points."tz_ps_conductor.frameworks"]\ngit = "tz_ps_git:Git"\n',
+    )
+
+    with pytest.raises(ValueError, match="the extra 'git' of tz-ps-git is taken"):
+        gen.main([])
 
 
 @pytest.mark.parametrize(
@@ -173,6 +183,7 @@ def test_a_removed_solver_leaves_its_framework_s_extra(workspace: Path) -> None:
     [
         ("\nmypy_path = [", "\nmypy_path  = ["),
         ("\n[tool.uv.sources]\n", "\n[tool.uv.sources] # a\n"),
+        ("\nmypy_path = [", "\nmypy_path = [ # a"),
     ],
 )
 def test_a_list_it_cannot_edit_is_refused_and_nothing_is_written(
