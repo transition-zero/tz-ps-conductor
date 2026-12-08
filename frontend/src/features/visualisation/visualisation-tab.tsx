@@ -1069,8 +1069,6 @@ function VisualisationTabCharts({
 			<VisualisationTabCover onCover={onCover} />
 			{createPortal(
 				<CardEditor
-					project={project}
-					name={name}
 					dashboardName={dashboard.name}
 					heading={
 						adding !== undefined
