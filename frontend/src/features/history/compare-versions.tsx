@@ -338,7 +338,7 @@ export function CompareVersions({
 					</span>
 				)}
 				{stepping && (
-					<div className="ms-auto flex min-w-0 items-center">
+					<div className="ms-auto flex items-center">
 						<span className="me-1.5 min-w-0 truncate text-sm text-muted-foreground tabular-nums">
 							{compared === undefined
 								? t`Compare Draft with v${i18n.number(based.version_number)}`

@@ -672,17 +672,15 @@ test("once a press on a cell's control is released, a click with no press, as a 
 	await act(async () => {
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	});
-	const other = (await screen.findByText("Cestas")).closest<HTMLElement>(
-		"[role=gridcell]",
-	);
-	if (other === null) throw new Error("Cestas is not in a cell");
+	const cell = button.closest<HTMLElement>("[role=gridcell]");
+	if (cell === null) throw new Error("the button is not in a cell");
 
 	// Act
-	fireEvent.click(other);
+	fireEvent.click(cell);
 
 	// Assert
 	await waitFor(() =>
-		expect(onRowOpen).toHaveBeenCalledExactlyOnceWith(PLANTS[1]),
+		expect(onRowOpen).toHaveBeenCalledExactlyOnceWith(PLANTS[2]),
 	);
 });
 

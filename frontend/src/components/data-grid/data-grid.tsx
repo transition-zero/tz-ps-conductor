@@ -339,7 +339,6 @@ function rowOf(target: EventTarget | null) {
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
 // `fitRows` renders every row with no scroll of its own, so keep it to short lists.
-
 export function DataGrid<TRow>({
 	"aria-label": label,
 	className,
