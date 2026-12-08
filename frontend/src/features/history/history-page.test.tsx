@@ -1488,26 +1488,25 @@ test("the stepper moves Base to the next version in the panel's order, and says 
 	await expectPair("v1", "v5");
 });
 
-test("with Base and Compare one apart, the stepper moves both", async () => {
+test("a step that would put Base on Compare moves both, and a step away moves Base alone", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v6` });
 	await expectPair("v5", "v6");
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
-
-	// Assert
-	await expectPair("v4", "v5");
-
-	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
 	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
 
 	// Assert
 	await expectPair("v6", "v7");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
+
+	// Assert
+	await expectPair("v5", "v7");
 });
 
-test("Newer is off when the pair one apart reaches the top row, and Older when Base is on the bottom row", async () => {
+test("Newer is off when the pair one apart is at the top row, and Older when Base is on the bottom row", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v6&to=v7` });
 	await expectPair("v6", "v7");
@@ -1560,7 +1559,7 @@ test("the stepper reaches a run newer than Current, by its id, and the run's own
 
 	// Assert
 	await waitFor(() =>
-		expect(searchOf(router)).toEqual({ from: "v6", to: "v7" }),
+		expect(searchOf(router)).toEqual({ from: "v6", to: "later-run" }),
 	);
 });
 
@@ -2602,20 +2601,20 @@ test("clicking Base while the draft is picked keeps Base and empties Compare", a
 	expect(searchOf(router)).toEqual({ from: "v7", to: "" });
 });
 
-test("Older from the draft slides the pair back, so Compare is the draft's base", async () => {
+test("with the draft in Compare, Older is off, as Base cannot leave the draft's base", async () => {
 	// Arrange
 	seedDraft();
-	const { router } = await renderWithRouter({
-		initialLocation: `${HISTORY}?from=v7&to=${DRAFT}`,
-	});
-	await draftButton();
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
+	await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v7&to=${DRAFT}`,
+	});
 
 	// Assert
-	await expectPair("v6", "v7");
-	expect(searchOf(router)).toEqual({ from: "v6", to: "v7" });
+	await draftButton();
+	expect(await screen.findByText("Compare Draft with v7")).toBeVisible();
+	expect(screen.getByRole("button", { name: "Older version" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Newer version" })).toBeDisabled();
 });
 
 test("the picked draft row says it is Compare", async () => {
@@ -2712,8 +2711,6 @@ test("beside a saved version spelled as the token, the picked draft is the one c
 			?.classList.contains("stroke-brand");
 	expect(brand("above")).toBe(true);
 	expect(brand("below")).toBe(false);
-	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
-	await expectPair("v5", "v7");
 	expect(
 		asked.filter(({ from, to }) => from === DRAFT || to === DRAFT),
 	).toEqual([]);
