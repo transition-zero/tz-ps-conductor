@@ -8,6 +8,7 @@ import itertools
 import math
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Final
 
 from tz_ps_calliope.attribute_names import (
@@ -15,7 +16,15 @@ from tz_ps_calliope.attribute_names import (
     build_attribute_name,
     parse_attribute_name,
 )
-from tz_ps_calliope.capacities import CAPACITY_FAMILIES, CapacityHolder, list_capacity_holders
+from tz_ps_calliope.capacities import (
+    CAPACITY_FAMILIES,
+    CapacityHolder,
+    HeldInput,
+    SharedInputs,
+    find_held_value,
+    list_capacity_holders,
+)
+from tz_ps_calliope.component_types import GLOBAL, NODE
 from tz_ps_models import FailureReason, NetworkModel, Parameter, ValueKind
 from tz_ps_ports import SolveError, SolveLimits, SolveRequest
 from tz_ps_solver_support import (
@@ -30,13 +39,36 @@ from tz_ps_solver_calliope.parameters import validate_run_parameters
 
 _BOUNDS: Final = ("min", "max")
 
+_NODES: Final = "nodes"
+"""A Tech input may not name it, so a bound on a transmission Tech holds its optima apart
+by its other dimensions alone."""
+
+_UNIT_FAMILIES: Final = ("purchased_units", "flow_cap_per_unit", "storage_cap_per_unit")
+"""Calliope's integer units scale a capacity's bounds by the units bought, and refuse a
+bound beside a capacity per unit."""
+
 _Labels = tuple[tuple[str, str], ...]
 _Optima = dict[str, list[tuple[_Labels, float]]]
 """By capacity family, each labelled value the results hold."""
 
 
-class UnnamedBoundError(Exception):
-    """A tech names a bound by dimensions that cannot hold its optimal capacities apart."""
+class UnfixableCapacitiesError(Exception):
+    """The optimal capacities cannot be held as minimum and maximum bounds the network
+    accepts."""
+
+
+@dataclass(frozen=True)
+class _Bound:
+    component_type: str
+    component_name: str
+    name: str
+    labels: _Labels
+    value: float
+    held: object
+
+    @property
+    def is_held(self) -> bool:
+        return isinstance(self.held, int | float) and float(self.held) == self.value
 
 
 def solve_fix(request: SolveRequest, limits: SolveLimits | None) -> None:
@@ -51,7 +83,7 @@ def solve_fix(request: SolveRequest, limits: SolveLimits | None) -> None:
     )
     try:
         bounds = build_fixed_bounds(document.model, held)
-    except UnnamedBoundError as refused:
+    except UnfixableCapacitiesError as refused:
         raise SolveError(FailureReason.INVALID, detail=str(refused)) from refused
     output = build_output_document(
         framework_name=document.model.framework_name,
@@ -66,35 +98,39 @@ def build_fixed_bounds(
     model: NetworkModel, optima: Iterable[SolvedParameter], *, is_changed_only: bool = False
 ) -> list[SolvedParameter]:
     """The bounds that fix each capacity of ``model`` at the constant output ``optima``
-    holds for it, all worked out before any is answered, so a refusal answers none. With
-    ``is_changed_only``, a bound ``model`` already holds at that value is left out. Raises
-    UnnamedBoundError."""
+    holds for it, each written at the level the network holds that bound, all worked out
+    before any is answered, so a refusal answers none. With ``is_changed_only``, a bound
+    ``model`` already holds at that value is left out. Raises UnfixableCapacitiesError."""
     by_component: defaultdict[tuple[str, str], list[Parameter]] = defaultdict(list)
     for solved in optima:
         by_component[(solved.component_type, solved.component_name)].append(solved.parameter)
-    by_tech: defaultdict[str, list[tuple[CapacityHolder, _Optima]]] = defaultdict(list)
+    held: list[tuple[CapacityHolder, _Optima]] = []
     for holder in list_capacity_holders(model):
         key = (holder.component.component_type, holder.component.name)
-        by_tech[holder.tech.name].append((holder, _read_optima(model, holder, by_component[key])))
-    bounds: list[SolvedParameter] = []
-    for tech, held in sorted(by_tech.items()):
-        for family in CAPACITY_FAMILIES:
-            found = [(holder, values[family]) for holder, values in held if values.get(family)]
-            if found:
-                bounds.extend(
-                    SolvedParameter(
-                        holder.component.component_type,
-                        holder.component.name,
-                        Parameter(
-                            attribute=build_attribute_name(name, dict(labels)),
-                            value_kind=ValueKind.CONSTANT,
-                            values=(value,),
-                        ),
-                    )
-                    for holder, name, labels, value in _iterate_family_bounds(tech, family, found)
-                    if not is_changed_only or not _is_held(holder, name, labels, value)
-                )
-    return bounds
+        found = _read_optima(model, holder, by_component[key])
+        if found:
+            _validate_continuous(holder, found)
+            held.append((holder, found))
+    bounds = [
+        bound
+        for family in CAPACITY_FAMILIES
+        for bound in _iterate_family_bounds(
+            family, [(holder, found[family]) for holder, found in held if found.get(family)]
+        )
+    ]
+    return [
+        SolvedParameter(
+            bound.component_type,
+            bound.component_name,
+            Parameter(
+                attribute=build_attribute_name(bound.name, dict(bound.labels)),
+                value_kind=ValueKind.CONSTANT,
+                values=(bound.value,),
+            ),
+        )
+        for bound in bounds
+        if not is_changed_only or not bound.is_held
+    ]
 
 
 def _read_optima(
@@ -117,26 +153,138 @@ def _read_optima(
     return optima
 
 
+def _validate_continuous(holder: CapacityHolder, optima: _Optima) -> None:
+    shared = holder.shared
+    nodes = {holder.node} if holder.node is not None else _list_labelled_nodes(optima)
+    at_nodes = (shared.at_nodes.get(node, ()) for node in sorted(nodes))
+    levels = (*holder.levels, *at_nodes, shared.at_global)
+    if optima.get("purchased_units") or any(
+        held.family in _UNIT_FAMILIES for level in levels for held in level
+    ):
+        raise UnfixableCapacitiesError(
+            f"tech {holder.tech.name!r} buys its capacity in integer units, which a minimum "
+            "and a maximum cannot fix"
+        )
+
+
+def _list_labelled_nodes(optima: _Optima) -> set[str]:
+    return {
+        label
+        for values in optima.values()
+        for labels, _ in values
+        for dimension, label in labels
+        if dimension == _NODES
+    }
+
+
 def _iterate_family_bounds(
-    tech: str, family: str, optima: Sequence[tuple[CapacityHolder, list[tuple[_Labels, float]]]]
-) -> Iterator[tuple[CapacityHolder, str, _Labels, float]]:
-    holders = [holder for holder, _ in optima]
-    held = {bound: _find_held_dimensions(holders, f"{family}_{bound}") for bound in _BOUNDS}
+    family: str, optima: Sequence[tuple[CapacityHolder, list[tuple[_Labels, float]]]]
+) -> Iterator[_Bound]:
+    if not optima:
+        return
+    shared = optima[0][0].shared
+    by_tech: defaultdict[str, list[tuple[CapacityHolder, list[tuple[_Labels, float]]]]] = (
+        defaultdict(list)
+    )
+    for holder, values in optima:
+        by_tech[holder.tech.name].append((holder, values))
     for bound in _BOUNDS:
         name = f"{family}_{bound}"
-        named = held[bound] if held[bound] is not None else held["max" if bound == "min" else "min"]
-        dimensions = _get_bound_dimensions(tech, name, named, [values for _, values in optima])
-        for holder, values in optima:
-            for labels, value in _build_projection(values, dimensions).items():
-                yield holder, name, labels, value
+        level = shared.find_level(name)
+        if level == GLOBAL:
+            yield from _iterate_global_bounds(name, shared, optima)
+        elif level == NODE:
+            yield from _iterate_node_bounds(name, shared, optima)
+        else:
+            for tech, held in sorted(by_tech.items()):
+                yield from _iterate_tech_bounds(tech, family, bound, held)
 
 
-def _is_held(holder: CapacityHolder, name: str, labels: _Labels, value: float) -> bool:
-    found = holder.find_value(name, dict(labels))
+def _iterate_global_bounds(
+    name: str,
+    shared: SharedInputs,
+    optima: Sequence[tuple[CapacityHolder, list[tuple[_Labels, float]]]],
+) -> Iterator[_Bound]:
+    dimensions = _find_spelt_dimensions(shared.at_global, name) or frozenset()
+    every = [value for _, values in optima for value in values]
     try:
-        return found is not None and float(found) == value
-    except (TypeError, ValueError):
-        return False
+        projected = _build_projection(every, dimensions)
+    except ValueError:
+        raise UnfixableCapacitiesError(
+            f"{name} is held on the Global, where one value cannot hold the optimal capacity "
+            "of every tech; hold it on each Tech first"
+        ) from None
+    for labels, value in projected.items():
+        held = find_held_value((shared.at_global,), name, dict(labels))
+        yield _Bound(GLOBAL, str(shared.global_name), name, labels, value, held)
+
+
+def _iterate_node_bounds(
+    name: str,
+    shared: SharedInputs,
+    optima: Sequence[tuple[CapacityHolder, list[tuple[_Labels, float]]]],
+) -> Iterator[_Bound]:
+    dimensions = next(
+        (
+            spelt
+            for inputs in shared.at_nodes.values()
+            if (spelt := _find_spelt_dimensions(inputs, name)) is not None
+        ),
+        frozenset(),
+    )
+    by_node: defaultdict[str, list[tuple[_Labels, float]]] = defaultdict(list)
+    for holder, values in optima:
+        for labels, value in values:
+            held = dict(labels)
+            node = held.pop(_NODES, holder.node)
+            by_node[str(node)].append((tuple(sorted(held.items())), value))
+    for node, values in sorted(by_node.items()):
+        try:
+            projected = _build_projection(values, dimensions)
+        except ValueError:
+            raise UnfixableCapacitiesError(
+                f"{name} is held on the Node {node!r}, where one value cannot hold the optimal "
+                "capacity of every tech there; hold it on each Tech first"
+            ) from None
+        for labels, value in projected.items():
+            held = find_held_value((shared.at_nodes.get(node, ()),), name, dict(labels))
+            yield _Bound(NODE, node, name, labels, value, held)
+
+
+def _find_spelt_dimensions(inputs: Iterable[HeldInput], name: str) -> frozenset[str] | None:
+    return next(
+        (
+            frozenset(dimension for dimension, _ in held.dimensions)
+            for held in inputs
+            if held.family == name
+        ),
+        None,
+    )
+
+
+def _iterate_tech_bounds(
+    tech: str,
+    family: str,
+    bound: str,
+    optima: Sequence[tuple[CapacityHolder, list[tuple[_Labels, float]]]],
+) -> Iterator[_Bound]:
+    holders = [holder for holder, _ in optima]
+    name = f"{family}_{bound}"
+    other = f"{family}_{'max' if bound == 'min' else 'min'}"
+    named = _find_held_dimensions(holders, name)
+    if named is None:
+        named = _find_held_dimensions(holders, other)
+    dimensions = _get_bound_dimensions(tech, name, named, [values for _, values in optima])
+    for holder, values in optima:
+        for labels, value in _build_projection(values, dimensions).items():
+            yield _Bound(
+                holder.component.component_type,
+                holder.component.name,
+                name,
+                labels,
+                value,
+                holder.find_value(name, dict(labels)),
+            )
 
 
 def _find_held_dimensions(holders: Sequence[CapacityHolder], name: str) -> frozenset[str] | None:
@@ -156,22 +304,32 @@ def _get_bound_dimensions(
     named: frozenset[str] | None,
     optima: Sequence[Sequence[tuple[_Labels, float]]],
 ) -> frozenset[str]:
-    """The dimensions the tech already names the bound by, else the fewest that hold each
-    holder's optima apart."""
+    """The dimensions the tech already names the bound by, else the fewest it may name that
+    hold each holder's optima apart."""
     candidates = [named] if named is not None else _list_candidates(optima)
     chosen = next((candidate for candidate in candidates if _is_enough(candidate, optima)), None)
-    if chosen is None:
-        phrase = _build_dimension_phrase(named or frozenset())
-        raise UnnamedBoundError(
-            f"tech {tech!r} names {name} by {phrase}, which cannot hold its optimal "
-            "capacities apart; name it by the dimensions they differ in first"
+    if chosen is not None:
+        return chosen
+    if named is None:
+        raise UnfixableCapacitiesError(
+            f"tech {tech!r} has optimal capacities that no spelling of {name} it may hold can "
+            "tell apart"
         )
-    return chosen
+    raise UnfixableCapacitiesError(
+        f"tech {tech!r} names {name} by {_build_dimension_phrase(named)}, which cannot hold "
+        "its optimal capacities apart; name it by the dimensions they differ in first"
+    )
 
 
 def _list_candidates(optima: Sequence[Sequence[tuple[_Labels, float]]]) -> list[frozenset[str]]:
     labelled = sorted(
-        {dimension for values in optima for labels, _ in values for dimension, _ in labels}
+        {
+            dimension
+            for values in optima
+            for labels, _ in values
+            for dimension, _ in labels
+            if dimension != _NODES
+        }
     )
     return [
         frozenset(chosen)

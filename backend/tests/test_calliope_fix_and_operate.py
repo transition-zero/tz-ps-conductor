@@ -253,6 +253,7 @@ def test_operate_is_refused_while_a_capacity_is_free() -> None:
         OPERATE,
         FIXED_CAPACITIES,
     )
+    assert "Plan with Fix optimal capacities ticked" in refused.value.reason.unmet_detail
 
 
 def test_operate_is_refused_while_storage_is_cyclic() -> None:
@@ -477,8 +478,78 @@ def test_a_ticked_plan_that_cannot_name_a_bound_keeps_its_results_fixes_none_and
     # Assert
     written = _written_by(run)
     assert written.has_results()
+    assert _read(written, "TechNode", "biogas@region1", "flow_cap[carriers=gas]") > 0
     assert _read(written, "TechNode", "biogas@region1", "flow_cap_min") is None
     assert _read_title(run) == "Plan run of v1"
     (warning,) = run.warnings
     assert warning.type == "capacities-not-fixed"
     assert "'turbine'" in warning.detail
+
+
+def _build_node_bound_network() -> Network:
+    """Each Node holds flow_cap_max, and every capacity costs, so the plan builds the gas
+    plant, the line and the demand each at the demand's 1000."""
+    network = Network(name="baseline", framework=tz_ps_calliope.FRAMEWORK_NAME)
+    network.timesteps = _TIMESTEPS[:4]
+    invested = {
+        "lifetime": 25.0,
+        "cost_flow_cap[costs=monetary]": 1.0,
+        "cost_interest_rate[costs=monetary]": 0.1,
+    }
+    components: tuple[dict[str, Any], ...] = (
+        {"component_type": "Global", "name": "global"},
+        {"component_type": "Node", "name": "region1", "flow_cap_max": 5000.0},
+        {"component_type": "Node", "name": "region2", "flow_cap_max": 5000.0},
+        {
+            "component_type": "Tech",
+            "name": "ccgt",
+            "base_tech": "supply",
+            "carrier_out[carriers=power]": True,
+            "cost_flow_out[costs=monetary]": 0.02,
+            **invested,
+        },
+        {
+            "component_type": "Tech",
+            "name": "demand_power",
+            "base_tech": "demand",
+            "carrier_in[carriers=power]": True,
+            **invested,
+        },
+        {
+            "component_type": "Tech",
+            "name": "ac",
+            "base_tech": "transmission",
+            "carrier_in[carriers=power]": True,
+            "carrier_out[carriers=power]": True,
+            "link_from": "region1",
+            "link_to": "region2",
+            **invested,
+        },
+        {"component_type": "TechNode", "name": "ccgt@region1", "tech": "ccgt", "node": "region1"},
+        {
+            "component_type": "TechNode",
+            "name": "demand_power@region2",
+            "tech": "demand_power",
+            "node": "region2",
+            "sink_use_equals": [1000.0] * 4,
+        },
+    )
+    for component in components:
+        body = dict(component)
+        network.add_component(body.pop("component_type"), body.pop("name"), **body)
+    return network
+
+
+def test_a_ticked_plan_fixes_a_bound_its_nodes_hold_on_the_nodes_and_operate_runs() -> None:
+    # Arrange
+    network = _save(_build_node_bound_network())
+
+    # Act
+    planned = _written_by(_succeed(network.solve(params={FIX_CAPACITIES: True})))
+
+    # Assert
+    for node in ("region1", "region2"):
+        assert _read(planned, "Node", node, "flow_cap_max") == pytest.approx(1000.0)
+    assert _read(planned, "TechNode", "ccgt@region1", "flow_cap_max") is None
+    run = _succeed(planned.solve(method=OPERATE, params={"window": "2h", "horizon": "2h"}))
+    assert isinstance(run.objective, float)
