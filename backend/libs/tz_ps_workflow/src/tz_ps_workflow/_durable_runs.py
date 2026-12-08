@@ -11,8 +11,8 @@ from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder
 from tz_ps_workflow._engine import (
     EngineModule,
     EngineRun,
+    add_run_in_this_process,
     run_to_end,
-    set_run_in_this_process,
     start_runs_in_this_process,
     stop_runs_in_this_process,
     validate_the_run_is_not_stopping,
@@ -49,7 +49,7 @@ class WorkflowEngine:
     def run(self, run_id: str, recorder: StepRecorder) -> None:
         """Held for the whole call, so a stop of this process reaches a run whose stored code
         it has not loaded yet."""
-        with set_run_in_this_process(run_id):
+        with add_run_in_this_process(run_id):
             record = _read_record(self._store, run_id)
             if not record.status.is_terminal:
                 self._run_from_record(record, recorder)
@@ -63,7 +63,7 @@ class WorkflowEngine:
         except Exception as fault:
             # The stop's no-end rule comes first: a run this process stops that holds a
             # FAILED record has ended, and the next process leaves an ended run as it is.
-            validate_the_run_is_not_stopping(record.run_id)
+            validate_the_run_is_not_stopping()
             # An escape would leave the run queued or running for good.
             _record_fault(self._store, record, fault)
 

@@ -31,7 +31,7 @@ from tz_ps_workflow import steps
 from tz_ps_workflow._engine import (
     CurrentStep,
     RunCancelledError,
-    set_run_in_this_process,
+    add_run_in_this_process,
     stop_runs_in_this_process,
 )
 from tz_ps_workflow.steps import _solve_unless_cancelled
@@ -263,7 +263,7 @@ def test_a_solve_step_of_a_run_that_stops_leaves_its_step(
     runner = _StandInRunner()
 
     # Act
-    with set_run_in_this_process(_RUN):
+    with add_run_in_this_process(_RUN):
         assert stop_runs_in_this_process(_POLL_SECONDS) == [_RUN]
         with pytest.raises(WorkflowRunStoppedError):
             _wait(runner, is_cancel_requested=False)

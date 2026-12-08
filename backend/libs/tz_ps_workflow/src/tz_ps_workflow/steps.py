@@ -256,7 +256,6 @@ async def solve(
     current = get_current_step()
     handovers = build_solve_handovers(current)
     solve_params = await run_in_a_thread(
-        current.workflow_run_id,
         functools.partial(
             build_step_solve_params, current.solve_params, net.framework_name, params or {}
         ),
@@ -264,7 +263,6 @@ async def solve(
     run_id, outcome = await _run_solve(net, handovers, solve_params, current)
     try:
         result = await run_in_a_thread(
-            current.workflow_run_id,
             functools.partial(
                 _build_solve_result, run_id, outcome, handovers.target, on_infeasible
             ),
@@ -272,14 +270,12 @@ async def solve(
     except SolveFailedError:
         # Only a failed solve: a replay of any other error reads the target of a solve that ran.
         await run_in_a_thread(
-            current.workflow_run_id,
             functools.partial(discard_solve_handover, handovers.target, current.object_store),
         )
         raise
     finally:
         # A replay gets the same solve run through the idempotency key, so it needs no input.
         await run_in_a_thread(
-            current.workflow_run_id,
             functools.partial(discard_solve_handover, handovers.input, current.object_store),
         )
     return result
@@ -295,13 +291,10 @@ async def _run_solve(
         idempotency_key=handovers.idempotency_key,
     )
     try:
-        run = await run_in_a_thread(
-            current.workflow_run_id, functools.partial(submit, target=handovers.target)
-        )
+        run = await run_in_a_thread(functools.partial(submit, target=handovers.target))
     except IdempotencyConflictError:
         # A process from before a solve's target named run values submitted this step's run.
         run = await run_in_a_thread(
-            current.workflow_run_id,
             functools.partial(submit, target=handovers.target_without_run_values),
         )
     try:
@@ -311,7 +304,6 @@ async def _run_solve(
         # answers does: the runner's own cancel frees the objects under `handover/` alone,
         # and a cancelled job's publish writes no target.
         await run_in_a_thread(
-            current.workflow_run_id,
             functools.partial(discard_solve_handover, handovers.input, current.object_store),
         )
         raise
@@ -373,9 +365,7 @@ async def _solve_unless_cancelled(run: SolveRun, current: CurrentStep) -> None:
             if solving.done():
                 await solving
                 return
-            if not await run_in_a_thread(
-                current.workflow_run_id, functools.partial(_is_cancel_requested, current)
-            ):
+            if not await run_in_a_thread(functools.partial(_is_cancel_requested, current)):
                 continue
             await _cancel_the_solve(solving, run, current)
     finally:
@@ -408,7 +398,7 @@ async def _cancel_the_solve(
     A raise there would end the run as failed while its solve kept running."""
     step_key = current.step_key
     try:
-        await run_in_a_thread(current.workflow_run_id, run.cancel)
+        await run_in_a_thread(run.cancel)
     except (RunWritingResultsError, RunFinishedError) as refusal:
         logger.info("the run refused the cancel, so its result stands: %s", refusal)
         await solving

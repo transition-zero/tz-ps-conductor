@@ -514,6 +514,13 @@ This refines decision 29 of #956.
   time for such a run, and keeps its beat when the run outlives that wait, so the next process
   waits `takeover_seconds` for it, as it does after a crash.
 
+  The count covers every thread the engine starts, and the `@step` contract makes a step's own
+  thread work go through the public `run_in_a_thread`, which counts it too. A thread a step
+  starts by any other means is not counted, so the stop reports that run as stopped and the
+  next process replays its step while that thread still runs here. A step of this repository
+  starts no such thread, and a counting executor on the engine's loop would not catch one
+  either, because a step may start a thread without the loop.
+
   The beat answers for every workflow of the executor, not for its runs alone: the take-over
   recovers each PENDING workflow of an executor whose beat has gone. A solve, an import, an
   export and a figures backfill all outlive `DBOS.destroy()`, and this part stops none of them,
