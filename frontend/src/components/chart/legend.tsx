@@ -16,14 +16,14 @@ export const ChartLegend = memo(function ChartLegend({
 }: {
 	entries: readonly ChartEntry[];
 	pie: boolean;
-	/**
-	 * A pie's legend scrolls past this height; any other past three rows. Drawn whole, a
-	 * pie's legend scrolls only beside its plot, so it never sets the card's height.
-	 */
+	/** A pie's legend scrolls past this height; any other past three rows. */
 	maxHeight?: number;
 	/** Whether a dashed entry's swatch is a dash: true where its line is drawn dashed. */
 	dashes: boolean;
-	/** Every entry shows, wrapped, with no scroll of its own. */
+	/**
+	 * Every entry shows, wrapped, with no scroll of its own, except a pie's beside its
+	 * plot, which scrolls past `maxHeight` so it never sets the card's height.
+	 */
 	whole?: boolean;
 }) {
 	const { t, i18n } = useLingui();
