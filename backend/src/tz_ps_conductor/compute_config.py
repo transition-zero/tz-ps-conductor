@@ -81,6 +81,14 @@ class ComputeConfig(Config):
     The queries still spill, at a limit worked out from the visible memory, and
     ``solve_memory_fraction`` is ignored."""
 
+    tidy_up_pause_multiple: float = Field(default=1.0, ge=0.0)
+    """How long a tidy-up job's part waits after the work it did, as a multiple of the time
+    that work took. At 1.0 the job uses half of one core."""
+
+    tidy_up_seconds: float = Field(default=120.0, gt=0.0)
+    """How long one firing of a tidy-up job keeps taking parts. Below the five minutes
+    between firings, so one firing's parts do not queue in front of the next firing."""
+
     @model_validator(mode="after")
     def _validate_no_limit_without_a_solve_limit(self) -> ComputeConfig:
         if self.solve_memory_unlimited and self.solve_memory_limit_bytes is not None:

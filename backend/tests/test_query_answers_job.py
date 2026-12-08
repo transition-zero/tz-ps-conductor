@@ -4,10 +4,16 @@ is the work the job finds."""
 
 from __future__ import annotations
 
+import os
+import sys
+import threading
 from collections.abc import Sequence
 
 import pytest
+import tz_ps_models.query_answers as query_answers
 from tz_ps_models import TIME_KEY, NetworkKey, Panel, PanelQuery, TimeWindow, ViewContent
+from tz_ps_models.grouped_values import build_value_query
+from tz_ps_ports import UnknownScheduledJobError
 
 # Discovery is off in the test process, so without this import the framework is registered
 # only if another test imported it first.
@@ -16,7 +22,13 @@ from tz_ps_pypsa import PyPSAFramework  # noqa: F401
 from tz_ps_conductor.dependencies import get_series_staging_space, get_warehouse
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project, ProjectFactory
-from tz_ps_conductor.query_answers import MissingAnswer, QueryAnswers
+from tz_ps_conductor.query_answers import (
+    _LOWEST_PRIORITY,
+    QUERY_ANSWERS_JOB,
+    MissingAnswer,
+    QueryAnswers,
+    TidyUpPace,
+)
 from tz_ps_conductor.views import NetworkViews
 
 FRAMEWORK = "pypsa"
@@ -48,8 +60,15 @@ def _save_the_network_again(project: Project) -> None:
     project.save_network_version(network, title="a second version")
 
 
-def _build_job(projects: ProjectFactory) -> QueryAnswers:
-    return QueryAnswers(projects)
+_NO_TIME = 0.0
+
+
+def _sleep_nothing(seconds: float) -> None:
+    return None
+
+
+def _build_job(projects: ProjectFactory, pace: TidyUpPace | None = None) -> QueryAnswers:
+    return QueryAnswers(projects, TidyUpPace(sleep=_sleep_nothing) if pace is None else pace)
 
 
 def _panel(panel_id: str, expression: str) -> Panel:
@@ -200,3 +219,171 @@ def test_the_job_finds_a_panel_of_the_current_version_and_not_an_older_one(
     # Assert
     assert found is not None
     assert found.version_id == current
+
+
+def test_a_part_stores_the_answer_it_worked_out(projects: ProjectFactory) -> None:
+    # Arrange
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+    job = _build_job(projects)
+
+    # Act
+    assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is True
+
+    # Assert
+    job.clear_the_walk()
+    assert job.find_next_missing_answer() is None
+
+
+def test_a_request_for_that_panel_reads_the_answer_the_part_stored(
+    projects: ProjectFactory,
+) -> None:
+    """The one join a test must hold: the digest the job files an answer under is the digest
+    a request for the same saved panel reads. It is read here through the call the route
+    reads it through."""
+    # Arrange
+    panel = _panel("p1", DEMAND)
+    _save_a_view("Overview", [panel])
+    assert panel.query is not None
+
+    # Act
+    assert _build_job(projects).run_scheduled_job(QUERY_ANSWERS_JOB) is True
+
+    # Assert
+    project = projects.get(KEY.project)
+    planned = project.read_value_plan(KEY.name, build_value_query(panel.query))
+    assert project.find_stored_values(planned) is not None
+
+
+def test_a_part_answers_false_once_nothing_is_left(projects: ProjectFactory) -> None:
+    # Arrange
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+    job = _build_job(projects)
+    job.run_scheduled_job(QUERY_ANSWERS_JOB)
+
+    # Act, Assert
+    assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is False
+
+
+def test_a_part_answers_false_once_the_firing_has_spent_its_time(
+    projects: ProjectFactory,
+) -> None:
+    # Arrange
+    _save_a_view("Overview", [_panel("p1", DEMAND), _panel("p2", CAPACITY)])
+    job = _build_job(projects, TidyUpPace(firing_seconds=_NO_TIME, sleep=_sleep_nothing))
+
+    # Act, Assert
+    assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is False
+
+
+def test_a_part_pauses_for_a_multiple_of_the_time_the_panel_took(
+    projects: ProjectFactory,
+) -> None:
+    # Arrange
+    slept: list[float] = []
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+    job = _build_job(projects, TidyUpPace(pause_multiple=2.0, sleep=slept.append))
+
+    # Act
+    job.run_scheduled_job(QUERY_ANSWERS_JOB)
+
+    # Assert
+    assert len(slept) == 1
+    assert slept[0] > 0.0
+
+
+def test_a_part_of_an_unknown_name_is_refused(projects: ProjectFactory) -> None:
+    with pytest.raises(UnknownScheduledJobError):
+        _build_job(projects).run_scheduled_job("not-a-job")
+
+
+def test_a_panel_the_language_refuses_does_not_stop_the_job(projects: ProjectFactory) -> None:
+    # Arrange
+    _save_a_view("Overview", [_panel("p1", "nonsense("), _panel("p2", DEMAND)])
+    job = _build_job(projects)
+
+    # Act, Assert
+    assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is True
+    assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is True
+    assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is False
+
+
+def test_a_panel_the_language_refuses_is_not_tried_by_a_later_firing(
+    projects: ProjectFactory,
+) -> None:
+    """The refused panel is filed under its digest as tried, so a firing that walks the
+    networks again does not work it out a second time."""
+    # Arrange
+    _save_a_view("Overview", [_panel("p1", "nonsense(")])
+    job = _build_job(projects)
+    assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is True
+    job.clear_the_walk()
+
+    # Act, Assert
+    assert job.find_next_missing_answer() is None
+
+
+def test_a_part_runs_on_a_thread_of_its_own_and_not_the_caller_s(
+    projects: ProjectFactory,
+) -> None:
+    # Arrange
+    threads: list[int] = []
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+    job = _build_job(projects, TidyUpPace(sleep=_sleep_nothing, record_thread=threads.append))
+
+    # Act
+    job.run_scheduled_job(QUERY_ANSWERS_JOB)
+
+    # Assert
+    assert len(threads) == 1
+    assert threads[0] != threading.get_ident()
+
+
+def test_the_part_s_thread_asks_for_the_lowest_priority_on_linux(
+    projects: ProjectFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    asked: list[tuple[int, int, int]] = []
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(
+        os, "setpriority", lambda which, who, value: asked.append((which, who, value))
+    )
+    job = _build_job(projects, TidyUpPace(sleep=_sleep_nothing))
+
+    # Act
+    job.run_scheduled_job(QUERY_ANSWERS_JOB)
+
+    # Assert
+    assert asked == [(os.PRIO_PROCESS, 0, _LOWEST_PRIORITY)]
+
+
+def test_the_part_asks_for_no_priority_change_on_a_mac(
+    projects: ProjectFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a mac the call would move the whole process, which would slow every request."""
+    # Arrange
+    asked: list[object] = []
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(os, "setpriority", lambda *given: asked.append(given))
+    job = _build_job(projects, TidyUpPace(sleep=_sleep_nothing))
+
+    # Act
+    job.run_scheduled_job(QUERY_ANSWERS_JOB)
+
+    # Assert
+    assert asked == []
+
+
+def test_a_panel_whose_answer_is_too_large_is_not_tried_by_a_later_firing(
+    projects: ProjectFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+    monkeypatch.setattr(query_answers, "MAX_STORED_ANSWER_NUMBERS", 1)
+    job = _build_job(projects)
+    assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is True
+    job.clear_the_walk()
+
+    # Act, Assert
+    assert job.find_next_missing_answer() is None
