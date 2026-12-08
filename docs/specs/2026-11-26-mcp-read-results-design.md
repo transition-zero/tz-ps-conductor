@@ -183,7 +183,7 @@ The query returns every timestep of the selected rows, and the tool keeps the wi
 At 20 rows, 4 fields and 8,760 timesteps, that is 700,800 numbers in the server for one call.
 `only_binding=True` keeps only the timesteps at which a selected row binds, and `offset` then counts those timesteps.
 The response holds the timestep labels and indexes once, then one array for each row and field.
-A row with no stored bus reads its component's bus, as `RunValuesQuery` does.
+A row with no stored place reads its component's field of that key, as `RunValuesQuery` does. A framework with no `location_key` answers a null `location`.
 Each dual stays at its cell. The tools return no sum of duals as a shadow price.
 
 ### Response limits

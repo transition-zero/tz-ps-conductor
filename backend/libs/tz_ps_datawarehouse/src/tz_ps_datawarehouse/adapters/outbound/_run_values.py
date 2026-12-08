@@ -53,7 +53,7 @@ _RUN_VALUE_TYPES = {
 
 _IDENTITY_FIELDS = {COMPONENT_TYPE_KEY: ("component_type",), COMPONENT_KEY: ("name",)}
 
-_LOCATION = "bus"
+_BUS = "bus"
 
 
 def copy_run_values(source: StoredObject | Path | None, destination: Path) -> bool:
@@ -332,17 +332,17 @@ def _build_held_source(connection: duckdb.DuckDBPyConnection, path: Path) -> str
     """A file solved before rows carried a location reads as if each row's were NULL."""
     literal = encode_sql_literal(path.as_posix())
     (held,) = connection.execute(
-        "SELECT count(*) FROM parquet_schema(?) WHERE name = ?", [path.as_posix(), _LOCATION]
+        "SELECT count(*) FROM parquet_schema(?) WHERE name = ?", [path.as_posix(), _BUS]
     ).fetchone() or (0,)
     if held:
         return f"read_parquet({literal})"
-    return f"(SELECT *, NULL::VARCHAR AS {_LOCATION} FROM read_parquet({literal}))"
+    return f"(SELECT *, NULL::VARCHAR AS {_BUS} FROM read_parquet({literal}))"
 
 
 def _read_key_column(key: str, columns: Mapping[str, str], location_key: str | None) -> str:
     component_column = f"{_COMPONENTS}.{columns[key]}"
     if key == location_key:
-        return f"coalesce(held.{_LOCATION}, {component_column})"
+        return f"coalesce(held.{_BUS}, {component_column})"
     return component_column
 
 
