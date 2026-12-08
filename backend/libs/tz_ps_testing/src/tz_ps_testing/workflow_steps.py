@@ -182,6 +182,27 @@ def append_solve_result(result: SolveResult, path: str) -> None:
         kept.write(json.dumps(line) + "\n")
 
 
+@step(name="testing.append_component_values", version=1)
+def append_component_values(
+    result: SolveResult, path: str, component_type: str, name: str, attributes: list[str]
+) -> None:
+    """Appends one JSON line of each attribute's values, a constant as one value, as the
+    solved network holds them, or None where it holds none."""
+    component = result.network.find_component(component_type, name)
+    assert component is not None, f"no {component_type} {name!r}"
+    series = {parameter.attribute: parameter.values for parameter in component.parameters}
+    line = {
+        attribute: [float(component.metadata[attribute])]
+        if attribute in component.metadata
+        else None
+        if attribute not in series
+        else [float(value) for value in series[attribute]]
+        for attribute in attributes
+    }
+    with Path(path).open("a", encoding="utf-8") as kept:
+        kept.write(json.dumps(line) + "\n")
+
+
 def _build_network_summary(model: NetworkModel) -> dict[str, object]:
     return {"status": model.status.value, "objective": model.metadata.get(OBJECTIVE)}
 

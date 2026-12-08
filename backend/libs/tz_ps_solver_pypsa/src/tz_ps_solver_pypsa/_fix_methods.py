@@ -1,17 +1,26 @@
-"""PyPSA's fix methods: the inputs they change, written into the output handover."""
+"""PyPSA's fixes of a solve's optimum: the inputs they change, written into the output
+handover by a fix method of their own, or beside the results of the optimise that ticked
+them."""
 
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
 from pandas import DataFrame
-from tz_ps_models import ComponentType, LogLine, LogSource, NetworkModel, Parameter
+from tz_ps_models import (
+    ComponentType,
+    LogLine,
+    LogSource,
+    NetworkModel,
+    Parameter,
+    build_fix_applied_key,
+)
 from tz_ps_models.parameter import ValueKind
 from tz_ps_ports import SolveLimits, SolveRequest
-from tz_ps_pypsa.methods import FIX_OPTIMAL_CAPACITIES, FIX_OPTIMAL_DISPATCH
+from tz_ps_pypsa.solve_options import FIX_OPTIMAL_CAPACITIES, FIX_OPTIMAL_DISPATCH
 from tz_ps_solver_support import (
     SolvedFrame,
     SolvedNetwork,
@@ -21,52 +30,90 @@ from tz_ps_solver_support import (
 )
 
 from tz_ps_solver_pypsa._input_handover import read_input_handover
-from tz_ps_solver_pypsa.statics import build_component_types_by_name
+from tz_ps_solver_pypsa.statics import FixedInputs, build_component_types_by_name
 
 if TYPE_CHECKING:
     import pypsa
 
-_FIXES: Final[Mapping[str, Callable[[pypsa.Network], None]]] = {
-    FIX_OPTIMAL_CAPACITIES: lambda network: network.optimize.fix_optimal_capacities(),
-    FIX_OPTIMAL_DISPATCH: lambda network: network.optimize.fix_optimal_dispatch(),
+
+def _set_capacities_to_optimum(network: pypsa.Network) -> None:
+    network.optimize.fix_optimal_capacities()
+
+
+def _set_dispatch_to_optimum(network: pypsa.Network) -> None:
+    network.optimize.fix_optimal_dispatch()
+    # PyPSA sets a Process's p_set to p0, its flow at bus0, but a power flow reads p_set as
+    # the activity and multiplies it by each port's rate.
+    processes = network.components["Process"]
+    processes.dynamic.p_set = processes.dynamic.p
+
+
+_FIXES: Final[Mapping[str, tuple[Callable[[pypsa.Network], None], str]]] = {
+    FIX_OPTIMAL_CAPACITIES: (_set_capacities_to_optimum, "capacities"),
+    FIX_OPTIMAL_DISPATCH: (_set_dispatch_to_optimum, "dispatch"),
 }
+"""Each fix, in the order they apply, and the noun its record names."""
 
 
 def is_fix_method(method: str) -> bool:
     return method in _FIXES
 
 
+def list_ticked_fixes(params: Mapping[str, object]) -> tuple[str, ...]:
+    return tuple(name for name in _FIXES if params.get(name) is True)
+
+
 def solve_fix(request: SolveRequest, limits: SolveLimits | None) -> None:
     """The handover holds only the inputs the fix changed, because the warehouse lays them
     over the parent version."""
-    request.log.write(
-        [
-            LogLine(
-                at=datetime.now(UTC),
-                source=LogSource.CONDUCTOR,
-                text=f"Running {request.method}()",
-            )
-        ]
-    )
+    write_fix_log(request, (request.method,))
     read = read_input_handover(request.input_handover, limits)
-    declared_types = build_component_types_by_name(read.model)
-    statics = {name: read.network.components[name].static.copy() for name in declared_types}
-    # PyPSA's fixes assign a new frame rather than writing into the one held, so a frame
-    # that is not the one held before is a frame the fix wrote.
-    dynamics = {name: dict(read.network.components[name].dynamic) for name in declared_types}
-    _FIXES[request.method](read.network)
+    fixed = update_with_fixes(read.model, read.network, (request.method,))
     solved = SolvedNetwork(
         document=build_output_document(
             framework_name=read.model.framework_name,
             metadata={},
             timesteps=[str(snapshot) for snapshot in read.network.snapshots],
-            parameters=_iterate_changed_constants(
-                read.model, declared_types, statics, read.network
-            ),
+            parameters=fixed.parameters,
         ),
-        frames=tuple(_iterate_changed_frames(declared_types, dynamics, read.network)),
+        frames=fixed.frames,
     )
     write_output_handover(request.output_handover, solved, limits)
+
+
+def write_fix_log(request: SolveRequest, fixes: Collection[str]) -> None:
+    request.log.write(
+        [
+            LogLine(at=datetime.now(UTC), source=LogSource.CONDUCTOR, text=f"Running {name}()")
+            for name in fixes
+        ]
+    )
+
+
+def update_with_fixes(
+    model: NetworkModel, network: pypsa.Network, fixes: Collection[str]
+) -> FixedInputs:
+    """Each fix of ``fixes`` changes ``network`` in place, in PyPSA's order, and answers
+    only the inputs it changed: a fix that changed none has no record."""
+    declared_types = build_component_types_by_name(model)
+    parameters: list[SolvedParameter] = []
+    frames: list[SolvedFrame] = []
+    records: dict[str, str] = {}
+    for option, (fix, noun) in _FIXES.items():
+        if option not in fixes:
+            continue
+        statics = {name: network.components[name].static.copy() for name in declared_types}
+        # PyPSA's fixes assign a new frame rather than writing into the one held, so a frame
+        # that is not the one held before is a frame the fix wrote.
+        dynamics = {name: dict(network.components[name].dynamic) for name in declared_types}
+        fix(network)
+        changed = tuple(_iterate_changed_constants(model, declared_types, statics, network))
+        written = tuple(_iterate_changed_frames(declared_types, dynamics, network))
+        if changed or written:
+            records[build_fix_applied_key(option)] = noun
+        parameters.extend(changed)
+        frames.extend(written)
+    return FixedInputs(tuple(parameters), tuple(frames), records)
 
 
 def _is_input(component_type: ComponentType, attribute: str) -> bool:

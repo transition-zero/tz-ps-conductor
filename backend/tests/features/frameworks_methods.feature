@@ -16,14 +16,23 @@ Feature: The methods a run of a network may take
       | fix_optimal_dispatch   |
     And method "optimize" is labelled "Optimize", needs nothing, writes "results" and has an objective
 
-  Scenario: PyPSA's fix methods need results, write inputs, have no objective and take no options
+  Scenario: PyPSA's fix methods need results, write inputs, have no objective, take no options and are not offered
     Given a running API against an empty warehouse
     When the methods of framework "pypsa" are read asking for descriptions
     Then the API answers 200
     And method "fix_optimal_capacities" is labelled "Fix optimal capacities", needs "has_results", writes "inputs", has no objective and takes no options
     And method "fix_optimal_capacities" is described as "Each extendable capacity takes the optimum that run found, and stops being extendable, on a new version with no results."
+    And method "fix_optimal_capacities" is not offered
     And method "fix_optimal_dispatch" is labelled "Fix optimal dispatch", needs "has_results", writes "inputs", has no objective and takes no options
     And method "fix_optimal_dispatch" is described as "Each set-point takes the dispatch that run found, on a new version with no results, ready for a power flow."
+    And method "fix_optimal_dispatch" is not offered
+
+  Scenario: PyPSA's optimize is offered with the fixes after the solve, which write inputs, and power flow is offered with none
+    Given a running API against an empty warehouse
+    When the methods of framework "pypsa" are read
+    Then the API answers 200
+    And method "optimize" is offered, and its options that write inputs are fix_optimal_capacities and fix_optimal_dispatch, each a boolean defaulting to false under the group "after-solve" labelled "After the solve"
+    And method "pf" is offered, and none of its options writes inputs
 
   Scenario: PyPSA's power flow needs nothing, writes results, has no objective and takes its own options
     Given a running API against an empty warehouse
@@ -56,11 +65,11 @@ Feature: The methods a run of a network may take
     And method "operate" offers the options backend, solver_options, zero_threshold, postprocessing_active, window and horizon
     And method "operate" is described as "Finds the dispatch that meets demand at the least operating cost with the capacities as they are fixed, one rolling window at a time, and writes the results onto a new version."
 
-  Scenario: PyPSA's optimize splits its options between HiGHS and PyPSA, and power flow's are one group
+  Scenario: PyPSA's optimize splits its options between HiGHS, PyPSA and after the solve, and power flow's are one group
     Given a running API against an empty warehouse
     When the methods of framework "pypsa" are read
     Then the API answers 200
-    And method "optimize" lists its options under the groups "highs" labelled "HiGHS" and "pypsa" labelled "PyPSA"
+    And method "optimize" lists its options under the groups "highs" labelled "HiGHS", "pypsa" labelled "PyPSA" and "after-solve" labelled "After the solve"
     And method "pf" lists every option under the group "pypsa" labelled "PyPSA"
 
   @calliope

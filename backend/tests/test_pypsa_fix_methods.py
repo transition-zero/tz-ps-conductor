@@ -152,7 +152,7 @@ def test_a_fix_is_refused_on_a_version_holding_no_results(network: Network, meth
     )
 
 
-def test_the_fix_methods_are_listed_needing_results_and_writing_inputs() -> None:
+def test_the_fix_methods_are_listed_needing_results_writing_inputs_and_not_offered() -> None:
     # Act
     methods = {method.name: method for method in get_runner().list_methods("pypsa")}
 
@@ -165,3 +165,4 @@ def test_the_fix_methods_are_listed_needing_results_and_writing_inputs() -> None
         assert method.has_objective is False
         assert method.options.options == ()
         assert method.description
+        assert method.is_offered is False

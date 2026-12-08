@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from tz_ps_models import ComponentModel, NetworkModel, PanelQuery, ViewPreset
+from tz_ps_models import ComponentModel, NetworkModel, PanelQuery, RunMethod, ViewPreset
 from tz_ps_models.component import (
     ComponentType,
     ComponentTypeDisplay,
@@ -341,6 +341,33 @@ def test_owns_component_type_instance_method_mismatch() -> None:
 # ---------------------------------------------------------------------------
 # Framework.version / Framework.revision
 # ---------------------------------------------------------------------------
+
+
+class _FrameworkWithMethods(MockFramework):
+    def __init__(self, methods: tuple[RunMethod, ...]) -> None:
+        super().__init__("stub")
+        self._methods = methods
+
+    @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        return self._methods
+
+
+def test_the_default_method_is_the_first_the_framework_offers() -> None:
+    # Arrange
+    framework = _FrameworkWithMethods(
+        (
+            RunMethod(name="fix", label="Fix", description="Fixes it.", is_offered=False),
+            RunMethod(name="solve", label="Solve", description="Solves it."),
+            RunMethod(name="flow", label="Flow", description="Flows it."),
+        )
+    )
+
+    # Act
+    default = framework.default_method
+
+    # Assert
+    assert default == "solve"
 
 
 def test_a_framework_that_declares_no_version_reports_none() -> None:
