@@ -2059,8 +2059,8 @@ export const useQueryNetworkValues = <TError = ErrorType<Error>,
  * whatever `If-Match` says. A network holding no series is sliced the same way.
  *
  * Each snapshot weighting keeps the value of each kept snapshot. `warnings`
- * says what the version answered holds that a solve may not expect, such as
- * investment costs charged for part of a year (`part-year-investment`).
+ * says what the version answered holds that a solve may not expect, such as, on
+ * PyPSA, investment costs charged for part of a year (`part-year-investment`).
  * @summary Keep some of a network's timesteps, cutting every series to them.
  */
 export const sliceNetworkTimesteps = async (project: string,
@@ -2124,8 +2124,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * whatever `If-Match` says. A network holding no series is sliced the same way.
  *
  * Each snapshot weighting keeps the value of each kept snapshot. `warnings`
- * says what the version answered holds that a solve may not expect, such as
- * investment costs charged for part of a year (`part-year-investment`).
+ * says what the version answered holds that a solve may not expect, such as, on
+ * PyPSA, investment costs charged for part of a year (`part-year-investment`).
  * @summary Keep some of a network's timesteps, cutting every series to them.
  */
 export const useSliceNetworkTimesteps = <TError = ErrorType<Error>,

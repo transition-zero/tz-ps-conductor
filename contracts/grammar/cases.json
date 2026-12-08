@@ -1604,7 +1604,7 @@
         "refusal": {
           "position": 24,
           "end": 25,
-          "message": "This compares an energy with a power. A measure over time, such as `supply`, counts the hours each snapshot stands for, and an attribute over time does not."
+          "message": "This compares an energy with a power. A measure over time, such as `supply`, is read as an energy, and an attribute over time as a power."
         }
       },
       {
@@ -1647,7 +1647,7 @@
         "refusal": {
           "position": 4,
           "end": 67,
-          "message": "`where` chooses between an energy and a power. A measure over time, such as `supply`, counts the hours each snapshot stands for, and an attribute over time does not."
+          "message": "`where` chooses between an energy and a power. A measure over time, such as `supply`, is read as an energy, and an attribute over time as a power."
         }
       },
       {
@@ -1777,7 +1777,7 @@
         "refusal": {
           "position": 6,
           "end": 24,
-          "message": "`where` takes a condition, a comparison such as `2 > 1`."
+          "message": "`where` takes a condition, such as a comparison of two values with `>` or `<=`."
         }
       },
       {
@@ -1785,7 +1785,7 @@
         "refusal": {
           "position": 33,
           "end": 51,
-          "message": "`and` takes a condition, a comparison such as `2 > 1`."
+          "message": "`and` takes a condition, such as a comparison of two values with `>` or `<=`."
         }
       },
       {
@@ -1793,7 +1793,7 @@
         "refusal": {
           "position": 10,
           "end": 28,
-          "message": "`not` takes a condition, a comparison such as `2 > 1`."
+          "message": "`not` takes a condition, such as a comparison of two values with `>` or `<=`."
         }
       },
       {
@@ -1849,7 +1849,7 @@
         "refusal": {
           "position": 18,
           "end": 19,
-          "message": "This adds an energy to a power. A measure over time, such as `supply`, counts the hours each snapshot stands for, and an attribute over time does not."
+          "message": "This adds an energy to a power. A measure over time, such as `supply`, is read as an energy, and an attribute over time as a power."
         }
       },
       {
@@ -1857,7 +1857,7 @@
         "refusal": {
           "position": 0,
           "end": 42,
-          "message": "`sum` over time takes a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
+          "message": "`sum` over time takes a power or an energy. This value multiplies one energy by another, or divides by an energy."
         }
       },
       {
@@ -1872,7 +1872,7 @@
         "refusal": {
           "position": 0,
           "end": 37,
-          "message": "A value over time must be a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
+          "message": "A value over time must be a power or an energy. This value multiplies one energy by another, or divides by an energy."
         }
       },
       {
@@ -1880,7 +1880,7 @@
         "refusal": {
           "position": 0,
           "end": 31,
-          "message": "A value over time must be a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
+          "message": "A value over time must be a power or an energy. This value multiplies one energy by another, or divides by an energy."
         }
       },
       {
@@ -1888,7 +1888,7 @@
         "refusal": {
           "position": 0,
           "end": 59,
-          "message": "A value over time must be a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
+          "message": "A value over time must be a power or an energy. This value multiplies one energy by another, or divides by an energy."
         }
       },
       {

@@ -54,6 +54,6 @@
  */
 
 /**
- * A numeric field that can also carry an unbounded or unset sentinel. A plain JSON number is used for a concrete value; the strings "Infinity" / "-Infinity" express an unbounded upper/lower limit, and "NaN" expresses "unset" -- null is reserved for genuinely absent fields elsewhere in the contract, not for "no limit" or "not set" on an ExtendedFloat field.
+ * A number that may be infinite or NaN. A finite value is a JSON number, and any other is the string "Infinity", "-Infinity" or "NaN". On a component's field an infinity means no limit and "NaN" means unset; null is kept for fields that are absent.
  */
 export type ExtendedFloat = number | 'Infinity' | '-Infinity' | 'NaN';

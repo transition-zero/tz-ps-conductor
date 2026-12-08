@@ -143,8 +143,6 @@ class VersionValues:
 
     @property
     def objective(self) -> float | None:
-        """The stored objective plus the constant a run that sets
-        ``include_objective_constant`` holds apart, so the whole objective either way."""
         objective = _as_number(self._metadata.get(OBJECTIVE))
         if objective is None:
             return None

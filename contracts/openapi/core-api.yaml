@@ -756,8 +756,8 @@ components:
             What the version answered holds that a solve may not expect.
             On PyPSA, `part-year-investment`, located at `snapshot_weightings.objective`: the
             objective weighting sums to less than a year's 8760 hours while a
-            component holds an `overnight_cost`, so a solve charges that cost for
-            those hours only.
+            component holds an `overnight_cost`, so a solve that charges that cost
+            charges it for those hours only.
 
     NetworkSeriesWrite:
       type: object
@@ -2795,10 +2795,11 @@ components:
         offset: {type: integer}
 
     ExtendedFloat:
-      description: A numeric field that can also carry an unbounded or unset sentinel. A plain
-        JSON number is used for a concrete value; the strings "Infinity" / "-Infinity" express
-        an unbounded upper/lower limit, and "NaN" expresses "unset" -- null
-        is reserved for genuinely absent fields elsewhere in the contract, not for "no limit" or "not set" on an ExtendedFloat field.
+      description: >-
+        A number that may be infinite or NaN. A finite value is a JSON number, and
+        any other is the string "Infinity", "-Infinity" or "NaN". On a component's
+        field an infinity means no limit and "NaN" means unset; null is kept for
+        fields that are absent.
       oneOf:
       - type: number
       - type: string
@@ -3020,11 +3021,11 @@ components:
             write created, changed or renamed, and those that name a
             component the write deleted. One an earlier version already held
             is not listed again.
-            A component the write created or changed that sets a capacity or a
-            bound on one below zero (on PyPSA, `p_nom`, `s_nom`, `e_nom` and their `_min`,
-            `_max`, `_set` and `_mod`, and a carrier's `max_growth`) is listed
-            as `negative-capacity`, located at the attribute. The value is saved
-            as sent.
+            On PyPSA, a component the write created or changed that sets a
+            capacity or a bound on one below zero (`p_nom`, `s_nom`, `e_nom` and
+            their `_min`, `_max`, `_set` and `_mod`, and a carrier's
+            `max_growth`) is listed as `negative-capacity`, located at the
+            attribute. The value is saved as sent.
         removed:
           type: array
           items: {$ref: '#/components/schemas/RemovedComponent'}
@@ -3140,9 +3141,9 @@ components:
           items: {$ref: '#/components/schemas/WriteWarning'}
           description: >-
             The network's advisory references that name nothing, as a single
-            component write lists them, and each capacity or bound on one below
-            zero of a component the batch created or changed and kept, as
-            `negative-capacity`.
+            component write lists them, and, on PyPSA, each capacity or bound on
+            one below zero of a component the batch created or changed and kept,
+            as `negative-capacity`.
         removed:
           type: array
           items: {$ref: '#/components/schemas/RemovedComponent'}
@@ -5367,9 +5368,8 @@ components:
         unit:
           type: string
           description: >-
-            The run's framework's unit for the measure: `MW`, `MWh` or `currency`
-            on PyPSA, and `power`, `energy` or `cost` on Calliope. Calliope fixes
-            no units. The server never converts the values.
+            The unit the run's framework declares for the measure, such as PyPSA's
+            `MWh` or Calliope's `energy`. The server never converts the values.
         dimensions:
           type: array
           items:
@@ -7257,8 +7257,8 @@ paths:
         whatever `If-Match` says. A network holding no series is sliced the same way.
 
         Each snapshot weighting keeps the value of each kept snapshot. `warnings`
-        says what the version answered holds that a solve may not expect, such as
-        investment costs charged for part of a year (`part-year-investment`).
+        says what the version answered holds that a solve may not expect, such as, on
+        PyPSA, investment costs charged for part of a year (`part-year-investment`).
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -9665,7 +9665,7 @@ paths:
       description: |
         In the order the framework declares them. A run chooses among them in
         `solve_params` (create_run); an option left out takes its `default`. A choice
-        that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
+        that depends on the machine, such as the solver,
         offers only what this deployment can solve with.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
