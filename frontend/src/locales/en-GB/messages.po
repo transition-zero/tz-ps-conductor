@@ -3363,14 +3363,16 @@ msgstr "Command palette"
 msgid "Compare"
 msgstr "Compare"
 
+#. placeholder {0}: i18n.number(based.version_number)
 #: src/features/history/compare-versions.tsx
-msgid "Compare · Draft"
-msgstr "Compare · Draft"
+msgid "Compare Draft with v{0}"
+msgstr "Compare Draft with v{0}"
 
 #. placeholder {0}: i18n.number(compared.version_number)
+#. placeholder {1}: i18n.number(based.version_number)
 #: src/features/history/compare-versions.tsx
-msgid "Compare · v{0}"
-msgstr "Compare · v{0}"
+msgid "Compare v{0} with v{1}"
+msgstr "Compare v{0} with v{1}"
 
 #: src/features/history/compare-versions.tsx
 #: src/features/shell/network-menu.tsx
@@ -10303,10 +10305,6 @@ msgstr "Updated {updated}"
 #: src/features/statistics/custom-statistic-panel.tsx
 msgid "Updates as you type"
 msgstr "Updates as you type"
-
-#: src/features/statistics/use-built-in-statistics.ts
-msgid "Updating the table…"
-msgstr "Updating the table…"
 
 #: src/features/components/components-page.tsx
 msgid "Updating…"
