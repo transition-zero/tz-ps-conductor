@@ -101,23 +101,13 @@ class VersionFiles:
 def read_expression_aggregate(
     plan: AggregatePlan, document: Mapping[str, Any], files: VersionFiles, limits: DuckdbLimits
 ) -> AggregateAnswer:
-    with _open_connection(limits) as connection:
-        return read_expression_aggregate_in(connection, plan, document, files)
-
-
-def read_expression_aggregate_in(
-    connection: duckdb.DuckDBPyConnection,
-    plan: AggregatePlan,
-    document: Mapping[str, Any],
-    files: VersionFiles,
-) -> AggregateAnswer:
-    """Every table and view this makes is temporary, so two cursors of one database each
-    read their own. A check of the files that outgrows the memory cap is refused as the
-    statement itself is, as AggregateOutOfMemoryError."""
+    """A check of the files that outgrows the memory cap is refused as the statement itself
+    is, as AggregateOutOfMemoryError."""
     import duckdb
 
     try:
-        return _read_aggregate_in(connection, plan, document, files)
+        with _open_connection(limits) as connection:
+            return _read_aggregate_in(connection, plan, document, files)
     except duckdb.OutOfMemoryException as error:
         raise AggregateOutOfMemoryError(str(error)) from error
 

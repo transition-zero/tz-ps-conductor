@@ -1,5 +1,5 @@
-"""Open DuckDB databases that formula reads of one version share, each with the files it
-reads: the mirror it found and checked, or the files it extracted from the commit.
+"""The files that formula reads of one version share: the mirror a read found and checked,
+or the files it extracted from the commit.
 
 `docs/specs/2026-12-07-read-catalog-design.md` is the design.
 """
@@ -10,7 +10,7 @@ import os
 import threading
 from collections import Counter, OrderedDict
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -22,13 +22,13 @@ from tz_ps_models import SeriesIdentity
 
 from tz_ps_datawarehouse.adapters.outbound._expression_answer import AggregateAnswer
 from tz_ps_datawarehouse.adapters.outbound._run_values import RUN_VALUES_FILE
-from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries, _open_connection
+from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggregates import (
     VersionFiles,
     build_wanted_series_lengths,
     holds_a_measure,
-    read_expression_aggregate_in,
+    read_expression_aggregate,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
     MirroredFiles,
@@ -37,7 +37,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import SERI
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
 READ_CATALOG_LIMIT = 2
-"""Each open catalog may hold up to the DuckDB memory cap in its buffers."""
+"""Each catalog on the commit path keeps the series files it extracted on disk until it stops."""
 
 _STAGING_PREFIX = "staging-"
 
@@ -58,12 +58,12 @@ class CatalogKey:
 
 
 class ReadCatalog:
-    """One open database over one version's files. On the mirror path the files are the
-    mirror's own, which a publish can replace, so a caller checks `is_current` before each
-    use. On the commit path the catalog extracts files into a scratch directory it owns.
+    """One version's files. On the mirror path the files are the mirror's own, which a
+    publish can replace, so a caller checks `is_current` before each use. On the commit path
+    the catalog extracts files into a scratch directory it owns.
 
-    Each read takes a cursor of its own, because a DuckDB connection is not safe across
-    threads.
+    Each read opens a database of its own: reads of one database share its memory cap, so
+    charts read at once refuse each other as too large.
     """
 
     def __init__(
@@ -82,10 +82,8 @@ class ReadCatalog:
         self._run_values: Path | None = None
         self._aggregates: Path | None = None
         self._has_read_aggregates = False
-        with ExitStack() as resources:
-            self.scratch = Path(resources.enter_context(TemporaryDirectory()))
-            self._connection = resources.enter_context(_open_connection(limits))
-            self._resources = resources.pop_all()
+        self._scratch_directory = TemporaryDirectory()
+        self.scratch = Path(self._scratch_directory.name)
 
     def is_current(self) -> bool:
         return self.mirrored is None or self.mirrored.is_still_published()
@@ -94,14 +92,10 @@ class ReadCatalog:
         self, plan: AggregatePlan, document: Mapping[str, Any]
     ) -> AggregateAnswer:
         files = self._extract_files(build_wanted_series_lengths(plan, document), plan)
-        cursor = self._connection.cursor()
-        try:
-            return read_expression_aggregate_in(cursor, plan, document, files)
-        finally:
-            cursor.close()
+        return read_expression_aggregate(plan, document, files, self._limits)
 
     def stop(self) -> None:
-        self._resources.close()
+        self._scratch_directory.cleanup()
 
     def _extract_files(
         self, wanted: Mapping[SeriesIdentity, int], plan: AggregatePlan

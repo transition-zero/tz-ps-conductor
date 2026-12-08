@@ -20,8 +20,8 @@ marker again after the read, around an aggregate of about 0.7 s.
 
 ## Decisions
 
-1. **What a catalog is.** One open in-memory DuckDB database for one version, with the
-   files that a read of that version opens (`_read_catalogs.ReadCatalog`):
+1. **What a catalog is.** The files that a read of one version opens
+   (`_read_catalogs.ReadCatalog`). It holds no DuckDB database. It holds:
    - On the mirror path, the `MirroredFiles` that were found and checked: the mirror's
      series directory, its aggregates file, the commit's file list and the partitions the
      mirror's document names. A catalog keeps no parsed document. Each read takes the
@@ -43,12 +43,12 @@ marker again after the read, around an aggregate of about 0.7 s.
    run values blob under a ref beside the commit, so the blob sha changes and the key
    changes with it. Thus each key names a fixed set of files.
 4. **Bound.** At most `READ_CATALOG_LIMIT` (2) catalogs. A third catalog stops the least
-   recently used one. Each catalog keeps the DuckDB memory cap of the storage config
-   (`storage.duckdb_memory_limit_bytes`).
+   recently used one. The bound limits the disk that the extracted files of the commit
+   path use.
 5. **Close.** A catalog that is taken out of the collection stops when the last read that
-   holds it ends. Its stop closes the database, removes its spill directory and removes its
-   scratch directory. The collection does the stop outside its lock, because the removal of
-   a large scratch directory takes time that no other read must wait for.
+   holds it ends. Its stop removes its scratch directory. The collection does the stop
+   outside its lock, because the removal of a large scratch directory takes time that no
+   other read must wait for.
 6. **A republished mirror.** The mirror's files are not fixed: a publish writes a new
    series directory and removes the old one. Before each use, the collection asks the
    catalog `is_current`, which is `MirroredFiles.is_still_published`. If the answer is no,
@@ -61,14 +61,16 @@ marker again after the read, around an aggregate of about 0.7 s.
 8. **A save.** A save needs no eviction for correctness. A save makes a new commit, and
    thus a new key. The old catalog still names the old commit's files, which are still
    correct for the old version. The bound removes it later.
-9. **Concurrency.** A DuckDB connection is not safe across threads. Each read takes its own
-   `cursor()` of the catalog's connection and closes it after the read. Every table and
-   view that a read makes is `TEMP`, so it is local to that cursor, and two reads at the
-   same time cannot see the tables of each other. A lock in each catalog serialises the
-   extraction of files. The collection's lock protects the map of catalogs and the count
-   of reads that hold each catalog. The collection builds a catalog outside its lock. If
-   two reads build a catalog for the same key at the same time, the collection keeps the
-   first and stops the second.
+9. **Concurrency.** Each read opens a DuckDB database of its own, with the limits of the
+   storage config (`storage.duckdb_memory_limit_bytes`), and closes it after the read. All
+   cursors of one database share one memory cap. Up to six charts of a dashboard read at
+   once, and `ReadBudget` reserves a full cap for each read. A review measured six reads of
+   one formula over two hourly series (200 generators, 8,760 snapshots) on one shared
+   database: 5 of 6 were refused as `query-too-large` in each round. With a database for
+   each read, 6 of 6 answered. A lock in each catalog serialises the extraction of files.
+   The collection's lock protects the map of catalogs and the count of reads that hold each
+   catalog. The collection builds a catalog outside its lock. If two reads build a catalog
+   for the same key at the same time, the collection keeps the first and stops the second.
 10. **The mirror marker is read through the warehouse's `GitReader`.** The warehouse's
     `MirrorReads` reads it, for all four mirror reads of the git warehouse. Before, each
     check started two `git` processes. Now it is one request to the long-lived reader
@@ -77,26 +79,26 @@ marker again after the read, around an aggregate of about 0.7 s.
 
 ## What a catalog holds between reads, and what it does not
 
-A catalog holds the database instance, the checked mirror, the extracted files and the
-paths of the aggregates file and the run values file. A read still makes its own tables,
-because they depend on the plan.
+A catalog holds the checked mirror, the extracted files and the paths of the aggregates
+file and the run values file. A read still opens its own database and makes its own
+tables, because the tables depend on the plan.
 
-DuckDB's own caches did not make the aggregate faster. Measured on the network above, in
-one process, with five to ten reads of the "availability" card for each setting and run.
-Each cell gives the fastest read and the slowest median of all runs of that setting:
+A database shared between reads did not make the aggregate faster, and DuckDB's own
+caches did not either. Measured on the network above, in one process, with five to ten
+reads of the "availability" card for each setting and run. Each cell gives the fastest
+read and the slowest median of all runs of that setting:
 
 | Catalog setting | Aggregate | Load average |
 | --- | --- | --- |
 | `parquet_metadata_cache = true` | 1.57–3.20 s | 13 |
 | DuckDB defaults | 0.81–1.39 s | 13–24 |
 | `enable_external_file_cache = false` | 0.73–1.52 s | 13–26 |
-| A new connection for each read (before) | 0.88–1.33 s | 13–24 |
+| A new connection for each read (the rule now) | 0.88–1.33 s | 13–24 |
 
-The metadata cache made the aggregate about two times slower, so it is off. The other
-settings did not differ more than the noise of a machine at a load average of 15 to 24, so
-the catalog keeps DuckDB's defaults. For the same reason, the catalog holds no view over
-every partition file of the version: such a view would keep no data warm that a cache
-does not.
+The metadata cache made the aggregate about two times slower. The other settings, and a
+new connection for each read, did not differ more than the noise of a machine at a load
+average of 15 to 24. Thus a read opens a new database with DuckDB's defaults, and the
+catalog holds no view over every partition file of the version.
 
 ## What it saves
 
@@ -114,11 +116,11 @@ the plan and the document.
 
 ## Memory
 
-Two catalogs can each hold up to the memory cap in their buffers. A catalog's mirror
-document shares its parse with the record `MirrorRecordCache` keeps, which is 35.9 MiB for
-the 16.1 MiB of JSON of the benchmark network. Two reads of one version at the same time
-now share one cap, where before each read had a cap of its own. When their work together
-outgrows that cap, one of them is refused as `query-too-large`, though it would fit alone.
+Each read has a memory cap of its own, as before the catalog, so the memory that reads
+at the same time use is the sum of their caps, which `ReadBudget` bounds. A catalog holds
+no DuckDB buffers between reads. A catalog's mirror document shares its parse with the
+record `MirrorRecordCache` keeps, which is 35.9 MiB for the 16.1 MiB of JSON of the
+benchmark network.
 
 ## What this change leaves to a later part
 

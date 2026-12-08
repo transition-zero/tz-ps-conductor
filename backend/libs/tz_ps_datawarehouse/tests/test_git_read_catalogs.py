@@ -28,6 +28,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_w
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
 )
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
 from tz_ps_expressions import parse_derived_value
 from tz_ps_models import (
@@ -62,22 +63,23 @@ _FRAMEWORK = PyPSAFramework()
 _ROUNDS = 20
 """Enough reads at once in each thread that two of them overlap on any machine."""
 
+_SERIES_ATTRIBUTES = frozenset({"p_max_pu", "p_min_pu"})
 
+
+@dataclass(frozen=True)
 class _Facts:
+    timestep_count: int = TIMESTEPS
+    generators: tuple[str, ...] = GENERATORS
     first_timestep = 0
     objective = None
     energy_weighting_name = None
-
-    @property
-    def timestep_count(self) -> int:
-        return TIMESTEPS
 
     @property
     def framework(self) -> Framework:
         return _FRAMEWORK
 
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
-        if (component_type, attribute) == ("Generator", "p_max_pu"):
+        if component_type == "Generator" and attribute in _SERIES_ATTRIBUTES:
             return AttributeFacts(AttributeKind.INPUT, True)
         return None
 
@@ -87,16 +89,16 @@ class _Facts:
     def list_matches(self, reference: Quantity | Selection) -> list[str]:
         named = next((held for held in reference.filters if held.key == "name"), None)
         if named is None:
-            return list(GENERATORS)
-        return [name for name in GENERATORS if name in named.values]
+            return list(self.generators)
+        return [name for name in self.generators if name in named.values]
 
     def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
-        return np.ones(TIMESTEPS)
+        return np.ones(self.timestep_count)
 
     def read_values(
         self, component_type: str, attribute: str, names: Sequence[str | None], is_over_time: bool
     ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
-        width = TIMESTEPS if is_over_time else 1
+        width = self.timestep_count if is_over_time else 1
         return np.zeros((len(names), width)), np.zeros((len(names), width), dtype=np.bool_)
 
     def read_references(
@@ -171,8 +173,8 @@ def _save_versions(warehouse: GitJsonNetworkWarehouse, count: int) -> list[Versi
     return saved
 
 
-def _build_plan(text: str) -> AggregatePlan:
-    plan = build_aggregate_plan(parse_derived_value(text), _Facts())
+def _build_plan(text: str, facts: _Facts | None = None) -> AggregatePlan:
+    plan = build_aggregate_plan(parse_derived_value(text), facts or _Facts())
     assert not isinstance(plan, UnsupportedPart), plan.reason
     return plan
 
@@ -376,3 +378,70 @@ def test_a_catalog_whose_check_raises_is_still_stopped_when_the_catalogs_stop() 
 
     # Assert
     assert catalog.is_stopped
+
+
+_HOURS = 8_760
+
+_HOURLY_FACTS = _Facts(_HOURS, tuple(f"g{index}" for index in range(40)))
+
+_SMALL_CAP = 128 * 1024 * 1024
+"""128 MiB: twice what one read of these two hourly series needs, too little for six."""
+
+_DASHBOARD_CHARTS = 6
+"""How many charts a dashboard reads at once."""
+
+_AVAILABLE, _FLOOR = 0.5, 0.25
+
+
+def _build_hourly_network() -> NetworkModel:
+    network = NetworkModel(
+        project_name=KEY.project,
+        name=KEY.name,
+        framework_name="pypsa",
+        timesteps=tuple(f"t{index}" for index in range(_HOURS)),
+    )
+    network.add_or_replace(ComponentModel(name="north", component_type="Bus"))
+    for name in _HOURLY_FACTS.generators:
+        fields: dict[str, Any] = {"name": name, "component_type": "Generator", "bus": "north"}
+        component = ComponentModel(**fields)
+        for attribute, value in (("p_max_pu", _AVAILABLE), ("p_min_pu", _FLOOR)):
+            component.set_parameter(
+                Parameter(attribute=attribute, values=(value,) * _HOURS),
+                capable=_SERIES_ATTRIBUTES,
+            )
+        network.add_or_replace(component)
+    return network
+
+
+def test_reads_of_two_hourly_series_of_one_version_at_once_each_answer(tmp_path: Path) -> None:
+    # Arrange
+    limits = DuckdbLimits(_SMALL_CAP, tmp_path / "duckdb-temp")
+    warehouse = GitJsonNetworkWarehouse(tmp_path, _HELD_APART, limits)
+    GitJsonProjectWarehouse(tmp_path, warehouse).create(ProjectModel(name=KEY.project))
+    warehouse.add(_build_hourly_network(), "create network")
+    plan = _build_plan("sum(Generator.p_max_pu * Generator.p_min_pu)", _HOURLY_FACTS)
+    # The first read opens the catalog, so the six reads below all take the same one.
+    warehouse.read_expression_aggregate(KEY, plan)
+    start = threading.Barrier(_DASHBOARD_CHARTS)
+    found: list[float | None] = []
+    failures: list[BaseException] = []
+
+    def _read_once() -> None:
+        start.wait()
+        try:
+            found.append(warehouse.read_expression_aggregate(KEY, plan).cells.read_one().value)
+        except BaseException as failure:  # noqa: BLE001 - the main thread reports it
+            failures.append(failure)
+
+    threads = [threading.Thread(target=_read_once) for _ in range(_DASHBOARD_CHARTS)]
+
+    # Act
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    # Assert
+    expected = _AVAILABLE * _FLOOR * _HOURS * len(_HOURLY_FACTS.generators)
+    assert failures == []
+    assert found == [pytest.approx(expected)] * _DASHBOARD_CHARTS
