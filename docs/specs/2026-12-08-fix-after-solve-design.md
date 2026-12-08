@@ -1,6 +1,7 @@
 # Fix ticks on a solve
 
-The design of epic #3235.
+The design of epic #3235. Each numbered decision this spec cites is one recorded under
+Decisions on [epic #3235](https://github.com/transition-zero/tz-ps-conductor/issues/3235).
 
 ## Goal and scope
 
@@ -84,7 +85,8 @@ This reverses "Each method is its own run" in
   loaded without series values (`tz_ps_models/framework.py:203-208`).
 - **A boolean option with a default is drawn as a switch,** not a tick box
   (`frontend/src/features/runs/utils.ts:168-171`). Anything not in `TOP_OPTIONS` falls under
-  Advanced (`utils.ts:186-200`).
+  Advanced (`utils.ts:186-200`), unless the method has at most six options and none of them
+  is in `TOP_OPTIONS`; then every option is shown and there is no Advanced.
 - **The order of measures matters.** `installed_capacity` and `optimal_capacity`
   (`tz_ps_solver_pypsa/_measures.py:63-71`) read differently before and after a capacity
   fix. The backfill computes measures from the stored version, which holds the fixed
@@ -105,16 +107,18 @@ This reverses "Each method is its own run" in
   - the framework hook for warnings.
 - `tz_ps_datawarehouse`: the `SolveResult` flag and the combined document builder, on the
   JSON, git and PostgreSQL warehouses and `SolvedNetworkWriter` (decision 7).
-- `tz_ps_runner`: `worker.py` sets the flag from the run's ticked options, for a stored
-  version and for a handover target. It also writes the version title (decision 15).
-- `tz_ps_pypsa`: the two options on Optimise in an *After the solve* group, and
-  `is_offered=False` on the fix methods.
+- `tz_ps_runner`: `worker.py` sets the flag and the title from the solver's applied-fixes
+  record (decision 18), for a stored version and for a handover target. The title names
+  the fixes (decision 15); a handover target has none.
+- `tz_ps_pypsa`: the two options on Optimise in an *After the solve* group, slug
+  `after-solve`, as booleans defaulting to false, and `is_offered=False` on the fix
+  methods.
 - `tz_ps_solver_pypsa`: the applied-fixes record (decision 18); a Process's `p_set` from its
   solved `p` (decision 17); the diff helpers from `_fix_methods.py` shared, and the fix run
   after `optimize`, with measures after it (decision 12).
 - `tz_ps_calliope`:
-  - the option on Plan only, `is_offered=False` on its fix method, and Operate's options
-    kept free of it;
+  - the option on Plan only, in the `after-solve` group as a boolean defaulting to false,
+    `is_offered=False` on its fix method, and Operate's options kept free of it;
   - the `capacities-not-fixed` run warning, read from the metadata key
     `capacities_not_fixed` (decision 14);
   - the export leaves out an output series as it leaves out an output constant, so Operate
@@ -153,7 +157,8 @@ This reverses "Each method is its own run" in
 - `tz_ps_workflow`: run-wide defaults refuse a `writes_inputs` option (decision 16).
 - `frontend/`:
   - the picker and the default filtered by `is_offered`;
-  - the *After the solve* tick boxes;
+  - the *After the solve* tick boxes: the boolean options of the group whose slug is
+    `after-solve`, matched by slug as `TOP_OPTIONS` matches names;
   - the repeat chain stopped at a ticked run;
   - the warning under Method;
   - the run card, outcome and catalogue wording.

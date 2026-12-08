@@ -185,11 +185,12 @@ const SHOWN_WHOLE = 6;
 // options under it.
 const TOP_OPTIONS = ["solver", "algorithm", "backend"];
 
-// Drawn as tick boxes above Advanced, matched by its slug as TOP_OPTIONS are by name.
-export const AFTER_SOLVE_GROUP = "after-solve";
+// Its booleans are drawn as tick boxes above Advanced, matched by the group's slug as
+// TOP_OPTIONS are by name.
+const AFTER_SOLVE_GROUP = "after-solve";
 
 const isAfter = (option: SolveOption) =>
-	option.group.slug === AFTER_SOLVE_GROUP;
+	option.group.slug === AFTER_SOLVE_GROUP && option.value_type === "boolean";
 
 export function layOutOptions(options: readonly SolveOption[]) {
 	const after = options.filter(isAfter);
@@ -208,11 +209,8 @@ export function layOutOptions(options: readonly SolveOption[]) {
 	};
 }
 
-const isChosen = (option: SolveOption, params: Record<string, unknown>) =>
-	params[option.name] != null && params[option.name] !== option.default;
-
 /**
- * The options of `params` that change the inputs once the solve succeeds, in the
+ * The options ticked in `params` that change the inputs once the solve succeeds, in the
  * method's order.
  */
 export function chosenFixes(
@@ -220,7 +218,8 @@ export function chosenFixes(
 	params: Record<string, unknown>,
 ): SolveOption[] {
 	return (method?.options ?? []).filter(
-		(option) => option.writes_inputs && isChosen(option, params),
+		(option) =>
+			option.writes_inputs && (params[option.name] ?? option.default) === true,
 	);
 }
 
@@ -528,8 +527,8 @@ export function networkRunsQueryOptions(project: string, network: string) {
 
 // A run authors a new version holding its input and its results, so the version it
 // solved, and each run back along that chain, solved the same inputs. A run whose
-// method writes inputs, or that chose an option that does, ends the chain, since its
-// version's inputs are its own.
+// method writes inputs, or that succeeded with an option ticked that does, ends the
+// chain, since its version's inputs are its own.
 function solvedInputs(
 	methods: readonly RunMethod[],
 	runs: readonly Run[],
@@ -540,7 +539,8 @@ function solvedInputs(
 		const method = methods.find((each) => each.name === run.method);
 		return (
 			method?.writes === "inputs" ||
-			chosenFixes(method, run.solve_params).length > 0
+			(run.status === "succeeded" &&
+				chosenFixes(method, run.solve_params).length > 0)
 		);
 	};
 	const inputs = new Set([version]);

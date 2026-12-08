@@ -45,8 +45,6 @@ def _get_unclaimed_name(framework: str, run_params: SolveParamsByFramework) -> s
 
 
 def _validate_framework_params(framework: str, params: Mapping[str, JsonValue]) -> None:
-    """A run's params reach every solve step, so an option that writes inputs is refused
-    here and left to a step's own params."""
     options = get_runner().build_solve_options(framework)
     failures = [
         SolveParamFailure(name, _WRITES_INPUTS)
@@ -58,7 +56,10 @@ def _validate_framework_params(framework: str, params: Mapping[str, JsonValue]) 
     try:
         options.validate_params(params)
     except InvalidSolveParamsError as refused:
-        failures.extend(refused.failures)
+        scoped = {failure.param for failure in failures}
+        failures.extend(
+            failure for failure in refused.failures if failure.param.split(".", 1)[0] not in scoped
+        )
     if failures:
         raise InvalidSolveParamsError(
             SolveParamFailure(f"{framework}.{failure.param}", failure.message)
