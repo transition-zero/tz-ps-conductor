@@ -160,8 +160,9 @@ def read_value_plan(
     numbers = sum(_calculate_formula_numbers(formula) for formula in formulas)
     numbers += 0 if shared is None else math.prod(shared)
     limits.validate_read_size(numbers)
-    possible = sum(_calculate_count_grid_numbers(formula) for formula in formulas)
-    numbers += min(possible, limits.largest_read_numbers - numbers)
+    shares = _calculate_count_grid_shares(formulas, limits.largest_read_numbers - numbers)
+    formulas = tuple(map(_set_count_grid_share, formulas, shares))
+    numbers += sum(shares)
     return PlannedValues(
         stored.record, query, formulas, limits.calculate_reservation_bytes(numbers)
     )
@@ -336,10 +337,32 @@ def _calculate_formula_numbers(formula: _PlannedFormula) -> int:
     return read + _calculate_grid_numbers(grid, formula.query)
 
 
+def _calculate_count_grid_shares(
+    formulas: Sequence[_PlannedFormula], spare_numbers: int
+) -> list[int]:
+    """What each formula reserves for the grid a count lays out once it answers: the most
+    its grid may hold, cut to what the budget has left after the reads."""
+    shares = []
+    for formula in formulas:
+        shares.append(min(_calculate_count_grid_numbers(formula), spare_numbers))
+        spare_numbers -= shares[-1]
+    return shares
+
+
+def _set_count_grid_share(formula: _PlannedFormula, share: int) -> _PlannedFormula:
+    """A copy, because the plan itself is kept for the next request."""
+    planned = formula.planned
+    if isinstance(planned, _CountedFilter) or planned.grouped is None:
+        return formula
+    grouped = planned.grouped._replace(count_grid_numbers=share)
+    return formula._replace(planned=planned._replace(grouped=grouped))
+
+
 def _calculate_count_grid_numbers(formula: _PlannedFormula) -> int:
     """The most a count of a formula may lay out once it answers. A count answers only the
     groups that hold a value, so this bounds the grid without refusing for it: a count
-    whose grid may outgrow the budget reserves all of it, and runs alone."""
+    whose grid may outgrow the budget reserves all of it, runs alone, and is refused once
+    it answers a grid larger than that."""
     planned = formula.planned
     if isinstance(planned, _CountedFilter) or planned.grouped is None:
         return 0
@@ -736,6 +759,8 @@ class _GroupedRead(NamedTuple):
     declared_time: ReducedTime | None = None
     """The time the declared plan answers, where the plan read its time axis away. The short
     read changes what is read, never what the answer says about time."""
+    count_grid_numbers: int = 0
+    """For a count, the numbers this request reserved for the grid it lays out."""
 
 
 def _find_grouped_plan(
@@ -1248,7 +1273,20 @@ def _read_counted_plan(
         return _build_unkeyed_count(answered, summed), types, False
     cells = Cells(answered.numbers[counted], answered.is_held[counted], None, ())
     key_values = _build_counted_key_values(found.key_values, counted)
+    _validate_count_grid_size(found, key_values, query)
     return build_grouped_values(cells, key_values, summed), types, False
+
+
+def _validate_count_grid_size(
+    found: _GroupedRead, key_values: KeyValues, query: ValueQuery
+) -> None:
+    numbers = _calculate_grid_numbers(_find_grid_shape(key_values, query), query)
+    if numbers > found.count_grid_numbers:
+        raise QueryTooLargeError(
+            f"the answer lays out {numbers:,} numbers, more than the "
+            f"{found.count_grid_numbers:,} the read budget has room for; group by a key of "
+            "fewer values, or filter the components the formula reads"
+        )
 
 
 def _validate_counted_types_hold_keys(found: _GroupedRead, types: Sequence[str]) -> None:

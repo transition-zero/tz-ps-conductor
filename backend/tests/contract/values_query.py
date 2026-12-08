@@ -2662,7 +2662,8 @@ def test_a_count_is_not_refused_for_a_grid_of_the_groups_that_hold_no_value(
     # Arrange
     grid = _calculate_grid_numbers(inputs, _CAPACITY_BY_COMPONENT_AND_BUS)
     monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", grid - 1)
-    _set_largest_read(monkeypatch, 4)
+    # The read holds a number for each of the four generators, and the answer one more.
+    _set_largest_read(monkeypatch, 5)
 
     # Act
     answer = _answer(inputs, _COUNT_OF_ONE_HELD_BY_COMPONENT_AND_BUS)
@@ -2701,6 +2702,23 @@ def test_a_count_whose_grid_may_outgrow_the_budget_reserves_all_of_it(
 
     # Assert
     assert planned.reservation_bytes == get_read_limits().calculate_reservation_bytes(6)
+
+
+def test_a_count_whose_grid_outgrows_what_it_reserved_is_refused(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every generator holds a capacity, so the count answers each group and lays out the
+    whole grid, which the two numbers left after its read cannot hold."""
+    # Arrange
+    grid = _calculate_grid_numbers(inputs, _CAPACITY_BY_COMPONENT_AND_BUS)
+    assert grid > 2
+    _set_largest_read(monkeypatch, 6)
+
+    # Act
+    response = _query(inputs, _CAPACITY_BY_COMPONENT_AND_BUS | {"aggregate": "count"})
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
 
 
 def test_a_time_window_narrows_what_the_answer_cap_counts(
