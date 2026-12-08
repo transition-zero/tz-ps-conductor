@@ -35,10 +35,10 @@ class LogLine(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     at: datetime
-    source: StorableText
+    source: str
     text: str
 
-    @field_validator("text")
+    @field_validator("source", "text")
     @classmethod
     def _normalise_text(cls, text: str) -> str:
         """A solver may write any character, and PostgreSQL cannot store the NUL character."""

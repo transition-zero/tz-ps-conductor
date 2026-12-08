@@ -1186,11 +1186,13 @@ def test_a_logged_line_holding_the_nul_character_keeps_its_other_characters(
     submission = run_store.submit(REQUEST)
 
     # Act
-    run_store.append_log(submission.job_id, 1, _build_lines("iteration\x0012", "next"))
+    lines = _build_lines("iteration\x0012", "next", source="sun\x00lib")
+    run_store.append_log(submission.job_id, 1, lines)
 
     # Assert
     log = run_store.read_log(submission.run_id, limit=10)
     assert _read_texts(log) == ["iteration�12", "next"]
+    assert {line.source for line in log.lines} == {"sun�lib"}
 
 
 def test_a_cancel_of_a_live_job_is_applied(run_store: RunStore) -> None:

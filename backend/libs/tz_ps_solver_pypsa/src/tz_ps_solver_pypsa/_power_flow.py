@@ -46,8 +46,8 @@ class _Convergence:
     not_converged: list[str]
     timestep_count: int
     max_error: float | None
-    """The largest finite error of a sub-network at a timestep where that sub-network
-    converged; None when there is none."""
+    """The largest error of a sub-network at a timestep where that sub-network converged;
+    None when there is none, or it is not a finite number."""
 
 
 def build_pf_arguments(params: Mapping[str, object]) -> dict[str, Any]:

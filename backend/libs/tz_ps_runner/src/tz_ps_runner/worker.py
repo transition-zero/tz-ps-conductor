@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import NamedTuple, Protocol
 
+from pydantic import TypeAdapter
 from tz_ps_datawarehouse import (
     InputsChange,
     NetworkNotFoundError,
@@ -72,6 +73,8 @@ from tz_ps_runner.handover import HandoverSpace
 from tz_ps_runner.registry import SolverRegistry
 
 logger = logging.getLogger(__name__)
+
+_LISTED_WARNINGS = TypeAdapter(tuple[RunWarning, ...])
 
 
 def find_versioned_network(input: RunInput, target: RunTarget) -> NetworkRef | None:
@@ -675,8 +678,8 @@ class LocalSolveWorker:
     ) -> tuple[RunMeasurements | None, tuple[RunWarning, ...]]:
         """Read off a version's record or a target's topology, never a model, so no output
         number becomes a Python float. A failed read or conversion costs the measurements
-        and the warnings, not the outcome, and a framework that raises costs its warnings
-        alone."""
+        and the warnings, not the outcome, and a framework that raises, or lists a
+        warning the store cannot write, costs its warnings alone."""
         if not published.outcome.is_success:
             return None, ()
         try:
@@ -690,7 +693,10 @@ class LocalSolveWorker:
             return None, ()
         try:
             framework = get_framework_or_fallback(solved.framework_name)
-            return measurements, framework.list_run_warnings(solved.metadata)
+            listed = _LISTED_WARNINGS.validate_python(framework.list_run_warnings(solved.metadata))
+            # A text with a lone surrogate passes validation, and the store cannot write it.
+            _LISTED_WARNINGS.dump_json(listed)
+            return measurements, listed
         except Exception:
             logger.exception("could not list the warnings of job %r", job_id)
             return measurements, ()

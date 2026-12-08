@@ -13,8 +13,8 @@ their labels, empty when every one converged. Metadata holds only scalars, and a
 hold a comma."""
 
 PF_MAX_ERROR: Final = "pf_max_error"
-"""The largest finite error of a sub-network at a timestep where that sub-network
-converged."""
+"""The largest error of a sub-network at a timestep where that sub-network converged,
+absent when that error is not a finite number."""
 
 NOT_CONVERGED_TYPE: Final = "pf-not-converged"
 

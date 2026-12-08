@@ -789,13 +789,19 @@ class _RaisingFramework(_FauxFramework):
         raise RuntimeError("a framework's own fault")
 
 
+class _UnwritableFramework(_FauxFramework):
+    def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
+        return (RunWarning(type="costly", detail="caf\udce9"),)
+
+
 @pytest.mark.parametrize(
     ("framework", "expected"),
     [
         (_WarningFramework(), (RunWarning(type="costly", detail="It cost 1500.0."),)),
         (_RaisingFramework(), ()),
+        (_UnwritableFramework(), ()),
     ],
-    ids=["warns", "raises"],
+    ids=["warns", "raises", "unwritable"],
 )
 def test_a_handover_run_keeps_its_measurements_and_the_warnings_its_framework_lists(
     solving: _Solving,
