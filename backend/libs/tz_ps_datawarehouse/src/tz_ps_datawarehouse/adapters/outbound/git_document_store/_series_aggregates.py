@@ -168,6 +168,36 @@ def write_stored_aggregates(
     return destination.is_file()
 
 
+def write_proven_aggregates(
+    partitions: StoredSeries, destination: Path, limits: DuckdbLimits
+) -> None:
+    """Writes ``destination`` again where an earlier release wrote it without the distinct
+    count, or wrote none. The new file replaces the old one in one rename, because a reader
+    of the mirror takes no lock."""
+    if holds_distinct_counts(destination, limits):
+        return
+    written = destination.with_name(f".{destination.name}.partial")
+    if write_stored_aggregates(partitions, written, limits):
+        written.replace(destination)
+
+
+def holds_distinct_counts(aggregates_file: Path, limits: DuckdbLimits) -> bool:
+    import duckdb
+
+    if not aggregates_file.is_file():
+        return False
+    try:
+        with _open_connection(limits) as connection:
+            found = connection.execute(
+                "SELECT count(*) FROM parquet_schema("
+                f"{encode_sql_literal(aggregates_file.as_posix())}) "
+                f"WHERE name = {encode_sql_literal(_DISTINCT_COLUMN)}"
+            ).fetchone()
+    except duckdb.Error:
+        return False
+    return found is not None and int(found[0]) > 0
+
+
 def read_stored_aggregates(
     aggregates_file: Path | None,
     lengths: Mapping[SeriesIdentity, int],

@@ -657,6 +657,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         """Puts in step each row whose ``current`` ref moved or went without this warehouse."""
         self._index.update_index()
 
+    def write_missing_series_aggregates(self) -> None:
+        """Only the mirror's records: a commit cannot change, so an earlier version keeps
+        the file its save wrote."""
+        self._mirror.write_missing_series_aggregates()
+
     def _reconcile_a_missing_mirror(self) -> None:
         """The other direction of ``_git.create_repository_if_absent``'s scan, which asks
         only whether the mirror has an edit to import: this asks whether the mirror holds

@@ -27,6 +27,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggreg
     read_expression_aggregate,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
+    write_proven_aggregates,
     write_stored_aggregates,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -500,3 +501,42 @@ def test_an_aggregates_row_whose_length_is_not_the_documents_proves_nothing(
 
     with pytest.raises(MisindexedSeriesError, match="g0"):
         _read_with_aggregates(tmp_path, _build_document_of_length(_REPEATED_LENGTH), aggregates)
+
+
+def _write_earlier_aggregates(root: Path) -> Path:
+    return _write_aggregates_by_hand(
+        root,
+        [("Generator", name, "p_max_pu", 1.0, 1.0, 1.0, TIMESTEPS) for name in GENERATORS],
+        _EARLIER_COLUMNS,
+    )
+
+
+def test_an_earlier_releases_aggregates_file_written_again_proves_every_series(
+    tmp_path: Path, shape_checks: list[int]
+) -> None:
+    _write_series(tmp_path, _build_rows(g0=[(0, 1.0), (1, 2.0)], g1=[(0, 3.0), (1, 4.0)]))
+    aggregates = _write_earlier_aggregates(tmp_path)
+    limits = DuckdbLimits(256 * 1024 * 1024, tmp_path / "tmp")
+    _read_with_aggregates(tmp_path, _build_document(), aggregates)
+    assert shape_checks == [len(GENERATORS)]
+
+    write_proven_aggregates(StoredSeries(tmp_path / "series", limits), aggregates, limits)
+    value, is_held = _read_with_aggregates(tmp_path, _build_document(), aggregates)
+
+    assert is_held
+    assert value == pytest.approx(10.0)
+    assert shape_checks == [len(GENERATORS)]
+
+
+def test_an_aggregates_file_with_the_distinct_count_is_not_written_again(
+    tmp_path: Path,
+) -> None:
+    _write_series(tmp_path, _build_rows(g0=[(0, 1.0), (1, 2.0)], g1=[(0, 3.0), (1, 4.0)]))
+    aggregates = _write_saved_aggregates(tmp_path)
+    limits = DuckdbLimits(256 * 1024 * 1024, tmp_path / "tmp")
+    before = aggregates.stat()
+
+    write_proven_aggregates(StoredSeries(tmp_path / "series", limits), aggregates, limits)
+
+    after = aggregates.stat()
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)

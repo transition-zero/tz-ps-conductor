@@ -7,6 +7,7 @@ over one version; here each backend is held to the same numbers.
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -24,7 +25,16 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound import _series_files
 from tz_ps_datawarehouse.adapters.outbound._series_files import GroupFile, find_group_file
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _expression_aggregates
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _expression_aggregates,
+    _mirrored_series,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    SERIES_DIRECTORY,
+    build_aggregates_path,
+    build_network_record_path,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import SERIES_KEY
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
 from tz_ps_expressions import (
@@ -568,3 +578,48 @@ def test_a_saved_version_reads_its_series_with_no_shape_check(
 
     assert answer.cells.read_one().value == pytest.approx(LONG * (LONG + 1) / 2)
     assert shape_checks == []
+
+
+def _write_earlier_aggregates(root: Path) -> None:
+    """The current version's aggregates file as a release before the distinct count wrote
+    it."""
+    import duckdb
+
+    record = build_network_record_path(root, KEY.project, KEY.name)
+    name = str(json.loads(record.read_text()).get(SERIES_KEY, SERIES_DIRECTORY))
+    held = build_aggregates_path(record, name)
+    earlier = held.with_name("earlier.parquet")
+    with duckdb.connect() as connection:
+        connection.execute(
+            "COPY (SELECT * EXCLUDE (distinct_timesteps) "
+            f"FROM read_parquet('{held.as_posix()}')) TO '{earlier.as_posix()}' (FORMAT PARQUET)"
+        )
+    earlier.replace(held)
+
+
+def test_a_version_an_earlier_release_saved_reads_with_no_shape_check_after_a_restart(
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    open_projects_again: Callable[[], ProjectWarehouse],
+    writes_json_records: bool,
+    keeps_every_version: bool,
+    shape_checks: list[int],
+    tmp_path: Path,
+) -> None:
+    """Opening the warehouse again stands in for the restart that runs the rewrite."""
+    if not writes_json_records:
+        pytest.skip("this backend stores rows, not parquet files")
+    if keeps_every_version and not _mirrored_series.READS_THE_MIRROR:
+        pytest.skip("this platform reads the commit's file, which this release wrote")
+    projects.create(ProjectModel(name=KEY.project))
+    networks.add(_build_network(LONG), "create network")
+    _write_earlier_aggregates(tmp_path)
+    plan = _build_plan("sum(Load.p_set)", LONG, ("north",))
+    networks.read_expression_aggregate(KEY, plan)
+    assert shape_checks == [1]
+
+    open_projects_again()
+    answer = networks.read_expression_aggregate(KEY, plan)
+
+    assert answer.cells.read_one().value == pytest.approx(LONG * (LONG + 1) / 2)
+    assert shape_checks == [1]

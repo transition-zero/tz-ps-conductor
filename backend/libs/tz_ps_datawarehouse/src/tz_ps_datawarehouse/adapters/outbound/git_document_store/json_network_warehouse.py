@@ -164,6 +164,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     discard_series_except,
     discard_views,
     list_network_record_paths,
+    list_series_directories,
     record_lock,
     record_lock_if_present,
     write_atomically,
@@ -180,7 +181,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series i
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
     StoredAggregates,
+    holds_distinct_counts,
     read_selected_aggregates,
+    write_proven_aggregates,
     write_stored_aggregates,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
@@ -393,6 +396,34 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 listed.old,
                 listed.new,
                 listed.project,
+            )
+
+    def write_missing_series_aggregates(self) -> None:
+        """Gives each record the aggregates file a save writes today, where an earlier
+        release wrote none or one without the distinct timestep count. Call with no lock
+        held."""
+        for path in list_network_record_paths(self._root):
+            try:
+                self._write_missing_series_aggregates_of(path)
+            except Exception:
+                # A start-up must not fail for a file no read needs.
+                logger.warning("the series aggregates of %s are not written", path, exc_info=True)
+
+    def _write_missing_series_aggregates_of(self, path: Path) -> None:
+        if all(
+            holds_distinct_counts(build_aggregates_path(path, directory.name), self._limits)
+            for directory in list_series_directories(path)
+        ):
+            return
+        with record_lock_if_present(path) as found:
+            if not found:
+                return
+            payload = StoredNetwork.payload_in(path)
+            name = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
+            write_proven_aggregates(
+                self._build_stored_series(payload, path),
+                build_aggregates_path(path, name),
+                self._limits,
             )
 
     def is_a_rename_pending(self, key: NetworkKey) -> bool:
