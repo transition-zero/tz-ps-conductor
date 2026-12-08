@@ -224,7 +224,7 @@ export function ProjectPage() {
 					{project && <NewNetworkButton size="lg" project={name} />}
 				</PageHeaderActions>
 			</PageHeader>
-			<div className="mx-auto max-w-7xl px-8 pb-28">{body}</div>
+			<div className="mx-auto max-w-310 px-4 pb-28">{body}</div>
 			<p role="status" className="sr-only">
 				{rows?.length !== 0 && matches?.length === 0 && (
 					<>
