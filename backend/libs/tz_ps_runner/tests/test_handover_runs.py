@@ -843,26 +843,29 @@ class TestAFixFromAHandoverIntoAHandover:
 class _FixOnSolveFramework(_FauxFramework):
     @property
     def methods(self) -> tuple[RunMethod, ...]:
-        fix = SolveOption(
-            name="fix_limits",
-            value_type=SolveOptionType.BOOLEAN,
-            default=False,
-            description="Fixes the limits once the solve succeeds.",
-            writes_inputs=True,
+        fixes = tuple(
+            SolveOption(
+                name=name,
+                value_type=SolveOptionType.BOOLEAN,
+                default=False,
+                description="Fixes once the solve succeeds.",
+                writes_inputs=True,
+            )
+            for name in ("fix_limits", "fix_nothing")
         )
         return (
             RunMethod(
                 name="optimize",
                 label="Optimize",
                 description="Solves it.",
-                options=SolveOptions(options=(fix,)),
+                options=SolveOptions(options=fixes),
             ),
         )
 
 
 class _FixOnSolveSolver(_DispatchingSolver):
     """Writes its dispatch beside ``p_max_pu`` fixed to a constant, and records the fix only
-    when ``fix_limits`` is ticked."""
+    when ``fix_limits`` is ticked: ``fix_nothing`` changes nothing, so it records nothing."""
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         self.requests.append(request)
@@ -920,11 +923,14 @@ class TestASolveThatFixesItsOptimaFromAHandoverIntoAHandover:
             "succeeded",
         )
 
+    @pytest.mark.parametrize(
+        "params", [{}, {"fix_nothing": True}], ids=["unticked", "ticked-and-not-recorded"]
+    )
     def test_without_the_solver_s_record_the_target_keeps_the_parent_s_input(
-        self, fixing_on_solve: _Solving, space: HandoverSpace
+        self, fixing_on_solve: _Solving, space: HandoverSpace, params: dict[str, object]
     ) -> None:
         # Act
-        fixing_on_solve.runner.solve(HANDOVER_REQUEST)
+        fixing_on_solve.runner.solve(HANDOVER_REQUEST.model_copy(update={"solve_params": params}))
 
         # Assert
         target = space.build_handover_from_record(TARGET_KEYS)

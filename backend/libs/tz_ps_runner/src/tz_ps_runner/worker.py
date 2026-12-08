@@ -588,7 +588,7 @@ class LocalSolveWorker:
     ) -> tuple[str, ...]:
         """Read off the solve's own record, never its ``solve_params``: a ticked fix may
         change nothing, and a failed solve writes no handover to record one in."""
-        if method is None:
+        if method is None or not method.has_fix_options:
             return ()
         return method.list_applied_fixes(self._handover.read_metadata(solved))
 

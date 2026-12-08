@@ -52,14 +52,20 @@ class RunMethod(BaseModel):
     def find_precondition(self, name: str) -> MethodPrecondition | None:
         return next((held for held in self.preconditions if held.name == name), None)
 
+    @property
+    def has_fix_options(self) -> bool:
+        return any(option.writes_inputs for option in self.options.options)
+
     def list_applied_fixes(self, metadata: Mapping[str, MetadataValue]) -> tuple[str, ...]:
         """What each ``writes_inputs`` option fixed, as the solve's metadata records it, in
-        the order the options are declared. A record under any other option counts for
-        nothing."""
+        the order the options are declared. A record under any other option, or one that is
+        not a non-empty text, counts for nothing."""
         return tuple(
-            str(metadata[key])
+            fixed
             for option in self.options.options
-            if option.writes_inputs and (key := build_fix_applied_key(option.name)) in metadata
+            if option.writes_inputs
+            and isinstance(fixed := metadata.get(build_fix_applied_key(option.name)), str)
+            and fixed
         )
 
 

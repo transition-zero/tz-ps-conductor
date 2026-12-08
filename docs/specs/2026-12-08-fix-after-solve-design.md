@@ -105,8 +105,9 @@ This reverses "Each method is its own run" in
   - the framework hook for warnings.
 - `tz_ps_datawarehouse`: the `SolveResult` flag and the combined document builder, on the
   JSON, git and PostgreSQL warehouses and `SolvedNetworkWriter` (decision 7).
-- `tz_ps_runner`: `worker.py` sets the flag from the run's ticked options, for a stored
-  version and for a handover target. It also writes the version title (decision 15).
+- `tz_ps_runner`: `worker.py` sets the flag and the title from the solver's applied-fixes
+  record (decision 18), for a stored version and for a handover target. The title names
+  the fixes (decision 15); a handover target has none.
 - `tz_ps_pypsa`: the two options on Optimise in an *After the solve* group, and
   `is_offered=False` on the fix methods.
 - `tz_ps_solver_pypsa`: the applied-fixes record (decision 18); a Process's `p_set` from its

@@ -44,6 +44,7 @@ from tz_ps_models import (
     build_fix_applied_key,
 )
 from tz_ps_models.expressions import AttributeKind
+from tz_ps_models.values import MetadataValue
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import (
     FailureReason,
@@ -87,6 +88,8 @@ _SOLVE_OPTIONS = SolveOptions(
         _build_fix_option("fix_capacities"),
         _build_fix_option("fix_dispatch"),
         _build_fix_option("fix_nothing"),
+        _build_fix_option("fix_flagged"),
+        _build_fix_option("fix_unnamed"),
         SolveOption(
             name="note",
             value_type=SolveOptionType.BOOLEAN,
@@ -100,9 +103,15 @@ _SOLVE_OPTIONS = SolveOptions(
     )
 )
 
-_FIXED_BY_OPTION = {"fix_capacities": "capacities", "fix_dispatch": "dispatch", "note": "notes"}
+_FIXED_BY_OPTION: dict[str, MetadataValue] = {
+    "fix_capacities": "capacities",
+    "fix_dispatch": "dispatch",
+    "note": "notes",
+    "fix_flagged": True,
+    "fix_unnamed": "",
+}
 """What the solver records it fixed for each option ticked; ``fix_nothing`` changed
-nothing, so it records nothing."""
+nothing, so it records nothing, and ``fix_flagged`` and ``fix_unnamed`` record no noun."""
 
 _METHODS = (
     RunMethod(
@@ -401,8 +410,14 @@ def test_a_solve_that_fixed_its_capacities_writes_its_changed_inputs_beside_its_
 
 @pytest.mark.parametrize(
     "params",
-    [{}, {"fix_nothing": True}, {"note": True}],
-    ids=["unticked", "a-fix-that-changed-nothing", "a-record-of-no-fix-option"],
+    [{}, {"fix_nothing": True}, {"note": True}, {"fix_flagged": True}, {"fix_unnamed": True}],
+    ids=[
+        "unticked",
+        "a-fix-that-changed-nothing",
+        "a-record-of-no-fix-option",
+        "a-record-that-is-not-text",
+        "an-empty-record",
+    ],
 )
 def test_a_solve_writes_only_its_results_unless_its_solver_recorded_a_fix_of_a_fix_option(
     runner: Runner, params: dict[str, Any]
@@ -429,8 +444,18 @@ def test_a_solve_writes_only_its_results_unless_its_solver_recorded_a_fix_of_a_f
         ({"fix_capacities": True, "fix_nothing": True}, "Solve run of v1, capacities fixed"),
         ({"fix_nothing": True}, "Solve run of v1"),
         ({"fix_capacities": True, "infeasible": True}, "Solve run of v1"),
+        ({"fix_capacities": True, "fix_flagged": True}, "Solve run of v1, capacities fixed"),
+        ({"fix_unnamed": True}, "Solve run of v1"),
     ],
-    ids=["one-fix", "two-fixes", "a-fix-that-changed-nothing", "no-fix", "a-failed-run"],
+    ids=[
+        "one-fix",
+        "two-fixes",
+        "a-fix-that-changed-nothing",
+        "no-fix",
+        "a-failed-run",
+        "a-record-that-is-not-text",
+        "an-empty-record",
+    ],
 )
 def test_a_solve_s_version_is_titled_with_the_fixes_its_solver_recorded(
     runner: Runner, warehouse_kind: WarehouseKind, params: dict[str, Any], title: str
