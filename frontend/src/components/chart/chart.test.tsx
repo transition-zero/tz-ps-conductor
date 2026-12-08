@@ -1079,37 +1079,6 @@ test.each([
 	},
 );
 
-test("a scrolling column chart whose short names slant leaves its scrollbar room under them", () => {
-	// Arrange
-	// Two characters at 11px: slanted, their strip is 29.2px, under a level axis's 30.
-	const names = Array.from(
-		{ length: 60 },
-		(_, index) => `${"ABCDEF"[Math.floor(index / 10)]}${index % 10}`,
-	);
-
-	// Act
-	render(
-		<Chart
-			type="column"
-			title="Dispatch"
-			unit="MW"
-			width={WIDTH}
-			height={HEIGHT}
-			positions={{ kind: "groups", names }}
-			entries={[
-				{
-					...WIND,
-					values: names.map((_, index) => index + 1),
-					negative: names.map(() => 0),
-				},
-			]}
-		/>,
-	);
-
-	// Assert
-	expect(scroller()).toHaveClass("pb-2.5");
-});
-
 test.each([
 	["column", 40, 1],
 	["column", 10, 3],

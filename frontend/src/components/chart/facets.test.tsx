@@ -366,46 +366,6 @@ test("a readout in a panel lists only the rows that fit, then Total and how many
 	expect(within(readout).getByText("Total")).toBeInTheDocument();
 });
 
-test("a panel whose names turn lists only the readout rows its shorter plot holds", () => {
-	// Arrange
-	const names = [
-		"Coal",
-		"Utility Scale Solar",
-		"Combined Cycle Gas",
-		"Onshore Wind",
-		"Oil",
-		"Hydropower",
-		"Offshore Wind",
-		"Geothermal",
-		"Run of River Hydropower",
-		"Biomass",
-		"Open Cycle Gas",
-	];
-	const many = Array.from(
-		{ length: 12 },
-		(_, index): ChartEntry => ({
-			label: `Unit ${index + 1}`,
-			colour: `#0000${(index + 16).toString(16)}`,
-			values: names.map(() => (index + 1) * 100),
-			negative: names.map(() => 0),
-		}),
-	);
-	renderFacets({
-		entries: many,
-		positions: { kind: "groups", names },
-		facets: { panels: [{ title: "North", entries: many }], total: 1 },
-	});
-
-	// Act
-	fireEvent.pointerMove(panel("North"), { clientX: 100, clientY: Y });
-
-	// Assert
-	// Level, the 180px panel's plot holds two rows; its turned labels take 40px more.
-	const [readout = document.body] = readouts();
-	expect(within(readout).getAllByRole("listitem")).toHaveLength(1);
-	expect(within(readout).getByText("+ 11 more")).toBeInTheDocument();
-});
-
 // Only a horizontal bar chart places its readout by its height: a read on every pointer
 // move laid out the whole page.
 test("a column chart never measures its readout as the pointer moves", () => {

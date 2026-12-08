@@ -5,7 +5,6 @@ import { serializeChartSvg } from "@tanstack/charts/export";
 import { Chart } from "@tanstack/charts/react";
 import {
 	type CSSProperties,
-	useCallback,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
@@ -36,7 +35,6 @@ import type {
 	ChartType,
 	PlotRect,
 } from "@/components/chart/types";
-import { useMeasureText } from "@/components/chart/use-measure-text";
 import { useDarkMode } from "@/hooks/use-dark-mode";
 
 export { serializeChartSvg };
@@ -269,14 +267,6 @@ export function ChartPanel({
 
 	const columns = Math.round(scene?.chart.width ?? 0);
 	const chartWidth = scene?.width ?? 0;
-	const [measureText, measureTextOf] = useMeasureText();
-	const panelNode = useCallback(
-		(node: HTMLDivElement | null) => {
-			panelRef.current = node;
-			measureTextOf(node);
-		},
-		[measureTextOf],
-	);
 	// The pinned axis strip takes its height from the plot, so the panel keeps its own.
 	const chartHeight = pinAxis ? height - PINNED_STRIP : height;
 	const input = useMemo<PanelInput>(
@@ -296,7 +286,6 @@ export function ChartPanel({
 			columns,
 			width: chartWidth,
 			height: chartHeight,
-			measureText,
 		}),
 		[
 			entries,
@@ -311,7 +300,6 @@ export function ChartPanel({
 			columns,
 			chartWidth,
 			chartHeight,
-			measureText,
 		],
 	);
 	const overTime = positions.kind === "time";
@@ -349,10 +337,9 @@ export function ChartPanel({
 
 	return (
 		<div
-			ref={panelNode}
+			ref={panelRef}
 			data-slot="chart-panel"
 			data-state={scene === null ? "drawing" : "drawn"}
-			data-width={chartWidth || undefined}
 			className="relative text-muted-foreground text-xs"
 			style={{ width }}
 			onKeyDownCapture={() => {

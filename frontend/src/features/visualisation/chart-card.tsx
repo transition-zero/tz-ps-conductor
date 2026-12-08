@@ -30,9 +30,7 @@ import {
 	formatWindow,
 	HEIGHT,
 	openingWindow,
-	type PlotRect,
 	sameWindow,
-	slantedLabelRoomIn,
 	timeQuery,
 } from "@/components/chart";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
@@ -700,20 +698,8 @@ export function ChartCard({
 			if (content === null || header.current === null) return undefined;
 			const chrome =
 				content.offsetHeight - plotNow.current + (stripHidden ? STRIP_ROOM : 0);
-			// A facet's strip is in the content already. At PREFERRED_PLOT the 40% cap is
-			// above the 110px one, so a taller fitted chart slants its labels the same.
-			const labelRoom =
-				positions && !chart?.props.facets
-					? slantedLabelRoomIn(
-							content,
-							settings.type,
-							positions,
-							PREFERRED_PLOT,
-						)
-					: 0;
 			// The card's border, top and bottom.
-			const wanted =
-				header.current.offsetHeight + chrome + PREFERRED_PLOT + labelRoom + 2;
+			const wanted = header.current.offsetHeight + chrome + PREFERRED_PLOT + 2;
 			return Math.max(
 				rowsFor(wanted, SMALLEST_CHART.rows),
 				overTime ? ZOOM_STRIP_ROWS : 0,
@@ -721,32 +707,8 @@ export function ChartCard({
 		};
 	});
 	const drew = useRef(false);
-	const [plotted, setPlotted] = useState(false);
-	const notePlot = useCallback((plot: PlotRect) => {
-		if (plot.width > 0) setPlotted(true);
-	}, []);
-	const [fontsReady, setFontsReady] = useState(false);
-	useEffect(() => {
-		// jsdom has no FontFaceSet.
-		const fonts = document.fonts as FontFaceSet | undefined;
-		if (!fonts) {
-			setFontsReady(true);
-			return;
-		}
-		let live = true;
-		fonts.ready.then(() => {
-			if (live) setFontsReady(true);
-		});
-		return () => {
-			live = false;
-		};
-	}, []);
 	useEffect(() => {
 		if (!chart || drew.current) return;
-		// Fit height reads labels slanted over groups at the width the panel draws at, in
-		// the font they are drawn in.
-		if (chart.props.positions.kind === "groups" && !(plotted && fontsReady))
-			return;
 		drew.current = true;
 		onFirstDraw?.();
 	});
@@ -1028,7 +990,6 @@ export function ChartCard({
 								type={settings.type}
 								title={title}
 								{...chart.props}
-								onPlot={notePlot}
 								height={height}
 								maxHeight={inGrid ? plot : undefined}
 								period={overTime ? period : undefined}

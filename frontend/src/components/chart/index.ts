@@ -7,7 +7,6 @@ export { ChartPanel, HEIGHT } from "@/components/chart/renderer-tanstack";
 export {
 	AREA_OPACITY,
 	POSITION_LABEL_ROOM,
-	slantedLabelRoomIn,
 	VALUE_AXIS_ROOM,
 } from "@/components/chart/renderer-tanstack-definitions";
 export {

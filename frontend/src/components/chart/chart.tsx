@@ -24,7 +24,6 @@ import {
 	barLabelRoom,
 	CANVAS_BARS,
 	MARGIN,
-	slantedLabelRoom,
 } from "@/components/chart/renderer-tanstack-definitions";
 import { ChartShareYAxis } from "@/components/chart/share-y-axis";
 import {
@@ -49,7 +48,6 @@ import type {
 	ChartProps,
 	PlotRect,
 } from "@/components/chart/types";
-import { useMeasureText } from "@/components/chart/use-measure-text";
 import { ChartZoom } from "@/components/chart/zoom";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { cn } from "@/lib/utils";
@@ -279,21 +277,16 @@ function ChartLayout({
 		STACKED.has(type) || (type === "bar" && positions.kind === "groups");
 	const [plotWidth, setPlotWidth] = useState<number>();
 	const [measured, setMeasured] = useState<number>();
-	const [measureText, measureTextOf] = useMeasureText();
-	const measure = useCallback(
-		(node: HTMLDivElement | null) => {
-			if (!node) return;
-			measureTextOf(node);
-			// Unlaid out, it measures 0, which is no room to judge by.
-			const read = () =>
-				setMeasured(node.getBoundingClientRect().width || undefined);
-			read();
-			const observer = new ResizeObserver(read);
-			observer.observe(node);
-			return () => observer.disconnect();
-		},
-		[measureTextOf],
-	);
+	const measure = useCallback((node: HTMLDivElement | null) => {
+		if (!node) return;
+		// Unlaid out, it measures 0, which is no room to judge by.
+		const read = () =>
+			setMeasured(node.getBoundingClientRect().width || undefined);
+		read();
+		const observer = new ResizeObserver(read);
+		observer.observe(node);
+		return () => observer.disconnect();
+	}, []);
 	// The panel that last moved the position announces its readout; the rest follow it.
 	const [announcer, setAnnouncer] = useState(0);
 	const store = useContext(ChartStoreContext);
@@ -315,22 +308,6 @@ function ChartLayout({
 	);
 	const facetHeight = panel.height ?? FACET_HEIGHT;
 	const height = facets ? facetHeight : panel.height;
-	const facetPlot = useMemo(
-		() =>
-			facetHeight -
-			MARGIN.top -
-			MARGIN.bottom -
-			(facets && plotWidth !== undefined
-				? (slantedLabelRoom(
-						type,
-						positions,
-						plotWidth + MARGIN.left + MARGIN.right,
-						facetHeight,
-						measureText,
-					) ?? 0)
-				: 0),
-		[facetHeight, facets, plotWidth, type, positions, measureText],
-	);
 	// Every panel takes the same ticks, so a panel's own tick count cannot round the
 	// shared range differently.
 	const yTicks = useMemo(() => {
@@ -342,7 +319,7 @@ function ChartLayout({
 					)
 				: undefined;
 		if (!range) return undefined;
-		const plot = facetPlot;
+		const plot = facetHeight - MARGIN.top - MARGIN.bottom;
 		// A bar chart over groups runs its values across the plot, whose width the first
 		// panel reports.
 		const count =
@@ -367,7 +344,7 @@ function ChartLayout({
 		stacked,
 		type,
 		plotWidth,
-		facetPlot,
+		facetHeight,
 		shownCount,
 	]);
 	// Under one axis, bar panels leave the same room for their totals, so a value draws
@@ -432,18 +409,6 @@ function ChartLayout({
 		needed > room
 			? needed
 			: undefined;
-	const slantedWide = useMemo(
-		() =>
-			wide !== undefined &&
-			slantedLabelRoom(
-				type,
-				positions,
-				wide,
-				panel.height ?? HEIGHT,
-				measureText,
-			) !== undefined,
-		[wide, type, positions, panel.height, measureText],
-	);
 
 	const shown = i18n.number(facets?.panels.length ?? 1);
 	const of = i18n.number(facets?.total ?? 1);
@@ -478,7 +443,7 @@ function ChartLayout({
 				zeroRows={zeroRows}
 				compact={panel.compactReadout}
 				announce={index === Math.min(announcer, drawn.length - 1)}
-				room={facets ? facetPlot : undefined}
+				room={facets ? facetHeight - MARGIN.top - MARGIN.bottom : undefined}
 			/>
 		);
 		return pie ? (
@@ -572,8 +537,6 @@ function ChartLayout({
 				<ScrollArea
 					data-slot="chart-scroll-x"
 					orientation="horizontal"
-					// Room for the scrollbar, which would otherwise lie over slanted labels.
-					className={slantedWide ? "pb-2.5" : undefined}
 					// The pinned value axis sits at the left, which a fade would hide.
 					style={{ "--scroll-fade-s-size": "0px" } as CSSProperties}
 				>

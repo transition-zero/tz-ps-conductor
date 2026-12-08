@@ -30,11 +30,7 @@ import { scalePoint } from "@tanstack/charts/scales/point";
 import { m4Positions, seriesValues } from "@/components/chart/m4";
 import { finiteSum } from "@/components/chart/range";
 import { entryId } from "@/components/chart/store";
-import type {
-	ChartEntry,
-	ChartPositions,
-	ChartType,
-} from "@/components/chart/types";
+import type { ChartEntry } from "@/components/chart/types";
 
 export interface PanelInput {
 	entries: readonly ChartEntry[];
@@ -53,7 +49,6 @@ export interface PanelInput {
 	/** The whole chart's width in pixels; 0 before it is measured. */
 	width: number;
 	height: number;
-	measureText: MeasureText;
 }
 
 interface Row {
@@ -83,10 +78,6 @@ export const BAND_PADDING = 0.2;
 const TICK_PADDING = 4;
 // ~160px at 11px
 const MAX_LABEL_EMS = 14.5;
-const MAX_SLANTED_LABEL = 110;
-const LABEL_SPACING = 4;
-const SLANTED_STRIP_SHARE = 0.4;
-const SLANTED_STRIP_GAP = 10;
 export const AREA_OPACITY = 0.35;
 const STACKED_AREA_OPACITY = 0.85;
 const BAND_OPACITY = 0.17;
@@ -288,225 +279,6 @@ function valueAxis(
 	} as const;
 }
 
-// TanStack draws ticks at 10px on a chart under 360px wide, else 11px.
-const tickFontSize = (width: number) => (width < 360 ? 10 : 11);
-
-// A band scale's last label is end-anchored only where, centred, it would spill past the card.
-function spillsPastCard(label: string, fontSize: number, bandwidth: number) {
-	const half = (labelEms(shortLabel(label)) * fontSize) / 2;
-	const outerPadding = (BAND_PADDING * bandwidth) / (1 - BAND_PADDING);
-	return half > bandwidth / 2 + outerPadding + POSITION_LABEL_ROOM;
-}
-
-export interface TextSize {
-	width: number;
-	height: number;
-	/** How far the painted text reaches left of its centre, as TanStack centres a label. */
-	left: number;
-}
-
-export type MeasureText = (text: string, fontSize: number) => TextSize;
-
-export const estimateText: MeasureText = (text, fontSize) => {
-	const width = labelEms(text) * fontSize;
-	return { width, height: fontSize, left: width / 2 };
-};
-
-let canvas: CanvasRenderingContext2D | null | undefined;
-
-/**
- * Measures text as @tanstack/charts 1.5.0 dom-text's createDomTextMeasurer does: its
- * painted bounds in `element`'s computed font, or the library's estimate without a canvas.
- */
-// shortcut: font-stretch is left at normal, which the app never changes; set it as
-// dom-text does if a chart ever takes a condensed or expanded font.
-export function measureTextIn(element: Element | null): MeasureText {
-	const view = element?.ownerDocument.defaultView;
-	if (!element || !view?.CanvasRenderingContext2D) return estimateText;
-	if (canvas === undefined)
-		canvas = element.ownerDocument.createElement("canvas").getContext("2d");
-	const context = canvas;
-	if (!context) return estimateText;
-	const style = view.getComputedStyle(element);
-	const letterSpacing = `${Number.parseFloat(style.letterSpacing) || 0}px`;
-	const paintedSize = (text: string, fontSize: number): TextSize => {
-		context.font = `${style.fontStyle} ${style.fontWeight} ${fontSize}px ${style.fontFamily}`;
-		context.letterSpacing = letterSpacing;
-		context.textAlign = "center";
-		const measured = context.measureText(text);
-		const width =
-			measured.actualBoundingBoxLeft + measured.actualBoundingBoxRight;
-		const height =
-			measured.actualBoundingBoxAscent + measured.actualBoundingBoxDescent;
-		if (!Number.isFinite(width) || width <= 0)
-			return {
-				width: measured.width,
-				height: fontSize,
-				left: measured.width / 2,
-			};
-		return {
-			width,
-			height: Number.isFinite(height) && height > 0 ? height : fontSize,
-			left: measured.actualBoundingBoxLeft,
-		};
-	};
-	const sizes = new Map<string, TextSize>();
-	return (text, fontSize) => {
-		const key = `${fontSize}\0${text}`;
-		const known = sizes.get(key);
-		if (known) return known;
-		const size = paintedSize(text, fontSize);
-		sizes.set(key, size);
-		return size;
-	};
-}
-
-// The longest middle cut that measures within room, keeping at least a character
-// either side of the ellipsis.
-function cutTo(
-	label: string,
-	room: number,
-	fontSize: number,
-	measure: MeasureText,
-) {
-	const fits = (text: string) => measure(text, fontSize).width <= room;
-	if (fits(label)) return label;
-	const characters = [...label];
-	const cut = (kept: number) =>
-		`${characters.slice(0, Math.ceil(kept / 2)).join("")}…${characters
-			.slice(characters.length - Math.floor(kept / 2))
-			.join("")}`;
-	let low = 2;
-	let high = characters.length - 1;
-	while (low < high) {
-		const middle = Math.ceil((low + high) / 2);
-		if (fits(cut(middle))) low = middle;
-		else high = middle - 1;
-	}
-	return cut(low);
-}
-
-interface SlantedLabels {
-	texts: readonly string[];
-	shown: readonly number[];
-	/** The bottom margin that holds the longest label, in pixels. */
-	strip: number;
-}
-
-/**
- * The category labels of a column chart turned 45°, or undefined while they fit level.
- *
- * The strip is sized from every label, not only those shown, and takes at most 40% of
- * the chart's height.
- */
-function slantedLabels(
-	labels: readonly string[],
-	width: number,
-	height: number,
-	measure: MeasureText,
-): SlantedLabels | undefined {
-	const count = labels.length;
-	if (count < 2 || width <= 0) return undefined;
-	const fontSize = tickFontSize(width);
-	const step = (width - MARGIN.left - MARGIN.right) / (count + BAND_PADDING);
-	const bandwidth = step * (1 - BAND_PADDING);
-	const centre = (index: number) =>
-		MARGIN.left + step * (BAND_PADDING + index) + bandwidth / 2;
-	const level = labels.map((label, index) => {
-		const { width: labelWidth, left } = measure(shortLabel(label), fontSize);
-		const end =
-			index === count - 1 && spillsPastCard(label, fontSize, bandwidth);
-		const start = centre(index) - (end ? labelWidth : left);
-		return { start, end: start + labelWidth };
-	});
-	const overlaps = level.some(
-		(label, index) =>
-			index > 0 && (level[index - 1]?.end ?? 0) + LABEL_GAP > label.start,
-	);
-	if (!overlaps) return undefined;
-
-	const lineHeight = Math.round(fontSize * 1.25);
-	const cap = Math.min(
-		MAX_SLANTED_LABEL,
-		(SLANTED_STRIP_SHARE * height - SLANTED_STRIP_GAP) / Math.SQRT1_2 -
-			lineHeight,
-	);
-	// A label ends under its bar, so the room left of that bar is all it has.
-	const texts = labels.map((label, index) =>
-		cutTo(
-			label,
-			Math.min(cap, centre(index) / Math.SQRT1_2 - lineHeight),
-			fontSize,
-			measure,
-		),
-	);
-	const widest = texts.reduce(
-		(most, text) => Math.max(most, measure(text, fontSize).width),
-		0,
-	);
-	const tallest = texts.reduce(
-		(most, text) => Math.max(most, measure(text, fontSize).height),
-		0,
-	);
-	// Turned 45°, neighbours sit a step × √½ apart across their lines.
-	const every = Math.ceil((tallest + LABEL_SPACING) / Math.SQRT1_2 / step);
-	const gaps = Math.max(1, Math.floor((count - 1) / every));
-	const shown = Array.from({ length: gaps + 1 }, (_, gap) =>
-		Math.round((gap * (count - 1)) / gaps),
-	);
-	return {
-		texts,
-		shown,
-		strip: (widest + lineHeight) * Math.SQRT1_2 + SLANTED_STRIP_GAP,
-	};
-}
-
-/** What slanted labels add under the plot, which may be less than nothing, or undefined while they are level. */
-export function slantedLabelRoom(
-	type: ChartType,
-	positions: ChartPositions,
-	width: number,
-	height: number,
-	measure: MeasureText,
-) {
-	if (
-		(type !== "column" && type !== "stacked-column") ||
-		positions.kind !== "groups"
-	)
-		return undefined;
-	const slanted = slantedLabels(positions.names, width, height, measure);
-	return slanted && slanted.strip - MARGIN.bottom;
-}
-
-/** `slantedLabelRoom` of the chart drawn in `content`, at its drawn width and in its font. */
-export function slantedLabelRoomIn(
-	content: Element,
-	type: ChartType,
-	positions: ChartPositions,
-	height: number,
-) {
-	const panel = content.querySelector<HTMLElement>('[data-slot="chart-panel"]');
-	const width = Number(panel?.dataset.width ?? 0);
-	return width
-		? (slantedLabelRoom(type, positions, width, height, measureTextIn(panel)) ??
-				0)
-		: 0;
-}
-
-function slantedAxis(slanted: SlantedLabels) {
-	return {
-		line: false,
-		ticks: {
-			size: 0,
-			padding: TICK_PADDING,
-			values: slanted.shown,
-			format: (position: number) => slanted.texts[position] ?? "",
-		},
-		// TanStack's thinning tests a turned label by its upright bounds, far wider than the text.
-		tickLabels: { opacity: 1, rotate: -45, thin: false },
-	} as const;
-}
-
 function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 	const last = input.labels.length - 1;
 	return {
@@ -526,26 +298,17 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 					return value === 0 ? ("start" as const) : ("end" as const);
 				// The value axis leaves a band scale's first label room.
 				if (value === 0) return undefined;
-				return spillsPastCard(
-					input.labels[value] ?? "",
-					tickFontSize(input.width),
-					bandwidth,
-				)
+				// TanStack draws ticks at 10px on a chart under 360px wide, else 11px.
+				const fontSize = input.width < 360 ? 10 : 11;
+				const half =
+					(labelEms(shortLabel(input.labels[value] ?? "")) * fontSize) / 2;
+				const outerPadding = (BAND_PADDING * bandwidth) / (1 - BAND_PADDING);
+				return half > bandwidth / 2 + outerPadding + POSITION_LABEL_ROOM
 					? ("end" as const)
 					: undefined;
 			},
 		},
 	} as const;
-}
-
-function categoryAxis(input: PanelInput, categories: boolean) {
-	const slanted = categories
-		? slantedLabels(input.labels, input.width, input.height, input.measureText)
-		: undefined;
-	return {
-		axis: slanted ? slantedAxis(slanted) : positionAxis(input),
-		margin: slanted ? { ...MARGIN, bottom: slanted.strip } : MARGIN,
-	};
 }
 
 // Mirrors @tanstack/charts 1.5.0 guide-layout's estimateCharacterWidth, the library's
@@ -564,10 +327,10 @@ function emWidth(character: string): number {
 const labelEms = (label: string) =>
 	[...label].reduce((sum, character) => sum + emWidth(character), 0);
 
-function shortLabel(label: string) {
+function shortLabel(label: string, maxEms = MAX_LABEL_EMS) {
 	const characters = [...label];
-	if (labelEms(label) <= MAX_LABEL_EMS) return label;
-	const half = (MAX_LABEL_EMS - emWidth("…")) / 2;
+	if (labelEms(label) <= maxEms) return label;
+	const half = (maxEms - emWidth("…")) / 2;
 	const fits = (from: string[]) => {
 		let used = 0;
 		let count = 0;
@@ -583,6 +346,54 @@ function shortLabel(label: string) {
 		.slice(characters.length - fits([...characters].reverse()))
 		.join("");
 	return `${head}…${tail}`;
+}
+
+// Labels that would overlap level turn 45°, each ending under its bar, and are cut to
+// 110px, to the room left of their bar and to a strip of 40% of the chart's height.
+// Neighbours too close across their lines are thinned evenly, keeping both ends.
+function slantedAxis(input: PanelInput) {
+	const count = input.labels.length;
+	const fontSize = input.width < 360 ? 10 : 11;
+	const step =
+		(input.width - MARGIN.left - MARGIN.right) / (count + BAND_PADDING);
+	const ems = input.labels.map((label) => labelEms(shortLabel(label)));
+	const overlaps = ems.some(
+		(width, index) =>
+			index > 0 &&
+			(((ems[index - 1] ?? 0) + width) * fontSize) / 2 + LABEL_GAP > step,
+	);
+	if (step <= 0 || !overlaps) return undefined;
+	const line = fontSize * 1.25;
+	const cap = Math.min(110, (0.4 * input.height - 10) / Math.SQRT1_2 - line);
+	const every = Math.ceil((fontSize + 4) / Math.SQRT1_2 / step);
+	const gaps = Math.max(1, Math.floor((count - 1) / every));
+	return {
+		line: false,
+		ticks: {
+			size: 0,
+			padding: TICK_PADDING,
+			values: Array.from({ length: gaps + 1 }, (_, gap) =>
+				Math.round((gap * (count - 1)) / gaps),
+			),
+			format: (position: number) => {
+				const centre = MARGIN.left + step * (position + BAND_PADDING + 0.4);
+				const room = Math.min(cap, centre / Math.SQRT1_2 - line);
+				return shortLabel(input.labels[position] ?? "", room / fontSize);
+			},
+		},
+		// TanStack's thinning tests a turned label by its upright bounds, far wider than the text.
+		tickLabels: { opacity: 1, rotate: -45, thin: false },
+	} as const;
+}
+
+// Unset, the bottom margin is sized by the library to the labels it draws.
+const { bottom: _, ...SLANTED_MARGIN } = MARGIN;
+
+function categoryAxis(input: PanelInput, categories: boolean) {
+	const slanted = categories ? slantedAxis(input) : undefined;
+	return slanted
+		? { axis: slanted, margin: SLANTED_MARGIN }
+		: { axis: positionAxis(input), margin: MARGIN };
 }
 
 export function columnDefinition(input: PanelInput, categories = false) {
