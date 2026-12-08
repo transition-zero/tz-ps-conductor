@@ -161,3 +161,8 @@ class DerivedValuesNotSupportedError(ComposerError):
 
 
 class RunValuesNotHeldError(ComposerError): ...
+
+
+class NetworkSaveRefusedError(ComposerError):
+    """A network save ran where saves are refused, such as inside a workflow step. Its
+    message is the reason the caller that refused them gave."""
