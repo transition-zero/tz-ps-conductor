@@ -136,12 +136,13 @@ def build_fixed_bounds(
     for solved in optima:
         by_component[(solved.component_type, solved.component_name)].append(solved.parameter)
     holders = list_capacity_holders(model)
+    is_milp = bool(holders) and _is_milp_active(holders[0].shared)
     held: list[tuple[CapacityHolder, _Optima]] = []
     for holder in holders:
         key = (holder.component.component_type, holder.component.name)
         found = _read_optima(model, holder, by_component[key])
         if found:
-            _validate_fixable(holder, found)
+            _validate_fixable(holder, found, is_milp=is_milp)
             held.append((holder, found))
     bounds = [
         bound
@@ -182,7 +183,7 @@ def _read_optima(
     return optima
 
 
-def _validate_fixable(holder: CapacityHolder, optima: _Optima) -> None:
+def _validate_fixable(holder: CapacityHolder, optima: _Optima, *, is_milp: bool) -> None:
     """Calliope's integer units scale a capacity's bounds by the units bought, so a minimum
     equal to a maximum does not fix an integer tech's capacity; and under the milp maths a
     finite capacity per unit refuses a bound on its own capacity."""
@@ -194,7 +195,7 @@ def _validate_fixable(holder: CapacityHolder, optima: _Optima) -> None:
             f"tech {tech!r} buys its capacity in integer units, which a minimum and a maximum "
             "cannot fix"
         )
-    if not _is_milp_active(holder.shared):
+    if not is_milp:
         return
     shared = holder.shared
     at_nodes = (shared.at_nodes.get(node, ()) for node in holder.nodes)
@@ -268,7 +269,7 @@ def _iterate_family_bounds(
             value = settled[members[0]]
             if spot.existing == value:
                 continue
-            if family == _AREA_USE and math.isfinite(value):
+            if family == _AREA_USE:
                 _validate_area_beneath(name, spot, uncovered)
             yield _Bound(spot.component_type, spot.component_name, name, spot.labels, value)
 
@@ -470,7 +471,6 @@ def _build_groups(
 
 
 def _is_within_rounding(cells: Sequence[_Cell], groups: Mapping[_GroupKey, Sequence[int]]) -> bool:
-    """Whether each group's least and greatest value differ by no more than rounding."""
     if not groups:
         return False
     for members in groups.values():

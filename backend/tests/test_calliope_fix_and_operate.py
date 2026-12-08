@@ -600,3 +600,30 @@ def test_operate_runs_once_a_ticked_plan_fixes_a_network_whose_nodes_bound_no_ar
     # Assert
     assert _read(planned, "TechNode", "ccgt@region1", "area_use") is None
     assert isinstance(run.objective, float)
+
+
+@pytest.mark.usefixtures("warehouse_kind")
+def test_the_fix_method_on_capacities_already_fixed_succeeds_and_changes_no_bound() -> None:
+    # Arrange
+    network = _save(_build_fixed_network())
+    _succeed(network.solve())
+    bounds = (
+        ("TechNode", "ccgt@region1", "flow_cap"),
+        ("TechNode", "ccgt@region1", "source_cap"),
+        ("TechNode", "demand_power@region2", "flow_cap"),
+        ("Tech", "ac", "flow_cap"),
+    )
+    held = {
+        (component_type, name, f"{family}_{bound}"): _read(
+            network, component_type, name, f"{family}_{bound}"
+        )
+        for component_type, name, family in bounds
+        for bound in ("min", "max")
+    }
+
+    # Act
+    run = _succeed(_solved_from(network).solve(method=FIX_CAPACITIES))
+
+    # Assert
+    written = _written_by(run)
+    assert {key: _read(written, *key) for key in held} == held

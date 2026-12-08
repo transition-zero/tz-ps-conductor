@@ -106,7 +106,6 @@ class CapacityHolder:
 
 
 def find_held_value(levels: Iterable[Iterable[HeldInput]], family: str, labels: _Labels) -> Any:
-    """The first level's value a held spelling of ``family`` gives at ``labels``."""
     for level in levels:
         for held in level:
             if held.family == family and all(
