@@ -1064,10 +1064,23 @@ def test_the_store_writes_no_step_of_a_run_that_ended(
     store.record_cancel(_RUN, _SINCE)
 
     # Act
-    store.record_steps(_RUN, [_build_running("solve")])
+    recorded = store.record_steps(_RUN, [_build_running("solve")])
 
     # Assert
+    assert recorded is RecordResult.CONFLICT
     assert store.list_steps(_RUN) == []
+
+
+def test_a_step_write_of_a_live_run_is_applied(store: WorkflowRunStore) -> None:
+    """The engine reads this answer to learn that it may run the step."""
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    # Act
+    recorded = store.record_steps(_RUN, [_build_running("solve")])
+
+    # Assert
+    assert recorded is RecordResult.APPLIED
 
 
 def test_a_cancel_of_an_unheld_run_frees_its_workflow(

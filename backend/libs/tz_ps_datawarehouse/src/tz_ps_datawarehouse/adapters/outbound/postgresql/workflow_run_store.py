@@ -199,14 +199,15 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
         logger.info("workflow run %r is running", run_id)
         return WorkflowRunStatus.RUNNING
 
-    async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
+    async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult:
         async with self._engine.begin() as connection:
             if (await _get_locked_run(connection, run_id)).status.is_terminal:
                 logger.info("workflow run %r ended, so its late steps are not written", run_id)
-                return
+                return RecordResult.CONFLICT
             for chunk in batched(steps, _STEPS_PER_STATEMENT, strict=False):
                 await connection.execute(STATEMENTS.build_step_upsert(run_id, chunk))
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
+        return RecordResult.APPLIED
 
     async def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
         async with self._engine.connect() as connection:
