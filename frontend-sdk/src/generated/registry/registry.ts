@@ -1290,9 +1290,9 @@ export const getListFrameworkSolveOptionsUrl = (framework: string,
 
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, is narrowed to what
- * this deployment can solve with, where its solver says.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as PyPSA's
+ * `solver`, to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export const listFrameworkSolveOptions = async (framework: string,
@@ -1344,9 +1344,9 @@ export type ListFrameworkSolveOptionsQueryError = ErrorType<void | Error>
 
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, is narrowed to what
- * this deployment can solve with, where its solver says.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as PyPSA's
+ * `solver`, to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1362,9 +1362,9 @@ export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof l
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, is narrowed to what
- * this deployment can solve with, where its solver says.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as PyPSA's
+ * `solver`, to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1380,9 +1380,9 @@ export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof l
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, is narrowed to what
- * this deployment can solve with, where its solver says.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as PyPSA's
+ * `solver`, to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1392,9 +1392,9 @@ export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof l
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, is narrowed to what
- * this deployment can solve with, where its solver says.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as PyPSA's
+ * `solver`, to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1440,9 +1440,9 @@ export type ListFrameworkSolveOptionsSuspenseQueryError = ErrorType<void | Error
 
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, is narrowed to what
- * this deployment can solve with, where its solver says.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as PyPSA's
+ * `solver`, to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1452,9 +1452,9 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, is narrowed to what
- * this deployment can solve with, where its solver says.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as PyPSA's
+ * `solver`, to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1464,9 +1464,9 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, is narrowed to what
- * this deployment can solve with, where its solver says.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as PyPSA's
+ * `solver`, to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1476,9 +1476,9 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * In the order the framework declares them. A run chooses among them in
- * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, is narrowed to what
- * this deployment can solve with, where its solver says.
+ * `solve_params` (create_run); an option left out takes its `default`. Some
+ * frameworks narrow a choice that depends on the machine, such as PyPSA's
+ * `solver`, to what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
