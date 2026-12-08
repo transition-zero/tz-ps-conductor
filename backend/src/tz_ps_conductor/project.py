@@ -57,6 +57,7 @@ from tz_ps_models import (
     NetworkVersion,
     PartYearInvestment,
     PartYearInvestmentWarning,
+    ProblemSeverity,
     ProjectModel,
     ProjectRecord,
     ReferencePreview,
@@ -141,7 +142,7 @@ from tz_ps_conductor.series_patch import (
 )
 from tz_ps_conductor.series_read import NetworkSeriesRead, build_selection
 from tz_ps_conductor.timestep_slices import build_kept_indices
-from tz_ps_conductor.value_queries import read_grouped_values
+from tz_ps_conductor.value_queries import find_formula_unit, read_grouped_values
 from tz_ps_conductor.version_comparison import VersionComparison, build_version_comparison
 from tz_ps_conductor.views import NetworkViews, copy_views
 
@@ -1767,13 +1768,29 @@ class Project:
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
         return build_constraint_check(_build_model_for_check(stored), constraints)
 
-    def list_derived_value_problems(
+    def list_checked_derived_values(
         self, name: str, derived_values: Sequence[DerivedValue]
-    ) -> list[ConstraintProblem]:
-        """Check ``derived_values`` against the current version of one of this project's
-        networks, as a save would, warnings included, and write nothing. No series is read."""
+    ) -> list[tuple[list[ConstraintProblem], str | None]]:
+        """For each of ``derived_values``, in the order given: its problems against the
+        current version of one of this project's networks, as a save would find them,
+        warnings included, and the unit a values query of its expression answers; None
+        where it holds an error or none can be worked out. Nothing is written and no series
+        is read."""
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
-        return list_derived_value_problems(_build_model_for_check(stored), derived_values)
+        problems = list_derived_value_problems(_build_model_for_check(stored), derived_values)
+        values = self._build_version_values(stored)
+        framework = stored.record.framework_name
+        checked: list[tuple[list[ConstraintProblem], str | None]] = []
+        for index, held in enumerate(derived_values):
+            own = [problem for problem in problems if problem.index == index]
+            has_error = any(problem.severity is ProblemSeverity.ERROR for problem in own)
+            unit = (
+                None
+                if values is None or has_error
+                else find_formula_unit(held.expression, values, framework)
+            )
+            checked.append((own, unit))
+        return checked
 
     def slice_timesteps(
         self,

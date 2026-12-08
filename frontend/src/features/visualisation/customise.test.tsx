@@ -466,7 +466,7 @@ beforeEach(() => {
 			}),
 		),
 		getCheckNetworkDerivedValuesMockHandler({
-			derived_values: [{ name: "formula", problems: [] }],
+			derived_values: [{ name: "formula", problems: [], unit: null }],
 		}),
 		getQueryNetworkValuesMockHandler(async ({ request }) => {
 			const body = (await request.clone().json()) as ValueQuery;
@@ -2008,6 +2008,148 @@ test("a written formula is named by its expression and labelled with the unit th
 	expect(await within(chart).findByText("MW")).toBeTruthy();
 });
 
+test("a unit given to a written formula labels the chart over the server's, and Edit formula shows it again", async () => {
+	// Arrange
+	respond = (body) => ({ ...answer(body), unit: "MW" });
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Unit" }),
+		"kW",
+	);
+
+	// Act
+	await apply(panel, "Generator.p_nom * 1000");
+
+	// Assert
+	const chart = await card("Generator.p_nom * 1000 by carrier");
+	expect(await within(chart).findByText("kW")).toBeTruthy();
+	expect(within(chart).queryByText("MW")).toBeNull();
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit formula" }),
+	);
+	expect(within(panel).getByRole("textbox", { name: "Unit" })).toHaveValue(
+		"kW",
+	);
+});
+
+test("clearing a written formula's unit brings the server's unit back", async () => {
+	// Arrange
+	respond = (body) => ({ ...answer(body), unit: "MW" });
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Unit" }),
+		"kW",
+	);
+	await apply(panel, "Generator.p_nom * 1000");
+	const chart = await card("Generator.p_nom * 1000 by carrier");
+	await within(chart).findByText("kW");
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Act
+	await userEvent.clear(within(panel).getByRole("textbox", { name: "Unit" }));
+	await userEvent.click(within(panel).getByRole("button", { name: "Apply" }));
+
+	// Assert
+	expect(await within(chart).findByText("MW")).toBeTruthy();
+	expect(within(chart).queryByText("kW")).toBeNull();
+});
+
+test("Edit formula on a custom statistic shows the unit its author gave it", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [
+			{
+				name: "Capacity in GW",
+				expression: "Generator.p_nom / 1000",
+				unit: "GW",
+			},
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Capacity in GW/);
+
+	// Act
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Assert
+	expect(within(popover).getByRole("textbox", { name: "Unit" })).toHaveValue(
+		"GW",
+	);
+});
+
+test("Edit formula on a built-in value leaves the Unit field empty, so a changed expression takes the unit worked out for it", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/^Curtailment/);
+
+	// Act
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Assert
+	expect(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+	).toHaveValue("curtailment(Generator)");
+	expect(within(popover).getByRole("textbox", { name: "Unit" })).toHaveValue(
+		"",
+	);
+});
+
+test("the Unit field's placeholder is the unit the check works out, and No unit where it works out none", async () => {
+	// Arrange
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler(async ({ request }) => {
+			const { derived_values } = (await request.json()) as {
+				derived_values: { expression: string }[];
+			};
+			const reads = derived_values[0]?.expression ?? "";
+			return {
+				derived_values: [
+					{
+						name: "formula",
+						problems: [],
+						unit: reads.endsWith(")") ? "MW" : null,
+					},
+				],
+			};
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+	const unit = within(panel).getByRole("textbox", { name: "Unit" });
+
+	// Act
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Expression" }),
+		"sum(Generator.p_nom)",
+	);
+
+	// Assert
+	await waitFor(() => expect(unit).toHaveAttribute("placeholder", "MW"));
+
+	// Act
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Expression" }),
+		" * 2",
+	);
+
+	// Assert
+	await waitFor(() => expect(unit).toHaveAttribute("placeholder", "No unit"));
+});
+
 test("on an earlier version the Value list offers no Write a formula…, and View formula shows it read-only with no Apply", async () => {
 	// Arrange
 	solved();
@@ -2256,6 +2398,7 @@ test("a formula the server's check finds an error in keeps Apply off and says wh
 							end: 16,
 						},
 					],
+					unit: null,
 				},
 			],
 		}),
@@ -2291,6 +2434,7 @@ test("a formula the check only warns about can be applied", async () => {
 							end: null,
 						},
 					],
+					unit: null,
 				},
 			],
 		}),

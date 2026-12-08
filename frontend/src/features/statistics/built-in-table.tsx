@@ -1,86 +1,263 @@
 import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
 import type { RunMeasures } from "@tz-ps-conductor/sdk/generated/model";
-import { type Ref, useMemo } from "react";
+import { getGetFrameworkMeasuresQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import {
+	createContext,
+	type Ref,
+	useContext,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+} from "react";
 import {
 	DataGrid,
+	type DataGridCellProps,
 	type DataGridColumn,
 	type DataGridHandle,
 } from "@/components/data-grid";
+import { FieldHelp } from "@/features/forms/field-help";
 import { seriesHeader } from "@/features/series/csv";
+import { MeasureSeriesCard } from "@/features/statistics/measure-series-card";
 import {
 	keyLabel,
+	MEASURE_COLUMN,
+	type MeasureSeries,
+	measureColumnId,
 	measureLabel,
+	type StatisticsFilters,
 	type StatisticsRow,
 	tabulate,
 } from "@/features/statistics/utils";
+import { columnNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 
 const rowId = (row: StatisticsRow) => row.id;
 
+const NO_FILTERS: StatisticsFilters = {};
+
+interface SeriesSource {
+	runId: string;
+	keys: readonly string[];
+	filters: StatisticsFilters | null;
+	measures: ReadonlyMap<string, { at: number; label: string; unit: string }>;
+}
+
+// The series a row offers under a measure: none while the table is read again, for a
+// row with no value, or one grouped under a gap, which no filter can pick.
+function seriesOf(
+	source: SeriesSource | null,
+	measure: string,
+	row: StatisticsRow | undefined,
+	notSet: string,
+): MeasureSeries | undefined {
+	const held = source?.measures.get(measure);
+	const filters = source?.filters ?? null;
+	const group = row?.group ?? [];
+	if (
+		source === null ||
+		filters === null ||
+		held === undefined ||
+		row?.totals[held.at] == null ||
+		!group.every((each) => each !== null)
+	)
+		return undefined;
+	const named = group as string[];
+	return {
+		runId: source.runId,
+		measure,
+		label: held.label,
+		unit: held.unit,
+		keys: source.keys,
+		group: named,
+		filters,
+		name: named.map((each) => (each === "" ? notSet : each)).join(" · "),
+	};
+}
+
+const SeriesSourceContext = createContext<SeriesSource | null>(null);
+const SeriesOpenContext = createContext<
+	((series: MeasureSeries, byKey: boolean) => void) | undefined
+>(undefined);
+
+// One renderer for every over-time column, reading its measure from the column and the
+// rest from context: a renderer made per render would remount each cell whenever the
+// columns are rebuilt, closing an open series card.
+function MeasureCell({
+	data,
+	valueFormatted,
+	column,
+}: DataGridCellProps<StatisticsRow>) {
+	const { t } = useLingui();
+	const source = useContext(SeriesSourceContext);
+	const name = column?.getColId().slice(MEASURE_COLUMN.length) ?? "";
+	const series = seriesOf(source, name, data, t`Not set`);
+	const opens = useContext(SeriesOpenContext);
+	const onOpen = series && opens;
+	return (
+		<span className="flex items-center justify-end gap-1">
+			{valueFormatted}
+			{series !== undefined && (
+				<MeasureSeriesCard
+					series={series}
+					onOpen={onOpen && ((byKey) => onOpen(series, byKey))}
+				/>
+			)}
+		</span>
+	);
+}
+
 export interface BuiltInTableProps {
 	measures: RunMeasures;
+	runId: string;
+	// The filters the rows shown were read with, which a row's series is read with too;
+	// null while the table is read again, when they may not be, and rows offer no series.
+	filters?: StatisticsFilters | null;
+	framework: string;
+	// Opens a row's measure over time in full from its chart button; without it, a click
+	// opens the button's card.
+	onSeriesOpen?: (series: MeasureSeries, byKey: boolean) => void;
+	seriesOnCellClick?: boolean;
+	focusCell?: { rowId: string; colId: string };
+	onFocusCellUsed?: () => void;
 	className?: string;
 	ref?: Ref<DataGridHandle>;
 }
 
-export function BuiltInTable({ measures, className, ref }: BuiltInTableProps) {
+export function BuiltInTable({
+	measures,
+	runId,
+	filters = NO_FILTERS,
+	framework,
+	onSeriesOpen,
+	seriesOnCellClick = false,
+	focusCell,
+	onFocusCellUsed,
+	className,
+	ref,
+}: BuiltInTableProps) {
 	const { t, i18n } = useLingui();
 	const table = useMemo(() => tabulate(measures), [measures]);
+	const described = useQuery(getGetFrameworkMeasuresQueryOptions(framework));
+	const descriptions = useMemo(
+		() =>
+			new Map(
+				[
+					...(described.data?.measures ?? []),
+					...(described.data?.built_ins ?? []),
+				].map(({ name, description }) => [name, description]),
+			),
+		[described.data],
+	);
+	// The source a click reads its row's series from, without rebuilding the columns.
+	const current = useRef<SeriesSource | null>(null);
 	const columns = useMemo(
 		(): DataGridColumn<StatisticsRow>[] => [
 			...table.keys.map(
 				(key, at): DataGridColumn<StatisticsRow> => ({
 					colId: `key:${key}`,
-					headerName: keyLabel(i18n, key),
+					headerName: key,
+					headerHint: keyLabel(i18n, key),
 					exportHeader: key,
 					filter: "text",
+					pinned: "left",
 					minWidth: 140,
 					valueGetter: ({ data }) => data?.group[at] ?? null,
+					exportValue: (row) => row.group[at] ?? null,
 					// A key no component holds, and one held blank, both read as unset.
 					valueFormatter: ({ value }) =>
 						value === null || value === "" ? "—" : value,
 				}),
 			),
 			...table.measures.map(
-				({ name, unit }, at): DataGridColumn<StatisticsRow> => {
+				({ name, unit, dimensions }, at): DataGridColumn<StatisticsRow> => {
 					const label = measureLabel(i18n, name);
+					const shown = columnNumber(
+						i18n,
+						table.rows.map(({ totals }) => totals[at]),
+					);
 					return {
-						colId: `measure:${name}`,
-						headerName: unit === "" ? label : t`${label} (${unit})`,
+						colId: measureColumnId(name),
+						headerName: name,
+						headerHint: label,
+						headerEnd: (
+							<FieldHelp
+								label={label}
+								attribute={name}
+								unit={unit === "" ? null : unit}
+								description={descriptions.get(name)}
+							/>
+						),
 						exportHeader: seriesHeader(name, unit === "" ? null : unit),
 						numeric: true,
+						nameAtStart: true,
 						filter: "number",
 						minWidth: 160,
 						sortingOrder: ["desc", "asc", null],
 						valueGetter: ({ data }) => data?.totals[at] ?? null,
+						// A copy, as the CSV does, takes the value rather than its rounding.
+						exportValue: (row) => row.totals[at] ?? null,
 						valueFormatter: ({ value }) =>
-							value === null
-								? "—"
-								: i18n.number(
-										value,
-										Math.abs(value) < 1
-											? { maximumSignificantDigits: 6 }
-											: { maximumFractionDigits: 3 },
-									),
+							value === null ? "—" : shown(value),
+						...(dimensions.includes("time") && {
+							cellRenderer: MeasureCell,
+							...(onSeriesOpen &&
+								seriesOnCellClick && {
+									openOnClick: true,
+									onOpen: (row: StatisticsRow) => {
+										const series = seriesOf(
+											current.current,
+											name,
+											row,
+											t`Not set`,
+										);
+										if (series !== undefined) onSeriesOpen(series, false);
+									},
+								}),
+						}),
 					};
 				},
 			),
 		],
-		[table, t, i18n],
+		[table, i18n, t, descriptions, onSeriesOpen, seriesOnCellClick],
 	);
+	const source = useMemo(
+		(): SeriesSource => ({
+			runId,
+			keys: table.keys,
+			filters,
+			measures: new Map(
+				table.measures.map(({ name, unit }, at) => [
+					name,
+					{ at, label: measureLabel(i18n, name), unit },
+				]),
+			),
+		}),
+		[runId, table, filters, i18n],
+	);
+	useLayoutEffect(() => {
+		current.current = source;
+	}, [source]);
 	// The grid fills a flex column; a height on the grid alone loses to its flex basis.
 	return (
-		<div className={cn("flex flex-col", className)}>
-			<DataGrid
-				ref={ref}
-				aria-label={t`Built-in statistics`}
-				look="sheet"
-				compact
-				fitContent
-				columns={columns}
-				rows={table.rows}
-				rowId={rowId}
-			/>
-		</div>
+		<SeriesSourceContext value={source}>
+			<SeriesOpenContext value={onSeriesOpen}>
+				<div className={cn("flex flex-col", className)}>
+					<DataGrid
+						ref={ref}
+						aria-label={t`Built-in statistics`}
+						look="sheet"
+						compact
+						cellRange
+						fitContent
+						columns={columns}
+						rows={table.rows}
+						rowId={rowId}
+						focusCell={focusCell}
+						onFocusCellUsed={onFocusCellUsed}
+					/>
+				</div>
+			</SeriesOpenContext>
+		</SeriesSourceContext>
 	);
 }
