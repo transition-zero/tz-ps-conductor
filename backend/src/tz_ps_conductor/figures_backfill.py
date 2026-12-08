@@ -61,8 +61,9 @@ class FiguresBackfill:
         self._projects = warehouse.projects
         self._staging_space = staging_space
         self._attempted: set[NetworkKey] = set()
-        """What this firing already tried, which the walk leaves out, so one network no
-        write can fill does not hold up every other network."""
+        """Every network a part already tried in this process, which the walk leaves out,
+        so one network no write can fill does not hold up every other network. A walk that
+        finds nothing left clears it, so a failed network is tried again after that."""
 
     def list_scheduled_jobs(self) -> list[ScheduledJob]:
         return [FIGURES_JOB]

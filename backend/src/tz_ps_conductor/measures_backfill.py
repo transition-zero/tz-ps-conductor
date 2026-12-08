@@ -159,6 +159,27 @@ def _build_failure_text(failure: Exception) -> str:
     return f"{type(failure).__name__}: {failure}"
 
 
+def _build_measures_log_name(found: MissingMeasures) -> str:
+    """The log context the spawned process inherits, so its lines name the version it
+    works on."""
+    return f"measures:{found.key.project}/{found.key.name}@{found.version}"
+
+
+def _log_a_moved_version(found: MissingMeasures) -> None:
+    logger.info(
+        "version %s of network %r moved; the next part fills it", found.version, found.key.name
+    )
+
+
+def _log_an_unfilled_version(found: MissingMeasures) -> None:
+    logger.warning(
+        "could not add the missing measures of version %s of network %r",
+        found.version,
+        found.key.name,
+        exc_info=True,
+    )
+
+
 class MeasuresBackfill:
     """``tz_ps_ports.ScheduledJobs`` over the versions ``warehouse`` holds."""
 
@@ -170,8 +191,9 @@ class MeasuresBackfill:
         self._solvers = solvers
         self._handovers = handovers
         self._attempted: set[MissingMeasures] = set()
-        """What this firing already tried, which the walk leaves out, so one version no
-        write can fill does not hold up every other version."""
+        """Every version a part already tried in this process, which the walk leaves out,
+        so one version no write can fill does not hold up every other version. A walk that
+        finds nothing left clears it, so a failed version is tried again after that."""
 
     def list_scheduled_jobs(self) -> list[ScheduledJob]:
         return [MEASURES_JOB]
@@ -205,22 +227,14 @@ class MeasuresBackfill:
 
     def _write_measures_of(self, found: MissingMeasures) -> None:
         """A version that moved under the write keeps its measures: the save gives them a
-        fresh version id, which the next part of this firing finds and fills."""
-        try:
-            self._write_measures_of_version(found.key, found.version)
-        except VersionNotFoundError:
-            logger.info(
-                "version %s of network %r moved; the next part fills it",
-                found.version,
-                found.key.name,
-            )
-        except Exception:
-            logger.warning(
-                "could not add the missing measures of version %s of network %r",
-                found.version,
-                found.key.name,
-                exc_info=True,
-            )
+        fresh version id, which the next part finds and fills."""
+        with set_log_context(job=_build_measures_log_name(found)):
+            try:
+                self._write_measures_of_version(found.key, found.version)
+            except VersionNotFoundError:
+                _log_a_moved_version(found)
+            except Exception:
+                _log_an_unfilled_version(found)
 
     def _iterate_missing_in(self, key: NetworkKey) -> Iterator[MissingMeasures]:
         """A network no read can reach is left out, and a later part reaches it again. One

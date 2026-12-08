@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import shutil
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from importlib import import_module
+from inspect import signature
 from pathlib import Path
+from typing import cast
 from unittest.mock import Mock
 
 import pytest
@@ -22,16 +26,8 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
 )
 from tz_ps_datawarehouse import build_persistence as build_real_persistence
-from tz_ps_datawarehouse.adapters.outbound.git_document_store.scheduled_jobs import (
-    COLLECT_GARBAGE_JOB,
-    PACK_REFS_JOB,
-    REPAIR_INDEX_JOB,
-)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
     NonVersionedSettings,
-)
-from tz_ps_datawarehouse.adapters.outbound.postgresql.scheduled_jobs import (
-    DELETED_NETWORKS_JOB,
 )
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_datawarehouse.errors import GitNotInstalledError
@@ -45,7 +41,7 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
-from tz_ps_ports import ScheduledJob
+from tz_ps_ports import ScheduledJob, ScheduledJobs
 from tz_ps_runner import Runner
 from tz_ps_testing.paths import BACKEND
 
@@ -678,6 +674,11 @@ class TestScheduledJobs:
         assert DBOS.list_schedules() == []
 
 
+_PROVIDER_METHOD = "list_scheduled_jobs"
+
+_EVERY_FIFTH_MINUTE = "0 */5 * * * *"
+
+
 class TestFindScheduledJobs:
     def test_no_two_providers_hold_one_job_name(self) -> None:
         # Arrange
@@ -690,22 +691,80 @@ class TestFindScheduledJobs:
         assert {MEASURES_JOB.name, FIGURES_JOB.name} <= set(names)
         assert len(names) == len(set(names))
 
+    def test_both_conductor_jobs_fire_every_fifth_minute(self) -> None:
+        """Six fields, seconds first. Another valid cron would pass every other test."""
+        # Arrange
+        start_root_lock()
+        conductor_jobs = {MEASURES_JOB.name, FIGURES_JOB.name}
+
+        # Act
+        crons = {
+            job.name: job.cron
+            for job in _list_composed_scheduled_jobs()
+            if job.name in conductor_jobs
+        }
+
+        # Assert
+        assert crons == dict.fromkeys(conductor_jobs, _EVERY_FIFTH_MINUTE)
+
+    @pytest.mark.inspects_code
     def test_no_job_name_of_another_warehouse_backend_clashes_with_a_conductor_job(
         self,
     ) -> None:
-        """The composed providers cover the backend this test runs on alone."""
+        """Every provider the backend holds, because the composed providers cover the
+        backend this test runs on alone."""
         # Act
         names = [
-            DELETED_NETWORKS_JOB,
-            PACK_REFS_JOB,
-            REPAIR_INDEX_JOB,
-            COLLECT_GARBAGE_JOB,
-            MEASURES_JOB.name,
-            FIGURES_JOB.name,
+            job.name
+            for provider in _iterate_scheduled_job_providers()
+            for job in _build_with_stand_ins(provider).list_scheduled_jobs()
         ]
 
         # Assert
+        assert {MEASURES_JOB.name, FIGURES_JOB.name} <= set(names)
         assert len(names) == len(set(names))
+
+
+class _AnyCollaborator:
+    """Answers every attribute with itself, so a provider's constructor stores what it
+    reads without a database or a warehouse behind it."""
+
+    def __getattr__(self, name: str) -> _AnyCollaborator:
+        return self
+
+
+def _build_with_stand_ins(provider: type) -> ScheduledJobs:
+    stand_ins = [_AnyCollaborator()] * len(signature(provider).parameters)
+    return cast(ScheduledJobs, provider(*stand_ins))
+
+
+def _iterate_scheduled_job_providers() -> Iterator[type]:
+    """Every class in the backend that implements the port, found by its method name, so a
+    provider added later needs no change here."""
+    for root in (BACKEND / "src", *sorted((BACKEND / "libs").glob("*/src"))):
+        for source in sorted(root.rglob("*.py")):
+            tree = ast.parse(source.read_text(encoding="utf-8"))
+            for name in _list_provider_class_names(tree):
+                held = getattr(import_module(_build_module_name(root, source)), name)
+                if not getattr(held, "_is_protocol", False):
+                    yield held
+
+
+def _list_provider_class_names(tree: ast.Module) -> list[str]:
+    return [
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.ClassDef)
+        and any(
+            isinstance(held, ast.FunctionDef) and held.name == _PROVIDER_METHOD
+            for held in node.body
+        )
+    ]
+
+
+def _build_module_name(root: Path, source: Path) -> str:
+    parts = source.relative_to(root).with_suffix("").parts
+    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
 
 
 def _list_composed_scheduled_jobs() -> list[ScheduledJob]:

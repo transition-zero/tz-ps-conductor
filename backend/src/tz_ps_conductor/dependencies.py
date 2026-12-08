@@ -509,18 +509,16 @@ def read_takeover_seconds() -> float:
 def _build_durable_runner_dependencies(
     storage: StorageConfig, object_store: ObjectStore
 ) -> DurableRunnerDependencies:
-    config = get_config(DurableConfig)
-    figures = FiguresBackfill(get_warehouse(), get_series_staging_space())
     solvers = build_solvers(storage, object_store)
     handover = HandoverSpace(object_store, build_solved_network_writer(storage))
-    measures = MeasuresBackfill(get_warehouse(), solvers, handover)
     return DurableRunnerDependencies(
         storage=storage,
         object_store=object_store,
         runs=get_persistence().run_store,
         warehouse=get_warehouse(),
         solvers=solvers,
-        config=config,
+        handover=handover,
+        config=get_config(DurableConfig),
         imports=_build_import_steps(),
         import_store=get_import_store(),
         exports=build_network_exports(DbosExportExecutor(get_export_store())),
@@ -529,11 +527,20 @@ def _build_durable_runner_dependencies(
         workflow_runs=discover_workflow_runs(get_workflow_run_store(), object_store),
         workflow_run_store=get_workflow_run_store(),
         heartbeats=get_persistence().heartbeat_store,
-        scheduled_jobs=_find_scheduled_jobs(measures, figures),
+        scheduled_jobs=_find_scheduled_jobs(_build_tidy_up_jobs(solvers, handover)),
     )
 
 
-def _find_scheduled_jobs(*conductor_jobs: ScheduledJobs) -> tuple[ScheduledJobs, ...]:
+def _build_tidy_up_jobs(
+    solvers: SolverRegistry, handover: HandoverSpace
+) -> tuple[ScheduledJobs, ...]:
+    return (
+        MeasuresBackfill(get_warehouse(), solvers, handover),
+        FiguresBackfill(get_warehouse(), get_series_staging_space()),
+    )
+
+
+def _find_scheduled_jobs(conductor_jobs: tuple[ScheduledJobs, ...]) -> tuple[ScheduledJobs, ...]:
     # Only the process that owns the storage root runs them: a notebook's run stops with it.
     if _root_lock is None:
         return ()

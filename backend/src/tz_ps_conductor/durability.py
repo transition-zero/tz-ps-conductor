@@ -10,7 +10,6 @@ from tz_ps_datawarehouse import (
     StorageConfig,
     Warehouse,
     WorkflowRunStore,
-    build_solved_network_writer,
 )
 from tz_ps_durable_runner import (
     DbosExecutor,
@@ -48,6 +47,7 @@ class DurableRunnerDependencies:
     runs: DurableRunStore
     warehouse: Warehouse
     solvers: SolverRegistry
+    handover: HandoverSpace
     config: DurableConfig
     imports: ImportSteps
     import_store: ImportStore
@@ -67,9 +67,6 @@ def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
     workflow ended without an outcome, and deletes the network a cancelled import saved and
     its outcome step did not delete. Before any of that it deletes what each ended export
     left in the object store, its file included."""
-    handover = HandoverSpace(
-        dependencies.object_store, build_solved_network_writer(dependencies.storage)
-    )
     runner = Runner(
         run_store=dependencies.runs,
         networks=dependencies.warehouse.networks,
@@ -80,7 +77,7 @@ def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
             dependencies.config.retry_policy,
             dependencies.config.storage_retry_policy,
         ),
-        handover=handover,
+        handover=dependencies.handover,
     )
     discard_ended_export_objects(dependencies.export_space, dependencies.export_store)
     start_durable_runtime(
@@ -100,7 +97,7 @@ def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
     submit_stranded_imports(dependencies.import_store, dependencies.imports)
     submit_stranded_exports(dependencies.export_store, dependencies.exports)
     discard_networks_of_cancelled_imports(dependencies.import_store, dependencies.imports)
-    discard_orphan_handovers(handover, dependencies.runs)
+    discard_orphan_handovers(dependencies.handover, dependencies.runs)
     return runner
 
 
