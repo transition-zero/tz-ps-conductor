@@ -450,28 +450,28 @@ export const MapLayers = memo(function MapLayers({
 							"line-dasharray": dashes(LINK_DASH_PX, RESULT_WIDTH),
 						}}
 					/>
-					{results.dots &&
-						([1, -1] as const).map((direction) => (
-							<Layer
-								key={direction}
-								id={
-									direction > 0
-										? LAYER["flow-dots-forward"]
-										: LAYER["flow-dots-backward"]
-								}
-								source="branches"
-								type="line"
-								beforeId={LAYER["transformer-symbols"]}
-								filter={["==", ["get", "direction"], direction]}
-								paint={{
-									"line-color": ink.halo,
-									"line-opacity": ["*", 0.9, FADE],
-									"line-width": DOTS_PX,
-									"line-offset": ["get", "offsetInPixels"],
-									"line-dasharray": DOT_STEPS[0],
-								}}
-							/>
-						))}
+					{/* Mounted with the card's other layers and hidden, so they keep their place below the buses. */}
+					{([1, -1] as const).map((direction) => (
+						<Layer
+							key={direction}
+							id={
+								direction > 0
+									? LAYER["flow-dots-forward"]
+									: LAYER["flow-dots-backward"]
+							}
+							source="branches"
+							type="line"
+							filter={["==", ["get", "direction"], direction]}
+							layout={{ visibility: results.dots ? "visible" : "none" }}
+							paint={{
+								"line-color": ink.halo,
+								"line-opacity": ["*", 0.9, FADE],
+								"line-width": DOTS_PX,
+								"line-offset": ["get", "offsetInPixels"],
+								"line-dasharray": DOT_STEPS[0],
+							}}
+						/>
+					))}
 				</>
 			)}
 			<Source id="branch-symbols" type="geojson" data={drawn.symbols}>
@@ -499,7 +499,6 @@ export const MapLayers = memo(function MapLayers({
 					<Layer
 						id={LAYER["flow-arrows"]}
 						type="symbol"
-						beforeId={LAYER["bus-dots"]}
 						layout={{ ...arrowLayout, "icon-image": fill("arrow", ink.halo) }}
 						paint={{ "icon-opacity": FADE }}
 					/>
