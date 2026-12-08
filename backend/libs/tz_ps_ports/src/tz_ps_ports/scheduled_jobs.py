@@ -12,8 +12,9 @@ class ScheduledJob:
 
 
 class ScheduledJobs(Protocol):
-    """The jobs a storage backend needs run on a schedule, reached by name, because a durable
-    runner records the name and runs the job again after a restart."""
+    """The jobs a provider needs run on a schedule, reached by name, because a durable runner
+    records the name and runs the job again after a restart. Any provider the composition
+    root reaches can contribute jobs. A job name must be unique across every provider."""
 
     def list_scheduled_jobs(self) -> list[ScheduledJob]: ...
 

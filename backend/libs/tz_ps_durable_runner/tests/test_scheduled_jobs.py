@@ -17,6 +17,8 @@ from tz_ps_ports import ScheduledJob, SolveSteps, UnknownScheduledJobError
 
 JOB = ScheduledJob("remove-deleted-networks", "0 */5 * * * *")
 
+OTHER_JOB = ScheduledJob("fill-missing-figures", "0 0 * * * *")
+
 FIRED_AT = datetime(2026, 11, 4, 12, 5, tzinfo=UTC)
 
 
@@ -37,23 +39,38 @@ class CountedJobs:
         return len(self.runs) < self.parts
 
 
+class OtherJobs:
+    """A second provider, holding a job of its own."""
+
+    def __init__(self, job: ScheduledJob = OTHER_JOB) -> None:
+        self.job = job
+        self.runs: list[str] = []
+
+    def list_scheduled_jobs(self) -> list[ScheduledJob]:
+        return [self.job]
+
+    def run_scheduled_job(self, name: str) -> bool:
+        self.runs.append(name)
+        return False
+
+
 @pytest.fixture()
 def start_with_jobs(
     runtime_for: Callable[..., DurableRuntime], recording_work: Callable[[], SolveSteps]
-) -> Callable[[CountedJobs | None], None]:
-    def start(jobs: CountedJobs | None) -> None:
+) -> Callable[[tuple[CountedJobs | OtherJobs, ...]], None]:
+    def start(jobs: tuple[CountedJobs | OtherJobs, ...]) -> None:
         start_durable_runtime(runtime_for(recording_work(), scheduled_jobs=jobs))
 
     return start
 
 
 def test_a_scheduled_job_runs_a_part_at_a_time_until_nothing_is_left(
-    start_with_jobs: Callable[[CountedJobs | None], None],
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
     run_through_dbos: Callable[..., None],
 ) -> None:
     # Arrange
     jobs = CountedJobs(parts=3)
-    start_with_jobs(jobs)
+    start_with_jobs((jobs,))
 
     # Act
     try:
@@ -66,12 +83,12 @@ def test_a_scheduled_job_runs_a_part_at_a_time_until_nothing_is_left(
 
 
 def test_a_scheduled_run_stops_at_its_part_limit(
-    start_with_jobs: Callable[[CountedJobs | None], None],
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
     run_through_dbos: Callable[..., None],
 ) -> None:
     # Arrange
     jobs = CountedJobs(parts=MAX_PARTS_PER_SCHEDULED_RUN + 1)
-    start_with_jobs(jobs)
+    start_with_jobs((jobs,))
 
     # Act
     try:
@@ -84,14 +101,14 @@ def test_a_scheduled_run_stops_at_its_part_limit(
 
 
 def test_a_run_of_a_job_no_backend_holds_ends_with_a_warning(
-    start_with_jobs: Callable[[CountedJobs | None], None],
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
     run_through_dbos: Callable[..., None],
     dbos_errors: list[logging.LogRecord],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A schedule stays in the system database after its job is gone."""
     # Arrange
-    start_with_jobs(CountedJobs(parts=1))
+    start_with_jobs((CountedJobs(parts=1),))
 
     # Act
     with caplog.at_level(logging.WARNING, logger="tz_ps_durable_runner.runtime"):
@@ -106,10 +123,10 @@ def test_a_run_of_a_job_no_backend_holds_ends_with_a_warning(
 
 
 def test_a_runtime_with_scheduled_jobs_applies_their_schedules_to_their_queue(
-    start_with_jobs: Callable[[CountedJobs | None], None],
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
 ) -> None:
     # Act
-    start_with_jobs(CountedJobs(parts=1))
+    start_with_jobs((CountedJobs(parts=1),))
 
     # Assert
     try:
@@ -122,10 +139,10 @@ def test_a_runtime_with_scheduled_jobs_applies_their_schedules_to_their_queue(
 
 
 def test_the_scheduled_job_queue_runs_one_job_at_a_time_across_every_process(
-    start_with_jobs: Callable[[CountedJobs | None], None],
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
 ) -> None:
     # Act
-    start_with_jobs(CountedJobs(parts=1))
+    start_with_jobs((CountedJobs(parts=1),))
 
     # Assert
     try:
@@ -138,13 +155,13 @@ def test_the_scheduled_job_queue_runs_one_job_at_a_time_across_every_process(
 
 @pytest.mark.parametrize(
     ("jobs", "is_listened"),
-    [(None, False), (CountedJobs(parts=1), True)],
+    [((), False), ((CountedJobs(parts=1),), True)],
     ids=["without-jobs-leaves-their-queue", "with-jobs-listens-to-their-queue"],
 )
 def test_only_a_runtime_with_scheduled_jobs_takes_runs_from_their_queue(
-    start_with_jobs: Callable[[CountedJobs | None], None],
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
     monkeypatch: pytest.MonkeyPatch,
-    jobs: CountedJobs | None,
+    jobs: tuple[CountedJobs, ...],
     is_listened: bool,
 ) -> None:
     # Arrange
@@ -167,13 +184,77 @@ def test_only_a_runtime_with_scheduled_jobs_takes_runs_from_their_queue(
 
 
 def test_a_runtime_without_scheduled_jobs_applies_no_schedule(
-    start_with_jobs: Callable[[CountedJobs | None], None],
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
 ) -> None:
     # Act
-    start_with_jobs(None)
+    start_with_jobs(())
 
     # Assert
     try:
         assert DBOS.list_schedules() == []
     finally:
         stop_durable_runtime()
+
+
+def test_every_provider_has_its_jobs_scheduled(
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
+) -> None:
+    # Act
+    start_with_jobs((CountedJobs(parts=1), OtherJobs()))
+
+    # Assert
+    try:
+        schedules = {
+            schedule["schedule_name"]: schedule["schedule"] for schedule in DBOS.list_schedules()
+        }
+        assert schedules == {JOB.name: JOB.cron, OTHER_JOB.name: OTHER_JOB.cron}
+    finally:
+        stop_durable_runtime()
+
+
+@pytest.mark.parametrize(
+    ("job_name", "expected_runs"),
+    [(JOB.name, ([JOB.name], [])), (OTHER_JOB.name, ([], [OTHER_JOB.name]))],
+    ids=["first-provider", "second-provider"],
+)
+def test_a_run_goes_to_the_provider_that_holds_the_job(
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
+    run_through_dbos: Callable[..., None],
+    job_name: str,
+    expected_runs: tuple[list[str], list[str]],
+) -> None:
+    # Arrange
+    first = CountedJobs(parts=1)
+    second = OtherJobs()
+    start_with_jobs((first, second))
+
+    # Act
+    try:
+        run_through_dbos(run_scheduled_job, FIRED_AT, job_name)
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    assert (first.runs, second.runs) == expected_runs
+
+
+def test_a_job_name_that_two_providers_hold_ends_with_a_warning_naming_it(
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
+    run_through_dbos: Callable[..., None],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    start_with_jobs((CountedJobs(parts=1), OtherJobs(JOB)))
+
+    # Act
+    with caplog.at_level(logging.WARNING, logger="tz_ps_durable_runner.runtime"):
+        try:
+            run_through_dbos(run_scheduled_job, FIRED_AT, JOB.name)
+        finally:
+            stop_durable_runtime()
+
+    # Assert
+    assert any(
+        repr(JOB.name) in record.getMessage() and "claim" in record.getMessage()
+        for record in caplog.records
+    )

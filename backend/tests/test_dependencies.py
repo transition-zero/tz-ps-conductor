@@ -662,6 +662,23 @@ class TestScheduledJobs:
         assert DBOS.list_schedules() == []
 
 
+class TestFindScheduledJobs:
+    def test_no_two_providers_hold_one_job_name(self) -> None:
+        # Arrange
+        start_root_lock()
+
+        # Act
+        names = [
+            job.name
+            for provider in dependencies._find_scheduled_jobs()
+            for job in provider.list_scheduled_jobs()
+        ]
+
+        # Assert
+        assert names
+        assert len(names) == len(set(names))
+
+
 class TestGetWarehouse:
     def test_is_memoised(self) -> None:
         assert get_warehouse() is get_warehouse()

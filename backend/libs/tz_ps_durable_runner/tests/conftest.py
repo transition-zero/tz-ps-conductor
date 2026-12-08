@@ -158,7 +158,7 @@ def runtime_for(build_workflows_url: str, jobs_url: str) -> RuntimeFactory:
         url: str | None = None,
         config: DurableConfig | None = None,
         measures: MeasuresSteps | None = None,
-        scheduled_jobs: ScheduledJobs | None = None,
+        scheduled_jobs: tuple[ScheduledJobs, ...] = (),
         imports: ImportSteps | None = None,
         figures: FiguresSteps | None = None,
     ) -> DurableRuntime:

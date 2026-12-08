@@ -162,9 +162,10 @@ class DurableRuntime:
     fails."""
     exports: ExportSteps | None = None
     """``None`` for a runtime that runs no exports; one recovered into it fails."""
-    scheduled_jobs: ScheduledJobs | None = None
-    """``None`` for a runtime that runs no scheduled job, which then takes none from their
-    queue. Read at launch only: a later start that rebinds the runtime changes neither."""
+    scheduled_jobs: tuple[ScheduledJobs, ...] = ()
+    """The providers whose jobs run on a schedule. An empty tuple means a runtime that runs
+    no scheduled job, which then takes none from their queue. Two providers must not hold one
+    job name. Read at launch only: a later start that rebinds the runtime changes neither."""
 
 
 _lock = threading.Lock()
@@ -261,7 +262,7 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
 def _list_listened_queues(runtime: DurableRuntime, executor_id: str) -> list[str]:
     # A new queue goes here too, or no process takes its work.
     queues = [QUEUE_NAME, IMPORT_QUEUE_NAME, MEASURES_QUEUE_NAME, build_run_queue_name(executor_id)]
-    if runtime.scheduled_jobs is not None:
+    if runtime.scheduled_jobs:
         queues.append(SCHEDULED_JOB_QUEUE_NAME)
     return queues
 
@@ -322,8 +323,8 @@ def _register_queues(config: DurableConfig, executor_id: str) -> None:
     DBOS.register_queue(SCHEDULED_JOB_QUEUE_NAME, global_concurrency=1)
 
 
-def _save_schedules(scheduled_jobs: ScheduledJobs | None) -> None:
-    if scheduled_jobs is None:
+def _save_schedules(providers: tuple[ScheduledJobs, ...]) -> None:
+    if not providers:
         return
     DBOS.apply_schedules(
         [
@@ -334,7 +335,8 @@ def _save_schedules(scheduled_jobs: ScheduledJobs | None) -> None:
                 "context": job.name,
                 "queue_name": SCHEDULED_JOB_QUEUE_NAME,
             }
-            for job in scheduled_jobs.list_scheduled_jobs()
+            for provider in providers
+            for job in provider.list_scheduled_jobs()
         ]
     )
 
@@ -705,7 +707,18 @@ def _run_part_of_scheduled_job(job_name: str) -> bool:
 
 
 def _get_scheduled_jobs(job_name: str) -> ScheduledJobs:
-    scheduled_jobs = _get_runtime().scheduled_jobs
-    if scheduled_jobs is None:
+    claimants = [
+        provider
+        for provider in _get_runtime().scheduled_jobs
+        if any(job.name == job_name for job in provider.list_scheduled_jobs())
+    ]
+    if not claimants:
         raise UnknownScheduledJobError(job_name)
-    return scheduled_jobs
+    if len(claimants) > 1:
+        logger.warning(
+            "%d scheduled job providers claim the job %r, so it runs the first one's work "
+            "on the timing of whichever schedule DBOS kept",
+            len(claimants),
+            job_name,
+        )
+    return claimants[0]

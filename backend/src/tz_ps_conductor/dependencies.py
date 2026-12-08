@@ -539,11 +539,12 @@ def _build_durable_runner_dependencies(
     )
 
 
-def _find_scheduled_jobs() -> ScheduledJobs | None:
+def _find_scheduled_jobs() -> tuple[ScheduledJobs, ...]:
     # Only the process that owns the storage root runs them: a notebook's run stops with it.
     if _root_lock is None:
-        return None
-    return get_persistence().scheduled_jobs
+        return ()
+    storage_jobs = get_persistence().scheduled_jobs
+    return () if storage_jobs is None else (storage_jobs,)
 
 
 def _build_import_steps() -> ImportSteps:

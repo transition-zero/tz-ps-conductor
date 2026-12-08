@@ -69,7 +69,7 @@ class DurableRunnerDependencies:
     figures: FiguresSteps | None = None
     """The figures filling job, which gives each stored version the figures its framework
     provides and its write could not work out."""
-    scheduled_jobs: ScheduledJobs | None = None
+    scheduled_jobs: tuple[ScheduledJobs, ...] = ()
 
 
 def start_durable_runner(
