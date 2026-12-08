@@ -524,6 +524,7 @@ test("before a solve the Value list holds inputs only, and Time and the grouping
 		"Capital cost (capital_cost)",
 		"Availability (p_max_pu)· pu",
 		"Efficiency (efficiency)",
+		"Investment cost· currency",
 	]);
 	expect(await selectOptions(popover, "X axis")).toEqual([
 		"Carrier",

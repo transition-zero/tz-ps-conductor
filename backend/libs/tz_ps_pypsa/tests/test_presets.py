@@ -37,6 +37,14 @@ _PRESETS = [
         "mean",
     ),
     (
+        "storage-dispatch",
+        "Storage dispatch over time by carrier",
+        "StorageUnit",
+        "StorageUnit.p",
+        ["time", "carrier"],
+        "sum",
+    ),
+    (
         "state-of-charge",
         "Storage state of charge over time",
         "StorageUnit",
@@ -87,7 +95,7 @@ _PRESETS = [
     ),
     (
         "capacity-by-bus",
-        "Capacity by bus, coloured by carrier",
+        "Installed capacity by bus, coloured by carrier",
         "Generator",
         "Generator.p_nom",
         ["bus", "carrier"],
@@ -136,6 +144,14 @@ _PRESETS = [
         ["carrier"],
         "mean",
     ),
+    (
+        "input-investment-cost",
+        "Planned investment cost by carrier",
+        "Generator",
+        "Generator.capital_cost * Generator.p_nom",
+        ["carrier"],
+        "sum",
+    ),
     ("co2", "CO₂", "Generator", _EMISSIONS, [], "sum"),
     ("total-curtailment", "Total curtailment", "Generator", _CURTAILED, [], "sum"),
     (
@@ -147,6 +163,14 @@ _PRESETS = [
         "sum",
     ),
     ("total-capacity", "Installed capacity", "Generator", "sum(Generator.p_nom)", [], "sum"),
+    (
+        "total-optimal-capacity",
+        "Optimal capacity",
+        "Generator",
+        "sum(optimal_capacity(Generator))",
+        [],
+        "sum",
+    ),
     (
         "total-storage-energy",
         "Storage energy",

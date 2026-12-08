@@ -692,7 +692,7 @@ test("a PyPSA network starts with Overview and Results as they were drawn before
 	expect(startingViews("PyPSA", PRESETS)).toBe(views);
 });
 
-test("a starting layout draws a card at its size, type, trend, sort and total", () => {
+test("a starting layout draws a card at its size, with what its entry overrides", () => {
 	// Act
 	const [overview, results] = startingViews("pypsa", PRESETS);
 	const card = (cards: Card[] | undefined, id: string) =>
@@ -700,38 +700,27 @@ test("a starting layout draws a card at its size, type, trend, sort and total", 
 
 	// Assert
 	expect(card(overview?.cards, "total-capacity")).toEqual(
-		expect.objectContaining({ kind: "metric", cols: 3, rows: 2 }),
-	);
-	expect(card(overview?.cards, "storage-by-carrier")).toEqual(
 		expect.objectContaining({
-			kind: "table",
+			kind: "metric",
+			label: "Total system capacity",
 			cols: 6,
-			rows: 6,
-			sort: { column: 1, descending: true },
-			total: true,
+			rows: 2,
 		}),
+	);
+	expect(card(overview?.cards, "line-capacity")).toEqual(
+		expect.objectContaining({ colour: "type", cols: 6, rows: 8 }),
+	);
+	expect(card(overview?.cards, "availability")).toEqual(
+		expect.objectContaining({ resolution: "as-modelled", cols: 12, rows: 10 }),
 	);
 	expect(card(results?.cards, "objective")).toEqual(
-		expect.objectContaining({ cols: 3, rows: 3 }),
+		expect.objectContaining({ cols: 4, rows: 2 }),
 	);
-	expect(card(results?.cards, "co2")).toEqual(
-		expect.objectContaining({ cols: 3, rows: 3, trend: true }),
+	expect(card(results?.cards, "generation-share")).toEqual(
+		expect.objectContaining({ type: "treemap", cols: 12, rows: 8 }),
 	);
-	expect(card(results?.cards, "generation-by-bus")).toEqual(
-		expect.objectContaining({
-			cols: 12,
-			rows: 14,
-			x: "time",
-			colour: "carrier",
-			facet: "bus",
-		}),
-	);
-	expect(card(results?.cards, "generation-by-carrier")).toEqual(
-		expect.objectContaining({
-			cols: 12,
-			sort: { column: 2, descending: true },
-			total: true,
-		}),
+	expect(card(results?.cards, "curtailment-by-bus")).toEqual(
+		expect.objectContaining({ x: "bus", colour: null, facet: "carrier" }),
 	);
 	expect(
 		defaultCards("pypsa", PRESETS, true).map(({ id, cols, rows }) => [
@@ -746,19 +735,21 @@ test("a preset the server does not offer is left out of a starting view", () => 
 	// Act
 	const [overview] = startingViews(
 		"pypsa",
-		PRESETS.filter(({ id }) => id !== "demand-by-bus"),
+		PRESETS.filter(({ id }) => id !== "demand"),
 	);
 
 	// Assert
 	expect(overview?.cards.map(({ id }) => id)).toEqual(
-		OVERVIEW_CARDS.map(({ id }) => id).filter((id) => id !== "demand-by-bus"),
+		OVERVIEW_CARDS.map(({ id }) => id).filter((id) => id !== "demand"),
 	);
 	expect(
 		startingViews(
 			"pypsa",
-			PRESETS.filter(({ id }) => id !== "co2"),
+			PRESETS.filter(({ id }) => id !== "storage-dispatch"),
 		)[1]?.cards.map(({ id }) => id),
-	).toEqual(RESULTS_CARDS.map(({ id }) => id).filter((id) => id !== "co2"));
+	).toEqual(
+		RESULTS_CARDS.map(({ id }) => id).filter((id) => id !== "storage-dispatch"),
+	);
 });
 
 test("a Calliope network starts with an empty Overview and its run's objective and solve time", () => {
