@@ -120,15 +120,12 @@ export function MetricSettings({
 				onApply={
 					readOnly
 						? undefined
-						: (expression, name) => {
+						: (expression, name, unit) => {
 								if (expression === draft.writing) {
 									change({
 										source: {
 											...formula,
-											value: {
-												...writtenFormula(expression, name),
-												unit: formula.value.unit,
-											},
+											value: writtenFormula(expression, name, unit),
 										},
 									});
 									return;
@@ -139,7 +136,7 @@ export function MetricSettings({
 									more.length === 0 &&
 									only !== formula.component_type;
 								setFormula({
-									value: writtenFormula(expression, name),
+									value: writtenFormula(expression, name, unit),
 									...(moved && { component_type: only, filter: null }),
 								});
 							}

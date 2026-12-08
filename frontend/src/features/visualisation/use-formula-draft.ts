@@ -10,6 +10,7 @@ export type FormulaDraft = ReturnType<typeof useFormulaDraft>;
 export function useFormulaDraft(valueId: string, owner: string) {
 	const [writing, setWriting] = useState<string>();
 	const [naming, setNaming] = useState("");
+	const [unit, setUnit] = useState("");
 	// Each open starts a fresh draft, even a second Write a formula… in a row.
 	const [session, setSession] = useState(0);
 	// Leaving the formula unmounts the focused box, so focus goes back to what opened it:
@@ -42,13 +43,15 @@ export function useFormulaDraft(valueId: string, owner: string) {
 	return {
 		writing,
 		naming,
+		unit,
 		session,
 		tinted: applied > 0,
-		open: (expression: string, from: string, name = "") => {
+		open: (expression: string, from: string, name = "", unit = "") => {
 			opener.current = from;
 			setSession((count) => count + 1);
 			setWriting(expression);
 			setNaming(name);
+			setUnit(unit);
 		},
 		close,
 		/** Closes on Apply, back to the Value list, and tints the row. */

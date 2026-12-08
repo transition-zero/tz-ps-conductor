@@ -57,4 +57,10 @@ import type { ConstraintCheckProblem } from './constraintCheckProblem.ts';
 export interface CheckedDerivedValue {
   name: string;
   problems: ConstraintCheckProblem[];
+  /**
+     * The unit a values query of the expression answers; null where none can be
+     * worked out.
+     * @nullable
+     */
+  unit: string | null;
 }

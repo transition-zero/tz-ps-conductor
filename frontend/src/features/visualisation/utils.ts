@@ -608,14 +608,18 @@ export const currentChoice = (
 ) => (picked?.formula.expression === value?.expression ? picked : undefined);
 
 /** A formula written in the formula panel, named by its text where it is given no name. */
-export function writtenFormula(expression: string, named: string): Formula {
+export function writtenFormula(
+	expression: string,
+	named: string,
+	unit = "",
+): Formula {
 	// Line breaks only: spaces inside a quoted name tell components apart.
 	const text = expression.replace(/\s*\n\s*/g, " ").trim();
 	return {
 		id: `formula:${text}`,
 		name: named.trim() || text,
 		expression,
-		unit: null,
+		unit: unit.trim() || null,
 	};
 }
 
