@@ -4186,6 +4186,7 @@ dev = [
     { name = "highspy" },
     { name = "pandas" },
     { name = "pypsa" },
+    { name = "tz-ps-solver-pypsa" },
     { name = "tz-ps-testing" },
 ]
 
@@ -4202,6 +4203,7 @@ dev = [
     { name = "highspy", specifier = ">=1.11" },
     { name = "pandas", specifier = ">=3.0.5" },
     { name = "pypsa", specifier = "==1.4.0" },
+    { name = "tz-ps-solver-pypsa", editable = "libs/tz_ps_solver_pypsa" },
     { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
 ]
 
