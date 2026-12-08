@@ -17,7 +17,6 @@ from tz_ps_datawarehouse import (
     SolveResult,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     ComponentModel,
@@ -60,9 +59,9 @@ COAL_MAX = SeriesIdentity("Generator", "coal", "p_max_pu")
 
 CAPABLE = frozenset({"p", "p_max_pu"})
 
-LONG = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
-"""One value longer than the limit, so a version keeps each series apart from its
-document."""
+LONG = 513
+"""More values than a test can read at a glance, so a write that reorders or truncates one
+shows up. A version keeps every series apart from its document, whatever its length."""
 
 
 def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
@@ -256,13 +255,13 @@ class TestTheOutputRead:
                     KEY, target, version_id=solved.solved.version_id
                 )
             return
-        record = solved.networks.write_output_series(
+        index = solved.networks.write_output_series(
             KEY, target, version_id=solved.solved.version_id
         )
 
         # Assert
         assert _read_series(target) == _spell(_build_outputs(length))
-        assert record.version.version_id == solved.solved.version_id
+        assert index.record.version.version_id == solved.solved.version_id
 
     def test_a_version_with_no_results_writes_no_series(self, solved: _Solved, length: int) -> None:
         # Arrange
@@ -270,11 +269,11 @@ class TestTheOutputRead:
         target = _build_target()
 
         # Act
-        record = solved.networks.write_output_series(KEY, target)
+        index = solved.networks.write_output_series(KEY, target)
 
         # Assert
         assert _read_series(target) == {}
-        assert record.version.version_id == edited.version_id
+        assert index.record.version.version_id == edited.version_id
 
     def test_an_absent_version_is_refused(self, solved: _Solved) -> None:
         with pytest.raises(VersionNotFoundError):

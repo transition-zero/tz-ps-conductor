@@ -19,7 +19,7 @@ Feature: Reading, replacing and deleting one series
     When the series item "loads/p_set/demand" is read
     Then the API answers 200
     And the item holds [30.0, "Infinity"] over ["t0", "t1"]
-    And the read names the network's current version, in its body and its ETag
+    And the read names the network's current version in its body, not in its ETag
 
     Examples:
       | backend     |
@@ -304,7 +304,7 @@ Feature: Reading, replacing and deleting one series
     And the response is cacheable for good
     When the series item "loads/p_set/demand" is read
     Then the API answers 200
-    And the response sets no cache policy
+    And the response must be revalidated before it is reused
 
   Scenario: A read at an earlier version answers that version's series
     Given a running API against an empty versioned warehouse
@@ -315,7 +315,7 @@ Feature: Reading, replacing and deleting one series
     And the series item "loads/p_set/demand" is read at the remembered version
     Then the API answers 200
     And the item holds [30.0, 20.0] over ["t0", "t1"]
-    And the read names the remembered version, in its body and its ETag
+    And the read names the remembered version in its body, not in its ETag
 
   Scenario: A read takes a window of the time axis by index
     Given a running API against an empty warehouse
@@ -324,6 +324,14 @@ Feature: Reading, replacing and deleting one series
     And the series item "loads/p_set/demand" is read with "offset=1&limit=1"
     Then the API answers 200
     And the item holds [20.0] over ["t1"]
+
+  Scenario: A window past the last timestep answers the series with no value
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series item "loads/p_set/demand" is put as [30.0, 20.0]
+    And the series item "loads/p_set/demand" is read with "offset=5"
+    Then the API answers 200
+    And the item holds [] over []
 
   Scenario: The index and an item are both reachable beside each other
     Given a running API against an empty warehouse

@@ -322,7 +322,6 @@ async def solve(
     current = get_current_step()
     handovers = build_solve_handovers(current)
     solve_params = await run_in_a_thread(
-        current.workflow_run_id,
         functools.partial(
             build_step_solve_params, current.solve_params, net.framework_name, params or {}
         ),
@@ -330,7 +329,6 @@ async def solve(
     run_id, outcome = await _run_solve(net, handovers, solve_params, current)
     try:
         result = await run_in_a_thread(
-            current.workflow_run_id,
             functools.partial(
                 _build_solve_result, run_id, outcome, handovers.target, on_infeasible
             ),
@@ -338,14 +336,12 @@ async def solve(
     except SolveFailedError:
         # Only a failed solve: a replay of any other error reads the target of a solve that ran.
         await run_in_a_thread(
-            current.workflow_run_id,
             functools.partial(discard_solve_handover, handovers.target, current.object_store),
         )
         raise
     finally:
         # A replay gets the same solve run through the idempotency key, so it needs no input.
         await run_in_a_thread(
-            current.workflow_run_id,
             functools.partial(discard_solve_handover, handovers.input, current.object_store),
         )
     return result
@@ -361,13 +357,10 @@ async def _run_solve(
         idempotency_key=handovers.idempotency_key,
     )
     try:
-        run = await run_in_a_thread(
-            current.workflow_run_id, functools.partial(submit, target=handovers.target)
-        )
+        run = await run_in_a_thread(functools.partial(submit, target=handovers.target))
     except IdempotencyConflictError:
         # A process from before a solve's target named run values submitted this step's run.
         run = await run_in_a_thread(
-            current.workflow_run_id,
             functools.partial(submit, target=handovers.target_without_run_values),
         )
     try:
@@ -377,7 +370,6 @@ async def _run_solve(
         # answers does: the runner's own cancel frees the objects under `handover/` alone,
         # and a cancelled job's publish writes no target.
         await run_in_a_thread(
-            current.workflow_run_id,
             functools.partial(discard_solve_handover, handovers.input, current.object_store),
         )
         raise
@@ -432,7 +424,6 @@ def _record_the_save_of_a_step(
 
 
 async def _solve_unless_cancelled(run: SolveRun, current: CurrentStep) -> None:
-    """Waits for the network run, and cancels it when the workflow run is cancelled."""
     solving = asyncio.ensure_future(run)
     try:
         while True:
@@ -440,14 +431,9 @@ async def _solve_unless_cancelled(run: SolveRun, current: CurrentStep) -> None:
             if solving.done():
                 await solving
                 return
-            if not await run_in_a_thread(
-                current.workflow_run_id, functools.partial(_is_cancel_requested, current)
-            ):
+            if not await run_in_a_thread(functools.partial(_is_cancel_requested, current)):
                 continue
-            # Raises when the run takes the cancel, and answers True when it refuses it and
-            # keeps its result.
-            if await _cancel_the_solve(solving, run, current):
-                return
+            await _cancel_the_solve(solving, run, current)
     finally:
         # ``asyncio.wait`` does not stop the task it watches, so a cancel of this step from
         # outside, such as a take-over, would leave the solve task polling the runner.
@@ -471,27 +457,21 @@ def _is_cancel_requested(current: CurrentStep) -> bool:
 
 async def _cancel_the_solve(
     solving: Awaitable[SolveRun], run: SolveRun, current: CurrentStep
-) -> bool:
-    """Cancels the network run and raises, so the step reads cancelled and the run ends
-    cancelled. A run that refuses the cancel runs to its end and keeps its result, and the
-    run stops before the next step (decision 6 of #1439). A run refuses when it began to
-    write its results, and when it finished between the last check and this call.
-
-    Answers whether the step is done with the solve. False says the cancel could not be
-    asked for: ``Runner.cancel`` records the cancel before it stops the work, so a store
-    that cannot answer would end the step, and the run, as failed while the solve kept
-    running. The step keeps the solve, and the next poll asks again, which is safe because
-    a run already cancelled is left as it is."""
+) -> None:
+    """Raises RunCancelledError when the network run takes the cancel. It raises nothing when
+    the run refuses the cancel and keeps its result, nor when the store could not record the
+    cancel: the solve runs on, and the caller's next poll waits for its result or asks again.
+    A raise there would end the run as failed while its solve kept running."""
     step_key = current.step_key
     try:
-        await run_in_a_thread(current.workflow_run_id, run.cancel)
+        await run_in_a_thread(run.cancel)
     except (RunWritingResultsError, RunFinishedError) as refusal:
         logger.info("the run refused the cancel, so its result stands: %s", refusal)
         await solving
-        return True
+        return
     except Exception:
         logger.warning("could not cancel the run of the step %r", step_key, exc_info=True)
-        return False
+        return
     await _run_the_cancelled_solve_to_its_end(solving, step_key)
     raise RunCancelledError(f"the run was cancelled while the step {step_key!r} was solving")
 

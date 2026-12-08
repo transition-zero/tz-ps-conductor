@@ -85,7 +85,6 @@ jobs:
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
       USER_PILOT_TOKEN: ${{ secrets.USER_PILOT_TOKEN }}
-      TZ_HIGHS_TOKEN: ${{ secrets.TZ_HIGHS_TOKEN }}
       CSC_LINK: ${{ secrets.CSC_LINK }}
       CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
       APPLE_ID: ${{ secrets.APPLE_ID }}

@@ -65,11 +65,26 @@ person's approval first,** and states its reason.
 - **A route and its component read a query through one query-options call,** the SDK's
   or a feature's wrapper that fixes its parameters, so both use the same query key and
   the component reads what the route loaded.
-- **`beforeLoad` awaits `queryClient.query({ ...options, staleTime: "static" })` for
-  what the page cannot render without,** and holds any redirect that depends on data.
-  The rest loads in `loader`, with a `pendingComponent` drawn while it does.
+- **A route hook reads through `queryAgainIfCancelled(queryClient, { ...options,
+  staleTime: "static" })` from `@/lib/query-client`.** `beforeLoad` reads what the page
+  cannot render without, and holds any redirect that depends on data. The rest loads in
+  `loader`, with a `pendingComponent` drawn while it does. Use a bare
+  `queryClient.query` only where the hook swallows the failure, as inside
+  `Promise.allSettled`.
 - **A write invalidates what it changed where it lands** (`onSuccess`, a poll that sees
   a run settle) with the SDK's `get…QueryKey`. No per-resource invalidation files.
+- **A desktop-bridge call (`window.desktop`) goes through TanStack Query, not an
+  effect.** A read is a `useQuery` under a `["desktop", <group>]` key, with `skipToken`
+  when the bridge is absent; a write is a `useMutation` under the same key, and
+  `useIsMutating` on it is the busy state. A write whose `onSettled` returns the
+  invalidation stays pending until the re-read lands.
+  The exception is a fire-and-forget write whose result the page ignores, such as the
+  welcome's `dismiss` and `cancelGurobi`: it calls the bridge directly, since a mutation
+  would count it in `useIsMutating` and make the page look busy.
+- **A write on a network runs through `holdHandover` or `holdNetwork`, or `holdProject`
+  for a whole project, from `@/features/drafts/draft-lock`,** and a surface that edits
+  a network reads `useDraftAccess` (`useDraftAccessOf` off its pages) and offers no edit
+  in a reader. Nothing else stops a write sent from a reader.
 - **An API 404 is `isApiNotFound` from `@/lib/errors`:**
   `if (isApiNotFound(error)) throw notFound(); throw error;`. The router's `isNotFound`
   tests its own not-found. `_shell`'s one `notFoundComponent` draws it, and an
@@ -77,9 +92,9 @@ person's approval first,** and states its reason.
 - A route file is wiring; its components come from `src/features`. Every page sits
   under the pathless `_shell.tsx`, in `src/routes/_shell/`.
 - **A URL has one segment per tab:** `/projects/$project/networks/$name` is Overview,
-  then `map`, `components[/$type]`, `visualisation`, `versions` (History), `solve`. An
-  earlier version is `versions/$version/<tab>` with its `version_id`. Names are unique
-  only within a project, so no URL names a network without it.
+  then `map`, `components[/$type]`, `statistics`, `visualisation`, `versions` (History),
+  `solve`. An earlier version is `versions/$version/<tab>` with its `version_id`. Names
+  are unique only within a project, so no URL names a network without it.
 - **`VITE_BASE_PATH` is Vite's `base`,** read back as `import.meta.env.BASE_URL` and
   stripped before a route sees `location`. A test of a URL under it reads
   `router.history.location`; `router.state.location` never carries it.

@@ -19,7 +19,7 @@ Feature: Reading a network's input series
     Then the API answers 200
     And the read holds every series as written
     And the read's timesteps are the network's own
-    And the read names the network's current version, in its body and its ETag
+    And the read names the network's current version in its body, not in its ETag
 
     Examples:
       | count |
@@ -61,7 +61,7 @@ Feature: Reading a network's input series
     And the series of the read network are read at the remembered version
     Then the API answers 200
     And the read holds every series as written
-    And the read names the network's current version, in its body and its ETag
+    And the read names the network's current version in its body, not in its ETag
 
     Examples:
       | backend     |
@@ -78,7 +78,7 @@ Feature: Reading a network's input series
     And the response is cacheable for good
     When the series of the read network are read
     Then the API answers 200
-    And the response sets no cache policy
+    And the response must be revalidated before it is reused
 
   Scenario: A read at an earlier version answers that version's series
     Given a running API against an empty versioned warehouse
@@ -90,7 +90,7 @@ Feature: Reading a network's input series
     When the series of the read network are read at the remembered version
     Then the API answers 200
     And the read holds every series as written
-    And the read names the remembered version, in its body and its ETag
+    And the read names the remembered version in its body, not in its ETag
 
   Scenario Outline: A read at a version the network never held is refused on a <backend> warehouse
     Given a running API against an empty <backend> warehouse

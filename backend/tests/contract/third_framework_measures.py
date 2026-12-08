@@ -3,13 +3,16 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any
 
 import pandas as pd
 import pytest
 import tz_ps_models.framework as framework_registry
 import tz_ps_pypsa
+import yaml
 from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
 from tz_ps_datawarehouse import (
     RunValuesNotKeptError,
     StorageConfig,
@@ -19,20 +22,27 @@ from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import (
     RUN_VALUES_COLUMNS,
     BuiltIn,
+    ComponentType,
+    LogLine,
     Measure,
+    MethodPrecondition,
     NetworkKey,
     NetworkModel,
     RunInput,
+    RunMethod,
     RunTarget,
     RunValueKind,
+    RunWarning,
 )
 from tz_ps_models.expressions import AttributeFacts, AttributeKind, ExpressionProblem, Reference
+from tz_ps_models.values import MetadataValue
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest, SolveTask
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 from tz_ps_solver_support import write_run_values
+from tz_ps_testing.paths import REPOSITORY
 from tz_ps_testing.solved_handover import write_solved_handover
+from tz_ps_testing.stub_framework import StubFramework
 
-from tests.conftest import StubFramework
 from tests.steps.api_client import (
     add_components,
     build_client_on,
@@ -42,6 +52,7 @@ from tests.steps.api_client import (
     network_url,
     poll_until_terminal,
     post,
+    put,
 )
 from tz_ps_conductor.dependencies import (
     build_object_store,
@@ -50,8 +61,12 @@ from tz_ps_conductor.dependencies import (
     get_warehouse,
 )
 
+_CONTRACT = yaml.safe_load(
+    (REPOSITORY / "contracts" / "openapi" / "core-api.yaml").read_text(encoding="utf-8")
+)
 _STAND_IN = "stand-in"
 _TIMESTEPS = ("t0", "t1")
+_IS_SUNNY = MethodPrecondition(name="is_sunny", unmet_detail="Wait for the sun.")
 _SUNSHINE = Measure(
     name="sunshine_hours",
     description="The hours of sunshine each generator saw over the horizon.",
@@ -105,6 +120,14 @@ _OPTIMAL_CAPACITY = Measure(
     is_over_time=False,
 )
 
+_TOLL = Measure(
+    name="toll",
+    description="What each generator paid in each timestep.",
+    unit="credits",
+    is_over_time=True,
+    is_money=True,
+)
+
 Row = tuple[str, str, str, int | None, float]
 """A measure's name, the component's type and name, the timestep or None, and the value."""
 
@@ -113,7 +136,7 @@ class _StandInLookup:
     def __init__(self, network: NetworkModel | None) -> None:
         self._network = network
 
-    def find_attribute(self, component_type: str, attribute: str) -> None:
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         return None
 
     def has_network(self) -> bool:
@@ -153,8 +176,42 @@ class _StandInFramework(StubFramework):
     def money_unit(self) -> str:
         return "credits"
 
+    @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        shine = RunMethod(name="shine", label="Shine", description="", preconditions=(_IS_SUNNY,))
+        return (*super().methods, shine)
+
+    def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
+        return (RunWarning(type="cloud-cover", detail=f"{metadata['cloudy']} were cloudy."),)
+
     def find_value_lookup(self, network: NetworkModel | None) -> _StandInLookup:
         return _StandInLookup(network)
+
+
+class _InheritingLookup(_StandInLookup):
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
+        return AttributeFacts(AttributeKind.INPUT, False) if attribute == "zone" else None
+
+    def read_value(self, component_type: str, name: str, attribute: str) -> object:
+        return "north"
+
+
+class _InheritingFramework(_StandInFramework):
+    def __init__(self, inheriting: str) -> None:
+        super().__init__()
+        self._inheriting = inheriting
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return tuple(
+            declared.model_copy(
+                update={"has_resolved_attributes": declared.name == self._inheriting}
+            )
+            for declared in super().component_types
+        )
+
+    def find_value_lookup(self, network: NetworkModel | None) -> _InheritingLookup:
+        return _InheritingLookup(network)
 
 
 class _WritingSolver:
@@ -168,7 +225,10 @@ class _WritingSolver:
         return True
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
-        handover = write_solved_handover(request.output_handover, timesteps=_TIMESTEPS)
+        request.log.write([LogLine(at=datetime.now(UTC), source="sunlib", text="solved")])
+        handover = write_solved_handover(
+            request.output_handover, timesteps=_TIMESTEPS, metadata={"cloudy": "t0 and t1"}
+        )
         frame = pd.DataFrame(
             [
                 (RunValueKind.MEASURE.value, name, kind, component, None, step, value)
@@ -207,6 +267,9 @@ def _build_runner() -> Runner:
             [
                 ("sunshine_hours", "Generator", "g1", None, 7.5),
                 ("withdrawal", "Generator", "g1", None, 4.0),
+                ("toll", "Generator", "g1", 0, 6.0),
+                ("toll", "Generator", "g1", 1, 2.0),
+                ("toll", "Generator", "g1", None, 8.0),
             ],
         )
     )
@@ -250,6 +313,11 @@ def client(
 def _expect_ok(response: Any) -> Any:
     assert response.is_success, f"{response.request.url} answered {response.text}"
     return response
+
+
+def _validate(schema: str, body: Any) -> None:
+    rooted = {"$ref": f"#/components/schemas/{schema}", "components": _CONTRACT["components"]}
+    Draft202012Validator(rooted).validate(body)
 
 
 def _solve(
@@ -365,6 +433,92 @@ def test_a_third_framework_network_answers_a_values_query_of_its_own_measure(
 
     # Assert
     assert (answer["unit"], [held["values"] for held in answer["series"]]) == ("h", [[7.5]])
+
+
+def _group_by_zone(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, inheriting: str, expression: str
+) -> list[str | None]:
+    """The zones a network of one Bus and one Generator is grouped under."""
+    components = (
+        {"component_type": "Bus", "name": "b1"},
+        {"component_type": "Generator", "name": "g1"},
+    )
+    _solve(client, "stand-in-net", _STAND_IN, components)
+    monkeypatch.setitem(framework_registry._frameworks, _STAND_IN, _InheritingFramework(inheriting))
+    body = {"expression": expression, "group_by": ["zone"]}
+    answer = _expect_ok(post(client, f"{network_url(network='stand-in-net')}/values:query", body))
+    zones: list[str | None] = answer.json()["keys"][0]["values"]
+    return zones
+
+
+@pytest.mark.parametrize("expression", ["withdrawal(Generator)", "withdrawal()"])
+def test_a_third_framework_groups_a_measure_by_an_attribute_its_components_inherit(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, expression: str
+) -> None:
+    # Act
+    zones = _group_by_zone(client, monkeypatch, "Generator", expression)
+
+    # Assert
+    assert zones == ["north"]
+
+
+def test_a_type_stored_in_another_casing_still_inherits(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    declared = _InheritingFramework("Generator").component_types
+    respelled = tuple(
+        held.model_copy(update={"name": held.name.upper()}) if held.name == "Generator" else held
+        for held in declared
+    )
+    monkeypatch.setattr(_InheritingFramework, "component_types", respelled)
+
+    # Act
+    zones = _group_by_zone(client, monkeypatch, "Generator", "withdrawal()")
+
+    # Assert
+    assert zones == ["north"]
+
+
+def test_a_measure_of_a_type_that_does_not_inherit_groups_as_the_framework_answers(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every group key is read through the framework, so which type declares resolved
+    attributes does not change the answer."""
+    # Act
+    zones = _group_by_zone(client, monkeypatch, "Bus", "withdrawal(Generator)")
+
+    # Assert
+    assert zones == ["north"]
+
+
+def test_a_third_framework_run_reports_a_warning_and_a_log_source_of_its_own(
+    client: TestClient, stand_in_run: str
+) -> None:
+    # Act
+    run = _expect_ok(get(client, f"/api/runs/{stand_in_run}")).json()
+    log = _expect_ok(get(client, f"/api/runs/{stand_in_run}/log")).json()
+
+    # Assert
+    assert run["warnings"] == [{"type": "cloud-cover", "detail": "t0 and t1 were cloudy."}]
+    assert [(line["source"], line["text"]) for line in log["lines"]] == [("sunlib", "solved")]
+    _validate("Run", run)
+    _validate("RunLogPage", log)
+
+
+def test_a_third_framework_method_names_a_precondition_of_its_own(
+    client: TestClient, stand_in_run: str
+) -> None:
+    # Act
+    body = _expect_ok(get(client, f"{network_url(network='stand-in-net')}/methods")).json()
+
+    # Assert
+    shine = _find(body["items"], "shine")
+    assert (shine["reason"], shine["detail"]) == ("is_sunny", "Wait for the sun.")
+    _validate("NetworkMethodPage", body)
+    declared = _expect_ok(get(client, f"/api/frameworks/{_STAND_IN}/methods")).json()
+    assert _find(declared["items"], "shine")["preconditions"] == ["is_sunny"]
+    _validate("RunMethodPage", declared)
 
 
 def test_a_third_framework_run_refuses_a_measure_only_pypsa_declares(
@@ -643,3 +797,40 @@ def test_a_language_function_on_an_unsolved_network_reads_no_measure_of_its_name
     # Assert
     assert [held["values"] for held in summed["series"]] == [[2.0]]
     assert weight["unit"] is None
+
+
+@pytest.mark.parametrize(("money_weighting_name", "expected"), [("money_hours", 2.0), (None, 4.0)])
+@pytest.mark.parametrize("group_by", [["component"], ["component_type"]])
+def test_a_values_query_averages_money_by_the_weighting_the_framework_names(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    group_by: list[str],
+    money_weighting_name: str | None,
+    expected: float,
+) -> None:
+    # Arrange
+    declared = {
+        "measures": (_TOLL,),
+        "snapshot_weighting_names": ("energy_hours", "money_hours"),
+        "energy_weighting_name": "energy_hours",
+        "money_weighting_name": money_weighting_name,
+    }
+    for name, value in declared.items():
+        monkeypatch.setattr(_StandInFramework, name, value, raising=False)
+    network = network_url(network="tolled")
+    _expect_ok(create_network(client, network="tolled", framework=_STAND_IN, timesteps=_TIMESTEPS))
+    weightings = {"energy_hours": [5.0, 5.0], "money_hours": [1.0, 3.0]}
+    _expect_ok(put(client, f"{network}/snapshot-weightings", {"weightings": weightings}))
+    for response in add_components(
+        client, ({"component_type": "Generator", "name": "g1"},), network="tolled"
+    ):
+        _expect_ok(response)
+    run_id = _expect_ok(post(client, f"{network}/runs", {})).json()["id"]
+    assert poll_until_terminal(client, run_id).json()["status"] == "succeeded"
+    body = {"expression": "toll(Generator)", "group_by": group_by, "over_time": "mean"}
+
+    # Act
+    answer = _expect_ok(post(client, f"{network}/values:query", body)).json()
+
+    # Assert
+    assert [held["values"] for held in answer["series"]] == [[expected]]

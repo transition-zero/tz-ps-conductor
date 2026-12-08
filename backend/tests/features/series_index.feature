@@ -15,7 +15,7 @@ Feature: Listing which series a network holds
     When the series index of the read network is read
     Then the API answers 200
     And the index gives every written series its length
-    And the read names the network's current version, in its body and its ETag
+    And the read names the network's current version in its body, not in its ETag
 
     Examples:
       | backend     | count |
@@ -56,7 +56,7 @@ Feature: Listing which series a network holds
     And the response is cacheable for good
     When the series index of the read network is read
     Then the API answers 200
-    And the response sets no cache policy
+    And the response must be revalidated before it is reused
 
   Scenario: The index at an earlier version lists that version's series
     Given a running API against an empty versioned warehouse
@@ -70,7 +70,7 @@ Feature: Listing which series a network holds
     When the series index of the read network is read at the remembered version
     Then the API answers 200
     And the index gives every written series its length
-    And the read names the remembered version, in its body and its ETag
+    And the read names the remembered version in its body, not in its ETag
 
   Scenario Outline: The index at a version the network never held is refused on a <backend> warehouse
     Given a running API against an empty <backend> warehouse

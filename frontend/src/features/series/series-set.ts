@@ -19,7 +19,7 @@ export interface SeriesSetSearch {
 	attribute?: string;
 	page?: number;
 	name?: string;
-	// One component by its exact name, as Open in editor asks for it.
+	// One component by its exact name, as the panel's Open asks for it.
 	component?: string;
 	series?: "with" | "without";
 	filter?: Record<string, string[]>;

@@ -19,6 +19,16 @@ export default defineConfig({
 		...devices["Desktop Chrome"],
 		baseURL: url,
 		trace: "retain-on-failure",
+		// Keeps the welcome dialog from opening over every page.
+		storageState: {
+			cookies: [],
+			origins: [
+				{
+					origin: url,
+					localStorage: [{ name: "conductor.welcome-seen", value: "true" }],
+				},
+			],
+		},
 	},
 	// shortcut: Playwright refuses a port that already answers, so a second run fails
 	// rather than wiping a running warehouse, but only once the first backend answers.

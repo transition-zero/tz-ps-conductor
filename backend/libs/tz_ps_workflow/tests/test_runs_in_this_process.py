@@ -17,8 +17,8 @@ import pytest
 from tz_ps_ports import WorkflowRunStoppedError
 from tz_ps_testing.workflow_runs import RUN_SECONDS
 from tz_ps_workflow._engine import (
+    add_run_in_this_process,
     run_in_a_thread,
-    set_run_in_this_process,
     start_runs_in_this_process,
     stop_runs_in_this_process,
 )
@@ -32,20 +32,25 @@ _POLL_SECONDS = 0.02
 def test_a_run_that_reaches_the_engine_after_a_stop_is_refused() -> None:
     """A run that entered between the stop and the end of the process would run while
     another process takes it over."""
+    # Arrange
     stop_runs_in_this_process(_STOP_SECONDS)
 
-    with pytest.raises(WorkflowRunStoppedError), set_run_in_this_process(_RUN):
+    # Act, Assert
+    with pytest.raises(WorkflowRunStoppedError), add_run_in_this_process(_RUN):
         pass
 
 
 def test_a_start_lets_a_run_in_again() -> None:
     """A deploy stops the runtime and starts it again in one process, so a stop must not
     refuse runs for the life of the process."""
+    # Arrange
     stop_runs_in_this_process(_STOP_SECONDS)
 
+    # Act
     start_runs_in_this_process()
 
-    with set_run_in_this_process(_RUN):
+    # Assert
+    with add_run_in_this_process(_RUN):
         assert stop_runs_in_this_process(_STOP_SECONDS) == [_RUN]
 
 
@@ -56,12 +61,12 @@ def test_a_thread_of_a_run_that_stops_does_not_start() -> None:
     # Arrange
     work_done: list[str] = []
 
-    with set_run_in_this_process(_RUN):
+    with add_run_in_this_process(_RUN):
         assert stop_runs_in_this_process(_STOP_SECONDS) == [_RUN]
 
         # Act
         with pytest.raises(WorkflowRunStoppedError):
-            asyncio.run(run_in_a_thread(_RUN, lambda: work_done.append("ran")))
+            asyncio.run(run_in_a_thread(lambda: work_done.append("ran")))
 
     # Assert
     assert work_done == []
@@ -74,12 +79,37 @@ def test_a_run_whose_thread_outlives_its_step_is_still_work_of_this_process() ->
     started = threading.Event()
     release = threading.Event()
 
-    def hold() -> None:
+    def wait_in_the_thread() -> None:
         started.set()
         release.wait(RUN_SECONDS)
 
     # Act
-    _stop_waiting_for_the_thread(hold, started)
+    _stop_waiting_for_the_thread(wait_in_the_thread, started)
+
+    # Assert
+    assert stop_runs_in_this_process(_STOP_SECONDS) == [_RUN]
+    release.set()
+    assert stop_runs_in_this_process(RUN_SECONDS) == []
+
+
+def test_a_second_hold_on_one_run_keeps_the_thread_of_the_first() -> None:
+    """The stop keeps the beat of a run whose thread it could not end, so this process can
+    take that run over again before the thread ends. The second hold must not stand in for
+    the first: the thread of the first still runs, and a stop that answered nothing would let
+    the next process replay the step beside it."""
+    # Arrange
+    started = threading.Event()
+    release = threading.Event()
+
+    def wait_in_the_thread() -> None:
+        started.set()
+        release.wait(RUN_SECONDS)
+
+    _stop_waiting_for_the_thread(wait_in_the_thread, started)
+
+    # Act
+    with add_run_in_this_process(_RUN):
+        pass
 
     # Assert
     assert stop_runs_in_this_process(_STOP_SECONDS) == [_RUN]
@@ -101,8 +131,8 @@ def _stop_waiting_for_the_thread(work: Callable[[], None], started: threading.Ev
 async def _start_the_thread_and_cancel_the_wait(
     work: Callable[[], None], started: threading.Event
 ) -> None:
-    with set_run_in_this_process(_RUN):
-        waiting = asyncio.ensure_future(run_in_a_thread(_RUN, work))
+    with add_run_in_this_process(_RUN):
+        waiting = asyncio.ensure_future(run_in_a_thread(work))
         await _wait_until(started.is_set, "the work to start in its thread")
         waiting.cancel()
         with suppress(asyncio.CancelledError):

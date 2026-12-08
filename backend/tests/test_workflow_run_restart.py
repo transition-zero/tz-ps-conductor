@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Final
 
-import httpx
+import httpx2
 import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import (
@@ -67,18 +67,18 @@ def storage(tmp_path: Path, versioned_storage: dict[str, object]) -> Mapping[str
 
 
 @contextmanager
-def _build_client(server: ConductorServer) -> Iterator[httpx.Client]:
+def _build_client(server: ConductorServer) -> Iterator[httpx2.Client]:
     with build_server_client(f"{server.url}api") as client:
         yield client
 
 
-def _post(client: httpx.Client, path: str, body: Mapping[str, Any]) -> Any:
+def _post(client: httpx2.Client, path: str, body: Mapping[str, Any]) -> Any:
     answered = client.post(path, json=dict(body))
     assert answered.status_code in (200, 201, 202), answered.text
     return answered.json()
 
 
-def _create_the_proving_network(client: httpx.Client) -> None:
+def _create_the_proving_network(client: httpx2.Client) -> None:
     """The network of the milestone 1 workflow: gas short of the peak load, so the loop
     raises it over several passes."""
     _post(client, "/projects", {"name": _PROJECT})
@@ -106,7 +106,7 @@ def _create_the_proving_network(client: httpx.Client) -> None:
     )
 
 
-def _patch_the_load_series(client: httpx.Client, networks: str) -> None:
+def _patch_the_load_series(client: httpx2.Client, networks: str) -> None:
     """A component body carries no series; a series travels in the network's series PATCH."""
     peak = PROVING_PEAK_MW - PROVING_BASE_MW
     load = [PROVING_BASE_MW + peak * (hour == PROVING_PEAK_HOUR) for hour in range(PROVING_HOURS)]
@@ -116,12 +116,12 @@ def _patch_the_load_series(client: httpx.Client, networks: str) -> None:
     assert answered.status_code in (200, 201), answered.text
 
 
-def _store_the_workflow(client: httpx.Client) -> None:
+def _store_the_workflow(client: httpx2.Client) -> None:
     form = build_workflow_form(build_raise_gas_workflow()._graph).model_dump(mode="json")
     _post(client, f"/projects/{_PROJECT}/workflows", {"title": "Raise gas", "workflow": form})
 
 
-def _start_the_run(client: httpx.Client) -> str:
+def _start_the_run(client: httpx2.Client) -> str:
     started = _post(
         client,
         f"/projects/{_PROJECT}/workflows/{_WORKFLOW}/runs",
@@ -131,13 +131,13 @@ def _start_the_run(client: httpx.Client) -> str:
     return run_id
 
 
-def _read_steps(client: httpx.Client, run_id: str) -> dict[str, dict[str, Any]]:
+def _read_steps(client: httpx2.Client, run_id: str) -> dict[str, dict[str, Any]]:
     answered = client.get(f"/workflow-runs/{run_id}/steps", params={"limit": 200})
     assert answered.status_code == 200, answered.text
     return {step["step_key"]: step for step in answered.json()["items"]}
 
 
-def _read_status(client: httpx.Client, run_id: str) -> str:
+def _read_status(client: httpx2.Client, run_id: str) -> str:
     answered = client.get(f"/workflow-runs/{run_id}")
     assert answered.status_code == 200, answered.text
     status: str = answered.json()["status"]
@@ -148,7 +148,7 @@ def _build_solve_key(number: int) -> str:
     return f"raise-loop/{number}/solve"
 
 
-def _count_versions(client: httpx.Client) -> int:
+def _count_versions(client: httpx2.Client) -> int:
     answered = client.get(f"/projects/{_PROJECT}/networks/{_NETWORK}/versions")
     assert answered.status_code == 200, answered.text
     return len(answered.json()["items"])
@@ -195,7 +195,7 @@ def _find_the_network_run(store: DurableRunStore, run_id: str, pass_number: int)
     return found.run_id
 
 
-def _count_runs(client: httpx.Client) -> int:
+def _count_runs(client: httpx2.Client) -> int:
     answered = client.get("/runs", params={"limit": 200})
     assert answered.status_code == 200, answered.text
     return int(answered.json()["total"])

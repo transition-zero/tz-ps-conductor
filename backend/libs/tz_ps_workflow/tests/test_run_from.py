@@ -37,7 +37,7 @@ from tz_ps_workflow import (
     Var,
     Workflow,
     WorkflowRun,
-    build_run_handle,
+    WorkflowRunHandles,
     get_workflow_run,
 )
 from tz_ps_workflow._run_starts import ReusedOutput, RunStart
@@ -1095,13 +1095,13 @@ def test_the_handle_the_api_builds_reads_a_reused_step_as_the_run_itself_does(
     assert _list_reuses(again)["first"] == (StepStatus.REUSED, earlier.run_id)
 
     # Act
-    handle = build_run_handle(
-        store.get(again.run_id),
+    handles = WorkflowRunHandles(
         store,
         get_object_store(),
         Project.build_default_factory(),
         read_takeover_seconds(),
     )
+    handle = handles.get(again.run_id)
 
     # Assert
     assert handle.get_step_output("first") == again.get_step_output("first")

@@ -28,6 +28,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, TypeAlias
 
+import numpy as np
+import numpy.typing as npt
 from tz_ps_expression_sql import AggregatePlan
 from tz_ps_expressions import is_a_figure_key
 from tz_ps_models import (
@@ -74,6 +76,7 @@ from tz_ps_models.references import UnresolvedReference
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.view_warehouse import AsyncViewWarehouse, ViewWarehouse
 from tz_ps_datawarehouse.workflow_warehouse import AsyncWorkflowWarehouse, WorkflowWarehouse
 
 RESERVED_PROJECT = ""
@@ -88,17 +91,80 @@ def as_finite_aggregate(value: float | None) -> float | None:
 
 
 @dataclass(frozen=True)
-class ExpressionAggregate:
-    """One formula worked out where the version keeps its values.
+class AggregateCell:
+    """One number a plan answered.
+
+    ``group`` and ``timestep`` are both None for a plan that states its own reduction,
+    which answers one number for the whole formula. A grouped plan names the group the
+    number belongs to, and the timestep where the formula varies over time.
 
     ``value`` is None where the formula held no cell, which a ``max`` of nothing does and a
     ``sum`` of nothing does not: a sum holds its answer whatever it summed, so it answers
     ``0.0``. ``is_held`` says which of the two happened.
     """
 
-    record: NetworkRecord
+    group: int | None
+    timestep: int | None
     value: float | None
     is_held: bool
+    cell_count: int = 0
+    """How many held cells ``value`` combines, which a caller that folds several of these
+    numbers into one divides a mean by. On the one number a plan with its own reduction
+    answers, it is how many held cells that reduction read, which no caller folds."""
+    negative: float | None = None
+    """The part of ``value`` its cells below zero make, where the plan splits by sign, and
+    None where it does not."""
+
+
+@dataclass(frozen=True)
+class AggregateCells:
+    """What a plan answered, as one packed array for each column rather than one object for
+    each row.
+
+    Nothing here makes a Python object of an answered number, so a read of 25 million of
+    them costs the arrays and no more. A caller scatters them into its own grid by index.
+
+    ``group`` is None for a plan that states its own reduction, which answers one number for
+    the whole formula, and ``timestep`` is None where the answer holds no time axis.
+    ``values`` is 0.0 wherever ``is_held`` is False, as a cell that holds nothing reads.
+    """
+
+    group: npt.NDArray[np.int64] | None
+    timestep: npt.NDArray[np.int64] | None
+    values: npt.NDArray[np.float64]
+    is_held: npt.NDArray[np.bool_]
+    counts: npt.NDArray[np.int64]
+    negative: npt.NDArray[np.float64] | None
+
+    def __len__(self) -> int:
+        return int(self.values.shape[0])
+
+    def read_one(self) -> AggregateCell:
+        """The one number a plan with its own reduction answered, as a cell. Raises
+        AssertionError where the answer holds any other count of rows."""
+        assert len(self) == 1, "a plan with its own reduction answers one number"
+        return AggregateCell(
+            None if self.group is None else int(self.group[0]),
+            None if self.timestep is None else int(self.timestep[0]),
+            float(self.values[0]) if bool(self.is_held[0]) else None,
+            bool(self.is_held[0]),
+            int(self.counts[0]),
+            None if self.negative is None else float(self.negative[0]),
+        )
+
+
+@dataclass(frozen=True)
+class ExpressionAggregate:
+    """One formula worked out where the version keeps its values.
+
+    A plan that states its own reduction answers exactly one cell. A grouped plan answers
+    one cell for each group that holds a number, and for each timestep where the formula
+    varies over time; a group that holds none is left out, and the caller reads it as a
+    gap.
+    """
+
+    record: NetworkRecord
+    cells: AggregateCells
 
 
 def _stop_nothing() -> None:
@@ -114,6 +180,7 @@ class Warehouse:
     networks: NetworkWarehouse
     projects: ProjectWarehouse
     workflows: WorkflowWarehouse
+    views: ViewWarehouse
     stop: Callable[[], None] = _stop_nothing
     """Ends what the backend started for this warehouse, such as a connection pool. Never
     raises; no call to either half may follow it."""
@@ -124,6 +191,7 @@ class AsyncWarehouse:
     networks: AsyncNetworkWarehouse
     projects: AsyncProjectWarehouse
     workflows: AsyncWorkflowWarehouse
+    views: AsyncViewWarehouse
     stop: Callable[[], Awaitable[None]] = _stop_nothing_async
     """As ``Warehouse.stop``, on the event loop the warehouse was used on."""
 
@@ -751,9 +819,10 @@ class NetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         """Put the input series of one stored version into ``target``, as one parquet
-        object in ``SERIES_COLUMNS``, and answer that version's record.
+        object in ``SERIES_COLUMNS``, and answer that version's record beside the series
+        it wrote.
 
         Every input series the selection keeps is written, whether the version holds it
         in its document or apart from it; an output a solve wrote is written only where
@@ -762,6 +831,11 @@ class NetworkWarehouse(Protocol):
         object, and reads the record and the series in one step, so the record names the
         version the series came from. A version holding no such series writes an object
         with no rows.
+
+        The selection's timestep window narrows what reaches ``target``: an implementer
+        writes only the rows the window names. The answered series are the ones the
+        selection keeps, sorted by identity whichever implementer answers them, each with
+        its own length, so a series the window empties is named with no row in ``target``.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.
@@ -799,8 +873,8 @@ class NetworkWarehouse(Protocol):
         of a stored number becomes a Python object, and answers the aggregates alone, never
         a value. It aggregates the series ``get_series_index`` lists, and, where the
         selection includes results, those ``get_output_series_index`` lists as well; never a
-        constant and never a curve. Each aggregate covers the series' whole length, so there
-        is no window.
+        constant and never a curve. Each aggregate covers the series' whole length, so the
+        selection's timestep window is ignored here.
 
         A series the version does not hold, or the selection does not keep, is absent from
         the answer. An aggregate that is not a finite number answers None, because a series
@@ -824,6 +898,13 @@ class NetworkWarehouse(Protocol):
         this call sees it. The read covers every series the version holds, inline or apart,
         and the measures a run wrote.
 
+        A plan that states its own reduction answers one cell. A grouped plan answers one
+        cell for each group of its own and each timestep, less the groups and timesteps it
+        holds no number at, which the caller reads as gaps. Its rows are bounded before the
+        read: the caller counts the groups, and the horizon bounds the timesteps, so an
+        implementer holds one row for each number the answer carries and none for each cell
+        it read.
+
         The answer must equal what ``tz_ps_expressions`` would work out from the same values,
         gaps, weightings and refusals included. ``tz_ps_expression_sql``'s conformance suite
         is what holds the two together, to a relative tolerance and not bit for bit: the two
@@ -833,8 +914,8 @@ class NetworkWarehouse(Protocol):
         Two shapes of stored rows are refused rather than answered, because a statement
         reads each as cells where a read of the values would keep one of two rows: a
         measure's rows that repeat a timestep of one component and bus, and a series whose
-        rows hold one timestep twice. The engine's own read of a value query refuses
-        neither, so it answers a number for such a file.
+        rows hold one timestep twice. `read_staged_series` does not refuse the series, so
+        it answers a number for such a file.
 
         Raises NetworkNotFoundError if the network key does not exist,
         VersionNotFoundError if ``version_id`` names no version of this network,
@@ -852,7 +933,7 @@ class NetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         """``write_input_series`` for the series a solve wrote: every output series the
         selection keeps, and no input. A series is an output exactly when
         ``write_input_series`` leaves it out as one, so the two reads never share a series.
@@ -1278,7 +1359,7 @@ class AsyncNetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord: ...
+    ) -> SeriesIndex: ...
 
     async def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1304,7 +1385,7 @@ class AsyncNetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord: ...
+    ) -> SeriesIndex: ...
 
     async def get_output_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None

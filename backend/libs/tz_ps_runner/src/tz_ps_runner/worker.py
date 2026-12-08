@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import NamedTuple, Protocol
 
+from pydantic import TypeAdapter
 from tz_ps_datawarehouse import (
     InputsChange,
     NetworkNotFoundError,
@@ -23,13 +24,13 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.renames import find_current_key
 from tz_ps_models import (
+    HAS_RESULTS,
     FailureReason,
     HandoverInput,
     HandoverKeys,
     HandoverTarget,
     JobStatus,
     LogLine,
-    MethodPrecondition,
     MethodWrites,
     NetworkKey,
     NetworkRecord,
@@ -49,7 +50,6 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
     VersionInfo,
-    build_run_warnings,
 )
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.values import MetadataValue
@@ -74,6 +74,8 @@ from tz_ps_runner.registry import SolverRegistry
 
 logger = logging.getLogger(__name__)
 
+_LISTED_WARNINGS = TypeAdapter(tuple[RunWarning, ...])
+
 
 def find_versioned_network(input: RunInput, target: RunTarget) -> NetworkRef | None:
     """The stored network that the run writes a new version of. None for a run that reads
@@ -86,6 +88,11 @@ def find_versioned_network(input: RunInput, target: RunTarget) -> NetworkRef | N
 class HandoverRun(NamedTuple):
     input: HandoverInput
     target: HandoverTarget
+
+
+class _SolvedMetadata(NamedTuple):
+    framework_name: str
+    metadata: Mapping[str, MetadataValue]
 
 
 def find_handover_run(input: RunInput, target: RunTarget) -> HandoverRun | None:
@@ -462,14 +469,13 @@ class LocalSolveWorker:
         change before the solve, so ``has_results`` is checked again here; a kind the
         components answer is the framework solver's to check on its input."""
         method = get_framework_or_fallback(record.framework_name).find_method(run.method)
-        if method is None or MethodPrecondition.HAS_RESULTS not in method.preconditions:
+        needs_results = None if method is None else method.find_precondition(HAS_RESULTS.name)
+        if needs_results is None:
             return version_id
         with _report_a_storage_failure():
             results = self._find_results_version(key, record.version, version_id)
         if results is None:
-            raise SolveError(
-                FailureReason.INVALID, detail=MethodPrecondition.HAS_RESULTS.unmet_detail
-            )
+            raise SolveError(FailureReason.INVALID, detail=needs_results.unmet_detail)
         return results
 
     def _find_results_version(
@@ -672,30 +678,42 @@ class LocalSolveWorker:
     ) -> tuple[RunMeasurements | None, tuple[RunWarning, ...]]:
         """Read off a version's record or a target's topology, never a model, so no output
         number becomes a Python float. A failed read or conversion costs the measurements
-        and the warnings, not the outcome."""
+        and the warnings, not the outcome, and a framework that raises, or lists a
+        warning the store cannot write, costs its warnings alone."""
         if not published.outcome.is_success:
             return None, ()
         try:
             run = self._lifecycle.get_run_of_job(job_id)
-            metadata = self._find_solved_metadata(run, published.output_version_id)
-            if metadata is None:
+            solved = self._find_solved_metadata(run, published.output_version_id)
+            if solved is None:
                 return None, ()
-            return RunMeasurements.build_from_metadata(metadata), build_run_warnings(metadata)
+            measurements = RunMeasurements.build_from_metadata(solved.metadata)
         except Exception:
             logger.exception("could not read what job %r measured", job_id)
             return None, ()
+        try:
+            framework = get_framework_or_fallback(solved.framework_name)
+            listed = _LISTED_WARNINGS.validate_python(framework.list_run_warnings(solved.metadata))
+            # A text with a lone surrogate passes validation, and the store cannot write it.
+            _LISTED_WARNINGS.dump_json(listed)
+            return measurements, listed
+        except Exception:
+            logger.exception("could not list the warnings of job %r", job_id)
+            return measurements, ()
 
     def _find_solved_metadata(
         self, run: Run, version_id: VersionId | None
-    ) -> Mapping[str, MetadataValue] | None:
+    ) -> _SolvedMetadata | None:
         handovers = find_handover_run(run.input, run.target)
         if handovers is not None:
-            return self._handover.read_metadata(handovers.target.keys)
+            metadata = self._handover.read_metadata(handovers.target.keys)
+            return _SolvedMetadata(handovers.input.framework, metadata)
         network = find_versioned_network(run.input, run.target)
         if network is None or version_id is None:
             return None
         key = read_current_key(self._projects, self._networks, run, network)
-        return self._networks.get_record(key, version_id=version_id).metadata
+        record = self._networks.get_record(key, version_id=version_id)
+        return _SolvedMetadata(record.framework_name, record.metadata)
 
     def _get_solver(self, framework: str) -> Solver:
         # Translate every resolution failure into the one SolveError channel.

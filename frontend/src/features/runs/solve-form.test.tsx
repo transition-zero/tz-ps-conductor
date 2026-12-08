@@ -23,6 +23,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -147,6 +148,7 @@ let opened: QueryClient;
 let route: Awaited<ReturnType<typeof renderWithRouter>>["router"];
 
 beforeEach(() => {
+	overviewReads();
 	versionId = "id5";
 	resultsRunId = null;
 	sent = [];
@@ -441,7 +443,7 @@ test("a network refetched while the dialog is open still solves the version it n
 
 	// Act
 	versionId = "id6";
-	await act(() => opened.refetchQueries());
+	await act(async () => opened.refetchQueries());
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
@@ -462,7 +464,7 @@ test("Escape does not close the dialog while its run is being sent", async () =>
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 	await userEvent.keyboard("{Escape}");
-	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
 
 	// Assert
 	expect(screen.getByRole("dialog", { name: "Solve zonal?" })).toBeVisible();
@@ -792,7 +794,7 @@ test("a run started elsewhere while the dialog is open leaves it open", async ()
 	];
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		opened.invalidateQueries({ queryKey: getListRunsQueryKey() }),
 	);
 
@@ -1002,7 +1004,7 @@ test.each<
 		(dialog) =>
 			reopen(dialog, async () => {
 				versionId = "id6";
-				await act(() => opened.refetchQueries());
+				await act(async () => opened.refetchQueries());
 			}),
 		false,
 	],
@@ -1239,7 +1241,7 @@ test("a network solved elsewhere since the dialog opened leaves the version it n
 	versionId = "id7";
 	resultsRunId = "gggggggg-0000";
 	listed = [solved("gggggggg-0000", "id6", { output_version_id: "id7" })];
-	await act(() => opened.refetchQueries());
+	await act(async () => opened.refetchQueries());
 
 	// Assert
 	expect(dialog.queryByText(/already solved/)).toBeNull();
@@ -1311,7 +1313,7 @@ test("Escape does not close the dialog while the runs are read before the solve 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 	await userEvent.keyboard("{Escape}");
-	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
 
 	// Assert
 	expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeVisible();
@@ -1397,7 +1399,7 @@ test("a lost run that has since succeeded leaves Solve to claim it, rather than 
 	const dialog = await openSolve();
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 	await dialog.findByRole("alert");
-	await act(() => opened.refetchQueries());
+	await act(async () => opened.refetchQueries());
 
 	// Act
 	const solve = dialog.getByRole("button", { name: "Solve" });
@@ -1565,11 +1567,11 @@ test("a run a lost solve started, seen live by the runs read anyway, is claimed 
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
-	await act(() => opened.refetchQueries());
+	await act(async () => opened.refetchQueries());
 
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	await act(() => opened.refetchQueries());
+	await act(async () => opened.refetchQueries());
 	await settle();
 	expect(track.mock.calls).toEqual([
 		["run_started", { framework: "pypsa", saved_first: "no" }],
@@ -1592,9 +1594,9 @@ test("a lost solve's run seen ending by a poll before the retry claims it sends 
 	const dialog = await openSolve();
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 	listed = [solved("r1", "id5", { status: "running", failure_reason: null })];
-	await act(() => opened.refetchQueries());
+	await act(async () => opened.refetchQueries());
 	listed = [solved("r1", "id5", { failure_reason: null })];
-	await act(() => opened.refetchQueries());
+	await act(async () => opened.refetchQueries());
 	answer();
 	await dialog.findByRole("alert");
 
@@ -1634,7 +1636,7 @@ test("a solve answered with a run that already failed sends run_started, then ru
 
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	await act(() => opened.refetchQueries());
+	await act(async () => opened.refetchQueries());
 	await settle();
 	expect(track.mock.calls).toEqual([
 		["run_started", { framework: "pypsa", saved_first: "no" }],

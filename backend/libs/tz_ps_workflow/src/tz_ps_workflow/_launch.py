@@ -57,9 +57,9 @@ from tz_ps_workflow.errors import (
 @dataclass(frozen=True)
 class RunArguments:
     """``workflow_version_id`` names the stored version the run runs, and is ``None`` for a
-    run of a builder that no project stores. A stored run follows the rules of #1439: every
-    refused value comes back in one error, and a network variable takes the current version
-    alone. ``start`` is the start of a run from a step, which ``run_workflow_from`` checked."""
+    run of a builder that no project stores. Every refused value comes back in one error,
+    and a network variable takes the current version alone. ``start`` is the start of a run
+    from a step, which ``run_workflow_from`` checked."""
 
     project: str
     values: Mapping[str, object]
@@ -248,26 +248,30 @@ def get_workflow_run(run_id: str) -> WorkflowRun:
     return _build_handle(store, store.get(run_id))
 
 
-def build_run_handle(
-    record: WorkflowRunRecord,
-    store: WorkflowRunStore,
-    object_store: ObjectStore,
-    projects: ProjectFactory,
-    takeover_seconds: float,
-) -> WorkflowRun:
-    """A handle to a run, for a caller that already holds the stores, the project factory and
-    the take-over limit. It starts no durable runtime, so an await of it reads the store at an
-    interval and wakes on no end of this process."""
-    finder = _build_recording_runs(store, record)
-    return WorkflowRun(
-        record.run_id,
-        store,
-        StepPreviews(record.run_id, object_store, finder),
-        projects,
-        lambda: _build_contents(record, object_store, finder),
-        None,
-        takeover_seconds,
-    )
+@dataclass(frozen=True)
+class WorkflowRunHandles:
+    """Hands out a handle to a run, to a caller that reads no config: the take-over limit a
+    cancel needs is inside. A composition root builds one."""
+
+    store: WorkflowRunStore
+    object_store: ObjectStore
+    projects: ProjectFactory
+    takeover_seconds: float
+
+    def get(self, run_id: str) -> WorkflowRun:
+        """Raises WorkflowRunNotFoundError. The handle starts no durable runtime, so an await
+        of it reads the store at an interval and wakes on no end of this process."""
+        record = self.store.get(run_id)
+        finder = _build_recording_runs(self.store, record)
+        return WorkflowRun(
+            run_id,
+            self.store,
+            StepPreviews(run_id, self.object_store, finder),
+            self.projects,
+            lambda: _build_contents(record, self.object_store, finder),
+            None,
+            self.takeover_seconds,
+        )
 
 
 def _build_contents(

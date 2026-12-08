@@ -595,7 +595,7 @@ test("a status that could not be refreshed keeps the last answer and says so", a
 
 	// Act
 	runsAnswer = () => HttpResponse.error();
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Assert
 	expect(
@@ -648,10 +648,10 @@ test("Cancel solve closes when its run settles, and the next live run does not o
 
 	// Act
 	listed = [run("succeeded")];
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	listed = [{ ...run("queued"), id: "r2" }];
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Assert
 	await waitFor(() =>
@@ -730,7 +730,7 @@ test("a failed refresh over no runs keeps No runs yet and says the status could 
 
 	// Act
 	runsAnswer = () => HttpResponse.error();
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Assert
 	expect(
@@ -780,7 +780,7 @@ test("on storage that keeps no history, a run that lands while the page is open 
 			finished_at: new Date(Date.now() + 1000).toISOString(),
 		}),
 	];
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Assert
 	expect(await card.findByRole("link", { name: "View results" })).toBeVisible();
@@ -811,7 +811,7 @@ test("on storage that keeps no history, a network read before the run settled is
 			finished_at: new Date(Date.now() - 86_400_000).toISOString(),
 		}),
 	];
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Assert
 	expect(await card.findByRole("link", { name: "View results" })).toBeVisible();
@@ -835,7 +835,7 @@ test("on storage that keeps no history, a network read after the run settled tha
 			finished_at: new Date(Date.now() + 86_400_000).toISOString(),
 		}),
 	];
-	await act(() => queryClient.refetchQueries());
+	await act(async () => queryClient.refetchQueries());
 
 	// Assert
 	expect(
@@ -1240,7 +1240,7 @@ test("on storage that keeps no history, a network read sent before the run settl
 	);
 	await card.findByRole("link", { name: "View results" });
 	release();
-	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
 
 	// Assert
 	expect(card.queryByText("A later edit replaced this version.")).toBeNull();

@@ -59,7 +59,7 @@ export function TypeSwitcher({
 	const current = every.find((each) => each.token === type);
 	const common = every.filter((each) => !each.advanced);
 	const advanced = every.filter((each) => each.advanced);
-	// The list's own Advanced fields, so the two always agree.
+	// The list's own advanced-types toggle, so the two always agree.
 	const showAdvanced = useTypeList((state) => state.advanced);
 	const toggleAdvanced = useTypeList((state) => state.toggleAdvanced);
 	const listHidden = useTypeList((state) => state.hidden);

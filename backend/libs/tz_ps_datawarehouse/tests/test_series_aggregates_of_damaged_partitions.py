@@ -283,10 +283,10 @@ class TestAVersionThatStoredItsAggregates:
         # Act
         still_to_read = StoredAggregates.read(
             _build_selected(2), aggregates_file, [SeriesAggregate.MEAN], stored.limits
-        ).build_partitions_still_to_read()
+        ).build_lengths_still_to_read()
 
         # Assert
-        assert still_to_read == set()
+        assert still_to_read == {}
 
 
 def _hold(length: int, aggregates_file: Path, stored: StoredSeries) -> StoredAggregates:

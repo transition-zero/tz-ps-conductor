@@ -63,6 +63,7 @@ servers:
 tags:
   - name: projects
   - name: networks
+  - name: views
   - name: components
   - name: registry
   - name: runs
@@ -77,6 +78,22 @@ components:
     ETag:
       description: >-
         The network's `version_id` as a strong entity-tag, which an `If-Match` on a
+        later write repeats.
+      schema: {type: string}
+    ConditionalETag:
+      description: >-
+        A digest of everything the body depends on, as a strong entity-tag: the
+        version, the time the network was first written, the version's status, the
+        read that answers it, the network's framework where the body names what the
+        framework declares, and every parameter that shapes the body. Two reads of
+        one version therefore carry different tags where their bodies differ. Send
+        it back as `If-None-Match` to be answered 304 while the body would not
+        change. It is not the `version_id`, so an `If-Match` on a later write takes
+        the `version_id` from the body instead.
+      schema: {type: string}
+    ViewETag:
+      description: >-
+        The view's `revision` as a strong entity-tag, which an `If-Match` on a
         later write repeats.
       schema: {type: string}
 
@@ -164,6 +181,26 @@ components:
         412 `precondition-failed` otherwise. Leave it out to write whatever the
         current version is. A weak tag, a list of tags, `*` and a tag starting with
         `@` are refused with 422.
+    ViewId:
+      name: view
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: >-
+        The view's `id`, as the server set it when the view was created. A network
+        that has saved no view holds none on the server; the frontend builds any
+        starting layout itself.
+    ViewIfMatch:
+      name: If-Match
+      in: header
+      required: false
+      schema: {type: string, pattern: '^"[!#-?A-~][!#-~]*"$'}
+      description: |
+        The view's `revision` as a strong entity-tag, in double quotes, as the
+        `ETag` header and the body's `revision` report it. Given, the write lands
+        only while the view is still at that revision, and answers 412
+        `precondition-failed` otherwise. Leave it out to write over whatever is
+        held. A weak tag, a list of tags and `*` are refused with 422.
     SeriesWriteTitle:
       name: title
       in: query
@@ -717,10 +754,10 @@ components:
           items: {$ref: '#/components/schemas/WriteWarning'}
           description: |
             What the version answered holds that a solve may not expect.
-            `part-year-investment`, located at `snapshot_weightings.objective`: the
-            objective weighting sums to less than a year's 8760 hours while a
-            component holds an `overnight_cost`, so a solve charges that cost for
-            those hours only.
+            `part-year-investment`, located at `snapshot_weightings.<name>`, the
+            weighting that counts money: it sums to less than a year's 8760 hours
+            while a component holds an investment cost that the framework charges
+            for those hours only.
 
     NetworkSeriesWrite:
       type: object
@@ -906,9 +943,8 @@ components:
             `stable` install is offered releases, and a pre-release install the
             pre-releases of its own channel and releases. Null when there is none, when the build is on the
             `dev` channel, and when the lookup found nothing or failed, which it
-            logs once. It is looked up through the GitHub CLI when that is
-            installed and logged in, otherwise through the GitHub REST API, and
-            kept for up to an hour.
+            logs once. It is looked up through the GitHub REST API, without a
+            token, and kept for up to an hour.
 
     NewerRelease:
       type: object
@@ -937,7 +973,7 @@ components:
         reason:
           type: string
           enum:
-            [configured, git-not-installed, storage-keeps-no-measures,
+            [configured, git-not-installed, storage-keeps-no-measures, invalid-config,
              workflow-engine-not-installed]
           description: >-
             Why the capability is or is not available, as a fixed slug to match
@@ -945,7 +981,9 @@ components:
             `git-not-installed`: the configuration named no storage kind and git
             is not on the path, so the server keeps one version of each network.
             `storage-keeps-no-measures`: the storage the server runs on has
-            nowhere to keep a run's measures yet.
+            nowhere to keep a run's measures yet. `invalid-config`: the server
+            could not start the capability as its configuration sets it, so it
+            started without it; `detail` names the error.
             `workflow-engine-not-installed`: no installed package announces a
             workflow engine, or the one that does failed to load, so a workflow
             run that starts on this server waits and never runs.
@@ -1544,6 +1582,189 @@ components:
           description: How many components, and how many timesteps, to show.
         draft: {$ref: '#/components/schemas/ComponentDraft'}
 
+    ViewPage:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/View'}
+          description: >-
+            The network's views in tab order, each whole. Empty for a network that
+            has saved none.
+        total:
+          type: integer
+          minimum: 0
+          description: How many views the network holds, all of them in `items`.
+
+    View:
+      type: object
+      required: [id, name, revision, display, panels]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Set by the server and never by the client.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: Unique among the network's views, ignoring case.
+        revision:
+          type: string
+          minLength: 1
+          description: >-
+            Opaque. Moves whenever the view's name, display or panels do, and not
+            when the views are reordered. The `ETag` of the view is this value in
+            double quotes, which an `If-Match` on a later write repeats.
+        display:
+          type: object
+          description: >-
+            How a client presents the view, such as whether it needs a solve's
+            results. The server stores it whole and never reads it.
+        panels:
+          type: array
+          items: {$ref: '#/components/schemas/Panel'}
+          maxItems: 40
+          description: The view's panels, in their order.
+
+    ViewWrite:
+      type: object
+      additionalProperties: false
+      description: >-
+        What a client writes of a view. A panel's `query` is checked for its types
+        alone, so a formula that does not parse is saved as sent; a `display` is not
+        checked at all. The view as stored, in JSON, holds at most 256 KiB, and no
+        text inside it, a key of a `display` included, holds the NUL character.
+      required: [name, display, panels]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+          pattern: '\S'
+          description: >-
+            At most 60 characters as sent, at least one of them not white space. The
+            white space at its ends is trimmed before it is stored. Unique among the
+            network's views, ignoring case.
+        display:
+          type: object
+          description: >-
+            How a client presents the view. Stored whole and read back unchanged.
+        panels:
+          type: array
+          items: {$ref: '#/components/schemas/Panel'}
+          maxItems: 40
+          description: >-
+            At most 40 panels, in their order, no two with one `id`.
+
+    ViewOrder:
+      type: object
+      additionalProperties: false
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          items: {type: string, minLength: 1}
+          description: The `id` of every view of the network, each once, in the new order.
+
+    Panel:
+      type: object
+      additionalProperties: false
+      required: [id, query, display]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The client's own, unique within the view.
+        query:
+          oneOf:
+            - $ref: '#/components/schemas/PanelQuery'
+            - type: 'null'
+          description: >-
+            What the panel reads, as `POST .../values:query` takes it, or null for a
+            panel that reads no values, such as a note or a fact of a run.
+        display:
+          type: object
+          description: >-
+            How a client draws the panel: its kind, its size, which grouping key
+            plays which part, its title. The server stores it whole and never reads
+            it.
+
+    PanelQuery:
+      type: object
+      additionalProperties: false
+      description: >-
+        The part of a `ValueQuery` a saved panel fixes, under the same rules; the
+        page supplies `time` and `page_conditions`, and the client `limits` and
+        `split_by_sign`. Checked for its types alone when it is saved, and in full
+        when it is sent to `values:query`.
+      properties:
+        component_type:
+          type: [string, 'null']
+          minLength: 1
+          default: null
+          description: The component type the panel is about, or null for none.
+        expression:
+          type: string
+          minLength: 1
+          description: As `ValueQuery.expression`.
+        expressions:
+          type: [array, 'null']
+          items: {type: string, minLength: 1}
+          minItems: 2
+          maxItems: 24
+          default: null
+          description: As `ValueQuery.expressions`.
+        group_by:
+          type: array
+          items: {type: string, minLength: 1}
+          maxItems: 3
+          default: []
+          description: As `ValueQuery.group_by`.
+        aggregate:
+          type: string
+          enum: [sum, mean, max, min, count]
+          default: sum
+          description: As `ValueQuery.aggregate`.
+        over_time:
+          anyOf:
+            - {type: string, enum: [sum, mean]}
+            - type: 'null'
+          default: null
+          description: As `ValueQuery.over_time`.
+        filter:
+          oneOf:
+            - $ref: '#/components/schemas/ValueFilter'
+            - type: 'null'
+          default: null
+          description: As `ValueQuery.filter`.
+
+    ViewPresetPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/ViewPreset'}
+          description: In the order the framework declares them. Empty for a framework that offers none.
+
+    ViewPreset:
+      type: object
+      required: [id, title, query]
+      properties:
+        id:
+          type: string
+          description: A fixed slug, such as `dispatch`. Unique among the framework's presets.
+        title:
+          type: string
+          description: English text a client may show, such as `Dispatch over time by carrier`.
+        query:
+          $ref: '#/components/schemas/PanelQuery'
+          description: >-
+            A quantity worth reading about a network of the framework. How to draw it
+            is the client's to decide.
+
     ValueQuery:
       type: object
       additionalProperties: false
@@ -1562,7 +1783,21 @@ components:
           description: >-
             A formula in the expression language, such as `Generator.p_nom` or
             `supply(Generator)`. Required, but for `aggregate: count` with a
-            `filter`, which then counts the filter's components.
+            `filter`, which then counts the filter's components, and where
+            `expressions` is sent in its place.
+        expressions:
+          type: [array, 'null']
+          items: {type: string, minLength: 1}
+          minItems: 2
+          maxItems: 24
+          default: null
+          description: >-
+            Two to 24 formulas, in place of `expression`, answered side by side as
+            `columns` over one set of groups. Sending both is refused. `group_by`
+            then holds one or two keys and never `time`, and `split_by_sign`,
+            `limits` and `aggregate: count` are refused. `aggregate`, `over_time`,
+            `filter` and `page_conditions` apply to every formula alike, and `time`
+            to each formula that varies over time.
         group_by:
           type: array
           items: {type: string, minLength: 1}
@@ -1596,7 +1831,9 @@ components:
           default: null
           description: >-
             The window and its buckets. Left out: the whole period, one bucket per
-            snapshot.
+            snapshot. A formula whose answer has no time axis, such as a peak or a sum
+            over time, is worked out over the window's snapshots alone, and one that
+            reads no snapshots answers as it would without it.
         limits:
           type: object
           additionalProperties: {$ref: '#/components/schemas/GroupLimit'}
@@ -1620,6 +1857,18 @@ components:
             reference the formula makes to that type reads only those, beside any
             selection it holds, but for a reference that names one component, such
             as `Generator["g1"]`, which stays a single value.
+        page_conditions:
+          type: array
+          items: {$ref: '#/components/schemas/FilterCondition'}
+          default: []
+          description: >-
+            The conditions of the page the query is made for, which name no component
+            type. A component is kept only if it meets every one of them and passes
+            `filter`, whatever that filter's `match` is. Each applies to every
+            component type the formula reads that holds its key as one input value,
+            a key one step through a reference included. A key a type does not hold
+            is left out for that type and named in the answer's `ignored_page_keys`.
+            `aggregate: count` honours them too.
 
     ValueFilter:
       type: object
@@ -1720,6 +1969,8 @@ components:
         - time
         - keys
         - series
+        - ignored_page_keys
+        - columns
       properties:
         version_id: {type: string, description: The version read.}
         results_run_id:
@@ -1758,6 +2009,61 @@ components:
             along the first key: along `time.starts` when it is `time`, and along
             the first key's `values` otherwise. A combination no component holds is
             left out.
+        ignored_page_keys:
+          type: array
+          items: {type: string}
+          description: >-
+            The keys of `page_conditions` that were left out for at least one
+            component type the formula reads, because that type does not hold the
+            key, sorted. Every key, for a formula that reads no components. Empty
+            when every condition applied.
+        columns:
+          type: array
+          items: {$ref: '#/components/schemas/GroupedColumn'}
+          description: >-
+            Empty for a query of one `expression`. For `expressions`, one entry for
+            each formula, in the order sent. `keys` is then shared: each key holds
+            every group any of the formulas has, in the order the formulas first
+            hold them, with no limit and no other group. Every column holds the same
+            series in the same order, one for each group of the second key where
+            there is one, so the columns line up value for value, and a group a
+            formula holds no value for is null in its column. `expression`, `unit`,
+            `component_types` and `series` then repeat the first column's.
+            `varies_over_time` is true when any of the formulas varies over time, and
+            `time` is how time was reduced for those that do, with the `reduced_by` of
+            the first of them; null when none does.
+
+    GroupedColumn:
+      type: object
+      description: What one formula of `expressions` answers, over the answer's shared `keys`.
+      required: [expression, unit, component_types, series, time]
+      properties:
+        expression: {type: string, description: 'The formula, as sent.'}
+        unit:
+          type: [string, 'null']
+          description: >-
+            The attribute's or the measure's unit when the formula is one plain
+            reference, and null otherwise.
+        component_types:
+          type: array
+          items: {type: string}
+          description: The component types the formula's components are of, sorted.
+        series:
+          type: array
+          items: {$ref: '#/components/schemas/GroupedSeries'}
+          description: >-
+            As the answer's own `series`, laid out over the shared `keys`: null where
+            the formula holds no value for the group.
+        time:
+          oneOf:
+            - $ref: '#/components/schemas/ReducedTime'
+            - type: 'null'
+          description: >-
+            How this formula's time was reduced, as the answer's `time` says for the
+            formula alone; null for a formula that does not vary over time. Formulas of
+            one answer can reduce differently: on snapshots that are not one hour
+            long, a measure sums over time while a formula of inputs averages. The
+            answer's own `time` is the first column's that is not null.
 
     ReducedTime:
       type: object
@@ -1895,7 +2201,7 @@ components:
       properties:
         version_id:
           type: string
-          description: The version the series were read at, as the `ETag` repeats it.
+          description: The version the series were read at, as the `ETag` digests it.
         timesteps:
           type: array
           items: {type: string}
@@ -2031,7 +2337,7 @@ components:
       properties:
         version_id:
           type: string
-          description: The version the series were listed at, as the `ETag` repeats it.
+          description: The version the series were listed at, as the `ETag` digests it.
         series:
           type: object
           description: |
@@ -2053,7 +2359,7 @@ components:
       properties:
         version_id:
           type: string
-          description: The version the series was read at, as the `ETag` repeats it.
+          description: The version the series was read at, as the `ETag` digests it.
         timesteps:
           type: array
           items: {type: string}
@@ -2350,12 +2656,17 @@ components:
 
     CheckedDerivedValue:
       type: object
-      required: [name, problems]
+      required: [name, problems, unit]
       properties:
         name: {type: string}
         problems:
           type: array
           items: {$ref: '#/components/schemas/ConstraintCheckProblem'}
+        unit:
+          type: [string, 'null']
+          description: |
+            The unit a values query of the expression answers; null where none can be
+            worked out.
 
     ConstraintCheckProblem:
       type: object
@@ -2501,11 +2812,10 @@ components:
         offset: {type: integer}
 
     ExtendedFloat:
-      description: A numeric field that can also carry an unbounded or unset sentinel. A plain
-        JSON number is used for a concrete value; the strings "Infinity" / "-Infinity" express
-        an unbounded upper/lower limit, and "NaN" expresses "unset" (PyPSA's own NaN-means-unset
-        convention for these fields) -- null is reserved for genuinely absent fields elsewhere
-        in the contract, not for "no limit" or "not set" on an ExtendedFloat field.
+      description: >-
+        A number that may be infinite or NaN. A finite value is a JSON number, and
+        any other is the string "Infinity", "-Infinity" or "NaN". What such a
+        value means, such as no limit or unset, depends on the field.
       oneOf:
       - type: number
       - type: string
@@ -2727,11 +3037,10 @@ components:
             write created, changed or renamed, and those that name a
             component the write deleted. One an earlier version already held
             is not listed again.
-            A component the write created or changed that sets a capacity or a
-            bound on one below zero (`p_nom`, `s_nom`, `e_nom` and their `_min`,
-            `_max`, `_set` and `_mod`, and a carrier's `max_growth`) is listed
-            as `negative-capacity`, located at the attribute. The value is saved
-            as sent.
+            A component the write created or changed that sets below zero an
+            attribute its framework declares as a capacity, or a bound on one, is
+            listed as `negative-capacity`, located at the attribute. The value is
+            saved as sent.
         removed:
           type: array
           items: {$ref: '#/components/schemas/RemovedComponent'}
@@ -3389,12 +3698,12 @@ components:
 
     MethodPrecondition:
       type: string
-      enum: [has_results, fixed_capacities, no_cyclic_storage]
       description: >-
-        What a version must hold for a method to run on it. `has_results`: the
-        version holds the results of a run, or a run against it wrote some.
-        `fixed_capacities`: no capacity is left free. `no_cyclic_storage`: no storage
-        is cyclic.
+        What a version must hold for a method to run on it, a fixed slug to match on.
+        `has_results`: the version holds the results of a run, or a run against it wrote
+        some. Each framework may declare others, such as Calliope's `fixed_capacities`,
+        where no capacity is left free, and `no_cyclic_storage`, where no storage is
+        cyclic.
 
     NetworkMethodPage:
       type: object
@@ -3749,7 +4058,7 @@ components:
 
     Run:
       type: object
-      required: [id, status, submitted_at, method, solve_params, warnings]
+      required: [id, status, submitted_at, method, solve_params, warnings, facts]
       properties:
         id: {type: string}
         status:
@@ -3827,6 +4136,36 @@ components:
             What a run that succeeded reports about its results, such as a power flow's
             timesteps that did not converge. Empty until the run succeeds, for a run that
             failed, and for a run that succeeded before runs kept warnings.
+        facts:
+          type: array
+          items: {$ref: '#/components/schemas/RunFact'}
+          description: >-
+            The numbers the run holds of its own, which cost nothing to read. Empty
+            until the run succeeds; a run that succeeded lists `objective` and
+            `solve_seconds`. Names are added over time, so a client reads a fact by
+            its `name`, never by its place, and ignores one it does not know.
+
+    RunFact:
+      type: object
+      required: [name, label, value, unit, description]
+      properties:
+        name:
+          type: string
+          description: A fixed slug to match on, such as `objective`.
+        label:
+          type: string
+          description: English text a client may show, such as `Objective`.
+        value:
+          type: [number, 'null']
+          description: >-
+            Null where the run holds no number for the fact: a solver that reported
+            none, or a value no number can hold.
+        unit:
+          type: [string, 'null']
+          description: The unit of `value`, such as `s`, or null for a number with none.
+        description:
+          type: string
+          description: English text that says what the fact is.
 
     RunWarning:
       type: object
@@ -3843,11 +4182,12 @@ components:
     RunWarningType:
       type: string
       description: >-
-        What a warning is about, which a client matches on. `pf-not-converged`: some
-        timesteps of a power flow did not converge, which `detail` names, and the version
-        the run wrote names every one in its metadata under `pf_not_converged`.
-      enum:
-        - pf-not-converged
+        What a warning is about, a fixed slug to match on, which the run's framework
+        declares. PyPSA's `pf-not-converged`: some timesteps of a power flow did not
+        converge, which `detail` names, and the version the run wrote names every one in
+        its metadata under `pf_not_converged`. `pf_max_error` beside it is the largest
+        error of a sub-network at a timestep where that sub-network converged, and is
+        absent when there is none or it is not a finite number.
 
     FailureReason:
       type: string
@@ -3895,10 +4235,11 @@ components:
           format: date-time
         source:
           type: string
-          enum: [solver, pypsa, linopy, conductor]
           description: >-
-            What wrote the line. `conductor` marks a line Conductor wrote itself: that the
-            attempt restarted after a recovery, or how many lines the cap dropped.
+            What wrote the line. `solver` is the solver's own output. `conductor` marks a
+            line Conductor wrote itself: that the attempt restarted after a recovery, or
+            how many lines the cap dropped. Any other is the library that wrote the line,
+            as the framework's solver names it, such as `pypsa` or `linopy`.
         text: {type: string}
 
     RunLogAttempt:
@@ -5110,9 +5451,9 @@ components:
         unit:
           type: string
           description: >-
-            The run's framework's unit for the measure: `MW`, `MWh` or `currency`
-            on PyPSA, and `power`, `energy` or `cost` on Calliope. Calliope fixes
-            no units. The server never converts the values.
+            The unit the run's framework declares for the measure, such as `MWh`,
+            or the quantity, such as `energy`, where the framework fixes no units.
+            The server never converts the values.
         dimensions:
           type: array
           items:
@@ -5769,7 +6110,7 @@ paths:
         first, guarded on the `If-Match`, and the description is then saved on the new
         name, guarded on the renamed version when an `If-Match` was sent. A refused
         rename (a taken name, or a warehouse that cannot rename) saves no description
-        either.
+        either. A rename moves the network's views with it.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -5839,9 +6180,10 @@ paths:
       operationId: delete_network
       summary: Delete a network.
       description: |
-        Deletes the network and every version of it. The name can then be used for a
-        new network. Runs that solved it are kept: `GET /runs/{id}` still reports
-        them, and `GET /runs/{id}/results` answers 409 `results-expired`.
+        Deletes the network and every version of it, and the views it has saved.
+        The name can then be used for a new network. Runs that solved it are kept:
+        `GET /runs/{id}` still reports them, and `GET /runs/{id}/results` answers 409
+        `results-expired`.
       responses:
         '204':
           description: Deleted.
@@ -6025,6 +6367,11 @@ paths:
         its first version names the source as `copied_from`. The source is not
         written. A file-backed warehouse holds only the current version, so it copies
         only that one.
+
+        The copy also takes the views its source has saved, with the same ids, as
+        a second step after the network is written. A copy whose source has saved none
+        holds none either; the frontend builds its starting layout, as it does for the
+        source.
       requestBody:
         required: true
         content:
@@ -6518,8 +6865,9 @@ paths:
       description: |
         Checks each derived value sent against the network's current version, as a
         save would, and answers, per derived value, its errors and warnings with
-        their positions. A save refuses a derived value holding an error and keeps
-        one holding only warnings. Nothing is written.
+        their positions, and the unit a values query of it would answer. A save
+        refuses a derived value holding an error and keeps one holding only
+        warnings. Nothing is written.
       requestBody:
         required: true
         content:
@@ -6610,6 +6958,304 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/views:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [views]
+      operationId: list_network_views
+      summary: List a network's views.
+      description: |
+        The network's views in tab order, each whole. A view belongs to the
+        network and to none of its versions. A network that has saved none answers
+        none, and the read writes nothing.
+      responses:
+        '200':
+          description: The network's views.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ViewPage'}
+        '404':
+          description: >-
+            Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: The stored views cannot be read (`stored-network-unreadable`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot reach or write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+    post:
+      tags: [views]
+      operationId: create_network_view
+      summary: Add a view to a network.
+      description: |
+        Adds a view after the network's last, under an id the server gives it.
+        Saves no version of the network and leaves its results alone.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ViewWrite'}
+      responses:
+        '201':
+          description: The view as saved.
+          headers:
+            Location:
+              schema: {type: string}
+              description: The path of the new view.
+            ETag: {$ref: '#/components/headers/ViewETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/View'}
+        '404':
+          description: >-
+            Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            Another view of the network holds the name, ignoring case
+            (`/problems/view-exists`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '413':
+          description: |
+            The view as stored, in JSON, would hold more than 256 KiB
+            (`/problems/view-too-large`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The network already holds 12 views (`/problems/too-many-views`),
+            or the body is not valid (`/problems/validation-failed`): a name that is
+            blank or longer than 60 characters, a 41st panel, two panels with one `id`,
+            a `query` whose types are wrong, or a NUL character in any text.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: The stored views cannot be read (`stored-network-unreadable`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot reach or write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/views:reorder:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [views]
+      operationId: reorder_network_views
+      summary: Put a network's views in another order.
+      description: |
+        Puts the network's views in the order of `ids`. No view's
+        `revision` moves, so an `If-Match` a client holds for one stays valid.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ViewOrder'}
+      responses:
+        '200':
+          description: The network's views in the new order.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ViewPage'}
+        '404':
+          description: >-
+            Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            `ids` does not name every view of the network once, or the body is not
+            valid (`/problems/validation-failed`, located at `body.ids`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: The stored views cannot be read (`stored-network-unreadable`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot reach or write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/views/{view}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+      - $ref: '#/components/parameters/ViewId'
+    get:
+      tags: [views]
+      operationId: get_network_view
+      summary: Get one view of a network.
+      responses:
+        '200':
+          description: The view.
+          headers:
+            ETag: {$ref: '#/components/headers/ViewETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/View'}
+        '404':
+          description: >-
+            Project, network or view not found (`project-not-found`,
+            `network-not-found`, `view-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: The stored views cannot be read (`stored-network-unreadable`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot reach or write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+    put:
+      tags: [views]
+      operationId: write_network_view
+      summary: Replace a view's name, display and panels.
+      description: |
+        Saves the name, the display and the panels sent in place of the view's own.
+        Saves no version of the network and leaves its results alone.
+      parameters:
+        - $ref: '#/components/parameters/ViewIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ViewWrite'}
+      responses:
+        '200':
+          description: The view as saved.
+          headers:
+            ETag: {$ref: '#/components/headers/ViewETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/View'}
+        '404':
+          description: >-
+            Project, network or view not found (`project-not-found`,
+            `network-not-found`, `view-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            Another view of the network holds the name, ignoring case
+            (`/problems/view-exists`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The view is no longer at the revision the `If-Match` names
+            (`/problems/precondition-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '413':
+          description: |
+            The view as stored, in JSON, would hold more than 256 KiB
+            (`/problems/view-too-large`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The body is not valid (`/problems/validation-failed`): a name that is blank
+            or longer than 60 characters, a 41st panel, two panels with one `id`, a
+            `query` whose types are wrong, a NUL character in any text, or an
+            `If-Match` that is not one strong entity-tag.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: The stored views cannot be read (`stored-network-unreadable`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot reach or write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+    delete:
+      tags: [views]
+      operationId: delete_network_view
+      summary: Delete a view.
+      parameters:
+        - $ref: '#/components/parameters/ViewIfMatch'
+      responses:
+        '204':
+          description: The view is deleted.
+        '404':
+          description: >-
+            Project, network or view not found (`project-not-found`,
+            `network-not-found`, `view-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The view is no longer at the revision the `If-Match` names
+            (`/problems/precondition-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The view is the network's only one (`/problems/last-view`), or
+            the `If-Match` is not one strong entity-tag
+            (`/problems/validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: The stored views cannot be read (`stored-network-unreadable`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot reach or write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /projects/{project}/networks/{name}/values:query:
     parameters:
@@ -6627,7 +7273,10 @@ paths:
 
         A formula of inputs alone answers on any version. A formula over too many
         components and time steps is refused before anything is read, and so is an
-        answer of more than 200,000 numbers.
+        answer of more than 200,000 numbers, counted over every column.
+
+        With `expressions`, each formula is worked out in turn and answered as one of
+        `columns` over the same groups.
       parameters:
         - name: version
           in: query
@@ -6667,9 +7316,17 @@ paths:
             (`/problems/invalid-derived-values`, with its message and position), the
             body is not valid (`/problems/validation-failed`), such as a key the
             components do not hold, `time` on a value that does not vary over time,
-            or a filter condition its key's type refuses,
+            a filter or page condition its key's type refuses, or `expression` and
+            `expressions` together,
             or the formula or its answer is too large (`/problems/query-too-large`):
             narrow it with a selection, fewer keys or a shorter window.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -6830,22 +7487,39 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The series, at the version the `ETag` names.
+          description: The series, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeries'}
+        '304':
+          description: The series named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network or version not found (`project-not-found`,
@@ -7028,22 +7702,39 @@ paths:
           style: form
           explode: true
           description: Keep the series of the components with these names.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The series held, at the version the `ETag` names.
+          description: The series held, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
+        '304':
+          description: The index named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network or version not found (`project-not-found`,
@@ -7185,22 +7876,39 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The series, at the version the `ETag` names.
+          description: The series, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesItem'}
+        '304':
+          description: The series named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network, version, component type, component or series not
@@ -7935,6 +8643,13 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /projects/{project}/networks/{name}/results/series:
     parameters:
@@ -8006,22 +8721,39 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The output series, at the version the `ETag` names.
+          description: The output series, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeries'}
+        '304':
+          description: The series named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network or version not found (`project-not-found`,
@@ -8107,22 +8839,39 @@ paths:
           style: form
           explode: true
           description: Keep the series of the components with these names.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The output series held, at the version the `ETag` names.
+          description: The output series held, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
+        '304':
+          description: The index named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network or version not found (`project-not-found`,
@@ -8268,22 +9017,39 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The output series, at the version the `ETag` names.
+          description: The output series, at the version the body names.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesItem'}
+        '304':
+          description: The series named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network, version, component type, component or series not
@@ -8433,7 +9199,7 @@ paths:
             because the framework can move the body while the stored version stays, so no
             read of this route may be kept without revalidation.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
               schema: {type: string, const: no-cache}
           content:
@@ -8442,7 +9208,7 @@ paths:
         '304':
           description: The columns named by If-None-Match are still current.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
               schema: {type: string, const: no-cache}
         '404':
@@ -8514,7 +9280,7 @@ paths:
           description: >-
             One page of the components, by name in code-point order.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
               schema: {type: string, const: no-cache}
           content:
@@ -8523,7 +9289,7 @@ paths:
         '304':
           description: The page named by If-None-Match is still current.
           headers:
-            ETag: {$ref: '#/components/headers/ETag'}
+            ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
               schema: {type: string, const: no-cache}
         '404':
@@ -8624,10 +9390,10 @@ paths:
             `<component_type>.<name>.<attribute>`, and `detail` gives the number
             of problems. A value kind the framework contradicts, a wrong value
             count and a curve the framework cannot solve are problems as well. An `If-Match` that is not
-            one strong entity-tag is refused here too. A piecewise curve must
-            not start above 0; one along a fraction of a capacity must
-            also reach 1, and that capacity must be a fixed positive
-            number.
+            one strong entity-tag is refused here too. A piecewise curve along a
+            fraction of a capacity needs that capacity to be a positive number.
+            On PyPSA, that capacity must also be fixed and the curve must reach 1,
+            and no curve may start above 0.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8956,6 +9722,45 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /frameworks/{framework}/view-presets:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+    get:
+      tags: [registry]
+      operationId: list_framework_view_presets
+      summary: List the ready-made panels a framework offers.
+      description: |
+        The panels a view of one of the framework's networks may add ready-made,
+        in the order the framework declares them.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Every panel preset the framework offers.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: The framework's `revision`, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ViewPresetPage'}
+        '304':
+          description: The listing named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '404':
+          description: >-
+            This deployment has installed no framework of that name
+            (`framework-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /frameworks/{framework}/solve-options:
     parameters:
       - $ref: '#/components/parameters/FrameworkName'
@@ -8965,9 +9770,9 @@ paths:
       summary: List the options a run of a network on this framework may choose.
       description: |
         In the order the framework declares them. A run chooses among them in
-        `solve_params` (create_run); an option left out takes its `default`. A choice
-        that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
-        offers only what this deployment can solve with.
+        `solve_params` (create_run); an option left out takes its `default`. Some
+        frameworks narrow a choice that depends on the machine, such as the solver,
+        to what this deployment can solve with.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
         - $ref: '#/components/parameters/Descriptions'
@@ -9274,10 +10079,12 @@ paths:
             entity-tag, the `method` is not one the framework declares
             (`unknown-method`), or a solve param is not one the method
             offers (`invalid-solve-params`, with one `errors` entry per refused
-            param, located as `body.solve_params.<name>`). An objective weighting of
-            0 at any snapshot is `/problems/invalid-snapshot-weightings`, with one
-            `errors` entry for each such snapshot, up to 20, located as
-            `objective[<index>]` from 0 and naming the snapshot's label.
+            param, located as `body.solve_params.<name>`). Where the framework
+            refuses it, for a method that has an objective, a 0 at any snapshot in
+            the weighting that counts money is
+            `/problems/invalid-snapshot-weightings`, with one `errors` entry for each
+            such snapshot, up to 20, located as `<weighting>[<index>]` from 0 and
+            naming the snapshot's label.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9373,6 +10180,13 @@ paths:
           description: >-
             The body is not valid, such as fewer than two runs, a run named
             twice, or a measure no compared run's framework declares.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9545,6 +10359,13 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /runs/{id}/derived-values:calculate:
     parameters:
@@ -9590,6 +10411,13 @@ paths:
             A validation error (`validation-failed`): the body names no derived
             values, or names another field, a name is blank or repeated ignoring case,
             an expression is empty, or a derived value names another field.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

@@ -2,7 +2,9 @@
 # framework_description.py, response_compression.py, write_preconditions.py and
 # api_lifecycle.py, and run by tests/test_features.py.
 #
-# A component list's ETag digests the version it was read at and whether outputs were asked for.
+# A component list's ETag digests the version it was read at, the component type it
+# lists, the name prefix and page bounds that narrow it, the network's framework, and
+# whether outputs were asked for.
 
 Feature: Revalidating a component list with the ETag it was served
 
@@ -46,6 +48,22 @@ Feature: Revalidating a component list with the ETag it was served
       | backend     |
       | versioned   |
       | unversioned |
+
+  Scenario Outline: A list narrowed by <query> does not match the ETag of the whole list
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When the buses north_1, south_1 are posted to "acme"/"baseline"
+    And the "buses" of "acme"/"baseline" are listed
+    And the ETag the listing was served is remembered
+    And the "buses" of "acme"/"baseline" are listed with "<query>" and the strong remembered ETag
+    Then the API answers 200
+    And the listing's ETag differs from the remembered ETag
+
+    Examples:
+      | query    |
+      | limit=1  |
+      | offset=1 |
+      | name_prefix=s |
 
   Scenario: A list of a type the framework does not declare answers 404, even with an ETag that matches
     Given a running API against an empty warehouse

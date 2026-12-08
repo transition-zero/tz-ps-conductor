@@ -16,6 +16,7 @@ import {
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -48,6 +49,7 @@ function setUp(generators = GENERATORS) {
 }
 
 beforeEach(() => {
+	overviewReads();
 	localStorage.clear();
 	setUp();
 });
@@ -80,7 +82,7 @@ function cell(row: string, column: string) {
 }
 
 async function stored() {
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	return storedInIndexedDb("conductor", DRAFT_STORE, KEY);
 }
 
@@ -459,7 +461,7 @@ test("the new row takes focus at once, while its write is slow", async () => {
 	await waitFor(() => expect(cell("New generator 2", "name")).toHaveFocus());
 	await userEvent.click(cell("Z1 gas", "p_nom"));
 	release();
-	await act(() => draftsSettled());
+	await act(async () => draftsSettled());
 	expect(cell("Z1 gas", "p_nom")).toHaveFocus();
 });
 

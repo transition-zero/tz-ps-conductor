@@ -43,7 +43,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 import numpy as np
 import pandas as pd
 import psycopg
@@ -436,7 +436,7 @@ def measure_job(measurement: Measurement) -> JobTimes:
         root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         storage = _build_storage(stack, measurement, root)
         base_url = stack.enter_context(_serve(storage, root))
-        with httpx.Client(base_url=f"{base_url}api", timeout=_JOB_TIMEOUT_SECONDS) as client:
+        with httpx2.Client(base_url=f"{base_url}api", timeout=_JOB_TIMEOUT_SECONDS) as client:
             client.post("/projects", json={"name": _PROJECT}).raise_for_status()
             measured = _time_import_job(client, measurement.file, "measured")
             small = root / "small.nc"
@@ -444,7 +444,7 @@ def measure_job(measurement: Measurement) -> JobTimes:
             return JobTimes(measured=measured, small=_time_import_job(client, small, "small"))
 
 
-def _time_import_job(client: httpx.Client, file: Path, name: str) -> JobTime:
+def _time_import_job(client: httpx2.Client, file: Path, name: str) -> JobTime:
     started = time.perf_counter()
     with file.open("rb") as content:
         response = client.post(
@@ -465,7 +465,7 @@ def _time_import_job(client: httpx.Client, file: Path, name: str) -> JobTime:
     )
 
 
-def _wait_for_import(client: httpx.Client, import_id: str) -> dict[str, Any]:
+def _wait_for_import(client: httpx2.Client, import_id: str) -> dict[str, Any]:
     deadline = time.monotonic() + _JOB_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         body: dict[str, Any] = client.get(f"/imports/{import_id}").raise_for_status().json()
