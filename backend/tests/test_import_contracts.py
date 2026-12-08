@@ -278,6 +278,12 @@ def test_the_shared_packages_and_the_app_may_not_import_a_framework_s_runtime(na
     assert {"pypsa", "calliope", "linopy"} <= set(contract["forbidden_modules"])
 
 
+def test_the_app_contract_covers_the_app() -> None:
+    contract = next(c for c in _import_linter_config()["contracts"] if c["name"] == _APP)
+
+    assert (contract["type"], contract["source_modules"]) == ("forbidden", ["tz_ps_app"])
+
+
 def _imports_module(path: Path, module: str) -> bool:
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):

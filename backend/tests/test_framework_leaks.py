@@ -43,7 +43,8 @@ _WORD = re.compile(
 # Looked for inside a longer text, so only what is never English.
 _PART = re.compile(
     r"\b(?:StorageUnit|LineType|TransformerType|GlobalConstraint|TechNode|bus\d"
-    r"|(?:marginal|capital|overnight)_cost|marginal_price|flow_cap|[pse]_nom|[pse]_(?:min|max)_pu|[pq]_set"
+    r"|(?:marginal|capital|overnight)_cost|marginal_price|flow_cap|[pse]_nom|[pse]_(?:min|max)_pu"
+    r"|[pq]_set"
     r"|(?:Bus|Generator|Carrier|Link|buses|generators|carriers|links)\.[a-z]\w*)(?![a-z])"
 )
 
@@ -106,7 +107,7 @@ def _iterate_shared_files() -> Iterator[Path]:
         source = root / "src" / package
         assert source.is_dir(), source
         for path in sorted(source.rglob("*")):
-            if path.suffix in (".py", ".json") and "static" not in path.parts:
+            if path.suffix in (".py", ".json") and "static" not in path.relative_to(source).parts:
                 yield path
 
 
@@ -119,7 +120,7 @@ def _find_in_identifier(name: str) -> set[str]:
 def _find_in_text(text: str, allowed: dict[str, str]) -> set[str]:
     for phrase in allowed:
         if not phrase.isidentifier():
-            text = re.sub(rf"(?<![\w-]){re.escape(phrase)}(?![\w-])", " ", text)
+            text = re.sub(rf"(?<![\w-]){re.escape(phrase)}(?![\w-])", ".", text)
     if re.fullmatch(r"\w+", text):
         return _find_in_identifier(text)
     found = set(_NAME.findall(text)) | set(_PART.findall(text))
@@ -201,8 +202,10 @@ def _list_leaks(path: Path) -> list[str]:
 
 
 def test_no_shared_package_holds_a_framework_s_name_or_words() -> None:
-    leaks = [leak for path in _iterate_shared_files() for leak in _list_leaks(path)]
+    paths = list(_iterate_shared_files())
+    leaks = [leak for path in paths for leak in _list_leaks(path)]
 
+    assert {BACKEND / file for file in _ALLOWED} <= set(paths)
     assert leaks == [], (
         "declare it on the framework or its component models, or, if it is not one "
         "framework's, give it a reason in _ALLOWED:\n" + "\n".join(leaks)
@@ -241,6 +244,12 @@ def test_every_exception_is_still_needed(
         ("limit = capacity_max_pu", ["max_pu"]),
         ('kind = "GlobalConstraint"', ["global_constraint"]),
         ('kind = "LineType"', ["line_type"]),
+        ('help = "Pick a LineType first."', ["LineType"]),
+        ('kind = "TechNode"', ["tech_node"]),
+        ('help = "Pick a TechNode first."', ["TechNode"]),
+        ("limit = node.flow_cap", ["flow_cap"]),
+        ("demand = load.p_set", ["p_set"]),
+        ('help = "Expected a p_set field."', ["p_set"]),
         ('formula = "supply(Generator)"', ["generator"]),
         ('url = "/generators"', ["generators"]),
         ('source = "linopy"', ["linopy"]),
@@ -290,6 +299,17 @@ def test_an_allowed_phrase_leaves_the_rest_of_its_text_scanned() -> None:
     text = "such as PyPSA's `solver`. Skip this for Calliope."
 
     assert _find_in_text(text, {"such as PyPSA's": _HELP}) == {"Calliope"}
+
+
+def test_an_allowed_phrase_leaves_the_rest_of_a_code_string_scanned() -> None:
+    assert _find_in_text("links.bus,Generator", {"links.bus": _HELP}) == {"generator"}
+
+
+def test_the_scan_reads_json_keys_and_values(tmp_path: Path) -> None:
+    path = tmp_path / "a.json"
+    path.write_text('{"held": [{"pypsa": "calliope"}]}', encoding="utf-8")
+
+    assert [word for _, word in _iterate_in_file(path, "src/a.json")] == ["pypsa", "calliope"]
 
 
 def test_an_allowed_phrase_in_backticks_leaves_the_next_ones_scanned() -> None:
