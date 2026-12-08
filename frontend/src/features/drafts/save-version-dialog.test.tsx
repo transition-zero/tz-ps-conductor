@@ -115,6 +115,7 @@ const METHODS = [
 		preconditions: [],
 		writes: "results",
 		has_objective: true,
+		is_offered: true,
 		options: [
 			{
 				name: "solver",
@@ -123,6 +124,7 @@ const METHODS = [
 				default: "highs",
 				allowed_values: ["highs", "gurobi"],
 				group: { slug: "pypsa", label: "PyPSA" },
+				writes_inputs: false,
 			},
 		],
 	},

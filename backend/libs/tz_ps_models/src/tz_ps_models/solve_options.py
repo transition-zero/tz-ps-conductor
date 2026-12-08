@@ -72,6 +72,9 @@ class SolveOption(BaseModel):
         default=_OTHER_GROUP,
         description="A framework plug-in that names no group lists the option under other",
     )
+    writes_inputs: bool = False
+    """Chosen, the solve changes inputs once it succeeds, and its version holds them beside
+    its results. The solver records each such change under ``build_fix_applied_key``."""
 
 
 class SolveOptions(BaseModel):

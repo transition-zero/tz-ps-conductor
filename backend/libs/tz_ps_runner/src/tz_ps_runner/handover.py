@@ -79,12 +79,18 @@ class HandoverSpace:
         return NetworkHandover.build_from_record(record, self.object_store)
 
     def write_solved_network(
-        self, input: HandoverKeys, solved: HandoverKeys, target: HandoverKeys
+        self,
+        input: HandoverKeys,
+        solved: HandoverKeys,
+        target: HandoverKeys,
+        *,
+        takes_changed_inputs: bool = False,
     ) -> None:
         self.writer.write_solved_network(
             self.build_handover_from_record(input),
             self.build_handover_from_record(solved),
             self.build_handover_from_record(target),
+            takes_changed_inputs=takes_changed_inputs,
         )
 
     def write_changed_inputs(

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from enum import StrEnum
 from typing import Final
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from tz_ps_models.run_result import build_fix_applied_key
 from tz_ps_models.solve_options import SolveOptions
+from tz_ps_models.values import MetadataValue
 
 
 class MethodPrecondition(BaseModel):
@@ -42,9 +45,22 @@ class RunMethod(BaseModel):
     writes: MethodWrites = MethodWrites.RESULTS
     has_objective: bool = True
     options: SolveOptions = SolveOptions()
+    is_offered: bool = True
+    """False keeps the method out of a client's list of methods to choose, while a run may
+    still name it."""
 
     def find_precondition(self, name: str) -> MethodPrecondition | None:
         return next((held for held in self.preconditions if held.name == name), None)
+
+    def list_applied_fixes(self, metadata: Mapping[str, MetadataValue]) -> tuple[str, ...]:
+        """What each ``writes_inputs`` option fixed, as the solve's metadata records it, in
+        the order the options are declared. A record under any other option counts for
+        nothing."""
+        return tuple(
+            str(metadata[key])
+            for option in self.options.options
+            if option.writes_inputs and (key := build_fix_applied_key(option.name)) in metadata
+        )
 
 
 class MethodAvailability(BaseModel):

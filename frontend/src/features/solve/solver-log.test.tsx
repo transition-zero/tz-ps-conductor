@@ -45,6 +45,7 @@ const OPTIMISE = {
 	preconditions: [],
 	writes: "results",
 	has_objective: true,
+	is_offered: true,
 	options: [],
 } as RunMethod;
 

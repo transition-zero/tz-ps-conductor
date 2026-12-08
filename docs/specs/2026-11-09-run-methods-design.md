@@ -31,6 +31,10 @@ version, Calliope operate refused, and the run page of a method with no objectiv
   framework's documentation.
 - **Each method is its own run.** No combined "fix, then optimise": the user fixes the
   capacities, then runs `optimize` or `pf` on the new version as they need.
+  **Amended on 2026-12-08 by epic #3235** (`2026-12-08-fix-ticks-design.md`): a solve
+  may fix its own optima once it succeeds, in the same run, and writes one version holding
+  its results and the inputs it changed. The standalone fix methods stay in the API and
+  leave the Method list.
 - **A `pf` run in which some timesteps do not converge finishes with a warning,** and its
   page says which timesteps did not converge.
 - **Calliope offers `plan`, `fix_optimal_capacities` and `operate`.** Calliope 0.7.0 has

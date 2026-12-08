@@ -135,9 +135,10 @@ def is_writing_inputs(method: RunMethod | None) -> bool:
     return method is not None and method.writes is MethodWrites.INPUTS
 
 
-def _build_title(method: RunMethod | None, parent_number: int) -> str:
+def _build_title(method: RunMethod | None, parent_number: int, fixed: Sequence[str]) -> str:
     label = f"{method.label} run" if method is not None else "Run"
-    return f"{label} of v{parent_number}"
+    title = f"{label} of v{parent_number}"
+    return f"{title}, {' and '.join(fixed)} fixed" if fixed else title
 
 
 def _build_storage_failure(error: Exception) -> Outcome:
@@ -200,9 +201,9 @@ class _AuthoredVersion:
     key: NetworkKey
     parent_version_id: VersionId
     author: RunAttempt
-    title: str
+    method: RunMethod | None
+    parent_number: int
     description: str
-    is_writing_inputs: bool
 
     @classmethod
     def build_for_attempt(
@@ -218,10 +219,13 @@ class _AuthoredVersion:
             key=key,
             parent_version_id=network.version_id or VersionId.LATEST,
             author=RunAttempt(run_id=run.run_id, attempt_id=job_id),
-            title=_build_title(method, record.version.version_number),
+            method=method,
+            parent_number=record.version.version_number,
             description=f"Run {run.run_id}",
-            is_writing_inputs=is_writing_inputs(method),
         )
+
+    def build_title(self, fixed: Sequence[str] = ()) -> str:
+        return _build_title(self.method, self.parent_number, fixed)
 
 
 def _build_no_network_outcome(network: NetworkRef) -> Outcome:
@@ -564,15 +568,29 @@ class LocalSolveWorker:
                 handovers.input.keys, handovers.target.keys, as_network_status(attempt.outcome)
             )
             return
-        if is_writing_inputs(find_run_method(run, handovers.input.framework)):
+        method = find_run_method(run, handovers.input.framework)
+        if is_writing_inputs(method):
             self._handover.write_changed_inputs(
                 handovers.input.keys, attempt.handover, handovers.target.keys
             )
             return
+        fixed = self._list_applied_fixes(method, attempt.handover)
         self._handover.write_results_run_id(attempt.handover, run.run_id)
         self._handover.write_solved_network(
-            handovers.input.keys, attempt.handover, handovers.target.keys
+            handovers.input.keys,
+            attempt.handover,
+            handovers.target.keys,
+            takes_changed_inputs=bool(fixed),
         )
+
+    def _list_applied_fixes(
+        self, method: RunMethod | None, solved: HandoverKeys
+    ) -> tuple[str, ...]:
+        """Read off the solve's own record, never its ``solve_params``: a ticked fix may
+        change nothing, and a failed solve writes no handover to record one in."""
+        if method is None:
+            return ()
+        return method.list_applied_fixes(self._handover.read_metadata(solved))
 
     def _write_the_authored_version(
         self, job_id: str, run: Run, network: NetworkRef, attempt: SolveAttempt
@@ -625,28 +643,29 @@ class LocalSolveWorker:
             return self._networks.update(
                 asked.key,
                 SolveResult(asked.author),
-                asked.title,
+                asked.build_title(),
                 status=as_network_status(attempt.outcome),
                 description=asked.description,
                 parent_version_id=asked.parent_version_id,
             )
         handover = self._handover.build_handover_from_record(attempt.handover)
-        if asked.is_writing_inputs:
+        if is_writing_inputs(asked.method):
             return self._networks.update(
                 asked.key,
                 InputsChange(asked.author, handover),
-                asked.title,
+                asked.build_title(),
                 description=asked.description,
                 parent_version_id=asked.parent_version_id,
             )
+        fixed = self._list_applied_fixes(asked.method, attempt.handover)
         self._handover.write_results_run_id(attempt.handover, asked.author.run_id)
         # No status: the solver wrote one into the handover's topology document, and the
         # warehouse copies it. The runner names a status only where there is no handover
         # to read one from.
         return self._networks.update(
             asked.key,
-            SolveResult(asked.author, handover),
-            asked.title,
+            SolveResult(asked.author, handover, takes_changed_inputs=bool(fixed)),
+            asked.build_title(fixed),
             description=asked.description,
             parent_version_id=asked.parent_version_id,
         )

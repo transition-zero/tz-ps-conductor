@@ -55,7 +55,15 @@ function option(
 	group: SolveOptionGroup,
 	extra: Partial<SolveOption> = {},
 ): SolveOption {
-	return { name, label, value_type, default: null, group, ...extra };
+	return {
+		name,
+		label,
+		value_type,
+		default: null,
+		group,
+		writes_inputs: false,
+		...extra,
+	};
 }
 
 function method(name: string, label: string, options: SolveOption[]) {
@@ -66,6 +74,7 @@ function method(name: string, label: string, options: SolveOption[]) {
 		preconditions: [],
 		writes: "results",
 		has_objective: true,
+		is_offered: true,
 		options,
 	} as RunMethod;
 }

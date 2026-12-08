@@ -31,6 +31,8 @@ RESULTS_RUN_ID = "run_id"
 """The run whose results the version holds. The runner writes it, so a solver never does;
 every path that clears results clears the metadata, and this with it."""
 
+_FIX_APPLIED_PREFIX = "fix_applied:"
+
 _CONSTRAINT_DUAL_PREFIX = "constraint_dual:"
 _CONSTRAINT_BINDING_PREFIX = "constraint_binding:"
 _CONSTRAINT_VALUE_PREFIX = "constraint_value:"
@@ -43,6 +45,14 @@ name, or a custom constraint whose name starts ``global:``, keep keys apart."""
 
 def _build_key(prefix: str, name: str, *, is_global: bool) -> str:
     return f"{_GLOBAL_PREFIX if is_global else ''}{prefix}{name}"
+
+
+def build_fix_applied_key(option: str) -> str:
+    """The network metadata key a solver writes under a ``writes_inputs`` option it applied
+    once the solve succeeded, when the fix changed at least one input. Its value is what was
+    fixed, a plural noun a version title names, such as ``"capacities"``. A fix that changed
+    nothing, or was skipped, writes no key."""
+    return f"{_FIX_APPLIED_PREFIX}{option}"
 
 
 def build_constraint_dual_key(name: str, *, is_global: bool = False) -> str:

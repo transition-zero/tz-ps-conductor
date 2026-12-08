@@ -104,6 +104,14 @@ Feature: The methods a run of a network may take
     Then the API answers 200
     And the ETag is not the one the methods were first served
 
+  Scenario: A method may be left out of the list to choose from, and an option may write inputs
+    Given a running API against an empty warehouse
+    And a stub framework "stub-fw" declaring method "solve" with option "fix_it" that writes inputs, and method "fix" that is not offered
+    When the methods of framework "stub-fw" are read
+    Then the API answers 200
+    And method "solve" is offered, and its option "fix_it" writes inputs
+    And method "fix" is not offered
+
   Scenario: The methods of a framework this deployment lacks are not found
     Given a running API against an empty warehouse
     When the methods of framework "genx" are read

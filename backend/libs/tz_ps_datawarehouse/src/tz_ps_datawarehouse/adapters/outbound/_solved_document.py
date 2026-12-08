@@ -71,6 +71,15 @@ def build_solved_document(parent: Mapping[str, Any], solved: Mapping[str, Any]) 
     return document
 
 
+def build_solved_document_with_changed_inputs(
+    parent: Mapping[str, Any], solved: Mapping[str, Any]
+) -> dict[str, Any]:
+    """As ``build_solved_document``, onto the parent carrying each input the solve changed.
+    A series in the solve's parquet takes the parent's place whether it is an input or an
+    output, so the plain ``ParquetSeriesReader`` reads it."""
+    return build_solved_document(build_document_with_changed_inputs(parent, solved), solved)
+
+
 def build_document_with_changed_inputs(
     parent: Mapping[str, Any], solved: Mapping[str, Any]
 ) -> dict[str, Any]:

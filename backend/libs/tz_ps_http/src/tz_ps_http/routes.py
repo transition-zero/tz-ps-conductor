@@ -4159,6 +4159,7 @@ def _build_run_method(method: RunMethod, descriptions: bool) -> schemas.RunMetho
         preconditions=[held.name for held in method.preconditions],
         writes=method.writes,
         has_objective=method.has_objective,
+        is_offered=method.is_offered,
         options=[_build_solve_option(option, descriptions) for option in method.options.options],
     )
 

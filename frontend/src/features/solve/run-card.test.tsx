@@ -48,6 +48,7 @@ function option(
 		value_type,
 		default: null,
 		group: PYPSA,
+		writes_inputs: false,
 		...extra,
 	};
 }
@@ -60,6 +61,7 @@ const METHODS = [
 		preconditions: [],
 		writes: "results",
 		has_objective: true,
+		is_offered: true,
 		options: [
 			option("solver", "string", {
 				default: "highs",
@@ -76,6 +78,7 @@ const METHODS = [
 		preconditions: [],
 		writes: "results",
 		has_objective: false,
+		is_offered: true,
 		options: [option("x_tol", "number")],
 	},
 	{
@@ -85,6 +88,7 @@ const METHODS = [
 		preconditions: ["has_results"],
 		writes: "inputs",
 		has_objective: false,
+		is_offered: true,
 		options: [],
 	},
 ] as RunMethod[];

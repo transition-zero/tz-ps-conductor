@@ -139,6 +139,10 @@ class SolveResult:
     handover: NetworkHandover | None = None
     """The solve's output, or None for a solve that produced no results."""
 
+    takes_changed_inputs: bool = False
+    """The version also takes each input the handover changed, as an ``InputsChange``
+    takes it, for a solve that fixed its own optima. Otherwise only its outputs."""
+
 
 @dataclass(frozen=True)
 class InputsChange:
@@ -560,7 +564,9 @@ class NetworkWarehouse(Protocol):
         an object store, and the version is the parent carrying that handover's outputs
         with the parent's own outputs dropped, so a version can never report the previous
         solve's numbers as this one's; none of those numbers becomes a Python object,
-        because an implementer copies parquet to parquet. A ``SolveResult`` with no
+        because an implementer copies parquet to parquet. A ``SolveResult`` that
+        ``takes_changed_inputs`` also writes each input its handover holds, as an
+        ``InputsChange`` below does, beneath those outputs. A ``SolveResult`` with no
         handover is the parent with its outputs dropped and nothing added, which is how a
         solve that produced no results reaches the network. An ``InputsChange`` is a run's
         version too, written under the same rules as a ``SolveResult``: the parent with
