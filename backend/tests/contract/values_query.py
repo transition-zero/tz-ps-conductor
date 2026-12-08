@@ -23,7 +23,12 @@ from dbos import DBOS, WorkflowStatusString
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from starlette.types import Message, Scope
-from tz_ps_datawarehouse import AggregateOutOfMemoryError, ExpressionAggregate, SolveResult
+from tz_ps_datawarehouse import (
+    AggregateOutOfMemoryError,
+    ExpressionAggregate,
+    MisindexedMeasureError,
+    SolveResult,
+)
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_statement
@@ -474,6 +479,22 @@ def test_a_formula_reading_a_result_on_an_unsolved_version_answers_409(
 
     # Assert
     _assert_problem(response, 409, "network-not-solved")
+
+
+def test_a_formula_over_misindexed_stored_rows_answers_500_stored_values_misindexed(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def refuse(*_: object, **__: object) -> ExpressionAggregate:
+        raise MisindexedMeasureError
+
+    monkeypatch.setattr(type(get_warehouse().networks), "read_expression_aggregate", refuse)
+
+    # Act
+    response = _query(inputs, {"expression": "Generator.capital_cost", "group_by": ["carrier"]})
+
+    # Assert
+    _assert_problem(response, 500, "stored-values-misindexed")
 
 
 def test_a_formula_with_no_keys_answers_what_the_language_sums_and_averages(

@@ -29,7 +29,12 @@ class NetworkRenameNotSupportedError(RuntimeError):
         self.key = key
 
 
-class MisindexedMeasureError(ValueError):
+class MisindexedValuesError(ValueError):
+    """Stored rows of a version that a formula read refuses, because the rows do not hold
+    one value at each index."""
+
+
+class MisindexedMeasureError(MisindexedValuesError):
     """Stored measure rows of a shape the engine reads another way: a component that holds
     a measure's total over the horizon and none of its rows over time, or two rows of one
     component, bus and timestep that nothing adds up.

@@ -1062,7 +1062,7 @@ def check_network_derived_values(
     "/projects/{project}/networks/{name}/expressions:preview",
     operation_id="preview_network_expression",
     response_model=schemas.ExpressionPreview,
-    responses=schemas.build_problem_responses(404, 409, 422),
+    responses=schemas.build_problem_responses(404, 409, 422, 500),
     tags=["networks"],
     description=(
         "What the first reference in `reference` reads on the network, as an editor shows "
@@ -1112,7 +1112,7 @@ def _build_draft_network(
     "/projects/{project}/networks/{name}/values:query",
     operation_id="query_network_values",
     response_model=schemas.GroupedValues,
-    responses=schemas.build_problem_responses(404, 409, 422, 501),
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 501),
     tags=["networks"],
     description=(
         "Works `expression` out on the version, combines the components of each group inside "
@@ -3822,7 +3822,7 @@ def get_network_output_series_item(
     "/projects/{project}/networks/{name}/results/derived-values",
     operation_id="get_network_derived_value_results",
     response_model=schemas.DerivedValueResults,
-    responses=schemas.build_problem_responses(404, 409),
+    responses=schemas.build_problem_responses(404, 409, 500),
     tags=["networks"],
     description=(
         "The version's own derived values, worked out from the results of the solve "
@@ -5077,7 +5077,7 @@ def _read_run_measures(
     "/runs/{id}/derived-values",
     operation_id="get_run_derived_values",
     response_model=schemas.DerivedValueResults,
-    responses=schemas.build_problem_responses(404, 409),
+    responses=schemas.build_problem_responses(404, 409, 500),
     tags=["runs"],
     description=(
         "The network's current derived values, worked out from the results of the run, "
@@ -5098,7 +5098,7 @@ def get_run_derived_values(
     "/runs/{id}/derived-values:calculate",
     operation_id="calculate_run_derived_values",
     response_model=schemas.DerivedValueResults,
-    responses=schemas.build_problem_responses(404, 409, 422),
+    responses=schemas.build_problem_responses(404, 409, 422, 500),
     tags=["runs"],
     description=(
         "The derived values sent, worked out from the results of the run as "
@@ -5150,7 +5150,7 @@ def _calculate_run_derived_values(
     "/runs:compare",
     operation_id="compare_runs",
     response_model=schemas.RunComparison,
-    responses=schemas.build_problem_responses(404, 409, 422, 501),
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 501),
     tags=["runs"],
     description=(
         "Reads each run's measures as `POST /runs/{id}/measures:query` does and its "

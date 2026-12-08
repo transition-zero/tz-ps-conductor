@@ -14,6 +14,7 @@ from tz_ps_datawarehouse import (
     ExportNotFoundError,
     IdempotencyConflictError,
     ImportNotFoundError,
+    MisindexedValuesError,
     NetworkAlreadyExistsError,
     NetworkRenameNotSupportedError,
     ProjectAlreadyExistsError,
@@ -778,6 +779,7 @@ PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         501, "network-rename-not-supported", "This server cannot rename a network"
     ),
     RunValuesNotKeptError: Problem(501, "measures-not-kept", "This server keeps no measures"),
+    MisindexedValuesError: Problem(500, "stored-values-misindexed", "Stored values are misindexed"),
     QueryTooLargeError: Problem(422, "query-too-large", "Query too large"),
     InvalidValueQueryError: Problem(
         422,
