@@ -11,8 +11,6 @@ const TONE: Record<Status, Tone> = {
 	not_started: "muted",
 	running: "active",
 	succeeded: "success",
-	// Some branches did not succeed, which is a warning and not a failure.
-	partially_succeeded: "warning",
 	infeasible: "warning",
 	not_converged: "warning",
 	failed: "danger",
@@ -25,7 +23,6 @@ const WORDS: Record<Status, string> = {
 	not_started: "Not started",
 	running: "Running",
 	succeeded: "Succeeded",
-	partially_succeeded: "Partly succeeded",
 	infeasible: "Infeasible",
 	not_converged: "Not converged",
 	failed: "Failed",
