@@ -34,6 +34,8 @@ _FRAMEWORK = PyPSAFramework()
 
 
 class _Facts:
+    first_timestep = 0
+
     @property
     def timestep_count(self) -> int:
         return TIMESTEPS
@@ -84,6 +86,9 @@ class _Facts:
         self, component_type: str, attribute: str, names: Sequence[str]
     ) -> list[str | None]:
         return [None for _ in names]
+
+    def list_measure_components(self, measure: Measure) -> list[tuple[str, str]]:
+        raise AssertionError("this test reads no measure")
 
     def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
         raise AssertionError("this test reads no measure")

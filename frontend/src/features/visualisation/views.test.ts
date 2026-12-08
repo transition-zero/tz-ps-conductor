@@ -109,6 +109,17 @@ test("each kind of card reads back from its panel as it was written", () => {
 	expect(read).toEqual(CARDS);
 });
 
+test("a treemap card reads back as a treemap", () => {
+	// Arrange
+	const card = presetCard("generation-share", { type: "treemap" });
+
+	// Act
+	const read = readPanel(writePanel(card));
+
+	// Assert
+	expect(read).toEqual(card);
+});
+
 test("a cell off the grid reads as none", () => {
 	// Arrange
 	const [card] = CARDS;
@@ -190,7 +201,7 @@ test("a chart is stored as its query and a display that holds its drawing", () =
 			v: 1,
 			kind: "chart",
 			cols: 12,
-			rows: 9,
+			rows: 10,
 			preset: "dispatch",
 			result: true,
 			type: "stacked-area",
@@ -552,7 +563,7 @@ test("a preset this build does not know is added as a chart of its query", () =>
 		expect.objectContaining({
 			kind: "chart",
 			cols: 12,
-			rows: 9,
+			rows: 10,
 			type: "line",
 			result: false,
 			x: "time",
@@ -569,7 +580,7 @@ test("a preset this build does not know is added as a chart of its query", () =>
 	expect(byCarrier).toEqual(
 		expect.objectContaining({
 			cols: 12,
-			rows: 7,
+			rows: 8,
 			type: "column",
 			colour: null,
 		}),

@@ -150,7 +150,7 @@ A constraint with a row for each cell returns three facts in place of its cells:
 - `binding_count`: how many cells bind.
 - `top_rows`: the 5 rows with the most cells that bind.
 
-One `RunValuesQuery(kind=BINDING, is_over_time=False)`, grouped by component type, component and bus, gives all three.
+One `RunValuesQuery(kind=BINDING, is_over_time=False)`, grouped by component type, component and the framework's `location_key` (`bus` on PyPSA), gives all three.
 Value is the left-hand side as stored, constants included. Slack is positive for an inequality that holds.
 A binding flag does not show a dual that is not zero. A dual can be absent for a MILP.
 Older results can hold no value or slack. A GlobalConstraint also returns `is_applied` and `detail`.
@@ -172,7 +172,7 @@ It reads `Project.read_run_values` once for each field in `fields`, with:
 
 - `names`: the one constraint;
 - `filters`: `component_type` and `component_names`;
-- `group_by`: component type, component and bus;
+- `group_by`: component type, component and the framework's `location_key`, answered as `location`;
 - `is_over_time=True`.
 
 Each group is then one row of the constraint, so the sum over a group is the stored cell.
@@ -183,7 +183,7 @@ The query returns every timestep of the selected rows, and the tool keeps the wi
 At 20 rows, 4 fields and 8,760 timesteps, that is 700,800 numbers in the server for one call.
 `only_binding=True` keeps only the timesteps at which a selected row binds, and `offset` then counts those timesteps.
 The response holds the timestep labels and indexes once, then one array for each row and field.
-A row with no stored bus reads its component's bus, as `RunValuesQuery` does.
+A row with no stored place reads its component's field of that key, as `RunValuesQuery` does. A framework with no `location_key` answers a null `location`.
 Each dual stays at its cell. The tools return no sum of duals as a shadow price.
 
 ### Response limits
