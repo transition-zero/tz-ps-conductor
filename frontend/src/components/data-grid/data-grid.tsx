@@ -164,6 +164,9 @@ export interface DataGridProps<TRow> {
 	fitContent?: boolean;
 	// Shows only the rows it keeps, as a filter does, so none kept reads as no match.
 	rowFilter?: (row: TRow) => boolean;
+	// The ids of the rows the quick filter keeps, whatever the other filters leave out, after
+	// each filter or change of rows; undefined while it is empty.
+	onQuickFiltered?: (rowIds: ReadonlySet<string> | undefined) => void;
 	// The column filters, by column id. Set, they replace those the grid holds.
 	filters?: DataGridFilters | null;
 	// The column filters as a whole, each time a person sets or clears one.
@@ -357,6 +360,7 @@ export function DataGrid<TRow>({
 	onShownChange,
 	fitContent = false,
 	rowFilter,
+	onQuickFiltered,
 	filters,
 	onFiltersChange,
 	rowClasses,
@@ -990,6 +994,7 @@ export function DataGrid<TRow>({
 					fitRoom();
 					range.shownChanged();
 					onShownChange?.(shownCount(api, uncounted), api.isAnyFilterPresent());
+					onQuickFiltered?.(quickFiltered(api));
 					reportShownTicks?.(api);
 					rowsRead.current = true;
 					tryFocus(api);
@@ -1296,6 +1301,22 @@ function selectOnly<TRow>(
 	if (unticks.length > 0) {
 		api.setNodesSelected({ nodes: unticks, newValue: false });
 	}
+}
+
+// Matches as AG Grid does over the text it cached for each row, as the quick filter
+// runs before every other filter and so on every row.
+function quickFiltered<TRow>(
+	api: GridApi<TRow>,
+): ReadonlySet<string> | undefined {
+	const text = api.getGridOption("quickFilterText");
+	if (!text) return undefined;
+	const parts = text.toUpperCase().split(" ");
+	const kept = new Set<string>();
+	api.forEachNode(({ id, quickFilterAggregateText: held }) => {
+		if (id !== undefined && parts.every((part) => held?.includes(part)))
+			kept.add(id);
+	});
+	return kept;
 }
 
 function shownCount<TRow>(

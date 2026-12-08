@@ -7,8 +7,10 @@ import {
 	fieldFilterColumn,
 	filterEntries,
 	filterKeeps,
+	filterOf,
 	filterSummary,
 	readColumnFilters,
+	withTicks,
 } from "@/features/components/column-filters";
 import { isNumeric, withOutputValues } from "@/features/components/shown-cell";
 import {
@@ -117,7 +119,7 @@ export function useColumnFilters({
 								key,
 								label: column.label,
 								text: filterSummary(
-									filterEntries(column, filter, rows),
+									filterEntries(column, filter, rows, () => false),
 									filter,
 								),
 							},
@@ -150,9 +152,32 @@ export function useColumnFilters({
 	const without = (colId: string) => change(({ [colId]: _, ...rest }) => rest);
 
 	return {
+		columns,
+		filters,
 		hidden,
 		chips,
 		unknown: Object.keys(held).length - Object.keys(filters).length,
+		/** How many of the rows `counts` takes, and no other column's filter hides, hold each entry. */
+		entriesOf: (colId: string, counts: (row: DraftRow) => boolean) => {
+			const column = columns.get(colId);
+			if (column === undefined) return [];
+			const others = [...hiddenBy].filter(([each]) => each !== colId);
+			return filterEntries(
+				column,
+				filterOf(filters, colId),
+				rows,
+				(row) =>
+					row.status !== "deleted" &&
+					counts(row) &&
+					others.every(([, keys]) => !keys.has(row.key)),
+			);
+		},
+		tick: (colId: string, ids: readonly string[], on: boolean) =>
+			change((all) => {
+				const { [colId]: _, ...rest } = all;
+				const filter = withTicks(filterOf(all, colId), ids, on);
+				return filter === undefined ? rest : { ...all, [colId]: filter };
+			}),
 		remove: without,
 		clear: (replace = false) => change(() => NO_FILTERS, replace),
 		dropUnknown: () =>

@@ -9,7 +9,7 @@ import { isTrueFalse, type TypeSeries } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 
 // In the order the checklist lists them, after the values.
-const CELL_KINDS = ["default", "curve", "series", "empty"] as const;
+export const CELL_KINDS = ["default", "curve", "series", "empty"] as const;
 
 export type CellKind = (typeof CELL_KINDS)[number];
 
@@ -24,6 +24,10 @@ export interface ColumnFilter {
 
 /** By column id, as the URL's `filter` holds them. */
 export type ColumnFilters = Record<string, ColumnFilter>;
+
+// Own properties only, as a column may be named `constructor`.
+export const filterOf = (filters: ColumnFilters, colId: string) =>
+	Object.hasOwn(filters, colId) ? filters[colId] : undefined;
 
 export interface FilterColumn {
 	label: string;
@@ -95,7 +99,7 @@ export const fieldFilterColumn = (
 					: value,
 });
 
-const kindLabel = (kind: CellKind) =>
+export const kindLabel = (kind: CellKind) =>
 	({
 		default: t`Default`,
 		curve: t`Curve`,
@@ -126,25 +130,61 @@ const hiddenIds = ({ not = [], notKind = [] }: ColumnFilter) => [
 	...notKind.map((kind) => entryId({ kind })),
 ];
 
+/** The filter once the entries `ids` are ticked or unticked; undefined hides nothing. */
+export function withTicks(
+	filter: ColumnFilter | undefined,
+	ids: readonly string[],
+	on: boolean,
+): ColumnFilter | undefined {
+	const hidden = new Set(hiddenIds(filter ?? {}));
+	for (const id of ids) {
+		if (on) hidden.delete(id);
+		else hidden.add(id);
+	}
+	if (hidden.size === 0) return undefined;
+	const cells = [...hidden].map(cellOf);
+	const not = cells.flatMap((each) =>
+		each.kind === "value" ? [each.value] : [],
+	);
+	const notKind = cells.flatMap((each) =>
+		each.kind === "value" ? [] : [each.kind],
+	);
+	return {
+		...(not.length > 0 && { not }),
+		...(notKind.length > 0 && { notKind }),
+	};
+}
+
 export interface FilterEntry {
 	id: string;
 	cell: FilterCell;
 	label: string;
+	count: number;
 }
 
-/** A column's entries: every one a row holds or its filter hides. */
+/**
+ * A column's entries: every one a row holds or its filter hides, each with how many of
+ * the rows `counts` takes hold it.
+ */
 export function filterEntries(
 	column: FilterColumn,
-	filter: ColumnFilter,
+	filter: ColumnFilter | undefined,
 	rows: readonly DraftRow[],
+	counts: (row: DraftRow) => boolean,
 ): FilterEntry[] {
-	const found = new Set(hiddenIds(filter));
-	for (const row of rows) found.add(entryId(column.cell(row)));
-	const entries = [...found].map((id): FilterEntry => {
+	const found = new Map<string, number>(
+		hiddenIds(filter ?? {}).map((id) => [id, 0]),
+	);
+	for (const row of rows) {
+		const id = entryId(column.cell(row));
+		found.set(id, (found.get(id) ?? 0) + (counts(row) ? 1 : 0));
+	}
+	const entries = [...found].map(([id, count]): FilterEntry => {
 		const cell = cellOf(id);
 		return {
 			id,
 			cell,
+			count,
 			label:
 				cell.kind === "value"
 					? column.valueLabel(cell.value)
@@ -166,6 +206,12 @@ export function filterEntries(
 	);
 }
 
+/** Whether the filter leaves the entry ticked. */
+export function ticksOf(filter: ColumnFilter | undefined) {
+	const hidden = new Set(hiddenIds(filter ?? {}));
+	return (id: string) => !hidden.has(id);
+}
+
 // A chip names at most this many values before it counts them.
 const NAMED = 2;
 
@@ -174,9 +220,9 @@ export function filterSummary(
 	entries: readonly FilterEntry[],
 	filter: ColumnFilter,
 ): string {
-	const left = new Set(hiddenIds(filter));
-	const kept = entries.filter(({ id }) => !left.has(id));
-	const hidden = entries.filter(({ id }) => left.has(id));
+	const ticked = ticksOf(filter);
+	const kept = entries.filter(({ id }) => ticked(id));
+	const hidden = entries.filter(({ id }) => !ticked(id));
 	const named = (each: readonly FilterEntry[]) =>
 		each.map(({ label }) => label).join(", ");
 	if (kept.length > 0 && kept.length <= NAMED) return named(kept);

@@ -28,6 +28,11 @@ import {
 	OUTPUT_CELL_CLASS,
 } from "@/components/data-grid";
 import { BoolEditor } from "@/features/components/bool-editor";
+import {
+	ColumnChecklist,
+	ColumnChecklistContext,
+	type ColumnChecklistSource,
+} from "@/features/components/column-checklist";
 import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
 import { DraftMark } from "@/features/components/draft-mark";
 import { FieldEditor } from "@/features/components/field-editor";
@@ -108,6 +113,7 @@ export interface ComponentGridProps
 		| "rowClasses"
 		| "foot"
 		| "clearOf"
+		| "onQuickFiltered"
 		| "onFocusCellHidden"
 	> {
 	label: string;
@@ -126,6 +132,9 @@ export interface ComponentGridProps
 	outputs?: OutputValues;
 	quickFilter?: string;
 	rowFilter?: (row: DraftRow) => boolean;
+	// The page's checklist filters, in place of the grid's own text filters; `rowFilter`
+	// applies them.
+	checklists?: ColumnChecklistSource;
 	noRows: ReactNode;
 	onShownChange?: (count: number, filtered: boolean) => void;
 	// Absent where the grid edits nothing, as on an earlier version or in a reader.
@@ -691,6 +700,7 @@ export function ComponentGrid({
 	outputs = NO_OUTPUTS,
 	quickFilter,
 	rowFilter,
+	checklists,
 	noRows,
 	onShownChange,
 	editing,
@@ -880,6 +890,7 @@ export function ComponentGrid({
 		};
 	}, [writes, rows, fields, series, onAddSeries, rowMenuItems, t]);
 	const opensSeries = onOpenSeries !== undefined;
+	const checks = checklists !== undefined;
 	const addsSeries = onAddSeries !== undefined;
 	const noted = useMemo(
 		() => nameNote !== undefined && rows.some((row) => nameNote(row) != null),
@@ -949,6 +960,10 @@ export function ComponentGrid({
 		const draftHeld = (field: FieldDescription, row: DraftRow) =>
 			(row.status === undefined || row.status === "updated") &&
 			stepsOf(draftSeries, field.name, row.key) !== undefined;
+		const textFilter = (colId: string): Partial<DataGridColumn<DraftRow>> =>
+			checks
+				? { filter: false, headerFilter: <ColumnChecklist colId={colId} /> }
+				: { filter: "text" };
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
 			const canEdit = editableIn(field, series, type);
 			const editsInCell = (row: DraftRow) =>
@@ -1139,7 +1154,7 @@ export function ComponentGrid({
 					exportValue(field, row.body, row.key, seriesOf(field, row)),
 				// A cell shows set or default, which its value cannot tell apart.
 				equals: () => false,
-				filter: isNumeric(field) ? "number" : "text",
+				...(isNumeric(field) ? { filter: "number" } : textFilter(field.name)),
 				numeric: isNumeric(field),
 				nameAtStart: true,
 				hide: !visible.has(field.name),
@@ -1185,6 +1200,9 @@ export function ComponentGrid({
 				fieldColumn(field),
 				...(beside?.[field.name] ?? []).map((column) => ({
 					...column,
+					...(column.filter === "text" &&
+						column.colId !== undefined &&
+						textFilter(column.colId)),
 					hide: !visible.has(field.name),
 				})),
 			];
@@ -1236,7 +1254,7 @@ export function ComponentGrid({
 						// A delete or a restore leaves the name as it was.
 						equals: () => false,
 						pinned: "left",
-						filter: "text",
+						...textFilter("name"),
 						initialWidth: noted ? NOTED_NAME_WIDTH : 170,
 						minWidth: noted ? NOTED_NAME_WIDTH : 160,
 						cellClass: "font-medium",
@@ -1271,6 +1289,7 @@ export function ComponentGrid({
 		addsSeries,
 		seriesLink,
 		type,
+		checks,
 	]);
 
 	return (
@@ -1281,34 +1300,36 @@ export function ComponentGrid({
 						<SeriesOpenedContext value={openedSeries}>
 							<EditScopeContext value={editorScope}>
 								<SetCellsContext value={writes?.set}>
-									<DataGrid<DraftRow>
-										{...grid}
-										ref={ref}
-										aria-label={label}
-										look="sheet"
-										fitContent
-										framed={false}
-										columns={columns}
-										rows={shownRows}
-										rowId={rowId}
-										rowClasses={shownClasses}
-										uncounted={isDeleted}
-										quickFilter={quickFilter}
-										rowFilter={rowFilter}
-										onShownChange={onShownChange}
-										noRows={noRows}
-										focusCell={focusCell}
-										onSelectionChange={onSelectionChange}
-										onShownSelectionChange={onShownSelectionChange}
-										selected={onSelectionChange && tickedKeys}
-										cellRange
-										onCellRangeClear={writes?.clear}
-										onCellRangeFillDown={writes?.fillDown}
-										onCellRangeSpace={writes?.space}
-										onPaste={writes?.paste}
-										menuItems={menuItems}
-										onFocusCellUsed={onFocusCellUsed}
-									/>
+									<ColumnChecklistContext value={checklists}>
+										<DataGrid<DraftRow>
+											{...grid}
+											ref={ref}
+											aria-label={label}
+											look="sheet"
+											fitContent
+											framed={false}
+											columns={columns}
+											rows={shownRows}
+											rowId={rowId}
+											rowClasses={shownClasses}
+											uncounted={isDeleted}
+											quickFilter={quickFilter}
+											rowFilter={rowFilter}
+											onShownChange={onShownChange}
+											noRows={noRows}
+											focusCell={focusCell}
+											onSelectionChange={onSelectionChange}
+											onShownSelectionChange={onShownSelectionChange}
+											selected={onSelectionChange && tickedKeys}
+											cellRange
+											onCellRangeClear={writes?.clear}
+											onCellRangeFillDown={writes?.fillDown}
+											onCellRangeSpace={writes?.space}
+											onPaste={writes?.paste}
+											menuItems={menuItems}
+											onFocusCellUsed={onFocusCellUsed}
+										/>
+									</ColumnChecklistContext>
 								</SetCellsContext>
 								{writes?.dialog}
 							</EditScopeContext>

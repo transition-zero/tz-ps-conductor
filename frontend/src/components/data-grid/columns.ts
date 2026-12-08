@@ -66,7 +66,10 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	headerStart?: ReactNode;
 	// Shown after the name, before the column's filter.
 	headerBadge?: ReactNode;
-	// Shown beside the name, after any badge.
+	// The page's own filter control, after any badge, for a column whose `filter` is off.
+	// The sheet look hides it at rest unless it holds `data-filtered` or is open.
+	headerFilter?: ReactNode;
+	// Shown beside the name, after any badge and filter.
 	headerEnd?: ReactNode;
 	// The column's CSV cell, in place of its value. Text is guarded against formulas.
 	exportValue?: (row: TRow) => string | number | boolean | null;
@@ -188,6 +191,7 @@ export function toColDef<TRow>(
 		headerHint,
 		headerStart,
 		headerBadge,
+		headerFilter,
 		headerEnd,
 		exportValue: _exportValue,
 		exportHeader: _exportHeader,
@@ -271,6 +275,7 @@ export function toColDef<TRow>(
 		...(headerHint === undefined &&
 		headerStart === undefined &&
 		headerBadge === undefined &&
+		headerFilter === undefined &&
 		headerEnd === undefined
 			? {}
 			: {
@@ -280,11 +285,14 @@ export function toColDef<TRow>(
 							hint: headerHint,
 							start: headerStart,
 							badge: headerBadge,
+							filter: headerFilter,
 							end: headerEnd,
 						},
 					},
 				}),
-		...(headerBadge === undefined && headerEnd === undefined
+		...(headerBadge === undefined &&
+		headerFilter === undefined &&
+		headerEnd === undefined
 			? {}
 			: {
 					// The grid's own Tab and Enter would skip the control and sort the column.

@@ -1,6 +1,155 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { type ReactNode, useContext, useState } from "react";
+import { PopupContainer } from "@/components/popup-container";
+import {
+	ValueChecklist,
+	type ValueChecklistOption,
+} from "@/components/value-checklist";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
-import { XIcon } from "@/ui/icons";
+import { ListFilterIcon, XIcon } from "@/ui/icons";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
+import { Toggle } from "@/ui/toggle";
+
+/** A grid header's filter icon, which opens `children` in a popover. */
+export function ColumnFilterButton({
+	label,
+	filtered,
+	children,
+}: {
+	label: string;
+	filtered: boolean;
+	children: ReactNode;
+}) {
+	const { t } = useLingui();
+	const container = useContext(PopupContainer);
+	const name = filtered ? t`Filter ${label}, filtered` : t`Filter ${label}`;
+	return (
+		<Popover>
+			<PopoverTrigger
+				render={
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label={name}
+						title={name}
+						data-filtered={filtered ? "" : undefined}
+						// A grid header sorts on a click that reaches it.
+						onClick={(event) => event.stopPropagation()}
+						className={cn(
+							"relative",
+							filtered &&
+								"bg-brand/10 text-brand hover:bg-brand/15 hover:text-brand aria-expanded:bg-brand/15 aria-expanded:text-brand",
+						)}
+					/>
+				}
+			>
+				<ListFilterIcon className="size-3.5" />
+				{filtered && (
+					<span
+						aria-hidden
+						data-slot="dot"
+						className="absolute -end-0.5 -top-0.5 size-1.5 rounded-full bg-brand ring-2 ring-background"
+					/>
+				)}
+			</PopoverTrigger>
+			<PopoverContent
+				container={container}
+				align="start"
+				aria-label={t`Filter ${label}`}
+				// React passes the popover's events to the grid around its trigger, whose own
+				// right-click menu would open over the search box.
+				onContextMenu={(event) => event.stopPropagation()}
+				className="gap-0 p-0"
+			>
+				{children}
+			</PopoverContent>
+		</Popover>
+	);
+}
+
+// The most values a checklist draws.
+const LISTED = 200;
+
+export function ColumnFilterChecklist({
+	label,
+	options,
+	shown,
+	total,
+	ticked,
+	filtered,
+	onTick,
+	onClear,
+}: {
+	label: string;
+	options: readonly ValueChecklistOption[];
+	// The rows every filter leaves, out of all of them.
+	shown: number;
+	total: number;
+	ticked: (value: string) => boolean;
+	filtered: boolean;
+	onTick: (values: string[], on: boolean) => void;
+	onClear: () => void;
+}) {
+	const { t, i18n } = useLingui();
+	// The options ticked when Only selected was pressed, so one unticked since stays.
+	const [only, setOnly] = useState<ReadonlySet<string>>();
+	const count = i18n.number(shown);
+	return (
+		<>
+			<div className="flex items-baseline justify-between gap-3 px-3 pt-2.5">
+				<span className="min-w-0 truncate font-semibold">{label}</span>
+				<span className="shrink-0 text-muted-foreground tabular-nums">
+					{plural(total, {
+						one: `${count} of # row`,
+						other: `${count} of # rows`,
+					})}
+				</span>
+			</div>
+			<ValueChecklist
+				field={label}
+				options={
+					only === undefined
+						? options
+						: options.filter(({ value }) => only.has(value))
+				}
+				ticked={ticked}
+				onTick={onTick}
+				tickAll
+				limit={LISTED}
+				footer={
+					<div className="flex items-center justify-between gap-2 border-t p-1.5">
+						<Toggle
+							size="sm"
+							pressed={only !== undefined}
+							onPressedChange={(next) =>
+								setOnly(
+									next
+										? new Set(options.map(({ value }) => value).filter(ticked))
+										: undefined,
+								)
+							}
+							className="font-normal text-foreground-secondary hover:bg-accent data-pressed:bg-accent data-pressed:shadow-none"
+						>
+							{t`Only selected`}
+						</Toggle>
+						<Button
+							variant="ghost"
+							size="sm"
+							disabled={!filtered}
+							onClick={onClear}
+							className="font-normal"
+						>
+							<XIcon />
+							{t`Clear filter`}
+						</Button>
+					</div>
+				}
+			/>
+		</>
+	);
+}
 
 /** A toolbar's chip for each filtered column, and Clear all for more than one. */
 export function ColumnFilterChips({

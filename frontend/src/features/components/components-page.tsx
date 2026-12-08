@@ -42,6 +42,7 @@ import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
 import { AddMenu } from "@/features/components/add-menu";
 import { AddRow } from "@/features/components/add-row";
 import { ChangedFilter } from "@/features/components/changed-filter";
+import type { ColumnChecklistSource } from "@/features/components/column-checklist";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DeleteDialog } from "@/features/components/delete-dialog";
@@ -147,6 +148,7 @@ import {
 	WindowDropTag,
 	WindowDropTitle,
 } from "@/features/shell/window-drop";
+import { sameSet } from "@/lib/same-set";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -615,12 +617,19 @@ export function ComponentsPageCard({
 		outputs: outputValues,
 		beside: results?.filterColumns,
 	});
-	const filtersRows =
-		only.size > 0 || changedOnly || columnFilters.chips.length > 0;
+	const filtersRows = only.size > 0 || changedOnly || columnFilters.chips.length > 0;
 	const { hidden } = columnFilters;
 	const rowFilter = useCallback(
 		(row: DraftRow) => keeps(row) && !hidden.has(row.key),
 		[keeps, hidden],
+	);
+	const [quickFiltered, setQuickFiltered] = useState<ReadonlySet<string>>();
+	const onQuickFiltered = useCallback(
+		(kept: ReadonlySet<string> | undefined) =>
+			setQuickFiltered((was) =>
+				was && kept && sameSet(was, kept) ? was : kept,
+			),
+		[],
 	);
 	const shownVersion = current?.version;
 	// A failed refresh keeps the previous read's run, which may be an earlier solve's.
@@ -1589,6 +1598,8 @@ export function ComponentsPageCard({
 			event.ctrlKey ||
 			event.altKey ||
 			!barUp ||
+			// React passes on a key pressed in a popover opened from a header.
+			!event.currentTarget.contains(target) ||
 			target.tagName === "INPUT" ||
 			target.tagName === "TEXTAREA" ||
 			target.isContentEditable
@@ -1607,6 +1618,25 @@ export function ComponentsPageCard({
 	const allColumnCount = countShown(
 		new Set(shownFields.map((each) => each.name)),
 	);
+	const checklists: ColumnChecklistSource = {
+		project,
+		name,
+		version: current?.version,
+		earlier: version !== undefined,
+		columns: columnFilters.columns,
+		filters: columnFilters.filters,
+		entriesOf: (colId) =>
+			columnFilters.entriesOf(
+				colId,
+				(row) =>
+					keeps(row) &&
+					(quickFiltered === undefined || quickFiltered.has(row.key)),
+			),
+		shown: shownRows,
+		total: liveRows,
+		onTick: columnFilters.tick,
+		onClear: columnFilters.remove,
+	};
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) =>
 		exportShown(grid.current, {
@@ -1868,6 +1898,8 @@ export function ComponentsPageCard({
 									onFocusCellHidden={(rowId) => {
 										if (hidden.has(rowId)) columnFilters.clear(true);
 									}}
+									checklists={checklists}
+									onQuickFiltered={onQuickFiltered}
 									outputs={outputValues}
 									{...(results && {
 										beside: results.beside,
