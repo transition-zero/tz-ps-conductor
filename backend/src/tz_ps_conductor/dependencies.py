@@ -542,6 +542,7 @@ def _build_durable_runner_dependencies(
         heartbeats=get_persistence().heartbeat_store,
         figures=FiguresBackfill(get_warehouse(), get_series_staging_space()),
         scheduled_jobs=_find_scheduled_jobs(),
+        executor_mark=_root_lock,
     )
 
 

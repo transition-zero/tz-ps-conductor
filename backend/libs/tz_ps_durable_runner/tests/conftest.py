@@ -25,6 +25,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite.workflow_run_store import (
 from tz_ps_durable_runner import (
     DurableConfig,
     DurableRuntime,
+    ExecutorMark,
     start_durable_runtime,
     stop_durable_runtime,
 )
@@ -161,6 +162,7 @@ def runtime_for(build_workflows_url: str, jobs_url: str) -> RuntimeFactory:
         scheduled_jobs: ScheduledJobs | None = None,
         imports: ImportSteps | None = None,
         figures: FiguresSteps | None = None,
+        executor_mark: ExecutorMark | None = None,
     ) -> DurableRuntime:
         return DurableRuntime(
             system_database_url=url or build_workflows_url,
@@ -172,6 +174,7 @@ def runtime_for(build_workflows_url: str, jobs_url: str) -> RuntimeFactory:
             scheduled_jobs=scheduled_jobs,
             imports=imports,
             figures=figures,
+            executor_mark=executor_mark,
         )
 
     return _runtime

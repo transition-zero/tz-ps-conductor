@@ -78,11 +78,15 @@ def _parse_listening_url(line: str) -> str | None:
 
 @contextmanager
 def start_server(
-    storage: Mapping[str, str], config: Mapping[str, Any] | None = None
+    storage: Mapping[str, str],
+    config: Mapping[str, Any] | None = None,
+    *,
+    is_ended_by_a_signal: bool = False,
 ) -> Iterator[ConductorServer]:
     """Starts `tz-ps-conductor serve` on the warehouse `storage` names, on a free port, and
     stops it by closing its standard input, so it exits as the desktop app stops it.
-    `config` adds top-level keys to the server's config document."""
+    `config` adds top-level keys to the server's config document. `is_ended_by_a_signal`
+    is for a server the test ends itself with a signal, whose exit code is then not 0."""
     process = subprocess.Popen(
         [_find_executable(), "serve", "--no-open", "--stop-on-stdin-close"],
         cwd=BACKEND,
@@ -113,7 +117,7 @@ def start_server(
         _stop(process, output)
     # After the finally, so it never hides an error the scenario raised. A stop that
     # overran its deadline exits non-zero and would otherwise pass as a clean stop.
-    if process.returncode != 0:
+    if process.returncode != 0 and not is_ended_by_a_signal:
         raise AssertionError(
             f"tz-ps-conductor serve exited with {process.returncode} when stopped:\n{output.text}"
         )

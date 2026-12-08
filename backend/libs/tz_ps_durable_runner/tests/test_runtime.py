@@ -343,6 +343,54 @@ def test_a_launched_runtime_beats_in_the_jobs_database(
         stop_durable_runtime()
 
 
+class _Mark:
+    def __init__(self, unstopped_executor_id: str | None) -> None:
+        self._unstopped_executor_id = unstopped_executor_id
+        self.written: list[str] = []
+
+    def find_unstopped_executor_id(self) -> str | None:
+        return self._unstopped_executor_id
+
+    def write_executor_id(self, executor_id: str) -> None:
+        self.written.append(executor_id)
+
+
+def test_a_start_discards_the_beat_of_the_executor_that_ended_without_its_stop(
+    runtime_for: Any, recording_work: WorkFactory
+) -> None:
+    # Arrange
+    runtime = runtime_for(recording_work(), executor_mark=_Mark("killed"))
+    runtime.heartbeats.record_beat("killed", time.time())
+    runtime.heartbeats.record_beat("another-process", time.time())
+
+    # Act
+    start_durable_runtime(runtime)
+
+    # Assert
+    try:
+        assert sorted(runtime.heartbeats.list_live_executor_ids(since=0.0)) == sorted(
+            ["another-process", DBOS.executor_id]
+        )
+    finally:
+        stop_durable_runtime()
+
+
+def test_a_start_writes_its_executor_to_the_mark(
+    runtime_for: Any, recording_work: WorkFactory
+) -> None:
+    # Arrange
+    mark = _Mark(None)
+
+    # Act
+    start_durable_runtime(runtime_for(recording_work(), executor_mark=mark))
+
+    # Assert
+    try:
+        assert mark.written == [DBOS.executor_id]
+    finally:
+        stop_durable_runtime()
+
+
 class _BlockingImportSteps:
     """Holds the import inside one step, so a stop runs while work of this process that is
     not a workflow run still runs."""

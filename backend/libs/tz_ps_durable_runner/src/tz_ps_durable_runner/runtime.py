@@ -150,6 +150,18 @@ class JobCompletion(Protocol):
     def record_outcome(self, job_id: str, outcome: Outcome) -> RecordResult: ...
 
 
+class ExecutorMark(Protocol):
+    """Where the process that owns a storage root names its executor for the owner after it.
+
+    An implementer must answer an id only when the process that wrote it has ended, and
+    ended without its own stop: a start discards the beat of that executor, and another
+    process then takes over work that would still run there."""
+
+    def find_unstopped_executor_id(self) -> str | None: ...
+
+    def write_executor_id(self, executor_id: str) -> None: ...
+
+
 @dataclass(frozen=True)
 class DurableRuntime:
     system_database_url: str
@@ -173,6 +185,9 @@ class DurableRuntime:
     scheduled_jobs: ScheduledJobs | None = None
     """``None`` for a runtime that runs no scheduled job, which then takes none from their
     queue. Read at launch only: a later start that rebinds the runtime changes neither."""
+    executor_mark: ExecutorMark | None = None
+    """``None`` for a process that owns no storage root, such as a notebook. The work of a
+    process that ended without its stop then waits the take-over limit."""
 
 
 _lock = threading.Lock()
@@ -254,6 +269,7 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     # The first beat comes before any run this process owns, or another process could
     # read the run's owner as stopped.
     runtime.heartbeats.record_beat(executor_id, time.time())
+    _write_the_executor_to_the_mark(runtime, executor_id)
     # Before the launch, because the launch recovers interrupted workflows at once, and a
     # stop in this process refuses every run until this call.
     _start_the_workflow_runs(runtime)
@@ -269,6 +285,26 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
         _build_take_over, runtime.config.heartbeat_seconds, _build_output_sweep(runtime.config)
     )
     _take_over_loop.start()
+
+
+def _write_the_executor_to_the_mark(runtime: DurableRuntime, executor_id: str) -> None:
+    """A failure here costs the take-over limit and no more, as a failure to discard a beat
+    at the stop does."""
+    mark = runtime.executor_mark
+    if mark is None:
+        return
+    try:
+        unstopped = mark.find_unstopped_executor_id()
+        if unstopped is not None:
+            logger.warning(
+                "executor %r ended without its stop, so its beat goes and this process "
+                "takes its work over at once",
+                unstopped,
+            )
+            _discard_the_beat(runtime, unstopped)
+        mark.write_executor_id(executor_id)
+    except Exception:
+        logger.exception("could not write executor %r to the mark", executor_id)
 
 
 def _list_listened_queues(runtime: DurableRuntime, executor_id: str) -> list[str]:
