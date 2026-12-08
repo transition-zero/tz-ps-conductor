@@ -1,0 +1,172 @@
+from __future__ import annotations
+
+import importlib.util
+import shutil
+import sys
+import tomllib
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+from tz_ps_testing.paths import BACKEND
+
+
+def _load_generator() -> ModuleType:
+    path = BACKEND / "ci_scripts" / "generate_member_lists.py"
+    spec = importlib.util.spec_from_file_location("generate_member_lists", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+gen = _load_generator()
+
+_SHARED = "a shared package does not know about frameworks"
+_APP = "the app imports no framework itself"
+_DURABLE = (
+    "tz_ps_durable_runner may only depend on tz_ps_models, tz_ps_ports, and tz_ps_datawarehouse"
+)
+_WAREHOUSE = "only the warehouse library names a storage adapter"
+_OBJECT_STORE = "only the composition root names an object store adapter"
+
+
+@pytest.fixture
+def workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    for path in [
+        BACKEND / "pyproject.toml",
+        BACKEND / "mutation.toml",
+        *BACKEND.glob("libs/*/pyproject.toml"),
+    ]:
+        target = tmp_path / path.relative_to(BACKEND)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(path, target)
+    monkeypatch.setattr(gen, "BACKEND_DIR", tmp_path)
+    return tmp_path
+
+
+def _add_member(workspace: Path, package: str, entry_points: str = "") -> None:
+    member = workspace / "libs" / package
+    member.mkdir()
+    (member / "pyproject.toml").write_text(
+        f'[project]\nname = "{package.replace("_", "-")}"\n{entry_points}', encoding="utf-8"
+    )
+
+
+def _add_framework(workspace: Path) -> None:
+    _add_member(
+        workspace,
+        "tz_ps_third",
+        '[project.entry-points."tz_ps_conductor.frameworks"]\nthird = "tz_ps_third:Third"\n',
+    )
+    _add_member(
+        workspace,
+        "tz_ps_files_third",
+        '[project.entry-points."tz_ps_conductor.network_file_formats"]\n'
+        'third = "tz_ps_files_third:ThirdFile"\n',
+    )
+    _add_member(
+        workspace,
+        "tz_ps_solver_third",
+        '[project.entry-points."tz_ps_runner.solvers"]\nthird = "tz_ps_solver_third:Solver"\n'
+        '[project.entry-points."tz_ps_conductor.library_loggers"]\nthird = "thirdlib.solve"\n',
+    )
+
+
+def _read(workspace: Path) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    document = tomllib.loads((workspace / "pyproject.toml").read_text("utf-8"))
+    contracts = document["tool"]["importlinter"]["contracts"]
+    return document, {contract["name"]: contract for contract in contracts}
+
+
+def _list_third(names: list[str]) -> list[str]:
+    return [name for name in names if "third" in name]
+
+
+def test_the_committed_lists_match_the_members() -> None:
+    assert gen.main(["--check"]) == 0
+
+
+def test_a_new_framework_joins_every_list(workspace: Path) -> None:
+    # Arrange
+    _add_framework(workspace)
+
+    # Act
+    gen.main([])
+
+    # Assert
+    everything = ["tz_ps_files_third", "tz_ps_solver_third", "tz_ps_third"]
+    document, contracts = _read(workspace)
+    tool = document["tool"]
+    extras = document["project"]["optional-dependencies"]
+    assert extras["third"] == ["tz-ps-third", "tz-ps-files-third", "tz-ps-solver-third"]
+    assert extras["third-import"] == ["tz-ps-third", "tz-ps-files-third"]
+    assert _list_third(tool["mypy"]["mypy_path"]) == [f"libs/{name}/src" for name in everything]
+    assert _list_third(tool["importlinter"]["root_packages"]) == everything
+    assert _list_third(tool["coverage"]["run"]["source"]) == everything
+    assert {name.replace("-", "_") for name in tool["uv"]["sources"]} >= set(everything)
+    for name in (_SHARED, _APP):
+        assert _list_third(contracts[name]["forbidden_modules"]) == ["thirdlib", *everything]
+    assert _list_third(contracts[_SHARED]["source_modules"]) == []
+    assert _list_third(contracts[_DURABLE]["forbidden_modules"]) == everything
+    for name in (_WAREHOUSE, _OBJECT_STORE):
+        assert _list_third(contracts[name]["source_modules"]) == everything[:2]
+    for name, package in (
+        ("a solver must not import the warehouse", "tz_ps_solver_third"),
+        ("a framework package does not know the expression grammar", "tz_ps_third"),
+    ):
+        assert _list_third(contracts[name]["source_modules"]) == [package]
+    layers = contracts["packages are layered"]["layers"]
+    assert [_list_third(row.split(" | ")) for row in _list_third(layers)] == [
+        ["tz_ps_solver_third"],
+        ["tz_ps_files_third"],
+        ["tz_ps_third"],
+    ]
+    mutation = tomllib.loads((workspace / "mutation.toml").read_text("utf-8"))
+    assert _list_third([package["name"] for package in mutation["packages"]]) == everything
+
+
+def test_the_check_fails_until_the_lists_are_written(
+    workspace: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _add_framework(workspace)
+    before = (workspace / "pyproject.toml").read_text("utf-8")
+
+    assert gen.main(["--check"]) == 1
+    assert "make member-lists" in capsys.readouterr().out
+    assert (workspace / "pyproject.toml").read_text("utf-8") == before
+    assert gen.main([]) == 0
+    assert gen.main(["--check"]) == 0
+
+
+def test_a_removed_package_leaves_the_import_contracts(workspace: Path) -> None:
+    shutil.rmtree(workspace / "libs" / "tz_ps_solver_calliope")
+
+    gen.main([])
+
+    document, _ = _read(workspace)
+    assert "tz_ps_solver_calliope" not in str(document["tool"]["importlinter"])
+    assert "tz-ps-solver-calliope" not in document["project"]["optional-dependencies"]["calliope"]
+
+
+def test_a_package_that_is_no_framework_s_is_shared(workspace: Path) -> None:
+    _add_member(workspace, "tz_ps_third")
+
+    gen.main([])
+
+    _, contracts = _read(workspace)
+    assert "tz_ps_third" in contracts[_SHARED]["source_modules"]
+    assert "tz_ps_third" not in contracts[_SHARED]["forbidden_modules"]
+
+
+def test_a_solver_with_no_framework_package_of_its_name_is_refused(workspace: Path) -> None:
+    _add_member(
+        workspace,
+        "tz_ps_solver_third",
+        '[project.entry-points."tz_ps_runner.solvers"]\nthird = "tz_ps_solver_third:Solver"\n',
+    )
+
+    with pytest.raises(ValueError, match="needs a framework package named tz_ps_third"):
+        gen.main([])
