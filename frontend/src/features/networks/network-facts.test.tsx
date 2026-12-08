@@ -549,6 +549,15 @@ test("the Network card previews the network's map, still, with the counts chip",
 	]);
 });
 
+test("the map on the Network card takes no zoom floor, because the card cannot be panned", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await (await networkCard()).findByTestId("map")).toBeVisible();
+	expect(mapDouble.instance.setMinZoom).not.toHaveBeenCalled();
+});
+
 test("the map preview is one link to the Map tab, on the current version and on an earlier one", async () => {
 	// Act
 	const { unmount } = await renderWithRouter({ initialLocation: NETWORK });
