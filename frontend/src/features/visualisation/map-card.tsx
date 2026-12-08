@@ -245,13 +245,18 @@ export function MapCard({
 	// The page's window is the card's home; a new one replaces the card's own zoom.
 	const { conditions, window: pageWindow } = usePageFilter();
 	const pageKey = JSON.stringify(pageWindow);
+	// A page window over the whole period opens on the first week, as no window does.
+	const opening =
+		pageWindow && pageWindow.length < period.length
+			? pageWindow
+			: openingWindow(period);
 	const [mounted, setMounted] = useState(() => ({
 		key: pageKey,
-		store: createChartStore(pageWindow ?? openingWindow(period), pageWindow),
+		store: createChartStore(opening, pageWindow),
 	}));
 	let store = mounted.store;
 	if (mounted.key !== pageKey) {
-		store = createChartStore(pageWindow ?? openingWindow(period), pageWindow);
+		store = createChartStore(opening, pageWindow);
 		setMounted({ key: pageKey, store });
 	}
 	const shownWindow = useStore(store, (state) => state.window);

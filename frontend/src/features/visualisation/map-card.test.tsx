@@ -349,6 +349,18 @@ test("a page window is the card's window", async () => {
 	expect(sent(LINE_LOADING)[0]?.time).toEqual({ offset: 24, limit: 48 });
 });
 
+test("a page window over the whole period opens on the first week", async () => {
+	// Act
+	show(map({ branches: { view: "power-flow" } }), {
+		offset: 0,
+		length: HOURS.length,
+	});
+
+	// Assert
+	await waitFor(() => expect(sent(LINE_LOADING)).not.toHaveLength(0));
+	expect(sent(LINE_LOADING)[0]?.time).toEqual({ offset: 0, limit: 168 });
+});
+
 test("a new page window replaces the window the card read", async () => {
 	// Arrange
 	const card = map({ branches: { view: "peak-loading" } });
