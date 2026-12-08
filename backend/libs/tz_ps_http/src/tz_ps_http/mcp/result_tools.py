@@ -155,8 +155,8 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         cells that bind first; read a row's cells with read_constraint_cells. A
         constraint that binds can hold a dual of 0. A value that is null is absent, not
         zero. ``dual_detail`` says why the solve reports no dual, and is null when it
-        reports them; each dual is then null, and no ``marginal_price`` or ``mu`` series
-        is listed. ``series_lengths`` names each output series, to read with
+        reports them; each dual is then null, and no output series that holds a dual is
+        listed. ``series_lengths`` names each output series, to read with
         read_output_series.
         """
         with raise_refusals_as_tool_errors():
