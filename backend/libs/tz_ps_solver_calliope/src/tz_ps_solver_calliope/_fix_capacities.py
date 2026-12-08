@@ -71,8 +71,6 @@ class UnfixableCapacitiesError(Exception):
 
 @dataclass(frozen=True)
 class _Cell:
-    """One optimal capacity of one holder, at the labels the results give it."""
-
     holder: CapacityHolder
     holder_index: int
     labels: _Labels
@@ -186,7 +184,8 @@ def _read_optima(
 
 def _validate_fixable(holder: CapacityHolder, optima: _Optima) -> None:
     """Calliope's integer units scale a capacity's bounds by the units bought, so a minimum
-    equal to a maximum does not fix an integer tech's capacity."""
+    equal to a maximum does not fix an integer tech's capacity; and under the milp maths a
+    finite capacity per unit refuses a bound on its own capacity."""
     tech = holder.tech.name
     if optima.get("purchased_units") or any(
         holder.read_value("cap_method", labels) == "integer" for labels in holder.list_contexts()
@@ -263,37 +262,50 @@ def _iterate_family_bounds(
             *(_list_line_ends(cells) if family == _FLOW_CAP else ()),
         ],
     )
+    uncovered = _list_uncovered_techs(cells, holders) if family == _AREA_USE else {}
     for name, groups in placed:
         for spot, members in groups:
             value = settled[members[0]]
             if spot.existing == value:
                 continue
             if family == _AREA_USE and math.isfinite(value):
-                _validate_area_beneath(name, spot, cells, holders)
+                _validate_area_beneath(name, spot, uncovered)
             yield _Bound(spot.component_type, spot.component_name, name, spot.labels, value)
 
 
-def _validate_area_beneath(
-    name: str, spot: _Spot, cells: Sequence[_Cell], holders: Sequence[CapacityHolder]
-) -> None:
-    """Calliope gives every tech beneath a finite area bound on a Node or the Global an area,
-    so one written over a tech with no area optimum leaves that area free."""
-    if spot.component_type not in (GLOBAL, NODE):
-        return
+def _list_uncovered_techs(
+    cells: Sequence[_Cell], holders: Sequence[CapacityHolder]
+) -> dict[str, list[str]]:
+    """By Node, each tech standing there that ``cells`` holds no optimum for."""
     covered = {
         (cell.holder.component.component_type, cell.holder.component.name, cell.node)
         for cell in cells
     }
-    where = "the Global" if spot.component_type == GLOBAL else f"the Node {spot.component_name!r}"
+    uncovered: defaultdict[str, list[str]] = defaultdict(list)
     for holder in holders:
         for node in holder.nodes:
-            if spot.component_type == NODE and node != spot.component_name:
-                continue
             if (holder.component.component_type, holder.component.name, node) not in covered:
-                raise UnfixableCapacitiesError(
-                    f"{name} would be written on {where}, which gives every tech beneath it an "
-                    f"area, and tech {holder.tech.name!r} has none; hold it on each Tech first"
-                )
+                uncovered[node].append(holder.tech.name)
+    return uncovered
+
+
+def _validate_area_beneath(name: str, spot: _Spot, uncovered: Mapping[str, list[str]]) -> None:
+    """Calliope gives every tech beneath a finite area bound on a Node or the Global an area,
+    so one written over a tech with no area optimum leaves that area free."""
+    if spot.component_type == GLOBAL:
+        where, techs = (
+            "the Global",
+            [tech for node in sorted(uncovered) for tech in uncovered[node]],
+        )
+    elif spot.component_type == NODE:
+        where, techs = f"the Node {spot.component_name!r}", uncovered.get(spot.component_name, [])
+    else:
+        return
+    if techs:
+        raise UnfixableCapacitiesError(
+            f"{name} would be written on {where}, which gives every tech beneath it an area, "
+            f"and tech {techs[0]!r} has none; hold it on each Tech first"
+        )
 
 
 def _build_settled_values(
