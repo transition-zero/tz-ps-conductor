@@ -16,6 +16,7 @@ import {
 	FIT_MAX_ZOOM,
 	MAP_FONT_BOLD,
 	MAX_ZOOM,
+	MIN_ZOOM,
 	TOOLTIP_ROOM_PX,
 } from "@/features/map/constants";
 import { clusterIndex } from "@/features/map/draw-zoom";
@@ -307,8 +308,20 @@ test("the map stops the zoom out where one world fills the pane", async () => {
 	});
 
 	// Assert
-	expect(mapDouble.props?.minZoom).toBe(2);
-	expect(mapDouble.props?.renderWorldCopies).toBeUndefined();
+	expect(mapDouble.instance.setMinZoom).toHaveBeenLastCalledWith(2);
+	expect(mapDouble.props?.renderWorldCopies).not.toBe(false);
+});
+
+test("the map caps the zoom out as soon as it attaches", async () => {
+	// Arrange
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	expect(mapDouble.instance.setMinZoom).toHaveBeenCalledWith(MIN_ZOOM);
 });
 
 test("in dark mode the map opens on the dark basemap", async () => {

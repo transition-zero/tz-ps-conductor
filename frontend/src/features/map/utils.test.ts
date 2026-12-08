@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { TABLE_PX, WORLD_PX } from "@/features/map/constants";
+import { MIN_ZOOM, TABLE_PX, WORLD_PX } from "@/features/map/constants";
 import { settleTable, worldFitZoom } from "@/features/map/utils";
 
 describe("settleTable", () => {
@@ -22,8 +22,15 @@ describe("worldFitZoom", () => {
 		expect(worldFitZoom(WORLD_PX * 4)).toBe(2);
 	});
 
-	test("a pane narrower than one tile still stops at zoom 0", () => {
-		expect(worldFitZoom(WORLD_PX / 2)).toBe(0);
-		expect(worldFitZoom(0)).toBe(0);
+	test("a pane the width of a window stops part way between the two", () => {
+		expect(worldFitZoom(1440)).toBeCloseTo(1.49, 2);
+	});
+
+	test("a pane narrower than one world stops below zoom 0", () => {
+		expect(worldFitZoom(WORLD_PX / 2)).toBe(-1);
+	});
+
+	test("a pane of no width stops at the lowest zoom MapLibre takes", () => {
+		expect(worldFitZoom(0)).toBe(MIN_ZOOM);
 	});
 });
