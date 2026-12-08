@@ -19,6 +19,7 @@ from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import (
     RUN_VALUES_COLUMNS,
     BuiltIn,
+    ComponentType,
     Measure,
     NetworkKey,
     NetworkModel,
@@ -122,7 +123,7 @@ class _StandInLookup:
     def __init__(self, network: NetworkModel | None) -> None:
         self._network = network
 
-    def find_attribute(self, component_type: str, attribute: str) -> None:
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         return None
 
     def has_network(self) -> bool:
@@ -164,6 +165,32 @@ class _StandInFramework(StubFramework):
 
     def find_value_lookup(self, network: NetworkModel | None) -> _StandInLookup:
         return _StandInLookup(network)
+
+
+class _InheritingLookup(_StandInLookup):
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
+        return AttributeFacts(AttributeKind.INPUT, False) if attribute == "zone" else None
+
+    def read_value(self, component_type: str, name: str, attribute: str) -> object:
+        return "north"
+
+
+class _InheritingFramework(_StandInFramework):
+    def __init__(self, inheriting: str) -> None:
+        super().__init__()
+        self._inheriting = inheriting
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return tuple(
+            declared.model_copy(
+                update={"has_resolved_attributes": declared.name == self._inheriting}
+            )
+            for declared in super().component_types
+        )
+
+    def find_value_lookup(self, network: NetworkModel | None) -> _InheritingLookup:
+        return _InheritingLookup(network)
 
 
 class _WritingSolver:
@@ -377,6 +404,61 @@ def test_a_third_framework_network_answers_a_values_query_of_its_own_measure(
 
     # Assert
     assert (answer["unit"], [held["values"] for held in answer["series"]]) == ("h", [[7.5]])
+
+
+def _group_by_zone(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, inheriting: str, expression: str
+) -> list[str | None]:
+    """The zones a network of one Bus and one Generator is grouped under."""
+    components = (
+        {"component_type": "Bus", "name": "b1"},
+        {"component_type": "Generator", "name": "g1"},
+    )
+    _solve(client, "stand-in-net", _STAND_IN, components)
+    monkeypatch.setitem(framework_registry._frameworks, _STAND_IN, _InheritingFramework(inheriting))
+    body = {"expression": expression, "group_by": ["zone"]}
+    answer = _expect_ok(post(client, f"{network_url(network='stand-in-net')}/values:query", body))
+    zones: list[str | None] = answer.json()["keys"][0]["values"]
+    return zones
+
+
+@pytest.mark.parametrize("expression", ["withdrawal(Generator)", "withdrawal()"])
+def test_a_third_framework_groups_a_measure_by_an_attribute_its_components_inherit(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, expression: str
+) -> None:
+    # Act
+    zones = _group_by_zone(client, monkeypatch, "Generator", expression)
+
+    # Assert
+    assert zones == ["north"]
+
+
+def test_a_type_stored_in_another_casing_still_inherits(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    declared = _InheritingFramework("Generator").component_types
+    respelled = tuple(
+        held.model_copy(update={"name": held.name.upper()}) if held.name == "Generator" else held
+        for held in declared
+    )
+    monkeypatch.setattr(_InheritingFramework, "component_types", respelled)
+
+    # Act
+    zones = _group_by_zone(client, monkeypatch, "Generator", "withdrawal()")
+
+    # Assert
+    assert zones == ["north"]
+
+
+def test_a_type_that_inherits_leaves_a_measure_of_another_type_to_storage(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Act
+    zones = _group_by_zone(client, monkeypatch, "Bus", "withdrawal(Generator)")
+
+    # Assert
+    assert None in zones
 
 
 def test_a_third_framework_run_refuses_a_measure_only_pypsa_declares(
