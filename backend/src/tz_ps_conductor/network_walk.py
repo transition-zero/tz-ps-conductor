@@ -30,8 +30,8 @@ def list_version_ids(networks: NetworkWarehouse, key: NetworkKey) -> list[Versio
 
 
 def list_succeeded_version_ids(networks: NetworkWarehouse, key: NetworkKey) -> list[VersionId]:
-    """The versions that hold results. No adapter pushes the filter into its own query, so
-    this costs the same listing and saves reading the record of every other version."""
+    """The versions that hold results, which is ``status``, not the authorship ``solved``
+    names."""
     return [
         version.version_id
         for version in networks.list_versions(key, status=NetworkStatus.SUCCEEDED)

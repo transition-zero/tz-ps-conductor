@@ -234,8 +234,6 @@ def imported_version(runner: Runner, old_run: str) -> str:
 
 
 def test_an_imported_version_has_results_and_no_run(imported_version: str) -> None:
-    """The fixture tells the two apart: without this, a version the walk never reached for
-    another reason would pass the test below."""
     record = get_warehouse().networks.get_record(NetworkKey(project="acme", name=imported_version))
 
     assert record.version.status is NetworkStatus.SUCCEEDED
@@ -268,7 +266,7 @@ def test_a_version_holding_no_measures_gains_every_one(
     assert set(_list_measures(runner, old_run)) == set(EVERY_MEASURE)
 
 
-def test_an_old_run_gains_the_missing_measures_and_keeps_the_one_it_had(
+def test_an_old_version_gains_the_missing_measures_and_keeps_the_one_it_had(
     runner: Runner, backfill: MeasuresBackfill, run_holding_one_measure: str
 ) -> None:
     # Arrange
@@ -287,7 +285,7 @@ def test_an_old_run_gains_the_missing_measures_and_keeps_the_one_it_had(
 
 
 @pytest.mark.usefixtures("unversioned")
-def test_a_run_whose_values_a_save_kept_still_gains_its_missing_measures(
+def test_a_version_whose_values_a_save_kept_still_gains_its_missing_measures(
     runner: Runner, backfill: MeasuresBackfill, run_holding_one_measure: str
 ) -> None:
     # Arrange
@@ -374,6 +372,23 @@ def test_a_network_lacking_no_measure_gains_none(
     written = backfill.write_missing_measures("acme", "new")
 
     assert (written.measures, written.failure) == ((), None)
+
+
+def test_a_network_whose_versions_hold_no_results_gains_no_measure(
+    runner: Runner, backfill: MeasuresBackfill
+) -> None:
+    # Arrange
+    _store("unsolved")
+    key = NetworkKey(project="acme", name="unsolved")
+    statuses = [version.status for version in runner.networks.list_versions(key)]
+    assert statuses and set(statuses) == {NetworkStatus.NOT_RUN}
+
+    # Act
+    written = backfill.write_missing_measures("acme", "unsolved")
+
+    # Assert
+    assert (written.measures, written.failure) == ((), None)
+    assert ("acme", "unsolved") not in backfill.list_networks_missing_measures()
 
 
 def test_only_the_networks_missing_a_measure_are_listed(
@@ -484,7 +499,7 @@ def test_a_solver_giving_no_measures_revision_leaves_every_version_out(
     assert list_missing_measures(runner.networks, key, version, runner.solvers) == []
 
 
-def test_starting_the_runner_queues_a_backfill_that_gives_an_old_run_its_measures(
+def test_starting_the_runner_queues_a_backfill_that_gives_an_old_version_its_measures(
     runner: Runner, old_run: str
 ) -> None:
     # Arrange

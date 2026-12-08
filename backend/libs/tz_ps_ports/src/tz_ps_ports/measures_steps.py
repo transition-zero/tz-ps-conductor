@@ -20,9 +20,6 @@ class MeasuresSteps(Protocol):
     """The steps of the measures backfill, which gives each version that holds results the
     measures its framework declares and it lacks. A failure is retried once the solver's
     ``measures_revision`` or the measures its framework declares change.
-
-    The job walks versions rather than runs, so a version an import authored gains its
-    measures as one a solve authored does.
     """
 
     def list_networks_missing_measures(self) -> list[tuple[str, str]]:

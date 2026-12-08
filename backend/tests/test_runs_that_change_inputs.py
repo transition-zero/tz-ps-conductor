@@ -4,17 +4,13 @@ proven with a stub method through the real runner and publish."""
 from __future__ import annotations
 
 import json
-import logging
-from pathlib import Path
 from typing import Any
 
 import pytest
 import tz_ps_models.framework as framework_registry
 from tz_ps_datawarehouse import (
     RunRequest,
-    StorageConfig,
     WarehouseKind,
-    build_solved_network_writer,
 )
 from tz_ps_models import (
     OBJECTIVE,
@@ -41,7 +37,6 @@ from tz_ps_models import (
 from tz_ps_models.expressions import AttributeKind
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import (
-    HandoverSpace,
     RunHasNoResultsError,
     Runner,
     RunWroteNoResultsError,
@@ -53,7 +48,6 @@ from tz_ps_testing.solved_handover import write_solved_handover
 
 from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_warehouse
-from tz_ps_conductor.measures_backfill import MeasuresBackfill
 from tz_ps_conductor.project import Project
 
 _FRAMEWORK = "inputs-fw"
@@ -292,31 +286,3 @@ def test_reading_a_fix_run_s_results_raises_that_it_wrote_none(
     # Assert
     assert isinstance(refused.value, RunHasNoResultsError)
     assert refused.value.run_id == fix_run
-
-
-@pytest.fixture
-def backfill(runner: Runner, tmp_path: Path) -> MeasuresBackfill:
-    writer = build_solved_network_writer(StorageConfig(root_path=str(tmp_path)))
-    return MeasuresBackfill(
-        get_warehouse(), runner.solvers, HandoverSpace(InMemoryObjectStore(), writer)
-    )
-
-
-def test_the_backfill_skips_a_fix_run(backfill: MeasuresBackfill, fix_run: str) -> None:
-    # Act
-    written = backfill.write_missing_measures(KEY.project, KEY.name)
-
-    # Assert
-    assert (written.measures, written.failure) == ((), None)
-
-
-def test_the_backfill_lists_no_fix_run_and_warns_of_none(
-    backfill: MeasuresBackfill, fix_run: str, caplog: pytest.LogCaptureFixture
-) -> None:
-    # Act
-    with caplog.at_level(logging.WARNING, logger="tz_ps_conductor.measures_backfill"):
-        listed = backfill.list_networks_missing_measures()
-
-    # Assert
-    assert listed == []
-    assert not [record for record in caplog.records if fix_run in record.getMessage()]

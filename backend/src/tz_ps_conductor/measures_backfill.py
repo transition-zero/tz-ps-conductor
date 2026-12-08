@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from collections.abc import Iterator
 from enum import StrEnum
 from typing import NamedTuple
 
@@ -41,8 +42,8 @@ _ROUNDS = 2
 
 
 class UnavailableMeasureReason(StrEnum):
-    """Why a run holds no values of a measure it lacks and no backfill is still to add.
-    A client matches on the value, so a member's value never changes."""
+    """Why a version holds no values of a measure it lacks and no backfill is still to
+    add. A client matches on the value, so a member's value never changes."""
 
     BACKFILL_FAILED = "backfill-failed"
 
@@ -149,8 +150,11 @@ def _build_retry_key(writer: MeasuresWriter, declared: tuple[Measure, ...]) -> s
 class _VersionsFilled(NamedTuple):
     written: list[str]
     failure: str | None
-    moved: str | None
+    move_reason: str | None
     """Why a version moved under the write, which another round retries."""
+
+
+_NOTHING_LEFT_TO_FILL = _VersionsFilled([], None, None)
 
 
 def _build_failure_text(failure: Exception) -> str:
@@ -189,28 +193,28 @@ class MeasuresBackfill:
 
     def _write_missing_measures(self, key: NetworkKey) -> tuple[tuple[str, ...], str | None]:
         """What the network's versions gained, each measure once, and why a version could
-        not be filled.
+        not be filled."""
+        rounds = list(self._iterate_rounds(key))
+        written = dict.fromkeys(name for outcome in rounds for name in outcome.written)
+        failure = next((outcome.failure for outcome in rounds if outcome.failure), None)
+        return tuple(written), failure or rounds[-1].move_reason
 
-        The versions are listed again for a second round, because where only one version
-        is kept, a save that keeps a version's values moves them to a fresh version id
-        while they are worked out; the second round finds that version.
-        """
-        written: dict[str, None] = {}
-        failure: str | None = None
-        moved: str | None = None
+    def _iterate_rounds(self, key: NetworkKey) -> Iterator[_VersionsFilled]:
+        """A second round runs only where a version moved under the write: where one
+        version is kept, a save that keeps its values moves them to a fresh version id
+        while they are worked out, and the second round finds that version. The last
+        round's ``move_reason`` is the network's."""
         filled: set[VersionId] = set()
         for _ in range(_ROUNDS):
             wanted = self._list_versions_to_fill(key, filled)
             if not wanted:
-                # Every listed version was tried, so a move an earlier round saw resolved.
-                moved = None
-                break
+                yield _NOTHING_LEFT_TO_FILL
+                return
             filled.update(wanted)
             outcome = self._write_measures_of_versions(key, wanted)
-            written.update(dict.fromkeys(outcome.written))
-            failure = failure or outcome.failure
-            moved = outcome.moved
-        return tuple(written), failure or moved
+            yield outcome
+            if not outcome.move_reason:
+                return
 
     def _list_versions_to_fill(self, key: NetworkKey, filled: set[VersionId]) -> list[VersionId]:
         return [
@@ -226,13 +230,13 @@ class MeasuresBackfill:
         the next pass reaches that one again."""
         written: list[str] = []
         failure: str | None = None
-        moved: str | None = None
+        move_reason: str | None = None
         for version in versions:
             try:
                 written.extend(self._write_measures_of_version(key, version))
             except VersionNotFoundError as held:
                 logger.info("version %s of network %r moved; trying again", version, key.name)
-                moved = moved or _build_failure_text(held)
+                move_reason = move_reason or _build_failure_text(held)
             except Exception as held:
                 logger.warning(
                     "could not add the missing measures of version %s of network %r",
@@ -241,7 +245,7 @@ class MeasuresBackfill:
                     exc_info=True,
                 )
                 failure = failure or _build_failure_text(held)
-        return _VersionsFilled(written, failure, moved)
+        return _VersionsFilled(written, failure, move_reason)
 
     def _write_measures_of_version(self, key: NetworkKey, version: VersionId) -> tuple[str, ...]:
         unheld = _read_unheld_measures(self._networks, key, version, self._solvers)
@@ -313,9 +317,7 @@ class MeasuresBackfill:
         try:
             return bool(list_missing_measures(self._networks, key, version, self._solvers))
         except VersionNotFoundError:
-            # A save moved the version while it was read, which says nothing about what it
-            # holds. The write walks the versions again and writes nothing where none lacks
-            # a measure, so listing the network costs a read and no more.
+            # A read a save interrupted says nothing about what the version holds.
             return True
         except Exception:
             logger.warning(
