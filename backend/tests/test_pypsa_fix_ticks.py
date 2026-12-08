@@ -48,6 +48,9 @@ def network() -> Network:
     )
     network.add_component("Generator", "backup", bus="b1", p_nom=100.0, marginal_cost=1000.0)
     network.add_component("Link", "cable", bus0="b0", bus1="b1", p_nom=50.0, efficiency=0.9)
+    network.add_component(
+        "Store", "battery", bus="b0", e_nom_extendable=True, e_cyclic=True, capital_cost=1.0
+    )
     Project.create("acme").save_network(network, title="v1")
     return network
 
@@ -95,6 +98,10 @@ def test_a_ticked_capacities_fix_writes_the_optimum_as_a_fixed_capacity_beside_t
     assert _read_values(written, "Generator", "wind", "p_nom") != [0.0]
     assert _read_values(written, "Generator", "wind", "p_nom_extendable") == [0.0]
     assert _read_values(written, "Generator", "gas", "p_nom") == [50.0]
+    assert _read_values(written, "Store", "battery", "e_nom") == _read_values(
+        written, "Store", "battery", "e_nom_opt"
+    )
+    assert _read_values(written, "Store", "battery", "e_nom_extendable") == [0.0]
     assert written.model.status is NetworkStatus.SUCCEEDED
     assert written.model.metadata[RESULTS_RUN_ID] == run.run_id
     assert written.has_results()
@@ -358,3 +365,28 @@ def test_an_unticked_optimise_writes_no_set_point_and_no_fixed_capacity(network:
     assert wind is not None
     assert {"p_set", "p_nom"}.isdisjoint(parameter.attribute for parameter in wind.parameters)
     assert _read_values(written, "Generator", "wind", "p_nom_extendable") == [1.0]
+
+
+def test_a_capacities_fix_on_a_power_flow_s_version_fixes_no_capacity() -> None:
+    """A power flow solves no capacity, so the version holds no optimum to fix."""
+    # Arrange
+    network = Network(name="flowed", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.timesteps = ["t0", "t1"]
+    network.add_component("Bus", "b0")
+    network.add_component("Load", "demand", bus="b0", p_set=50.0)
+    network.add_component(
+        "Generator", "gas", bus="b0", p_nom=100.0, p_nom_extendable=True, marginal_cost=50.0
+    )
+    Project.create("acme").save_network(network, title="v1")
+    flowed = _settled(network.solve(method=PF))
+    assert flowed.output_version_id is not None
+    solved = Project.get("acme").get_network("flowed", version_id=flowed.output_version_id)
+
+    # Act
+    run = _settled(solved.solve(method=FIX_CAPACITIES))
+
+    # Assert
+    assert run.output_version_id is not None
+    written = Project.get("acme").get_network("flowed", version_id=run.output_version_id)
+    assert _read_values(written, "Generator", "gas", "p_nom") == [100.0]
+    assert _read_values(written, "Generator", "gas", "p_nom_extendable") == [1.0]

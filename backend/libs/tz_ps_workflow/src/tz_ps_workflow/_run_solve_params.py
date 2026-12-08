@@ -56,7 +56,10 @@ def _validate_framework_params(framework: str, params: Mapping[str, JsonValue]) 
     try:
         options.validate_params(params)
     except InvalidSolveParamsError as refused:
-        failures.extend(refused.failures)
+        scoped = {failure.param for failure in failures}
+        failures.extend(
+            failure for failure in refused.failures if failure.param.split(".", 1)[0] not in scoped
+        )
     if failures:
         raise InvalidSolveParamsError(
             SolveParamFailure(f"{framework}.{failure.param}", failure.message)
