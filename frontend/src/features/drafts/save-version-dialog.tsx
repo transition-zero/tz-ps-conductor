@@ -48,6 +48,7 @@ import {
 	constraintRows,
 	constraintsAfter,
 } from "@/features/constraints/constraint-draft";
+import { customConstraintsType } from "@/features/constraints/constraint-fields";
 import {
 	type CreateEntry,
 	type Draft,
@@ -57,6 +58,12 @@ import {
 	toBatch,
 	type UpdateEntry,
 } from "@/features/drafts/draft";
+import {
+	announceSaved,
+	holdHandover,
+	writeRefusal,
+	writesNetwork,
+} from "@/features/drafts/draft-lock";
 import {
 	afterBatch,
 	componentPart,
@@ -321,6 +328,30 @@ function emptyRequired(
 	);
 }
 
+// A constraint the draft adds with a required field blank, as Add a row leaves its
+// expression; spaces alone are blank, as the panel takes them. It is named by its
+// create's id, as the grid knows it.
+function emptyConstraints(part: Draft | undefined): BatchRefusal[] {
+	const { fields } = customConstraintsType();
+	return (part?.entries ?? []).flatMap((entry) =>
+		entry.op !== "create"
+			? []
+			: fields
+					.filter(
+						(field) =>
+							field.required === true &&
+							String(entry.body[field.name] ?? "").trim() === "",
+					)
+					.map((field) => ({
+						entry: { type: entry.type, name: entry.id ?? entry.name },
+						shownName: entry.name,
+						field: field.name,
+						message: requiredMessage(field),
+						part: undefined,
+					})),
+	);
+}
+
 function SaveVersionDialogBody({
 	project,
 	name,
@@ -515,11 +546,10 @@ function SaveVersionDialogBody({
 	const addedUndescribed = undescribed.filter((type) => createdTypes.has(type));
 	const networkUnread =
 		creates.length > 0 && network.data === undefined && network.isError;
-	const empty = emptyRequired(
-		creates,
-		(type) => descriptionOf.get(type),
-		series,
-	);
+	const empty = [
+		...emptyRequired(creates, (type) => descriptionOf.get(type), series),
+		...emptyConstraints(constraints),
+	];
 	const tokens = useMemo(
 		() =>
 			new Map(
@@ -810,7 +840,12 @@ function SaveVersionDialogBody({
 
 	// With `toSolve`, a draft with no component edits left resolves to its base version
 	// to solve instead of closing the dialog. `saved` is whether a batch landed.
-	const save = async (toSolve = false): Promise<SavedVersion | undefined> => {
+	const save = (toSolve = false): Promise<SavedVersion | undefined> =>
+		holdHandover(project, name, () => saveNow(toSolve));
+
+	const saveNow = async (
+		toSolve: boolean,
+	): Promise<SavedVersion | undefined> => {
 		if (saved.current !== undefined) return saved.current;
 		if (record === undefined || sending.current) return undefined;
 		if (stale) return undefined;
@@ -872,8 +907,17 @@ function SaveVersionDialogBody({
 			);
 		if (settledCreates.some((entry) => described(entry.type) === undefined))
 			return settle();
-		if (emptyRequired(settledCreates, described, parts.series).length > 0) {
-			trackSaveRefused(["components"], "required");
+		const emptyComponents =
+			emptyRequired(settledCreates, described, parts.series).length > 0;
+		const emptyConstraint = emptyConstraints(parts.constraints).length > 0;
+		if (emptyComponents || emptyConstraint) {
+			trackSaveRefused(
+				[
+					...(emptyComponents ? (["components"] as const) : []),
+					...(emptyConstraint ? (["constraints"] as const) : []),
+				],
+				"required",
+			);
 			return settle();
 		}
 		const sent = parts.draft ?? emptyDraft(settled.baseVersion);
@@ -987,6 +1031,9 @@ function SaveVersionDialogBody({
 				if (moved) return refusedStale(parts);
 				return await nothingChanged();
 			}
+			// Another tab can steal the lock while the reads above wait.
+			if (!writesNetwork(project, name))
+				return fail([writeRefusal(project, name)]);
 			const written = await send(write, settled.baseVersion);
 			// The current version back means the save changed nothing; a newer one without
 			// a new version means another writer already made this change.
@@ -1018,6 +1065,7 @@ function SaveVersionDialogBody({
 			void queryClient.invalidateQueries({
 				queryKey: getListNetworksQueryKey(project),
 			});
+			announceSaved(project, name);
 			const all = unique(
 				written.warnings,
 				(warning) => `${warning.location}/${warning.message}`,

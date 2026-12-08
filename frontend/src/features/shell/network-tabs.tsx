@@ -4,6 +4,8 @@ import { useParams } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { TabLink } from "@/components/tab-link";
 import { DraftHeaderControls } from "@/features/drafts/draft-header-controls";
+import { ReaderBanner } from "@/features/drafts/reader-banner";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { RunControls } from "@/features/runs/run-controls";
 import { useLandingToast } from "@/features/runs/use-landing-toast";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
@@ -17,12 +19,14 @@ import {
 	CustomResults,
 	CustomTable,
 	History,
+	Sigma,
 } from "@/ui/icons";
 
 export function NetworkTabs() {
 	const { t } = useLingui();
 	const { project = "", name = "" } = useParams({ strict: false });
 	const readOnly = useReadOnlyVersion();
+	const access = useDraftAccess();
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const keepsHistory = keepsNetworkHistory(capabilities.data);
 	const links = tabLinks(project, name, readOnly?.version_id ?? null);
@@ -31,6 +35,7 @@ export function NetworkTabs() {
 		{ label: t`Overview`, Icon: CustomGauge, link: links.overview },
 		{ label: t`Map`, Icon: CustomMap, link: links.map },
 		{ label: t`Components`, Icon: CustomTable, link: links.components },
+		{ label: t`Statistics`, Icon: Sigma, link: links.statistics },
 		{ label: t`Visualisation`, Icon: CustomResults, link: links.visualisation },
 		...(keepsHistory
 			? [{ label: t`History`, Icon: History, link: links.history }]
@@ -54,7 +59,10 @@ export function NetworkTabs() {
 				))}
 			</nav>
 			<div className="flex shrink-0 items-center gap-2">
-				{!readOnly && <DraftHeaderControls project={project} name={name} />}
+				{access === "writer" && (
+					<DraftHeaderControls project={project} name={name} />
+				)}
+				{access === "reader" && <ReaderBanner project={project} name={name} />}
 				{!readOnly ? (
 					<RunControls
 						key={`${project}/${name}`}
@@ -64,6 +72,8 @@ export function NetworkTabs() {
 				) : (
 					keepsHistory && (
 						<RestoreVersion
+							// Its confirmation belongs to the version it was opened on.
+							key={`${project}/${name}/${readOnly.version_id}`}
 							project={project}
 							name={name}
 							version={readOnly.version_id}

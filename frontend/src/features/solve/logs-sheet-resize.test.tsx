@@ -23,6 +23,7 @@ import type {
 } from "react-resizable-panels";
 import { beforeEach, expect, test, vi } from "vitest";
 import { useLogsSheetHeight } from "@/features/solve/use-logs-sheet-height";
+import { overviewReads } from "@/test/overview-reads";
 import { act, renderWithRouter, screen, userEvent } from "@/test/render";
 import { server } from "@/test/server";
 
@@ -110,6 +111,7 @@ const RUN = getGetRunResponseMock({
 });
 
 beforeEach(() => {
+	overviewReads();
 	panels.resize.mockClear();
 	panels.gapPx = 400;
 	panels.sheetPx = 400;

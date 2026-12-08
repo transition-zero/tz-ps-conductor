@@ -3,6 +3,16 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/figtree";
 @import "./ui/icons.css";
+@plugin "@tailwindcss/typography";
+
+/* The rich text editor's Placeholder extension draws its text from this rule. */
+.tiptap p.is-empty::before {
+	content: attr(data-placeholder);
+	float: inline-start;
+	height: 0;
+	pointer-events: none;
+	color: var(--muted-foreground);
+}
 
 @custom-variant dark (&:is(.dark *));
 
@@ -161,12 +171,13 @@
 	--muted-foreground: #5c5752;
 	--accent: #f0efed;
 	--accent-foreground: #1c1917;
+	--output-fill: #f4f3f1;
 	--brand: #3568d6;
 	--brand-hover: #2c57b6;
 	--brand-foreground: #ffffff;
 	--brand-soft: color-mix(in srgb, #3568d6 9%, transparent);
 	--brand-line: color-mix(in srgb, #3568d6 38%, transparent);
-	--success: #038c08;
+	--success: #027a06;
 	--warning: #b8860b;
 	--warning-text: color-mix(in srgb, var(--warning) 62%, var(--foreground));
 	--draft-mark: color-mix(in srgb, var(--warning) 85%, var(--foreground));
@@ -235,6 +246,7 @@
 	--muted-foreground: #b6b6b6;
 	--accent: #2a2a2a;
 	--accent-foreground: #f7f7f7;
+	--output-fill: #242424;
 	--brand: #ffb405;
 	--brand-hover: #ffc53d;
 	--brand-foreground: #1a1306;

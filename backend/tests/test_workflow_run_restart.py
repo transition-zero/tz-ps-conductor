@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Final
 
-import httpx
+import httpx2
 import pytest
 import tz_ps_pypsa
 from tz_ps_http.workflow_forms import build_workflow_form
@@ -56,7 +56,7 @@ _PASS_THAT_IS_STOPPED: Final = 3
 _EARLIER_PASSES: Final = (1, 2)
 
 
-def _create_the_proving_network(client: httpx.Client) -> None:
+def _create_the_proving_network(client: httpx2.Client) -> None:
     """The network of the milestone 1 workflow: gas short of the peak load, so the loop
     raises it over several passes."""
     post(client, "/projects", {"name": _PROJECT})
@@ -84,7 +84,7 @@ def _create_the_proving_network(client: httpx.Client) -> None:
     )
 
 
-def _patch_the_load_series(client: httpx.Client, networks: str) -> None:
+def _patch_the_load_series(client: httpx2.Client, networks: str) -> None:
     """A component body carries no series; a series travels in the network's series PATCH."""
     peak = PROVING_PEAK_MW - PROVING_BASE_MW
     load = [PROVING_BASE_MW + peak * (hour == PROVING_PEAK_HOUR) for hour in range(PROVING_HOURS)]
@@ -94,7 +94,7 @@ def _patch_the_load_series(client: httpx.Client, networks: str) -> None:
     assert answered.status_code in (200, 201), answered.text
 
 
-def _store_the_workflow(client: httpx.Client) -> None:
+def _store_the_workflow(client: httpx2.Client) -> None:
     form = build_workflow_form(build_raise_gas_workflow()._graph).model_dump(mode="json")
     post(client, f"/projects/{_PROJECT}/workflows", {"title": "Raise gas", "workflow": form})
 
@@ -103,7 +103,7 @@ def _build_solve_key(number: int) -> str:
     return f"raise-loop/{number}/solve"
 
 
-def _count_versions(client: httpx.Client) -> int:
+def _count_versions(client: httpx2.Client) -> int:
     answered = client.get(f"/projects/{_PROJECT}/networks/{_NETWORK}/versions")
     assert answered.status_code == 200, answered.text
     return len(answered.json()["items"])

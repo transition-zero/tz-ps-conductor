@@ -1,4 +1,5 @@
-"""Which file of a partition holds a series, so a save writes one file and carries the rest.
+"""Which file of a partition holds a series, so a save writes one file and carries the
+rest, and a read opens only the files of the groups it wants.
 
 A partition's series are split into groups, one file for each group. A series goes in the
 group its component name hashes to, so it stays in its file when another component is
@@ -9,7 +10,7 @@ added or renamed. The design is
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from hashlib import md5
@@ -19,15 +20,19 @@ from typing import Any
 
 from tz_ps_models import SeriesIdentity
 
-TARGET_FILE_BYTES = 32 * 1024 * 1024
-"""The size a group's file is aimed at, the middle of the 16 MB to 64 MB the owner asked
-for in #2969."""
+TARGET_FILE_BYTES = 6 * 1024 * 1024
+"""The size a group is aimed at, counted in value bytes rather than in stored bytes.
+
+``tests/test_warehouse_memory.py`` limits what a whole-version read holds for each value,
+and a target of 4 MB breaks that limit on macOS, the only system measured at any target.
+Change this only with a run of ``backend/ci_scripts/measure_series_save.py`` and of that
+test. ``docs/specs/2026-12-06-smaller-series-files-design.md`` holds the measurements."""
 
 BYTES_PER_VALUE = 8
-"""What one stored value costs in a partition file, measured over the partitions this
-package writes. Only the group count reads it, so an inexact figure gives files of
-another size and loses nothing. A file carries the count it was written under, so a save
-never reads a stored file as a group of a count that it did not come from."""
+"""The width of one float64 value, which is what the target counts. A stored file holds
+fewer bytes than that, because ZSTD compresses it. A file carries the count it was written
+under, so a save never reads a stored file as a group of a count that it did not come
+from."""
 
 _Pair = tuple[str, str]
 
@@ -56,6 +61,12 @@ class GroupPlan:
 
     def find_group(self, identity: SeriesIdentity) -> int | None:
         return self.groups.get(identity)
+
+    def get_group_or_zero(self, identity: SeriesIdentity) -> int:
+        """A series the plan does not name goes in group 0, where a partition of one
+        group puts every series."""
+        group = self.find_group(identity)
+        return 0 if group is None else group
 
     def find_count(self, pair: _Pair) -> int:
         return self.counts.get(pair, 1)
@@ -117,6 +128,26 @@ def is_laid_out_in_groups(
     return {file.count for file in written} == {count} and {file.group for file in written} == set(
         groups
     )
+
+
+def list_group_files_holding(
+    file_names: Sequence[str], component_names: Collection[str]
+) -> list[str]:
+    """The files of one partition whose group, under the count their names give, holds a
+    series of ``component_names``.
+
+    Every file where one file names no group, or two files name different counts. A name
+    says where a series should lie, not that it does, so a caller must still check that
+    the files hold each wanted series in full.
+    """
+    found = [find_group_file(name) for name in file_names]
+    written = [file for file in found if file is not None]
+    counts = {file.count for file in written}
+    if len(written) != len(found) or len(counts) != 1:
+        return list(file_names)
+    count = counts.pop()
+    groups = {calculate_group(name, count) for name in component_names}
+    return [name for name, file in zip(file_names, written, strict=True) if file.group in groups]
 
 
 def build_group_plan(series_lengths: Mapping[SeriesIdentity, int]) -> GroupPlan:

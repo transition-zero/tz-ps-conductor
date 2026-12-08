@@ -67,12 +67,16 @@ test.each([
 		const { queryClient } = await renderWithRouter({ initialLocation: "/" });
 		const current = { run: run("running") };
 		answerRunsWith(current);
-		await act(() => queryClient.fetchQuery(getGetRunQueryOptions("r-1")));
+		await act(async () => queryClient.fetchQuery(getGetRunQueryOptions("r-1")));
 
 		// Act
 		current.run = run(status, extra);
-		await act(() => queryClient.refetchQueries(getGetRunQueryOptions("r-1")));
-		await act(() => queryClient.refetchQueries(getGetRunQueryOptions("r-1")));
+		await act(async () =>
+			queryClient.refetchQueries(getGetRunQueryOptions("r-1")),
+		);
+		await act(async () =>
+			queryClient.refetchQueries(getGetRunQueryOptions("r-1")),
+		);
 
 		// Assert
 		expect(runEnds(track)).toEqual([["run_ended", properties]]);
@@ -85,11 +89,13 @@ test("a run seen to end in a listing sends run_ended", async () => {
 	const { queryClient } = await renderWithRouter({ initialLocation: "/" });
 	const current = { run: run("running") };
 	answerRunsWith(current);
-	await act(() => queryClient.fetchQuery(getListRunsQueryOptions(LIMIT_ONE)));
+	await act(async () =>
+		queryClient.fetchQuery(getListRunsQueryOptions(LIMIT_ONE)),
+	);
 
 	// Act
 	current.run = run("succeeded");
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries(getListRunsQueryOptions(LIMIT_ONE)),
 	);
 
@@ -103,7 +109,7 @@ test("a run seen to end by a listing and by its own query sends run_ended once",
 	const { queryClient } = await renderWithRouter({ initialLocation: "/" });
 	const current = { run: run("queued") };
 	answerRunsWith(current);
-	await act(() =>
+	await act(async () =>
 		Promise.all([
 			queryClient.fetchQuery(getGetRunQueryOptions("r-1")),
 			queryClient.fetchQuery(getListRunsQueryOptions(LIMIT_ONE)),
@@ -112,10 +118,12 @@ test("a run seen to end by a listing and by its own query sends run_ended once",
 
 	// Act
 	current.run = run("succeeded");
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries(getListRunsQueryOptions(LIMIT_ONE)),
 	);
-	await act(() => queryClient.refetchQueries(getGetRunQueryOptions("r-1")));
+	await act(async () =>
+		queryClient.refetchQueries(getGetRunQueryOptions("r-1")),
+	);
 
 	// Assert
 	expect(runEnds(track)).toEqual([["run_ended", { outcome: "succeeded" }]]);
@@ -127,13 +135,13 @@ test("a run seen running in a network's runs and finished in its own query sends
 	const { queryClient } = await renderWithRouter({ initialLocation: "/" });
 	const current = { run: run("running") };
 	answerRunsWith(current);
-	await act(() =>
+	await act(async () =>
 		queryClient.fetchQuery(networkRunsQueryOptions("gb", "zonal")),
 	);
 
 	// Act
 	current.run = run("succeeded");
-	await act(() => queryClient.fetchQuery(getGetRunQueryOptions("r-1")));
+	await act(async () => queryClient.fetchQuery(getGetRunQueryOptions("r-1")));
 
 	// Assert
 	expect(runEnds(track)).toEqual([["run_ended", { outcome: "succeeded" }]]);
@@ -149,14 +157,18 @@ test("a stale listing that shows an ended run running again does not send run_en
 		getGetRunMockHandler(() => single.run),
 		getListRunsMockHandler(() => page(listed.run)),
 	);
-	await act(() => queryClient.fetchQuery(getGetRunQueryOptions("r-1")));
+	await act(async () => queryClient.fetchQuery(getGetRunQueryOptions("r-1")));
 	single.run = run("succeeded");
-	await act(() => queryClient.refetchQueries(getGetRunQueryOptions("r-1")));
+	await act(async () =>
+		queryClient.refetchQueries(getGetRunQueryOptions("r-1")),
+	);
 
 	// Act
-	await act(() => queryClient.fetchQuery(getListRunsQueryOptions(LIMIT_ONE)));
+	await act(async () =>
+		queryClient.fetchQuery(getListRunsQueryOptions(LIMIT_ONE)),
+	);
 	listed.run = run("succeeded");
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries(getListRunsQueryOptions(LIMIT_ONE)),
 	);
 
@@ -175,10 +187,12 @@ test("a run first seen finished sends nothing, even after a stale listing shows 
 	);
 
 	// Act
-	await act(() => queryClient.fetchQuery(getGetRunQueryOptions("r-1")));
-	await act(() => queryClient.fetchQuery(getListRunsQueryOptions(LIMIT_ONE)));
+	await act(async () => queryClient.fetchQuery(getGetRunQueryOptions("r-1")));
+	await act(async () =>
+		queryClient.fetchQuery(getListRunsQueryOptions(LIMIT_ONE)),
+	);
 	listed.run = run("succeeded");
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries(getListRunsQueryOptions(LIMIT_ONE)),
 	);
 
@@ -192,12 +206,14 @@ test("a run cached running before the subscriber mounts sends run_ended when it 
 	const current = { run: run("running") };
 	answerRunsWith(current);
 	const { queryClient, rerender } = renderWithQuery(<div />);
-	await act(() => queryClient.fetchQuery(getGetRunQueryOptions("r-1")));
+	await act(async () => queryClient.fetchQuery(getGetRunQueryOptions("r-1")));
 	rerender(<RunEndTracking />);
 
 	// Act
 	current.run = run("succeeded");
-	await act(() => queryClient.refetchQueries(getGetRunQueryOptions("r-1")));
+	await act(async () =>
+		queryClient.refetchQueries(getGetRunQueryOptions("r-1")),
+	);
 
 	// Assert
 	expect(runEnds(track)).toEqual([["run_ended", { outcome: "succeeded" }]]);
@@ -226,7 +242,7 @@ test.each(["the listing", "the run's own query"])(
 		// Act
 		rerender(<RunEndTracking />);
 		listed.run = run("succeeded");
-		await act(() =>
+		await act(async () =>
 			queryClient.refetchQueries(getListRunsQueryOptions(LIMIT_ONE)),
 		);
 

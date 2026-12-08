@@ -27,6 +27,12 @@ import {
 	getListRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import {
+	holdHandover,
+	writeRefusal,
+	writesNetwork,
+} from "@/features/drafts/draft-lock";
+import { useWritesNetwork } from "@/features/drafts/use-writes-network";
 import { FieldHelp } from "@/features/forms/field-help";
 import { FloatingField } from "@/features/forms/floating-field";
 import {
@@ -39,7 +45,6 @@ import { ItemsSelect } from "@/features/runs/items-select";
 import { SolveAdvanced } from "@/features/runs/solve-advanced";
 import { SolveOptionField } from "@/features/runs/solve-option-field";
 import { SolveOptionsSummary } from "@/features/runs/solve-options-summary";
-import { useOptionValueLabel } from "@/features/runs/use-option-value-label";
 import {
 	blockingCondition,
 	choiceFor,
@@ -57,6 +62,7 @@ import {
 	shortId,
 	solveParams,
 	solveRefusal,
+	valueLabelOf,
 } from "@/features/runs/utils";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
@@ -313,7 +319,6 @@ function OptionsForm({
 	versionNumber: number | undefined;
 }) {
 	const { t, i18n } = useLingui();
-	const valueLabel = useOptionValueLabel();
 	const queryClient = useQueryClient();
 	const availability = useQuery({
 		...getListNetworkMethodsQueryOptions(project, name),
@@ -339,6 +344,7 @@ function OptionsForm({
 	// The save landed but the network moved on before the solve: nothing is left to try.
 	const [overtaken, setOvertaken] = useState(false);
 	const [methods] = useState(declared);
+	const writes = useWritesNetwork({ project, name });
 
 	const optionsOf = (method: string) =>
 		methods.find((each) => each.name === method)?.options ?? [];
@@ -493,6 +499,7 @@ function OptionsForm({
 			}
 		},
 		onSubmit: async (submitted) => {
+			if (!writesNetwork(project, name)) return;
 			if (onPage?.draft !== undefined) {
 				const picked = methods.find(
 					(each) => each.name === submitted.value.method,
@@ -618,12 +625,30 @@ function OptionsForm({
 			post.savedFirst = !nothingSaved;
 		}
 		try {
-			const run = await createRun(project, name, data, {
-				headers: {
-					"Idempotency-Key": post.key,
-					"If-Match": `"${solving}"`,
-				},
-			});
+			// The reads above can outlast this tab's lock, or its stay on the network.
+			const run = await holdHandover(
+				project,
+				name,
+				async () =>
+					writesNetwork(project, name)
+						? createRun(project, name, data, {
+								headers: {
+									"Idempotency-Key": post.key,
+									"If-Match": `"${solving}"`,
+								},
+							})
+						: undefined,
+				false,
+			);
+			if (run === undefined) {
+				const why = writeRefusal(project, name);
+				setAlert(
+					nothingSaved
+						? why
+						: t`The version was saved, but the solve was not started. ${why}`,
+				);
+				return;
+			}
 			post.key = crypto.randomUUID();
 			post.unconfirmed = false;
 			await started(run);
@@ -761,7 +786,7 @@ function OptionsForm({
 
 	const values = useStore(form.store, (state) => state.values);
 	const submitting = useStore(form.store, (state) => state.isSubmitting);
-	const locked = submitting || saveFirst?.busy === true;
+	const locked = submitting || saveFirst?.busy === true || !writes;
 	const onSubmittingChange = saveFirst?.onSubmittingChange;
 	useEffect(() => {
 		onSubmittingChange?.(submitting);
@@ -818,6 +843,7 @@ function OptionsForm({
 	// A POST left unanswered: Solve claims its run, which may be the repeat's.
 	const recovering = post.unconfirmed === true;
 	const cannotSolve =
+		!writes ||
 		overtaken ||
 		draft?.stale === true ||
 		draft?.unsavable === true ||
@@ -898,15 +924,14 @@ function OptionsForm({
 	const blockedReason = (option: SolveOption) => {
 		const blocked = blockingCondition(option, options, values.params);
 		if (blocked === undefined) return undefined;
-		const name =
-			options.find((each) => each.name === blocked.option)?.label ??
-			blocked.option;
+		const blocking = options.find((each) => each.name === blocked.option);
+		const name = blocking?.label ?? blocked.option;
 		const [first, second, ...others] = blocked.values.map((each) =>
 			typeof each === "boolean"
 				? each
 					? t`on`
 					: t`off`
-				: valueLabel(String(each)),
+				: valueLabelOf(blocking, String(each)),
 		);
 		if (second === undefined) return t`Applies only when ${name} is ${first}.`;
 		if (others.length === 0)

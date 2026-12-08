@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { memo, useId, useMemo, useRef } from "react";
+import { type CSSProperties, memo, useId, useMemo, useRef } from "react";
 import { finiteSum as sum } from "@/components/chart/range";
 import { entryId, useChartStore } from "@/components/chart/store";
 import type { ChartEntry } from "@/components/chart/types";
@@ -12,6 +12,7 @@ export const ChartLegend = memo(function ChartLegend({
 	pie,
 	maxHeight,
 	dashes,
+	whole = false,
 }: {
 	entries: readonly ChartEntry[];
 	pie: boolean;
@@ -19,6 +20,11 @@ export const ChartLegend = memo(function ChartLegend({
 	maxHeight?: number;
 	/** Whether a dashed entry's swatch is a dash: true where its line is drawn dashed. */
 	dashes: boolean;
+	/**
+	 * Every entry shows, wrapped, with no scroll of its own, except a pie's beside its
+	 * plot, which scrolls past `maxHeight` so it never sets the card's height.
+	 */
+	whole?: boolean;
 }) {
 	const { t, i18n } = useLingui();
 	const shareId = useId();
@@ -47,14 +53,26 @@ export const ChartLegend = memo(function ChartLegend({
 			.map(({ total }) => Math.max(0, total)),
 	);
 
+	const anyHidden = ids.some((id) => hidden.has(id));
+
 	const isOnly = (id: string) =>
 		!hidden.has(id) && ids.every((other) => other === id || hidden.has(other));
 
 	return (
 		<div className="flex min-h-0 flex-col">
 			<ScrollArea
-				className={cn("flex min-h-0 flex-col", !pie && "max-h-18")}
-				style={pie ? { maxHeight } : undefined}
+				className={cn(
+					"flex min-h-0 flex-col",
+					!pie && !whole && "max-h-18",
+					pie && whole && "@lg/pie:max-h-(--legend-height)",
+				)}
+				style={
+					pie
+						? whole
+							? ({ "--legend-height": `${maxHeight}px` } as CSSProperties)
+							: { maxHeight }
+						: undefined
+				}
 			>
 				<div
 					className={cn(
@@ -76,6 +94,7 @@ export const ChartLegend = memo(function ChartLegend({
 								className={cn(
 									"font-normal",
 									pie && "w-full min-w-0 justify-start",
+									whole && "h-auto min-h-6 whitespace-normal text-start",
 								)}
 								onClick={(event) =>
 									event.altKey
@@ -137,7 +156,7 @@ export const ChartLegend = memo(function ChartLegend({
 								<span
 									data-export-text
 									className={cn(
-										"truncate",
+										whole ? "min-w-0 break-words" : "truncate",
 										!shown && "text-muted-foreground line-through",
 									)}
 								>
@@ -159,18 +178,22 @@ export const ChartLegend = memo(function ChartLegend({
 							</Button>
 						);
 					})}
+					{/* Always drawn, so the legend keeps its height when it shows. */}
+					<Button
+						variant="ghost"
+						size="xs"
+						inert={!anyHidden}
+						aria-hidden={!anyHidden}
+						className={cn(
+							!anyHidden && "invisible",
+							pie && "justify-self-start",
+						)}
+						onClick={showAll}
+					>
+						{t`Show all`}
+					</Button>
 				</div>
 			</ScrollArea>
-			{sorted.some(({ entry }) => hidden.has(entryId(entry))) && (
-				<Button
-					variant="ghost"
-					size="xs"
-					className="self-start"
-					onClick={showAll}
-				>
-					{t`Show all`}
-				</Button>
-			)}
 		</div>
 	);
 });

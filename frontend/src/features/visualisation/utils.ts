@@ -1,6 +1,6 @@
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
-import { calledFunctions } from "@tz-ps-conductor/sdk/expressions/calls";
+import { calledFunctions as parseCalls } from "@tz-ps-conductor/sdk/expressions/calls";
 import {
 	checkDerived,
 	type Shape,
@@ -11,7 +11,7 @@ import {
 	resolveAlias,
 } from "@tz-ps-conductor/sdk/expressions/functions";
 import { highlight } from "@tz-ps-conductor/sdk/expressions/highlight";
-import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
+import { namedReferences as parseReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import type {
 	ComponentBody,
 	ComponentTypeDescription,
@@ -26,37 +26,46 @@ import type {
 	ValueQueryAggregate,
 	ValueQueryLimits,
 } from "@tz-ps-conductor/sdk/generated/model";
-import Papa from "papaparse";
 import {
 	bucketStarts,
 	type ChartEntry,
 	type ChartProps,
 	type ChartWindow,
 	entryColours,
-	parseLabel,
+	PART_OF_WHOLE,
 	type Resolution,
 	STACKED,
 } from "@/components/chart";
-import { guardFormula } from "@/components/data-grid/formula-guard";
-import {
-	isOffered,
-	measureLabel,
-} from "@/features/components/use-statistic-fields";
 import { familyMember } from "@/features/components/utils";
 import { calmColour, cssColour } from "@/features/networks/utils";
-import {
-	DEFAULT_CHARTS,
-	FACET_LIMIT,
-	FORMULA_NAMES,
-	PRESET_TITLES,
-	X_LIMIT,
-} from "@/features/visualisation/constants";
+import { isOffered, measureLabel } from "@/features/statistics/utils";
+import type { ChartPreset } from "@/features/visualisation/cards";
+import { FACET_LIMIT, X_LIMIT } from "@/features/visualisation/constants";
 import {
 	type ChartFilter,
 	type FilterWords,
 	filterTitle,
 	valueFilter,
 } from "@/features/visualisation/filters";
+import type { ChartCardCols } from "@/features/visualisation/model";
+
+// Every card checks and captions its formula on every render, and a dashboard draws every
+// card again on each change: each formula is parsed once.
+// shortcut: a formula typed letter by letter adds one entry per letter, so the cache
+// empties at 500; make it least-recently-used if typing ever evicts the dashboard's.
+const PARSED_LIMIT = 500;
+function parsedOnce<T>(parse: (expression: string) => T) {
+	const held = new Map<string, T>();
+	return (expression: string): T => {
+		if (held.has(expression)) return held.get(expression) as T;
+		if (held.size >= PARSED_LIMIT) held.clear();
+		const parsed = parse(expression);
+		held.set(expression, parsed);
+		return parsed;
+	};
+}
+const namedReferences = parsedOnce(parseReferences);
+const calledFunctions = parsedOnce(parseCalls);
 
 export interface Formula {
 	// Which Value list entry it is: two entries can share an expression.
@@ -85,7 +94,8 @@ export interface ChartSettings {
 	aggregate: ChartAggregate;
 	resolution: Resolution;
 	type: ChartProps["type"];
-	width: "full" | "half";
+	cols: ChartCardCols;
+	rows: number;
 	xLimit: "largest" | "all";
 	filter: ChartFilter;
 }
@@ -95,11 +105,12 @@ export function valueQuery(
 	framework: string,
 	time?: TimeWindow,
 	panels = FACET_LIMIT,
+	groups = X_LIMIT,
 ): ValueQuery {
 	const { x, colour, facet, aggregate, value, type, xLimit } = settings;
 	const limits: ValueQueryLimits = {};
 	if (x !== "time" && x !== "" && xLimit !== "all")
-		limits[x] = { count: X_LIMIT };
+		limits[x] = { count: groups };
 	if (facet !== null) limits[facet] = { count: panels };
 	const filter = valueFilter(settings, framework);
 	return {
@@ -183,23 +194,32 @@ export function limitTexts(i18n: I18n, keys: readonly GroupKey[]): string[] {
 		});
 }
 
+type Looks = ReadonlyMap<string, { label?: string; colour?: string }>;
+
+/** Each group key whose values have a label or a colour of their own, with those. */
+export type LooksByKey = ReadonlyMap<string, Looks>;
+
+export function lookOf(color: unknown, label: unknown) {
+	const colour = cssColour(color);
+	return {
+		label: typeof label === "string" && label !== "" ? label : undefined,
+		colour: colour === undefined ? undefined : calmColour(colour),
+	};
+}
+
 export function carrierLooks(
 	carriers: readonly ComponentBody[],
 ): Map<string, { label?: string; colour?: string }> {
 	return new Map(
-		carriers.map((carrier) => {
-			const colour = cssColour(carrier.color);
-			const label = carrier.nice_name;
-			return [
-				carrier.name,
-				{
-					label: typeof label === "string" && label !== "" ? label : undefined,
-					colour: colour === undefined ? undefined : calmColour(colour),
-				},
-			];
-		}),
+		carriers.map((carrier) => [
+			carrier.name,
+			lookOf(carrier.color, carrier.nice_name),
+		]),
 	);
 }
+
+export const byCarrier = (carriers: Looks): LooksByKey =>
+	new Map([["carrier", carriers]]);
 
 /** The resolution an answer's buckets are at; as modelled for one point per snapshot. */
 export function answeredResolution(
@@ -266,17 +286,15 @@ function keyRoles(answer: GroupedValues, settings: ChartSettings) {
 }
 
 // The legend toggles entries by label, so a label two groups share names its group.
-function groupLabels(
+/** A grouping's values as a chart labels them: by their own label, no value as "—". */
+export function groupLabels(
 	i18n: I18n,
 	key: GroupKey,
-	carriers: ReadonlyMap<string, { label?: string; colour?: string }>,
+	looks: LooksByKey,
 ): string[] {
 	const other = i18n._(msg`Other`);
 	const labels = key.values.map((value) =>
-		value === null
-			? "—"
-			: ((key.by === "carrier" ? carriers.get(value)?.label : undefined) ??
-				value),
+		value === null ? "—" : (looks.get(key.by)?.get(value)?.label ?? value),
 	);
 	const counts = new Map<string, number>();
 	for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
@@ -309,14 +327,15 @@ const BARS = new Set<ChartSettings["type"]>([
 
 /**
  * The route's answer as the chart system's props: the only place that knows which key
- * is the x axis, which the colour and which the panel. A pie's slices are its x axis.
+ * is the x axis, which the colour and which the panel. A pie's slices, or a treemap's
+ * tiles, are its x axis.
  */
 export function chartView(
 	i18n: I18n,
 	given: GroupedValues,
 	settings: ChartSettings,
 	period: readonly string[],
-	carriers: ReadonlyMap<string, { label?: string; colour?: string }>,
+	looks: LooksByKey,
 ): ChartView {
 	const answer = laidOut(given, settings);
 	const overTime = settings.x === "time";
@@ -326,14 +345,14 @@ export function chartView(
 		facet: facetKey,
 		index: groupIndex,
 	} = keyRoles(answer, settings);
-	const labelsOf = (key: GroupKey) => groupLabels(i18n, key, carriers);
+	const labelsOf = (key: GroupKey) => groupLabels(i18n, key, looks);
 	const coloursOf = (key: GroupKey | undefined) => {
 		const count = key ? key.values.length + (key.has_other ? 1 : 0) : 1;
 		const palette = entryColours(count, key?.has_other ?? false);
 		return palette.map(
 			(colour, index) =>
-				(key?.by === "carrier" && index < key.values.length
-					? carriers.get(key.values[index] ?? "")?.colour
+				(key && index < key.values.length
+					? looks.get(key.by)?.get(key.values[index] ?? "")?.colour
 					: undefined) ?? colour,
 		);
 	};
@@ -364,7 +383,7 @@ export function chartView(
 				drawn(series.negative?.[index]);
 		});
 
-	if (settings.type === "pie" && along) {
+	if (PART_OF_WHOLE.has(settings.type) && along) {
 		const labels = labelsOf(along);
 		const colours = coloursOf(along);
 		const values = numbers(answer.series[0]?.values ?? [], labels.length);
@@ -388,10 +407,11 @@ export function chartView(
 
 	const entryLabels = colourKey ? labelsOf(colourKey) : [""];
 	const colours = coloursOf(colourKey);
-	// With no colour key, each bar along a carrier axis takes its carrier's colour.
-	const carrierColours =
-		!colourKey && along?.by === "carrier" && BARS.has(settings.type)
-			? along.values.map((value) => carriers.get(value ?? "")?.colour)
+	// With no colour key, each bar takes its own group's colour, where its key gives one.
+	const alongLooks = along && looks.get(along.by);
+	const ownColours =
+		!colourKey && alongLooks && BARS.has(settings.type)
+			? along.values.map((value) => alongLooks.get(value ?? "")?.colour)
 			: undefined;
 	const panelLabels = facetKey ? labelsOf(facetKey) : [""];
 	const panels = panelLabels.map(() => new Map<number, ChartEntry>());
@@ -405,8 +425,8 @@ export function chartView(
 		const entry: ChartEntry = {
 			label: entryLabels[colour] ?? "",
 			colour: colours[colour] ?? "",
-			...(carrierColours && {
-				colours: carrierColours.map((each) => each ?? colours[colour] ?? ""),
+			...(ownColours && {
+				colours: ownColours.map((each) => each ?? colours[colour] ?? ""),
 			}),
 			values: series.negative
 				? values
@@ -484,6 +504,7 @@ export function dataTable(
 ): DataTable {
 	const answer = laidOut(given, settings);
 	const { along, colour, facet, index } = keyRoles(answer, settings);
+	const looks = byCarrier(carriers);
 	const time = answer.time;
 	const starts = time?.starts;
 	const end = window ? window.offset + window.length : Infinity;
@@ -496,12 +517,12 @@ export function dataTable(
 					? [{ at, name: period[start] ?? String(start) }]
 					: [],
 			)
-		: (along ? groupLabels(i18n, along, carriers) : [""]).map((name, at) => ({
+		: (along ? groupLabels(i18n, along, looks) : [""]).map((name, at) => ({
 				at,
 				name,
 			}));
-	const colourLabels = colour ? groupLabels(i18n, colour, carriers) : [""];
-	const facetLabels = facet ? groupLabels(i18n, facet, carriers) : [""];
+	const colourLabels = colour ? groupLabels(i18n, colour, looks) : [""];
+	const facetLabels = facet ? groupLabels(i18n, facet, looks) : [""];
 	const cells = new Map<string, (number | null)[]>();
 	for (const series of answer.series)
 		cells.set(
@@ -590,6 +611,28 @@ function readsKnown(
 /** Whether a formula was written in the formula panel rather than picked from a list. */
 export const authored = (formula: Formula) => formula.id.startsWith("formula:");
 
+/** The statistic picked, unless it was edited since the card saved it: the card's own formula is then the one to read. */
+export const currentChoice = (
+	picked: ValueChoice | undefined,
+	value: Formula | null,
+) => (picked?.formula.expression === value?.expression ? picked : undefined);
+
+/** A formula written in the formula panel, named by its text where it is given no name. */
+export function writtenFormula(
+	expression: string,
+	named: string,
+	unit = "",
+): Formula {
+	// Line breaks only: spaces inside a quoted name tell components apart.
+	const text = expression.replace(/\s*\n\s*/g, " ").trim();
+	return {
+		id: `formula:${text}`,
+		name: named.trim() || text,
+		expression,
+		unit: unit.trim() || null,
+	};
+}
+
 /**
  * The charts a version can draw: each needs results when it reads them, and every
  * attribute and measure it reads in the registry, and a solve for any grouping only a
@@ -636,40 +679,45 @@ const OPTIONS = [
 	"type",
 ] as const;
 
-/** A formula's name in the reader's language; a measure's and a preset's are the app's own words. */
+/** A formula's name in the reader's language; a measure's is the app's own words. */
 export function nameOf(i18n: I18n, formula: Formula): string {
-	if (formula.id.startsWith("measure:"))
-		return measureLabel(i18n, formula.expression.split("(")[0] ?? "");
-	const own = FORMULA_NAMES.get(formula.id);
-	return own ? i18n._(own) : formula.name;
+	return formula.id.startsWith("measure:")
+		? measureLabel(i18n, formula.expression.split("(")[0] ?? "")
+		: formula.name;
 }
 
-/** Whether a default chart's options differ from its preset's; its window does not count. */
-export function isCustomised(settings: ChartSettings): boolean {
-	const preset = DEFAULT_CHARTS.find(({ id }) => id === settings.preset);
+/** Whether a preset chart's options differ from its preset's; its window does not count. */
+export function isCustomised(
+	settings: ChartSettings,
+	presets: readonly ChartPreset[],
+): boolean {
+	const preset = presets.find(({ id }) => id === settings.preset);
 	if (preset === undefined) return false;
 	return (
-		settings.value?.id !== preset.value.id ||
+		settings.value?.id !== preset.value?.id ||
 		OPTIONS.some((option) => settings[option] !== preset[option])
 	);
 }
 
 /**
- * Whether Reset to preset changes a default chart: its options, its long x axis, or its
+ * Whether Reset to preset changes a preset chart: its options, its long x axis, or its
  * filter rows.
  */
-export function canReset(settings: ChartSettings): boolean {
-	const preset = DEFAULT_CHARTS.find(({ id }) => id === settings.preset);
+export function canReset(
+	settings: ChartSettings,
+	presets: readonly ChartPreset[],
+): boolean {
+	const preset = presets.find(({ id }) => id === settings.preset);
 	return (
 		preset !== undefined &&
-		(isCustomised(settings) ||
+		(isCustomised(settings, presets) ||
 			settings.xLimit !== preset.xLimit ||
 			settings.filter.conditions.length > 0)
 	);
 }
 
 /**
- * A card's title: a default chart's own until it is customised, then written from the
+ * A card's title: a preset chart's own until it is customised, then written from the
  * options; then a clause for each filter row applied.
  *
  * @example titleOf(i18n, dispatchPerBus, words) // "p over time, coloured by carrier, per bus"
@@ -679,12 +727,21 @@ export function titleOf(
 	settings: ChartSettings,
 	words: FilterWords,
 ): string {
-	return filterTitle(i18n, baseTitle(i18n, settings), settings, words);
+	return filterTitle(
+		i18n,
+		baseTitle(i18n, settings, words.presets),
+		settings,
+		words,
+	);
 }
 
-function baseTitle(i18n: I18n, settings: ChartSettings) {
-	const own = settings.preset && PRESET_TITLES.get(settings.preset);
-	if (own && !isCustomised(settings)) return i18n._(own);
+function baseTitle(
+	i18n: I18n,
+	settings: ChartSettings,
+	presets: readonly ChartPreset[],
+) {
+	const own = presets.find(({ id }) => id === settings.preset)?.title;
+	if (own && !isCustomised(settings, presets)) return own;
 	if (settings.value === null) return i18n._(msg`New chart`);
 	const words = (key: string) =>
 		key === "component_type"
@@ -771,17 +828,20 @@ export function readsResults(
 	);
 }
 
-/** The component types a formula's references name, once each; none it cannot tell. */
-export function typesRead(expression: string): string[] {
+/** The measures a formula calls with no type, such as `congestion_rent()`. */
+export function unscopedMeasures(expression: string): string[] {
 	const language = new Set(listLanguageFunctions());
-	// A measure called with no type, such as congestion_rent(), reads types only an
-	// answer names.
-	const unscoped = calledFunctions(expression).some(
+	return calledFunctions(expression).filter(
 		(name) =>
 			!language.has(resolveAlias(name)) &&
 			new RegExp(`(^|[^\\w.])${name}\\s*\\(\\s*\\)`).test(expression),
 	);
-	return unscoped
+}
+
+/** The component types a formula's references name, once each; none it cannot tell. */
+export function typesRead(expression: string): string[] {
+	// A measure called with no type reads types only an answer names.
+	return unscopedMeasures(expression).length > 0
 		? []
 		: [...new Set(namedReferences(expression).map(({ type }) => type.name))];
 }
@@ -851,7 +911,7 @@ export function formulaChoice(
 
 /**
  * The Value list of a component type: its numeric attributes under their groups, then
- * its measures, the Calculated presets and the network's custom statistics. What only a
+ * its measures, the formulas of `presets` and the network's custom statistics. What only a
  * solve writes is offered only when `solved`; `measures` are those the server keeps.
  */
 export function valueChoices(
@@ -863,6 +923,7 @@ export function valueChoices(
 	builtIns: ReadonlySet<string>,
 	custom: readonly DerivedValue[],
 	solved: boolean,
+	presets: readonly ChartPreset[],
 ): ValueGroup[] {
 	const fields =
 		descriptions.find(({ component_type }) => component_type === type)
@@ -937,12 +998,14 @@ export function valueChoices(
 			? [{ ...choice, label, result }]
 			: [];
 	};
-	const presets = DEFAULT_CHARTS.filter(
-		({ componentType, value }) =>
-			componentType === type &&
-			plainAttribute(value.expression) === undefined &&
-			!listed.has(value.expression),
-	).flatMap(({ value, result }) => checked(nameOf(i18n, value), value, result));
+	const calculated = presets.flatMap(({ componentType, value, result }) =>
+		value !== null &&
+		componentType === type &&
+		plainAttribute(value.expression) === undefined &&
+		!listed.has(value.expression)
+			? checked(nameOf(i18n, value), value, result)
+			: [],
+	);
 	const statistics = custom.flatMap((statistic) =>
 		checked(
 			statistic.name,
@@ -958,7 +1021,7 @@ export function valueChoices(
 	return [
 		...attributes,
 		{ value: i18n._(msg`Statistics`), items: offered },
-		{ value: i18n._(msg`Calculated`), items: presets },
+		{ value: i18n._(msg`Calculated`), items: calculated },
 		{ value: i18n._(msg`Custom statistics`), items: statistics },
 	].filter(({ items }) => items.length > 0);
 }
@@ -1025,23 +1088,6 @@ export function groupingsOf(
 	];
 }
 
-/** The Show data table as CSV: values unformatted, times in ISO 8601. */
-export function dataCsv(table: DataTable, overTime: boolean): string {
-	const iso = (label: string) =>
-		parseLabel(label) === undefined ? label : label.replace(" ", "T");
-	return Papa.unparse({
-		fields: table.columns.map(guardFormula),
-		data: table.rows.map(({ labels, values }) => [
-			...labels.map((label, index) =>
-				guardFormula(
-					overTime && index === labels.length - 1 ? iso(label) : label,
-				),
-			),
-			...values,
-		]),
-	});
-}
-
 export function exportName(
 	network: string,
 	title: string,
@@ -1051,4 +1097,38 @@ export function exportName(
 		.map((part) => String(part).padStart(2, "0"))
 		.join("-");
 	return `${network} - ${title} - ${date}`.replace(/[\\/:*?"<>|\p{Cc}]/gu, "");
+}
+
+/**
+ * A Markdown card's name: the text of its first heading, else of its first non-blank
+ * line, without its Markdown and cut to 80 characters.
+ * @example markdownName("Intro\n\n## **Key** findings") // "Key findings"
+ */
+export function markdownName(markdown: string) {
+	const lines = markdown.split("\n").filter((line) => line.trim() !== "");
+	const line =
+		lines.find((each) => /^\s{0,3}#{1,6}\s/.test(each)) ?? lines[0] ?? "";
+	const text = line
+		.replace(/^\s*(#{1,6}\s+|>\s*|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)/, "")
+		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+		.replace(/(\*\*|__|~~|\*|_|`)(.+?)\1/g, "$2")
+		.replace(/\\(.)/g, "$1")
+		.trim();
+	return [...text].length > 80 ? `${[...text].slice(0, 79).join("")}…` : text;
+}
+
+/**
+ * Where tab `id` shows the drop line while `dragged` would land at `at`: on the tab before
+ * that place, at its end, or on the one after it when the place is the first.
+ */
+export function dropLineSide(
+	ids: readonly string[],
+	dragged: { id: string; at: number } | undefined,
+	id: string,
+): "start" | "end" | undefined {
+	if (dragged === undefined) return undefined;
+	const others = ids.filter((each) => each !== dragged.id);
+	const before = others[dragged.at - 1];
+	if (before !== undefined) return id === before ? "end" : undefined;
+	return id === others[dragged.at] ? "start" : undefined;
 }

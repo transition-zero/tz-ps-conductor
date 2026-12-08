@@ -7,7 +7,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
 
-import httpx
+import httpx2
 from tz_ps_datawarehouse import (
     DurableRunStore,
     Persistence,
@@ -24,18 +24,18 @@ LIVE_STATUSES = ("queued", "running")
 
 
 @contextmanager
-def build_client(server: ConductorServer) -> Iterator[httpx.Client]:
+def build_client(server: ConductorServer) -> Iterator[httpx2.Client]:
     with build_server_client(f"{server.url}api") as client:
         yield client
 
 
-def post(client: httpx.Client, path: str, body: Mapping[str, Any]) -> Any:
+def post(client: httpx2.Client, path: str, body: Mapping[str, Any]) -> Any:
     answered = client.post(path, json=dict(body))
     assert answered.status_code in (200, 201, 202), answered.text
     return answered.json()
 
 
-def start_run(client: httpx.Client, project: str, workflow: str, network: str) -> str:
+def start_run(client: httpx2.Client, project: str, workflow: str, network: str) -> str:
     started = post(
         client,
         f"/projects/{project}/workflows/{workflow}/runs",
@@ -45,20 +45,20 @@ def start_run(client: httpx.Client, project: str, workflow: str, network: str) -
     return run_id
 
 
-def read_steps(client: httpx.Client, run_id: str) -> dict[str, dict[str, Any]]:
+def read_steps(client: httpx2.Client, run_id: str) -> dict[str, dict[str, Any]]:
     answered = client.get(f"/workflow-runs/{run_id}/steps", params={"limit": 200})
     assert answered.status_code == 200, answered.text
     return {step["step_key"]: step for step in answered.json()["items"]}
 
 
-def read_status(client: httpx.Client, run_id: str) -> str:
+def read_status(client: httpx2.Client, run_id: str) -> str:
     answered = client.get(f"/workflow-runs/{run_id}")
     assert answered.status_code == 200, answered.text
     status: str = answered.json()["status"]
     return status
 
 
-def count_runs(client: httpx.Client) -> int:
+def count_runs(client: httpx2.Client) -> int:
     answered = client.get("/runs", params={"limit": 200})
     assert answered.status_code == 200, answered.text
     return int(answered.json()["total"])

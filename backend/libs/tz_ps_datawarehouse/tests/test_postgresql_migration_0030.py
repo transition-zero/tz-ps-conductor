@@ -1,13 +1,13 @@
-"""Revision 0030 keeps the earlier run of a run from a step, and the run that a reused row
-reads, on PostgreSQL, as 0035 does on SQLite."""
+"""Revision 0030 keeps the step key that a workflow run stops after on PostgreSQL, as
+0034 does on SQLite."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from datetime import UTC, datetime
 from typing import Any
 
+import pytest
 from alembic import command
 from sqlalchemy import Connection, text
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
@@ -15,29 +15,22 @@ from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_workflow_run_store
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_migration_config
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
-from tz_ps_models import StepRecord, StepStatus, WorkflowRunRequest
+from tz_ps_models import WorkflowRunRequest
 
-_REVISION_BEFORE_THE_REUSE = "0029"
+_REVISION_BEFORE_THE_STOP = "0029"
 
 _RUN = "workflow-run-before"
 
-_FROM_A_STEP = "workflow-run-from-a-step"
-
-_STARTED = datetime(2020, 1, 1, tzinfo=UTC)
+_STOPPED = "workflow-run-stopped"
 
 _INSERT_WORKFLOW_RUN = (
     "INSERT INTO workflow_runs (run_id, code_hash, values_json, steps_json, solve_params_json, "
-    "status, created_at) VALUES (:run_id, 'abc', '{}', '[]', '{}', 'running', :started_at)"
+    "status, created_at) VALUES (:run_id, 'abc', '{}', '[]', '{}', 'running', now())"
 )
 
-_INSERT_STEP = (
-    "INSERT INTO workflow_steps (run_id, step_key, status, started_at) "
-    "VALUES (:run_id, 'years/1', 'running', :started_at)"
-)
-
-_SELECT_REUSE_COLUMNS = (
-    "SELECT column_name FROM information_schema.columns WHERE column_name IN "
-    "('from_run_id', 'from_step_key', 'reused_from_run_id')"
+_SELECT_STOP_COLUMN = (
+    "SELECT column_name FROM information_schema.columns WHERE table_name = 'workflow_runs' "
+    "AND column_name = 'up_to_step_key'"
 )
 
 
@@ -53,24 +46,22 @@ def _run_on_a_connection(url: str, work: Callable[[AsyncConnection], Any]) -> No
     asyncio.run(run())
 
 
-def _upgrade_to_the_revision_before_the_reuse(connection: Connection) -> None:
+def _upgrade_to_the_revision_before_the_stop(connection: Connection) -> None:
     configuration = build_migration_config()
     configuration.attributes["connection"] = connection
-    command.upgrade(configuration, _REVISION_BEFORE_THE_REUSE)
+    command.upgrade(configuration, _REVISION_BEFORE_THE_STOP)
 
 
-def _downgrade_to_the_revision_before_the_reuse(connection: Connection) -> None:
+def _downgrade_to_the_revision_before_the_stop(connection: Connection) -> None:
     configuration = build_migration_config()
     configuration.attributes["connection"] = connection
-    command.downgrade(configuration, _REVISION_BEFORE_THE_REUSE)
+    command.downgrade(configuration, _REVISION_BEFORE_THE_STOP)
 
 
-def _insert_run_and_step_at_0009(url: str) -> None:
+def _insert_workflow_run_before_the_stop(url: str) -> None:
     async def insert(connection: AsyncConnection) -> None:
-        await connection.run_sync(_upgrade_to_the_revision_before_the_reuse)
-        rows = {"run_id": _RUN, "started_at": _STARTED}
-        await connection.execute(text(_INSERT_WORKFLOW_RUN), rows)
-        await connection.execute(text(_INSERT_STEP), rows)
+        await connection.run_sync(_upgrade_to_the_revision_before_the_stop)
+        await connection.execute(text(_INSERT_WORKFLOW_RUN), {"run_id": _RUN})
 
     _run_on_a_connection(url, insert)
 
@@ -81,55 +72,60 @@ def _build_storage(url: str) -> StorageConfig:
     )
 
 
-def test_a_run_and_a_step_from_before_the_reuse_read_back_with_no_earlier_run(
-    postgresql_url: str,
-) -> None:
+def test_a_run_from_before_the_stop_reads_back_with_no_stop(postgresql_url: str) -> None:
     # Arrange
-    _insert_run_and_step_at_0009(postgresql_url)
+    _insert_workflow_run_before_the_stop(postgresql_url)
 
     # Act
     store = build_workflow_run_store(_build_storage(postgresql_url))
 
     # Assert
-    request = store.get(_RUN).request
-    assert (request.from_run_id, request.from_step_key) == (None, None)
-    assert store.list_steps(_RUN) == [
-        StepRecord(step_key="years/1", status=StepStatus.RUNNING, started_at=_STARTED)
-    ]
+    assert store.get(_RUN).request.up_to_step_key is None
 
 
-def test_the_downgrade_removes_the_reuse_and_keeps_the_runs_and_the_steps(
+def test_the_downgrade_removes_the_stop_and_keeps_the_workflow_runs(
     postgresql_url: str, read_postgresql: Callable[..., list[Any]]
 ) -> None:
     # Arrange
-    _insert_run_and_step_at_0009(postgresql_url)
-    store = build_workflow_run_store(_build_storage(postgresql_url))
-    request = WorkflowRunRequest(
-        code_hash="abc", values={}, from_run_id=_RUN, from_step_key="years/2"
+    _insert_workflow_run_before_the_stop(postgresql_url)
+    stopped = WorkflowRunRequest(code_hash="abc", values={}, up_to_step_key="years/7")
+    build_workflow_run_store(_build_storage(postgresql_url)).create(
+        _STOPPED, stopped, executor_id="e-1"
     )
-    store.create(_FROM_A_STEP, request, executor_id="e-1")
-    reused = StepRecord(
-        step_key="years/1",
-        status=StepStatus.REUSED,
-        started_at=_STARTED,
-        finished_at=_STARTED,
-        reused_from_run_id=_RUN,
-    )
-    store.record_steps(_FROM_A_STEP, [reused])
 
     # Act
     _run_on_a_connection(
         postgresql_url,
-        lambda connection: connection.run_sync(_downgrade_to_the_revision_before_the_reuse),
+        lambda connection: connection.run_sync(_downgrade_to_the_revision_before_the_stop),
     )
 
     # Assert
-    assert read_postgresql(postgresql_url, _SELECT_REUSE_COLUMNS) == []
+    assert read_postgresql(postgresql_url, _SELECT_STOP_COLUMN) == []
     assert read_postgresql(postgresql_url, "SELECT run_id FROM workflow_runs ORDER BY run_id") == [
         (_RUN,),
-        (_FROM_A_STEP,),
+        (_STOPPED,),
     ]
-    assert read_postgresql(postgresql_url, "SELECT run_id FROM workflow_steps ORDER BY run_id") == [
-        (_RUN,),
-        (_FROM_A_STEP,),
-    ]
+
+
+def test_the_downgrade_refuses_while_a_run_is_stopped(postgresql_url: str) -> None:
+    # Arrange
+    _insert_workflow_run_before_the_stop(postgresql_url)
+    stopped = WorkflowRunRequest(code_hash="abc", values={}, up_to_step_key="years/7")
+    build_workflow_run_store(_build_storage(postgresql_url)).create(
+        _STOPPED, stopped, executor_id="e-1"
+    )
+    _run_on_a_connection(postgresql_url, _mark_the_run_stopped)
+
+    # Act, Assert
+    with pytest.raises(NotImplementedError, match="while a run or a step is stopped"):
+        _run_on_a_connection(
+            postgresql_url,
+            lambda connection: connection.run_sync(_downgrade_to_the_revision_before_the_stop),
+        )
+
+
+async def _mark_the_run_stopped(connection: AsyncConnection) -> None:
+    await connection.execute(
+        text("UPDATE workflow_runs SET status = 'stopped' WHERE run_id = :run_id"),
+        {"run_id": _STOPPED},
+    )

@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Final
 
-import httpx
+import httpx2
 import pytest
 import tz_ps_pypsa
 from tz_ps_models import StepStatus
@@ -50,7 +50,7 @@ _YEAR_THAT_IS_STOPPED: Final = 5
 _EARLIER_YEARS: Final = (1, 2, 3, 4)
 
 
-def _create_the_ten_year_network(client: httpx.Client) -> None:
+def _create_the_ten_year_network(client: httpx2.Client) -> None:
     """The network `save_ten_year_network` builds, written over HTTP, because this test owns
     no process that could build it in Python."""
     post(client, "/projects", {"name": _PROJECT})
@@ -84,7 +84,7 @@ def _create_the_ten_year_network(client: httpx.Client) -> None:
     )
 
 
-def _store_the_workflow(client: httpx.Client) -> None:
+def _store_the_workflow(client: httpx2.Client) -> None:
     post(
         client,
         f"/projects/{_PROJECT}/workflows",

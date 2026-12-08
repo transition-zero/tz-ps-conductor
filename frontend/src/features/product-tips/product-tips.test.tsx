@@ -1,7 +1,6 @@
 import { getGetProjectMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
-import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import { renderWithRouter, waitFor } from "@/test/render";
+import { act, renderWithRouter, waitFor } from "@/test/render";
 import { server } from "@/test/server";
 import type { DesktopProductTips } from "./desktop-bridge";
 import { loadUserpilot } from "./userpilot";
@@ -25,7 +24,10 @@ function inDesktopApp(token: string | undefined) {
 		stop,
 	};
 	window.desktop = { productTips };
-	return { tell: (next: string | undefined) => act(() => tell(next)), stop };
+	return {
+		tell: (next: string | undefined) => act(async () => tell(next)),
+		stop,
+	};
 }
 
 // As the real loader: `initialized` is -1 until the SDK starts, and `reload` records no
@@ -71,7 +73,7 @@ test("starts Userpilot anonymously, without autocapture, and tells it each page'
 	// Act
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const userpilot = await startSdk();
-	await act(() => router.navigate(IBERIA));
+	await act(async () => router.navigate(IBERIA));
 
 	// Assert
 	expect(window.userpilotSettings).toEqual({
@@ -102,7 +104,7 @@ test.each([
 		expect(sdkScripts()).toHaveLength(0);
 
 		// Act
-		await act(() => router.navigate({ to: "/projects" }));
+		await act(async () => router.navigate({ to: "/projects" }));
 		const userpilot = await startSdk();
 
 		// Assert
@@ -133,7 +135,7 @@ test.each([
 
 		// Act
 		userpilot.initialized = 1;
-		await act(() => moved);
+		await act(async () => moved);
 
 		// Assert
 		expect(window.location.pathname + window.location.search).toBe(href);
@@ -146,13 +148,13 @@ test("Userpilot records one view per pattern, so a move between two pages of one
 	inDesktopApp("NX-test");
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const userpilot = await startSdk();
-	await act(() => router.navigate(IBERIA));
+	await act(async () => router.navigate(IBERIA));
 	await waitFor(() =>
 		expect(userpilot.views).toEqual(["/", "/projects/$project"]),
 	);
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({ ...IBERIA, params: { project: "Baltic 2040" } }),
 	);
 
@@ -166,11 +168,13 @@ test("a move that changes only the search text records no view", async () => {
 	inDesktopApp("NX-test");
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const userpilot = await startSdk();
-	await act(() => router.navigate(IBERIA));
+	await act(async () => router.navigate(IBERIA));
 	await waitFor(() => expect(userpilot.reload).toHaveBeenCalledTimes(2));
 
 	// Act
-	await act(() => router.navigate({ ...IBERIA, search: { search: "solar" } }));
+	await act(async () =>
+		router.navigate({ ...IBERIA, search: { search: "solar" } }),
+	);
 
 	// Assert
 	await waitFor(() => expect(userpilot.reload).toHaveBeenCalledTimes(3));
@@ -186,7 +190,7 @@ test("a move to a page with neither a name nor search text goes ahead while User
 
 	// Act
 	void router.navigate({ to: "/projects" });
-	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	await act(async () => vi.advanceTimersByTimeAsync(1_000));
 
 	// Assert
 	expect(router.state.location.href).toBe("/projects");
@@ -212,10 +216,10 @@ test.each([
 			initialLocation,
 			browser: true,
 		});
-		await act(() => router.navigate({ to: "/" }));
+		await act(async () => router.navigate({ to: "/" }));
 		await loadSdk();
 		act(() => window.history.back());
-		await act(() => vi.advanceTimersByTimeAsync(1_000));
+		await act(async () => vi.advanceTimersByTimeAsync(1_000));
 		expect(desktop.stop).toHaveBeenCalledOnce();
 		expect(router.state.location.href).toBe("/");
 
@@ -271,7 +275,7 @@ test("tells Userpilot only of the page it is on when it starts, not of pages lef
 	inDesktopApp("NX-test");
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const userpilot = await loadSdk();
-	await act(() => router.navigate({ to: "/projects" }));
+	await act(async () => router.navigate({ to: "/projects" }));
 
 	// Act
 	userpilot.initialized = 1;
@@ -286,8 +290,8 @@ test("tells Userpilot once of a page left and come back to while it started", as
 	inDesktopApp("NX-test");
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const userpilot = await loadSdk();
-	await act(() => router.navigate({ to: "/projects" }));
-	await act(() => router.navigate({ to: "/" }));
+	await act(async () => router.navigate({ to: "/projects" }));
+	await act(async () => router.navigate({ to: "/" }));
 
 	// Act
 	userpilot.initialized = 1;
@@ -309,17 +313,17 @@ test("going back to a page with a name is undone while turning Userpilot off fai
 		initialLocation: "/projects/Iberia%202035",
 		browser: true,
 	});
-	await act(() => router.navigate({ to: "/" }));
+	await act(async () => router.navigate({ to: "/" }));
 	await loadSdk();
 	act(() => window.history.back());
-	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	await act(async () => vi.advanceTimersByTimeAsync(1_000));
 	expect(desktop.stop).toHaveBeenCalledOnce();
 	expect(router.state.location.href).toBe("/");
 	expect(window.location.pathname).toBe("/");
 
 	// Act
 	act(() => window.history.back());
-	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	await act(async () => vi.advanceTimersByTimeAsync(1_000));
 
 	// Assert
 	expect(desktop.stop).toHaveBeenCalledTimes(2);
@@ -339,7 +343,7 @@ test("a move held while Userpilot starts is dropped once a newer move has gone a
 	const userpilot = await loadSdk();
 	void router.navigate(IBERIA);
 	await act(async () => {});
-	await act(() => router.navigate({ to: "/projects" }));
+	await act(async () => router.navigate({ to: "/projects" }));
 
 	// Act
 	userpilot.initialized = 1;
@@ -366,13 +370,13 @@ test("a Userpilot that does not start is blocked for the session before the move
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	await loadSdk();
 	const moved = router.navigate(IBERIA);
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	expect(desktop.stop).toHaveBeenCalledOnce();
 	expect(router.state.location.pathname).toBe("/");
 
 	// Act
 	stopped();
-	await act(() => moved);
+	await act(async () => moved);
 
 	// Assert
 	expect(router.state.location.pathname).toBe("/projects/Iberia 2035");
@@ -388,12 +392,12 @@ test("a move to a page with a name is refused while blocking Userpilot fails, an
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	await loadSdk();
 	void router.navigate(IBERIA);
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	await waitFor(() => expect(desktop.stop).toHaveBeenCalledTimes(2));
 	expect(router.state.location.pathname).toBe("/");
 
 	// Act
-	await act(() => router.navigate(IBERIA));
+	await act(async () => router.navigate(IBERIA));
 
 	// Assert
 	expect(router.state.location.pathname).toBe("/projects/Iberia 2035");

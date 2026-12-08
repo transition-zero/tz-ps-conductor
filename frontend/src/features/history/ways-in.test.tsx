@@ -18,6 +18,7 @@ import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	renderWithRouter,
 	screen,
@@ -53,6 +54,7 @@ function upTo(count: number) {
 }
 
 beforeEach(() => {
+	overviewReads();
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -261,7 +263,7 @@ test("a compare opened from the Overview keeps Back after Swap and the stepper",
 	);
 	await expectComparing("v6", "v5");
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
-	await expectComparing("v6", "v4");
+	await expectComparing("v5", "v4");
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -581,7 +583,7 @@ test("a pick order from one comparison does not carry into the pair a way in ope
 	});
 	await expectComparing("v6", "v7");
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
-	await expectComparing("v6", "v5");
+	await expectComparing("v5", "v7");
 	const menu = await openSwitcher();
 	await userEvent.click(
 		await menu.findByRole("menuitem", { name: "Changes in v6, Edit 6" }),

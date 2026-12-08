@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from pytest_bdd import given, parsers, then, when
+from tz_ps_durable_runner import get_figures_backfill_result, submit_figures_backfill
 from tz_ps_models import UNASSIGNED_PROJECT_TOKEN, ObjectKey, SeriesIdentity
 
 from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_DISPATCH
@@ -250,6 +251,12 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert _fetch_network(lifecycle_context)["version_id"] == lifecycle_context.version_id
 
 
+@then("the network is no longer at the version that was remembered")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.version_id, "no version was remembered"
+    assert _fetch_network(lifecycle_context)["version_id"] != lifecycle_context.version_id
+
+
 @then(parsers.parse('the {kind} body for "{name}" carries a {attribute} of {value:g}'))
 def _(
     lifecycle_context: LifecycleContext, kind: str, name: str, attribute: str, value: float
@@ -272,6 +279,10 @@ def _fetch_component_body(context: LifecycleContext, kind: str, name: str) -> di
 
 @then("the object store holds no staged object")
 def _(lifecycle_context: LifecycleContext) -> None:
+    # The figures job the app queues at start-up stages its own reads under the same
+    # prefix while it runs. Its queue runs one job at a time, so once a job submitted now
+    # has ended, every job queued before it has ended too and discarded what it staged.
+    get_figures_backfill_result(submit_figures_backfill())
     held = list(get_object_store().iterate_keys_under(ObjectKey(STAGING_KEY_PREFIX)))
     assert held == [], held
 

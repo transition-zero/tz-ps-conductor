@@ -64,11 +64,11 @@ from tz_ps_workflow.errors import (
 @dataclass(frozen=True)
 class RunArguments:
     """``workflow_version_id`` names the stored version the run runs, and is ``None`` for a
-    run of a builder that no project stores. A stored run follows the rules of #1439: every
-    refused value comes back in one error, and a network variable takes the current version
-    alone. ``start`` is the start of a run from a step, which ``run_workflow_from`` checked.
-    ``earlier_values`` are the values of the run that ``start`` continues, which a variable
-    the caller leaves out takes its value from."""
+    run of a builder that no project stores. Every refused value comes back in one error,
+    and a network variable takes the current version alone. ``start`` is the start of a run
+    from a step, which ``run_workflow_from`` checked. ``earlier_values`` are the values of
+    the run that ``start`` continues, which a variable the caller leaves out takes its value
+    from."""
 
     project: str
     values: Mapping[str, object]
@@ -127,9 +127,10 @@ def run_workflow_from(
     _validate_same_workflow(record, graph, arguments)
     _validate_the_earlier_run_is_stored(record, arguments.workflow_version_id)
     _validate_the_earlier_run_ended(record)
-    _record_the_earlier_outputs_used(store, record.run_id)
     step_key = validate_start_key(graph, arguments.step_key)
+    _record_the_earlier_outputs_used(store, record.run_id)
     start = load_run_start(store, graph, earlier_run_id=record.run_id, step_key=step_key)
+    start.validate_passes_ran(step_key, "the run starts from")
     outputs = StepOutputs(record.run_id, get_object_store(), build_output_types(graph))
     start.validate_earlier_outputs(graph, outputs)
     run_arguments = RunArguments(
@@ -322,6 +323,8 @@ def run_workflow(
         _validate_retry_matches(held, graph, arguments, idempotency_key)
         return _build_handle(get_workflow_run_store(), held)
     up_to_step_key = validate_stop_key(graph, arguments.up_to)
+    if up_to_step_key is not None:
+        arguments.start.validate_passes_ran(up_to_step_key, "the run stops after")
     steps = build_required_steps(graph)
     values = _build_values(graph, arguments)
     run_params = build_run_solve_params(arguments.solve_params)
@@ -424,26 +427,30 @@ def get_workflow_run(run_id: str) -> WorkflowRun:
     return _build_handle(store, store.get(run_id))
 
 
-def build_run_handle(
-    record: WorkflowRunRecord,
-    store: WorkflowRunStore,
-    object_store: ObjectStore,
-    projects: ProjectFactory,
-    takeover_seconds: float,
-) -> WorkflowRun:
-    """A handle to a run, for a caller that already holds the stores, the project factory and
-    the take-over limit. It starts no durable runtime, so an await of it reads the store at an
-    interval and wakes on no end of this process."""
-    finder = _build_recording_runs(store, record)
-    return WorkflowRun(
-        record.run_id,
-        store,
-        StepPreviews(record.run_id, object_store, finder),
-        projects,
-        lambda: _build_contents(record, object_store, finder),
-        None,
-        takeover_seconds,
-    )
+@dataclass(frozen=True)
+class WorkflowRunHandles:
+    """Hands out a handle to a run, to a caller that reads no config: the take-over limit a
+    cancel needs is inside. A composition root builds one."""
+
+    store: WorkflowRunStore
+    object_store: ObjectStore
+    projects: ProjectFactory
+    takeover_seconds: float
+
+    def get(self, run_id: str) -> WorkflowRun:
+        """Raises WorkflowRunNotFoundError. The handle starts no durable runtime, so an await
+        of it reads the store at an interval and wakes on no end of this process."""
+        record = self.store.get(run_id)
+        finder = _build_recording_runs(self.store, record)
+        return WorkflowRun(
+            run_id,
+            self.store,
+            StepPreviews(run_id, self.object_store, finder),
+            self.projects,
+            lambda: _build_contents(record, self.object_store, finder),
+            None,
+            self.takeover_seconds,
+        )
 
 
 def _build_contents(

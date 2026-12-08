@@ -3,6 +3,9 @@
 A stored document can spell a type in any case, so one staged parquet can hold
 ``('Load', 'north', 'p_set')`` and ``('load', 'north', 'p_set')``. Both normalise to the
 url token ``loads``, so the read must answer one of them and never merge their values.
+
+The read also answers a series the warehouse staged no row for, which is what a timestep
+window that empties a series leaves behind.
 """
 
 from __future__ import annotations
@@ -17,11 +20,20 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import DuckdbLimits
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, StoredObjectFileSystem
-from tz_ps_models import NetworkKey, NetworkRecord, ObjectKey, VersionId, VersionInfo
+from tz_ps_models import (
+    HeldSeries,
+    NetworkKey,
+    NetworkRecord,
+    ObjectKey,
+    SeriesIdentity,
+    SeriesIndex,
+    TimestepWindow,
+    VersionId,
+    VersionInfo,
+)
 from tz_ps_ports import StoredObject
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-from tz_ps_conductor import series_read
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.series_patch import SeriesChangeStaging
 from tz_ps_conductor.series_read import NetworkSeriesRead
@@ -35,13 +47,26 @@ _GENERATOR = [("Generator", "gas", "p_max_pu", 0, 0.5), ("Generator", "gas", "p_
 _Row = tuple[str, str, str, int, float]
 
 
-def _build_read(rows: list[_Row], root: Path) -> NetworkSeriesRead:
+def _build_read(
+    rows: list[_Row], root: Path, staged: list[_Row] | None = None
+) -> NetworkSeriesRead:
+    """``staged`` names the series the warehouse staged, where that is not the series the
+    parquet holds rows for."""
     staging = SeriesChangeStaging(
         staged_parquet=_write_staged_series(rows),
         spellings=ComponentTypeSpellings.build_for_framework(tz_ps_pypsa.FRAMEWORK_NAME),
         limits=DuckdbLimits.build_default(root),
     )
-    return NetworkSeriesRead(record=_build_record(), staging=staging, start=0, stop=2)
+    index = _build_index(rows if staged is None else staged)
+    return NetworkSeriesRead(index=index, staging=staging, window=TimestepWindow(0, 2))
+
+
+def _build_index(rows: list[_Row]) -> SeriesIndex:
+    held = {
+        SeriesIdentity(component_type, component_name, attribute)
+        for component_type, component_name, attribute, _, _ in rows
+    }
+    return SeriesIndex(_build_record(), tuple(HeldSeries(identity, 2) for identity in sorted(held)))
 
 
 def _write_staged_series(rows: list[_Row]) -> StoredObject:
@@ -112,45 +137,55 @@ def test_one_stored_spelling_of_each_type_answers_each_series(tmp_path: Path) ->
     }
 
 
-def _read_the_clause_the_read_applies(read: NetworkSeriesRead, patch: pytest.MonkeyPatch) -> str:
-    """The clause the read gives its own query, so a read that stopped leaving the window
-    out would fail the tests below."""
-    applied: list[str] = []
-    build_query = series_read._build_series_query
-
-    def _record(winner_clause: str) -> str:
-        applied.append(winner_clause)
-        return build_query(winner_clause)
-
-    patch.setattr(series_read, "_build_series_query", _record)
-    b"".join(read.iterate_json())
-    return applied[0]
-
-
-def test_one_stored_spelling_of_each_type_needs_no_window_function(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Arrange
-    read = _build_read([*_DECLARED, *_GENERATOR], tmp_path)
+def test_a_staged_series_with_no_row_answers_an_empty_list(tmp_path: Path) -> None:
+    # Arrange: the parquet holds the generator's rows alone, and the load was staged with
+    # none, as a timestep window past the load's values leaves it.
+    read = _build_read(_GENERATOR, tmp_path, staged=[*_GENERATOR, *_DECLARED])
 
     # Act
-    applied = _read_the_clause_the_read_applies(read, monkeypatch)
+    answered = _read_series(read)
 
     # Assert
-    assert applied == ""
+    assert answered == {
+        "generators": {"p_max_pu": {"gas": [0.5, 0.25]}},
+        "loads": {"p_set": {"north": []}},
+    }
 
 
-def test_two_stored_spellings_of_one_type_need_the_window_function(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_series_whose_component_type_is_blank_is_left_out(tmp_path: Path) -> None:
+    """A stored parameter naming no component type reads as one, and the lookup refuses a
+    blank name rather than answering None, so it is never asked."""
     # Arrange
-    read = _build_read(_DECLARED + _OTHER_CASE, tmp_path)
+    blank = [("", "north", "p_set", 0, 1.0), ("", "north", "p_set", 1, 2.0)]
+    read = _build_read([*blank, *_GENERATOR], tmp_path)
 
     # Act
-    applied = _read_the_clause_the_read_applies(read, monkeypatch)
+    answered = _read_series(read)
 
     # Assert
-    assert "dense_rank()" in applied
+    assert answered == {"generators": {"p_max_pu": {"gas": [0.5, 0.25]}}}
+
+
+def test_a_row_no_staged_series_names_is_left_out(tmp_path: Path) -> None:
+    # Arrange
+    read = _build_read([*_DECLARED, *_GENERATOR], tmp_path, staged=_DECLARED)
+
+    # Act
+    answered = _read_series(read)
+
+    # Assert
+    assert answered == {"loads": {"p_set": {"north": [1.0, 2.0]}}}
+
+
+def test_the_declared_spelling_wins_even_when_the_window_empties_it(tmp_path: Path) -> None:
+    # Arrange: both spellings were staged, and the window left rows for the other one only.
+    read = _build_read(_OTHER_CASE, tmp_path, staged=[*_DECLARED, *_OTHER_CASE])
+
+    # Act
+    answered = _read_series(read)
+
+    # Assert: the losing spelling's values never stand in for the winner's.
+    assert answered == {"loads": {"p_set": {"north": []}}}
 
 
 def test_a_summary_page_takes_one_spelling_and_leaves_out_an_undeclared_type(

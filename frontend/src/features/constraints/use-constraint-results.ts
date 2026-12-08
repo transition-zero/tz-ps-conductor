@@ -1,32 +1,102 @@
+import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
-import type { Network } from "@tz-ps-conductor/sdk/generated/model";
-import { useMemo } from "react";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
+import { createElement, useEffect, useMemo, useRef } from "react";
 import {
+	type DataGridCellProps,
+	type DataGridColumn,
+	OUTPUT_CELL_CLASS,
+} from "@/components/data-grid";
+import { RESULT_FIGURES } from "@/features/constraints/constants";
+import { resultFigureHints } from "@/features/constraints/constraint-fields";
+import { ConstraintResultFigure } from "@/features/constraints/constraint-result-figure";
+import {
+	type Figures,
 	type ShownResult,
 	shownResult,
 } from "@/features/constraints/constraint-results";
 import { useNetworkResults } from "@/features/constraints/use-network-results";
+import type { DraftRow } from "@/features/drafts/draft";
+
+type Figure = keyof Figures;
+
+// Prefixed, so no field of the type can share a column's id.
+const columnOf = (figure: Figure) => `result:${figure}`;
+
+const BESIDE = "expression";
 
 export interface ConstraintResults {
-	// By the constraint's saved name; undefined until read, and where none are read.
-	resultOf: (name: string) => ShownResult | undefined;
-	// While a read is under way, a retry after a failure among them.
+	// The columns that follow a field's column, by the field's name.
+	beside: Readonly<Record<string, DataGridColumn<DraftRow>[]>>;
+	// The same columns as read-only outputs, for a write over a range.
+	besideFields: readonly FieldDescription[];
+	// None for a row the draft changes, and none until read.
+	resultOf: (row: DraftRow) => ShownResult | undefined;
+	// While a read the table waits on is under way.
 	loading: boolean;
 	failure?: { detail?: string };
 }
 
+export interface ConstraintResultsOptions {
+	project: string;
+	name: string;
+	// The version the rows are read at, and whether its solve succeeded.
+	versionId: string | undefined;
+	solved: boolean;
+	shown: boolean;
+	onOpenCells: (row: DraftRow, colId: string) => void;
+}
+
 const NOTHING = () => undefined;
 
-/** The custom constraints' results of the version `network` reports, read only while `read`. */
-export function useConstraintResults(
-	network: Network | undefined,
-	read: boolean,
-): ConstraintResults {
+// What a sort and a filter read: a constraint's figure, or the summary its row shows of
+// its cells.
+function sortValue(result: ShownResult | undefined, field: Figure) {
+	if (result?.kind === "one") return result.figures[field];
+	if (result?.kind !== "cells") return null;
+	if (field === "slack") return result.slack;
+	if (field === "dual") return result.dual;
+	return null;
+}
+
+// How many cells bind, of how many: one for a constraint with one row.
+function bindingCount(
+	result: ShownResult | undefined,
+): [binds: number, of: number] | null {
+	if (result?.kind === "one")
+		return result.figures.binding === null
+			? null
+			: [result.figures.binding ? 1 : 0, 1];
+	return result?.kind === "cells" ? [result.binds, result.cells.length] : null;
+}
+
+function byBinding(
+	a: ShownResult | undefined,
+	b: ShownResult | undefined,
+): number {
+	const left = bindingCount(a);
+	const right = bindingCount(b);
+	if (left === null || right === null)
+		return left === right ? 0 : left === null ? -1 : 1;
+	return left[0] - right[0] || left[1] - right[1];
+}
+
+/** The custom constraints' results beside their expression, read at the rows' own version. */
+export function useConstraintResults({
+	project,
+	name,
+	versionId,
+	solved,
+	shown,
+	onOpenCells,
+}: ConstraintResultsOptions): ConstraintResults {
+	const { t, i18n } = useLingui();
+	const read = shown && solved;
 	const { data, loading, failure } = useNetworkResults(
-		network?.project ?? "",
-		network?.name ?? "",
-		network?.version_id ?? undefined,
+		project,
+		name,
+		versionId,
 		read,
 	);
 	const capabilities = useQuery({
@@ -34,9 +104,9 @@ export function useConstraintResults(
 		enabled: read,
 	});
 	const runValues = capabilities.data?.run_measures;
-	const resultOf = useMemo(() => {
+	const byName = useMemo(() => {
 		if (data === undefined) return NOTHING;
-		const byName = new Map(
+		const results = new Map(
 			(data.constraints ?? []).map((each) => [
 				each.name,
 				shownResult(each, data.snapshots),
@@ -48,7 +118,94 @@ export function useConstraintResults(
 			runValues?.is_available === false
 				? { kind: "note", text: runValues.detail }
 				: undefined;
-		return (name: string) => byName.get(name) ?? missing;
+		return (key: string) => results.get(key) ?? missing;
 	}, [data, runValues]);
-	return { resultOf, loading, ...(failure !== undefined && { failure }) };
+	const resultOf = useMemo(
+		() => (row: DraftRow | undefined) =>
+			row === undefined || row.status !== undefined
+				? undefined
+				: byName(row.key),
+		[byName],
+	);
+	const openCells = useRef(onOpenCells);
+	useEffect(() => {
+		openCells.current = onOpenCells;
+	}, [onOpenCells]);
+	const { beside, besideFields } = useMemo(() => {
+		const hints = resultFigureHints();
+		const columns = RESULT_FIGURES.map(
+			(field): DataGridColumn<DraftRow> => ({
+				colId: columnOf(field),
+				headerName: field,
+				headerHint: hints[field],
+				exportHeader: field,
+				valueGetter: ({ data: row }) => {
+					const result = resultOf(row);
+					if (field === "binding" && result?.kind === "cells") {
+						const binds = i18n.number(result.binds);
+						const of = i18n.number(result.cells.length);
+						return t`${binds} of ${of}`;
+					}
+					const figure = sortValue(result, field);
+					if (typeof figure !== "boolean") return figure;
+					return figure ? t`Yes` : t`No`;
+				},
+				cellRenderer: ({ data: row }: DataGridCellProps<DraftRow>) =>
+					row === undefined
+						? null
+						: createElement(ConstraintResultFigure, {
+								result: resultOf(row),
+								field,
+								onOpenCells: () => openCells.current(row, columnOf(field)),
+							}),
+				// A spreadsheet reads 1 and 0, as the cells' CSV writes binding.
+				exportValue: (row) => {
+					const result = resultOf(row);
+					if (result?.kind !== "one") return null;
+					const figure = result.figures[field];
+					return typeof figure === "boolean" ? (figure ? 1 : 0) : figure;
+				},
+				...(field === "binding" && {
+					comparator: (_a, _b, nodeA, nodeB) =>
+						byBinding(resultOf(nodeA.data), resultOf(nodeB.data)),
+				}),
+				onOpen: (row: DraftRow) => {
+					if (resultOf(row)?.kind === "cells")
+						openCells.current(row, columnOf(field));
+				},
+				equals: () => false,
+				filter: field === "binding" ? "text" : "number",
+				numeric: field !== "binding",
+				initialWidth: 130,
+				minWidth: 110,
+				cellClass: `${OUTPUT_CELL_CLASS} text-foreground-secondary`,
+			}),
+		);
+		const fields = RESULT_FIGURES.map(
+			(field): FieldDescription => ({
+				name: columnOf(field),
+				display_name: hints[field],
+				value_type: field === "binding" ? "bool" : "float",
+				unit: null,
+				default: null,
+				required: false,
+				series_support: "none",
+				is_output: true,
+				kind: "result",
+				curve: null,
+				references: null,
+				default_rank: null,
+				group: "constraint",
+				paired_input: null,
+			}),
+		);
+		return { beside: { [BESIDE]: columns }, besideFields: fields };
+	}, [t, i18n, resultOf]);
+	return {
+		beside,
+		besideFields,
+		resultOf,
+		loading,
+		...(failure !== undefined && { failure }),
+	};
 }

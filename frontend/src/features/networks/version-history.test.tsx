@@ -19,6 +19,7 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
 import { RUN_POLL_MS } from "@/features/runs/constants";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -65,6 +66,7 @@ function problem(status: number, type: string, detail: string) {
 }
 
 beforeEach(() => {
+	overviewReads();
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -85,7 +87,7 @@ beforeEach(() => {
 			return asked === null ? current : { ...current, version_id: asked };
 		}),
 		getGetNetworkVersionMockHandler(({ params }) => {
-			sourceVersionReads += 1;
+			if (params.name === "Gone") sourceVersionReads += 1;
 			if (sourceVersionFails)
 				throw problem(404, "/problems/version-not-found", "No such version.");
 			return { ...version(3), version_id: String(params.versionId) };
@@ -170,7 +172,7 @@ test("with MCP on, a version another writer saves shows within one poll", async 
 	// Act
 	versions = upTo(4);
 	current = { ...current, version_id: "v4" };
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
 
 	// Assert
 	await waitFor(() =>

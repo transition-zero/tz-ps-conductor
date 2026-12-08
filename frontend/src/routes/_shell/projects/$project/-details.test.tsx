@@ -345,7 +345,7 @@ test("a description draft stays with its project when the page moves to another"
 	await userEvent.keyboard("For Aurelia");
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			to: "/projects/$project",
 			params: { project: "Borealis" },
@@ -460,7 +460,7 @@ test("a description saved while the project changes keeps the newer network coun
 	await userEvent.keyboard("Kept{Enter}");
 	await waitFor(() => expect(saved).toEqual([{ description: "Kept" }]));
 	networks = [...networks, network("B", 0)];
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({ queryKey: getGetProjectQueryKey("Aurelia") }),
 	);
 	await waitFor(() => expect(fact(drawer, "Networks")).toHaveTextContent("2"));
@@ -549,7 +549,7 @@ test("a press on the scrim while the description saves keeps the details open if
 
 	// Act
 	await userEvent.click(scrim);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
 	release();
 
 	// Assert
@@ -585,7 +585,7 @@ test("a description save that answers after a newer read of the project keeps th
 	);
 	await userEvent.keyboard("Kept{Enter}");
 	await waitFor(() => expect(saved).toEqual([{ description: "Kept" }]));
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({ queryKey: getGetProjectQueryKey("Aurelia") }),
 	);
 
@@ -705,7 +705,7 @@ test("Escape while a description saves keeps the details open until the save lan
 
 	// Act
 	await userEvent.keyboard("{Escape}");
-	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
 
 	// Assert
 	expect(screen.getByRole("dialog", { name: "Project details" })).toBeVisible();

@@ -16,6 +16,9 @@ A user can take a chart out of Conductor, to share with colleagues or put in a r
 - **On a narrow card** (`@max-md`), Export moves into the ⋯ menu with Show data and Full view, as an **Export ›** submenu holding the same three items.
 - **Full view's header** has Export too.
 
+  > **Replaced on 2 December 2026**, with the line above it. Full view is the card editor's screen with its panel hidden, at its own address, and no longer a dialog. See `docs/specs/2026-12-02-composable-dashboards-design.md`.
+
+
 ## PNG and SVG
 
 `@tanstack/charts` 1.5.0 ships `@tanstack/charts/export` (`serializeChartSvg`, `renderChartImage`). It exports only what TanStack draws: the plot and its axes. The title, legend, unit and pie total are our HTML overlays and are not in its output. So:

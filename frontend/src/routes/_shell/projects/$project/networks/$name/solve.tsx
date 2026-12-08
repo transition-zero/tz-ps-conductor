@@ -10,6 +10,7 @@ import {
 import { SolvePage } from "@/features/solve/solve-page";
 import { readSolveSearch } from "@/features/solve/utils";
 import { isApiNotFound } from "@/lib/errors";
+import { queryAgainIfCancelled } from "@/lib/query-client";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/solve",
@@ -39,7 +40,7 @@ export const Route = createFileRoute(
 	},
 	// No guard on `cause`: another network's page is a "stay" of this route.
 	loader: async ({ context: { queryClient }, params }) => {
-		const network = await queryClient.query({
+		const network = await queryAgainIfCancelled(queryClient, {
 			...getGetNetworkQueryOptions(params.project, params.name),
 			staleTime: "static",
 		});

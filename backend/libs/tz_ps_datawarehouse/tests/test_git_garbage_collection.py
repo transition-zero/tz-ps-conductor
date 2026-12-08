@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_writer import GitWriter
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
     encode_segment,
@@ -280,9 +281,11 @@ def test_a_save_that_gc_runs_in_the_middle_of_still_lands(
     network.add_or_replace(ComponentModel(name="bus0", component_type="Bus"))
     update_refs = _git.update_refs
 
-    def collect_then_update_refs(root: Path, updates: list[_git.RefUpdate]) -> None:
+    def collect_then_update_refs(
+        root: Path, updates: list[_git.RefUpdate], *, writer: GitWriter | None = None
+    ) -> None:
         _git.run_garbage_collection_when_due(root, root / "state" / "marker")
-        update_refs(root, updates)
+        update_refs(root, updates, writer=writer)
 
     monkeypatch.setattr(_git, "update_refs", collect_then_update_refs)
 

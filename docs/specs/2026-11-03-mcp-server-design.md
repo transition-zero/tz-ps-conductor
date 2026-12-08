@@ -24,7 +24,6 @@ composer in this process, so there is one writer of the storage root.
 
 - Hosting the endpoint for other people. Conductor has no authentication. A remote
   client waits on that.
-- MCP resources and prompts for the framework description. That is a later part.
 - Paged result reads. That is a later part.
 
 ## Decisions
@@ -67,7 +66,20 @@ would drop those notifications.
 ### Whether it is on
 
 Off by default. `mcp.enabled` defaults to false. There is no `serve --mcp` flag: the
-setting is the switch.
+setting is the switch. It takes only a JSON boolean (`StrictBool`), so a string such as
+`"on"` cannot turn on a server that has no sign-in.
+
+Four failures of MCP do not stop the server: an `mcp` section that does not validate, an
+import or export folder that overlaps one the server uses, a default folder the server
+cannot make, and port 8081 already taken. Each turns MCP off. The lifespan logs the
+error, and the server starts without MCP. Any other error while MCP starts still stops
+the server.
+
+`make dev` and `make serve` read it from the default config file. `serve.sh` passes the
+checkout's storage folder as `tz-ps-http --root`, which lays it over
+`~/tz-ps-conductor/config.json` as `tz-ps-conductor serve --root` does, so every other
+setting there applies. An explicit `TZ_PS_CONDUCTOR_CONFIG` is used alone, and `--root`
+is then refused.
 
 On a loopback host, `serve` mounts `/api/mcp` on the API's own port.
 `is_loopback_host` decides. On any other host it mounts nothing and logs a WARNING
@@ -92,7 +104,8 @@ the host computer. A blank file is an empty document, as the backend reads it.
 listener is up, and false with reason `configured` when it is not. `detail` names the
 port when MCP has its own. Off, it says to set `mcp.enabled` and serve on a loopback
 host, or, when `mcp.own_port` is set, to set `mcp.enabled` in `config.json` in the data
-folder.
+folder. When a failure turned MCP off, the reason is `invalid-config`, and `detail` names
+the error.
 
 `is_mcp_served(host)` is the API mount. `is_mcp_on_its_own_port()` is the dedicated
 listener. Both `tz-ps-http` and `tz-ps-conductor serve` use them.
@@ -106,10 +119,23 @@ endpoint.
 
 ### How a client that speaks only stdio finds the server
 
-`tz-ps-conductor mcp` derives the MCP URL from `--url`, or from the configured host
-and port. When `mcp.own_port` is true, that URL is port 8081. `--url`
-may be the base URL or the MCP URL itself. It then sends a `GET` to
-that URL, accepting only JSON. Each failure exits with code 1:
+`tz-ps-conductor mcp` takes the first of these as the MCP URL:
+
+1. `--url`, which may be the base URL or the MCP URL itself.
+2. Port 8081, when `mcp.own_port` is true.
+3. The URL the running server recorded in `state/served-url.json` under the storage root,
+   or under `--root`. `tz-ps-conductor serve` writes it once it listens and removes it as it stops. The
+   record holds the server's pid, and a record whose process has ended is ignored. This
+   finds the desktop app's backend, whose port the app picks and the config does not
+   hold. Two records are trusted when they are stale: on Windows, which cannot test a pid
+   without ending its process, every record is, and on POSIX one whose pid a new process
+   took. Such a record wins over the configured port until a server stops cleanly. A
+   failed write or removal of the record logs a WARNING and does not stop the server.
+   `tz-ps-http`, which `make dev` and `make serve` run, writes no record, so for them the
+   bridge reaches the configured host and port.
+4. The configured host and port.
+
+It then sends a `GET` to that URL, accepting only JSON. Each failure exits with code 1:
 
 - Nothing answers: the message names the URL and says to start Conductor or pass
   `--url`.
@@ -137,13 +163,14 @@ already-exists, conflict and refused-change errors. A file the server cannot rea
 refusal that names it. The SDK reports any other exception as a crash, with a generic
 message, so an internal bug never reads as a refusal.
 
-- `list_projects` lists every project: name, description, when it was created, and how
-  many networks it holds. It does not embed the networks.
-- `list_networks` lists each project's networks, with no values. `project` and
-  `network` keep only the names that hold the text.
-- `get_network` reads one network's facts, the same facts as one entry of
-  `list_networks` plus the project name, and no values. `project` and `network` are
-  exact names. `version_id` omitted reads the current version.
+- `list_projects` lists one page of projects: name, description, when it was created,
+  and how many networks it holds. It does not embed the networks.
+- `list_networks` lists one page of networks, by project then name, with no values. Each
+  row holds its project, so a project with no network shows only in `list_projects`.
+  `project` and `network` keep only the names that hold the text.
+- `get_network` reads one network's facts, the same facts as one row of `list_networks`,
+  and no values. `project` and `network` are exact names. `version_id` omitted reads the
+  current version.
 
 #1425 adds the tools that build a network. Each calls `Project` in this process, and a
 refusal writes nothing. Each version a tool saves over HTTP is described by its request
@@ -218,9 +245,12 @@ its history. Each edit batch is one version, and one that changes nothing writes
   type does not declare. Its edits go through the same sequence; a copy that writes a
   series hands them to `write_series` with `build_components_change_from_edits`.
 - `list_versions`, `compare_versions` and `restore_version` read and restore the history.
-  `list_versions` names the version a copied network's first version came from.
-  `compare_versions` answers names and changed fields, not the whole bodies the HTTP
-  comparison answers.
+  `list_versions` lists one page of versions, newest first, and names the version a
+  copied network's first version came from. `compare_versions` answers names and changed
+  fields, not the whole bodies the HTTP comparison answers: one page of `changes`, each a
+  component, a series or a constraint in its group, and `counts`, which holds how many
+  members each change of each group holds, whatever the page. `group` keeps the changes
+  of one group: a component type, `series` or `custom_constraints`.
 
 Every tool that changes a network requires `expected_version_id`, `add_components`,
 `write_series` and `set_timesteps` included, so a client always reads a network before it
@@ -256,15 +286,23 @@ are in `tz_ps_http.component_checks`, and the tools' own shared code is in
 - `read_constraint_cells` reads the value, slack, dual or binding cells of up to 20 rows
   of one custom constraint, through `Project.read_run_values` grouped by component type,
   component and bus, so each group is one row.
-- `export_results` submits the durable export the REST API uses, as PyPSA NetCDF, and
-  `get_export` waits for it and writes the file into the export folder (see below).
+- `export_results` submits the durable export the REST API uses, in the format of
+  the network's framework whose file holds results, and `get_export` waits for it and
+  writes the file into the export folder (see below).
+- `show_chart` answers the grouped values of one formula, through
+  `Project.read_grouped_values`, and names an MCP Apps view that draws them with the
+  Visualisation tab's chart components. A client that shows views shows the chart at the
+  place of the call; any other client gets the same numbers. Its design is
+  [MCP: Show a chart](2026-12-03-mcp-chart-view-design.md).
 
 A response's text holds at most 60,000 bytes, and an exact read at most 3,000 numbers,
 so one fits the smallest tool-output limit of the clients measured so far (Claude Code:
 25,000 tokens by default). A capped tool sends its text block as compact JSON, not the
 SDK's indented form, so the cap measures the text a client receives. A page that would
 be larger comes back with fewer whole rows, and every page answers `next_offset`, which
-is null on the last one.
+is null on the last one. A listing of projects, networks, versions or changes takes a
+`limit` of 50 by default and 200 at most, as an HTTP listing does, and its `total` counts
+every row.
 
 ### Where the UI shows a type
 
@@ -278,8 +316,85 @@ standard type from the framework's catalogue, which no table lists.
 
 So the server's instructions name each framework's Advanced fields types, built from the
 same `display` data the UI reads, and tell the client to ask the user which they mean
-when an edit could be either. `list_components` answers `advanced` and `listed_under` for
-the type it reads.
+when an edit could be either. What a type's split means for one framework, such as
+PyPSA's line `type` against its LineTypes, is in that framework's guide, not in the
+instructions. `list_components` answers `advanced` and `listed_under` for the type it
+reads.
+
+### Reference material
+
+The client models against the framework version this server runs, not the newest one it
+knows. #1424 serves the framework description as resources, one template for each body,
+under `conductor://frameworks/{framework}/`, for every framework the server registers:
+
+| Resource | The same JSON as |
+|---|---|
+| `component-types` | `GET /api/frameworks/{framework}/component-types?descriptions=true` |
+| `component-types/{component_type}` | `GET …/component-types/{type}?descriptions=true` |
+| `component-types/{component_type}/standard-types` | `GET …/component-types/{type}/standard-types` |
+| `methods` | `GET …/methods?descriptions=true`, each method with its solve options |
+| `constraint-vocabulary` | `GET …/constraint-vocabulary` |
+| `guide` | none: the framework's `Framework.guide` |
+
+The resources and the routes build each body with the same functions,
+`tz_ps_http.framework_bodies`, whole pages included, so the two cannot drift. A resource takes a component type
+by any spelling, where the route takes only its url token. An unknown framework or type is
+refused with the framework's own message. The server's instructions send the client to a
+type's resource before it writes a component of that type.
+
+Three prompts carry the workflows a client most often gets wrong: `build_network_from_csvs`,
+`explain_solve` and `import_network_file_prompt`, named apart from the tool it drives.
+Each names the tools in order.
+
+**What is true only of one framework lives in that framework's package, never in
+`tz_ps_http`.** A framework answers it as `Framework.guide`, a `FrameworkGuide` of notes
+keyed by workflow name and the docs of the version it pins, as it answers `view_presets`.
+`tz_ps_http` names the keys it reads (`building`, `solving`, `importing`), so a new workflow
+is a new key, not a change to `tz_ps_models`. `tz_ps_pypsa/guide.py` holds PyPSA's. So a
+new framework package adds its own material without changing `tz_ps_http`, and one with no
+guide gets none. **A note describes the framework's own models and never names a Conductor
+screen, tool or limitation:** what Conductor cannot do is said by Conductor's own code, as
+PyPSA's import refusal says that Conductor does not yet solve a model with more than one
+investment period.
+
+- A prompt adds the notes for its workflow from the guide of its network's framework: the
+  one the caller names for a network not yet built or imported, and for `explain_solve` the
+  record of the version it names, since a network's framework can change.
+- `build_network_from_csvs` and `import_network_file_prompt` refuse an unknown framework by name
+  and do not check the project; the first creates it when it is missing. `explain_solve`
+  reads the project and the network's record to find the framework, and refuses a missing
+  one by name. A stored network on a framework this server does not register renders with
+  no notes, not a refusal.
+- The guide resource serves the whole guide. The instructions hold no framework's notes,
+  because a client reads them before it names a network; they send it to the guide of
+  the network's framework before it edits, imports or explains one. That is how a note
+  keyed `editing`, which no prompt adds, reaches a client. What the server knows as data
+  it says once for every framework: the instructions say what a reference's
+  `also_catalogue` means, and `_build_advanced_types_note` which types the UI lists under
+  Show advanced types.
+- `get_import` answers an ended import's `problems`, `warnings` and `dropped_warnings`,
+  as the REST import does. When an import is refused, the instructions and the import
+  prompt have the client tell the user each problem, offer a change to the file, and
+  write no file until the user answers. After an import, they tell the user each warning.
+- `create_network` and `set_timesteps` leave each snapshot weighting at 1. When a client
+  makes an axis other than hourly, the instructions send it to the framework guide for
+  what that does and what the user must set before a solve.
+- A prompt is text built in memory from the registry and, for `explain_solve`, one read of
+  storage. The server fetches nothing from the web, and a client that cannot browse loses
+  only the links.
+- Left to a later part: a framework adds notes to the three workflows, not a prompt of
+  its own. A framework name goes into a `conductor://` URI unescaped, so a name
+  holding a space or an `&` would build a broken link; no shipped framework has one.
+- Framework knowledge still outside its package, for whichever work next reaches each:
+  `_INHERITING_FRAMEWORKS` in `tz_ps_conductor/value_queries.py`, which belongs on
+  `Framework` as `snapshot_weighting_names` does; the create-network message in
+  `mcp/server.py`, which names PyPSA's component types; and `LogSource.PYPSA`,
+  `LogSource.LINOPY`, `OBJECTIVE_CONSTANT` and the `spores` display member in
+  `tz_ps_models`.
+
+The resources and prompts read only what an installed build carries. The ported PyPSA
+notebooks under `docs/examples` and their `COVERAGE.md` are not in the wheel, the image or
+the desktop app, so the server neither reads nor links them.
 
 ### The import folder
 
@@ -292,7 +407,7 @@ right. A relative path is read from the folder. A path that resolves outside it,
 `..` or a link, is refused before a byte is read.
 
 The folder may not be, hold or sit inside the storage root's `imports` folder, where the
-server stages uploads and deletes them, so start-up refuses such a setting. A user who
+server stages uploads and deletes them, so such a setting turns MCP off at start-up. A user who
 tidies the import folder then cannot delete a staged file, and a tool cannot read one.
 
 ### The export folder
@@ -302,9 +417,9 @@ storage root's `mcp-exports` folder when that is unset. The server creates the d
 folder at start-up and never a configured one, as for the import folder. It may not be,
 hold or sit inside the `imports` staging folder or the import folder.
 
-The server names the file `<project>/<network>-v<version number>-<export id>.nc`, with
-each character of the two names outside letters, digits, `.`, `_` and `-` written as
-`_`. So no argument of a tool is part of a path. Two names can share one safe name, so a
+The server names the file `<project>/<network>-v<version number>-<export id>.<extension>`,
+with the format's own extension and each character of the two names outside letters,
+digits, `.`, `_` and `-` written as `_`. So no argument of a tool is part of a path. Two names can share one safe name, so a
 file is an export's by the export id its name ends in, never by the rest. `get_export`
 copies to `<file>.part`, opened exclusively, and renames it, so a file that exists is
 whole. A copy that outlasts its call goes on: that call, and any call during the copy,
@@ -346,8 +461,8 @@ left is never read under.
 - `tests/contract/mcp_endpoint.py` holds the route checks: the endpoint answers beside
   the API's own 405 over a streamed response, is absent and reported unavailable when
   off, accepts a loopback `Host` without a port, refuses a foreign `Origin` with 403,
-  reads its folder from the config, refuses a folder, the default one included, that
-  overlaps the staged uploads, describes a saved version and a submitted import by their
+  reads its folder from the config, turns MCP off for a folder, the default one included,
+  that overlaps the staged uploads, describes a saved version and a submitted import by their
   request note, and takes
   any framework the server registers.
 - `tz_ps_http`'s own tests cover each tool's answers, refusals and schema, the progress
@@ -355,7 +470,8 @@ left is never read under.
   proxy's two failure messages. `test_edit_networks.py` covers the edit, history, copy
   and summary tools and the Advanced fields instructions. `test_solve_networks.py`,
   `test_read_results.py` and `test_export_results.py` cover the run, result and export
-  tools.
+  tools. `test_mcp_reference.py` checks each framework resource against its route, and
+  the prompts' arguments and links.
 - The frontend's `use-follow-network.test.tsx` and `version-history.test.tsx` check that
   an open tab shows a new version within one poll, with and without a draft, and that
   nothing is polled with MCP off.
@@ -376,7 +492,6 @@ says clients can connect once the saved settings apply.
 
 - A switch in the frontend that turns MCP on and off while Conductor runs, with no
   restart. Until then `mcp.enabled` and a restart are the switch.
-- Framework resources and prompts.
 - A measurement, in a real client, of how many tokens a full page of each exact read
   costs. The two caps are estimates until then.
 - The complete definitions of the custom constraints at a pinned version, which a safe
@@ -393,6 +508,11 @@ says clients can connect once the saved settings apply.
   component's series is small, so this was left.
 - A comparison of series values. `compare_versions` lists a series added, removed or of
   another length, but not one whose values alone changed.
+- The derived values and the snapshot weightings in `compare_versions`, which
+  `Project.compare_versions` compares.
+- A `list_networks` that reads only its page. It reads every network's record before it
+  takes one page, because the warehouse's paged `list_summaries` holds no description and
+  filters on the network name only.
 - A warning for a `keep` of `slice_timesteps` that leaves gaps, in the tool and in
   `POST …/timesteps:slice` alike: storage and ramp limits then link timesteps that are
   not next to each other.
@@ -400,10 +520,6 @@ says clients can connect once the saved settings apply.
   and showing which standard types the lines use. Both change what the design draws, so
   the epic decides them first.
 - A manual matrix of clients and model sizes.
-- A non-hourly axis. `create_network` and `set_timesteps` accept a span whose step is not
-  an hour, but leave each snapshot's weighting at 1, and PyPSA reads those weightings in
-  costs, storage duration and emissions. The instructions should tell the agent to point
-  out such an axis and what it does to those, and what the user must set before a solve.
 - Tests of what the agent tells the user. They check that it explains a timestep it
   changed to import a model and what can no longer be modelled or solved, any
   investment-period structure lost (Conductor does not yet solve PyPSA

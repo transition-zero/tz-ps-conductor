@@ -299,7 +299,7 @@ const RENAME_NORTH = {
 	before: { name: "North" },
 };
 
-test("Compare · Draft lists what the draft adds, changes and removes, a rename as one removed and one added", async () => {
+test("Comparing the draft lists what the draft adds, changes and removes, a rename as one removed and one added", async () => {
 	// Arrange
 	seed({
 		entries: [
@@ -469,7 +469,7 @@ test("a draft that removes a name by cascade and renames another component onto 
 	expect(generators.queryByRole("button", { name: /added/ })).toBeNull();
 });
 
-test("Compare · Draft lists the custom constraints the draft adds, changes and removes", async () => {
+test("Comparing the draft lists the custom constraints the draft adds, changes and removes", async () => {
 	// Arrange
 	seed({
 		constraints: [
@@ -843,7 +843,7 @@ test("a draft another tab moves onto another base is never read at that base", a
 			`${API}/versions/v8`,
 		),
 	);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(
 		urls.filter((url) => url.searchParams.get("version") === "v8"),
 	).toEqual([]);
@@ -894,7 +894,7 @@ test("while a Save is in flight and Current moves on, the draft stays picked but
 
 	// Act
 	current = { ...current, version_id: "v8" };
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	await waitFor(() => expect(table().queryByText("1 change")).toBeNull());

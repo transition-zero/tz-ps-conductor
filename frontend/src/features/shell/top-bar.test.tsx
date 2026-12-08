@@ -11,10 +11,12 @@ import {
 	getListProjectsResponseMock,
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { beforeEach, expect, test } from "vitest";
+import { overviewReads } from "@/test/overview-reads";
 import { renderWithRouter, screen, userEvent, within } from "@/test/render";
 import { server } from "@/test/server";
 
 beforeEach(() => {
+	overviewReads();
 	server.use(
 		getGetNetworkMockHandler(({ params }) =>
 			getGetNetworkResponseMock({
@@ -213,4 +215,19 @@ test("outside a network the bar names Conductor over the Home, Projects and Netw
 		["Projects", null],
 		["Networks", null],
 	]);
+});
+
+test("Documentation links to the wiki in a new tab", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	const link = await screen.findByRole("link", {
+		name: "Documentation (opens in a new tab)",
+	});
+	expect(link).toHaveAttribute(
+		"href",
+		"https://github.com/transition-zero/tz-ps-conductor/wiki",
+	);
+	expect(link).toHaveAttribute("target", "_blank");
 });

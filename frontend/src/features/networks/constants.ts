@@ -1,6 +1,9 @@
 // "/" is not allowed in a project's name, so no project can hold this value.
 export const NEW_PROJECT = "/new";
 
+// `dataUpdatedAt` of a network `seedCachedNetwork` wrote and no read has replaced.
+export const SEEDED_AT = 0;
+
 // The server's default `http_server.max_import_bytes`. The server counts the bytes
 // only as they arrive, so an over-size file would otherwise be sent in full first.
 export const MAX_IMPORT_BYTES = 2 ** 30;
@@ -50,8 +53,8 @@ export const GLYPHS = new Map<string, { d: string; fill: string }>(
 			fill: "fill-type-constraint",
 		},
 		custom_constraint: {
-			d: "M1.5 1.5h9v9h-9zM3 3v6h6V3z",
-			fill: "fill-brand",
+			d: "M5 2.2 8.8 6 5 9.8 1.2 6zM10 .6l.55 1.25 1.25.55-1.25.55L10 4.2l-.55-1.25L8.2 2.4l1.25-.55z",
+			fill: "fill-type-constraint",
 		},
 		shape: {
 			d: "M2.2 2.4 7.8 1l3.2 4.2-2 5.8H2.6L1 6.2z",

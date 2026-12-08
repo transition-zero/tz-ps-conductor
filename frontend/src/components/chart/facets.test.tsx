@@ -366,6 +366,29 @@ test("a readout in a panel lists only the rows that fit, then Total and how many
 	expect(within(readout).getByText("Total")).toBeInTheDocument();
 });
 
+// Only a horizontal bar chart places its readout by its height: a read on every pointer
+// move laid out the whole page.
+test("a column chart never measures its readout as the pointer moves", () => {
+	// Arrange
+	renderFacets();
+	const measure = vi.spyOn(Element.prototype, "getBoundingClientRect");
+	onTestFinished(() => measure.mockRestore());
+
+	// Act
+	for (const at of [1, 2, 3])
+		fireEvent.pointerMove(panel("South"), { clientX: centre(at), clientY: Y });
+
+	// Assert
+	expect(readouts()).not.toEqual([]);
+	expect(
+		measure.mock.contexts.filter(
+			(element) =>
+				element instanceof Element &&
+				element.matches('[data-slot="chart-readout"]'),
+		),
+	).toEqual([]);
+});
+
 test("hovering one panel shows a readout on every panel at that position, and arrow keys move them all", async () => {
 	// Arrange
 	const user = userEvent.setup();

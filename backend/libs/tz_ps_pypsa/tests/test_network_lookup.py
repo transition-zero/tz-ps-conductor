@@ -6,6 +6,7 @@ from __future__ import annotations
 from tz_ps_models import NetworkModel, ProblemSeverity
 from tz_ps_models.expressions import Filter, FilterOperator, Quantity, Selection
 from tz_ps_pypsa import PyPSAFramework
+from tz_ps_pypsa.models import component_types
 from tz_ps_pypsa.network_lookup import NetworkLookup
 
 
@@ -164,3 +165,29 @@ def test_a_filter_compares_a_number_s_text_default_as_the_number() -> None:
 
     # Assert
     assert matches == ["gas"]
+
+
+def test_only_a_capacity_names_a_solved_value_and_only_a_bus_price_is_money() -> None:
+    # Arrange
+    lookup = NetworkLookup(None)
+
+    # Act
+    facts = {
+        (declared.name, parameter.name): lookup.find_attribute(declared.name, parameter.name)
+        for declared in component_types
+        for parameter in declared.parameter_types
+    }
+
+    # Assert
+    assert {key: held.solved_name for key, held in facts.items() if held and held.solved_name} == {
+        ("Generator", "p_nom"): "p_nom_opt",
+        ("Line", "s_nom"): "s_nom_opt",
+        ("Link", "p_nom"): "p_nom_opt",
+        ("Process", "p_nom"): "p_nom_opt",
+        ("StorageUnit", "p_nom"): "p_nom_opt",
+        ("Store", "e_nom"): "e_nom_opt",
+        ("Transformer", "s_nom"): "s_nom_opt",
+    }
+    assert [key for key, held in facts.items() if held and held.is_money] == [
+        ("Bus", "marginal_price")
+    ]

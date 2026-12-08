@@ -7,14 +7,11 @@ Add module-scoped `conftest.py` files in subdirectories for narrower fixtures.
 import json
 from collections.abc import Callable, Generator, Iterator, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
-import tz_ps_models.framework as framework_registry
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig, WarehouseKind, build_run_store
-from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, ParameterType
-from tz_ps_models.expressions import AttributeKind
-from tz_ps_models.parameter import SeriesSupport, ValueType
+from tz_ps_models import Framework, NetworkModel
 from tz_ps_workflow._engine import start_runs_in_this_process
 
 from tests.acceptance.support.server import ConductorServer, start_server
@@ -46,6 +43,7 @@ class TwiceSolvedNetwork(NamedTuple):
 
 VERSIONED_WAREHOUSE_OPTION = "--versioned-warehouse"
 PYPSA_COVERAGE_OPTION = "--pypsa-coverage"
+LAST_RELEASE_DATA_OPTION = "--last-release-data"
 POSTGRESQL = "postgresql"
 POSTGRESQL_EXPECTED_FAILURES = Path(__file__).parent / "postgresql_expected_failures.txt"
 SCENARIOS_MODULE = "test_features.py"
@@ -63,6 +61,14 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store_true",
         help="run the PyPSA coverage notebooks under docs/examples/pypsa/, skipped by default",
     )
+    parser.addoption(
+        LAST_RELEASE_DATA_OPTION,
+        action="store_true",
+        help=(
+            "read a storage root the last published release filled, which downloads that "
+            "release's wheel; skipped by default"
+        ),
+    )
 
 
 def pytest_collection_modifyitems(
@@ -73,6 +79,8 @@ def pytest_collection_modifyitems(
         _mark_postgresql_expected_failures(session, items)
     if not config.getoption(PYPSA_COVERAGE_OPTION):
         _skip_the_pypsa_coverage_ports(items)
+    if not config.getoption(LAST_RELEASE_DATA_OPTION):
+        _skip_the_last_release_data_tests(items)
 
 
 def _skip_the_pypsa_coverage_ports(items: list[pytest.Item]) -> None:
@@ -81,6 +89,15 @@ def _skip_the_pypsa_coverage_ports(items: list[pytest.Item]) -> None:
     skip = pytest.mark.skip(reason=f"a PyPSA coverage notebook: pass {PYPSA_COVERAGE_OPTION}")
     for item in items:
         if item.get_closest_marker("pypsa_coverage"):
+            item.add_marker(skip)
+
+
+def _skip_the_last_release_data_tests(items: list[pytest.Item]) -> None:
+    skip = pytest.mark.skip(
+        reason=f"it reads a root the last release filled: pass {LAST_RELEASE_DATA_OPTION}"
+    )
+    for item in items:
+        if item.get_closest_marker("last_release_data"):
             item.add_marker(skip)
 
 
@@ -193,6 +210,15 @@ def storage_by_backend(versioned_storage: dict[str, object]) -> dict[str, dict[s
     }
 
 
+@pytest.fixture
+def unversioned(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Request it before any fixture that reaches the warehouse, which reads the config
+    once."""
+    storage = {"warehouse_kind": WarehouseKind.NON_VERSIONED.value}
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
+    clear_dependencies()
+
+
 @pytest.fixture(autouse=True)
 def isolated_dependencies(
     isolated_home: Path, monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
@@ -220,8 +246,7 @@ def no_demo_data_is_seeded(monkeypatch: pytest.MonkeyPatch) -> None:
 def no_release_lookup_reaches_github(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Generator[None]:
-    """A scenario that serves a release list points these at its own fakes."""
-    monkeypatch.setattr(update_check, "GH_EXECUTABLE", "tz-ps-conductor-test-no-such-gh")
+    """A scenario that serves a release list points it at its own fake."""
     monkeypatch.setattr(update_check, "RELEASES_URL", "http://127.0.0.1:9/releases")
     update_check.forget_cached_releases()
     yield
@@ -262,7 +287,7 @@ def solved_project(register_stub_framework: Callable[[str], Framework]) -> "Proj
     run authored off it - mirroring TestListVersionsFilters.solved_once, built through
     Project's own public surface."""
     from tz_ps_datawarehouse import SolveResult
-    from tz_ps_models import NetworkModel, NetworkStatus, RunAttempt
+    from tz_ps_models import NetworkStatus, RunAttempt
 
     from tz_ps_conductor.dependencies import get_warehouse
     from tz_ps_conductor.network import Network
@@ -390,7 +415,7 @@ def twice_solved_project(
     either kwarg would still answer with v4 - the one status=SUCCEEDED alone
     selects - rather than failing outright."""
     from tz_ps_datawarehouse import SolveResult
-    from tz_ps_models import NetworkModel, NetworkStatus, RunAttempt
+    from tz_ps_models import NetworkStatus, RunAttempt
 
     from tz_ps_conductor.dependencies import get_warehouse
     from tz_ps_conductor.network import Network
@@ -445,68 +470,6 @@ def generated_network_file_at_scale(tmp_path_factory: pytest.TempPathFactory) ->
     from tests.generated_networks import at_scale
 
     return at_scale(tmp_path_factory.mktemp("generated") / "at_scale.nc")
-
-
-class _StubComponent(ComponentModel):
-    series_fields: ClassVar[frozenset[str]] = frozenset({"p_max_pu"})
-
-
-class StubFramework(Framework):
-    """A registered framework with a `Bus` and a `Generator` whose `p_max_pu` can hold a
-    series, for a test that needs a name no framework package owns."""
-
-    def __init__(self, name: str) -> None:
-        self._name = name
-
-    @property
-    def name(self) -> str:
-        return self._name
-
-    @property
-    def component_types(self) -> tuple[ComponentType, ...]:
-        p_max_pu = ParameterType(
-            name="p_max_pu",
-            framework_name=self._name,
-            value_type=ValueType.FLOAT,
-            series_support=SeriesSupport.OPTIONAL,
-            display_name="p_max_pu",
-            is_output_field=False,
-            kind=AttributeKind.INPUT,
-        )
-        return (
-            ComponentType(name="Bus", framework_name=self._name, url_token="buses"),
-            ComponentType(
-                name="Generator",
-                framework_name=self._name,
-                url_token="generators",
-                parameter_types=(p_max_pu,),
-            ),
-        )
-
-    def build_component(self, data: dict[str, Any]) -> ComponentModel:
-        return _StubComponent(**data)
-
-    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
-        raise NotImplementedError("a stub framework imports nothing")
-
-
-@pytest.fixture
-def register_stub_framework(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], Framework]:
-    def _register(name: str) -> Framework:
-        stub = StubFramework(name)
-        monkeypatch.setitem(framework_registry._frameworks, stub.normalised_name, stub)
-        return stub
-
-    return _register
-
-
-@pytest.fixture
-def unregister_framework(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
-    def _unregister(name: str) -> None:
-        normalised = StubFramework(name).normalised_name
-        monkeypatch.delitem(framework_registry._frameworks, normalised, raising=False)
-
-    return _unregister
 
 
 @pytest.fixture

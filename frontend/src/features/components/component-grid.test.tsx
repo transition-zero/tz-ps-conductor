@@ -302,11 +302,11 @@ test("when a newer version's series fail to read, the card says so and Columns a
 	);
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 
 	// Assert
 	expect(await screen.findByText("No series.")).toBeVisible();
-	expect(screen.getByRole("button", { name: "Columns" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: /^Columns/ })).toBeDisabled();
 	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
 });
 
@@ -396,7 +396,7 @@ test("while a new version's rows and series are read, the grid keeps the last pa
 	);
 
 	// Act
-	await act(() => queryClient.invalidateQueries());
+	await act(async () => queryClient.invalidateQueries());
 	await waitFor(() => expect(asked).toBe(true));
 
 	// Assert
@@ -850,7 +850,7 @@ test("a click on a column's header sorts the rows by it", async () => {
 
 describe("Columns", () => {
 	async function openColumns() {
-		await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+		await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 		return within(await screen.findByRole("dialog", { name: "Columns" }));
 	}
 
@@ -922,7 +922,7 @@ describe("Columns", () => {
 		).toBeNull();
 	});
 
-	test("Default columns goes back to the type's defaults", async () => {
+	test("The Default view goes back to the type's defaults", async () => {
 		// Arrange
 		await open();
 		const columns = await openColumns();
@@ -932,8 +932,11 @@ describe("Columns", () => {
 		await waitFor(() => expect(leafColumns()).not.toContain("carrier"));
 
 		// Act
+		await userEvent.click(columns.getByRole("button", { name: /^View/ }));
 		await userEvent.click(
-			columns.getByRole("button", { name: "Default columns" }),
+			within(await screen.findByRole("menu")).getByRole("menuitemcheckbox", {
+				name: /^Default/,
+			}),
 		);
 
 		// Assert
@@ -1313,7 +1316,7 @@ describe("the type switcher", () => {
 		);
 	});
 
-	test("Show advanced types reveals the types behind Advanced fields", async () => {
+	test("Show advanced types in the switcher reveals the same types as the list", async () => {
 		// Arrange
 		await open();
 		await userEvent.click(screen.getByRole("button", { name: /^Generators/ }));
@@ -1400,7 +1403,7 @@ describe("Export", () => {
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
-		await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 		expect(track.mock.calls).toEqual([
 			["results_exported", { what: "grid", table: "generator" }],
 		]);
@@ -1652,7 +1655,7 @@ test("in Full view, Escape in Filter rows first clears the filter, then leaves F
 
 	// Assert
 	expect(filter).toHaveValue("");
-	await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 	expect(full()).toBeVisible();
 
 	// Act
@@ -1677,7 +1680,9 @@ test("while the rows load, Columns and Export wait", async () => {
 	});
 
 	// Assert
-	expect(await screen.findByRole("button", { name: "Columns" })).toBeDisabled();
+	expect(
+		await screen.findByRole("button", { name: /^Columns/ }),
+	).toBeDisabled();
 	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
 });
 

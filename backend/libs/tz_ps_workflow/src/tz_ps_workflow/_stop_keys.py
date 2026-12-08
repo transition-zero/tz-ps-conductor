@@ -18,16 +18,12 @@ _START_ROLE: Final = "the run starts from"
 
 
 def validate_stop_key(graph: WorkflowGraph, up_to: object) -> str | None:
-    """A key names a step, a loop or a pass of a loop, with the key of each pass around it in
-    front, and a condition has no row, so no key names it. A pass number is checked against the
-    count of passes only when its loop starts."""
     if up_to is None:
         return None
     return _validate_step_key(graph, up_to, "the run stops after")
 
 
 def validate_start_key(graph: WorkflowGraph, step_key: object) -> str:
-    """The same check as ``validate_stop_key``."""
     return _validate_step_key(graph, step_key, _START_ROLE)
 
 
@@ -44,6 +40,10 @@ def _read_key(step_key: object, role: str) -> str:
 
 
 def _validate_step_key(graph: WorkflowGraph, step_key: object, role: str) -> str:
+    """A key names a step, a loop or a pass of a loop, with the key of each pass around it in
+    front, and a condition has no row, so no key names it. A pass number is checked against
+    the count of passes when its loop starts, and ``RunStart.validate_passes_ran`` checks it
+    at launch against the passes a loop takes from an earlier run."""
     key = _read_key(step_key, role)
     if not _holds_row(graph.steps, parse_step_key(key)):
         raise StepKeyNotFoundError(

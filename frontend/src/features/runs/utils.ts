@@ -135,6 +135,8 @@ export const activityRunsQueryOptions = () => {
 		staleTime: 0,
 		retry: false,
 		networkMode: "always",
+		// The desktop app notifies of a solve that ends while its window is hidden.
+		refetchIntervalInBackground: window.desktop?.notifications !== undefined,
 		// A read that failed is tried again, so the tray can say when it cannot check.
 		refetchInterval: ({ state }) =>
 			!isClientError(state.error) &&
@@ -163,6 +165,20 @@ export type SolveChoice = Record<string, ChoiceValue>;
 
 export type Control = "switch" | "select" | "text" | "number" | "rows";
 
+/** What the server names this value of the option, or the value itself when it names
+ * nothing.
+ *
+ * @example
+ * valueLabelOf(solverOption, "highs"); // "TZ-HiGHS"
+ */
+export function valueLabelOf(
+	option: SolveOption | undefined,
+	value: string,
+): string {
+	const choice = option?.allowed_values?.find((each) => each.value === value);
+	return choice?.label ?? value;
+}
+
 export function controlOf(option: SolveOption): Control {
 	switch (option.value_type) {
 		case "boolean":
@@ -179,9 +195,22 @@ export function controlOf(option: SolveOption): Control {
 
 const SHOWN_WHOLE = 6;
 
+const SOLVER_OPTIONS = ["solver", "backend"];
+
 // Drawn above Advanced by name: their groups are the framework's and HiGHS's, like the
 // options under it.
-const TOP_OPTIONS = ["solver", "algorithm", "backend"];
+const TOP_OPTIONS = [...SOLVER_OPTIONS, "algorithm"];
+
+/** The option naming the solver, which PyPSA calls `solver` and Calliope calls `backend`.
+ *
+ * @example
+ * findSolverOption(calliopeMethod.options)?.name; // "backend"
+ */
+export function findSolverOption(
+	options: readonly SolveOption[],
+): SolveOption | undefined {
+	return options.find((option) => SOLVER_OPTIONS.includes(option.name));
+}
 
 export function layOutOptions(options: readonly SolveOption[]) {
 	const isTop = (option: SolveOption) => TOP_OPTIONS.includes(option.name);

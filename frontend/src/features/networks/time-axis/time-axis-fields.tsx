@@ -8,7 +8,9 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { Choice } from "@/features/networks/time-axis/choice";
 import {
+	type Connector,
 	everyProblem,
 	isUnderADay,
 	type LengthUnit,
@@ -26,6 +28,7 @@ import {
 	startProblem,
 	UNITS,
 	type Unit,
+	unitWord,
 	untilProblem,
 } from "@/features/networks/time-axis/timesteps";
 import {
@@ -34,82 +37,28 @@ import {
 	type TimeAxisValue,
 	timeAxisProblem,
 } from "@/features/networks/time-axis/utils";
-import { type CsvTable, isDateLike, parseCsv, readLabels } from "@/lib/csv";
+import {
+	type CsvTable,
+	hasLabelsHeader,
+	isDateLike,
+	parseCsv,
+	readLabels,
+} from "@/lib/csv";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import { ScrollArea } from "@/ui/scroll-area";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
 const ROW = "flex flex-wrap items-center gap-2";
 const ROW_LABEL = "w-11 shrink-0 font-normal text-muted-foreground";
 const CONTROL = "bg-card";
 
-function unitWord(unit: LengthUnit, count: number) {
-	switch (unit) {
-		case "minutes":
-			return plural(count, { one: "minute", other: "minutes" });
-		case "hours":
-			return plural(count, { one: "hour", other: "hours" });
-		case "days":
-			return plural(count, { one: "day", other: "days" });
-		case "weeks":
-			return plural(count, { one: "week", other: "weeks" });
-		case "months":
-			return plural(count, { one: "month", other: "months" });
-		case "years":
-			return plural(count, { one: "year", other: "years" });
-	}
-}
-
 function FieldError({ id, children }: { id: string; children?: string }) {
 	return children === undefined ? null : (
 		<span id={id} className="sr-only">
 			{children}
 		</span>
-	);
-}
-
-function Choice<T extends string>({
-	value,
-	items,
-	onChange,
-	className,
-	...trigger
-}: {
-	value: T;
-	items: readonly { value: T; label: string }[];
-	onChange: (next: T) => void;
-	className: string;
-	id?: string;
-	"aria-label"?: string;
-}) {
-	return (
-		<Select
-			value={value}
-			items={items}
-			onValueChange={(next: T | null) => {
-				if (next !== null) onChange(next);
-			}}
-		>
-			<SelectTrigger className={`${CONTROL} ${className}`} {...trigger}>
-				<SelectValue />
-			</SelectTrigger>
-			<SelectContent>
-				{items.map((item) => (
-					<SelectItem key={item.value} value={item.value}>
-						{item.label}
-					</SelectItem>
-				))}
-			</SelectContent>
-		</Select>
 	);
 }
 
@@ -195,8 +144,9 @@ export function TimeAxisFields({
 		<>
 			<Input
 				id={`${id}-until`}
+				aria-label={t`Until`}
 				type={underADay ? "datetime-local" : "date"}
-				className={`${CONTROL} ${underADay ? "w-46" : "w-40"}`}
+				className={`${CONTROL} ${underADay ? "w-44" : "w-40"}`}
 				value={value.until}
 				aria-invalid={untilError !== undefined}
 				aria-describedby={describedBy("until", untilError)}
@@ -205,13 +155,10 @@ export function TimeAxisFields({
 			<FieldError id={`${id}-until-error`}>{untilError}</FieldError>
 		</>
 	);
-	const lengthItems = [
-		...lengthUnitsFor(value.unit).map((unit) => ({
-			value: unit,
-			label: unitWord(unit, Number(value.length)),
-		})),
-		{ value: "until" as const, label: t`until a date` },
-	];
+	const lengthItems = lengthUnitsFor(value.unit).map((unit) => ({
+		value: unit,
+		label: unitWord(unit, Number(value.length)),
+	}));
 	const stepLabel = (choice: StepChoice) => {
 		switch (choice) {
 			case "Hourly":
@@ -281,7 +228,7 @@ export function TimeAxisFields({
 						<Input
 							id={`${id}-start`}
 							type={startTimed ? "datetime-local" : "date"}
-							className={`${CONTROL} ${startTimed ? "w-46" : "w-40"}`}
+							className={`${CONTROL} ${startTimed ? "w-44" : "w-40"}`}
 							value={startTimed ? value.start : value.start.slice(0, 10)}
 							aria-invalid={startError !== undefined}
 							aria-describedby={describedBy("start", startError)}
@@ -295,9 +242,22 @@ export function TimeAxisFields({
 							}
 						/>
 						<FieldError id={`${id}-start-error`}>{startError}</FieldError>
-						{value.connector === "for" && (
+						<Choice<Connector>
+							aria-label={t`End`}
+							className="w-16.5 gap-1 px-2"
+							value={value.connector}
+							items={[
+								{ value: "for", label: t`for` },
+								{ value: "until", label: t`until` },
+							]}
+							onChange={(connector) =>
+								connector === "until"
+									? set({ connector, until: untilFrom(value) })
+									: set({ connector })
+							}
+						/>
+						{value.connector === "for" ? (
 							<>
-								<span className="text-sm text-muted-foreground">{t`for`}</span>
 								<Input
 									aria-label={t`Length`}
 									inputMode="numeric"
@@ -310,38 +270,19 @@ export function TimeAxisFields({
 									}
 								/>
 								<FieldError id={`${id}-length-error`}>{lengthError}</FieldError>
-								<Choice<LengthUnit | "until">
+								<Choice<LengthUnit>
 									key={value.unit}
 									aria-label={t`Length unit`}
-									className="w-26"
+									className="w-24"
 									value={value.lengthUnit}
 									items={lengthItems}
-									onChange={(next) =>
-										next === "until"
-											? set({ connector: "until", until: untilFrom(value) })
-											: set({ lengthUnit: next })
-									}
+									onChange={(lengthUnit) => set({ lengthUnit })}
 								/>
 							</>
+						) : (
+							untilInput
 						)}
 					</div>
-					{value.connector === "until" && (
-						<div className={ROW}>
-							<Label htmlFor={`${id}-until`} className={ROW_LABEL}>
-								{t`Until`}
-							</Label>
-							{untilInput}
-							<Button
-								type="button"
-								variant="ghost"
-								size="xs"
-								className="text-muted-foreground"
-								onClick={() => set({ connector: "for" })}
-							>
-								{t`Use a length`}
-							</Button>
-						</div>
-					)}
 					<div className={ROW}>
 						<Label htmlFor={`${id}-step`} className={ROW_LABEL}>
 							{t`Step`}
@@ -466,7 +407,7 @@ function AxisSummary({
 	);
 }
 
-const PREVIEW_ROWS = 8;
+const PREVIEW_EDGE = 3;
 
 function columnName(table: CsvTable, index: number, fallback: string) {
 	const first = table.rows[0]?.cells[index]?.trim() ?? "";
@@ -618,45 +559,71 @@ function CsvLabels({
 				)}
 			</div>
 			{table !== undefined && table.rows.length > 0 && (
-				<RowsPreview table={table} column={column} />
+				<RowsPreview
+					table={table}
+					column={column}
+					header={hasLabelsHeader(table, column)}
+				/>
 			)}
 		</>
 	);
 }
 
-function RowsPreview({ table, column }: { table: CsvTable; column: number }) {
-	const { t, i18n } = useLingui();
-	const shown = table.rows.slice(0, PREVIEW_ROWS);
+function RowsPreview({
+	table,
+	column,
+	header,
+}: {
+	table: CsvTable;
+	column: number;
+	header: boolean;
+}) {
+	const { i18n } = useLingui();
 	const total = table.rows.length;
+	const lead = header ? 1 : 0;
+	const skipped = total - lead - 2 * PREVIEW_EDGE;
+	const head =
+		skipped > 0 ? table.rows.slice(0, lead + PREVIEW_EDGE) : table.rows;
+	const tail = skipped > 0 ? table.rows.slice(-PREVIEW_EDGE) : [];
 	const columnNumbers = Array.from({ length: table.columns }, (_, i) => i);
+	const previewRow = ({ row, cells }: CsvTable["rows"][number]) => (
+		<tr key={row} className="border-b last:border-b-0">
+			<td className="w-10 px-2.5 py-1 text-end text-muted-foreground">
+				{i18n.number(row)}
+			</td>
+			{columnNumbers.map((number) => (
+				<td
+					key={number}
+					className={`px-2.5 py-1 whitespace-nowrap ${number === column ? "font-medium" : "text-muted-foreground"}`}
+				>
+					{cells[number] ?? ""}
+				</td>
+			))}
+		</tr>
+	);
 	return (
 		<div className="overflow-hidden rounded-lg border bg-card">
 			<ScrollArea orientation="horizontal">
 				<table className="w-max min-w-full text-xs tabular-nums">
 					<tbody>
-						{shown.map(({ row, cells }) => (
-							<tr key={row} className="border-b last:border-b-0">
-								<td className="w-10 px-2.5 py-1 text-end text-muted-foreground">
-									{i18n.number(row)}
+						{head.map(previewRow)}
+						{skipped > 0 && (
+							<tr className="border-b">
+								<td
+									colSpan={table.columns + 1}
+									className="px-2.5 py-1 text-muted-foreground"
+								>
+									{plural(skipped, {
+										one: "⋯ # more row",
+										other: "⋯ # more rows",
+									})}
 								</td>
-								{columnNumbers.map((number) => (
-									<td
-										key={number}
-										className={`px-2.5 py-1 whitespace-nowrap ${number === column ? "font-medium" : "text-muted-foreground"}`}
-									>
-										{cells[number] ?? ""}
-									</td>
-								))}
 							</tr>
-						))}
+						)}
+						{tail.map(previewRow)}
 					</tbody>
 				</table>
 			</ScrollArea>
-			{total > PREVIEW_ROWS && (
-				<p className="border-t px-2.5 py-1 text-xs text-muted-foreground">
-					{t`First ${i18n.number(PREVIEW_ROWS)} of ${i18n.number(total)} rows`}
-				</p>
-			)}
 		</div>
 	);
 }

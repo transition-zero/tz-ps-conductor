@@ -22,12 +22,15 @@ import {
 	cursorHost,
 } from "@tanstack/charts/cursor";
 import { focusGroupX, focusGroupY } from "@tanstack/charts/focus";
+import { treemap } from "@tanstack/charts/hierarchy/treemap";
 import { pie, polar, radialArc } from "@tanstack/charts/polar";
 import { scaleBand } from "@tanstack/charts/scales/band";
 import { scaleLinear } from "@tanstack/charts/scales/linear";
 import { scalePoint } from "@tanstack/charts/scales/point";
+import { type HierarchyRectangularNode, treemapSquarify } from "d3-hierarchy";
 import { m4Positions, seriesValues } from "@/components/chart/m4";
 import { finiteSum } from "@/components/chart/range";
+import { entryId } from "@/components/chart/store";
 import type { ChartEntry } from "@/components/chart/types";
 
 export interface PanelInput {
@@ -75,7 +78,7 @@ export const BAND_PADDING = 0.2;
 const TICK_PADDING = 4;
 // ~160px at 11px
 const MAX_LABEL_EMS = 14.5;
-const AREA_OPACITY = 0.35;
+export const AREA_OPACITY = 0.35;
 const STACKED_AREA_OPACITY = 0.85;
 const BAND_OPACITY = 0.17;
 const ISOLATED_BAND_OPACITY = 0.5;
@@ -83,7 +86,7 @@ const ISOLATED_BAND_WIDTH = 2;
 const DASH = "3 3";
 const DASHED_WIDTH = 1.5;
 const MAX_DOTS = 48;
-const DIMMED_OPACITY = 0.35;
+export const DIMMED_OPACITY = 0.35;
 /** Above this many bars, a column chart paints its bars on a canvas; its axes stay SVG. */
 export const CANVAS_BARS = 5000;
 
@@ -287,6 +290,7 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 		},
 		tickLabels: {
 			opacity: 1,
+			thin: { priority: "ends", minGap: LABEL_GAP },
 			anchor: ({ value, bandwidth }: { value: number; bandwidth: number }) => {
 				if (!last || (value !== 0 && value !== last)) return undefined;
 				// A point scale puts its end labels on the plot's edges.
@@ -773,18 +777,26 @@ export function stackedLineDefinition(input: PanelInput) {
 	});
 }
 
-export function pieTotals({ entries }: PanelInput) {
+export function shareTotals({ entries }: PanelInput) {
+	const seen = new Map<string, number>();
 	return entries
-		.map((entry, index) => ({
-			entry: index,
-			colour: entry.colour,
-			value: Math.max(0, finiteSum(entry.values) + finiteSum(entry.negative)),
-		}))
+		.map((entry, index) => {
+			const id = entryId(entry);
+			const repeat = seen.get(id) ?? 0;
+			seen.set(id, repeat + 1);
+			return {
+				entry: index,
+				// A treemap path segment: never empty, free of its delimiter, unique when labels repeat.
+				key: `${encodeURIComponent(id)}~${repeat}`,
+				colour: entry.colour,
+				value: Math.max(0, finiteSum(entry.values) + finiteSum(entry.negative)),
+			};
+		})
 		.filter((slice) => slice.value > 0);
 }
 
 export function pieDefinition(input: PanelInput) {
-	const slices = pie(pieTotals(input), {
+	const slices = pie(shareTotals(input), {
 		value: "value",
 		orderBy: "value",
 		order: "descending",
@@ -803,6 +815,54 @@ export function pieDefinition(input: PanelInput) {
 				scales: { angle: null, radius: null },
 			}),
 		],
+		scales: { x: null, y: null },
+		guides: false,
+		focusRing: false,
+	});
+}
+
+const squarify = treemapSquarify.ratio((1 + Math.sqrt(5)) / 2);
+const within = (value: number, low: number, high: number) =>
+	Math.min(high, Math.max(low, value));
+
+// d3 places a row's last tile by summing, not at the edge, so float error can put it a
+// hair outside its parent, and the library throws on any tile outside the plot.
+function squarifyWithin<T>(
+	node: HierarchyRectangularNode<T>,
+	x0: number,
+	y0: number,
+	x1: number,
+	y1: number,
+) {
+	squarify(node, x0, y0, x1, y1);
+	for (const child of node.children ?? []) {
+		child.x0 = within(child.x0, x0, x1);
+		child.x1 = within(child.x1, x0, x1);
+		child.y0 = within(child.y0, y0, y1);
+		child.y1 = within(child.y1, y0, y1);
+	}
+}
+
+export function treemapDefinition(input: PanelInput) {
+	const tiles = shareTotals(input).sort((a, b) => b.value - a.value);
+	return defineChart({
+		// The library throws on a treemap of no tiles, as when every entry is hidden.
+		marks:
+			tiles.length > 0
+				? [
+						// Keyed by the entry, so focus stays on its tile when others come or go.
+						treemap(tiles, {
+							path: (tile) => `all/${tile.key}`,
+							value: "value",
+							method: squarifyWithin,
+							fill: (node) => node.data?.colour ?? "",
+							// The library's inset: wider gaps paint a small share's narrow tile empty.
+							inset: 0.75,
+							radius: 3,
+							states: DIMMED,
+						}),
+					]
+				: [],
 		scales: { x: null, y: null },
 		guides: false,
 		focusRing: false,

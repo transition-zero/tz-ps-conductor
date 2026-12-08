@@ -958,7 +958,10 @@ step before the loop is `years-of-base`, whose output is the list of years, not 
     15;
   - the built-in steps `list_years`, `slice_year` and `add_built_assets`;
   - a row for each pass, whose final status the engine writes (decision 3a). The rules of
-    `_pass_statuses.py` move into the engine, and `list_pass_statuses` reads the row;
+    `_pass_statuses.py` move into the engine, and `list_pass_statuses` reads the row. A run
+    from a step writes no row for a pass of a loop it reuses whole, so the node and the pass
+    reads take the count of those passes, and the item of each one, from the run that
+    recorded them;
   - the log lines with their context;
   - `Workflow.run(up_to=...)` and `Workflow.run_from(...)`;
   - the engine stops after a step, reuses the earlier run's outputs, and records the output
@@ -1012,6 +1015,7 @@ step before the loop is `years-of-base`, whose output is the list of years, not 
 | Each pass has a row with its item and its final status, and each step key holds the pass number | the same |
 | A loop over a list refuses an empty list with a typed error when it starts | engine tests |
 | A pass whose solve is infeasible under `OnInfeasible.CONTINUE` has the row `infeasible`, and `list_pass_statuses` answers the same | engine tests |
+| A run from a step after a loop shows each pass of that loop, as `reused`, with the item the earlier run recorded | engine tests, and BDD: the nodes of a run from a step |
 | `list_years` answers the years of the time axis in order, and refuses a label that is not a date | step tests through the plain call of the step |
 | `slice_year` keeps the 8,784 timesteps of 2028 in a new network, leaves its input as it is, and refuses a label that is not a date | the same |
 | `slice_year` removes a non-extendable asset outside its life, and keeps each extendable asset | the same |

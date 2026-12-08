@@ -563,6 +563,251 @@ test("a link in a cell is followed without also clicking its row", async () => {
 	expect(onRowOpen).not.toHaveBeenCalled();
 });
 
+test("a click whose press began on a control in a cell does not open its row, though the control moved before the release", async () => {
+	// Arrange
+	const onRowOpen = vi.fn();
+	const controlled: DataGridColumn<Plant>[] = [
+		{
+			field: "name",
+			headerName: "Name",
+			cellRenderer: ({ value }: { value: string }) => (
+				<button type="button">{`Actions for ${value}`}</button>
+			),
+		},
+	];
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={controlled}
+			rows={PLANTS}
+			onRowOpen={onRowOpen}
+		/>,
+	);
+	const button = await screen.findByRole("button", {
+		name: "Actions for Tarifa",
+	});
+	const cell = button.closest<HTMLElement>("[role=gridcell]");
+	if (cell === null) throw new Error("the button is not in a cell");
+
+	// Act
+	await userEvent.pointer([
+		{ keys: "[MouseLeft>]", target: button },
+		{ keys: "[/MouseLeft]", target: cell },
+	]);
+
+	// Assert
+	expect(onRowOpen).not.toHaveBeenCalled();
+});
+
+test("a double-click whose presses began on a control in a cell does not run that column's opener", async () => {
+	// Arrange
+	const onOpen = vi.fn();
+	const controlled: DataGridColumn<Plant>[] = [
+		{
+			field: "name",
+			headerName: "Name",
+			onOpen,
+			cellRenderer: ({ value }: { value: string }) => (
+				<button type="button">{`Actions for ${value}`}</button>
+			),
+		},
+	];
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={controlled}
+			rows={PLANTS}
+		/>,
+	);
+	const button = await screen.findByRole("button", {
+		name: "Actions for Tarifa",
+	});
+	const cell = button.closest<HTMLElement>("[role=gridcell]");
+	if (cell === null) throw new Error("the button is not in a cell");
+
+	// Act
+	await userEvent.pointer([
+		{ keys: "[MouseLeft>]", target: button },
+		{ keys: "[/MouseLeft]", target: cell },
+		{ keys: "[MouseLeft>]", target: button },
+		{ keys: "[/MouseLeft]", target: cell },
+	]);
+
+	// Assert
+	expect(onOpen).not.toHaveBeenCalled();
+});
+
+test("once a press on a cell's control is released, a click with no press, as a screen reader sends, opens its row", async () => {
+	// Arrange
+	const onRowOpen = vi.fn();
+	const controlled: DataGridColumn<Plant>[] = [
+		{
+			field: "name",
+			headerName: "Name",
+			cellRenderer: ({ value }: { value: string }) => (
+				<span>
+					{value} <button type="button">{`Actions for ${value}`}</button>
+				</span>
+			),
+		},
+	];
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={controlled}
+			rows={PLANTS}
+			onRowOpen={onRowOpen}
+		/>,
+	);
+	const button = await screen.findByRole("button", {
+		name: "Actions for Tarifa",
+	});
+	await userEvent.pointer([
+		{ keys: "[MouseLeft>]", target: button },
+		{ keys: "[/MouseLeft]", target: document.body },
+	]);
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	});
+	const cell = button.closest<HTMLElement>("[role=gridcell]");
+	if (cell === null) throw new Error("the button is not in a cell");
+
+	// Act
+	fireEvent.click(cell);
+
+	// Assert
+	await waitFor(() =>
+		expect(onRowOpen).toHaveBeenCalledExactlyOnceWith(PLANTS[2]),
+	);
+});
+
+test("just after a tap on a control in one row, a click with no press in another row opens that row", async () => {
+	// Arrange
+	const onRowOpen = vi.fn();
+	const controlled: DataGridColumn<Plant>[] = [
+		{
+			field: "name",
+			headerName: "Name",
+			cellRenderer: ({ value }: { value: string }) => (
+				<span>
+					{value} <button type="button">{`Actions for ${value}`}</button>
+				</span>
+			),
+		},
+	];
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={controlled}
+			rows={PLANTS}
+			onRowOpen={onRowOpen}
+		/>,
+	);
+	const button = await screen.findByRole("button", {
+		name: "Actions for Tarifa",
+	});
+	await userEvent.pointer([
+		{ keys: "[TouchA>]", target: button },
+		{ keys: "[/TouchA]", target: button },
+	]);
+	const other = (await screen.findByText("Cestas")).closest<HTMLElement>(
+		"[role=gridcell]",
+	);
+	if (other === null) throw new Error("Cestas is not in a cell");
+
+	// Act
+	fireEvent.click(other);
+
+	// Assert
+	await waitFor(() =>
+		expect(onRowOpen).toHaveBeenCalledExactlyOnceWith(PLANTS[1]),
+	);
+});
+
+test("just after a tap on a control, a click with no press in the same row opens it", async () => {
+	// Arrange
+	const onRowOpen = vi.fn();
+	const controlled: DataGridColumn<Plant>[] = [
+		{
+			field: "name",
+			headerName: "Name",
+			cellRenderer: ({ value }: { value: string }) => (
+				<span>
+					{value} <button type="button">{`Actions for ${value}`}</button>
+				</span>
+			),
+		},
+	];
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={controlled}
+			rows={PLANTS}
+			onRowOpen={onRowOpen}
+		/>,
+	);
+	const button = await screen.findByRole("button", {
+		name: "Actions for Tarifa",
+	});
+	await userEvent.pointer([
+		{ keys: "[TouchA>]", target: button },
+		{ keys: "[/TouchA]", target: button },
+	]);
+	const cell = button.closest<HTMLElement>("[role=gridcell]");
+	if (cell === null) throw new Error("the button is not in a cell");
+
+	// Act
+	fireEvent.click(cell);
+
+	// Assert
+	await waitFor(() =>
+		expect(onRowOpen).toHaveBeenCalledExactlyOnceWith(PLANTS[2]),
+	);
+});
+
+test("a click whose press began on a control in a cell does not open that cell's column, though the control moved before the release", async () => {
+	// Arrange
+	const onOpen = vi.fn();
+	const controlled: DataGridColumn<Plant>[] = [
+		{
+			field: "name",
+			headerName: "Name",
+			openOnClick: true,
+			onOpen,
+			cellRenderer: ({ value }: { value: string }) => (
+				<button type="button">{`Actions for ${value}`}</button>
+			),
+		},
+	];
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={controlled}
+			rows={PLANTS}
+		/>,
+	);
+	const button = await screen.findByRole("button", {
+		name: "Actions for Tarifa",
+	});
+	const cell = button.closest<HTMLElement>("[role=gridcell]");
+	if (cell === null) throw new Error("the button is not in a cell");
+
+	// Act
+	await userEvent.pointer([
+		{ keys: "[MouseLeft>]", target: button },
+		{ keys: "[/MouseLeft]", target: cell },
+	]);
+
+	// Assert
+	expect(onOpen).not.toHaveBeenCalled();
+});
+
 test("under .dark the header and rows take the dark tokens", async () => {
 	// Arrange
 	const style = document.createElement("style");
@@ -978,6 +1223,43 @@ test("a grid with a foot keeps room for its message when a filter hides every ro
 
 	// Assert
 	await waitFor(() => expect(heightOf()).toBe("30px"));
+});
+
+test("a grid with pinned bottom rows shrinks to its rows and them, so they follow the last row", async () => {
+	// Arrange
+	vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+		function (this: HTMLElement) {
+			if (this.classList.contains("ag-header")) return 30;
+			return this.classList.contains("ag-grid-pinned-bottom-rows-container")
+				? 43
+				: 0;
+		},
+	);
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
+	const [first, second, total] = PLANTS as [Plant, Plant, Plant];
+
+	// Act
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={[first, second]}
+			pinnedBottomRows={[total]}
+		/>,
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen
+				.getByRole("grid", { name: "Plants" })
+				.closest<HTMLElement>('[style*="flex: 0 1 auto"]')?.style.height,
+			// The 30px header, two 42px rows, and the pinned row with its 1px border.
+		).toBe("157px"),
+	);
 });
 
 function CapacityEditor({ row, close }: DataGridEditorProps<Plant>) {
@@ -2572,7 +2854,7 @@ describe("a sheet", () => {
 		// Act
 		render(<ReportingHost onReport={() => reports++} />);
 		await screen.findByText("Tarifa");
-		await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
 
 		// Assert
 		expect(reports).toBeLessThan(5);
@@ -2885,6 +3167,47 @@ test("a paste selects the cells the page reports written, not the cells it was l
 
 	// Act
 	await user.paste("1\n2");
+
+	// Assert
+	await waitFor(() => expect(inRange("p1", "capacity")).toBe(true));
+	expect(inRange("p2", "capacity")).toBe(false);
+});
+
+test("of two pastes that wait to be written, the later one leaves its cells selected", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const answers: ((wrote: boolean) => void)[] = [];
+	const results = [
+		[
+			{ rowId: "p1", colId: "capacity" },
+			{ rowId: "p2", colId: "capacity" },
+		],
+		[{ rowId: "p1", colId: "capacity" }],
+	];
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+			onPaste={() => ({
+				cells: results[answers.length] ?? [],
+				wrote: new Promise<boolean>((resolve) => {
+					answers.push(resolve);
+				}),
+			})}
+		/>,
+	);
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("p1", "capacity")),
+	);
+	await user.paste("1\n2");
+	await user.paste("1\n2");
+
+	// Act
+	await act(async () => answers[0]?.(true));
+	await act(async () => answers[1]?.(true));
 
 	// Assert
 	await waitFor(() => expect(inRange("p1", "capacity")).toBe(true));
@@ -3349,3 +3672,124 @@ test("a cell still measures once the test environment's DOMRect is gone, as when
 	// Assert
 	expect(measured.width).toBe(120);
 });
+
+test("column filters set from outside hide the rows they leave out", async () => {
+	// Act
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				{ field: "name", headerName: "Name" },
+				{
+					field: "technology",
+					headerName: "Technology",
+
+					filter: "text",
+					filterOptions: ["equals", "notEqual", "blank", "notBlank"],
+				},
+				{ field: "capacity", headerName: "Capacity", filter: "number" },
+			]}
+			rows={PLANTS}
+			filters={{
+				technology: { filterType: "text", type: "notEqual", filter: "solar" },
+				capacity: { filterType: "number", type: "greaterThan", filter: 100 },
+			}}
+		/>,
+	);
+
+	// Assert
+	expect(await screen.findByText("Alqueva")).toBeVisible();
+	await waitFor(() => expect(screen.queryByText("Cestas")).toBeNull());
+	expect(screen.queryByText("Tarifa")).toBeNull();
+});
+
+test("a filter a person sets is handed back as the grid's whole model, with only the options a column offers", async () => {
+	// Arrange
+	const changed = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				{ field: "name", headerName: "Name", filter: "text" },
+				{
+					field: "capacity",
+					headerName: "Capacity",
+					filter: "number",
+					filterOptions: ["equals", "inRange", "blank"],
+				},
+			]}
+			rows={PLANTS}
+			filters={{ name: { filterType: "text", type: "contains", filter: "a" } }}
+			onFiltersChange={changed}
+		/>,
+	);
+	await userEvent.click(
+		await screen.findByTestId(gridTestId.headerFilterButton("capacity")),
+	);
+
+	// Act
+	await userEvent.type(
+		await screen.findByTestId(
+			gridTestId.numberFilterInstanceInput({ source: "column-filter" }),
+		),
+		"90",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(changed).toHaveBeenLastCalledWith({
+			name: { filterType: "text", type: "contains", filter: "a" },
+			capacity: { filterType: "number", type: "equals", filter: 90 },
+		}),
+	);
+	expect(
+		[
+			...document.querySelectorAll(
+				".ag-filter select, .ag-picker-field-display",
+			),
+		]
+			.map((each) => each.textContent)
+			.join(" "),
+	).not.toMatch(/Less than|Contains/);
+	await waitFor(() => expect(screen.queryByText("Alqueva")).toBeNull());
+});
+
+// jsdom has no layout: the viewport is placed by `placeViewport`, and this places what
+// floats over it.
+function floatingAt(rect: DOMRect) {
+	const element = document.createElement("div");
+	element.getBoundingClientRect = () => rect;
+	return element;
+}
+
+const viewportPadding = () =>
+	document.querySelector<HTMLElement>(".ag-grid-viewport")?.style.paddingBottom;
+
+test.each([
+	["rows reaching under it get room to scroll clear", 260, 0, "56px"],
+	["rows ending above it get none", 320, 0, ""],
+	["rows beside it get none", 260, 500, ""],
+])(
+	"a grid clear of something floating over it: %s",
+	async (_, top, left, padding) => {
+		// Arrange
+		placeViewport();
+
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={COLUMNS}
+				rows={PLANTS}
+				clearOf={floatingAt(new DOMRect(left, top, 200, 44))}
+			/>,
+		);
+		await screen.findByTestId(gridTestId.cell("p3", "name"));
+
+		// Assert
+		await waitFor(() => expect(viewportPadding()).toBe(padding));
+	},
+);

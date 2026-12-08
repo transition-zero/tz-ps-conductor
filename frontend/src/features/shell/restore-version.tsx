@@ -11,6 +11,9 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useState } from "react";
+import { announceSaved, holdNetwork } from "@/features/drafts/draft-lock";
+import { TakeOverButton } from "@/features/drafts/take-over-button";
+import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 import { track } from "@/features/product-tips/track";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
@@ -41,6 +44,10 @@ export function RestoreVersion({
 	const [open, setOpen] = useState(false);
 	const [problem, setProblem] = useState<string>();
 	const [busy, setBusy] = useState(false);
+	// Kept from the current version while this tab browses an earlier one; undefined
+	// for a tab opened on this version.
+	const access = useDraftAccessOf({ project, name });
+	const reads = access === "reader";
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const restoring = useQuery(
 		getGetNetworkVersionQueryOptions(project, name, version),
@@ -53,6 +60,10 @@ export function RestoreVersion({
 	const restore = useRestoreNetworkVersion({
 		request: { headers: { "If-Match": `"${ifMatch}"` } },
 	});
+	if (reads && open && !busy) {
+		setOpen(false);
+		setProblem(undefined);
+	}
 	const n = restoring.data?.version_number;
 	const from = n === undefined ? "" : i18n.number(n);
 
@@ -64,14 +75,22 @@ export function RestoreVersion({
 	const submit = async () => {
 		setBusy(true);
 		try {
-			await send();
+			const held = await holdNetwork(project, name, send);
+			if (!held.ran) setProblem(held.why);
+			// After the hold, so this tab does not meet its own lock on the way.
+			else if (held.value)
+				void navigate({
+					to: "/projects/$project/networks/$name",
+					params: { project, name },
+				});
 		} finally {
 			setBusy(false);
 		}
 	};
 
+	// Resolves whether the version was restored.
 	const send = async () => {
-		if (restoring.data === undefined) return;
+		if (restoring.data === undefined) return false;
 		setProblem(undefined);
 		try {
 			const restored = await restore.mutateAsync({
@@ -80,6 +99,7 @@ export function RestoreVersion({
 				versionId: version,
 				data: {},
 			});
+			announceSaved(project, name);
 			track("version_restored");
 			const latest = i18n.number(current.data?.version_number ?? 0);
 			toast.add({
@@ -88,14 +108,11 @@ export function RestoreVersion({
 				type: "success",
 			});
 			close();
-			void navigate({
-				to: "/projects/$project/networks/$name",
-				params: { project, name },
-			});
 			void invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 			void queryClient.invalidateQueries({
 				queryKey: getListProjectsQueryKey(),
 			});
+			return true;
 		} catch (error) {
 			const refusal = problemOf(error);
 			const stale =
@@ -106,7 +123,7 @@ export function RestoreVersion({
 				setProblem(
 					refusal?.detail ?? t`Could not restore the version. Try again.`,
 				);
-				return;
+				return false;
 			}
 			await Promise.all([
 				queryClient.invalidateQueries({
@@ -119,6 +136,7 @@ export function RestoreVersion({
 			setProblem(
 				t`Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it.`,
 			);
+			return false;
 		}
 	};
 
@@ -131,7 +149,11 @@ export function RestoreVersion({
 				else close();
 			}}
 		>
-			<Button onClick={() => setOpen(true)}>
+			{reads && <TakeOverButton project={project} name={name} />}
+			<Button
+				disabled={access === "reader" || access === "pending"}
+				onClick={() => setOpen(true)}
+			>
 				<RotateCcwIcon />
 				{t`Restore this version…`}
 			</Button>
