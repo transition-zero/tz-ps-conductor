@@ -2117,6 +2117,7 @@ test("Add card offers each kind of card with a line on what it is", async () => 
 		"TableSeveral formulas side by side",
 		"MetricOne number: a run fact or a formula",
 		"MarkdownHeadings, lists, tables and links",
+		"MapPower flow on lines and links, over time",
 	]);
 });
 

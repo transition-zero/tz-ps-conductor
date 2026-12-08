@@ -36,6 +36,8 @@ function createDouble() {
 			document.querySelector<HTMLElement>('[data-testid="map"]') ??
 			document.createElement("div"),
 		addImage: vi.fn(),
+		getLayer: (id: string) => mapDouble.layers.get(id),
+		setPaintProperty: vi.fn(),
 		setMinZoom: vi.fn((zoom: number) => {
 			if (camera.zoom >= zoom) return;
 			camera.zoom = zoom;
