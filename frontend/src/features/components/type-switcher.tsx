@@ -12,7 +12,6 @@ import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel } from "@/features/networks/utils";
 import { componentTypeLink } from "@/features/shell/tab-links";
-import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import {
 	DropdownMenu,
@@ -30,7 +29,6 @@ export interface TypeSwitcherProps {
 	type: string;
 	declared: readonly ComponentTypeSummary[];
 	counts: Readonly<Record<string, number>>;
-	listCovered?: boolean;
 }
 
 export function TypeSwitcher({
@@ -40,7 +38,6 @@ export function TypeSwitcher({
 	type,
 	declared,
 	counts,
-	listCovered = false,
 }: TypeSwitcherProps) {
 	const { t, i18n } = useLingui();
 	const container = useContext(PopupContainer);
@@ -62,9 +59,6 @@ export function TypeSwitcher({
 	// The list's own advanced-types toggle, so the two always agree.
 	const showAdvanced = useTypeList((state) => state.advanced);
 	const toggleAdvanced = useTypeList((state) => state.toggleAdvanced);
-	const listHidden = useTypeList((state) => state.hidden);
-	const wide = useMediaQuery("(min-width: 64rem)");
-	const listShown = !listHidden && wide && !listCovered;
 	const glyph = current?.glyph;
 	const record = useDraftRecord(project, name, version === null);
 	const edits = typeCounts(
@@ -110,16 +104,6 @@ export function TypeSwitcher({
 			</span>
 		</>
 	);
-	if (listShown)
-		return (
-			<span
-				title={typeLabel(type)}
-				className="flex h-8 min-w-0 items-center gap-2 px-2 text-sm font-medium text-foreground"
-			>
-				{face}
-			</span>
-		);
-
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger

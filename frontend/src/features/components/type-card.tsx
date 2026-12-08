@@ -106,7 +106,7 @@ export function TypeCardHeader({
 			<div className="-ms-1 flex min-w-0 flex-1 items-center gap-3 overflow-x-clip ps-1">
 				<div
 					className={cn(
-						"flex items-center gap-3 self-stretch max-lg:hidden",
+						"-my-2 flex items-center gap-3 self-stretch max-lg:hidden",
 						listCovered && "hidden",
 					)}
 				>
@@ -137,7 +137,6 @@ export function TypeCardHeader({
 						type={type}
 						declared={declared}
 						counts={counts}
-						listCovered={listCovered}
 					/>
 				</h1>
 				{filter("w-auto min-w-40 shrink basis-55 @max-4xl/toolbar:hidden")}

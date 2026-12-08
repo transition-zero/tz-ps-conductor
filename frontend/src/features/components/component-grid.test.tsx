@@ -1246,7 +1246,7 @@ test("a new type opens with an empty filter and every row", async () => {
 });
 
 describe("the type switcher", () => {
-	test("on a wide window is a plain title while the list shows, and a menu once it is hidden", async () => {
+	test("on a wide window is a menu while the list shows, as it is once the list is hidden", async () => {
 		// Arrange
 		const real = window.matchMedia;
 		vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
@@ -1259,7 +1259,7 @@ describe("the type switcher", () => {
 		});
 		await open();
 		const title = () => within(screen.getByRole("heading", { level: 1 }));
-		const plain = title().queryByRole("button");
+		const shown = title().getByRole("button", { name: /^Generators/ });
 
 		// Act
 		await userEvent.click(
@@ -1267,7 +1267,7 @@ describe("the type switcher", () => {
 		);
 
 		// Assert
-		expect(plain).toBeNull();
+		expect(shown).toBeVisible();
 		expect(title().getByRole("button", { name: /^Generators/ })).toBeVisible();
 	});
 
