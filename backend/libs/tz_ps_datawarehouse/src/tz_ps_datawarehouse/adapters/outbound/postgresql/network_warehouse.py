@@ -1053,11 +1053,12 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def write_query_answers(
         self, key: NetworkKey, answers: Mapping[str, str], *, version_id: VersionId
     ) -> None:
+        if not answers:
+            return
         async with self._engine.begin() as connection:
             network = await _lock_network(connection, key)
             found = await _get_version_at(connection, key, network, version_id)
-            if answers:
-                await _upsert_query_answers(connection, found, answers)
+            await _upsert_query_answers(connection, found, answers)
         logger.info(
             "stored %d query answer(s) on version %s of network %r (project %r)",
             len(answers),

@@ -46,9 +46,12 @@ def test_a_deleted_version_leaves_no_answer_row_behind(
     branch = networks.get_record(KEY).version.version_id
     networks.update(KEY, None, "a branch", status=NetworkStatus.NOT_RUN, parent_version_id=root)
     networks.write_query_answers(KEY, {"abc": "1"}, version_id=branch)
+    kept = networks.get_record(KEY).version.version_id
+    networks.write_query_answers(KEY, {"abc": "2"}, version_id=kept)
 
     # Act
     networks.delete_version(KEY, branch)
 
     # Assert
-    assert read_postgresql(postgresql_url, "SELECT * FROM version_query_answer") == []
+    rows = read_postgresql(postgresql_url, "SELECT answer FROM version_query_answer")
+    assert [row.answer for row in rows] == ["2"]
