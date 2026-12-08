@@ -1561,3 +1561,45 @@ test("while the record is read, a ticked run shows neither its ticks as chosen o
 		"Optimise·HiGHS·Fix optimal capacities·Solve options: Defaults",
 	);
 });
+
+test("a fix ticked by its default that changed nothing is listed among the chosen options", async () => {
+	// Arrange
+	const [optimize, ...others] = METHODS as [RunMethod, ...RunMethod[]];
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimize,
+					options: [
+						...optimize.options,
+						option("fix_optimal_capacities", "boolean", {
+							default: true,
+							group: AFTER_THE_SOLVE,
+							writes_inputs: true,
+						}),
+					],
+				},
+				...others,
+			],
+		}),
+	);
+	let read = false;
+	versionBodies = {
+		get id5() {
+			read = true;
+			return { metadata: {} };
+		},
+	};
+	listed = [run("succeeded", { output_version_id: "id5", solve_params: {} })];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await waitFor(() => expect(read).toBe(true));
+	await waitFor(() =>
+		expect(optionsLine(card)).toBe(
+			"Optimise·HiGHS·Solve options:fix_optimal_capacities true",
+		),
+	);
+});
