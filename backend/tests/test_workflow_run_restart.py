@@ -34,6 +34,7 @@ from tests.support.served_workflow_runs import (
     LIVE_STATUSES,
     build_client,
     count_runs,
+    count_the_jobs_by_step,
     post,
     read_status,
     read_steps,
@@ -155,3 +156,9 @@ def test_a_restart_during_pass_3_continues_at_pass_3_and_repeats_no_earlier_pass
         # key `workflow:<run id>:<step key>`, so it gets the first run again.
         assert count_runs(client) == len(solves)
         assert _count_versions(client) == versions_before + 1
+
+    # A replayed solve keeps its network run and adds a job to it, so the count of runs above
+    # cannot show that no earlier pass solved again; one job for each of them shows it.
+    earlier_solves = [_build_solve_key(number) for number in _EARLIER_PASSES]
+    jobs = count_the_jobs_by_step(served_storage, run_id, earlier_solves)
+    assert jobs == dict.fromkeys(earlier_solves, 1), jobs

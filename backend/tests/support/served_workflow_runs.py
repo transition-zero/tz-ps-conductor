@@ -3,12 +3,18 @@ tests of each milestone."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
 
 import httpx
-from tz_ps_datawarehouse import StorageConfig, WarehouseDependencies, build_persistence
+from tz_ps_datawarehouse import (
+    DurableRunStore,
+    Persistence,
+    StorageConfig,
+    WarehouseDependencies,
+    build_persistence,
+)
 from tz_ps_models import StepStatus, WorkflowRunStatus
 
 from tests.acceptance.support.server import ConductorServer, build_server_client
@@ -58,18 +64,43 @@ def count_runs(client: httpx.Client) -> int:
     return int(answered.json()["total"])
 
 
-def read_the_stopped_run(
-    storage: Mapping[str, object], run_id: str
-) -> tuple[WorkflowRunStatus, dict[str, StepStatus]]:
-    """Reads the storage with no server running. The connections close again, because a
+@contextmanager
+def opened_storage(storage: Mapping[str, object]) -> Iterator[Persistence]:
+    """Opens the storage with no server running. The connections close again, because a
     PostgreSQL warehouse opens a pool and a loop thread that nothing else here ends."""
     settings = StorageConfig.model_validate(dict(storage))
     persistence = build_persistence(
         WarehouseDependencies(storage=settings, object_store=build_object_store(settings))
     )
     try:
+        yield persistence
+    finally:
+        persistence.stop()
+
+
+def read_the_stopped_run(
+    storage: Mapping[str, object], run_id: str
+) -> tuple[WorkflowRunStatus, dict[str, StepStatus]]:
+    with opened_storage(storage) as persistence:
         store = persistence.workflow_run_store
         steps = {step.step_key: step.status for step in store.list_steps(run_id)}
         return store.get(run_id).status, steps
-    finally:
-        persistence.stop()
+
+
+def count_the_jobs_by_step(
+    storage: Mapping[str, object], run_id: str, step_keys: Sequence[str]
+) -> dict[str, int]:
+    """One entry for each step key: the jobs of the network run that the step submitted."""
+    with opened_storage(storage) as persistence:
+        store = persistence.run_store
+        return {
+            key: len(store.list_jobs(_find_the_network_run(store, run_id, key)))
+            for key in step_keys
+        }
+
+
+def _find_the_network_run(store: DurableRunStore, run_id: str, step_key: str) -> str:
+    key = f"workflow:{run_id}:{step_key}"
+    found = store.find_run_by_idempotency_key(key)
+    assert found is not None, key
+    return found.run_id
