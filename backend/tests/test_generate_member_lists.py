@@ -167,6 +167,18 @@ def test_a_deleted_package_leaves_the_written_lists_and_the_rest_is_named(
     assert gen.main(["--check"]) == 1
 
 
+def test_a_deleted_package_is_named_where_a_requirement_gives_it_an_extra(
+    workspace: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = workspace / "pyproject.toml"
+    table = "[project.optional-dependencies]\n"
+    text = path.read_text("utf-8")
+    path.write_text(text.replace(table, f'{table}x = ["tz-ps-gone[y]"]\n'), encoding="utf-8")
+
+    assert gen.main(["--check"]) == 1
+    assert "optional-dependencies.x: tz-ps-gone" in capsys.readouterr().out
+
+
 def test_two_frameworks_that_need_one_extra_are_refused(workspace: Path) -> None:
     for package in ("tz_ps_third", "tz_ps_third_import"):
         _add_member(

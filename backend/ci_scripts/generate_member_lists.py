@@ -275,7 +275,7 @@ def _list_deleted(workspace: Workspace, held: object, at: str = "") -> list[str]
             return [found for value in held for found in _list_deleted(workspace, value, at)]
         case str():
             known = workspace.members | {_ROOT, "tz_ps_conductor_backend"}
-            names = re.findall(r"\btz[-_]ps[-_][a-z0-9_-]+\b(?![*?\[])", held)
+            names = re.findall(r"\btz[-_]ps[-_][a-z0-9_-]*[a-z0-9](?![a-z0-9_*?-])", held)
             return [f"{at}: {name}" for name in names if name.replace("-", "_") not in known]
     return []
 
