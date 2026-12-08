@@ -237,6 +237,11 @@ msgstr "{0, plural, one {# timestep, not {total}} other {# timesteps, not {total
 msgid "{0, plural, one {# transformer} other {# transformers}} · {1}"
 msgstr "{0, plural, one {# transformer} other {# transformers}} · {1}"
 
+#. placeholder {0}: hidden.length
+#: src/features/components/column-filters.ts
+msgid "{0, plural, one {# value hidden} other {# values hidden}}"
+msgstr "{0, plural, one {# value hidden} other {# values hidden}}"
+
 #. placeholder {0}: warnings.length
 #: src/features/networks/import-failure-notice.tsx
 msgid "{0, plural, one {# warning} other {# warnings}}"
@@ -632,6 +637,7 @@ msgctxt "list separator"
 msgid "{before}, {after}"
 msgstr "{before}, {after}"
 
+#: src/features/constraints/constraint-fields.ts
 #: src/features/constraints/constraint-result-figure.tsx
 #: src/features/constraints/use-constraint-results.ts
 msgid "{binds} of {of}"
@@ -3217,6 +3223,7 @@ msgstr "Choose one"
 msgid "Clear"
 msgstr "Clear"
 
+#: src/components/column-filter.tsx
 #: src/features/visualisation/chart-filters.tsx
 msgid "Clear all"
 msgstr "Clear all"
@@ -3337,6 +3344,10 @@ msgstr "Column filter"
 #: src/components/data-grid/locale-text.ts
 msgid "Column filtered"
 msgstr "Column filtered"
+
+#: src/components/column-filter.tsx
+msgid "Column filters"
+msgstr "Column filters"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Column of ticks"
@@ -4033,6 +4044,10 @@ msgstr "Current version"
 msgid "Curtailment"
 msgstr "Curtailment"
 
+#: src/features/components/column-filters.ts
+msgid "Curve"
+msgstr "Curve"
+
 #. placeholder {0}: points.length
 #: src/features/history/compare-table.tsx
 msgid "curve · {0, plural, one {# point} other {# points}}"
@@ -4189,6 +4204,7 @@ msgstr "Dates are read as month/day/year."
 msgid "default"
 msgstr "default"
 
+#: src/features/components/column-filters.ts
 #: src/features/components/use-view-labels.ts
 #: src/features/runs/option-control.tsx
 msgid "Default"
@@ -4745,6 +4761,7 @@ msgstr "Emissions"
 msgid "empty"
 msgstr "empty"
 
+#: src/features/components/column-filters.ts
 #: src/features/series/import-sheet-columns.tsx
 msgid "Empty"
 msgstr "Empty"
@@ -5028,6 +5045,7 @@ msgstr "Failed · {reason}"
 msgid "false"
 msgstr "false"
 
+#: src/features/components/column-filters.ts
 #: src/features/drafts/utils.ts
 msgid "False"
 msgstr "False"
@@ -6538,6 +6556,7 @@ msgid "no"
 msgstr "no"
 
 #: src/features/constraints/constraint-cells-panel.tsx
+#: src/features/constraints/constraint-fields.ts
 #: src/features/constraints/constraint-result-figure.tsx
 #: src/features/constraints/global-constraint-figure.tsx
 #: src/features/constraints/use-constraint-results.ts
@@ -6856,6 +6875,10 @@ msgstr "None"
 #: src/features/solve/run-outcome.tsx
 msgid "None for this method"
 msgstr "None for this method"
+
+#: src/features/components/column-filters.ts
+msgid "not {values}"
+msgstr "not {values}"
 
 #: src/features/runs/utils.ts
 msgid "not a number"
@@ -7646,6 +7669,7 @@ msgstr "Remove the {attribute} series of {component}?"
 msgid "Remove the {field} filter"
 msgstr "Remove the {field} filter"
 
+#: src/components/column-filter.tsx
 #: src/features/visualisation/chart-filters.tsx
 #: src/features/visualisation/page-filter.tsx
 msgid "Remove the {label} filter"
@@ -8276,6 +8300,7 @@ msgstr "Separate values"
 msgid "Separate values for {display}"
 msgstr "Separate values for {display}"
 
+#: src/features/components/column-filters.ts
 #: src/features/components/utils.ts
 #: src/features/history/compare-table.tsx
 #: src/features/series/series-page-filters.tsx
@@ -10135,6 +10160,7 @@ msgstr "Trimmed"
 msgid "true"
 msgstr "true"
 
+#: src/features/components/column-filters.ts
 #: src/features/drafts/utils.ts
 msgid "True"
 msgstr "True"
@@ -10768,6 +10794,7 @@ msgid "yes"
 msgstr "yes"
 
 #: src/features/constraints/constraint-cells-panel.tsx
+#: src/features/constraints/constraint-fields.ts
 #: src/features/constraints/constraint-result-figure.tsx
 #: src/features/constraints/global-constraint-figure.tsx
 #: src/features/constraints/use-constraint-results.ts

@@ -739,3 +739,25 @@ test("a version whose solve no longer reads as succeeded drops mu, its results a
 	);
 	expect(within(cell("gas_cap", "name")).queryByText("Not applied")).toBeNull();
 });
+
+test("the address's filter on binding reads a constraint not applied as Empty", async () => {
+	// Arrange
+	solved();
+	const filter = { "result:binding": { notKind: ["empty"] } };
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${PAGE}?filter=${encodeURIComponent(JSON.stringify(filter))}`,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("gas_cap", "name"))).toBeNull(),
+	);
+	expect(
+		await screen.findByTestId(gridTestId.cell("co2_limit", "name")),
+	).toBeVisible();
+	expect(
+		screen.getByRole("button", { name: /^Remove the binding/ }),
+	).toBeVisible();
+});

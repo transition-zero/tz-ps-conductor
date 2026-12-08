@@ -248,6 +248,9 @@ export interface DataGridProps<TRow> {
 		range: CellRange | undefined,
 	) => DataGridMenuItem[][];
 	onFocusCellUsed?: () => void;
+	// The grid holds `focusCell`'s row but does not show it. The grid clears its own column
+	// filters; the page clears what else hides the row. It may be told more than once.
+	onFocusCellHidden?: (rowId: string) => void;
 	selectOnArrival?: string | null;
 	scrollTo?: string | null;
 	onScrolledTo?: () => void;
@@ -381,6 +384,7 @@ export function DataGrid<TRow>({
 	menuItems,
 	menu,
 	onFocusCellUsed,
+	onFocusCellHidden,
 	selectOnArrival,
 	scrollTo,
 	onScrolledTo,
@@ -589,6 +593,8 @@ export function DataGrid<TRow>({
 	const pendingFocus = useRef<FocusTarget>(undefined);
 	const focusUsed = useRef(onFocusCellUsed);
 	focusUsed.current = onFocusCellUsed;
+	const focusHidden = useRef(onFocusCellHidden);
+	focusHidden.current = onFocusCellHidden;
 	// A row the grid does not hold, once it has its rows, is not waited for: a later row
 	// of that name would otherwise take the focus.
 	const rowsRead = useRef(false);
@@ -596,6 +602,12 @@ export function DataGrid<TRow>({
 		const target = pendingFocus.current;
 		if (api === undefined || target === undefined) return;
 		const outcome = focusOn(api, target);
+		if (
+			outcome === "waiting" &&
+			pendingFocus.current === target &&
+			api.getRowNode(target.rowId)?.rowIndex == null
+		)
+			focusHidden.current?.(target.rowId);
 		if (outcome === "waiting" || (outcome === "absent" && !rowsRead.current))
 			return;
 		pendingFocus.current = undefined;

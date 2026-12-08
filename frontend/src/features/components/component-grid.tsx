@@ -33,6 +33,13 @@ import { DraftMark } from "@/features/components/draft-mark";
 import { FieldEditor } from "@/features/components/field-editor";
 import { NameEditor } from "@/features/components/name-editor";
 import {
+	heldCell,
+	isMissing,
+	isNumeric,
+	seriesShownOn,
+	withOutputValues,
+} from "@/features/components/shown-cell";
+import {
 	type EditScope,
 	EditScopeContext,
 } from "@/features/components/use-edit-scope";
@@ -47,12 +54,10 @@ import {
 	columnWidth,
 	deletedMessage,
 	HELP_ROOM,
-	hasNoValue,
 	headerWidth,
 	isSet,
 	isTrueFalse,
 	type OutputValues,
-	requiredEmpty,
 	requiredMessage,
 	seriesLabel,
 	seriesStepsLabel,
@@ -103,6 +108,7 @@ export interface ComponentGridProps
 		| "rowClasses"
 		| "foot"
 		| "clearOf"
+		| "onFocusCellHidden"
 	> {
 	label: string;
 	// The url token of the type shown.
@@ -476,22 +482,12 @@ const NO_OUTPUTS: OutputValues = {};
 // the name a letter or two.
 const NOTED_NAME_WIDTH = 270;
 
-const isNumeric = (field: FieldDescription) =>
-	field.value_type === "float" || field.value_type === "int";
-
 const rowId = (row: DraftRow) => row.key;
 
 const sameKeys = (a: readonly string[], b: readonly string[]) =>
 	a.length === b.length && a.every((key, at) => key === b[at]);
 
 const NO_SERIES: TypeSeries = {};
-
-// A row the draft changes has no results of its own.
-const seriesShownOn = (
-	series: TypeSeries,
-	field: FieldDescription,
-	row: DraftRow,
-) => (field.is_output && row.status !== undefined ? NO_SERIES : series);
 
 type Words = {
 	series: (steps: number) => string;
@@ -513,18 +509,17 @@ function shownOf(
 	i18n: I18n,
 	words: Words,
 ): Shown {
-	const steps = stepsOf(series, field.name, key);
-	if (steps !== undefined)
+	const held = heldCell(field, row, key, series);
+	if (held.kind === "none") return held;
+	if (held.kind === "series")
 		return {
 			kind: "series",
-			text: words.series(steps),
-			short: words.steps(steps),
+			text: words.series(held.steps),
+			short: words.steps(held.steps),
 		};
-	const own = isSet(row, field.name);
-	const value = own ? row[field.name] : field.default;
-	if (hasNoValue(field, value)) return { kind: "none" };
+	const { kind, value } = held;
 	return {
-		kind: own ? "value" : "default",
+		kind,
 		text: shownValue(i18n, isNumeric(field) ? unboundedAsNumber(value) : value),
 		value,
 	};
@@ -740,12 +735,7 @@ export function ComponentGrid({
 		[fields],
 	);
 	const shownRows = useMemo(
-		() =>
-			rows.map((row) =>
-				outputs[row.key] === undefined
-					? row
-					: { ...row, body: { ...row.body, ...outputs[row.key] } },
-			),
+		() => withOutputValues(rows, outputs),
 		[rows, outputs],
 	);
 	const shownClasses = useMemo(
@@ -932,12 +922,8 @@ export function ComponentGrid({
 			row === undefined
 				? ({ kind: "none" } as const)
 				: shownOf(field, row.body, row.key, seriesOf(field, row), i18n, words);
-		// A row the draft adds shows a dash, not the default, in a required field it
-		// leaves empty.
 		const missing = (field: FieldDescription, row: DraftRow | undefined) =>
-			row?.status === "created" &&
-			requiredEmpty(field, row.body) &&
-			stepsOf(series, field.name, row.key) === undefined;
+			row !== undefined && isMissing(field, row, series);
 		// Under a series only the draft holds, the saved value is the static one.
 		const savedText = (
 			field: FieldDescription,

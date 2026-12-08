@@ -25,6 +25,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { ColumnFilterChips } from "@/components/column-filter";
 import { type DataGridHandle, inGridPopup } from "@/components/data-grid";
 import { PopupContainer } from "@/components/popup-container";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
@@ -60,6 +61,7 @@ import {
 import { TypeList } from "@/features/components/type-list";
 import { useAddWay } from "@/features/components/use-add-way";
 import { useChangedOnly } from "@/features/components/use-changed-only";
+import { useColumnFilters } from "@/features/components/use-column-filters";
 import { useColumnViews } from "@/features/components/use-column-views";
 import { useDeleteComponents } from "@/features/components/use-delete-components";
 import type { EditScope } from "@/features/components/use-edit-scope";
@@ -160,6 +162,7 @@ import {
 import { toast } from "@/ui/toast";
 
 const NO_ROWS: ComponentBody[] = [];
+const NO_FIELDS: readonly FieldDescription[] = [];
 const NO_CONSTRAINTS: Constraint[] = [];
 // The selection bar keeps this many pixels clear of the window edge, on each side.
 const BAR_MARGIN = 16;
@@ -536,13 +539,14 @@ export function ComponentsPageCard({
 			if (row.status !== undefined || row.changed.length > 0) keys.add(row.key);
 		return keys;
 	}, [savedSeries, draftSeries, series, draftRows]);
-	const filtersRows = only.size > 0 || changedOnly;
+	// Undefined while it filters nothing, so an edit then leaves `keeps` as it is.
+	const onlyChanged = changedOnly ? changedKeys : undefined;
 	// `only` names saved names, so a row the draft renames stays shown.
-	const rowFilter = useCallback(
+	const keeps = useCallback(
 		(row: DraftRow) =>
 			(only.size === 0 || only.has(row.key)) &&
-			(!changedOnly || changedKeys.has(row.key)),
-		[only, changedOnly, changedKeys],
+			(onlyChanged === undefined || onlyChanged.has(row.key)),
+		[only, onlyChanged],
 	);
 	const fields = useMemo(
 		() =>
@@ -604,6 +608,20 @@ export function ComponentsPageCard({
 		beside: results?.beside,
 		enabled: !constraints,
 	});
+	const columnFilters = useColumnFilters({
+		fields: loaded ? shownFields : NO_FIELDS,
+		rows: draftRows,
+		series: shownSeries,
+		outputs: outputValues,
+		beside: results?.filterColumns,
+	});
+	const filtersRows =
+		only.size > 0 || changedOnly || columnFilters.chips.length > 0;
+	const { hidden } = columnFilters;
+	const rowFilter = useCallback(
+		(row: DraftRow) => keeps(row) && !hidden.has(row.key),
+		[keeps, hidden],
+	);
 	const shownVersion = current?.version;
 	// A failed refresh keeps the previous read's run, which may be an earlier solve's.
 	const outputRun = atRows.isError
@@ -1402,6 +1420,13 @@ export function ComponentsPageCard({
 	)
 		setLanding(undefined);
 	const settling = saving || landing !== undefined || behind;
+	// A save clears the draft before its version lands, which can take a column away for
+	// a moment.
+	const strayFilters = showsGrid && !settling && columnFilters.unknown > 0;
+	const dropStrayFilters = useEffectEvent(() => columnFilters.dropUnknown());
+	useEffect(() => {
+		if (strayFilters) dropStrayFilters();
+	}, [strayFilters]);
 	const seriesGone =
 		seriesField !== undefined &&
 		seriesRow !== undefined &&
@@ -1675,6 +1700,12 @@ export function ComponentsPageCard({
 												</button>
 											</span>
 										)}
+										<ColumnFilterChips
+											chips={columnFilters.chips}
+											onRemove={columnFilters.remove}
+											onClear={() => columnFilters.clear()}
+											onEmptied={focusPastPanel}
+										/>
 									</>
 								}
 							>
@@ -1834,6 +1865,9 @@ export function ComponentsPageCard({
 									openedSeries={openedSeries}
 									focusCell={focusCell}
 									onFocusCellUsed={onFocusCellUsed}
+									onFocusCellHidden={(rowId) => {
+										if (hidden.has(rowId)) columnFilters.clear(true);
+									}}
 									outputs={outputValues}
 									{...(results && {
 										beside: results.beside,

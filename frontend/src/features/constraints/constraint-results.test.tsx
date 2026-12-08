@@ -842,6 +842,28 @@ test("Binding sorts per-cell constraints by how many cells bind, and Value leave
 	);
 });
 
+test.each([
+	["true", ["battery_ratio", "gas_per_zone"], "3 of 6, No"],
+	["false", ["wind_share", "gas_per_zone"], "3 of 6, Yes"],
+	["3/6", ["wind_share", "battery_ratio"], "No, Yes"],
+])(
+	"the address's filter on binding hides %s once the results are read",
+	async (value, rows, chip) => {
+		// Arrange
+		solved([WIND, BATTERY, PER_ZONE], [...SINGLE, CELLS]);
+		const filter = { "result:binding": { not: [value] } };
+
+		// Act
+		await renderWithRouter({
+			initialLocation: `${PAGE}?filter=${encodeURIComponent(JSON.stringify(filter))}`,
+		});
+
+		// Assert
+		await waitFor(() => expect(shownRows()).toEqual(rows));
+		expect(screen.getByText(chip)).toBeVisible();
+	},
+);
+
 test("a per-cell constraint's cell count is no value a filter finds, and its binding filters as it reads", async () => {
 	// Arrange
 	const hours = (values: number[]): CellValues => ({

@@ -1,0 +1,167 @@
+import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
+import { useMemo, useRef } from "react";
+import {
+	type ColumnFilters,
+	type FilterColumn,
+	fieldFilterColumn,
+	filterEntries,
+	filterKeeps,
+	filterSummary,
+	readColumnFilters,
+} from "@/features/components/column-filters";
+import { isNumeric, withOutputValues } from "@/features/components/shown-cell";
+import {
+	type OutputValues,
+	readOnlyNames,
+	type TypeSeries,
+} from "@/features/components/utils";
+import type { DraftRow } from "@/features/drafts/draft";
+import { sameSet } from "@/lib/same-set";
+
+const NO_FILTERS: ColumnFilters = {};
+const NAME: FilterColumn = {
+	label: "name",
+	cell: (row) => ({ kind: "value", value: row.body.name }),
+	valueLabel: (name) => name,
+};
+
+export interface ColumnFiltersSource {
+	// Empty until the type has loaded.
+	fields: readonly FieldDescription[];
+	rows: readonly DraftRow[];
+	series: TypeSeries;
+	outputs: OutputValues;
+	// The text columns drawn beside a field, by column id.
+	beside: Readonly<Record<string, FilterColumn>> | undefined;
+}
+
+/**
+ * The checklist filters of the Components grid, which the URL's `filter` holds. A filter
+ * on a column the type does not have is left out of `filters` and counted in `unknown`.
+ */
+export function useColumnFilters({
+	fields,
+	rows: draftRows,
+	series,
+	outputs,
+	beside,
+}: ColumnFiltersSource) {
+	const navigate = useNavigate();
+	const router = useRouter();
+	const raw: unknown = useSearch({
+		strict: false,
+		select: (search: Record<string, unknown>) => search.filter,
+	});
+	const held = useMemo(() => readColumnFilters(raw) ?? NO_FILTERS, [raw]);
+	const columns = useMemo(
+		() =>
+			new Map<string, FilterColumn>([
+				["name", NAME],
+				...fields
+					.filter((field) => !isNumeric(field))
+					.map(
+						(field) => [field.name, fieldFilterColumn(field, series)] as const,
+					),
+				...Object.entries(beside ?? {}),
+			]),
+		[fields, series, beside],
+	);
+	const rows = useMemo(
+		() => withOutputValues(draftRows, outputs),
+		[draftRows, outputs],
+	);
+	const filters = useMemo(
+		() =>
+			Object.fromEntries(
+				Object.entries(held).filter(([colId]) => columns.has(colId)),
+			),
+		[held, columns],
+	);
+	// By column id, the keys of the rows its filter hides.
+	const hiddenBy = useMemo(
+		() =>
+			new Map(
+				Object.entries(filters).map(([colId, filter]) => {
+					const keeps = filterKeeps(filter);
+					const cell = columns.get(colId)?.cell;
+					return [
+						colId,
+						new Set(
+							rows.flatMap((row) =>
+								cell === undefined || keeps(cell(row)) ? [] : [row.key],
+							),
+						),
+					] as const;
+				}),
+			),
+		[filters, columns, rows],
+	);
+	// The same set while it holds the same rows: a new one has the grid filter again,
+	// which ends a selected range.
+	const lastHidden = useRef<ReadonlySet<string>>(new Set());
+	const hidden = useMemo(() => {
+		const now = new Set([...hiddenBy.values()].flatMap((keys) => [...keys]));
+		if (!sameSet(now, lastHidden.current)) lastHidden.current = now;
+		return lastHidden.current;
+	}, [hiddenBy]);
+
+	const chips = useMemo(
+		() =>
+			Object.entries(filters).flatMap(([key, filter]) => {
+				const column = columns.get(key);
+				return column === undefined
+					? []
+					: [
+							{
+								key,
+								label: column.label,
+								text: filterSummary(
+									filterEntries(column, filter, rows),
+									filter,
+								),
+							},
+						];
+			}),
+		[filters, columns, rows],
+	);
+
+	const change = (
+		next: (filters: ColumnFilters) => ColumnFilters,
+		replace = false,
+	) => {
+		// Written back as text: the router would turn a typed `1e3` into `1000`.
+		const only = readOnlyNames(router.history.location.search);
+		void navigate({
+			to: ".",
+			search: ({ filter, ...rest }: Record<string, unknown>) => {
+				const kept = readColumnFilters(next(readColumnFilters(filter) ?? {}));
+				return {
+					...rest,
+					...(only.length > 0 && { only: only.length === 1 ? only[0] : only }),
+					...(kept !== undefined && { filter: kept }),
+				};
+			},
+			replace,
+			resetScroll: false,
+			ignoreBlocker: true,
+		});
+	};
+	const without = (colId: string) => change(({ [colId]: _, ...rest }) => rest);
+
+	return {
+		hidden,
+		chips,
+		unknown: Object.keys(held).length - Object.keys(filters).length,
+		remove: without,
+		clear: (replace = false) => change(() => NO_FILTERS, replace),
+		dropUnknown: () =>
+			change(
+				(all) =>
+					Object.fromEntries(
+						Object.entries(all).filter(([colId]) => columns.has(colId)),
+					),
+				true,
+			),
+	};
+}

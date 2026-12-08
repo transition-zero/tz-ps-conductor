@@ -8,8 +8,12 @@ import {
 	type DataGridColumn,
 	OUTPUT_CELL_CLASS,
 } from "@/components/data-grid";
+import type { FilterColumn } from "@/features/components/column-filters";
 import { RESULT_FIGURES } from "@/features/constraints/constants";
-import { resultFigureHints } from "@/features/constraints/constraint-fields";
+import {
+	bindingFilter,
+	resultFigureHints,
+} from "@/features/constraints/constraint-fields";
 import { ConstraintResultFigure } from "@/features/constraints/constraint-result-figure";
 import {
 	type Figures,
@@ -31,6 +35,8 @@ export interface ConstraintResults {
 	beside: Readonly<Record<string, DataGridColumn<DraftRow>[]>>;
 	// The same columns as read-only outputs, for a write over a range.
 	besideFields: readonly FieldDescription[];
+	// How the page's checklist reads `binding`.
+	filterColumns: Readonly<Record<string, FilterColumn>>;
 	// None for a row the draft changes, and none until read.
 	resultOf: (row: DraftRow) => ShownResult | undefined;
 	// While a read the table waits on is under way.
@@ -127,6 +133,19 @@ export function useConstraintResults({
 				: byName(row.key),
 		[byName],
 	);
+	const filterColumns = useMemo(
+		() => ({
+			[columnOf("binding")]: bindingFilter((row) => {
+				const result = resultOf(row);
+				return result?.kind === "cells"
+					? [result.binds, result.cells.length]
+					: result?.kind === "one"
+						? result.figures.binding
+						: null;
+			}),
+		}),
+		[resultOf],
+	);
 	const openCells = useRef(onOpenCells);
 	useEffect(() => {
 		openCells.current = onOpenCells;
@@ -204,6 +223,7 @@ export function useConstraintResults({
 	return {
 		beside,
 		besideFields,
+		filterColumns,
 		resultOf,
 		loading,
 		...(failure !== undefined && { failure }),

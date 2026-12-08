@@ -9,6 +9,8 @@ import {
 	type DataGridColumn,
 	OUTPUT_CELL_CLASS,
 } from "@/components/data-grid";
+import type { FilterColumn } from "@/features/components/column-filters";
+import { bindingFilter } from "@/features/constraints/constraint-fields";
 import { GlobalConstraintFigure } from "@/features/constraints/global-constraint-figure";
 import { NotApplied } from "@/features/constraints/not-applied";
 import { useNetworkResults } from "@/features/constraints/use-network-results";
@@ -29,6 +31,8 @@ export interface GlobalConstraintResults {
 	beside: Readonly<Record<string, DataGridColumn<DraftRow>[]>>;
 	// The same columns as read-only outputs, for a write over a range.
 	besideFields: readonly FieldDescription[];
+	// How the page's checklist reads `binding`.
+	filterColumns: Readonly<Record<string, FilterColumn>>;
 	nameNote: (row: DraftRow) => ReactNode;
 	// While a read the table waits on is under way.
 	loading: boolean;
@@ -120,6 +124,15 @@ export function useGlobalConstraintResults({
 		);
 		return { [BESIDE]: columns };
 	}, [t, ownResult, hints]);
+	const filterColumns = useMemo(
+		() => ({
+			[columnOf("binding")]: bindingFilter((row) => {
+				const result = ownResult(row);
+				return result?.is_applied === true ? result.binding : null;
+			}),
+		}),
+		[ownResult],
+	);
 	const besideFields = useMemo(
 		() =>
 			FIGURES.map(
@@ -155,6 +168,7 @@ export function useGlobalConstraintResults({
 	return {
 		beside,
 		besideFields,
+		filterColumns,
 		nameNote,
 		loading,
 		...(failure !== undefined && { failure }),

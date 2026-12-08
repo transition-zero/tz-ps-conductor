@@ -1,0 +1,191 @@
+import { plural, t } from "@lingui/core/macro";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
+import {
+	heldCell,
+	isMissing,
+	seriesShownOn,
+} from "@/features/components/shown-cell";
+import { isTrueFalse, type TypeSeries } from "@/features/components/utils";
+import type { DraftRow } from "@/features/drafts/draft";
+
+// In the order the checklist lists them, after the values.
+const CELL_KINDS = ["default", "curve", "series", "empty"] as const;
+
+export type CellKind = (typeof CELL_KINDS)[number];
+
+/** A cell as a filter reads it: a value, which no language changes, or a kind of cell. */
+export type FilterCell = { kind: "value"; value: string } | { kind: CellKind };
+
+/** What a column's filter hides, so a value a later edit adds shows. */
+export interface ColumnFilter {
+	not?: string[];
+	notKind?: CellKind[];
+}
+
+/** By column id, as the URL's `filter` holds them. */
+export type ColumnFilters = Record<string, ColumnFilter>;
+
+export interface FilterColumn {
+	label: string;
+	cell: (row: DraftRow) => FilterCell;
+	valueLabel: (value: string) => string;
+	field?: FieldDescription;
+}
+
+const listOf = <T extends string>(
+	value: unknown,
+	allowed?: readonly T[],
+): value is T[] | undefined =>
+	value === undefined ||
+	(Array.isArray(value) &&
+		value.every(
+			(each) =>
+				typeof each === "string" &&
+				(allowed === undefined || allowed.includes(each as T)),
+		));
+
+/** Drops a malformed column, and one that hides nothing; undefined when none is left. */
+export function readColumnFilters(value: unknown): ColumnFilters | undefined {
+	if (typeof value !== "object" || value === null || Array.isArray(value))
+		return undefined;
+	const kept = Object.entries(value).filter(
+		(entry): entry is [string, ColumnFilter] => {
+			const held: unknown = entry[1];
+			if (typeof held !== "object" || held === null) return false;
+			const { not, notKind } = held as Record<string, unknown>;
+			return (
+				listOf(not) &&
+				listOf(notKind, CELL_KINDS) &&
+				(not?.length ?? 0) + (notKind?.length ?? 0) > 0
+			);
+		},
+	);
+	return kept.length === 0 ? undefined : Object.fromEntries(kept);
+}
+
+export const fieldFilterColumn = (
+	field: FieldDescription,
+	series: TypeSeries,
+): FilterColumn => ({
+	label: field.name,
+	field,
+	cell: (row) => {
+		if (isMissing(field, row, series)) return { kind: "empty" };
+		const held = heldCell(
+			field,
+			row.body,
+			row.key,
+			seriesShownOn(series, field, row),
+		);
+		if (held.kind === "series") return { kind: "series" };
+		if (held.kind === "none") return { kind: "empty" };
+		if (typeof held.value === "object") return { kind: "curve" };
+		// A default True or False is listed apart from one a row sets.
+		if (held.kind === "default" && isTrueFalse(field))
+			return { kind: "default" };
+		return { kind: "value", value: String(held.value) };
+	},
+	valueLabel: (value) =>
+		!isTrueFalse(field)
+			? value
+			: value === "true"
+				? t`True`
+				: value === "false"
+					? t`False`
+					: value,
+});
+
+const kindLabel = (kind: CellKind) =>
+	({
+		default: t`Default`,
+		curve: t`Curve`,
+		series: t`Series`,
+		empty: t`Empty`,
+	})[kind];
+
+/** Whether a cell shows under its column's filter. */
+export function filterKeeps({ not, notKind }: ColumnFilter) {
+	const values = new Set(not);
+	return (cell: FilterCell) =>
+		cell.kind === "value"
+			? !values.has(cell.value)
+			: notKind?.includes(cell.kind) !== true;
+}
+
+// One string for each entry of a checklist, so a value "empty" is not the kind.
+const entryId = (cell: FilterCell) =>
+	cell.kind === "value" ? `value:${cell.value}` : `kind:${cell.kind}`;
+
+const cellOf = (id: string): FilterCell =>
+	id.startsWith("value:")
+		? { kind: "value", value: id.slice("value:".length) }
+		: { kind: id.slice("kind:".length) as CellKind };
+
+const hiddenIds = ({ not = [], notKind = [] }: ColumnFilter) => [
+	...not.map((value) => entryId({ kind: "value", value })),
+	...notKind.map((kind) => entryId({ kind })),
+];
+
+export interface FilterEntry {
+	id: string;
+	cell: FilterCell;
+	label: string;
+}
+
+/** A column's entries: every one a row holds or its filter hides. */
+export function filterEntries(
+	column: FilterColumn,
+	filter: ColumnFilter,
+	rows: readonly DraftRow[],
+): FilterEntry[] {
+	const found = new Set(hiddenIds(filter));
+	for (const row of rows) found.add(entryId(column.cell(row)));
+	const entries = [...found].map((id): FilterEntry => {
+		const cell = cellOf(id);
+		return {
+			id,
+			cell,
+			label:
+				cell.kind === "value"
+					? column.valueLabel(cell.value)
+					: kindLabel(cell.kind),
+		};
+	});
+	const rank = ({ cell }: FilterEntry) =>
+		cell.kind !== "value"
+			? 2 + CELL_KINDS.indexOf(cell.kind)
+			: column.field !== undefined &&
+					isTrueFalse(column.field) &&
+					cell.value === "true"
+				? 0
+				: 1;
+	return entries.sort(
+		(a, b) =>
+			rank(a) - rank(b) ||
+			a.label.localeCompare(b.label, undefined, { numeric: true }),
+	);
+}
+
+// A chip names at most this many values before it counts them.
+const NAMED = 2;
+
+/** What a chip says of its filter: the values kept or, when those are many, left out. */
+export function filterSummary(
+	entries: readonly FilterEntry[],
+	filter: ColumnFilter,
+): string {
+	const left = new Set(hiddenIds(filter));
+	const kept = entries.filter(({ id }) => !left.has(id));
+	const hidden = entries.filter(({ id }) => left.has(id));
+	const named = (each: readonly FilterEntry[]) =>
+		each.map(({ label }) => label).join(", ");
+	if (kept.length > 0 && kept.length <= NAMED) return named(kept);
+	if (hidden.length <= NAMED) {
+		const values = named(hidden);
+		return t`not ${values}`;
+	}
+	return plural(hidden.length, {
+		one: "# value hidden",
+		other: "# values hidden",
+	});
+}
