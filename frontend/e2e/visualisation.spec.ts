@@ -344,6 +344,7 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		await page.getByRole("menuitem", { name: /^Chart/ }).click();
 		const options = page.getByRole("complementary", { name: "Customise" });
 		await choose(page, options, "Component", "Generators");
+		await page.keyboard.press("Escape");
 		await options.getByLabel("Value", { exact: true }).click();
 		await page.getByRole("button", { name: "Write a formula…" }).click();
 		const formula = options;
