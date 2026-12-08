@@ -510,12 +510,16 @@ class Network:
 
     def list_method_availability(self) -> list[MethodAvailability]:
         """Whether each method the framework declares can run on the version this network
-        holds, in the framework's order. A network with unsaved edits holds no results,
-        because a solve first saves a version that holds none."""
+        holds, and what the framework warns of a run there, in the framework's order. A
+        network with unsaved edits holds no results, because a solve first saves a version
+        that holds none."""
         framework = get_framework_or_fallback(self.framework_name)
         met: dict[MethodPrecondition, bool] = {}
         return [
-            self._build_method_availability(framework, method, met) for method in framework.methods
+            self._build_method_availability(framework, method, met).model_copy(
+                update={"warnings": framework.list_method_warnings(method, self._model)}
+            )
+            for method in framework.methods
         ]
 
     @property

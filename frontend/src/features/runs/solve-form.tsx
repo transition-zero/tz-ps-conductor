@@ -7,6 +7,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import type {
+	MethodWarning,
 	Network,
 	Run,
 	RunCreate,
@@ -75,8 +76,14 @@ import {
 	DialogTitle,
 } from "@/ui/dialog";
 import { FieldError, FieldGroup } from "@/ui/field";
-import { CustomSavePlay, Loader2Icon, PlayIcon } from "@/ui/icons";
+import {
+	CustomSavePlay,
+	Loader2Icon,
+	PlayIcon,
+	TriangleAlertIcon,
+} from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
+import { toast } from "@/ui/toast";
 
 const METHOD_KEY = "method";
 
@@ -545,6 +552,8 @@ function OptionsForm({
 		let solving = versionId;
 		let nothingSaved = true;
 		let listed: Run[] | undefined;
+		// Shown once the run is submitted, as the draft was not judged before the save.
+		let savedWarnings: MethodWarning[] = [];
 		if (saveFirst !== undefined) {
 			const result = await saveFirst.save();
 			if (result === undefined) return;
@@ -566,6 +575,8 @@ function OptionsForm({
 					});
 					return;
 				}
+				if (judged.version_id === saved)
+					savedWarnings = verdict?.warnings ?? [];
 			} catch {}
 		} else {
 			try {
@@ -574,6 +585,11 @@ function OptionsForm({
 				);
 			} catch {}
 		}
+		const submitted = async (run: Run) => {
+			await started(run);
+			for (const warning of savedWarnings)
+				toast.add({ title: warning.detail, type: "warning" });
+		};
 		// The run a POST left unanswered may have started is claimed before anything
 		// else, the repeat check included, since that run may have since succeeded.
 		if (post.unconfirmed === true && post.versionId !== undefined) {
@@ -581,7 +597,7 @@ function OptionsForm({
 			if (lost) {
 				post.key = crypto.randomUUID();
 				post.unconfirmed = false;
-				await started(lost);
+				await submitted(lost);
 				return;
 			}
 			// Only the same version may be sent again under the same key. Otherwise it is
@@ -657,7 +673,7 @@ function OptionsForm({
 			}
 			post.key = crypto.randomUUID();
 			post.unconfirmed = false;
-			await started(run);
+			await submitted(run);
 		} catch (error) {
 			for (const { queryKey } of [
 				latestRunQueryOptions(project, name),
@@ -683,7 +699,7 @@ function OptionsForm({
 					if (unconfirmed) {
 						const run = await runOn(solving);
 						if (run) {
-							await started(run);
+							await submitted(run);
 							return;
 						}
 						post.key = crypto.randomUUID();
@@ -710,7 +726,7 @@ function OptionsForm({
 					post.key = crypto.randomUUID();
 					post.unconfirmed = false;
 					if (run) {
-						await started(run);
+						await submitted(run);
 						return;
 					}
 					confirmed = run === null;
@@ -830,6 +846,8 @@ function OptionsForm({
 			: saveFirst === undefined && judged?.is_available === false
 				? judged.detail
 				: undefined;
+	const warnings =
+		drafting || saveFirst !== undefined ? [] : (judged?.warnings ?? []);
 	const repeated =
 		saveFirst !== undefined ||
 		drafting ||
@@ -1050,11 +1068,32 @@ function OptionsForm({
 							}
 							invalid={unavailable !== undefined}
 							below={
-								unavailable !== undefined && (
-									<FieldError id={`${uid}-method-error`}>
-										{unavailable}
-									</FieldError>
-								)
+								<>
+									{unavailable !== undefined && (
+										<FieldError id={`${uid}-method-error`}>
+											{unavailable}
+										</FieldError>
+									)}
+									{warnings.length > 0 && (
+										<div
+											id={`${uid}-method-warnings`}
+											className="flex flex-col gap-1 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning-text"
+										>
+											{warnings.map((warning) => (
+												<p
+													key={warning.type}
+													className="flex items-start gap-2"
+												>
+													<TriangleAlertIcon
+														aria-hidden
+														className="mt-0.5 size-3.5 shrink-0"
+													/>
+													{warning.detail}
+												</p>
+											))}
+										</div>
+									)}
+								</>
 							}
 						>
 							<ItemsSelect
@@ -1068,7 +1107,14 @@ function OptionsForm({
 								}))}
 								aria-invalid={unavailable !== undefined}
 								aria-describedby={
-									unavailable === undefined ? undefined : `${uid}-method-error`
+									[
+										unavailable === undefined
+											? undefined
+											: `${uid}-method-error`,
+										warnings.length > 0 ? `${uid}-method-warnings` : undefined,
+									]
+										.filter((id) => id !== undefined)
+										.join(" ") || undefined
 								}
 								onChange={(next) => {
 									post.key = crypto.randomUUID();

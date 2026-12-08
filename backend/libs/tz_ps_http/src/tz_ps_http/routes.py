@@ -4777,7 +4777,8 @@ def _find_imported_network(
         "Whether each method the network's framework declares can run on the network's "
         "latest version, in the order list_framework_methods lists them. A method that "
         "cannot names the first of its preconditions the version does not meet as its "
-        "`reason`, the slug a run submitted with it is refused with."
+        "`reason`, the slug a run submitted with it is refused with. `warnings` names what "
+        "a run of the method on the version may not do as a user expects, though it can run."
     ),
 )
 def list_network_methods(
@@ -4798,6 +4799,7 @@ def list_network_methods(
                 is_available=availability.is_available,
                 reason=None if availability.reason is None else availability.reason.name,
                 detail=availability.detail,
+                warnings=list(availability.warnings),
             )
             for availability in network.list_method_availability()
         ],

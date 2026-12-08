@@ -226,6 +226,7 @@ from tz_ps_models.run_method import (
     HAS_RESULTS,
     MethodAvailability,
     MethodPrecondition,
+    MethodWarning,
     MethodWrites,
     RunMethod,
 )
@@ -462,6 +463,7 @@ __all__ = [
     "MethodAvailability",
     "HAS_RESULTS",
     "MethodPrecondition",
+    "MethodWarning",
     "MethodWrites",
     "RunMethod",
     "BuiltIn",

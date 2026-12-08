@@ -6,7 +6,7 @@ import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import HAS_RESULTS, Framework, RunMethod
 
-from tests.steps.api_client import get, network_url
+from tests.steps.api_client import components_url, get, network_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 
 
@@ -69,3 +69,37 @@ def _(lifecycle_context: LifecycleContext, name: str, reason: str) -> None:
     method = _find_network_method(lifecycle_context, name)
     assert (method["is_available"], method["reason"]) == (False, reason), method
     assert method["detail"], method
+
+
+@when(
+    parsers.parse(
+        'generator "{generator}" with a p_set of {p_set:g} is added to "{project}"/"{network}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, generator: str, p_set: float, project: str, network: str
+) -> None:
+    body = {
+        "component_type": "Generator",
+        "name": generator,
+        "bus": "zone_1",
+        "p_nom": 100.0,
+        "p_set": p_set,
+    }
+    response = post(
+        _client(lifecycle_context), components_url("generators", project, network), body
+    )
+    assert response.status_code == 201, response.text
+
+
+@then(parsers.parse('network method "{name}" warns "{warning}"'))
+def _(lifecycle_context: LifecycleContext, name: str, warning: str) -> None:
+    method = _find_network_method(lifecycle_context, name)
+    assert [held["type"] for held in method["warnings"]] == [warning], method
+    assert all(held["detail"] for held in method["warnings"]), method
+
+
+@then(parsers.parse('network method "{name}" carries no warning'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    method = _find_network_method(lifecycle_context, name)
+    assert method["warnings"] == [], method

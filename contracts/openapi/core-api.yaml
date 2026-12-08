@@ -3720,7 +3720,7 @@ components:
 
     NetworkMethod:
       type: object
-      required: [name, is_available, reason, detail]
+      required: [name, is_available, reason, detail, warnings]
       properties:
         name:
           type: string
@@ -3740,6 +3740,32 @@ components:
           description: >-
             A sentence a client may show a user, chiefly as the remedy when the method
             cannot run. It may be reworded, so do not match on it.
+        warnings:
+          type: array
+          description: >-
+            What a run of the method on this version may not do as a user expects, though
+            it can run. Empty when there is nothing to warn of.
+          items: {$ref: '#/components/schemas/MethodWarning'}
+
+    MethodWarning:
+      type: object
+      required: [type, detail]
+      properties:
+        type:
+          $ref: '#/components/schemas/MethodWarningType'
+        detail:
+          type: string
+          description: >-
+            The warning as a sentence a page may show. It may be reworded; match on
+            `type`.
+
+    MethodWarningType:
+      type: string
+      description: >-
+        What a warning is about, a fixed slug to match on, which the network's framework
+        declares. PyPSA's `dispatch_fixed`, on Optimise: a Generator, StorageUnit, Store,
+        Link or Process holds a set point (`p_set`), a number or a series, which an
+        optimise keeps, so the dispatch it finds is pinned there.
 
     MethodWrites:
       type: string

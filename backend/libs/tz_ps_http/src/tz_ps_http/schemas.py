@@ -33,6 +33,7 @@ from tz_ps_models import (
     ImportPhase,
     ImportStatus,
     InvalidObjectKeyError,
+    MethodWarning,
     MethodWrites,
     NetworkRef,
     NetworkStatus,
@@ -1015,6 +1016,7 @@ class NetworkMethod(BaseModel):
     is_available: bool
     reason: str | None
     detail: str
+    warnings: list[MethodWarning]
 
 
 class NetworkMethodPage(BaseModel):

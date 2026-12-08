@@ -187,6 +187,7 @@ beforeEach(() => {
 				name,
 				is_available: name !== "fix_optimal_capacities",
 				reason: name === "fix_optimal_capacities" ? "has_results" : null,
+				warnings: [],
 				detail:
 					name === "fix_optimal_capacities"
 						? "This version holds no results. Run a method that writes results first."

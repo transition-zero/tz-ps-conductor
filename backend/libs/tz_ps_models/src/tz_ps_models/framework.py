@@ -21,7 +21,7 @@ from tz_ps_models.expressions import ConstraintLookup, ValueLookup
 from tz_ps_models.figures import Figure
 from tz_ps_models.measures import BuiltIn, Measure
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
-from tz_ps_models.run_method import MethodPrecondition, RunMethod
+from tz_ps_models.run_method import MethodPrecondition, MethodWarning, RunMethod
 from tz_ps_models.run_warning import RunWarning
 from tz_ps_models.solve_options import SolveOptions
 from tz_ps_models.types import NamedModel
@@ -209,6 +209,14 @@ class Framework(Protocol):
         without its series values, so an implementer must read none. A kind the
         framework does not check is not met, so a method declaring it is refused."""
         return False
+
+    def list_method_warnings(
+        self, method: RunMethod, model: NetworkModel
+    ) -> tuple[MethodWarning, ...]:
+        """What a run of ``method`` on ``model`` may not do as a user expects, though it can
+        run. ``model`` is loaded without its series values, so an implementer must read
+        none."""
+        return ()
 
     def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
         """What a run that succeeded reports about its results, read from the metadata its

@@ -138,7 +138,13 @@ beforeEach(() => {
 		getListNetworkMethodsMockHandler({
 			version_id: "id6",
 			items: [
-				{ name: "optimize", is_available: true, reason: null, detail: "" },
+				{
+					name: "optimize",
+					is_available: true,
+					reason: null,
+					detail: "",
+					warnings: [],
+				},
 			],
 		}),
 		getListRunsMockHandler(() => ({

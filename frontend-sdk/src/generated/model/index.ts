@@ -213,6 +213,8 @@ export * from './measureRowGroup.ts';
 export * from './measureValues.ts';
 export * from './measureValuesDimensionsItem.ts';
 export * from './methodPrecondition.ts';
+export * from './methodWarning.ts';
+export * from './methodWarningType.ts';
 export * from './methodWrites.ts';
 export * from './network.ts';
 export * from './networkComponentCounts.ts';

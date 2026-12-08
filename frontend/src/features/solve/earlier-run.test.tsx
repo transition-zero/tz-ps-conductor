@@ -133,6 +133,7 @@ beforeEach(() => {
 					name: "optimize",
 					is_available: true,
 					reason: null,
+					warnings: [],
 					detail: "This method can run on this version.",
 				},
 			],
