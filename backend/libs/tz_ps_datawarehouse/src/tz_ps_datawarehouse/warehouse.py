@@ -140,8 +140,9 @@ class SolveResult:
     """The solve's output, or None for a solve that produced no results."""
 
     takes_changed_inputs: bool = False
-    """The version also takes each input the handover changed, as an ``InputsChange``
-    takes it, for a solve that fixed its own optima. Otherwise only its outputs."""
+    """The version also takes every input the handover holds, as an ``InputsChange`` does,
+    beneath its outputs. A solve that fixed its own optima writes only the inputs it
+    changed. Otherwise the version takes only the outputs."""
 
 
 @dataclass(frozen=True)

@@ -851,7 +851,7 @@ class _FixOnSolveFramework(_FauxFramework):
                 description="Fixes once the solve succeeds.",
                 writes_inputs=True,
             )
-            for name in ("fix_limits", "fix_nothing")
+            for name in ("fix_limits", "fix_profile", "fix_nothing")
         )
         return (
             RunMethod(
@@ -864,29 +864,34 @@ class _FixOnSolveFramework(_FauxFramework):
 
 
 class _FixOnSolveSolver(_DispatchingSolver):
-    """Writes its dispatch beside ``p_max_pu`` fixed to a constant, and records the fix only
-    when ``fix_limits`` is ticked: ``fix_nothing`` changes nothing, so it records nothing."""
+    """Writes its dispatch beside the inputs a ticked fix changes, and records each such fix:
+    ``fix_limits`` fixes ``p_max_pu`` to a constant, ``fix_profile`` replaces its series, and
+    ``fix_nothing`` changes nothing, so it records nothing."""
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         self.requests.append(request)
         changed = Parameter(attribute="p_max_pu", values=(0.7,), value_kind=ValueKind.CONSTANT)
-        recorded = (
-            {build_fix_applied_key("fix_limits"): "limits"}
-            if request.params.get("fix_limits")
-            else {}
-        )
+        recorded: dict[str, MetadataValue] = {}
+        statics: list[dict[str, object]] = [
+            {
+                "component_type": "Generator",
+                "component_name": "gas",
+                **changed.model_dump(mode="json"),
+            }
+        ]
+        series = {_GAS_P: (30.0, 40.0)}
+        if request.params.get("fix_limits"):
+            recorded[build_fix_applied_key("fix_limits")] = "limits"
+        if request.params.get("fix_profile"):
+            recorded[build_fix_applied_key("fix_profile")] = "profiles"
+            statics = []
+            series[_GAS_P_MAX_PU] = (0.5, 0.6)
         return write_solved_handover(
             request.output_handover,
             metadata={OBJECTIVE: 1500.0, **recorded},
             timesteps=TIMESTEPS,
-            statics=[
-                {
-                    "component_type": "Generator",
-                    "component_name": "gas",
-                    **changed.model_dump(mode="json"),
-                }
-            ],
-            series={_GAS_P: (30.0, 40.0)},
+            statics=statics,
+            series=series,
         )
 
 
@@ -920,6 +925,21 @@ class TestASolveThatFixesItsOptimaFromAHandoverIntoAHandover:
         assert (components[0]["p_max_pu"], _read_rows(target), topology["status"]) == (
             0.7,
             {_GAS_P: [30.0, 40.0]},
+            "succeeded",
+        )
+
+    def test_the_target_holds_a_replaced_input_series_beside_the_results(
+        self, fixing_on_solve: _Solving, space: HandoverSpace
+    ) -> None:
+        # Act
+        fixing_on_solve.runner.solve(
+            HANDOVER_REQUEST.model_copy(update={"solve_params": {"fix_profile": True}})
+        )
+
+        # Assert
+        target = space.build_handover_from_record(TARGET_KEYS)
+        assert (_read_rows(target), _read_topology(target)["status"]) == (
+            {_GAS_P: [30.0, 40.0], _GAS_P_MAX_PU: [0.5, 0.6]},
             "succeeded",
         )
 

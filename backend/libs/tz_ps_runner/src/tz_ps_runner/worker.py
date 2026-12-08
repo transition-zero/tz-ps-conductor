@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import NamedTuple, Protocol
 
-from pydantic import TypeAdapter
+from pydantic import JsonValue, TypeAdapter
 from tz_ps_datawarehouse import (
     InputsChange,
     NetworkNotFoundError,
@@ -202,6 +202,7 @@ class _AuthoredVersion:
     parent_version_id: VersionId
     author: RunAttempt
     method: RunMethod | None
+    params: Mapping[str, JsonValue]
     parent_number: int
     description: str
 
@@ -220,6 +221,7 @@ class _AuthoredVersion:
             parent_version_id=network.version_id or VersionId.LATEST,
             author=RunAttempt(run_id=run.run_id, attempt_id=job_id),
             method=method,
+            params=run.solve_params,
             parent_number=record.version.version_number,
             description=f"Run {run.run_id}",
         )
@@ -574,7 +576,7 @@ class LocalSolveWorker:
                 handovers.input.keys, attempt.handover, handovers.target.keys
             )
             return
-        fixed = self._list_applied_fixes(method, attempt.handover)
+        fixed = self._list_applied_fixes(method, run.solve_params, attempt.handover)
         self._handover.write_results_run_id(attempt.handover, run.run_id)
         self._handover.write_solved_network(
             handovers.input.keys,
@@ -584,13 +586,14 @@ class LocalSolveWorker:
         )
 
     def _list_applied_fixes(
-        self, method: RunMethod | None, solved: HandoverKeys
-    ) -> tuple[str, ...]:
+        self, method: RunMethod | None, params: Mapping[str, JsonValue], solved: HandoverKeys
+    ) -> list[str]:
         """Read off the solve's own record, never its ``solve_params``: a ticked fix may
-        change nothing, and a failed solve writes no handover to record one in."""
-        if method is None or not method.has_fix_options:
-            return ()
-        return method.list_applied_fixes(self._handover.read_metadata(solved))
+        change nothing, and a failed solve writes no handover to record one in. The params
+        only spare the read of a solve that ticked no fix."""
+        if method is None or not method.is_fix_chosen(params):
+            return []
+        return method.list_applied_fixes(params, self._handover.read_metadata(solved))
 
     def _write_the_authored_version(
         self, job_id: str, run: Run, network: NetworkRef, attempt: SolveAttempt
@@ -657,7 +660,7 @@ class LocalSolveWorker:
                 description=asked.description,
                 parent_version_id=asked.parent_version_id,
             )
-        fixed = self._list_applied_fixes(asked.method, attempt.handover)
+        fixed = self._list_applied_fixes(asked.method, asked.params, attempt.handover)
         self._handover.write_results_run_id(attempt.handover, asked.author.run_id)
         # No status: the solver wrote one into the handover's topology document, and the
         # warehouse copies it. The runner names a status only where there is no handover
