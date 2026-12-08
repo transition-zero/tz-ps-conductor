@@ -36,7 +36,7 @@ class ServerStartError(Exception):
 class ConductorServer:
     url: str
     pid: int
-    storage: Mapping[str, str]
+    storage: Mapping[str, object]
 
 
 class _Output:
@@ -78,7 +78,7 @@ def _parse_listening_url(line: str) -> str | None:
 
 @contextmanager
 def start_server(
-    storage: Mapping[str, str],
+    storage: Mapping[str, object],
     config: Mapping[str, Any] | None = None,
     *,
     is_ended_by_a_signal: bool = False,
@@ -165,7 +165,7 @@ def _find_executable() -> str:
     return found
 
 
-def _build_environment(storage: Mapping[str, str], config: Mapping[str, Any]) -> dict[str, str]:
+def _build_environment(storage: Mapping[str, object], config: Mapping[str, Any]) -> dict[str, str]:
     environment = {
         name: value
         for name, value in os.environ.items()
@@ -224,5 +224,5 @@ class OwnServers:
     def __init__(self, stack: ExitStack) -> None:
         self._stack = stack
 
-    def start(self, storage: Mapping[str, str]) -> ConductorServer:
+    def start(self, storage: Mapping[str, object]) -> ConductorServer:
         return self._stack.enter_context(start_server(storage))

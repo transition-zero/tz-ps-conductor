@@ -279,7 +279,7 @@ class ParameterType(NamedModel):
         default=None,
         description=(
             "For an output, the input of the same component type it sits after and shares a "
-            "group with, or None"
+            "group with, or None. A result paired with a variable must hold its solved value"
         ),
     )
 

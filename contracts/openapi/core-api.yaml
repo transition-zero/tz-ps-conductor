@@ -830,7 +830,7 @@ components:
 
     Capabilities:
       type: object
-      required: [network_history, run_measures, network_files, mcp_server]
+      required: [network_history, run_measures, network_files, workflow_runs, mcp_server]
       description: >-
         What a user can do on this server. Each capability is named for what
         the user can do, not for the storage or service behind it, so a new
@@ -856,6 +856,13 @@ components:
             Which network file formats the server can import or export. A format
             comes from an installed file package, so a server without that
             package does not list it.
+        workflow_runs:
+          $ref: '#/components/schemas/Capability'
+          description: >-
+            Whether this server installs a workflow engine. When it does not, no workflow
+            run can run here: a start is accepted, the run waits queued while this server
+            lives, and the first server that takes the run over records it failed. The run
+            routes still answer for the runs that the server holds.
         mcp_server:
           $ref: '#/components/schemas/Capability'
           description: >-
@@ -965,7 +972,9 @@ components:
         is_available: {type: boolean}
         reason:
           type: string
-          enum: [configured, git-not-installed, storage-keeps-no-measures, invalid-config]
+          enum:
+            [configured, git-not-installed, storage-keeps-no-measures, invalid-config,
+             workflow-engine-not-installed]
           description: >-
             Why the capability is or is not available, as a fixed slug to match
             on. `configured`: the server's configuration chose it.
@@ -975,6 +984,9 @@ components:
             nowhere to keep a run's measures yet. `invalid-config`: the server
             could not start the capability as its configuration sets it, so it
             started without it; `detail` names the error.
+            `workflow-engine-not-installed`: no installed package announces a
+            workflow engine, or the one that does failed to load, so a workflow
+            run that starts on this server waits and never runs.
         detail:
           type: string
           description: >-
@@ -3609,10 +3621,10 @@ components:
           description: Present only when the read is sent `descriptions=true`.
         allowed_values:
           type: [array, 'null']
-          items: {type: string}
+          items: {$ref: '#/components/schemas/SolveOptionChoice'}
           description: >-
-            The values the option may take, or null for any value of its type. Empty
-            when the machine offers none.
+            The values the option may take, each with what a client shows for it, or
+            null for any value of its type. Empty when the machine offers none.
         minimum:
           type: [number, 'null']
           description: The least number the option may take, inclusive.
@@ -3631,6 +3643,22 @@ components:
             The option may be chosen only while every condition holds, judged on the
             other option's chosen value or else its default.
         group: {$ref: '#/components/schemas/SolveOptionGroup'}
+
+    SolveOptionChoice:
+      type: object
+      required: [value]
+      description: One value an option may take.
+      properties:
+        value:
+          type: string
+          description: What a run's `solve_params` holds to choose it.
+        label:
+          type: [string, 'null']
+          description: >-
+            What a client shows for the value. Null when nothing names it, and the client
+            shows `value`. A deployment that installs TransitionZero's HiGHS build labels
+            the solver `highs` as TZ-HiGHS, and another labels it HiGHS, so a client must
+            not assume a fixed name for a value.
 
     SolveOptionGroup:
       type: object
@@ -9020,9 +9048,9 @@ paths:
         document is parsed once for all of them, and `aggregate` reads the version once
         more.
 
-        `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
-        do, and the type must be one `type` names. An attribute is named as the attributes
-        of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+        `attribute` and `port_family` each name their type, as `{type}.{attribute}` and
+        `{type}.{family}`, and the type must be one `type` names. An attribute is named as the
+        attributes of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
         values are read as that attribute's own value type, as `ColumnValue` describes. A
         `port_family` adds each member a component of the page holds as a column of its
         own, named as the member is.

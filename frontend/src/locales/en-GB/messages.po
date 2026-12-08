@@ -1262,6 +1262,10 @@ msgstr "{held} is already in use."
 msgid "{held}, or {each}"
 msgstr "{held}, or {each}"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "{highs} comes with Conductor. Use Gurobi if you have a licence."
+msgstr "{highs} comes with Conductor. Use Gurobi if you have a licence."
+
 #: src/features/series/fit.ts
 msgid "{hours}-hourly"
 msgstr "{hours}-hourly"
@@ -3363,14 +3367,16 @@ msgstr "Command palette"
 msgid "Compare"
 msgstr "Compare"
 
+#. placeholder {0}: i18n.number(based.version_number)
 #: src/features/history/compare-versions.tsx
-msgid "Compare · Draft"
-msgstr "Compare · Draft"
+msgid "Compare Draft with v{0}"
+msgstr "Compare Draft with v{0}"
 
 #. placeholder {0}: i18n.number(compared.version_number)
+#. placeholder {1}: i18n.number(based.version_number)
 #: src/features/history/compare-versions.tsx
-msgid "Compare · v{0}"
-msgstr "Compare · v{0}"
+msgid "Compare v{0} with v{1}"
+msgstr "Compare v{0} with v{1}"
 
 #: src/features/history/compare-versions.tsx
 #: src/features/shell/network-menu.tsx
@@ -5138,10 +5144,6 @@ msgstr "First dashboard"
 msgid "First snapshot"
 msgstr "First snapshot"
 
-#: src/features/runs/use-option-value-label.ts
-msgid "First-order PDLP (pdlp)"
-msgstr "First-order PDLP (pdlp)"
-
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Fit height"
 msgstr "Fit height"
@@ -5430,10 +5432,6 @@ msgstr "Hide settings"
 msgid "Hide the solver log"
 msgstr "Hide the solver log"
 
-#: src/features/runs/use-option-value-label.ts
-msgid "HiPO interior point (hipo)"
-msgstr "HiPO interior point (hipo)"
-
 #: src/features/shell/network-tabs.tsx
 msgid "History"
 msgstr "History"
@@ -5638,10 +5636,6 @@ msgstr "Installed capacity is not worked out yet. A background job is filling it
 #: src/features/statistics/utils.ts
 msgid "Installed energy capacity"
 msgstr "Installed energy capacity"
-
-#: src/features/runs/use-option-value-label.ts
-msgid "Interior point (ipm)"
-msgstr "Interior point (ipm)"
 
 #: src/features/networks/import-tray-row.tsx
 msgid "into {project}"
@@ -7576,6 +7570,10 @@ msgstr "Ready"
 msgid "Ready · finished while this tab was closed"
 msgstr "Ready · finished while this tab was closed"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Ready now, and fast enough for most models."
+msgstr "Ready now, and fast enough for most models."
+
 #: src/features/palette/command-palette.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Recent"
@@ -8547,10 +8545,6 @@ msgstr "Shunt impedances"
 msgid "Shut-down opex"
 msgstr "Shut-down opex"
 
-#: src/features/runs/use-option-value-label.ts
-msgid "Simplex"
-msgstr "Simplex"
-
 #: src/features/component-panel/form-panel.tsx
 msgid "Single value"
 msgstr "Single value"
@@ -8687,8 +8681,8 @@ msgid "Solve time {0}"
 msgstr "Solve time {0}"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Solve with HiGHS or Gurobi"
-msgstr "Solve with HiGHS or Gurobi"
+msgid "Solve with {highs} or Gurobi"
+msgstr "Solve with {highs} or Gurobi"
 
 #: src/features/solve/run-outcome.tsx
 msgid "Solved"
@@ -10117,10 +10111,6 @@ msgstr "Transformers"
 msgid "Transformers between voltage levels"
 msgstr "Transformers between voltage levels"
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "TransitionZero's own build of the open-source HiGHS solver. Ready now, and fast enough for most models."
-msgstr "TransitionZero's own build of the open-source HiGHS solver. Ready now, and fast enough for most models."
-
 #: src/features/runs/use-failure-words.ts
 msgid "transport not configured"
 msgstr "transport not configured"
@@ -10128,6 +10118,10 @@ msgstr "transport not configured"
 #: src/features/runs/use-failure-words.ts
 msgid "Transport not configured"
 msgstr "Transport not configured"
+
+#: src/features/visualisation/customise.tsx
+msgid "Treemap"
+msgstr "Treemap"
 
 #: src/features/visualisation/metric-card.tsx
 msgid "Trend over time"
@@ -10203,10 +10197,6 @@ msgstr "Type or paste to give {name} a series."
 #: src/ui/command.tsx
 msgid "Type to search."
 msgstr "Type to search."
-
-#: src/features/welcome/welcome-dialog.tsx
-msgid "TZ-HiGHS comes with Conductor. Use Gurobi if you have a licence."
-msgstr "TZ-HiGHS comes with Conductor. Use Gurobi if you have a licence."
 
 #: src/features/networks/export-menu-items.tsx
 msgid "Unavailable"
@@ -10299,10 +10289,6 @@ msgstr "Updated {updated}"
 #: src/features/statistics/custom-statistic-panel.tsx
 msgid "Updates as you type"
 msgstr "Updates as you type"
-
-#: src/features/statistics/use-built-in-statistics.ts
-msgid "Updating the table…"
-msgstr "Updating the table…"
 
 #: src/features/components/components-page.tsx
 msgid "Updating…"
@@ -10413,7 +10399,6 @@ msgstr "V{staleOn} · Draft behind"
 #: src/features/statistics/custom-statistic-panel.tsx
 #: src/features/statistics/custom-statistic-value.tsx
 #: src/features/visualisation/customise.tsx
-#: src/features/visualisation/metric-settings.tsx
 msgid "Value"
 msgstr "Value"
 

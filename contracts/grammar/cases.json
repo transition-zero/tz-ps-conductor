@@ -908,7 +908,8 @@
       },
       "Generator.p_nom_opt": {
         "kind": "result",
-        "over_time": false
+        "over_time": false,
+        "paired_input": "p_nom"
       },
       "Generator.bus": {
         "kind": "input",
@@ -933,6 +934,28 @@
         "over_time": false,
         "references": "Carrier"
       },
+      "Boiler.heat_cap": {
+        "kind": "variable",
+        "over_time": false
+      },
+      "Boiler.heat_cap_opt": {
+        "kind": "result",
+        "over_time": false
+      },
+      "Boiler.chosen_heat_cap": {
+        "kind": "result",
+        "over_time": false,
+        "paired_input": "heat_cap"
+      },
+      "Boiler.fuel_price": {
+        "kind": "input",
+        "over_time": false
+      },
+      "Boiler.fuel_bill": {
+        "kind": "result",
+        "over_time": false,
+        "paired_input": "fuel_price"
+      },
       "Link.p_nom": {
         "kind": "variable",
         "over_time": false
@@ -947,7 +970,8 @@
       },
       "Link.p_nom_opt": {
         "kind": "result",
-        "over_time": false
+        "over_time": false,
+        "paired_input": "p_nom"
       },
       "Link.p0": {
         "kind": "variable",
@@ -1161,6 +1185,30 @@
           "position": 10,
           "end": 19,
           "message": "`Generator.p_nom_opt` is a result, which a constraint can't use. Write `Generator.p_nom`."
+        }
+      },
+      {
+        "text": "Boiler.chosen_heat_cap >= 1",
+        "refusal": {
+          "position": 7,
+          "end": 22,
+          "message": "`Boiler.chosen_heat_cap` is a result, which a constraint can't use. Write `Boiler.heat_cap`."
+        }
+      },
+      {
+        "text": "Boiler.heat_cap_opt >= 1",
+        "refusal": {
+          "position": 7,
+          "end": 19,
+          "message": "`Boiler.heat_cap_opt` is a result, which a constraint can't use."
+        }
+      },
+      {
+        "text": "Boiler.fuel_bill >= 1",
+        "refusal": {
+          "position": 7,
+          "end": 16,
+          "message": "`Boiler.fuel_bill` is a result, which a constraint can't use."
         }
       },
       {

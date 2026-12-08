@@ -1,5 +1,7 @@
 import { onlineManager } from "@tanstack/react-query";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getListFrameworkSolveOptionsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import {
 	act,
@@ -9,7 +11,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { capabilities, server } from "@/test/server";
+import { capabilities, server, solverOption } from "@/test/server";
 import { WELCOME_SEEN_KEY } from "./constants";
 import type {
 	DesktopWelcome,
@@ -276,6 +278,11 @@ test("walks the five steps, back and forward, and with nothing changed Go to Hom
 test("the summary shows each choice, and Change goes back to its step", async () => {
 	// Arrange
 	inDesktopApp({ gurobi: "ready" });
+	server.use(
+		getListFrameworkSolveOptionsMockHandler({
+			items: [solverOption("TZ-HiGHS")],
+		}),
+	);
 	await openWelcome();
 	const user = await goToStep("You're set up");
 
@@ -294,6 +301,65 @@ test("the summary shows each choice, and Change goes back to its step", async ()
 		"AI agentsOffChange",
 	]);
 	await screen.findByRole("heading", { name: "Work with an AI agent" });
+});
+
+test("in the browser, names the solver as the server names its HiGHS build", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkSolveOptionsMockHandler({
+			items: [solverOption("TZ-HiGHS")],
+		}),
+	);
+
+	// Act
+	const { dialog } = await openWelcome();
+
+	// Assert
+	expect(
+		await within(dialog).findByText("Solve with TZ-HiGHS or Gurobi"),
+	).toBeVisible();
+});
+
+test("names the solver as the server names its HiGHS build", async () => {
+	// Arrange
+	inDesktopApp();
+	server.use(
+		getListFrameworkSolveOptionsMockHandler({
+			items: [solverOption("TZ-HiGHS")],
+		}),
+	);
+
+	// Act
+	await openWelcome();
+	await goToStep("Solvers");
+
+	// Assert
+	expect(screen.getByText("TZ-HiGHS")).toBeVisible();
+	expect(screen.queryByText("HiGHS")).toBeNull();
+});
+
+test("names the solver HiGHS where the server offers no PyPSA options", async () => {
+	// Arrange
+	inDesktopApp();
+	let refused = 0;
+	server.use(
+		http.get("*/frameworks/pypsa/solve-options", () => {
+			refused += 1;
+			return HttpResponse.json(
+				{ title: "Not Found", status: 404 },
+				{ status: 404 },
+			);
+		}),
+	);
+
+	// Act
+	await openWelcome();
+	await goToStep("Solvers");
+
+	// Assert
+	await waitFor(() => expect(refused).toBeGreaterThan(0));
+	expect(screen.getByText("HiGHS")).toBeVisible();
+	expect(screen.queryByText("TZ-HiGHS")).toBeNull();
 });
 
 test("with a change, asks the app to restart, and stays on the summary when the restart is cancelled", async () => {
