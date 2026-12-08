@@ -67,6 +67,7 @@ export interface OwnedSettings {
 	readonly "telemetry.enabled": boolean;
 	readonly "telemetry.endpoint": string | undefined;
 	readonly "mcp.enabled": boolean;
+	readonly "mcp.allow_deletes": boolean;
 	/** `null` is the document's own, which the backend refuses. */
 	readonly "gurobi.package_path": string | null | undefined;
 	readonly "gurobi.licence_file": string | null | undefined;
@@ -90,6 +91,7 @@ export const DEFAULT_SETTINGS: OwnedSettings = {
 	"telemetry.enabled": false,
 	"telemetry.endpoint": undefined,
 	"mcp.enabled": false,
+	"mcp.allow_deletes": false,
 	"gurobi.package_path": undefined,
 	"gurobi.licence_file": undefined,
 };
@@ -439,6 +441,9 @@ export function validateSettings(
 	}
 	if (typeof settings["mcp.enabled"] !== "boolean") {
 		errors["mcp.enabled"] = "Use true or false";
+	}
+	if (typeof settings["mcp.allow_deletes"] !== "boolean") {
+		errors["mcp.allow_deletes"] = "Use true or false";
 	}
 	if (
 		settings["storage.warehouse_settings.git_path"] !== undefined &&

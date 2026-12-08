@@ -144,7 +144,7 @@ beforeEach(() => {
 				run_measures: capability,
 				network_files: { ...capability, formats: [] },
 				workflow_runs: { is_available: true, reason: "configured", detail: "" },
-				mcp_server: capability,
+				mcp_server: { ...capability, allows_deletes: false },
 			});
 		}),
 		http.get(

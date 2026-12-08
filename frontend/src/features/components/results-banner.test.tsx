@@ -210,7 +210,12 @@ test("a server that keeps no history shows no banner", async () => {
 				formats: [],
 			},
 			workflow_runs: { is_available: true, reason: "configured", detail: "" },
-			mcp_server: { is_available: false, reason: "configured", detail: "" },
+			mcp_server: {
+				is_available: false,
+				reason: "configured",
+				detail: "",
+				allows_deletes: false,
+			},
 		}),
 	);
 

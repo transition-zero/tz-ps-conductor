@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Annotated, Any, NotRequired, TypedDict
 
 from mcp.server import MCPServer
@@ -26,6 +27,7 @@ from tz_ps_http.mcp.tool_support import (
     build_saved_version,
     build_version_note,
     get_declared_type,
+    is_version_number_shared,
     raise_refusals_as_tool_errors,
     validate_current_version,
 )
@@ -46,6 +48,7 @@ class CopiedVersion(TypedDict):
 class ListedVersion(TypedDict):
     version_id: str
     version_number: int
+    version_number_is_shared: bool
     title: str
     description: str
     created_at: str
@@ -126,12 +129,14 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
         """Read one page of a network's versions, newest first. ``solved`` keeps only the
         versions a solve wrote, or only those it did not. ``copied_from`` names the
         project, network and version a copied network's first version came from.
-        ``total`` counts every version it keeps; pass ``next_offset`` back as ``offset``
-        while it is not null."""
+        ``version_number_is_shared`` says another version holds the same number, as two
+        versions saved on one parent do. ``total`` counts every version it keeps; pass
+        ``next_offset`` back as ``offset`` while it is not null."""
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
-            history = owner.list_versions(network, solved=solved)
-            versions = [_build_listed_version(info) for info in reversed(history)]
+            history = owner.list_versions(network)
+            kept = history if solved is None else owner.list_versions(network, solved=solved)
+            versions = [_build_listed_version(info, history) for info in reversed(kept)]
             return cap.build_page_within_cap(
                 {"project": owner.name, "name": network}, "versions", versions, offset, limit
             )
@@ -177,7 +182,7 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
             changes = _list_changes(
                 comparison, _read_value_differences(owner, network, comparison, series_values)
             )
-            facts = _build_difference_facts(comparison, changes)
+            facts = _build_difference_facts(comparison, changes, owner.list_versions(network))
             if group is not None:
                 kept = _get_group_name(comparison, group)
                 changes = [change for change in changes if change["group"] == kept]
@@ -206,13 +211,14 @@ def add_version_tools(server: MCPServer, cap: ResponseCap) -> None:
                 description=build_version_note(ctx),
                 expected_version_id=before,
             )
-        return build_saved_version(owner.name, network, saved.version_id, before)
+        return build_saved_version(owner, network, saved.version_id, before)
 
 
-def _build_listed_version(info: VersionInfo) -> ListedVersion:
+def _build_listed_version(info: VersionInfo, history: Sequence[VersionInfo]) -> ListedVersion:
     return {
         "version_id": str(info.version_id),
         "version_number": info.version_number,
+        "version_number_is_shared": is_version_number_shared(info, history),
         "title": info.title,
         "description": info.description,
         "created_at": info.created_at.isoformat(),
@@ -235,7 +241,7 @@ def _as_text(version_id: VersionId | None) -> str | None:
 
 
 def _build_difference_facts(
-    comparison: VersionComparison, changes: list[VersionChange]
+    comparison: VersionComparison, changes: list[VersionChange], history: Sequence[VersionInfo]
 ) -> dict[str, Any]:
     before, after = comparison.from_record, comparison.to_record
     counts: dict[str, dict[str, int]] = {}
@@ -243,8 +249,8 @@ def _build_difference_facts(
         by_change = counts.setdefault(change["group"], {})
         by_change[change["change"]] = by_change.get(change["change"], 0) + 1
     return {
-        "from_version": _build_listed_version(before.version),
-        "to_version": _build_listed_version(after.version),
+        "from_version": _build_listed_version(before.version, history),
+        "to_version": _build_listed_version(after.version, history),
         "description_changed": comparison.has_changed_description,
         "timesteps_changed": comparison.has_changed_timesteps,
         "from_timestep_count": len(before.timesteps),

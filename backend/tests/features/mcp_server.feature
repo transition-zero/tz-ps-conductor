@@ -8,7 +8,7 @@ Feature: Reading and building networks through the MCP server
 
   Scenario: An AI client finds every tool, and the read tools change nothing
     When an MCP client lists the tools
-    Then the MCP tools are "add_components, cancel_run, compare_versions, copy_component_values, copy_network, create_network, create_project, export_results, export_series, get_export, get_import, get_network, get_results_summary, get_run, import_network_file, list_components, list_constraints, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_input_series, read_output_series, read_timesteps, remove_components, restore_version, set_timesteps, show_chart, slice_timesteps, solve_network, summarise_series, update_components, update_constraints, write_series"
+    Then the MCP tools are "add_components, cancel_run, compare_versions, copy_component_values, copy_network, create_network, create_project, export_results, export_series, get_export, get_import, get_network, get_results_summary, get_run, import_network_file, list_components, list_constraints, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_input_series, read_output_series, read_timesteps, remove_components, rename_network, restore_version, set_timesteps, show_chart, slice_timesteps, solve_network, summarise_series, update_components, update_constraints, write_series"
     And the MCP tools "compare_versions, get_import, get_network, get_results_summary, get_run, list_components, list_constraints, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_input_series, read_output_series, read_timesteps, show_chart, summarise_series" are read-only and publish their output shape
 
   Scenario: An AI client lists the projects a modeller keeps
@@ -48,6 +48,26 @@ Feature: Reading and building networks through the MCP server
     When an MCP client changes 3 components of network "zonal" of "gb" in one call
     And an MCP client calls "list_versions" for network "zonal" of "gb"
     Then the MCP answer lists 2 versions
+
+  Scenario: An AI client titles its edit, and names the version as the History tab does
+    Given the MCP storage holds project "gb" with network "zonal"
+    When an MCP client adds a bus to network "zonal" of "gb" under the title "Add the east bus"
+    Then the MCP answer names version 2 "Add the east bus"
+    And network "zonal" of "gb" is at version 2
+
+  Scenario: An AI client renames a network and keeps its versions
+    Given the MCP storage holds project "gb" with network "zonal"
+    When an MCP client renames network "zonal" of "gb" to "nodal"
+    Then the MCP answer names network "nodal" of project "gb"
+    And the MCP storage holds no network "zonal" in project "gb"
+
+  Scenario: An AI client has no tool that deletes a network until the settings allow deletes
+    Given the MCP storage holds project "gb" with network "zonal"
+    When an MCP client lists the tools
+    Then the MCP tools hold no "delete_network"
+    When the MCP settings allow deletes
+    And an MCP client deletes network "zonal" of "gb"
+    Then the MCP storage holds no network "zonal" in project "gb"
 
   Scenario: An AI client cannot write over an edit made in the UI meanwhile
     Given the MCP storage holds project "gb" with network "zonal"

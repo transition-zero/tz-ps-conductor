@@ -336,6 +336,7 @@ def build_capabilities_dependency(request: Request) -> Capabilities:
         serves_mcp=state.serves_mcp,
         mcp_own_port=state.mcp_own_port,
         mcp_failure=state.mcp_failure,
+        mcp_allows_deletes=state.mcp_allows_deletes,
     )
 
 

@@ -49,6 +49,7 @@ from tz_ps_http.mcp import (
     build_mcp_settings,
     find_mcp_config_error,
     find_mcp_own_port,
+    is_mcp_delete_allowed,
     log_unserved_mcp,
     start_mcp_listener,
     stop_mcp_listener,
@@ -200,6 +201,8 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
             _app.state.mcp_failure = str(config_error)
         own_address = _app.state.mcp_own_address
         _app.state.mcp_own_port = find_mcp_own_port() if own_address is None else own_address[1]
+        if own_address is not None:
+            _app.state.mcp_allows_deletes = is_mcp_delete_allowed()
         # Also what registers the frameworks: discovering a solver imports its
         # framework package, so a create-component request cannot arrive before the
         # vocabulary exists.
@@ -332,6 +335,7 @@ def build_app(
     app.state.serves_mcp = settings is not None or mcp_own_address is not None
     app.state.mcp_own_address = mcp_own_address
     app.state.mcp_own_port = None
+    app.state.mcp_allows_deletes = settings is not None and settings.allows_deletes
     app.state.mcp_chart_view = chart_view
     if settings is not None:
         _add_mcp(app, settings)

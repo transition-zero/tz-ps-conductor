@@ -21,13 +21,14 @@ from tz_ps_datawarehouse import (
     IdempotencyConflictError,
     ImportNotFoundError,
     NetworkAlreadyExistsError,
+    NetworkRenameNotSupportedError,
     ProjectAlreadyExistsError,
     RunNotFoundError,
     RunValuesNotKeptError,
     SeriesChangeRefusedError,
     VersionConflictError,
 )
-from tz_ps_models import ComponentType, ModelsError, VersionId
+from tz_ps_models import ComponentType, ModelsError, VersionId, VersionInfo
 from tz_ps_ports import NetworkLoadError
 from tz_ps_runner import RunFinishedError, RunWritingResultsError
 
@@ -60,6 +61,9 @@ REPLACES = ToolAnnotations(
 REMOVES = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False
 )
+RENAMES = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False
+)
 
 MAX_WAIT_SECONDS = 50.0
 """Under the 60 seconds after which the MCP clients tested so far give up on a call."""
@@ -86,6 +90,7 @@ _REFUSALS = (
     ImportNotFoundError,
     ProjectAlreadyExistsError,
     NetworkAlreadyExistsError,
+    NetworkRenameNotSupportedError,
     VersionConflictError,
     SeriesChangeRefusedError,
     ComponentsChangeRefusedError,
@@ -137,22 +142,56 @@ def _build_failure_text(error: Mapping[str, Any]) -> str:
     return f"{location}: {message}" if location else message
 
 
-class SavedVersion(TypedDict):
+class NamedVersion(TypedDict):
+    """``version_number`` and ``version_title`` are how Conductor's UI names the version.
+    ``version_number_is_shared`` says another version of the network holds the same
+    number, as two versions saved on one parent do."""
+
+    version_id: str
+    version_number: int
+    version_title: str
+    version_number_is_shared: bool
+
+
+class SavedVersion(NamedVersion):
     project: str
     name: str
-    version_id: str
     created: bool
 
 
-def build_saved_version(
-    project: str, name: str, version_id: VersionId, before: VersionId
-) -> SavedVersion:
+def build_named_version(info: VersionInfo, history: Sequence[VersionInfo]) -> NamedVersion:
+    """``history`` is every version of the network that ``info`` is a version of."""
     return {
-        "project": project,
-        "name": name,
-        "version_id": str(version_id),
+        "version_id": str(info.version_id),
+        "version_number": info.version_number,
+        "version_title": info.title,
+        "version_number_is_shared": is_version_number_shared(info, history),
+    }
+
+
+def is_version_number_shared(info: VersionInfo, history: Sequence[VersionInfo]) -> bool:
+    return any(
+        other.version_number == info.version_number and other.version_id != info.version_id
+        for other in history
+    )
+
+
+def build_saved_version(
+    owner: Project, network: str, version_id: VersionId, before: VersionId
+) -> SavedVersion:
+    with raise_refusals_as_tool_errors():
+        history = owner.list_versions(network)
+    saved = next(info for info in history if info.version_id == version_id)
+    return {
+        "project": owner.name,
+        "name": network,
+        **build_named_version(saved, history),
         "created": version_id != before,
     }
+
+
+def build_version_description(ctx: Context, description: str) -> str:
+    return description if description.strip() else build_version_note(ctx)
 
 
 def build_version_note(ctx: Context) -> str:
@@ -271,11 +310,20 @@ class ResponseCap:
             count = max(1, min(count - 1, count * self.max_bytes // size))
 
     def build_page_within_cap(
-        self, facts: Mapping[str, Any], key: str, rows: Sequence[Any], offset: int, limit: int
+        self,
+        facts: Mapping[str, Any],
+        key: str,
+        rows: Sequence[Any],
+        offset: int,
+        limit: int,
+        build_row: Callable[[Any], Any] | None = None,
     ) -> CallToolResult:
         """One page: at most ``limit`` of ``rows`` from ``offset``, under ``key`` and
-        beside ``facts``. ``total`` counts every row."""
+        beside ``facts``. ``total`` counts every row. ``build_row`` turns each row of the
+        page, and no other row, into what the page answers."""
         listed = rows[offset : offset + limit]
+        if build_row is not None:
+            listed = [build_row(row) for row in listed]
 
         def build_page(count: int) -> dict[str, Any]:
             return {

@@ -107,6 +107,14 @@ host, or, when `mcp.own_port` is set, to set `mcp.enabled` in `config.json` in t
 folder. When a failure turned MCP off, the reason is `invalid-config`, and `detail` names
 the error.
 
+`mcp.allow_deletes` lets an agent delete what no version brings back (owner, 2026-12-08,
+#3187). It is off by default and takes only a JSON boolean. While it is off, the server
+has no `delete_network` tool, and the instructions say that the user deletes a network
+in the UI. It is read at start, as `mcp.enabled` is, so a change needs a restart. The
+`mcp_server` capability answers it as `allows_deletes`, which is false whenever
+`is_available` is false. The owner chose this switch over a read-only mode, which would
+hide every write tool.
+
 `is_mcp_served(host)` is the API mount. `is_mcp_on_its_own_port()` is the dedicated
 listener. Both `tz-ps-http` and `tz-ps-conductor serve` use them.
 
@@ -191,6 +199,23 @@ A refusal says what to change, in the client's own words (#3254, #3258):
   and no values. `project` and `network` are exact names. `version_id` omitted reads the
   current version.
 
+A tool that answers a network's version names it as the History tab does (#3164):
+`version_number` and `version_title` stand beside `version_id` in the answers of
+`list_networks`, `get_network`, `list_components` and each tool that saves a version.
+The instructions tell the agent to name a version by its number and title, and not by
+its id.
+
+A version number is not unique in a network (owner, 2026-12-08). A version takes its
+parent's number plus 1, so two versions saved on one parent hold the same number, as a
+solve of a version that is no longer current does. The numbers stay as they are, and the
+storage does not change. Each answer that gives a `version_number` also gives
+`version_number_is_shared`, which is true when another version of the network holds
+that number, and the instructions tell the agent to then name the time the version was
+made as well. Each such answer lists the network's versions to find this out, which
+reads no model. `list_networks` lists them for the networks of its page only. A tool
+that saves a version lists them after the write, so a network deleted between the two is
+a tool error for a version that was written.
+
 #1425 adds the tools that build a network. Each calls `Project` in this process, and a
 refusal writes nothing. Each version a tool saves over HTTP is described by its request
 note, `request urn:uuid:<correlation id>`, as a REST write's is; `copy_network` and
@@ -219,6 +244,16 @@ registers, read when the server is built.
   stored network, plus what to do next.
 - `copy_network` copies one version of a network as version 1 of a new one, and answers
   what `get_network` reads of the copy plus the version it copied.
+- `rename_network` gives a network a new name within its project, over
+  `Project.rename_network` (#3179). It takes `expected_version_id`. Every version, its
+  results and the runs that solved it go with the network, and a warehouse that keeps
+  history saves the rename as a new version. It answers what `get_network` reads under
+  the new name. Its annotations mark it as neither read-only nor destructive. A
+  PostgreSQL warehouse cannot rename a network, and the tool answers that refusal.
+- `delete_network` deletes a network and every version of it, over
+  `Project.delete_network` (#3180). It is a tool only while `mcp.allow_deletes` is true.
+  It takes `expected_version_id`, carries `destructiveHint`, and answers how many
+  versions it deleted.
 - `set_timesteps` replaces the time axis as a new version, while the network holds no
   series.
 - `add_components` adds a batch of components as one version. Each component passes the
@@ -356,6 +391,25 @@ that names the current version. The write then passes the version it read to the
 warehouse, so one that lands in between, such as an edit in the UI, is refused rather
 than written over. `destructiveHint` marks
 the removals, the restore and the edits that replace values.
+
+Each tool that saves a version of a network that exists takes an optional `title` and
+`description` (#3178): `add_components`, `update_components`, `remove_components`,
+`write_series`, `set_timesteps`, `slice_timesteps`, `update_constraints` and
+`copy_component_values`. A `title` is one line, as a route's is. Without one the version
+takes the tool's general title, such as `update 3 component(s)`, and without a
+`description` it takes the request note. The instructions tell the agent to give a title
+that says what the change does.
+
+The instructions name the tools that discard data and tell the agent to say what a call
+discards and to confirm with the user first (#3187): `remove_components`,
+`set_timesteps` and `slice_timesteps` drop data the next version does not hold, and
+`restore_version` replaces the current inputs. Each carries `destructiveHint`.
+
+A solve that fails, or that finds no solution, saves a version too, and that version
+becomes the current version (owner, 2026-12-08). It holds no results. The instructions
+say so, and `get_results_summary` with no `version_id` answers the newest version that
+holds results and names it, so an agent does not report the results of an earlier solve
+as those of the failed one.
 
 A function under `@server.tool` is named by the tool name it publishes, so the verb test
 skips it, as it skips a route. The checks the component routes and the edit tools share
@@ -592,7 +646,18 @@ running backend's `mcp_server` capability, not the settings file: a save that wa
 running solves writes `mcp.enabled` at once and restarts later, so until then the tab
 says clients can connect once the saved settings apply.
 
+The tab also holds **Let AI agents delete networks**, which writes `mcp.allow_deletes`.
+The tab shows it only while **Let AI agents connect** is ticked, with a sentence that
+says a deleted network cannot be brought back.
+
 ## Left to a later part
+
+- A change of the title or the description of a version that is saved (#3178). No tool
+  and no route changes one.
+- A read-only mode that hides every write tool (`mcp.read_only`), which the owner set
+  aside for `mcp.allow_deletes`.
+- A delete of a project or of one version by an agent. `delete_network` is the one tool
+  that `mcp.allow_deletes` adds.
 
 - A switch in the frontend that turns MCP on and off while Conductor runs, with no
   restart. Until then `mcp.enabled` and a restart are the switch.

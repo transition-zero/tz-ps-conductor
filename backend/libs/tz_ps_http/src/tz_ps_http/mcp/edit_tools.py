@@ -29,11 +29,12 @@ from tz_ps_http.mcp.tool_support import (
     REPLACES,
     SavedVersion,
     build_saved_version,
-    build_version_note,
+    build_version_description,
     get_declared_type,
     raise_refusals_as_tool_errors,
     validate_current_version,
 )
+from tz_ps_http.schemas import VersionTitle
 
 
 class ComponentToAdd(TypedDict):
@@ -92,6 +93,8 @@ def add_edit_tools(server: MCPServer) -> None:
         network: str,
         expected_version_id: str,
         components: list[ComponentToAdd],
+        title: VersionTitle | None = None,
+        description: str = "",
     ) -> SavedVersion:
         """Add a batch of components to a network, saved as one version.
 
@@ -101,6 +104,7 @@ def add_edit_tools(server: MCPServer) -> None:
         exists. A refusal of any component writes none of them. A type the UI keeps
         under Show advanced types is one to confirm with the user first when they may have
         meant a field of a type it lists by default.
+        ``title`` and ``description`` name the version in the history.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -111,11 +115,11 @@ def add_edit_tools(server: MCPServer) -> None:
             saved = owner.update_components_from_edits(
                 network,
                 edits,
-                title=f"add {len(components)} component(s)",
-                description=build_version_note(ctx),
+                title=title or f"add {len(components)} component(s)",
+                description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner.name, network, saved.version_id, before)
+        return build_saved_version(owner, network, saved.version_id, before)
 
     @server.tool(annotations=REPLACES)
     def update_components(
@@ -124,6 +128,8 @@ def add_edit_tools(server: MCPServer) -> None:
         network: str,
         expected_version_id: str,
         components: list[ComponentToUpdate],
+        title: VersionTitle | None = None,
+        description: str = "",
     ) -> SavedVersion:
         """Change a batch of components a network holds, saved as one version.
 
@@ -134,6 +140,7 @@ def add_edit_tools(server: MCPServer) -> None:
         nothing writes no version. When the user may mean a field of a type the UI lists
         by default or one under Show advanced types, as list_components' ``advanced`` says,
         ask which before writing.
+        ``title`` and ``description`` name the version in the history.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -142,11 +149,11 @@ def add_edit_tools(server: MCPServer) -> None:
             saved = owner.update_components_from_edits(
                 network,
                 [_build_update(spellings, component) for component in components],
-                title=f"update {len(components)} component(s)",
-                description=build_version_note(ctx),
+                title=title or f"update {len(components)} component(s)",
+                description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner.name, network, saved.version_id, before)
+        return build_saved_version(owner, network, saved.version_id, before)
 
     @server.tool(annotations=REMOVES)
     def remove_components(
@@ -156,6 +163,8 @@ def add_edit_tools(server: MCPServer) -> None:
         expected_version_id: str,
         components: list[ComponentToRemove],
         cascade: bool = False,
+        title: VersionTitle | None = None,
+        description: str = "",
     ) -> RemovedComponents:
         """Remove a batch of components from a network, saved as one version.
 
@@ -165,6 +174,7 @@ def add_edit_tools(server: MCPServer) -> None:
         is passed over; one the network did not hold, or one named twice without
         ``cascade``, is refused. ``removed`` lists every component taken out, once, and
         ``warnings`` each advisory reference the removal leaves naming nothing.
+        ``title`` and ``description`` name the version in the history.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -184,12 +194,12 @@ def add_edit_tools(server: MCPServer) -> None:
             outcome = owner.update_components_from_edits(
                 network,
                 edits,
-                title=f"remove {len(components)} component(s)",
-                description=build_version_note(ctx),
+                title=title or f"remove {len(components)} component(s)",
+                description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
         return {
-            **build_saved_version(owner.name, network, outcome.version_id, before),
+            **build_saved_version(owner, network, outcome.version_id, before),
             "removed": [
                 {
                     "type": spellings.get_declared_type(gone.component_type).url_token,
@@ -207,11 +217,14 @@ def add_edit_tools(server: MCPServer) -> None:
         network: str,
         expected_version_id: str,
         keep: list[str],
+        title: VersionTitle | None = None,
+        description: str = "",
     ) -> SlicedVersion:
         """Keep only the timesteps labelled ``keep``, in axis order, cutting every series
         and snapshot weighting to them, as one new version with no results. Keeping every
         label writes nothing. ``warnings`` says what the version holds that a solve may
         not expect.
+        ``title`` and ``description`` name the version in the history.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -219,13 +232,13 @@ def add_edit_tools(server: MCPServer) -> None:
             sliced = owner.slice_timesteps(
                 network,
                 keep,
-                title="slice timesteps",
-                description=build_version_note(ctx),
+                title=title or "slice timesteps",
+                description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
         found = (sliced.part_year_investment, sliced.unscaled_investment, sliced.gaps)
         return {
-            **build_saved_version(owner.name, network, sliced.version.version_id, before),
+            **build_saved_version(owner, network, sliced.version.version_id, before),
             "warnings": [warning.message for warning in found if warning is not None],
         }
 
@@ -237,6 +250,8 @@ def add_edit_tools(server: MCPServer) -> None:
         expected_version_id: str,
         set: list[ConstraintToWrite] | None = None,
         remove: list[str] | None = None,
+        title: VersionTitle | None = None,
+        description: str = "",
     ) -> SavedVersion:
         """Change the network's custom constraints by name, as one new version with no
         results. Each entry of ``set`` adds a constraint, or replaces the one of that
@@ -246,6 +261,7 @@ def add_edit_tools(server: MCPServer) -> None:
         A name the network does not hold is refused in ``remove``, and so is a name sent
         twice across ``set`` and ``remove``. A refusal writes nothing, and a call that
         changes nothing writes no version. list_constraints reads the constraints.
+        ``title`` and ``description`` name the version in the history.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -254,11 +270,11 @@ def add_edit_tools(server: MCPServer) -> None:
             saved = owner.update_constraints(
                 network,
                 _build_constraints_after_edit(network, held, set or [], remove or []),
-                title="update constraints",
-                description=build_version_note(ctx),
+                title=title or "update constraints",
+                description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner.name, network, saved.version_id, before)
+        return build_saved_version(owner, network, saved.version_id, before)
 
     @server.tool(annotations=REPLACES)
     def copy_component_values(
@@ -269,6 +285,8 @@ def add_edit_tools(server: MCPServer) -> None:
         source: NamedComponent,
         targets: list[NamedComponent],
         attributes: list[str],
+        title: VersionTitle | None = None,
+        description: str = "",
     ) -> SavedVersion:
         """Copy the values ``attributes`` name from ``source`` onto each of ``targets``,
         static values and series alike, as one new version. The server copies them, so
@@ -276,6 +294,7 @@ def add_edit_tools(server: MCPServer) -> None:
         on each target, and a target's series is replaced by the source's constant or
         series. A curve, a ``name`` and an attribute a target's type does not declare are
         refused, and a refusal writes nothing.
+        ``title`` and ``description`` name the version in the history.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -300,13 +319,13 @@ def add_edit_tools(server: MCPServer) -> None:
                 )
                 for target in targets
             ]
-            title = f"copy {len(attributes)} value(s) from {copied.name}"
+            title = title or f"copy {len(attributes)} value(s) from {copied.name}"
             if not patch:
                 saved = owner.update_components_from_edits(
                     network,
                     edits,
                     title=title,
-                    description=build_version_note(ctx),
+                    description=build_version_description(ctx, description),
                     expected_version_id=before,
                 ).version_id
             else:
@@ -317,13 +336,13 @@ def add_edit_tools(server: MCPServer) -> None:
                     network,
                     patch,
                     title=title,
-                    description=build_version_note(ctx),
+                    description=build_version_description(ctx, description),
                     expected_version_id=before,
                     base_version_id=applied.read_version_id,
                     components_change=applied.change,
                     prepare_change=applied.prepare_series_change,
                 ).version.version_id
-        return build_saved_version(owner.name, network, saved, before)
+        return build_saved_version(owner, network, saved, before)
 
 
 def _validate_each_component_is_named_once(edits: Sequence[ComponentEdit]) -> None:

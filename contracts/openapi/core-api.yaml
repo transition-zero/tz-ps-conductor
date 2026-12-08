@@ -870,13 +870,29 @@ components:
             lives, and the first server that takes the run over records it failed. The run
             routes still answer for the runs that the server holds.
         mcp_server:
-          $ref: '#/components/schemas/Capability'
+          $ref: '#/components/schemas/McpServerCapability'
           description: >-
             Whether this server serves MCP at `/api/mcp`. It does so when
             `mcp.enabled` is true: on the API's port when that host is loopback,
             or on port 8081 when `mcp.own_port` is true, as in the Docker image.
             When it does not, `is_available` is false and `reason` is
             `configured`.
+
+    McpServerCapability:
+      description: >-
+        A capability that also says what an MCP agent may delete.
+      allOf:
+        - $ref: '#/components/schemas/Capability'
+        - type: object
+          required: [allows_deletes]
+          properties:
+            allows_deletes:
+              type: boolean
+              description: >-
+                Whether the server offers an agent the tools that delete what no
+                version brings back, which is `delete_network`. It is true when
+                `mcp.allow_deletes` is true and the server serves MCP, and false
+                whenever `is_available` is false.
 
     NetworkFilesCapability:
       description: >-

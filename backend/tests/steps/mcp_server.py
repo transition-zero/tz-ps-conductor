@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -149,6 +149,56 @@ def _(mcp_context: McpContext, name: str) -> None:
 def _(network: str, project: str, count: int) -> None:
     held = Project.get(project).get_network_record(network).timesteps
     assert held == tuple(THREE_NODE_TIMESTEPS[:count])
+
+
+@when(
+    parsers.parse(
+        'an MCP client adds a bus to network "{network}" of "{project}" under the title "{title}"'
+    )
+)
+def _(mcp_context: McpContext, network: str, project: str, title: str) -> None:
+    mcp_context.answer = _call(
+        mcp_context,
+        "add_components",
+        {
+            "project": project,
+            "network": network,
+            "components": [{"type": "Bus", "name": "east", "attributes": {}}],
+            "title": title,
+        },
+    )
+
+
+@when(parsers.parse('an MCP client renames network "{network}" of "{project}" to "{new_name}"'))
+def _(mcp_context: McpContext, network: str, project: str, new_name: str) -> None:
+    mcp_context.answer = _call(
+        mcp_context,
+        "rename_network",
+        {"project": project, "network": network, "new_name": new_name},
+    )
+
+
+@when("the MCP settings allow deletes")
+def _(mcp_context: McpContext) -> None:
+    mcp_context.settings = replace(mcp_context.settings, allows_deletes=True)
+
+
+@when(parsers.parse('an MCP client deletes network "{network}" of "{project}"'))
+def _(mcp_context: McpContext, network: str, project: str) -> None:
+    mcp_context.answer = _call(
+        mcp_context, "delete_network", {"project": project, "network": network}
+    )
+
+
+@then(parsers.parse('the MCP tools hold no "{name}"'))
+def _(mcp_context: McpContext, name: str) -> None:
+    assert name not in mcp_context.tools
+
+
+@then(parsers.parse('the MCP answer names version {number:d} "{title}"'))
+def _(mcp_context: McpContext, number: int, title: str) -> None:
+    answer = mcp_context.answer
+    assert (answer["version_number"], answer["version_title"]) == (number, title)
 
 
 @when("an MCP client lists the tools")
@@ -498,6 +548,8 @@ _WRITES = frozenset(
         "write_series",
         "update_constraints",
         "slice_timesteps",
+        "rename_network",
+        "delete_network",
     }
 )
 
