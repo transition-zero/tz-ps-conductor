@@ -10,8 +10,6 @@ export type Tone =
 	| "muted"
 	| "active"
 	| "success"
-	| "info"
-	| "halted"
 	| "warning"
 	| "danger";
 
@@ -20,8 +18,6 @@ const TONE: Record<Tone, string> = {
 	muted: "bg-muted-foreground/50",
 	active: "bg-primary",
 	success: "bg-success",
-	info: "bg-info",
-	halted: "bg-halted",
 	warning: "bg-warning",
 	danger: "bg-destructive",
 };
