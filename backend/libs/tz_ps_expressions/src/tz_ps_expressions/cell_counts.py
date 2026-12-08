@@ -1,4 +1,4 @@
-"""How many cells an expression reads, which bounds a query and a stored figure alike."""
+"""How many cells an expression reads, which bounds a figure that a write works out."""
 
 from __future__ import annotations
 
@@ -10,12 +10,12 @@ from tz_ps_models.expressions import Quantity
 from tz_ps_expressions._checks import find_declared, list_built_in_expansions
 from tz_ps_expressions._dimensions import COMPONENTS
 from tz_ps_expressions._tree import Expression, iterate_calls, iterate_references
-from tz_ps_expressions.evaluation import ValueSource
 from tz_ps_expressions.reads import is_over_time
+from tz_ps_expressions.value_source import ValueSource
 
 MAX_EXPRESSION_CELLS = 25_000_000
-"""What one expression may read: the grid the engine holds in memory while it works the
-answer out."""
+"""What one figure that a write works out may read, because the write waits for each
+figure, and a larger one stays empty."""
 
 
 def calculate_cell_count(

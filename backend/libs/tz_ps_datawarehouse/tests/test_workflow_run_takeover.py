@@ -207,3 +207,52 @@ def test_a_cancel_request_marks_a_live_run_and_leaves_an_ended_one(
         False,
     )
     assert str(store.get("live").state) == "queued, cancel requested"
+
+
+def test_a_discarded_beat_leaves_its_executor_out_of_the_live_ones(
+    heartbeats: ExecutorHeartbeatStore,
+) -> None:
+    # Arrange
+    heartbeats.record_beat("stopping", _NOW)
+    heartbeats.record_beat("running", _NOW)
+
+    # Act
+    heartbeats.discard_beat("stopping")
+
+    # Assert
+    assert heartbeats.list_live_executor_ids(since=0.0) == ["running"]
+
+
+def test_a_second_discard_of_one_beat_is_not_an_error(
+    heartbeats: ExecutorHeartbeatStore,
+) -> None:
+    heartbeats.record_beat("stopping", _NOW)
+
+    heartbeats.discard_beat("stopping")
+    heartbeats.discard_beat("stopping")
+
+    assert heartbeats.list_live_executor_ids(since=0.0) == []
+
+
+def test_a_discard_of_a_beat_that_was_never_written_is_not_an_error(
+    heartbeats: ExecutorHeartbeatStore,
+) -> None:
+    heartbeats.discard_beat("never-started")
+
+    assert heartbeats.list_live_executor_ids(since=0.0) == []
+
+
+def test_a_cancel_after_a_discarded_beat_ends_the_run(
+    store: WorkflowRunStore, heartbeats: ExecutorHeartbeatStore
+) -> None:
+    """A clean stop discards its beat, so a cancel does not wait out the take-over limit."""
+    # Arrange
+    store.create("live", _REQUEST, executor_id="stopping")
+    heartbeats.record_beat("stopping", _NOW)
+    heartbeats.discard_beat("stopping")
+
+    # Act
+    store.record_cancel("live", since=0.0)
+
+    # Assert
+    assert store.get("live").status is WorkflowRunStatus.CANCELLED

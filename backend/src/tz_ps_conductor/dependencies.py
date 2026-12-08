@@ -79,6 +79,9 @@ from tz_ps_conductor.gurobi_config import GurobiConfig, configure_gurobi
 from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 from tz_ps_conductor.network_file_formats import discover_network_file_formats
+from tz_ps_conductor.parsed_networks import ParsedNetworks
+from tz_ps_conductor.planned_reads import PlannedReads
+from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
 from tz_ps_conductor.root_lock import RootLock
 from tz_ps_conductor.series_patch import SeriesStagingSpace
 from tz_ps_conductor.telemetry import stop_telemetry
@@ -86,6 +89,7 @@ from tz_ps_conductor.visible_memory import read_visible_memory_bytes
 
 if TYPE_CHECKING:
     from tz_ps_conductor.network_exports import NetworkExports
+    from tz_ps_conductor.value_queries import PlannedRead
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +110,10 @@ _sections: dict[str, object] | None = None
 _runner: Runner | None = None
 _persistence: Persistence | None = None
 _object_store: ObjectStore | None = None
-_evaluation_lock: threading.Lock | None = None
+_parsed_networks: ParsedNetworks | None = None
+_planned_reads: PlannedReads[PlannedRead] | None = None
+_read_limits: ReadLimits | None = None
+_read_budget: ReadBudget | None = None
 _root_lock: RootLock | None = None
 _network_file_formats: tuple[NetworkFileFormat, ...] | None = None
 
@@ -318,13 +325,49 @@ def get_object_store() -> ObjectStore:
         return _object_store
 
 
-def get_evaluation_lock() -> threading.Lock:
-    """Held while a formula is worked out in memory, so one runs at a time in the process."""
-    global _evaluation_lock
+def get_parsed_networks() -> ParsedNetworks:
+    """One per process, so a page of charts against one version parses it once."""
+    global _parsed_networks
     with _lock:
-        if _evaluation_lock is None:
-            _evaluation_lock = threading.Lock()
-        return _evaluation_lock
+        if _parsed_networks is None:
+            _parsed_networks = ParsedNetworks()
+        return _parsed_networks
+
+
+def get_planned_reads() -> PlannedReads[PlannedRead]:
+    """One per process, so a page of charts asked again plans none of its formulas."""
+    global _planned_reads
+    with _lock:
+        if _planned_reads is None:
+            _planned_reads = PlannedReads()
+        return _planned_reads
+
+
+def get_read_limits() -> ReadLimits:
+    global _read_limits
+    with _lock:
+        if _read_limits is None:
+            _read_limits = build_read_limits(get_config(StorageConfig))
+        return _read_limits
+
+
+def build_read_limits(storage: StorageConfig) -> ReadLimits:
+    return ReadLimits(storage.read_memory_budget_bytes, storage.duckdb_memory_limit_bytes)
+
+
+def get_read_budget() -> ReadBudget:
+    """One per process. A value query waits here for its bytes before its storage reads, so
+    a read that does not fit waits without holding a thread."""
+    global _read_budget
+    limits = get_read_limits()
+    with _lock:
+        if _read_budget is None:
+            _read_budget = build_read_budget(limits)
+        return _read_budget
+
+
+def build_read_budget(limits: ReadLimits) -> ReadBudget:
+    return ReadBudget(limits.budget_bytes)
 
 
 def get_series_staging_space() -> SeriesStagingSpace:
@@ -373,7 +416,7 @@ def get_export_space() -> ExportSpace:
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _object_store, _frameworks_discovered, _network_file_formats
-    global _evaluation_lock
+    global _parsed_networks, _planned_reads, _read_limits, _read_budget
     with _lock:
         try:
             stop_runner()
@@ -387,7 +430,10 @@ def clear_dependencies() -> None:
                 _network_file_formats = None
                 _sections = None
                 _object_store = None
-                _evaluation_lock = None
+                _parsed_networks = None
+                _planned_reads = None
+                _read_limits = None
+                _read_budget = None
 
 
 def build_logging_config() -> LoggingConfig:
@@ -514,7 +560,11 @@ def _build_import_steps() -> ImportSteps:
     store = get_import_store()
     return NetworkImports(
         projects=Project.build_factory(
-            get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+            get_warehouse(),
+            get_series_staging_space(),
+            get_parsed_networks(),
+            get_planned_reads(),
+            get_read_limits(),
         ),
         store=store,
         staging=get_import_staging_space(),
@@ -529,7 +579,11 @@ def build_network_exports(executor: ExportExecutor) -> NetworkExports:
 
     return NetworkExports(
         projects=Project.build_factory(
-            get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+            get_warehouse(),
+            get_series_staging_space(),
+            get_parsed_networks(),
+            get_planned_reads(),
+            get_read_limits(),
         ),
         networks=get_warehouse().networks,
         store=get_export_store(),
