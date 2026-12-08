@@ -632,8 +632,49 @@ test("a treemap's readout opens leftward over a tile at the plot's right edge", 
 	const card = screen
 		.getByRole("status")
 		.closest<HTMLElement>('[data-slot="chart-readout"]');
+	const right = Number.parseFloat(card?.style.right ?? "");
 	expect(card?.style.left).toBe("");
-	expect(Number.parseFloat(card?.style.right ?? "")).toBeGreaterThan(0);
+	expect(right).toBeGreaterThan(0);
+	expect(Number.parseFloat(card?.style.maxWidth ?? "")).toBeLessThanOrEqual(
+		600 - right,
+	);
+});
+
+test.each([
+	["", "Gas"],
+	["Wind", "Wind"],
+])(
+	"a treemap gives a tile to each entry, labelled %j and %j",
+	(first, second) => {
+		// Act
+		const { container } = renderPanel({
+			type: "treemap",
+			entries: [
+				{ ...WIND, label: first },
+				{ ...GAS, label: second },
+			],
+		});
+
+		// Assert
+		expect(rectsOf(container, WIND.colour)).toHaveLength(1);
+		expect(rectsOf(container, GAS.colour)).toHaveLength(1);
+	},
+);
+
+test("a treemap paints a tile for a share of half a percent", () => {
+	// Act: the small tile's cell is 3px wide.
+	const { container } = renderPanel({
+		type: "treemap",
+		positions: { kind: "groups", names: [""] },
+		entries: [
+			{ ...WIND, values: [995] },
+			{ ...GAS, values: [5] },
+		],
+	});
+
+	// Assert
+	const [gas] = rectsOf(container, GAS.colour);
+	expect((gas?.width ?? 0) * (gas?.height ?? 0)).toBeGreaterThan(0);
 });
 
 test("a treemap's tile shows its name and share, its share alone, or nothing, by what fits", () => {

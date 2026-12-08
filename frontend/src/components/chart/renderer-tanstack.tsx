@@ -3,7 +3,14 @@ import type { ChartScene, SceneNode } from "@tanstack/charts";
 import { createChartCursor } from "@tanstack/charts/cursor";
 import { serializeChartSvg } from "@tanstack/charts/export";
 import { Chart } from "@tanstack/charts/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+	type CSSProperties,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { formatTick, formatValue } from "@/components/chart/format";
 import { PART_OF_WHOLE } from "@/components/chart/range";
 import { ChartPieReadout } from "@/components/chart/readout";
@@ -21,7 +28,6 @@ import {
 	stackedLineDefinition,
 	treemapDefinition,
 } from "@/components/chart/renderer-tanstack-definitions";
-import { entryId } from "@/components/chart/store";
 import { timeLabels } from "@/components/chart/time";
 import type {
 	ChartPanelProps,
@@ -184,6 +190,7 @@ export function ChartPanel({
 	const [slice, setSlice] = useState<PieSlice | null>(null);
 	const sliceEntry = slice && entries[slice.entry];
 	const readoutRef = useRef<HTMLDivElement>(null);
+	const panelRef = useRef<HTMLDivElement>(null);
 	const [readoutHeight, setReadoutHeight] = useState(0);
 	const horizontal = type === "bar" && positions.kind === "groups";
 	// Only a horizontal bar chart places its readout by its height; a read elsewhere
@@ -310,8 +317,26 @@ export function ChartPanel({
 			? hoverDots(scene, hovered)
 			: [];
 
+	// Read from the drawn panel, so an export frame's own font and theme are the ones used.
+	const panelStyle =
+		type === "treemap" && panelRef.current
+			? getComputedStyle(panelRef.current)
+			: null;
+	const labelFont = (weight: number) =>
+		`${weight} 12px ${panelStyle?.fontFamily ?? "sans-serif"}`;
+	const resolve = (colour: string) =>
+		colour.replace(/var\((--[\w-]+)\)/g, (_, name: string) =>
+			(panelStyle?.getPropertyValue(name) ?? "").trim(),
+		);
+	const tileEntries = new Map(
+		type === "treemap"
+			? pieTotals(input).map((tile) => [tile.key, entries[tile.entry]])
+			: [],
+	);
+
 	return (
 		<div
+			ref={panelRef}
 			data-slot="chart-panel"
 			data-state={scene === null ? "drawing" : "drawn"}
 			className="relative text-muted-foreground text-xs"
@@ -403,7 +428,7 @@ export function ChartPanel({
 			)}
 			{type === "treemap" &&
 				tilesOf(scene).map((tile) => {
-					const entry = entries.find((entry) => entryId(entry) === tile.id);
+					const entry = tileEntries.get(tile.key);
 					if (!entry) return null;
 					const share = i18n.number(tile.value / total, {
 						style: "percent",
@@ -411,31 +436,32 @@ export function ChartPanel({
 					});
 					const room = tile.width - 2 * TILE_PADDING;
 					const lines = (tile.height - 2 * TILE_PADDING) / TILE_LINE;
-					if (textWidth(share, 400) > room || lines < 1) return null;
+					if (textWidth(share, labelFont(400)) > room || lines < 1) return null;
 					return (
 						<div
-							key={tile.id}
+							key={tile.key}
 							aria-hidden
-							// The foreground colour stands in where the tile colour cannot be read.
+							// The foreground colour stands in where there is no canvas to choose with.
 							className="pointer-events-none absolute flex flex-col overflow-hidden whitespace-nowrap text-foreground text-xs leading-4"
 							style={{
 								left: tile.x + TILE_PADDING,
 								top: tile.y + TILE_PADDING,
 								maxWidth: room,
-								color: readableOn(entry.colour),
+								color: readableOn(
+									resolve(entry.colour),
+									resolve("var(--card)"),
+								),
 								// A label fades with its tile while another tile is hovered.
 								opacity:
 									sliceEntry && sliceEntry !== entry ? DIMMED_OPACITY : 1,
 							}}
 						>
-							{textWidth(entry.label, 600) <= room && lines >= 2 && (
+							{textWidth(entry.label, labelFont(600)) <= room && lines >= 2 && (
 								<span data-export-text className="font-semibold">
 									{entry.label}
 								</span>
 							)}
-							<span data-export-text className="tabular-nums">
-								{share}
-							</span>
+							<span data-export-text>{share}</span>
 						</div>
 					);
 				})}
@@ -443,16 +469,7 @@ export function ChartPanel({
 				<div
 					data-slot="chart-readout"
 					className="pointer-events-none absolute z-10"
-					style={{
-						// Opens away from the nearer edges, so a tile at the right or foot keeps it in view.
-						...(scene && slice.x + READOUT_GAP + READOUT_WIDTH > scene.width
-							? { right: scene.width - slice.x + READOUT_GAP }
-							: { left: slice.x + READOUT_GAP }),
-						...(scene && slice.y > scene.height / 2
-							? { bottom: scene.height - slice.y + READOUT_GAP }
-							: { top: slice.y + READOUT_GAP }),
-						maxWidth: READOUT_WIDTH,
-					}}
+					style={readoutBeside(slice, scene)}
 				>
 					<ChartPieReadout
 						entry={sliceEntry}
@@ -532,37 +549,74 @@ function readoutAnchor(
 	return { left, top: chart.y, width };
 }
 
-// Black on a tile lighter than luminance 0.179, white on a darker one: there the two
-// contrasts meet, so every tile colour keeps at least 4.58:1. `round(up)` is a true step,
-// where a steep clamp leaves a band of grey. The label keeps the tile colour's alpha, so
-// it fades with a tile the legend dims.
-const BLACK_OR_WHITE = "clamp(0, round(up, 0.179 - y, 1), 1)";
-const readableOn = (colour: string) =>
-	`color(from ${colour} xyz-d65 calc(${BLACK_OR_WHITE} * 0.9505) ${BLACK_OR_WHITE} calc(${BLACK_OR_WHITE} * 1.089) / alpha)`;
+// Opens on the side of the point with more room, no wider than that room.
+function readoutBeside(
+	{ x, y }: { x: number; y: number },
+	scene: ChartScene | null,
+): CSSProperties {
+	const width = scene?.width ?? Number.POSITIVE_INFINITY;
+	const height = scene?.height ?? Number.POSITIVE_INFINITY;
+	const leftward = x + READOUT_GAP + READOUT_WIDTH > width && x > width - x;
+	const room = (leftward ? x : width - x) - READOUT_GAP;
+	return {
+		...(leftward
+			? { right: width - x + READOUT_GAP }
+			: { left: x + READOUT_GAP }),
+		...(y > height / 2
+			? { bottom: height - y + READOUT_GAP }
+			: { top: y + READOUT_GAP }),
+		maxWidth: Math.max(0, Math.min(READOUT_WIDTH, room)),
+	};
+}
 
-let measurer: CanvasRenderingContext2D | null | undefined;
-function textWidth(text: string, weight: number) {
-	measurer ??=
+let canvas: CanvasRenderingContext2D | null | undefined;
+const canvasContext = () =>
+	(canvas ??=
 		typeof CanvasRenderingContext2D === "undefined"
 			? null
-			: document.createElement("canvas").getContext("2d");
-	if (!measurer) return text.length * TILE_CHAR;
-	measurer.font = `${weight} 12px ${getComputedStyle(document.body).fontFamily}`;
-	return measurer.measureText(text).width;
+			: document
+					.createElement("canvas")
+					.getContext("2d", { willReadFrequently: true }));
+
+function textWidth(text: string, font: string) {
+	const context = canvasContext();
+	if (!context) return text.length * TILE_CHAR;
+	context.font = font;
+	return context.measureText(text).width;
+}
+
+// Black on a tile, as painted over the card, lighter than luminance 0.179, white on a
+// darker one: there the two contrasts meet, so every tile keeps at least 4.58:1.
+function readableOn(colour: string, card: string) {
+	const context = canvasContext();
+	if (!context) return undefined;
+	context.clearRect(0, 0, 1, 1);
+	context.fillStyle = card;
+	context.fillRect(0, 0, 1, 1);
+	context.fillStyle = colour;
+	context.fillRect(0, 0, 1, 1);
+	const [r = 0, g = 0, b = 0] = context.getImageData(0, 0, 1, 1).data;
+	const linear = (channel: number) => {
+		const value = channel / 255;
+		return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+	};
+	const luminance =
+		0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+	return luminance > 0.179 ? "#000" : "#fff";
 }
 
 const isTile = (
 	datum: unknown,
-): datum is { data: { id: string; value: number } } =>
+): datum is { data: { key: string; value: number } } =>
 	typeof datum === "object" &&
 	datum !== null &&
 	"data" in datum &&
 	isRow(datum.data) &&
-	"id" in datum.data;
+	"key" in datum.data;
 
 function tilesOf(scene: ChartScene | null) {
 	const tiles: {
-		id: string;
+		key: string;
 		value: number;
 		x: number;
 		y: number;
@@ -576,7 +630,7 @@ function tilesOf(scene: ChartScene | null) {
 			if (node.kind === "rect" && isTile(datum)) {
 				const { x, y, width, height } = node;
 				tiles.push({
-					id: datum.data.id,
+					key: datum.data.key,
 					value: datum.data.value,
 					x,
 					y,

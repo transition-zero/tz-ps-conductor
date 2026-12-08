@@ -645,6 +645,34 @@ test.each(["pie", "treemap"] as const)(
 	},
 );
 
+test("a treemap over time re-tiles for the window", async () => {
+	// Arrange
+	const gas = {
+		label: "Gas",
+		colour: "#e8833a",
+		values: Array.from({ length: COUNT }, (_, index) =>
+			index < 24 ? 1000 : 0,
+		),
+		negative: Array.from({ length: COUNT }, () => 0),
+	};
+	const { container } = renderChart({ type: "treemap", entries: [WIND, gas] });
+	expect(container.querySelectorAll(`rect[fill="${gas.colour}"]`)).toHaveLength(
+		1,
+	);
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Act
+	setWindow("2011-01-02T00:00", "2011-01-02T23:00");
+
+	// Assert
+	expect(container.querySelectorAll(`rect[fill="${gas.colour}"]`)).toHaveLength(
+		0,
+	);
+	expect(
+		screen.getByText("100%", { selector: "[aria-hidden] > span" }),
+	).toBeVisible();
+});
+
 test("a time window control placed beside a chart under one store sets the chart's window", async () => {
 	// Arrange
 	stubPlotRect(WIDTH, HEIGHT);

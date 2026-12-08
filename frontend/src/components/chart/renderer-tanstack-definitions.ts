@@ -777,13 +777,20 @@ export function stackedLineDefinition(input: PanelInput) {
 }
 
 export function pieTotals({ entries }: PanelInput) {
+	const seen = new Map<string, number>();
 	return entries
-		.map((entry, index) => ({
-			entry: index,
-			id: entryId(entry),
-			colour: entry.colour,
-			value: Math.max(0, finiteSum(entry.values) + finiteSum(entry.negative)),
-		}))
+		.map((entry, index) => {
+			const id = entryId(entry);
+			const repeat = seen.get(id) ?? 0;
+			seen.set(id, repeat + 1);
+			return {
+				entry: index,
+				// A treemap path segment: never empty, free of its delimiter, unique when labels repeat.
+				key: `${encodeURIComponent(id)}~${repeat}`,
+				colour: entry.colour,
+				value: Math.max(0, finiteSum(entry.values) + finiteSum(entry.negative)),
+			};
+		})
 		.filter((slice) => slice.value > 0);
 }
 
@@ -813,9 +820,6 @@ export function pieDefinition(input: PanelInput) {
 	});
 }
 
-// A character no entry id holds.
-const DELIMITER = "\u001f";
-
 export function treemapDefinition(input: PanelInput) {
 	const tiles = pieTotals(input).sort((a, b) => b.value - a.value);
 	return defineChart({
@@ -823,13 +827,13 @@ export function treemapDefinition(input: PanelInput) {
 		marks:
 			tiles.length > 0
 				? [
-						// Keyed by the entry's id, so focus stays on its tile when others come or go.
+						// Keyed by the entry, so focus stays on its tile when others come or go.
 						treemap(tiles, {
-							path: (tile) => `all${DELIMITER}${tile.id}`,
-							delimiter: DELIMITER,
+							path: (tile) => `all/${tile.key}`,
 							value: "value",
 							fill: (node) => node.data?.colour ?? "",
-							inset: 1.5,
+							// The library's inset: wider gaps paint a small share's narrow tile empty.
+							inset: 0.75,
 							radius: 3,
 							states: DIMMED,
 						}),
