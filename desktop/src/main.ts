@@ -975,7 +975,8 @@ function run(): void {
 	}
 
 	function showWindow(): void {
-		if (window === undefined) {
+		// Electron destroys a closing window before its `closed` handler clears `window`.
+		if (window === undefined || window.isDestroyed()) {
 			if (quitting.quitting) {
 				return;
 			}
@@ -1093,7 +1094,9 @@ function run(): void {
 			}
 		});
 		created.on("closed", () => {
-			window = undefined;
+			if (window === created) {
+				window = undefined;
+			}
 		});
 		return created;
 	}
