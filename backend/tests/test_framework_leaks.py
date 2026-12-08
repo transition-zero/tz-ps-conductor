@@ -6,7 +6,7 @@ import re
 import tomllib
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 import pytest
 from tz_ps_testing.paths import BACKEND
@@ -96,8 +96,14 @@ _ALLOWED: dict[str, dict[str, str]] = {
         "Conductor does not yet solve PyPSA multi-investment-period": "a limit, named as PyPSA's",
         "LineType": _LEAK,
     },
-    f"{_HTTP}/mcp/chart_tools.py": {"carrier": _LEAK, "carriers": _LEAK},
-    f"{_HTTP}/mcp/export_tools.py": {"pypsa-netcdf": _LEAK},
+    f"{_HTTP}/mcp/chart_tools.py": {
+        "carrier": _LEAK,
+        "carriers": _LEAK,
+        "Generator.p_nom": _LEAK,
+        "StorageUnit.p_nom * StorageUnit.max_hours": _LEAK,
+    },
+    f"{_HTTP}/mcp/edit_tools.py": {"LineType": _LEAK},
+    f"{_HTTP}/mcp/export_tools.py": {"pypsa-netcdf": _LEAK, "a PyPSA NetCDF file": _LEAK},
     "libs/tz_ps_expressions/src/tz_ps_expressions/_checks.py": {"_opt": _LEAK},
 }
 
@@ -127,9 +133,22 @@ def _find_in_text(text: str, allowed: dict[str, str]) -> set[str]:
     return set(_NAME.findall(text)) | set(_PART.findall(text))
 
 
+def _is_mcp_tool(node: ast.AST) -> TypeGuard[ast.FunctionDef | ast.AsyncFunctionDef]:
+    return isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and any(
+        isinstance(decorator, ast.Call)
+        and isinstance(decorator.func, ast.Attribute)
+        and decorator.func.attr == "tool"
+        for decorator in node.decorator_list
+    )
+
+
 def _find_in_code(tree: ast.AST, allowed: dict[str, str]) -> Iterator[tuple[int, str]]:
-    """A docstring may name a framework as an example."""
+    """A docstring may name a framework as an example, except an MCP tool's, which the server
+    sends to the agent as the tool's description."""
     docstrings = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+    for tool in filter(_is_mcp_tool, ast.walk(tree)):
+        if isinstance(tool.body[0], ast.Expr):
+            docstrings.discard(id(tool.body[0].value))
     for node in ast.walk(tree):
         found: set[str] = set()
         if isinstance(node, ast.Constant):
@@ -223,6 +242,7 @@ def test_every_exception_is_still_needed(
         ('def build():\n    """As PyPSA does."""', []),
         ('message = "Expected a capital_cost field"', ["capital_cost"]),
         ('message = "Unknown parameter p_nominal"', []),
+        ('@server.tool()\ndef build():\n    """As PyPSA does."""', ["PyPSA"]),
         ("flow_index = is_extendable", []),
         ("def build() -> Generator[str]: ...", []),
     ],
