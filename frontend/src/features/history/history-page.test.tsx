@@ -1537,19 +1537,30 @@ test("two versions of the same time and number take Base and Compare in the pane
 		const list = await screen.findByRole("list", { name: "Versions" });
 		const named = (title: string) =>
 			within(list).getByRole("button", { name: new RegExp(`^v6, ${title}, `) });
+		const [upper, lower] = within(list)
+			.getAllByRole("button", { name: /^v6, Run / })
+			.map(
+				(button) => (button.getAttribute("aria-label") ?? "").split(", ")[1],
+			);
 		await userEvent.click(named(first));
 		await userEvent.click(named(second));
 		const picked = searchOf(router);
 		cleanup();
-		return picked;
+		return { picked, upper, lower };
 	};
+	const id = (title: string | undefined) =>
+		(title ?? "").toLowerCase().replace(" ", "-");
 
 	// Act
 	const forward = await pairAfter("Run A", "Run B");
 	const backward = await pairAfter("Run B", "Run A");
 
 	// Assert
-	expect(backward).toEqual(forward);
+	expect(forward.picked).toEqual({
+		from: id(forward.lower),
+		to: id(forward.upper),
+	});
+	expect(backward.picked).toEqual(forward.picked);
 });
 
 test("Newer is off when the pair one apart is at the top row, and Older when Base is on the bottom row", async () => {
@@ -1607,6 +1618,16 @@ test("the stepper reaches a run newer than Current, by its id, and the run's own
 	await waitFor(() =>
 		expect(searchOf(router)).toEqual({ from: "v6", to: "later-run" }),
 	);
+});
+
+test("without a Base there is no stepper", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=v5` });
+	await expectPair(null, "v5");
+
+	// Assert
+	expect(screen.queryByRole("button", { name: "Newer version" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Older version" })).toBeNull();
 });
 
 test("without a Compare there is no stepper", async () => {

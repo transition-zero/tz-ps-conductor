@@ -330,6 +330,9 @@ function applyFilters<TRow>(
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
 // `fitRows` renders every row with no scroll of its own, so keep it to short lists.
+// How long a tap's click may follow its release.
+const TAP_CLICK_MS = 500;
+
 export function DataGrid<TRow>({
 	"aria-label": label,
 	className,
@@ -628,12 +631,14 @@ export function DataGrid<TRow>({
 
 	const root = useRef<HTMLDivElement | null>(null);
 	// A press on a cell's own control whose release lands elsewhere, such as when a
-	// refetch re-renders the cell mid-click, is clicked on the cell, not the control.
-	const pressedOwnControl = useRef(false);
-	// Marked as they arrive, as AG Grid can hand a click on after the press is cleared.
+	// refetch re-renders the cell mid-click, is clicked on the cell, not the control. The
+	// press waits for its click until `end`.
+	const press = useRef<{ end: () => void } | null>(null);
+	useEffect(() => () => press.current?.end(), []);
+	// Marked as they arrive, as AG Grid can hand a click on after the press has ended.
 	const [fromOwnControl] = useState(() => new WeakSet<Event>());
 	const markIfPressed = (event: { nativeEvent: Event }) => {
-		if (pressedOwnControl.current) fromOwnControl.add(event.nativeEvent);
+		if (press.current !== null) fromOwnControl.add(event.nativeEvent);
 	};
 	const isFromOwnControl = (event: Event | null | undefined) =>
 		event != null && fromOwnControl.has(event);
@@ -831,20 +836,36 @@ export function DataGrid<TRow>({
 			ref={attachRoot}
 			onPointerDownCapture={(event) => {
 				root.current?.removeAttribute("data-revealed");
-				pressedOwnControl.current =
-					event.target instanceof Element &&
-					event.target.closest(OWN_CLICK) !== null;
-				if (!pressedOwnControl.current) return;
-				// The release's click runs in the release's task, so it still sees the press;
-				// a later click without a press, such as a screen reader's, does not.
+				press.current?.end();
+				if (
+					event.button !== 0 ||
+					!(event.target instanceof Element) ||
+					event.target.closest(OWN_CLICK) === null
+				)
+					return;
 				const owner = event.currentTarget.ownerDocument;
-				const release = () => {
-					owner.removeEventListener("pointerup", release, true);
-					owner.removeEventListener("pointercancel", release, true);
-					setTimeout(() => {
-						pressedOwnControl.current = false;
-					});
+				const { pointerId, pointerType } = event;
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				const pressed = {
+					end: () => {
+						owner.removeEventListener("pointerup", release, true);
+						owner.removeEventListener("pointercancel", release, true);
+						clearTimeout(timer);
+						if (press.current === pressed) press.current = null;
+					},
 				};
+				// Only this pointer's release ends the press, after its click: a mouse's click
+				// runs in the release's own task, a tap's comes later. A click with no press
+				// after that, such as a screen reader's, is not marked.
+				const release = (up: PointerEvent) => {
+					if (up.pointerId !== pointerId) return;
+					if (up.type === "pointercancel") return pressed.end();
+					timer = setTimeout(
+						pressed.end,
+						pointerType === "mouse" ? 0 : TAP_CLICK_MS,
+					);
+				};
+				press.current = pressed;
 				owner.addEventListener("pointerup", release, true);
 				owner.addEventListener("pointercancel", release, true);
 			}}
