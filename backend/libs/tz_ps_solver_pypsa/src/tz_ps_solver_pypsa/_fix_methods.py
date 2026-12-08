@@ -115,7 +115,8 @@ def update_with_fixes(
 
     ``is_solved_here`` says the optimise that gave ``network`` its optima has just run.
     Otherwise a capacity is fixed only where the version holds its optimum, which a power
-    flow's version does not, and PyPSA reads an optimum it lacks as 0."""
+    flow's version does not, and PyPSA reads an optimum it lacks as 0. A dispatch fix reads
+    the dispatch alone, which a power flow's version holds."""
     declared_types = build_component_types_by_name(model)
     inactive = {name: _build_inactive_names(network.components[name]) for name in declared_types}
     unsolved = {} if is_solved_here else _build_names_without_optimum(model)
@@ -131,7 +132,13 @@ def update_with_fixes(
             # frames held before stay as they were.
             dynamics={name: dict(network.components[name].dynamic) for name in declared_types},
             skipped={
-                name: inactive[name] | unsolved.get(name, frozenset()) for name in declared_types
+                name: inactive[name]
+                | (
+                    unsolved.get(name, frozenset())
+                    if option == FIX_OPTIMAL_CAPACITIES
+                    else frozenset()
+                )
+                for name in declared_types
             },
         )
         fix.apply(network)
