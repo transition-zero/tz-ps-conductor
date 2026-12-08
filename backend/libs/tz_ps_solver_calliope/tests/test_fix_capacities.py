@@ -1044,3 +1044,112 @@ def test_a_symmetric_line_between_nodes_that_hold_its_bounds_takes_one_value_at_
         for node in ("region1", "region2")
         for bound in ("min", "max")
     }
+
+
+@pytest.mark.parametrize("region1", [{}, {"area_use_max": float("inf")}], ids=["none", "inf"])
+def test_a_fix_is_refused_when_an_area_bound_on_a_node_would_size_a_tech_with_no_area(
+    build_solve_request: Any, region1: dict[str, float]
+) -> None:
+    # Arrange
+    model = _build_solved_network(
+        [
+            {"component_type": "Global", "name": "global"},
+            {"component_type": "Node", "name": "region1", **region1},
+            {"component_type": "Node", "name": "region2", "area_use_max": 100.0},
+            {
+                "component_type": "Tech",
+                "name": "pv",
+                "base_tech": "supply",
+                "carrier_out[carriers=power]": True,
+                "area_use_per_flow_cap": 0.1,
+            },
+            {
+                "component_type": "Tech",
+                "name": "ccgt",
+                "base_tech": "supply",
+                "carrier_out[carriers=power]": True,
+            },
+            {"component_type": "TechNode", "name": "pv@region1", "tech": "pv", "node": "region1"},
+            {
+                "component_type": "TechNode",
+                "name": "ccgt@region1",
+                "tech": "ccgt",
+                "node": "region1",
+            },
+        ],
+        [
+            _constant("TechNode", "pv@region1", "flow_cap[carriers=power]", 50.0),
+            _constant("TechNode", "ccgt@region1", "flow_cap[carriers=power]", 30.0),
+            _constant("TechNode", "pv@region1", "area_use", 5.0),
+        ],
+    )
+    request = build_solve_request(model, method=FIX_CAPACITIES)
+    solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        solver.solve(request)
+
+    # Assert
+    assert raised.value.reason is FailureReason.INVALID
+    assert "area_use_max" in str(raised.value)
+    assert "'ccgt'" in str(raised.value)
+
+
+def test_a_fix_leaves_area_bounds_each_end_node_already_fixes_for_a_line(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_solved_network(
+        [
+            {"component_type": "Global", "name": "global"},
+            {"component_type": "Node", "name": "region1", "area_use_min": 1.0, "area_use_max": 1.0},
+            {
+                "component_type": "Node",
+                "name": "region2",
+                "area_use_min": 1.0000005,
+                "area_use_max": 1.0000005,
+            },
+            {
+                "component_type": "Tech",
+                "name": "ac",
+                "base_tech": "transmission",
+                "carrier_in[carriers=power]": True,
+                "carrier_out[carriers=power]": True,
+                "link_from": "region1",
+                "link_to": "region2",
+            },
+        ],
+        [
+            _constant("Tech", "ac", "area_use[nodes=region1]", 1.0),
+            _constant("Tech", "ac", "area_use[nodes=region2]", 1.0000005),
+        ],
+    )
+    request = build_solve_request(model, method=FIX_CAPACITIES)
+    solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
+
+    # Act
+    written = solver.solve(request)
+
+    # Assert
+    assert _list_bounds(_read_topology(written)) == {}
+
+
+def test_a_fix_under_milp_bounds_a_capacity_whose_capacity_per_unit_is_infinite(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    request = build_solve_request(
+        _build_unit_supply("milp: null\n", {"flow_cap_per_unit": float("inf")}, None),
+        method=FIX_CAPACITIES,
+    )
+    solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
+
+    # Act
+    written = solver.solve(request)
+
+    # Assert
+    assert _list_bounds(_read_topology(written)) == {
+        ("TechNode", "ccgt@region1", "flow_cap_min"): 20.0,
+        ("TechNode", "ccgt@region1", "flow_cap_max"): 20.0,
+    }

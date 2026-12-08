@@ -50,6 +50,10 @@ unit, whatever the tech's ``cap_method``."""
 
 _MILP: Final = "milp"
 
+_FLOW_CAP: Final = "flow_cap"
+
+_AREA_USE: Final = "area_use"
+
 _RELATIVE_TOLERANCE: Final = 1e-6
 _ABSOLUTE_TOLERANCE: Final = 1e-6
 """Optima this close are one capacity: an interior-point solve without crossover leaves
@@ -133,8 +137,9 @@ def build_fixed_bounds(
     by_component: defaultdict[tuple[str, str], list[Parameter]] = defaultdict(list)
     for solved in optima:
         by_component[(solved.component_type, solved.component_name)].append(solved.parameter)
+    holders = list_capacity_holders(model)
     held: list[tuple[CapacityHolder, _Optima]] = []
-    for holder in list_capacity_holders(model):
+    for holder in holders:
         key = (holder.component.component_type, holder.component.name)
         found = _read_optima(model, holder, by_component[key])
         if found:
@@ -143,7 +148,7 @@ def build_fixed_bounds(
     bounds = [
         bound
         for family in CAPACITY_FAMILIES
-        for bound in _iterate_family_bounds(family, _list_cells(family, held))
+        for bound in _iterate_family_bounds(family, _list_cells(family, held), holders)
     ]
     return [
         SolvedParameter(
@@ -195,7 +200,12 @@ def _validate_fixable(holder: CapacityHolder, optima: _Optima) -> None:
     shared = holder.shared
     at_nodes = (shared.at_nodes.get(node, ()) for node in holder.nodes)
     levels = (*holder.levels, *at_nodes, shared.at_global)
-    held = {held.family for level in levels for held in level}
+    held = {
+        held.family
+        for level in levels
+        for held in level
+        if (number := _as_number(held.value)) is not None and math.isfinite(number)
+    }
     per_unit = sorted(
         per_unit
         for family, per_unit in _PER_UNIT_FAMILIES.items()
@@ -209,11 +219,11 @@ def _validate_fixable(holder: CapacityHolder, optima: _Optima) -> None:
 
 
 def _is_milp_active(shared: SharedInputs) -> bool:
-    math = next((held.value for held in shared.at_global if held.family == "math"), None)
-    if math is None:
+    held_math = next((held.value for held in shared.at_global if held.family == "math"), None)
+    if held_math is None:
         return False
     try:
-        exported = build_math_export(math, "base")
+        exported = build_math_export(held_math, "base")
     except ValueError:
         return False
     return _MILP in exported.extra_math
@@ -234,7 +244,9 @@ def _list_cells(family: str, held: Sequence[tuple[CapacityHolder, _Optima]]) -> 
     return cells
 
 
-def _iterate_family_bounds(family: str, cells: Sequence[_Cell]) -> Iterator[_Bound]:
+def _iterate_family_bounds(
+    family: str, cells: Sequence[_Cell], holders: Sequence[CapacityHolder]
+) -> Iterator[_Bound]:
     if not cells:
         return
     shared = cells[0].holder.shared
@@ -246,13 +258,42 @@ def _iterate_family_bounds(family: str, cells: Sequence[_Cell]) -> Iterator[_Bou
     settled = _build_settled_values(
         family,
         cells,
-        [*(members for _, groups in placed for _, members in groups), *_list_line_ends(cells)],
+        [
+            *(members for _, groups in placed for _, members in groups),
+            *(_list_line_ends(cells) if family == _FLOW_CAP else ()),
+        ],
     )
     for name, groups in placed:
         for spot, members in groups:
             value = settled[members[0]]
-            if spot.existing != value:
-                yield _Bound(spot.component_type, spot.component_name, name, spot.labels, value)
+            if spot.existing == value:
+                continue
+            if family == _AREA_USE and math.isfinite(value):
+                _validate_area_beneath(name, spot, cells, holders)
+            yield _Bound(spot.component_type, spot.component_name, name, spot.labels, value)
+
+
+def _validate_area_beneath(
+    name: str, spot: _Spot, cells: Sequence[_Cell], holders: Sequence[CapacityHolder]
+) -> None:
+    """Calliope gives every tech beneath a finite area bound on a Node or the Global an area,
+    so one written over a tech with no area optimum leaves that area free."""
+    if spot.component_type not in (GLOBAL, NODE):
+        return
+    covered = {
+        (cell.holder.component.component_type, cell.holder.component.name, cell.node)
+        for cell in cells
+    }
+    where = "the Global" if spot.component_type == GLOBAL else f"the Node {spot.component_name!r}"
+    for holder in holders:
+        for node in holder.nodes:
+            if spot.component_type == NODE and node != spot.component_name:
+                continue
+            if (holder.component.component_type, holder.component.name, node) not in covered:
+                raise UnfixableCapacitiesError(
+                    f"{name} would be written on {where}, which gives every tech beneath it an "
+                    f"area, and tech {holder.tech.name!r} has none; hold it on each Tech first"
+                )
 
 
 def _build_settled_values(
@@ -291,7 +332,8 @@ def _build_settled_values(
 
 def _list_line_ends(cells: Sequence[_Cell]) -> list[list[int]]:
     """The two ends of each line whose optima are equal within rounding, which Calliope's
-    symmetric transmission holds to one capacity even where each end's Node bounds its own."""
+    symmetric transmission holds to one flow capacity, and no other, even where each end's
+    Node bounds its own."""
     ends: defaultdict[tuple[int, _Labels], list[int]] = defaultdict(list)
     for index, cell in enumerate(cells):
         if cell.holder.node is None:
@@ -307,7 +349,7 @@ def _list_bound_spots(
     name: str, other: str, shared: SharedInputs, cells: Sequence[_Cell]
 ) -> list[tuple[_Spot, list[int]]]:
     """Where ``name`` is written, and the cells each spot holds; ``other`` is its partner,
-    whose spelling a tech that names neither takes."""
+    whose spelling a tech that names only ``other`` takes."""
     level = shared.find_level(name)
     if level == GLOBAL:
         return _list_global_spots(name, shared, cells)
@@ -416,8 +458,7 @@ def _build_groups(
 
 
 def _is_within_rounding(cells: Sequence[_Cell], groups: Mapping[_GroupKey, Sequence[int]]) -> bool:
-    """Whether each group's least and greatest value differ by no more than rounding, once
-    each, so the order the values come in cannot change the answer."""
+    """Whether each group's least and greatest value differ by no more than rounding."""
     if not groups:
         return False
     for members in groups.values():
