@@ -125,6 +125,14 @@ def build_derived_shape(
     return checked.shape
 
 
+def find_derived_hours(
+    expression: Expression, lookup: ExpressionLookup, framework: Framework
+) -> int | None:
+    """How many times a derived value counts the hours each timestep stands for: 0 for a
+    power, 1 for an energy; None where it has no time dimension."""
+    return _build_checked_value(expression, _Rules(lookup, framework, is_derived=True)).hours
+
+
 def _build_checked(node: Expression, rules: _Rules) -> _Checked:
     match node:
         case Number():
