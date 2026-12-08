@@ -74,32 +74,89 @@ def test_the_digest_is_sixty_four_hex_characters() -> None:
     assert set(digest) <= set("0123456789abcdef")
 
 
-_ANOTHER_VALUE: dict[str, Any] = {
-    "expression": "Load.p_set",
-    "group_by": ("time", "carrier"),
-    "aggregate": Aggregate.MEAN,
-    "over_time": OverTime.SUM,
-    "time": TimeWindow(0, 168, (0, 24)),
-    "limits": {"carrier": GroupLimit(25, True)},
-    "split_by_sign": True,
-    "filter": ValueFilter("Generator", FilterMatch.ANY, ()),
-    "page_conditions": (FilterCondition("carrier", FilterOperator.IN, ("gas",)),),
-    "expressions": ("Generator.p", "Load.p_set"),
+_FULL_QUERY = ValueQuery(
+    expression="Generator.p",
+    group_by=("time", "carrier"),
+    aggregate=Aggregate.SUM,
+    over_time=OverTime.MEAN,
+    time=TimeWindow(0, 168, (0, 24)),
+    limits={"carrier": GroupLimit(25, True)},
+    split_by_sign=True,
+    filter=ValueFilter(
+        "Generator",
+        FilterMatch.ANY,
+        (FilterCondition("bus.country", FilterOperator.EQUAL, ("GB",)),),
+    ),
+    page_conditions=(FilterCondition("carrier", FilterOperator.IN, ("gas", "coal")),),
+    expressions=("Generator.p", "Load.p_set"),
+)
+
+_ANOTHER_FIELD_VALUE: dict[type, dict[str, Any]] = {
+    ValueQuery: {
+        "expression": "Load.p_set",
+        "group_by": ("time",),
+        "aggregate": Aggregate.MAX,
+        "over_time": OverTime.SUM,
+        "time": TimeWindow(24, 48, None),
+        "limits": {},
+        "split_by_sign": False,
+        "filter": None,
+        "page_conditions": (),
+        "expressions": ("Load.p_set", "Generator.p"),
+    },
+    TimeWindow: {"offset": 24, "limit": 336, "bucket_starts": (0, 48)},
+    GroupLimit: {"count": 50, "other": False},
+    FilterCondition: {
+        "key": "fuel",
+        "operator": FilterOperator.NOT_IN,
+        "values": ("oil",),
+    },
+    ValueFilter: {"component_type": "Load", "match": FilterMatch.ALL, "conditions": ()},
 }
 
-# A field that cannot change the digest goes here, each with the reason.
-_FIELDS_WITHOUT_EFFECT: dict[str, str] = {}
+# A field that cannot change the digest is named here with the reason. An entry needs a reason.
+_FIELDS_WITHOUT_EFFECT: dict[tuple[type, str], str] = {}
+
+_QUERY_PARTS = tuple(_ANOTHER_FIELD_VALUE)
 
 
-def test_changing_any_field_of_a_value_query_gives_another_digest() -> None:
-    base = ValueQuery(expression="Generator.p")
-    names = {each.name for each in fields(ValueQuery)}
+def _change_field(owner: type, name: str) -> ValueQuery:
+    another = _ANOTHER_FIELD_VALUE[owner][name]
+    full = _FULL_QUERY
+    assert full.filter is not None
+    match owner.__name__:
+        case "ValueQuery":
+            return replace(full, **{name: another})
+        case "TimeWindow":
+            return replace(full, time=replace(full.time, **{name: another}))
+        case "GroupLimit":
+            limit = replace(full.limits["carrier"], **{name: another})
+            return replace(full, limits={"carrier": limit})
+        case "FilterCondition":
+            condition = replace(full.page_conditions[0], **{name: another})
+            return replace(full, page_conditions=(condition,))
+        case _:
+            return replace(full, filter=replace(full.filter, **{name: another}))
 
-    assert names == set(_ANOTHER_VALUE) | set(_FIELDS_WITHOUT_EFFECT)
-    for name in names - set(_FIELDS_WITHOUT_EFFECT):
-        changed = replace(base, **{name: _ANOTHER_VALUE[name]})
-        assert changed != base, name
-        assert hash_value_query(changed) != hash_value_query(base), name
+
+def test_changing_any_field_of_a_value_query_or_its_parts_gives_another_digest() -> None:
+    existing = {(part, each.name) for part in _QUERY_PARTS for each in fields(part)}
+    covered = {(part, name) for part, changes in _ANOTHER_FIELD_VALUE.items() for name in changes}
+
+    assert existing == covered | set(_FIELDS_WITHOUT_EFFECT)
+    assert all(_FIELDS_WITHOUT_EFFECT.values())
+    for part, name in covered - set(_FIELDS_WITHOUT_EFFECT):
+        changed = _change_field(part, name)
+        assert changed != _FULL_QUERY, (part, name)
+        assert hash_value_query(changed) != hash_value_query(_FULL_QUERY), (part, name)
+
+
+def test_a_full_value_query_keeps_the_digest_that_stored_answers_are_named_by() -> None:
+    # A change to the canonical form makes every stored answer unreachable.
+    assert (
+        hash_value_query(_FULL_QUERY)
+        == "8adb20b5702261ed562ef5fe743944473b9d0070e39113473c3b90e3e4ecd31a"
+    )
 
 
 def _build_answer(series_count: int, numbers_each: int, *, negative: bool = False) -> GroupedValues:
