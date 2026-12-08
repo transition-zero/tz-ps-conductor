@@ -76,24 +76,33 @@ often, so the first load after each restart would be slow again.
 its results never change. A delete of a version deletes its answers, which the git ref and
 the PostgreSQL foreign key both give.
 
-**What is stored is the serialised response body, under a format marker.** The route
-already turns a `GroupedValues` into the response bytes with `serialize_grouped_values`,
-and those bytes are a pure function of the answer. Storing them means the route can answer
-a stored answer without parsing it, and nothing has to write a reader that turns the body
-back into a `GroupedValues`. Two forms of one answer therefore cannot disagree.
+**What is stored is a JSON codec of `GroupedValues`, under a format marker.** The stored
+form belongs to the domain type, not to the HTTP response.
 
-The cost is that the bytes carry the response schema of the server that wrote them. So each
-stored answer carries `ANSWER_FORMAT`, an integer, and a reader ignores an answer stored
-under any other value. A change to `GroupedValues`, or to the `tz_ps_http` schemas that
-serialise it, raises it, and every stored answer is then worked out again. Leaving this out
-would serve a body the client can no longer read.
+The response body is not an option, although it looked like the cheaper one. The route
+turns a `GroupedValues` into bytes with `serialize_grouped_values`, which lives in
+`tz_ps_http`. The tidy-up job runs in `tz_ps_conductor`, which sits below `tz_ps_http` in
+the import layers, so the job cannot reach that serialiser, and the job produces most of
+the answers. Storing the body would need the serialiser moved down, which would drag the
+response schemas with it.
 
-`ANSWER_FORMAT` lives in `tz_ps_models` beside `GroupedValues`, because the warehouse
-stores it and the warehouse cannot import `tz_ps_http`. It therefore carries the same kind
-of rule as `APPLICATION_VERSION`: a change in one package must raise a number in another,
-and only a written rule and a test keep the two together. The docstring of `ANSWER_FORMAT`
-states it, and a test fails when the serialised shape of a fixed `GroupedValues` moves
-without the number.
+So `tz_ps_models` gains `serialize_grouped_values_for_storage` and
+`parse_stored_grouped_values` beside `GroupedValues`, and the route serialises a stored
+answer with `serialize_grouped_values` exactly as it serialises a live one. The body and
+its `ETag` are then the same by construction, because one serialiser makes both.
+
+Each stored answer carries `ANSWER_FORMAT`, an integer in `tz_ps_models` beside the codec,
+and a reader ignores an answer stored under any other value. A change to `GroupedValues` or
+to the codec raises it, and every stored answer is then worked out again. Because the codec
+and the number sit in one package with the type they describe, the rule stays inside that
+package, and a test of the codec's output against a fixed `GroupedValues` fails when the
+shape moves without the number.
+
+**Parsing a stored answer makes a Python object for each number.** That is the cost of this
+shape, and it is the cost the route already pays: a results route answers JSON, so it makes
+a Python object for each number by design, which `backend/CLAUDE.md` records. A stored
+answer is therefore no more expensive to answer than a live one, and it skips the storage
+read and the formula.
 
 ### 2. The key is the SHA-256 of the normalised value query
 
@@ -259,9 +268,9 @@ stale schedule stays correct.
 ### 7. `values:query` answers from a stored answer, and stores what it works out
 
 The route works the digest out from the parsed query and asks the warehouse for an answer
-under the version and that digest. With one it answers those bytes and reads nothing else.
-Without one it works the answer out as it does today, and writes it under the digest when it
-is within the size limit.
+under the version and that digest. With one it serialises that answer and reads nothing
+else. Without one it works the answer out as it does today, and writes it under the digest
+when it is within the size limit.
 
 So the first load of a panel the job has not reached is as fast as today and fills the
 store, and the second load reads it. A version the user reaches through the history is
@@ -316,6 +325,8 @@ nothing there. Its Map read needs measuring before anyone designs one.
 - `hash_value_query(query)` beside `ValueQuery`, and `MAX_STORED_ANSWER_NUMBERS`.
 - `build_value_query(panel_query)`, which makes the `ValueQuery` a stored panel asks for.
   `component_type` is dropped, because a value query reads its types from the formula.
+- `serialize_grouped_values_for_storage(grouped)` and `parse_stored_grouped_values(held)`,
+  the stored form of an answer, beside `GroupedValues`.
 - `ANSWER_FORMAT`, which every write and read compares, with the rule in its docstring.
 
 ### `tz_ps_datawarehouse`
@@ -372,8 +383,11 @@ nothing there. Its Map read needs measuring before anyone designs one.
 - A test proves an answer above `MAX_STORED_ANSWER_NUMBERS` is not stored and is still
   answered.
 - A test proves an answer stored under another `ANSWER_FORMAT` is ignored and worked out
-  again, and a second test fails when the serialised shape of a fixed `GroupedValues` moves
+  again, and a second test fails when the stored shape of a fixed `GroupedValues` moves
   without `ANSWER_FORMAT` moving.
+- A round-trip test proves `parse_stored_grouped_values` of
+  `serialize_grouped_values_for_storage` gives back the same `GroupedValues`, with a
+  non-finite number, a gap read as None, a negative series and two columns among its cases.
 - A test proves a part answers False once the firing has spent its time budget.
 - A test proves the job answers the current version and leaves an older version alone.
 - A git test proves `find_aggregates` reads the ref for a version whose commit tree holds no
