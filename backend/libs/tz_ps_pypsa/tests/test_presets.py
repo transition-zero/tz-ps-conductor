@@ -37,14 +37,6 @@ _PRESETS = [
         "mean",
     ),
     (
-        "storage-dispatch",
-        "Storage dispatch over time by carrier",
-        "StorageUnit",
-        "StorageUnit.p",
-        ["time", "carrier"],
-        "sum",
-    ),
-    (
         "state-of-charge",
         "Storage state of charge over time",
         "StorageUnit",
@@ -112,6 +104,14 @@ _PRESETS = [
     ),
     ("line-capacity", "Line capacity", "Line", "Line.s_nom", ["component"], "sum"),
     ("link-capacity", "Link capacity", "Link", "Link.p_nom", ["component"], "sum"),
+    (
+        "storage-dispatch",
+        "Storage dispatch over time by carrier",
+        "StorageUnit",
+        "StorageUnit.p",
+        ["time", "carrier"],
+        "sum",
+    ),
     (
         "storage-power",
         "Storage power by carrier",

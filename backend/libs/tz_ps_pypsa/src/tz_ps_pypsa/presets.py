@@ -81,14 +81,6 @@ VIEW_PRESETS = (
         aggregate=Aggregate.MEAN,
     ),
     _build_preset(
-        "storage-dispatch",
-        "Storage dispatch over time by carrier",
-        "StorageUnit",
-        "StorageUnit.p",
-        _TIME,
-        _CARRIER,
-    ),
-    _build_preset(
         "state-of-charge",
         "Storage state of charge over time",
         "StorageUnit",
@@ -151,6 +143,14 @@ VIEW_PRESETS = (
     ),
     _build_preset("line-capacity", "Line capacity", "Line", "Line.s_nom", _COMPONENT),
     _build_preset("link-capacity", "Link capacity", "Link", "Link.p_nom", _COMPONENT),
+    _build_preset(
+        "storage-dispatch",
+        "Storage dispatch over time by carrier",
+        "StorageUnit",
+        "StorageUnit.p",
+        _TIME,
+        _CARRIER,
+    ),
     _build_preset(
         "storage-power",
         "Storage power by carrier",
