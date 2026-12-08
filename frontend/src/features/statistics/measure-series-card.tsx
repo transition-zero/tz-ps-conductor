@@ -58,7 +58,7 @@ export function MeasureSeriesCard({
 						? onOpen !== undefined
 						: opensOnCellClick && isOpeningClick(event.nativeEvent);
 					if (!opensPanel) return;
-					clicked.current = true;
+					if (event.detail > 0) clicked.current = true;
 					setOpen(false);
 				}}
 				onPointerEnter={() => {

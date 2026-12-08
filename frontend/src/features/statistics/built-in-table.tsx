@@ -153,6 +153,7 @@ export function BuiltInTable({
 }: BuiltInTableProps) {
 	const { t, i18n } = useLingui();
 	const table = useMemo(() => tabulate(measures), [measures]);
+	const opensOnCellClick = onSeriesOpen !== undefined && seriesOnCellClick;
 	const numbers = useMemo(
 		() =>
 			new Map(
@@ -201,6 +202,7 @@ export function BuiltInTable({
 				({ name, unit, dimensions }, at): DataGridColumn<StatisticsRow> => {
 					const label = measureLabel(i18n, name);
 					const shown = numbers.get(name);
+					if (shown === undefined) throw new Error(`no format for ${name}`);
 					return {
 						colId: measureColumnId(name),
 						headerName: name,
@@ -223,11 +225,11 @@ export function BuiltInTable({
 						// A copy, as the CSV does, takes the value rather than its rounding.
 						exportValue: (row) => row.totals[at] ?? null,
 						valueFormatter: ({ value }) =>
-							value === null || shown === undefined ? "—" : shown.format(value),
+							value === null ? "—" : shown.format(value),
 						...(dimensions.includes("time") && {
 							cellRenderer: MeasureCell,
 							...(onSeriesOpen &&
-								seriesOnCellClick && {
+								opensOnCellClick && {
 									openOnClick: true,
 									onOpen: (row: StatisticsRow) => {
 										const series = seriesOf(
@@ -244,7 +246,7 @@ export function BuiltInTable({
 				},
 			),
 		],
-		[table, numbers, i18n, t, descriptions, onSeriesOpen, seriesOnCellClick],
+		[table, numbers, i18n, t, descriptions, onSeriesOpen, opensOnCellClick],
 	);
 	const source = useMemo(
 		(): SeriesSource => ({
@@ -267,9 +269,7 @@ export function BuiltInTable({
 	return (
 		<SeriesSourceContext value={source}>
 			<ColumnNumbersContext value={numbers}>
-				<SeriesOnCellClickContext
-					value={onSeriesOpen !== undefined && seriesOnCellClick}
-				>
+				<SeriesOnCellClickContext value={opensOnCellClick}>
 					<SeriesOpenContext value={onSeriesOpen}>
 						<div className={cn("flex flex-col", className)}>
 							<DataGrid

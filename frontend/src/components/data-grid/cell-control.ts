@@ -2,7 +2,6 @@
 export const OWN_CLICK =
 	"a, button, input, select, textarea, label, [role=button], [role=checkbox], [role=switch], [role=menuitem], [col-id=ag-Grid-SelectionColumn]";
 
-/** Whether a click on a cell opens it: a plain single click outside the cell's own controls. */
 export function isOpeningClick(click: MouseEvent): boolean {
 	const target = click.target;
 	return (
