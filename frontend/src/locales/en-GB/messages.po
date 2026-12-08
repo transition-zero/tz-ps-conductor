@@ -7343,10 +7343,6 @@ msgstr "partly converged"
 msgid "Paste"
 msgstr "Paste"
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Paste into your AI agent:"
-msgstr "Paste into your AI agent:"
-
 #: src/features/visualisation/chart-card.tsx
 msgid "Pick a component and a value to start."
 msgstr "Pick a component and a value to start."
@@ -7483,6 +7479,10 @@ msgstr "Project name"
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Projects"
 msgstr "Projects"
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Prompt your agent:"
+msgstr "Prompt your agent:"
 
 #: src/features/networks/import-network-panel.tsx
 msgid "PyPSA netCDF (.nc)"

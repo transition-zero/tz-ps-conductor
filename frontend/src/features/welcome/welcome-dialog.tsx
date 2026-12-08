@@ -723,7 +723,7 @@ function McpConnect({ url }: { url: string }) {
 				</div>
 			</div>
 			<div className="flex flex-col gap-2">
-				<p className="text-sm text-muted-foreground">{t`Paste into your AI agent:`}</p>
+				<p className="text-sm text-muted-foreground">{t`Prompt your agent:`}</p>
 				<div className="relative rounded-lg border bg-muted/50 p-4 pe-12">
 					<pre className="font-mono text-sm break-all whitespace-pre-wrap">
 						{prompt}
