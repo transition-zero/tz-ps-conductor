@@ -708,7 +708,7 @@ test("a starting layout draws a card at its size, with what its entry overrides"
 		}),
 	);
 	expect(card(overview?.cards, "line-capacity")).toEqual(
-		expect.objectContaining({ colour: "type", cols: 6, rows: 8 }),
+		expect.objectContaining({ colour: "type", cols: 12, rows: 8 }),
 	);
 	expect(card(overview?.cards, "availability")).toEqual(
 		expect.objectContaining({ resolution: "as-modelled", cols: 12, rows: 10 }),

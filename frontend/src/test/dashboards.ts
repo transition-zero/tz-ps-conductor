@@ -675,8 +675,8 @@ export const OVERVIEW_CARDS: Card[] = [
 	placed("capacity-by-bus", {}),
 	placed("input-investment-cost", { cols: 6, rows: 8 }),
 	placed("marginal-cost", { cols: 6, rows: 8 }),
-	placed("line-capacity", { colour: "type", cols: 6, rows: 8 }),
-	placed("link-capacity", { cols: 6, rows: 8 }),
+	placed("line-capacity", { colour: "type" }),
+	placed("link-capacity", {}),
 	placed("availability", { resolution: "as-modelled" }),
 ];
 
@@ -697,9 +697,9 @@ export const RESULTS_CARDS: Card[] = [
 	placed("curtailment-by-bus", {}),
 	placed("availability", { resolution: "as-modelled" }),
 	placed("line-energy-flow", { cols: 6, rows: 8 }),
-	placed("link-energy-flow", { cols: 6, rows: 8 }),
-	placed("line-loading", {}),
+	placed("line-loading", { cols: 6, rows: 8 }),
 	placed("line-flows", {}),
+	placed("link-energy-flow", {}),
 ];
 
 /** Every preset on one dashboard, for a test of the cards rather than the dashboards. */
