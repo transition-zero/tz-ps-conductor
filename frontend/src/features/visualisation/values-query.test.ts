@@ -49,7 +49,7 @@ beforeEach(() => {
 const read = (client: QueryClient, expression: string) =>
 	client.fetchQuery(valuesQueryOptions("gb", "zonal", network, { expression }));
 
-test("at most six card reads run at once, and the next starts when one ends", async () => {
+test("at most RUNNING_CHARTS card reads run at once, and the next starts when one ends", async () => {
 	// Arrange
 	const client = new QueryClient();
 	const expressions = Array.from(
@@ -61,10 +61,10 @@ test("at most six card reads run at once, and the next starts when one ends", as
 	const reads = Promise.all(expressions.map((body) => read(client, body)));
 
 	// Assert
-	await expect.poll(() => releases).toHaveLength(6);
+	await expect.poll(() => releases).toHaveLength(RUNNING_CHARTS);
 	releases.shift()?.();
 	await expect.poll(() => sent).toEqual(expressions);
-	await expect.poll(() => releases).toHaveLength(6);
+	await expect.poll(() => releases).toHaveLength(RUNNING_CHARTS);
 	for (const release of releases) release();
 	await reads;
 	expect(mostRunning).toBe(RUNNING_CHARTS);

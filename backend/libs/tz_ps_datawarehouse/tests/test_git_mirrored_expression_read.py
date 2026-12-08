@@ -319,6 +319,25 @@ def test_a_second_formula_read_of_one_version_parses_the_mirror_record_once(
 
 
 @_NEEDS_THE_MIRROR
+def test_a_read_catalog_keeps_no_mirror_record_the_parse_budget_cannot_hold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse = GitJsonNetworkWarehouse(tmp_path, _HELD_APART, parsed_document_bytes=1)
+    GitJsonProjectWarehouse(tmp_path, warehouse).create(ProjectModel(name=KEY.project))
+    warehouse.add(_build_network(), "create network")
+    parsed = _count_the_record_parses(monkeypatch)
+    _read_sum(warehouse)
+
+    # Act
+    found = _read_sum(warehouse)
+
+    # Assert
+    assert found == pytest.approx(sum(_VALUES))
+    assert len(parsed) == 2, f"the mirror record was parsed {len(parsed)} times"
+
+
+@_NEEDS_THE_MIRROR
 def test_a_second_formula_read_of_one_version_lists_the_commits_tree_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -1140,7 +1140,6 @@ async def query_network_values(
 
     owner, planned = await anyio.to_thread.run_sync(read_plan)
     # Async, so a read waits for its bytes holding no thread; a sync route would hold one.
-    # A page drops the reads of the cards it no longer shows, which must not keep a place.
     grouped = await run_until_disconnected(
         request,
         lambda: read_budget.run_read(

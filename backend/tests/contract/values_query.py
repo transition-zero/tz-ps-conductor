@@ -1295,6 +1295,43 @@ def test_a_compiled_formula_that_runs_out_of_memory_fails_the_request(
     _assert_problem(response, 422, "query-too-large")
 
 
+@pytest.mark.parametrize("measure", ["opex", "supply"])
+def test_a_measure_of_a_name_no_component_holds_varies_over_time_as_gaps(
+    client: TestClient, solved: str, measure: str
+) -> None:
+    # Act
+    answer = _answer(
+        client, {"expression": f"{measure}(Generator['missing'])", "group_by": ["time"]}
+    )
+
+    # Assert
+    assert answer["varies_over_time"] is True
+    (series,) = answer["series"]
+    assert series["values"] and set(series["values"]) == {None}
+
+
+def test_a_preview_that_outgrows_the_memory_cap_answers_its_problem(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    networks = get_warehouse().networks
+
+    def refuse_for_memory(*_: object, **__: object) -> ExpressionAggregate:
+        raise AggregateOutOfMemoryError("the memory cap stopped the read")
+
+    monkeypatch.setattr(type(networks), "read_expression_aggregate", refuse_for_memory)
+
+    # Act
+    response = inputs.post(
+        f"{network_url()}/expressions:preview",
+        json={"mode": "derived", "reference": "Generator.p_max_pu"},
+    )
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.json()["problem"]["message"].startswith("This needs more memory")
+
+
 def test_a_mean_of_opex_is_answered_in_storage(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

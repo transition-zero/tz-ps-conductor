@@ -299,9 +299,12 @@ def build_reference_preview(
         return 0, (), None, None
     names = values.list_matches(first)
     shown = tuple((first.component_type, name) for name in names[:limit])
-    cells = None
-    if isinstance(first, Quantity) and _has_value(first, mode, values):
+    if not isinstance(first, Quantity) or not _has_value(first, mode, values):
+        return len(names), shown, None, None
+    try:
         cells = _build_first_cells(first, names[:limit], values, limit, read_aggregate, limits)
+    except AggregateOutOfMemoryError:
+        return len(names), shown, None, ConstraintProblem(0, "", _NO_MEMORY)
     return len(names), shown, cells, None
 
 

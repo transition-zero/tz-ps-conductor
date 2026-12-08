@@ -1536,7 +1536,7 @@ class _Walk:
         makes every cell a gap."""
         cells = self.facts.read_measure(measure, selection)
         if len(cells.values) != 1:
-            return self._build_given_number(None)
+            return self._build_missing_measure(measure)
         numbers = _build_row(cells.values[0], cells.is_held[0])
         if not measure.is_over_time:
             return self._build_given_number(numbers[0])
@@ -1548,6 +1548,12 @@ class _Walk:
         if charged is None:
             return built
         return replace(built, once=charged.sql, aliases=built.aliases | charged.aliases)
+
+    def _build_missing_measure(self, measure: Measure) -> _Built:
+        if not measure.is_over_time:
+            return self._build_given_number(None)
+        gaps = self._add_by_timestep((None,) * self.facts.timestep_count)
+        return self._build_measure_cell(measure, gaps)
 
     def _build_one_name_charges(self, component_type: str, name: str) -> _Charged | None:
         """What each cell of one named component's ``opex`` charges once. The measure has

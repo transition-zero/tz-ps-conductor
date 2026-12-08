@@ -378,7 +378,7 @@ def test_a_publish_during_a_read_sends_the_read_to_git(tmp_path: Path) -> None:
         return "answered"
 
     # Act
-    answer = find_the_mirrors_answer(mirrored, _publish_then_answer)
+    answer = find_the_mirrors_answer(mirrored.files, _publish_then_answer)
 
     # Assert
     assert answer is None
@@ -397,7 +397,7 @@ def test_a_read_that_fails_under_a_publish_sends_the_read_to_git(tmp_path: Path)
         raise _ExtractRefused
 
     # Act
-    answer = find_the_mirrors_answer(mirrored, _publish_then_fail)
+    answer = find_the_mirrors_answer(mirrored.files, _publish_then_fail)
 
     # Assert
     assert answer is None
@@ -414,7 +414,7 @@ def test_a_read_that_fails_with_the_mirror_in_place_raises(tmp_path: Path) -> No
 
     # Act and assert
     with pytest.raises(_ExtractRefused):
-        find_the_mirrors_answer(mirrored, _fail)
+        find_the_mirrors_answer(mirrored.files, _fail)
 
 
 def _build_warehouse_over_a_mirror_holding_the_series_inline(
@@ -559,7 +559,7 @@ def test_a_partition_written_during_a_read_sends_the_read_to_git(tmp_path: Path)
         return "answered"
 
     # Act
-    answer = find_the_mirrors_answer(mirrored, _write_the_partition_then_answer)
+    answer = find_the_mirrors_answer(mirrored.files, _write_the_partition_then_answer)
 
     # Assert
     assert answer is None
@@ -578,7 +578,7 @@ def test_a_partition_gone_during_a_read_sends_the_read_to_git(tmp_path: Path) ->
         return "answered"
 
     # Act
-    answer = find_the_mirrors_answer(mirrored, _remove_the_partition_then_answer)
+    answer = find_the_mirrors_answer(mirrored.files, _remove_the_partition_then_answer)
 
     # Assert
     assert answer is None
@@ -785,7 +785,7 @@ def test_a_handover_the_mirror_could_not_answer_leaves_no_half_written_object(
             handover, mirrored.document, stored, DuckdbLimits.build_default(tmp_path)
         )
 
-    held = run_the_mirrors_write(mirrored, _publish_then_write, handover.discard)
+    held = run_the_mirrors_write(mirrored.files, _publish_then_write, handover.discard)
 
     # Assert
     assert held is False

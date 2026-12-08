@@ -22,8 +22,11 @@ marker again after the read, around an aggregate of about 0.7 s.
 
 1. **What a catalog is.** One open in-memory DuckDB database for one version, with the
    files that a read of that version opens (`_read_catalogs.ReadCatalog`):
-   - On the mirror path, the `MirroredSeries` that was found and checked: the mirror's own
-     document, its series directory, its aggregates file and the commit's file list.
+   - On the mirror path, the `MirroredFiles` that were found and checked: the mirror's
+     series directory, its aggregates file, the commit's file list and the partitions the
+     mirror's document names. A catalog keeps no parsed document. Each read takes the
+     mirror's document from the warehouse's record cache, so a document larger than
+     `parsed_document_bytes` is parsed on every read, as the setting says.
    - On the commit path, a scratch directory that the catalog owns. A read extracts only
      the files that hold the series it wants and that the catalog does not hold yet. Each
      file is extracted into a staging directory and then renamed into place, so a read
@@ -48,7 +51,7 @@ marker again after the read, around an aggregate of about 0.7 s.
    a large scratch directory takes time that no other read must wait for.
 6. **A republished mirror.** The mirror's files are not fixed: a publish writes a new
    series directory and removes the old one. Before each use, the collection asks the
-   catalog `is_current`, which is `MirroredSeries.is_still_published`. If the answer is no,
+   catalog `is_current`, which is `MirroredFiles.is_still_published`. If the answer is no,
    the collection removes the catalog and builds a new one. The read also keeps the check
    after the read (`find_the_mirrors_answer`), because a publish can occur during the read.
    If the mirror no longer holds the commit, the read uses the commit path.

@@ -39,6 +39,7 @@ class ParsedNetworks:
         self._held: tuple[VersionKey, NetworkModel] | None = None
         self._lock = threading.Lock()
         self._parses: dict[VersionKey, Future[NetworkModel]] = {}
+        self._running_parses = 0
 
     def read_model(self, stored: NetworkDocument) -> NetworkModel:
         key = find_version_key(stored)
@@ -89,16 +90,25 @@ class ParsedNetworks:
                 del self._parses[key]
 
     def _parse_model(self, stored: NetworkDocument) -> NetworkModel:
-        # Dropped before the parse, and held in no local, so the cache never adds a
-        # second model to the one this parse builds.
-        self._held = None
-        return parse_network_without_series(stored.document)
+        # The cache keeps no model while any parse runs, so it never adds a model to the
+        # ones those parses build.
+        with self._lock:
+            self._running_parses += 1
+            self._held = None
+        try:
+            return parse_network_without_series(stored.document)
+        finally:
+            with self._lock:
+                self._running_parses -= 1
 
     def _set_held_model(
         self, stored: NetworkDocument, key: VersionKey, model: NetworkModel
     ) -> None:
-        if self._holds_few_enough_components(stored.document):
-            self._held = (key, model)
+        if not self._holds_few_enough_components(stored.document):
+            return
+        with self._lock:
+            if not self._running_parses:
+                self._held = (key, model)
 
     def _find_model(self, key: VersionKey | None) -> NetworkModel | None:
         # Read once: a second read could answer what another request has since written.

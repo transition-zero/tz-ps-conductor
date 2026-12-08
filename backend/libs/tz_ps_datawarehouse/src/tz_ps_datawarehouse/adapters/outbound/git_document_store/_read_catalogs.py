@@ -31,7 +31,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggreg
     read_expression_aggregate_in,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
-    MirroredSeries,
+    MirroredFiles,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import SERIES_DIRECTORY
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -67,7 +67,7 @@ class ReadCatalog:
     """
 
     def __init__(
-        self, root: Path, key: CatalogKey, limits: DuckdbLimits, mirrored: MirroredSeries | None
+        self, root: Path, key: CatalogKey, limits: DuckdbLimits, mirrored: MirroredFiles | None
     ) -> None:
         self._root = root
         self.key = key

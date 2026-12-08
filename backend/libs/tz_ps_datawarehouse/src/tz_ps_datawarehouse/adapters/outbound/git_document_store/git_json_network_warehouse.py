@@ -155,6 +155,8 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirror_record_cac
     MirrorRecordCache,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
+    MirroredFiles,
+    MirroredSeries,
     MirrorReads,
     find_mirrored_series,
     find_the_mirrors_answer,
@@ -488,6 +490,17 @@ _COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 def _find_named_version(version_id: VersionId) -> VersionId | None:
     """``_get_commit_sha`` reads None as the current version, which is what LATEST names."""
     return None if version_id == VersionId.LATEST else version_id
+
+
+def _find_the_mirrors_document(
+    files: MirroredFiles, built: Sequence[MirroredSeries]
+) -> dict[str, Any] | None:
+    """The document this read found with ``files``, or else a read of it through the
+    record cache, so a catalog never keeps a parse the cache's budget refuses."""
+    for mirrored in built:
+        if mirrored.files is files:
+            return mirrored.document
+    return files.read_document()
 
 
 def _build_segments(key: NetworkKey) -> tuple[str, str]:
@@ -1743,6 +1756,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> AggregateAnswer | None:
         """The mirror's own document names the inline series, never the commit's."""
         project, name = _build_segments(key)
+        built: list[MirroredSeries] = []
 
         def _build() -> ReadCatalog | None:
             mirrored = find_mirrored_series(
@@ -1750,14 +1764,16 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
             if mirrored is None:
                 return None
-            return ReadCatalog(self._root, catalog_key, self._limits, mirrored)
+            built.append(mirrored)
+            return ReadCatalog(self._root, catalog_key, self._limits, mirrored.files)
 
         with self._catalogs.open_catalog(catalog_key, _build) as catalog:
-            if catalog is None or catalog.mirrored is None:
+            files = None if catalog is None else catalog.mirrored
+            document = None if files is None else _find_the_mirrors_document(files, built)
+            if catalog is None or files is None or document is None:
                 return None
-            document = catalog.mirrored.document
             return find_the_mirrors_answer(
-                catalog.mirrored, lambda _: catalog.read_expression_aggregate(plan, document)
+                files, lambda _: catalog.read_expression_aggregate(plan, document)
             )
 
     def _read_the_committed_expression(
@@ -1829,10 +1845,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             return None
         selected = select(mirrored.document)
         stored_aggregates = StoredAggregates.read(
-            selected, mirrored.aggregates, aggregates, self._limits
+            selected, mirrored.files.aggregates, aggregates, self._limits
         )
         return find_the_mirrors_answer(
-            mirrored,
+            mirrored.files,
             lambda stored: read_selected_aggregates(
                 selected, stored, aggregates, self._limits, stored_aggregates
             ),

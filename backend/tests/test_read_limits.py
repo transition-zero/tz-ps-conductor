@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import weakref
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from concurrent.futures import Future
 from functools import partial
 
@@ -298,7 +298,18 @@ class _ReportedReadError(Exception):
     pass
 
 
-def test_a_read_that_fails_through_a_chained_error_holds_none_of_its_values() -> None:
+def _raise_as_cause(error: _FailedReadError) -> None:
+    raise _ReportedReadError from error
+
+
+def _raise_in_context(_: _FailedReadError) -> None:
+    raise _ReportedReadError
+
+
+@pytest.mark.parametrize("report", [_raise_as_cause, _raise_in_context])
+def test_a_read_that_fails_through_a_chained_error_holds_none_of_its_values(
+    report: Callable[[_FailedReadError], None],
+) -> None:
     # Arrange
     budget = ReadBudget(100)
     held: list[weakref.ref[_ReadValues]] = []
@@ -312,14 +323,13 @@ def test_a_read_that_fails_through_a_chained_error_holds_none_of_its_values() ->
         try:
             divide()
         except _FailedReadError as error:
-            raise _ReportedReadError from error
+            report(error)
 
     # Act
-    with start_blocking_portal() as portal, pytest.raises(_ReportedReadError) as raised:
+    with start_blocking_portal() as portal, pytest.raises(_ReportedReadError):
         portal.call(budget.run_read, 100, read)
 
     # Assert
-    assert raised.value.__cause__ is not None
     assert held[0]() is None
 
 

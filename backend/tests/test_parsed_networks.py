@@ -349,3 +349,44 @@ def test_reads_at_once_share_one_parse_of_a_network_the_cache_does_not_keep(
     # Assert
     assert parse.calls == 1
     assert first.result() is second.result()
+
+
+class _ParseHeldByNetwork:
+    """Stands in for ``parse_network_without_series``: each call waits for the release of
+    its own network's name."""
+
+    def __init__(self, *networks: str) -> None:
+        self.releases = {network: threading.Event() for network in networks}
+        self.started: set[str] = set()
+
+    def __call__(self, document: Mapping[str, Any]) -> NetworkModel:
+        network = str(document["name"])
+        self.started.add(network)
+        self.releases[network].wait(TIMEOUT_SECONDS)
+        return parse_network_without_series(document)
+
+
+def test_the_cache_keeps_no_model_while_another_parse_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    parse = _ParseHeldByNetwork("first", "second")
+    monkeypatch.setattr(parsed_networks, "parse_network_without_series", parse)
+    networks = ParsedNetworks()
+
+    with ThreadPoolExecutor(2) as pool:
+        first = _read_in_thread(networks, _build_document("north", network="first"), pool)
+        second = _read_in_thread(networks, _build_document("north", network="second"), pool)
+        wait_until(lambda: len(parse.started) == 2, "both parses")
+
+        # Act
+        parse.releases["first"].set()
+        watched = weakref.ref(first.result(TIMEOUT_SECONDS))
+        del first
+        gc.collect()
+        is_first_held = watched() is not None
+        parse.releases["second"].set()
+
+    # Assert
+    assert is_first_held is False
+    assert second.result() is networks.read_model(_build_document("north", network="second"))

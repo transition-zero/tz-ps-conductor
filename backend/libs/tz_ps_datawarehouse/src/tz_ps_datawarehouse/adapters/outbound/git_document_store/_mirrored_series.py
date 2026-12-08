@@ -133,12 +133,13 @@ class MirrorReads:
 
 
 @dataclass(frozen=True)
-class MirroredSeries:
-    """The mirror's document, parquet and stored aggregates file, the publish marker that
-    proved they held one commit, and the series files that commit holds. The two segments
-    are encoded, as ``_paths`` spells them, never a project name and a network name."""
+class MirroredFiles:
+    """The mirror's parquet and stored aggregates file, the publish marker that proved they
+    held one commit, the series files that commit holds, and the partitions the mirror's
+    document names. It holds no parsed document, so a read catalog can keep it. The two
+    segments are encoded, as ``_paths`` spells them, never a project name and a network
+    name."""
 
-    document: dict[str, Any]
     stored: StoredSeries
     aggregates: Path
     source: MirrorReads
@@ -146,6 +147,14 @@ class MirroredSeries:
     name_segment: str
     published: MirrorPublish
     committed_files: frozenset[str]
+    named_partitions: frozenset[tuple[str, str]]
+
+    def read_document(self) -> dict[str, Any] | None:
+        """The mirror's own document through the warehouse's record cache, and None where
+        the record on disk is no longer the one the marker named."""
+        path = self.source.build_record_path(self.project_segment, self.name_segment)
+        payload = _read_the_published_record(self.source.records, path, self.published)
+        return None if payload is None else _find_network_document(payload)
 
     def is_still_published(self) -> bool:
         """Whether the marker this was found by is still the mirror's, and the partitions
@@ -165,17 +174,22 @@ class MirroredSeries:
         )
 
     def _holds_a_file_for_every_partition(self, held: Sequence[Path]) -> bool:
-        named = {
-            (identity.component_type, identity.attribute)
-            for identity in list_parquet_series(self.document)
-        }
-        return named <= {parse_partition_pair(name) for name in self._list_names(held)}
+        held_partitions = {parse_partition_pair(name) for name in self._list_names(held)}
+        return self.named_partitions <= held_partitions
 
     def _holds_exactly_the_commits_files(self, held: Sequence[Path]) -> bool:
         return self._list_names(held) == self.committed_files
 
     def _list_names(self, held: Sequence[Path]) -> frozenset[str]:
         return frozenset(self.stored.build_relative_name(file) for file in held)
+
+
+@dataclass(frozen=True)
+class MirroredSeries:
+    """The mirror's own document with the files it was found beside."""
+
+    document: dict[str, Any]
+    files: MirroredFiles
 
 
 def find_mirrored_series(
@@ -194,7 +208,7 @@ def find_mirrored_series(
 
 
 def find_the_mirrors_answer(
-    mirrored: MirroredSeries, read: Callable[[StoredSeries], _Answer]
+    mirrored: MirroredFiles, read: Callable[[StoredSeries], _Answer]
 ) -> _Answer | None:
     """What ``read`` answers from the mirror's parquet, and None where a publish replaced
     the files it opened. The marker is read again after ``read``, because that publish can
@@ -210,7 +224,7 @@ def find_the_mirrors_answer(
 
 
 def run_the_mirrors_write(
-    mirrored: MirroredSeries, write: Callable[[StoredSeries], None], discard: Callable[[], None]
+    mirrored: MirroredFiles, write: Callable[[StoredSeries], None], discard: Callable[[], None]
 ) -> bool:
     """Whether ``write`` wrote the mirror's rows. ``discard`` removes what an attempt the
     mirror could not answer left behind, so the caller writes again from the commit."""
@@ -246,7 +260,7 @@ def write_mirrored_series(
         return write_selected_series(target, select(mirrored.document), stored, limits, window)
 
     try:
-        written = find_the_mirrors_answer(mirrored, _write)
+        written = find_the_mirrors_answer(mirrored.files, _write)
     except Exception:
         target.discard()
         raise
@@ -265,7 +279,7 @@ def write_mirrored_handover(
     """Whether ``handover`` holds ``document`` and the mirror's rows. ``document`` is built
     from the mirror's own, never from the commit's."""
     return run_the_mirrors_write(
-        mirrored,
+        mirrored.files,
         lambda stored: write_both_objects(handover, document, stored, limits),
         handover.discard,
     )
@@ -276,12 +290,11 @@ def _build_mirrored_series(
 ) -> MirroredSeries | None:
     path = source.build_record_path(project_segment, name_segment)
     payload = _read_the_published_record(source.records, path, published)
-    document = None if payload is None else payload.get(_NETWORK_KEY)
-    if payload is None or not isinstance(document, dict):
+    document = None if payload is None else _find_network_document(payload)
+    if payload is None or document is None:
         return None
     series_name = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
-    mirrored = MirroredSeries(
-        build_unshared_document(document),
+    files = MirroredFiles(
         StoredSeries(build_series_directory(path, series_name), source.limits),
         build_aggregates_path(path, series_name),
         source,
@@ -289,8 +302,14 @@ def _build_mirrored_series(
         name_segment,
         published,
         source.reads.list_series_files(published.commit_sha),
+        frozenset(_list_partitions_named(document)),
     )
-    return mirrored if mirrored.can_be_read_in_place() else None
+    return MirroredSeries(document, files) if files.can_be_read_in_place() else None
+
+
+def _find_network_document(payload: Mapping[str, Any]) -> dict[str, Any] | None:
+    document = payload.get(_NETWORK_KEY)
+    return build_unshared_document(document) if isinstance(document, dict) else None
 
 
 def _read_the_published_record(
