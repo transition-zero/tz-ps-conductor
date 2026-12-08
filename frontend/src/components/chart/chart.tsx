@@ -393,7 +393,7 @@ function ChartLayout({
 
 	// A column chart over groups too narrow for its bars is drawn wider, to scroll.
 	const bars =
-		type === "column" ? Math.max(1, panels[0]?.entries.length ?? 1) : 1;
+		type === "column" ? Math.max(1, drawn[0]?.entries.length ?? 1) : 1;
 	const needed =
 		MARGIN.left +
 		MARGIN.right +

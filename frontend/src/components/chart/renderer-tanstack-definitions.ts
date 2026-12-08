@@ -386,18 +386,15 @@ function slantedAxis(input: PanelInput) {
 			Math.round((gap * (count - 1)) / gaps),
 		),
 	);
-	const cuts = input.labels.map((_, position) => labelEms(cut(position)));
-	const widest = cuts.indexOf(cuts.reduce((a, b) => Math.max(a, b), 0));
 	return {
 		line: false,
 		ticks: {
 			size: 0,
 			padding: TICK_PADDING,
-			// The widest label, drawn unseen, sizes the strip, so thinning never changes it.
-			values: [...new Set([...shown, widest])].sort((a, b) => a - b),
 			format: cut,
 		},
 		tickLabels: {
+			// Every label is drawn, the thinned ones unseen, so the strip fits the widest.
 			opacity: ({ value }: { value: number }) => (shown.has(value) ? 1 : 0),
 			rotate: -45,
 			// TanStack's thinning tests a turned label by its upright bounds, far wider than the text.
