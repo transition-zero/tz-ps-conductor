@@ -369,20 +369,19 @@ class _ParseHeldByNetwork:
 def test_the_cache_keeps_no_model_while_another_parse_runs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """The first read runs on this thread, so no pool thread holds its model."""
     # Arrange
     parse = _ParseHeldByNetwork("first", "second")
     monkeypatch.setattr(parsed_networks, "parse_network_without_series", parse)
     networks = ParsedNetworks()
 
-    with ThreadPoolExecutor(2) as pool:
-        first = _read_in_thread(networks, _build_document("north", network="first"), pool)
+    with ThreadPoolExecutor(1) as pool:
         second = _read_in_thread(networks, _build_document("north", network="second"), pool)
-        wait_until(lambda: len(parse.started) == 2, "both parses")
+        wait_until(lambda: "second" in parse.started, "the second parse")
+        parse.releases["first"].set()
 
         # Act
-        parse.releases["first"].set()
-        watched = weakref.ref(first.result(TIMEOUT_SECONDS))
-        del first
+        watched = weakref.ref(networks.read_model(_build_document("north", network="first")))
         gc.collect()
         is_first_held = watched() is not None
         parse.releases["second"].set()

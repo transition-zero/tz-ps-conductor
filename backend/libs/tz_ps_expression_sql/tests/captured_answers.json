@@ -2210,9 +2210,19 @@
    "position": 50,
    "refusal": "zero"
   },
+  "sum(where(Link.p > 0, sum(1 / Generator.p, over=time), 0))": {
+   "end": 29,
+   "position": 28,
+   "refusal": "zero"
+  },
   "sum(where(Link.p > 2, Generator.p))": {
    "is_held": true,
    "value": 75.0
+  },
+  "sum(where(Link.p_nom > 0, sum(1 / Generator.p, over=time), 0))": {
+   "end": 33,
+   "position": 32,
+   "refusal": "zero"
   },
   "sum(where(abs(Generator.p / Generator.efficiency) > 0, Generator.p_nom))": {
    "is_held": true,

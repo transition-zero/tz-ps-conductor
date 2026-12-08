@@ -742,6 +742,8 @@ def test_each_part_of_a_formula_keeps_to_its_own_cells(
 SCOPED_REFUSALS = [
     "sum(1 / where(1 > 0, 0, where(1 < 0, 1)))",
     "sum(where(Generator.p > 0, sum(1 / Generator.p, over=time), 0))",
+    "sum(where(Link.p > 0, sum(1 / Generator.p, over=time), 0))",
+    "sum(where(Link.p_nom > 0, sum(1 / Generator.p, over=time), 0))",
     "sum(1 / min(Generator.p, over=time) + Generator[name in ('g1', 'g3')].p_nom)",
     "sum(where(Generator[carrier = 'gas'].p > 0, "
     "sum(1 / Generator[carrier = 'wind'].p, over=components), 0))",
@@ -754,6 +756,8 @@ SCOPED_REFUSALS = [
   taken branch's 0 refuses.
 - A branch selects the sum over time for g0 at the second timestep, and that sum divides
   by g0's ``p`` of 0 at the third.
+- A link's branch selects that same sum, because the engine pairs the link named g0 with
+  the generator named g0, over time and with a number the link holds alike.
 - A filter outside the division does not hide g0's minimum of 0.
 - The branch reads the gas generator and selects the sum over the wind generators at
   timestep 0, where g2's ``p`` of 0 divides. The two sides share no component.

@@ -1332,6 +1332,23 @@ def test_a_preview_that_outgrows_the_memory_cap_answers_its_problem(
     assert response.json()["problem"]["message"].startswith("This needs more memory")
 
 
+def test_a_preview_larger_than_the_read_budget_answers_its_problem(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _set_largest_read(monkeypatch, 1)
+
+    # Act
+    response = inputs.post(
+        f"{network_url()}/expressions:preview",
+        json={"mode": "derived", "reference": "Generator.p_max_pu"},
+    )
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.json()["problem"]["message"].startswith("the read holds")
+
+
 def test_a_mean_of_opex_is_answered_in_storage(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -639,9 +639,7 @@ def _build_divisor_cells(
         _Selection.build(plan, divisor, index, reads) for index in range(len(divisor.selections))
     ]
     components = f"{divisor.alias}_components"
-    is_typed = _has_typed_leaf(reads.leaves) or any(
-        selection.is_by_component for selection in selections
-    )
+    is_typed = _has_typed_leaf(reads.leaves) or any(selection.is_typed for selection in selections)
     held = _build_components(components, divisor.components, parameters, is_typed=is_typed)
     weights = _build_reduction_weights(plan, is_in_reduction=divisor.is_in_reduction)
     sources = _build_sources(
@@ -692,6 +690,9 @@ class _Selection:
     reads: _Reads
     is_by_component: bool
     is_by_timestep: bool
+    is_typed: bool
+    """Whether the join names the component type: only a leaf of several types does, as
+    the formula pairs two single-type selections of different types by name alone."""
 
     @classmethod
     def build(
@@ -699,26 +700,33 @@ class _Selection:
     ) -> _Selection:
         selection = divisor.selections[index]
         reads = _Reads.build(plan, selection.aliases)
+        is_by_component = (
+            COMPONENTS not in selection.removed
+            and selection.components is not None
+            and bool(reads.leaves)
+            and bool(divided.leaves)
+        )
         return cls(
             plan,
             f"{divisor.alias}_selection_{index}",
             selection,
             reads,
-            is_by_component=COMPONENTS not in selection.removed
-            and selection.components is not None
-            and bool(reads.leaves)
-            and bool(divided.leaves),
+            is_by_component=is_by_component,
             is_by_timestep=TIME not in selection.removed and reads.has_time and divided.has_time,
+            is_typed=is_by_component
+            and (_has_typed_leaf(reads.leaves) or _has_typed_leaf(divided.leaves)),
         )
 
     @property
     def kept_columns(self) -> list[str]:
-        columns = [_COMPONENT_TYPE, _COMPONENT] if self.is_by_component else []
+        columns = _list_kept_component_columns(
+            is_by_component=self.is_by_component, is_typed=self.is_typed
+        )
         return [*columns, _TIMESTEP] if self.is_by_timestep else columns
 
     def build_cte(self, parameters: list[object]) -> str:
         components = f"{self.alias}_components"
-        is_typed = self.is_by_component or _has_typed_leaf(self.reads.leaves)
+        is_typed = self.is_typed or _has_typed_leaf(self.reads.leaves)
         held = _build_components(
             components, self.selection.components, parameters, is_typed=is_typed
         )
@@ -745,6 +753,12 @@ class _Selection:
     def build_join(self) -> str:
         kept = ", ".join(self.kept_columns)
         return f"JOIN {self.alias} USING ({kept})" if kept else f"CROSS JOIN {self.alias}"
+
+
+def _list_kept_component_columns(*, is_by_component: bool, is_typed: bool) -> list[str]:
+    if not is_by_component:
+        return []
+    return [_COMPONENT_TYPE, _COMPONENT] if is_typed else [_COMPONENT]
 
 
 def _build_selected_divisor_cells(

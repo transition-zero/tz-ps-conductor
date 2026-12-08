@@ -303,6 +303,8 @@ def build_reference_preview(
         return len(names), shown, None, None
     try:
         cells = _build_first_cells(first, names[:limit], values, limit, read_aggregate, limits)
+    except QueryTooLargeError as refusal:
+        return len(names), shown, None, ConstraintProblem(0, "", str(refusal))
     except AggregateOutOfMemoryError:
         return len(names), shown, None, ConstraintProblem(0, "", _NO_MEMORY)
     return len(names), shown, cells, None
