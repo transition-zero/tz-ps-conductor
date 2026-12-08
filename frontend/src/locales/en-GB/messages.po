@@ -1449,7 +1449,7 @@ msgstr "{listed} matches no field and is ignored."
 msgid "{listed} names a unit other than its field's and is ignored."
 msgstr "{listed} names a unit other than its field's and is ignored."
 
-#: src/features/series/series-hover-card.tsx
+#: src/features/series/series-card.tsx
 msgid "{low} – {high}"
 msgstr "{low} – {high}"
 
@@ -3804,9 +3804,8 @@ msgid "Could not read the series to save."
 msgstr "Could not read the series to save."
 
 #: src/features/series/copy-series-dialog.tsx
-#: src/features/series/series-hover-card.tsx
+#: src/features/series/series-card.tsx
 #: src/features/series/series-panel.tsx
-#: src/features/statistics/measure-series-card.tsx
 msgid "Could not read the series."
 msgstr "Could not read the series."
 
@@ -6178,7 +6177,7 @@ msgstr "Maximum"
 msgid "may have changed in {on}"
 msgstr "may have changed in {on}"
 
-#: src/features/series/series-hover-card.tsx
+#: src/features/series/series-card.tsx
 #: src/features/series/series-panel-statistics.tsx
 msgid "Mean"
 msgstr "Mean"
@@ -7515,7 +7514,7 @@ msgstr "Quick look at {0}"
 msgid "Quote"
 msgstr "Quote"
 
-#: src/features/series/series-hover-card.tsx
+#: src/features/series/series-card.tsx
 #: src/features/series/series-panel-statistics.tsx
 msgid "Range"
 msgstr "Range"
