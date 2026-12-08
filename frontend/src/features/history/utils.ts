@@ -186,8 +186,9 @@ export function orderByAge(pair: Pair, items: readonly NetworkVersion[]): Pair {
 
 /**
  * The pair one step newer (`by` -1) or older (1) through `order`, newest first: Base
- * alone, or both when Base would land on Compare. Base never lands on the draft, and the
- * draft is Compare only beside its own base. Null when there is no such step.
+ * alone, or both when Base would land on Compare or Compare is the draft, which is
+ * Compare only beside its own base. Base never lands on the draft. Null when there is no
+ * such step.
  */
 export function stepPair(
 	pair: Pair,
@@ -202,7 +203,7 @@ export function stepPair(
 	if (base === -1 || compare === -1) return null;
 	const next = {
 		from: order[base + by],
-		to: base + by === compare ? order[compare + by] : to,
+		to: base + by === compare || to === DRAFT_PICK ? order[compare + by] : to,
 	};
 	if (
 		next.from === undefined ||

@@ -2601,20 +2601,21 @@ test("clicking Base while the draft is picked keeps Base and empties Compare", a
 	expect(searchOf(router)).toEqual({ from: "v7", to: "" });
 });
 
-test("with the draft in Compare, Older is off, as Base cannot leave the draft's base", async () => {
+test("Older from the draft moves both, so the draft's base becomes Compare", async () => {
 	// Arrange
 	seedDraft();
-
-	// Act
-	await renderWithRouter({
+	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=v7&to=${DRAFT}`,
 	});
+	await draftButton();
+	expect(screen.getByRole("button", { name: "Newer version" })).toBeDisabled();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
 
 	// Assert
-	await draftButton();
-	expect(await screen.findByText("Compare Draft with v7")).toBeVisible();
-	expect(screen.getByRole("button", { name: "Older version" })).toBeDisabled();
-	expect(screen.getByRole("button", { name: "Newer version" })).toBeDisabled();
+	await expectPair("v6", "v7");
+	expect(searchOf(router)).toEqual({ from: "v6", to: "v7" });
 });
 
 test("the picked draft row says it is Compare", async () => {
@@ -2711,6 +2712,8 @@ test("beside a saved version spelled as the token, the picked draft is the one c
 			?.classList.contains("stroke-brand");
 	expect(brand("above")).toBe(true);
 	expect(brand("below")).toBe(false);
+	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
+	await expectPair("v5", "v7");
 	expect(
 		asked.filter(({ from, to }) => from === DRAFT || to === DRAFT),
 	).toEqual([]);
