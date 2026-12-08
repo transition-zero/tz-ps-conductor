@@ -14,7 +14,6 @@ from tz_ps_workflow import (
     Branch,
     DuplicateStepError,
     DuplicateStopConditionError,
-    EmptyLoopBodyError,
     InvalidPassLimitError,
     LoopBody,
     LoopInput,
@@ -55,11 +54,6 @@ from tz_ps_workflow import step
 @step(name="literal.pick", version=1)
 def pick(net: Network) -> Literal["gas", "coal"]:
     return "gas"
-
-
-@step(name="literal.keep", version=1)
-def keep(fuel: Literal["gas", "coal"]) -> Literal["gas", "coal"]:
-    return fuel
 """
 
 
@@ -104,13 +98,6 @@ def _add_loop(workflow: Workflow, body: LoopBody, on_limit: OnLimit = OnLimit.ST
 def test_add_loop_until_refuses_a_body_with_no_stop_condition() -> None:
     with pytest.raises(MissingStopConditionError, match="'raise-loop'"):
         _add_loop(_start_workflow(), _build_raise())
-
-
-def test_add_loop_until_refuses_a_body_of_a_stop_condition_alone() -> None:
-    body = LoopBody().set_finished_when(Var("step_mw") > 100.0, value=LoopInput())
-
-    with pytest.raises(EmptyLoopBodyError, match="'raise-loop'"):
-        _add_loop(_start_workflow(), body)
 
 
 def test_add_loop_until_refuses_a_body_with_two_stop_conditions() -> None:
@@ -293,11 +280,7 @@ def test_add_loop_until_refuses_a_type_that_the_generated_module_cannot_name(
 ) -> None:
     literal = build_step_module("literal_steps", _LITERAL_STEPS)
     workflow = _start_workflow().add_step("pick", literal.pick)
-    body = (
-        LoopBody()
-        .add_step("keep", literal.keep, LoopInput())
-        .set_finished_when(Var("step_mw") > 1.0, value=LoopInput())
-    )
+    body = LoopBody().set_finished_when(Var("step_mw") > 1.0, value=LoopInput())
 
     with pytest.raises(UnsupportedLoopTypeError, match="'raise-loop'.*Literal"):
         _add_loop(workflow, body)

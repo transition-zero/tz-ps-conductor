@@ -42,7 +42,6 @@ def build_loop_step(
             f"the loop {loop_id!r} has no step before it, so its first pass has no input"
         )
     _validate_stop_condition_count(loop_id, body)
-    _validate_body_holds_a_step(loop_id, body)
     _validate_limit(loop_id, limit)
     return LoopStep(loop_id, start, copy.deepcopy(limit.max_passes), limit.on_limit, body)
 
@@ -99,16 +98,6 @@ def build_finish_check(condition: Condition | Reference, value: object) -> Finis
     if not isinstance(value, Reference):
         validate_plain_value(value, "the value of set_finished_when")
     return FinishCheck(copy.deepcopy(condition), copy.deepcopy(value))
-
-
-def _validate_body_holds_a_step(loop_id: str, body: tuple[Step | FinishCheck, ...]) -> None:
-    """A body of stop conditions alone is empty, because a stop condition is no step of the
-    pass; each pass would then answer its own input."""
-    if all(isinstance(entry, FinishCheck) for entry in body):
-        raise EmptyLoopBodyError(
-            f"the body of the loop {loop_id!r} holds no step, so each pass would answer the "
-            "input it was given"
-        )
 
 
 def _validate_stop_condition_count(loop_id: str, body: tuple[Step | FinishCheck, ...]) -> None:

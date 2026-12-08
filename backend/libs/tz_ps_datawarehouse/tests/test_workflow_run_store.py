@@ -1346,12 +1346,14 @@ def _start_from_a_step_of(store: WorkflowRunStore, reader: str, earlier: str) ->
 
 
 def _reuse_the_outputs_of(store: WorkflowRunStore, reader: str, earlier: str) -> None:
-    """The reader has ended, and one of its steps reused an output of the earlier run."""
+    """The reader has ended, and one of its steps reused an output of the earlier run. The
+    reused row goes in before the end, because the store writes no step of a run that ended."""
     _end_run(store, earlier)
-    _end_run(store, reader)
+    store.create(reader, _REQUEST, executor_id="executor-1")
     store.record_steps(
         reader, [_build_ended("load", StepStatus.REUSED, reused_from_run_id=earlier)]
     )
+    store.record_outcome(reader, "executor-1", WorkflowRunStatus.SUCCEEDED)
 
 
 def test_a_run_whose_outputs_another_run_reads_is_not_listed(store: WorkflowRunStore) -> None:
