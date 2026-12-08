@@ -12,6 +12,7 @@ import { arrange, field, NETWORK } from "@/test/components";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -434,6 +435,19 @@ describe("the checklist", () => {
 		);
 	});
 
+	test("a right-click in the checklist's search opens no menu of the grid's", async () => {
+		// Arrange
+		await open();
+		const popover = await openFilter("carrier");
+
+		// Act
+		const native = fireEvent.contextMenu(popover.getByRole("searchbox"));
+
+		// Assert
+		expect(native).toBe(true);
+		expect(screen.queryByRole("menu")).toBeNull();
+	});
+
 	test("Delete in the checklist leaves the ticked rows alone", async () => {
 		// Arrange
 		await open();
@@ -469,7 +483,7 @@ describe("the counts", () => {
 		await shows("Z2 solar");
 		await userEvent.type(
 			screen.getByRole("searchbox", { name: "Filter rows" }),
-			"Z2",
+			"Z1",
 		);
 
 		// Act
@@ -478,14 +492,14 @@ describe("the counts", () => {
 		// Assert
 		await waitFor(() =>
 			expect(entries(popover)).toEqual([
-				"Select all2",
+				"Select all1",
 				"coal0",
-				"solar1",
+				"solar0",
 				"wind1",
 				"Empty0",
 			]),
 		);
-		expect(popover.getByText("1 of 5 rows")).toBeVisible();
+		expect(popover.getByText("0 of 5 rows")).toBeVisible();
 	});
 
 	test("the quick search still counts after a column is hidden", async () => {
