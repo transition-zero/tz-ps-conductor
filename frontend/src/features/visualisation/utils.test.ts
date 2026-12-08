@@ -14,6 +14,7 @@ import { chartPresets } from "@/features/visualisation/cards";
 import { filterCaption } from "@/features/visualisation/filters";
 import {
 	availableCharts,
+	byCarrier,
 	type ChartSettings,
 	carrierLooks,
 	chartView,
@@ -112,7 +113,7 @@ const view = (
 	values: GroupedValues,
 	settings: ChartSettings,
 	carriers = carrierLooks([]),
-) => chartView(i18n, values, settings, PERIOD, carriers);
+) => chartView(i18n, values, settings, PERIOD, byCarrier(carriers));
 
 test("an entry grouped by carrier takes the carrier's own colour, calmed", () => {
 	// Arrange

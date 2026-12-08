@@ -52,7 +52,7 @@ The structured content holds everything the model and the view need:
 | `chart_type`, `group_by` | What the model asked for. |
 | `values` | The `GroupedValues`, written through the schema of the REST API's response. |
 | `bucket_labels` | The label of the timestep each bucket starts at, or null with no time axis. |
-| `carriers` | Each Carrier's `color` and `nice_name`, only when a key is `carrier`. |
+| `looks` | The colour and label of each value of a key, for the keys the framework's `group_looks` declares. |
 | `notes` | What the user must know to read the chart. |
 | `client_shows_view` | True when the server holds a view and the client declared MCP Apps. |
 

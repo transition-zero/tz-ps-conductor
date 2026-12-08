@@ -57,7 +57,6 @@ _STORED_COLUMN = "the run values column, which an older app must still read"
 _FROZEN = "a migration never changes"
 _HELP = "help text that names an example"
 _SHARED_GLYPH = "a glyph every framework shares"
-_LEAK = "a leak to fix, on #2630"
 
 # By file, the one word or phrase that may stay, and why. The rest of its text is scanned.
 _ALLOWED: dict[str, dict[str, str]] = {
@@ -86,18 +85,6 @@ _ALLOWED: dict[str, dict[str, str]] = {
         "buses.x": _HELP,
         "links.bus": _HELP,
     },
-    f"{_HTTP}/mcp/chart_tools.py": {
-        "bus": _LEAK,
-        "carrier": _LEAK,
-        "carriers": _LEAK,
-        "generator": _LEAK,
-        "Generator.p_nom": _LEAK,
-        "StorageUnit.p_nom * StorageUnit.max_hours": _LEAK,
-        "Load.p_set": _LEAK,
-    },
-    f"{_HTTP}/mcp/edit_tools.py": {"bus": _LEAK, "generator": _LEAK, "generators": _LEAK},
-    f"{_HTTP}/mcp/export_tools.py": {"pypsa-netcdf": _LEAK, "a PyPSA NetCDF file": _LEAK},
-    "libs/tz_ps_expressions/src/tz_ps_expressions/_checks.py": {"_opt": _LEAK},
 }
 
 
@@ -315,4 +302,4 @@ def test_the_scan_reads_json_keys_and_values(tmp_path: Path) -> None:
 def test_an_allowed_phrase_in_backticks_leaves_the_next_ones_scanned() -> None:
     text = "``Generator.p_nom``, or ``bus``"
 
-    assert _find_in_text(text, {"Generator.p_nom": _LEAK}) == {"bus"}
+    assert _find_in_text(text, {"Generator.p_nom": _HELP}) == {"bus"}

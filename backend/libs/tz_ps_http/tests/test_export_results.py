@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from mcp.types import CallToolResult, TextContent
+from tz_ps_files_pypsa import PyPSANetCDF
 from tz_ps_http.mcp import export_tools
 
 from tz_ps_conductor import Project
@@ -127,6 +128,25 @@ def test_a_version_with_no_results_is_not_exported(
     # Assert
     assert result.is_error
     assert "no results" in _text(result)
+
+
+def test_a_network_whose_framework_has_no_format_that_holds_results_is_not_exported(
+    call_tool: CallTool,
+    save_solved_network: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    solved = save_solved_network()
+    monkeypatch.setattr(PyPSANetCDF, "holds_results", False)
+
+    # Act
+    result = call_tool(
+        "export_results", {"project": "aus", "network": "grid", "version_id": solved}
+    )
+
+    # Assert
+    assert result.is_error
+    assert "no file format that holds the results of a pypsa network" in _text(result)
 
 
 def test_an_export_whose_file_is_gone_is_refused_and_says_to_export_again(

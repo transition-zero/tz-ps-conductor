@@ -286,8 +286,8 @@ are in `tz_ps_http.component_checks`, and the tools' own shared code is in
 - `read_constraint_cells` reads the value, slack, dual or binding cells of up to 20 rows
   of one custom constraint, through `Project.read_run_values` grouped by component type,
   component and bus, so each group is one row.
-- `export_results` submits the durable export the REST API uses, as PyPSA NetCDF, and
-  `get_export` waits for it and writes the file into the export folder (see below).
+- `export_results` submits the durable export the REST API uses, in the
+  format of the network's framework whose file holds results, and `get_export` waits for it and writes the file into the export folder (see below).
 - `show_chart` answers the grouped values of one formula, through
   `Project.read_grouped_values`, and names an MCP Apps view that draws them with the
   Visualisation tab's chart components. A client that shows views shows the chart at the
@@ -382,8 +382,7 @@ investment period.
   storage. The server fetches nothing from the web, and a client that cannot browse loses
   only the links.
 - Left to a later part: a framework adds notes to the three workflows, not a prompt of
-  its own. `export_results` still writes only `pypsa-netcdf`, a format named in
-  `tz_ps_http`. A framework name goes into a `conductor://` URI unescaped, so a name
+  its own. A framework name goes into a `conductor://` URI unescaped, so a name
   holding a space or an `&` would build a broken link; no shipped framework has one.
 - Framework knowledge still outside its package, for whichever work next reaches each:
   `_INHERITING_FRAMEWORKS` in `tz_ps_conductor/value_queries.py`, which belongs on
