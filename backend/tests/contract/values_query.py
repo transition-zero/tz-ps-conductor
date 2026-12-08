@@ -33,7 +33,7 @@ from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_statement
 from tz_ps_expressions import parse_derived_value
-from tz_ps_http import grouped_values_json
+from tz_ps_http import grouped_values_json, routes
 from tz_ps_http.disconnects import CLIENT_CLOSED_REQUEST
 from tz_ps_models import (
     TIME_KEY,
@@ -1327,6 +1327,39 @@ _REDUCED_SHAPES = [
         {"group_by": ["time", "carrier"], "time": {"bucket_starts": [0, 2]}},
         id="buckets",
     ),
+    pytest.param(
+        "inputs",
+        {"group_by": ["time", "carrier", "bus"], "time": {"bucket_starts": [0, 2]}},
+        id="buckets-and-two-keys",
+    ),
+    pytest.param(
+        "inputs",
+        {
+            "group_by": ["time", "carrier", "bus"],
+            "aggregate": "mean",
+            "time": {"bucket_starts": [0, 2]},
+        },
+        id="buckets-and-two-keys-and-a-mean-of-cells",
+    ),
+    pytest.param(
+        "inputs",
+        {
+            "group_by": ["time", "carrier", "bus"],
+            "aggregate": "max",
+            "time": {"bucket_starts": [0, 2]},
+        },
+        id="buckets-and-two-keys-and-a-max-of-cells",
+    ),
+    pytest.param(
+        "inputs",
+        {
+            "group_by": ["time", "bus", "carrier"],
+            "aggregate": "mean",
+            "time": {"bucket_starts": [0, 2]},
+            "limits": {"carrier": {"count": 2}},
+        },
+        id="buckets-and-two-keys-and-a-limit-that-drops-groups",
+    ),
     pytest.param("solved", {"group_by": ["carrier"]}, id="a-measure-by-carrier"),
     pytest.param(
         "solved", {"group_by": ["carrier"], "over_time": "sum"}, id="a-measure-summed-over-time"
@@ -1428,17 +1461,24 @@ def test_a_statement_that_reduces_over_time_answers_what_the_caller_answers(
     _assert_same_series(in_storage, in_the_caller)
 
 
+@pytest.mark.parametrize(
+    "time",
+    [
+        pytest.param({"group_by": ["carrier", "bus"]}, id="whole"),
+        pytest.param(
+            {"group_by": ["time", "carrier", "bus"], "time": {"bucket_starts": [0]}},
+            id="one-bucket",
+        ),
+    ],
+)
 def test_two_keys_reduced_over_time_in_storage_rank_each_key_by_its_own_figure(
-    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch, time: Mapping[str, Any]
 ) -> None:
     """By bus, b1's figure is the mean over time of g1 and g2 added up at each snapshot,
     20.625, and b2's is 12.5. The ``where`` leaves each group gaps at other snapshots, so
     adding each group's own mean up would rank b2 first, at 35.0 against 22.08."""
     # Arrange
-    body = {
-        "expression": f"where(Generator.p_max_pu > 0.45, {_AVAILABLE})",
-        "group_by": ["carrier", "bus"],
-    }
+    body = {"expression": f"where(Generator.p_max_pu > 0.45, {_AVAILABLE})", **time}
     plans = _record_statements(monkeypatch)
 
     # Act
@@ -2349,6 +2389,31 @@ def test_a_key_a_calliope_tech_node_inherits_from_its_tech_reads_as_a_formula_re
     assert measure["keys"] == formula["keys"]
 
 
+@pytest.mark.calliope
+def test_a_lookup_a_calliope_tech_leaves_unset_groups_under_null_and_not_its_default(
+    client: TestClient,
+) -> None:
+    # Arrange
+    import tz_ps_calliope  # noqa: F401, PLC0415
+
+    network = Network(name=NETWORK, framework="calliope")
+    network.timesteps = list(_CALLIOPE_TIMESTEPS)
+    network.add_component("Node", "region1")
+    network.add_component("Node", "region2")
+    network.add_component(
+        "Tech", "ac", base_tech="transmission", link_from="region1", link_to="region2"
+    )
+    Project.create(PROJECT).save_network(network, title="inputs")
+    _publish_supply("calliope", _CALLIOPE_TIMESTEPS, "Tech", "ac", "region1")
+
+    # Act
+    answer = _answer(client, {"expression": "supply(Tech)", "group_by": ["source_unit"]})
+
+    # Assert
+    assert answer["keys"][0]["values"] == [None]
+    assert [series["values"] for series in answer["series"]] == [[3.0]]
+
+
 _CALLIOPE_TIMESTEPS = ("2020-01-01T00:00:00", "2020-01-01T01:00:00")
 
 
@@ -2597,7 +2662,8 @@ def test_a_count_is_not_refused_for_a_grid_of_the_groups_that_hold_no_value(
     # Arrange
     grid = _calculate_grid_numbers(inputs, _CAPACITY_BY_COMPONENT_AND_BUS)
     monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", grid - 1)
-    _set_largest_read(monkeypatch, 4)
+    # The read holds a number for each of the four generators, and the answer one more.
+    _set_largest_read(monkeypatch, 5)
 
     # Act
     answer = _answer(inputs, _COUNT_OF_ONE_HELD_BY_COMPONENT_AND_BUS)
@@ -2636,6 +2702,23 @@ def test_a_count_whose_grid_may_outgrow_the_budget_reserves_all_of_it(
 
     # Assert
     assert planned.reservation_bytes == get_read_limits().calculate_reservation_bytes(6)
+
+
+def test_a_count_whose_grid_outgrows_what_it_reserved_is_refused(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every generator holds a capacity, so the count answers each group and lays out the
+    whole grid, which the two numbers left after its read cannot hold."""
+    # Arrange
+    grid = _calculate_grid_numbers(inputs, _CAPACITY_BY_COMPONENT_AND_BUS)
+    assert grid > 2
+    _set_largest_read(monkeypatch, 6)
+
+    # Act
+    response = _query(inputs, _CAPACITY_BY_COMPONENT_AND_BUS | {"aggregate": "count"})
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
 
 
 def test_a_time_window_narrows_what_the_answer_cap_counts(
@@ -4939,6 +5022,39 @@ def test_a_read_of_more_numbers_takes_more_of_the_read_budget(
 
     # Assert
     assert running_while_waiting == 1
+    assert statuses == [200, 200]
+
+
+def test_a_query_holds_its_bytes_until_its_answer_is_written(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The answer's JSON holds every number again beside the arrays, so the next read must
+    not start until the write ends."""
+    # Arrange
+    budget = _set_read_budget(monkeypatch, _DUCKDB_LIMIT_BYTES + 10_000)
+    writes: list[None] = []
+    release = threading.Event()
+    serialize = grouped_values_json.serialize_grouped_values
+
+    def hold_the_write(grouped: Any) -> bytes:
+        writes.append(None)
+        release.wait(TIMEOUT_SECONDS)
+        return serialize(grouped)
+
+    monkeypatch.setattr(routes, "serialize_grouped_values", hold_the_write)
+
+    # Act
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(_query, inputs, _HELD_QUERIES[0])
+        wait_until(lambda: len(writes) == 1, "the first answer's write")
+        second = pool.submit(_query, inputs, _HELD_QUERIES[1])
+        wait_until(lambda: len(writes) == 2 or budget.waiting_reads == 1, "the second read's start")
+        waiting_while_writing = budget.waiting_reads
+        release.set()
+        statuses = [first.result().status_code, second.result().status_code]
+
+    # Assert
+    assert waiting_while_writing == 1
     assert statuses == [200, 200]
 
 

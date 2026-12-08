@@ -54,10 +54,6 @@ on:
 permissions:
   contents: read
 
-# `--no-group registry` keeps the codegen-only pypsa pin, read by generate_registry.py, out
-# of CI: installing it makes the solver look provisioned, silently skipping the tests that
-# assert the un-provisioned path. `--no-group calliope-registry` does the same for the
-# Calliope pin read by generate_calliope_registry.py.
 defaults:
   run:
     working-directory: backend
@@ -107,7 +103,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test
@@ -157,7 +153,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test
@@ -194,7 +190,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test
@@ -228,7 +224,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           ${{ (!inputs.calliope || matrix.python != inputs.calliope_python) && '--no-install-package calliope' || '' }}
 
       - name: Test
@@ -262,7 +258,7 @@ jobs:
         run: uv python install ${{ inputs.calliope_python }}
 
       - name: Sync dependencies
-        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+        run: uv sync --locked --all-packages --all-extras
 
       # The suite's whole testpaths, so a Calliope test anywhere in tests/ or libs/ runs.
       - name: Test
@@ -297,7 +293,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test
@@ -326,7 +322,7 @@ jobs:
 
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Test

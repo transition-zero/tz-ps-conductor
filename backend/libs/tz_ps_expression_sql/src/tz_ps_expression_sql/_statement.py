@@ -45,7 +45,7 @@ MEASURES_TABLE = "expression_measures"
 ``timestep_index`` is NULL on the row holding the value's total over the horizon.
 
 An implementer must add up the several rows one component can hold of one measure and
-timestep: a framework writes a branch's flow once for each bus it connects, and the engine
+timestep: a framework writes a branch's flow once for each bus it connects, and a formula
 reads their sum. The adding belongs to the implementer, which knows how many of its rows
 carry a port, because a statement that added them itself would hold one group for every
 component and timestep of the network.
@@ -54,11 +54,11 @@ A row holding no number is a gap, as one of a series is: a total leaves it out, 
 divides by the cells it counted, and a maximum answers nothing where every cell is a gap.
 
 A component that holds a measure's total over the horizon must hold that measure's rows
-over time as well. The engine repeats such a total over every timestep, where one aggregate
+over time as well. A formula repeats such a total over every timestep, where one aggregate
 reads no cell, so an implementer refuses that read rather than answering a different number.
 
 Two rows of one component, bus and timestep are refused only where the implementer adds no
-rows up. The engine adds them, so an implementer that already adds a component's port rows
+rows up. A formula adds them, so an implementer that already adds a component's port rows
 together adds a repeated row the same way, and nothing is left to refuse.
 """
 
@@ -559,7 +559,7 @@ def _build_reduced_cells(
 ) -> str:
     """One row per held cell of the reduction, with the axis it keeps and what each cell
     weighs. A reduction over the components counts each cell once, whatever its timestep
-    stands for, as the engine counts one."""
+    stands for."""
     weight = _WEIGHT if leaf.has_time and not leaf.is_by_timestep else "1.0"
     columns = [f"({leaf.sql}) AS {_VALUE}", f"{weight} AS {_WEIGHT}"]
     if leaf.once is not None:
@@ -613,7 +613,7 @@ def _build_answered_once(leaf: ReducedLeaf) -> str:
 def _build_cells(plan: AggregatePlan) -> str:
     """One row per held cell. A cell survives only where every value it reads is held: an
     inner join takes it away where a required leaf holds no row, and the value test below
-    takes it away where an optional one holds none, which is how the engine marks a gap."""
+    takes it away where an optional one holds none."""
     columns = [f"({plan.sql}) AS {_VALUE}", f"{_WEIGHT if plan.has_time else '1.0'} AS {_WEIGHT}"]
     if plan.once is not None:
         columns.append(f"({plan.once}) AS {_ONCE}")
@@ -639,9 +639,9 @@ def _build_cells(plan: AggregatePlan) -> str:
 def _build_divisor_cells(
     plan: AggregatePlan, divisor: DivisorCheck, parameters: list[object]
 ) -> str:
-    """The cells this one division reads, which are not the whole formula's: the engine
-    lines the division's two sides up with each other alone, and refuses from those cells
-    and the conditions that leave one out."""
+    """The cells this one division reads, which are not the whole formula's: a division
+    lines its two sides up with each other alone, and refuses from those cells and the
+    conditions that leave one out."""
     reads = _Reads.build(plan, divisor.aliases)
     if reads.is_empty:
         return _build_scalar_divisor_cells(plan, divisor, parameters)
@@ -805,10 +805,10 @@ def _build_scalar_divisor_cells(
     plan: AggregatePlan, divisor: DivisorCheck, parameters: list[object]
 ) -> str:
     """A division between two numbers reads no component, so it is one cell of its own
-    whatever the formula's own components are, and the engine refuses it the same way. Its
-    conditions read no component either, because one that read a leaf would put the
-    division on the joined path above, so they go in a WHERE with no table under it, or
-    over the cells of the branches that select it."""
+    whatever the formula's own components are. Its conditions read no component either,
+    because one that read a leaf would put the division on the joined path above, so they
+    go in a WHERE with no table under it, or over the cells of the branches that select
+    it."""
     reads = _Reads.build(plan, divisor.aliases)
     selections = [
         _Selection.build(plan, divisor, index, reads) for index in range(len(divisor.selections))
@@ -1045,8 +1045,8 @@ def _build_stored_rows(leaf: StoredLeaf) -> str:
 def _build_fallback_rows(leaf: StoredLeaf, fallback: str) -> str:
     """A component that stores no series takes its one number at every timestep. Only a
     component with no row at all takes it, gap rows included, so a stored series of
-    nothing but gaps holds nothing, as the engine reads it. The stored rows stream as they
-    are, and the count of components bounds what the fallback adds."""
+    nothing but gaps holds nothing. The stored rows stream as they are, and the count of
+    components bounds what the fallback adds."""
     columns = _list_component_columns(leaf)
     named = ", ".join(f"{fallback}.{column}" for column in columns)
     matched = " AND ".join(f"stored.{column} = {fallback}.{column}" for column in columns)
@@ -1555,8 +1555,8 @@ def _build_combined(aggregate: str, counted: str) -> str:
 
 def _build_reduction(reduction: str | None, hours: int | None, once: str | None = None) -> str:
     """A sum scales a power by its timestep's weighting and leaves an energy as it is. A
-    mean divides that sum by the weight of every cell it counted, as the engine does, and
-    a count answers that weight itself.
+    mean divides that sum by the weight of every cell it counted, and a count answers that
+    weight itself.
 
     A once-charged part is charged whatever its timestep stands for, so a mean divides
     that part by the number of cells and the rest by the weight.

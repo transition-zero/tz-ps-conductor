@@ -32,7 +32,9 @@ import {
 	type Refusal,
 	useGuardedEdit,
 } from "@/features/networks/use-guarded-edit";
+import { beginSave, endSave } from "@/features/networks/use-name-being-saved";
 import { useRenameNetwork } from "@/features/networks/use-rename-network";
+import { renameInLists } from "@/features/networks/utils";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { NETWORK_OVERVIEW, useFollowRename } from "@/lib/follow-rename";
 import { removePath } from "@/lib/query-client";
@@ -133,55 +135,70 @@ export function OverviewHeader({
 				t`This browser could not reserve the name ${to}, so the network was not renamed. Try again.`,
 			);
 		setLockRefusal(undefined);
-		const renamed = await holdUnload(
-			(async () => {
-				let saved: Network;
-				try {
-					saved = await title.save({ name: to }, (error) =>
-						refusalOf(error, t`Could not rename the network. Try again.`, to),
+		const saving = { project, from: name, to };
+		beginSave(saving);
+		try {
+			const renamed = await holdUnload(
+				(async () => {
+					let saved: Network;
+					try {
+						saved = await title.save({ name: to }, (error) =>
+							refusalOf(error, t`Could not rename the network. Try again.`, to),
+						);
+					} catch (error) {
+						reservation.cancel();
+						throw error;
+					}
+					description.follow(saved);
+					queryClient.setQueryData(
+						getGetNetworkQueryKey(project, saved.name),
+						saved,
 					);
-				} catch (error) {
-					reservation.cancel();
-					throw error;
-				}
-				description.follow(saved);
-				queryClient.setQueryData(
-					getGetNetworkQueryKey(project, saved.name),
-					saved,
-				);
-				setTyped(undefined);
-				if (saved.name !== to) reservation.cancel();
-				await moveDraftOnRename(
-					project,
-					name,
-					saved.name,
-					saved.name === to ? reservation : unreserved,
-					saved.version_id ?? undefined,
-				);
-				return saved;
-			})(),
-		);
-		let followed = false;
-		await followRename(
-			{ to: NETWORK_OVERVIEW, params: { project, name } },
-			{ to: NETWORK_OVERVIEW, params: { project, name: renamed.name } },
-			() => {
-				followed = true;
-				onRenamed?.(renamed.name);
-			},
-		);
-		if (!followed) reservation.cancel();
-		removePath(queryClient, networkPath);
-		queryClient.removeQueries({
-			queryKey: getListRunsQueryKey({ project, network: name }),
-		});
-		toast.add({ title: t`Network renamed`, type: "success" });
-		for (const queryKey of [
-			getListAllNetworksQueryKey(),
-			getListNetworksQueryKey(project),
-			getListRunsQueryKey({ project, network: renamed.name }),
-		])
-			void queryClient.invalidateQueries({ queryKey });
+					setTyped(undefined);
+					if (saved.name !== to) reservation.cancel();
+					await moveDraftOnRename(
+						project,
+						name,
+						saved.name,
+						saved.name === to ? reservation : unreserved,
+						saved.version_id ?? undefined,
+					);
+					// After the draft move: a list that names the new name offers a link to
+					// a page that can write a second draft under it.
+					await renameInLists(queryClient, {
+						project,
+						from: name,
+						to: saved.name,
+					});
+					return saved;
+				})(),
+			);
+			let followed = false;
+			await followRename(
+				{ to: NETWORK_OVERVIEW, params: { project, name } },
+				{ to: NETWORK_OVERVIEW, params: { project, name: renamed.name } },
+				() => {
+					followed = true;
+					onRenamed?.(renamed.name);
+				},
+			);
+			if (!followed) reservation.cancel();
+			removePath(queryClient, networkPath);
+			queryClient.removeQueries({
+				queryKey: getListRunsQueryKey({ project, network: name }),
+			});
+			toast.add({ title: t`Network renamed`, type: "success" });
+			for (const queryKey of [
+				getListAllNetworksQueryKey(),
+				getListNetworksQueryKey(project),
+				getListRunsQueryKey({ project, network: renamed.name }),
+			])
+				void queryClient.invalidateQueries({ queryKey });
+		} finally {
+			// After the navigation, so the crumb reads the name being saved until the URL
+			// carries it.
+			endSave(saving);
+		}
 	};
 
 	const describe = async (text: string) => {

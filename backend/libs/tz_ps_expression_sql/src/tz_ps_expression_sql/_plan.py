@@ -129,8 +129,8 @@ class StoredLeaf:
     name: str
     """The attribute, or the measure's name."""
     components: tuple[ComponentKey, ...]
-    """The components this leaf's own reference matches, which is the component axis the
-    engine gives it. Another leaf of the same formula can match more or fewer."""
+    """The components this leaf's own reference matches, which is the leaf's component
+    axis. Another leaf of the same formula can match more or fewer."""
     is_measure: bool
     is_over_time: bool
     is_optional: bool = False
@@ -145,7 +145,7 @@ class StoredLeaf:
     """The given leaf a component with no stored series takes instead, at every timestep.
 
     An attribute that can vary over time may still be one number in the document, or
-    absent with the framework's default, and the engine falls back in that order. A
+    absent with the framework's default, and the statement falls back in that order. A
     series the version stores is read as it is, however many of its values are gaps, so
     the fallback reaches only a component that stores no series at all. A measure has no
     such form, so it has no fallback.
@@ -240,12 +240,11 @@ class ReducedLeaf:
 @dataclass(frozen=True)
 class DivisorCheck:
     """A division the plan makes. A warehouse that finds a zero divisor among the cells
-    this check covers refuses the whole formula, as the engine does.
+    this check covers refuses the whole formula.
 
-    The engine lines the two sides of a division up with each other alone, and refuses
-    from those cells and the conditions that leave a cell out. So the check carries its
-    own component axis and its own conditions, which are wider or narrower than the whole
-    formula's:
+    A division lines its two sides up with each other alone, and refuses from those cells
+    and the conditions that leave a cell out. So the check carries its own component axis
+    and its own conditions, which are wider or narrower than the whole formula's:
 
     - ``aliases`` is every leaf the division's own two sides read, and every leaf each
       enclosing condition reads.
@@ -257,7 +256,7 @@ class DivisorCheck:
 
     alias: str
     dividend: str
-    """The left side, because the engine divides only a cell where both sides hold a
+    """The left side, because a division reads only the cells where both sides hold a
     value."""
     sql: str
     aliases: frozenset[str]
@@ -279,7 +278,8 @@ class DivisorCheck:
 @dataclass(frozen=True)
 class DivisorSelection:
     """The branches that select the reductions holding a division, judged over their own
-    cells: the components and the timesteps of the formula outside those reductions.
+    cells: the components their innermost condition lines up on, and the timesteps of the
+    formula outside those reductions.
 
     ``removed`` is every axis those reductions remove, so one reduced value is selected
     where any cell that shares its kept axes is. ``is_in_reduction`` says a reduction
@@ -362,8 +362,8 @@ class AggregatePlan:
     where the formula states none and the caller reduces it, through ``grouping``."""
     grouping: AggregateGrouping | None
     components: tuple[ComponentKey, ...]
-    """What every reference of the formula matches, which is the axis the engine's
-    alignment leaves after it has lined every operand up."""
+    """What every reference of the formula matches, which is the axis left after the plan
+    lines every operand up."""
     has_components: bool
     """False where every reference names one component, so the formula answers one value
     the components share and the answer carries no component axis."""
@@ -446,7 +446,7 @@ def build_grouped_plan(
         "a count answers one row for each group already"
     )
     assert bucket_starts is None or over_time is not None, "only a reduction has buckets"
-    _validate_key_groups(key_groups, count, over_time is not None and bucket_starts is None)
+    _validate_key_groups(key_groups, count, over_time is not None)
     return replace(
         plan,
         grouping=AggregateGrouping(
@@ -463,11 +463,11 @@ def build_grouped_plan(
 
 
 def _validate_key_groups(
-    key_groups: Sequence[Sequence[int]], count: int, is_reduced_whole: bool
+    key_groups: Sequence[Sequence[int]], count: int, is_reduced_over_time: bool
 ) -> None:
     if not key_groups:
         return
-    assert is_reduced_whole, "a key group ranks a reduction over the whole window alone"
+    assert is_reduced_over_time, "a key group ranks a reduction over time alone"
     assert all(len(groups) == count for groups in key_groups), "a key group for each group"
     held = sorted({group for groups in key_groups for group in groups})
     assert held == list(range(count, count + len(held))), "key groups follow the groups"
@@ -538,17 +538,17 @@ class _InForce:
 
     aliases: frozenset[str]
     conditions: tuple[str, ...]
+    components: tuple[ComponentKey, ...] | None
+    """The components its condition lines up on, None where it keeps no component axis.
+    The plan decides which cells the branch takes over these, not over the formula's."""
 
 
 @dataclass(frozen=True)
 class _Entered:
-    """A reduction being built, with the branches already in force outside it and the
-    formula's axis outside it."""
+    """A reduction being built, with the branches already in force outside it."""
 
     in_force_start: int
     removed: frozenset[str]
-    components: tuple[ComponentKey, ...]
-    has_components: bool
     is_in_reduction: bool
 
 
@@ -688,12 +688,12 @@ class _MeasureAxes:
 
 
 def _build_alignment(root: Expression, facts: AggregateFacts, axes: _MeasureAxes) -> _Alignment:
-    """The components the answer names, which is the axis the engine's alignment leaves.
+    """The components the answer names, which is the axis left after every operand lines up.
 
-    The engine lines one operation up at a time, and reads that operation's key from its
-    two sides alone: the component type and the name together where one side holds rows of
-    several types, and the name alone otherwise. A formula can therefore pair by type and
-    name in one operation and by name alone in the next.
+    Each operation lines up on its own, and reads its key from its two sides alone: the
+    component type and the name together where one side holds rows of several types, and
+    the name alone otherwise. A formula can therefore pair by type and name in one
+    operation and by name alone in the next.
     """
     components = axes.read_axis(root)
     if components is None:
@@ -704,9 +704,9 @@ def _build_alignment(root: Expression, facts: AggregateFacts, axes: _MeasureAxes
 def _read_axis(
     node: Expression, facts: AggregateFacts, axes: _MeasureAxes
 ) -> tuple[ComponentKey, ...] | None:
-    """The components ``node`` answers a value for, named as the engine names them. None
-    where it keeps no component dimension, which an empty tuple does not say: that is a
-    dimension no component is left in."""
+    """The components ``node`` answers a value for. None where it keeps no component
+    dimension, which an empty tuple does not say: that is a dimension no component is left
+    in."""
     match node:
         case Quantity() | Selection():
             return _read_reference_axis(node, facts)
@@ -724,8 +724,8 @@ def _read_axis(
 def _read_reference_axis(
     node: Quantity | Selection, facts: AggregateFacts
 ) -> tuple[ComponentKey, ...] | None:
-    """A reference naming one component is left out, because the engine drops the component
-    dimension there and every component of the answer reads the same value."""
+    """A reference naming one component keeps no component dimension, so every component
+    of the answer reads the same value."""
     if is_one_name(node.filters):
         return None
     return tuple(ComponentKey(name, node.component_type) for name in facts.list_matches(node))
@@ -813,7 +813,7 @@ def _build_stacked_axis(
 
 def _build_shared_axis(named: Sequence[Sequence[ComponentKey]]) -> tuple[ComponentKey, ...]:
     """The key is the component type and the name together where one side holds rows of
-    several types, and the name alone otherwise, as the engine keys one operation."""
+    several types, and the name alone otherwise."""
     is_typed = any(_has_several_types(part) for part in named)
     return tuple(_build_shared(named, is_typed=is_typed))
 
@@ -925,7 +925,7 @@ def _build_shared(
     matched: Sequence[Sequence[ComponentKey]], *, is_typed: bool
 ) -> list[ComponentKey]:
     """The components every one of ``matched`` holds, in the first one's order, paired by
-    name alone unless one of them reads several types, as the engine pairs them."""
+    name alone unless one of them reads several types."""
     keys = [[_build_row_key(key, is_typed=is_typed) for key in part] for part in matched]
     shared = set(keys[0]).intersection(*keys[1:])
     return [key for key, row in zip(matched[0], keys[0], strict=True) if row in shared]
@@ -977,9 +977,8 @@ class _Walk:
 
     def _build_component_type_in_force(self, node: Expression) -> str | None:
         """The one component type every row of ``node`` carries, or the type already in
-        force where its rows carry several. The engine reads a measure with no selection
-        under each type and then drops the rows the formula around it does not keep, which
-        is the type in force here."""
+        force where its rows carry several. A measure with no selection then reads only the
+        rows the formula around it keeps, which are the rows of the type in force."""
         types = {key.component_type for key in self.axes.read_axis(node) or ()}
         return types.pop() if len(types) == 1 else self.component_type
 
@@ -1058,9 +1057,9 @@ class _Walk:
 
     def _build_covered_components(self, aliases: frozenset[str]) -> tuple[ComponentKey, ...] | None:
         """A leaf matching no component keeps its empty list here, so the division covers
-        nothing and its check reads nothing, as the engine's alignment leaves it. A division
-        that reads no leaf of one value per component has no component axis of its own, so
-        the formula's components, which may be none, do not hide its zero."""
+        nothing and its check reads nothing. A division that reads no leaf of one value per
+        component has no component axis of its own, so the formula's components, which may
+        be none, do not hide its zero."""
         if not self.has_components:
             return None
         leaves: list[StoredLeaf | GivenLeaf | ReducedLeaf] = [
@@ -1133,7 +1132,7 @@ class _Walk:
 
     def _build_inner_alignment(self, value: Expression, node: Call | None) -> _Alignment:
         """A reduction that keeps the component axis keeps the type in force, so a measure
-        with no selection reads only that type's rows, as the engine did."""
+        with no selection reads only that type's rows."""
         inner = _build_alignment(value, self.facts, self.axes)
         if self.component_type is None or COMPONENTS in _list_removed_axes(node):
             return inner
@@ -1189,13 +1188,7 @@ class _Walk:
         self, value: Expression, inner: _Alignment, node: Call | None = None
     ) -> tuple[_Built, tuple[str, ...]]:
         self.entered.append(
-            _Entered(
-                len(self.in_force),
-                _list_removed_axes(node),
-                tuple(self.components),
-                self.has_components,
-                self.is_in_reduction,
-            )
+            _Entered(len(self.in_force), _list_removed_axes(node), self.is_in_reduction)
         )
         try:
             return self._build_inside_axis(value, inner, node)
@@ -1263,9 +1256,9 @@ class _Walk:
         return self._build_energy(built)
 
     def _list_expansions_in_force(self, node: Call) -> list[Expression]:
-        """Only the part of the type in force, where one is: the engine works out each
-        type's part and then keeps only the rows the formula around it keeps, which an
-        operation that pairs by name alone then names as its other side's rows."""
+        """Only the part of the type in force, where one is. The formula around the
+        built-in keeps only that type's rows, which an operation that pairs by name alone
+        then names as its other side's rows."""
         expansions = list_built_in_expansions(self.facts.framework, node)
         if self.component_type is None or len(expansions) == 1:
             return expansions
@@ -1405,15 +1398,19 @@ class _Walk:
     def _build_where(self, node: Call) -> _Built:
         condition = self.build(node.arguments[0])
         held = _build_joined_conditions((condition.sql,), condition.conditions)
+        components = self.axes.read_axis(node.arguments[0])
         if len(node.arguments) == _WHERE_ARGUMENTS:
             self._add_condition(condition.sql)
-            chosen = self._build_branch(node.arguments[1], condition.aliases, held)
+            chosen = self._build_branch(
+                node.arguments[1], _InForce(condition.aliases, held, components)
+            )
             return _build_chosen_where(condition, chosen, held)
-        chosen = self._build_branch(node.arguments[1], condition.aliases, held)
+        chosen = self._build_branch(
+            node.arguments[1], _InForce(condition.aliases, held, components)
+        )
+        unheld = _build_joined_conditions((f"NOT ({condition.sql})",), condition.conditions)
         otherwise = self._build_branch(
-            node.arguments[2],
-            condition.aliases,
-            _build_joined_conditions((f"NOT ({condition.sql})",), condition.conditions),
+            node.arguments[2], _InForce(condition.aliases, unheld, components)
         )
         self._record_branch_only(condition, chosen, otherwise, node)
         return _build_either_where(condition, chosen, otherwise)
@@ -1432,10 +1429,8 @@ class _Walk:
             return
         self.conditions.extend(_build_scoped_conditions((sql,), held))
 
-    def _build_branch(
-        self, node: Expression, aliases: frozenset[str], held: tuple[str, ...]
-    ) -> _Built:
-        self.in_force.append(_InForce(aliases, held))
+    def _build_branch(self, node: Expression, force: _InForce) -> _Built:
+        self.in_force.append(force)
         try:
             return self.build(node)
         finally:
@@ -1699,7 +1694,7 @@ class _Walk:
     def _build_one_name_quantity(self, node: Quantity) -> _Built:
         """A reference naming one component answers without the component dimension, so
         every component of the answer reads the same value. A name no component holds
-        makes every cell a gap, as it does for the engine."""
+        makes every cell a gap."""
         names = tuple(self.facts.list_matches(node))
         owner, targets = self._read_targets(node, names)
         attribute = find_solved_attribute(self.facts, owner, node.attribute)
@@ -1824,13 +1819,20 @@ def _list_read_names(leaf: StoredLeaf) -> list[str]:
 
 
 def _build_selection(entered: Sequence[_Entered], forces: Sequence[_InForce]) -> DivisorSelection:
-    outermost = entered[0]
     return DivisorSelection(
         _build_joined_conditions(*(force.conditions for force in forces)),
         frozenset().union(*(force.aliases for force in forces)),
-        outermost.components if outermost.has_components else None,
+        _find_branch_components(forces),
         frozenset().union(*(held.removed for held in entered)),
-        outermost.is_in_reduction,
+        entered[0].is_in_reduction,
+    )
+
+
+def _find_branch_components(forces: Sequence[_InForce]) -> tuple[ComponentKey, ...] | None:
+    """The innermost condition that keeps a component axis names the cells, and the
+    branches around it are read over that same axis."""
+    return next(
+        (force.components for force in reversed(forces) if force.components is not None), None
     )
 
 
@@ -1842,8 +1844,7 @@ def _list_removed_axes(node: Call | None) -> frozenset[str]:
 
 
 def _build_joined_logic(operator: LogicalOperator, left: str, right: str) -> str:
-    """A gap on either side is a gap, as the engine reads it, where SQL answers ``NULL OR
-    true`` as true."""
+    """A gap on either side is a gap, where SQL answers ``NULL OR true`` as true."""
     joined = f"{left} {_build_logical_joiner(operator)} {right}"
     return f"(CASE WHEN {left} IS NULL OR {right} IS NULL THEN NULL ELSE {joined} END)"
 
@@ -1894,8 +1895,8 @@ def _build_case(condition: str, chosen: str, otherwise: str) -> str:
 def _build_combined_weighting(
     left: _Weighting | None, right: _Weighting | None
 ) -> _Weighting | None:
-    """The engine's rule: a value that reads a price keeps the price's weighting, as a
-    measure of revenue does."""
+    """A value that reads a price keeps the price's weighting, as a measure of revenue
+    does."""
     if left is None or (right is not None and right.is_money):
         return right
     return left
@@ -1931,7 +1932,7 @@ def _find_removed_axis(over: str | None, built: _Built, inner: _Alignment) -> st
 def _holds_a_once_charged_part(reduction: str, over: str | None) -> bool:
     """A reduction over the components keeps the time axis, so the cells around it still
     divide by the weighting and it must answer a once-charged part of its own. A maximum,
-    a minimum and a count answer none, as the engine answers none."""
+    a minimum and a count answer none."""
     return over == COMPONENTS and reduction in {"sum", _MEAN}
 
 
@@ -1949,24 +1950,23 @@ def _build_measure_call(name: str, selection: Selection | None, node: Call) -> C
 
 
 def _build_counting_conditions(node: Call, value: Expression, sql: str) -> tuple[str, ...]:
-    """A count of a condition counts only the cells the condition holds for: the engine
-    narrows those cells away before it counts them."""
+    """A count of a condition counts only the cells the condition holds for."""
     if node.function != _COUNT or not isinstance(value, Comparison | LogicalOperation | LogicalNot):
         return ()
     return (sql,)
 
 
 def _build_counted(node: Expression, sql: str) -> str:
-    """A condition the reduction reads counts 1 where it holds and 0 where it does not, as
-    the engine's own ``astype`` makes it. Every other value is already a number."""
+    """A condition the reduction reads counts 1 where it holds and 0 where it does not.
+    Every other value is already a number."""
     if isinstance(node, Comparison | LogicalOperation | LogicalNot):
         return f"({sql})::DOUBLE"
     return sql
 
 
 def _build_compared(comparator: Comparator, left: str, right: str) -> str:
-    """The engine compares with numpy, which answers false for every comparison that reads
-    a NaN, and true only for `not equal`. DuckDB orders a NaN above every number, so it
+    """A comparison that reads a NaN answers false, and `not equal` answers true, as
+    ``captured_answers.json`` records. DuckDB orders a NaN above every number, so it
     answers true for `>` and `>=`, and holds two NaNs equal. A gap on either side is a gap,
     which the NaN tests alone would turn into true or false."""
     if comparator is Comparator.NOT_EQUAL:

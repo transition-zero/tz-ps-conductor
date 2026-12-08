@@ -1063,13 +1063,13 @@ test("a card sends the request its settings describe, and prints its caption and
 	// Assert
 	const chart = await card("Capacity by bus, coloured by carrier");
 	await within(chart).findByText(
-		"Sum of p_nom by bus, coloured by carrier · largest 50 of 585",
+		"Sum of p_nom by bus, coloured by carrier · largest 100 of 585",
 	);
 	expect(sent("Generator.p_nom").map(({ body }) => body)).toContainEqual({
 		expression: "Generator.p_nom",
 		group_by: ["bus", "carrier"],
 		aggregate: "sum",
-		limits: { bus: { count: GROUPS_KEPT[6] } },
+		limits: { bus: { count: GROUPS_KEPT[12] } },
 		split_by_sign: true,
 	});
 	expect(
@@ -2212,7 +2212,7 @@ test("a new Markdown card is typed into in place, with no settings panel, and Ad
 	await pastSavePause();
 	expect(dashboards.state.dashboards[0]?.cards.at(-1)).toMatchObject({
 		kind: "markdown",
-		cols: 6,
+		cols: 12,
 		rows: 7,
 		markdown: "# Capacity and prices\n\nBuilt in **2030**",
 	});
@@ -3041,7 +3041,7 @@ test("Width from the menu saves the new width once, and Taller and Shorter chang
 	await waitFor(() => expect(puts()).toHaveLength(1));
 	await pastSavePause();
 	expect(puts()).toHaveLength(1);
-	expect(savedCard("installed-capacity")).toMatchObject({ cols: 8, rows: 7 });
+	expect(savedCard("installed-capacity")).toMatchObject({ cols: 8, rows: 8 });
 	await user.keyboard("{Escape}{Escape}");
 	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 	act(() =>
@@ -3053,16 +3053,16 @@ test("Width from the menu saves the new width once, and Taller and Shorter chang
 	const again = await screen.findByRole("menu");
 	act(() => within(again).getByRole("menuitem", { name: "Taller" }).focus());
 	await user.keyboard("{Enter}");
-	expect(slot).toHaveAttribute("data-rows", "8");
-	await user.keyboard("{Enter}");
 	expect(slot).toHaveAttribute("data-rows", "9");
+	await user.keyboard("{Enter}");
+	expect(slot).toHaveAttribute("data-rows", "10");
 	act(() => within(again).getByRole("menuitem", { name: "Shorter" }).focus());
 	await user.keyboard("{Enter}");
-	expect(slot).toHaveAttribute("data-rows", "8");
+	expect(slot).toHaveAttribute("data-rows", "9");
 	await waitFor(() =>
 		expect(savedCard("installed-capacity")).toMatchObject({
 			cols: 8,
-			rows: 8,
+			rows: 9,
 		}),
 	);
 });
@@ -3670,9 +3670,9 @@ test("Remove says which card went, and Undo puts it back in its place with its i
 				rows,
 			]),
 		).toEqual([
-			["installed-capacity", 6, 7],
+			["installed-capacity", 12, 8],
 			["kept", 4, 9],
-			["capital-cost", 6, 7],
+			["capital-cost", 12, 8],
 		]),
 	);
 	await waitFor(() =>
@@ -4529,7 +4529,7 @@ test("Download SVG of a chart limited to its largest groups says so under the pl
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Capacity by bus, coloured by carrier");
 	await within(chart).findByText(
-		"Sum of p_nom by bus, coloured by carrier · largest 50 of 585",
+		"Sum of p_nom by bus, coloured by carrier · largest 100 of 585",
 	);
 
 	// Act
@@ -4546,7 +4546,7 @@ test("Download SVG of a chart limited to its largest groups says so under the pl
 	);
 	expect(lines).toEqual(
 		expect.arrayContaining([
-			"Generators · Sum of p_nom by bus, coloured by carrier · largest 50 of 585",
+			"Generators · Sum of p_nom by bus, coloured by carrier · largest 100 of 585",
 			"Largest 1 of 13 by carrier",
 		]),
 	);
@@ -6848,7 +6848,7 @@ test("a new table is written on Add once it has a column, sorted by its first fo
 	await pastSavePause();
 	expect(dashboards.state.dashboards[0]?.cards.at(-1)).toMatchObject({
 		kind: "table",
-		cols: 6,
+		cols: 12,
 		rows: 7,
 		title: null,
 		component_type: "Generator",

@@ -163,6 +163,8 @@ window. The weighting still narrows the answer.
 - A division checks only the cells where both sides hold a value, as the engine does.
 - A division inside a reduction refuses only where a branch around that reduction selects
   it. A `where` around a reduction does not remove the cells of the reduction.
+- The branch is judged over the components its own condition lines up on, not over the
+  whole formula's, which the other branch can narrow to none.
 
 Two reads stay wide on purpose:
 
@@ -250,7 +252,8 @@ time.
 For every other pair, a request of two or more keys asks for **key groups**
 (`AggregateGrouping.key_groups`): each value of each key is a group of its own after the
 groups, and the statement answers its figure from the cells of every group it holds. The
-caller ranks each key by those figures. A limit that keeps `other` still leaves the
+caller ranks each key by those figures. A reduction over buckets of a time key takes key
+groups too, and each key group then answers one figure for each bucket. A limit that keeps `other` still leaves the
 reduction to the caller, because `other` holds groups that only the rank decides.
 **`cell_count` carries 1 for this shape**, because one answered row is one group.
 
@@ -329,8 +332,10 @@ option 1 of issue #3013.
 - **A query whose client disconnects stops waiting, and its read never starts.** A read
   that already runs holds its bytes until its thread ends.
 - **The MCP chart tool takes the same path.**
-- **The JSON write runs in a thread outside the reservation.** On the event loop it would
-  stop every other request.
+- **The JSON write runs in the read's thread, under its reservation,** because it holds
+  every number again beside the arrays. On the event loop it would stop every other
+  request. The 150 bytes were measured with no JSON write, so they do not count the
+  write's own bytes.
 
 ## What this part leaves to a later one
 

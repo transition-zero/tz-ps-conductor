@@ -818,11 +818,15 @@ _KEY_GROUP_CASES = [
 
 
 @pytest.mark.parametrize(("text", "is_split_by_sign", "aggregate", "over_time"), _KEY_GROUP_CASES)
+@pytest.mark.parametrize(
+    "bucket_starts", [pytest.param(None, id="whole"), pytest.param((0, 2), id="buckets")]
+)
 def test_each_key_group_answers_what_grouping_by_that_key_alone_answers(
     text: str,
     is_split_by_sign: bool,
     aggregate: str,
     over_time: str,
+    bucket_starts: tuple[int, ...] | None,
     source: ConformanceSource,
     connection: duckdb.DuckDBPyConnection,
 ) -> None:
@@ -847,6 +851,7 @@ def test_each_key_group_answers_what_grouping_by_that_key_alone_answers(
             groups,
             over_time=over_time,
             is_split_by_sign=is_split_by_sign,
+            bucket_starts=bucket_starts,
             key_groups=ranked,
         )
 

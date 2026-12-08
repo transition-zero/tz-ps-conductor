@@ -48,6 +48,7 @@ from tz_ps_models import (
     CustomConstraint,
     DerivedValue,
     DerivedValueResults,
+    DivisionByZeroError,
     ExpressionMode,
     ExtendedFloat,
     FloatArray,
@@ -85,9 +86,7 @@ from tz_ps_models import (
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.snapshot_weightings import (
-    OBJECTIVE_WEIGHTING,
     build_kept_snapshot_weightings,
-    list_declared_weighting_names,
 )
 from tz_ps_models.values import find_unmatched_timestep
 
@@ -981,11 +980,16 @@ class Project:
         created again under its name reuses its version ids, so ``created_at`` tells the two
         networks apart."""
         version_id = record.version.version_id
-        found = self._warehouse.networks.read_expression_aggregate(
-            record.key, plan, version_id=version_id
-        )
-        if found.record.created_at != record.created_at:
-            raise VersionNotFoundError(record.key, version_id)
+        try:
+            found = self._warehouse.networks.read_expression_aggregate(
+                record.key, plan, version_id=version_id
+            )
+        except DivisionByZeroError:
+            # The warehouse refuses a zero divisor before it answers the record it read.
+            read = self._warehouse.networks.get_record(record.key, version_id=version_id)
+            _validate_same_network(record, read)
+            raise
+        _validate_same_network(record, found.record)
         return found
 
     def read_grouped_values(
@@ -1932,7 +1936,8 @@ class Project:
     def _find_sliced_part_year_investment(
         self, record: NetworkRecord, kept: Sequence[int]
     ) -> PartYearInvestment | None:
-        if OBJECTIVE_WEIGHTING not in list_declared_weighting_names(record.framework_name, ()):
+        framework = get_framework_or_fallback(record.framework_name)
+        if framework.money_weighting_name is None or framework.part_year_cost_attribute is None:
             return None
         stored = self._warehouse.networks.get_document(
             record.key, version_id=record.version.version_id
@@ -2320,3 +2325,8 @@ class ProjectFactory:
         return self.warehouse.networks.list_summaries(
             order, search=search, limit=limit, offset=offset
         )
+
+
+def _validate_same_network(planned: NetworkRecord, read: NetworkRecord) -> None:
+    if read.created_at != planned.created_at:
+        raise VersionNotFoundError(planned.key, planned.version.version_id)

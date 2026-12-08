@@ -763,6 +763,8 @@ SCOPED_REFUSALS = [
     "sum(where(Generator.p > 0, sum(1 / Generator.p, over=time), 0))",
     "sum(where(Link.p > 0, sum(1 / Generator.p, over=time), 0))",
     "sum(where(Link.p_nom > 0, sum(1 / Generator.p, over=time), 0))",
+    "sum(where(Link.p > 0, sum(1 / Generator.p, over=time), supply()))",
+    "mean(where(Link.p > 0, sum(1 / Generator.p, over=time), supply()))",
     "sum(1 / min(Generator.p, over=time) + Generator[name in ('g1', 'g3')].p_nom)",
     "sum(where(Generator[carrier = 'gas'].p > 0, "
     "sum(1 / Generator[carrier = 'wind'].p, over=components), 0))",
@@ -777,6 +779,8 @@ SCOPED_REFUSALS = [
   by g0's ``p`` of 0 at the third.
 - A link's branch selects that same sum, because the engine pairs the link named g0 with
   the generator named g0, over time and with a number the link holds alike.
+- A link's branch still selects that sum where the other branch reads both types, so the
+  formula lines up on no component: a branch is judged on its own condition's cells.
 - A filter outside the division does not hide g0's minimum of 0.
 - The branch reads the gas generator and selects the sum over the wind generators at
   timestep 0, where g2's ``p`` of 0 divides. The two sides share no component.

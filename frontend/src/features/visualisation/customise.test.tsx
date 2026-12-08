@@ -713,7 +713,7 @@ test("Show all N changes the request and is saved with the card", async () => {
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Line capacity");
 	await within(chart).findByText(
-		new RegExp(` · largest ${GROUPS_KEPT[6]} of 852$`),
+		new RegExp(` · largest ${GROUPS_KEPT[12]} of 852$`),
 	);
 
 	// Act
@@ -1142,7 +1142,7 @@ test("a failed Show all keeps the way back to the largest groups", async () => {
 	// Act
 	await userEvent.click(
 		within(chart).getByRole("button", {
-			name: `Show the top ${GROUPS_KEPT[6]}`,
+			name: `Show the top ${GROUPS_KEPT[12]}`,
 		}),
 	);
 
@@ -1720,7 +1720,7 @@ test("a chart saved with the retired Others as one bar asks for its largest grou
 	await within(chart).findByRole("img", { name: "Line capacity" });
 	expect(sent("Line.s_nom")).toContainEqual(
 		expect.objectContaining({
-			limits: { component: { count: GROUPS_KEPT[6] } },
+			limits: { component: { count: GROUPS_KEPT[12] } },
 		}),
 	);
 });

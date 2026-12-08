@@ -33,7 +33,6 @@ from tz_ps_models import (
     ImportPhase,
     ImportStatus,
     InvalidObjectKeyError,
-    MethodPrecondition,
     MethodWrites,
     NetworkRef,
     NetworkStatus,
@@ -1000,7 +999,7 @@ class RunMethod(BaseModel):
     name: str
     label: str
     description: OptInDescription = None
-    preconditions: list[MethodPrecondition]
+    preconditions: list[str]
     writes: MethodWrites
     has_objective: bool
     options: list[SolveOption]
@@ -1013,7 +1012,7 @@ class RunMethodPage(BaseModel):
 class NetworkMethod(BaseModel):
     name: str
     is_available: bool
-    reason: MethodPrecondition | None
+    reason: str | None
     detail: str
 
 

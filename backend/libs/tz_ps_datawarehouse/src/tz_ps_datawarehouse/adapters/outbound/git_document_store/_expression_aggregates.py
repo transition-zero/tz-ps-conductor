@@ -6,8 +6,8 @@ row group at a time, so none of a stored number becomes a Python object and the 
 not grow with the network.
 
 Only what the plan reads is bound. A version holds every series of every component, and a
-formula names a few of them, so binding the rest would cost a read that answers one number
-more than the engine's whole grid.
+formula names a few of them, so binding the rest costs a read of every series for one
+number.
 """
 
 from __future__ import annotations
@@ -159,15 +159,14 @@ class _MeasureShape:
     Which components those are stays in the shape table, which the measures view reads."""
     holds_a_total_alone: bool
     """A component holds a measure's total over the horizon and none of its rows over
-    time. The engine repeats that total at every timestep and one aggregate reads no cell,
+    time. A formula repeats that total at every timestep and one aggregate reads no cell,
     so a read of it is refused."""
     repeats_a_timestep: bool
     """A component that holds one bus' rows holds two rows of one timestep, or two totals
-    of a measure that is one number over the horizon. The engine adds those rows and one
+    of a measure that is one number over the horizon. A formula adds those rows and one
     aggregate reads them apart, so the read is refused. Two shapes are not counted here: a
-    component whose ports are added up, because adding them adds a repeated row the way
-    the engine does, and two totals of a measure that varies over time, which neither path
-    reads."""
+    component whose ports are added up, because adding them adds a repeated row too, and
+    two totals of a measure that varies over time, which neither path reads."""
 
 
 def holds_a_measure(plan: AggregatePlan) -> bool:
@@ -297,12 +296,11 @@ def _validate_series_shape(
     That is the one shape a statement cannot answer as a read of the values answers it: a
     read puts each value at the place its index names, so one of the two wins, where a
     statement reads both as cells and adds them, so `read_series_arrays` refuses such a
-    series rather than reading it. The engine's
-    own read of a value query does not: it copies the rows into a handover and puts each
-    value at its index (`read_staged_series`), so it answers a number for this file where
-    this read answers a refusal. Nothing else here is refused, because everything else the
-    engine reads as a gap: a timestep no row names, fewer rows than the document declares,
-    and a row past the horizon, which this count leaves out as that read drops it.
+    series rather than reading it. `read_staged_series` does not: it copies the rows into
+    a handover and puts each value at its index, so it answers a number for this file where
+    this read answers a refusal. Nothing else here is refused, because that reader reads
+    everything else as a gap: a timestep no row names, fewer rows than the document
+    declares, and a row past the horizon, which this count leaves out as that read drops it.
 
     One group per series the formula reads, which is a few thousand groups, and each counts
     its own timesteps in a bitstring. ``count(DISTINCT timestep_index)`` answers the same
@@ -474,9 +472,9 @@ def _read_measure_shape(
 
 
 def _build_in_horizon(plan: AggregatePlan) -> str:
-    """A row whose timestep the horizon does not hold reaches no cell on either path: the
-    engine joins the axis and the statement joins the weights. The bitstring below counts
-    only these, because a timestep past the horizon is outside the range it covers."""
+    """A row whose timestep the horizon does not hold reaches no cell, because the
+    statement joins the weights. The bitstring below counts only these, because a timestep
+    past the horizon is outside the range it covers."""
     first = int(plan.first_timestep)
     return f"timestep_index BETWEEN {first} AND {first + int(plan.timestep_count) - 1}"
 
@@ -508,8 +506,7 @@ def _create_measures_view(
 ) -> None:
     """The rows are read where they sit, so a measure the formula does not name costs
     nothing. A version with no run values, and a formula that names no measure, both get
-    the view with no rows: a formula naming a measure then holds no cell, as the engine's
-    read of it would."""
+    the view with no rows: a formula naming a measure then holds no cell."""
     held = _build_measures_select(plan, run_values, shape)
     connection.execute(f"CREATE TEMP VIEW {MEASURES_TABLE} AS {held}")
 
@@ -517,7 +514,7 @@ def _create_measures_view(
 def _build_measures_select(
     plan: AggregatePlan, run_values: Path | None, shape: _MeasureShape
 ) -> str:
-    """A row holding no number stays in. The engine adds a component's port rows before it
+    """A row holding no number stays in. A formula adds a component's port rows before it
     reads any of them, so a NaN at one port makes that whole cell a gap, and a filter here
     would drop the NaN and leave the other port standing. Each stored leaf drops a gap
     after this, which is the same order."""

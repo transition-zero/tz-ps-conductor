@@ -29,7 +29,11 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { cellControl, OWN_CLICK } from "@/components/data-grid/cell-control";
+import {
+	cellControl,
+	isOpeningClick,
+	OWN_CLICK,
+} from "@/components/data-grid/cell-control";
 import {
 	colIdOf,
 	onCellItself,
@@ -1033,16 +1037,11 @@ export function DataGrid<TRow>({
 				onCellClicked={({ column, data, event }) => {
 					const leaf = leafOf(column.getColId());
 					const click = event as MouseEvent | null | undefined;
-					const target = click?.target;
 					if (
 						!leaf?.openOnClick ||
 						data == null ||
 						click == null ||
-						click.detail > 1 ||
-						click.shiftKey ||
-						click.ctrlKey ||
-						click.metaKey ||
-						(target instanceof Element && target.closest(OWN_CLICK))
+						!isOpeningClick(click)
 					)
 						return;
 					leaf.onOpen?.(data);

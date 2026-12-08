@@ -47,6 +47,12 @@ from tz_ps_expressions._tree import (
     iterate_references,
 )
 from tz_ps_expressions.cell_counts import MAX_EXPRESSION_CELLS, calculate_cell_count
+from tz_ps_expressions.figure_inputs import (
+    REFUSALS,
+    ChangedInputs,
+    FigureInputs,
+    find_figure_inputs,
+)
 from tz_ps_expressions.figures import (
     list_figure_component_types,
     list_framework_figures,
@@ -70,9 +76,11 @@ from tz_ps_expressions.stored_figures import (
     FigureRow,
     OtherRows,
     StoredFigure,
+    build_carried_figures,
     build_figure_key,
     find_stored_figure,
     is_a_figure_key,
+    list_outstanding_figures,
 )
 from tz_ps_expressions.value_source import (
     ValueSource,
@@ -108,8 +116,11 @@ __all__ = [
     "Call",
     "Comparator",
     "Comparison",
+    "ChangedInputs",
+    "REFUSALS",
     "Condition",
     "Expression",
+    "FigureInputs",
     "FigureRow",
     "LogicalNot",
     "LogicalOperation",
@@ -131,14 +142,17 @@ __all__ = [
     "VersionValues",
     "build_constraint_shape",
     "build_derived_shape",
+    "build_carried_figures",
     "build_figure_key",
     "build_parsed_version_values",
     "build_stepped_inputs",
+    "list_outstanding_figures",
     "build_version_values",
     "calculate_cell_count",
     "calculate_hours",
     "find_attribute_facts",
     "find_derived_hours",
+    "find_figure_inputs",
     "find_solved_attribute",
     "find_stored_figure",
     "has_a_measure_read",

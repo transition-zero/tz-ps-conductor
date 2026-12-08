@@ -83,7 +83,7 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound import _document_references
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
-    build_document_with_components,
+    build_document_of_a_components_change,
     build_parent_holdings,
     build_replaced_series,
     holds_changes,
@@ -416,6 +416,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         if all(
             holds_distinct_counts(build_aggregates_path(path, directory.name), self._limits)
             for directory in list_series_directories(path)
+            if StoredSeries(directory, self._limits).list_files()
         ):
             return
         with record_lock_if_present(path) as found:
@@ -924,7 +925,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         components = new.components
         if components is not None:
             validate_components_change(new.key, components, build_parent_holdings(parent))
-            return build_document_with_components(parent, components)
+            return build_document_of_a_components_change(parent, components, content)
         # A series change is an edit, so it clears the last solve as every other edit does.
         cleared = document_without_results(parent)
         if isinstance(content, TimestepsChange):

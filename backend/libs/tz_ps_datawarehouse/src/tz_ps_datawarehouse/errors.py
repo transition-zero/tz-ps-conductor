@@ -35,13 +35,13 @@ class MisindexedValuesError(ValueError):
 
 
 class MisindexedMeasureError(MisindexedValuesError):
-    """Stored measure rows of a shape the engine reads another way: a component that holds
-    a measure's total over the horizon and none of its rows over time, or two rows of one
-    component, bus and timestep that nothing adds up.
+    """Stored measure rows of a shape one aggregate cannot read as a formula means them: a
+    component that holds a measure's total over the horizon and none of its rows over time,
+    or two rows of one component, bus and timestep that nothing adds up.
 
-    The engine's own read adds a component's rows up and pads the timesteps it holds none
-    at, so rows of either shape answer one number there and another through one aggregate.
-    A read refuses them rather than answering either.
+    A formula adds a component's rows up and repeats a total at every timestep, so rows of
+    either shape mean one number there and answer another through one aggregate. A read
+    refuses them rather than answering either.
     """
 
 

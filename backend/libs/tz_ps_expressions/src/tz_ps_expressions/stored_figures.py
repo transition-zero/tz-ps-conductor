@@ -9,6 +9,11 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Any, TypeIs
 
+from tz_ps_models import Figure
+
+from tz_ps_expressions.figure_inputs import REFUSALS, ChangedInputs, find_figure_inputs
+from tz_ps_expressions.figures import list_framework_figures
+
 _FIGURE_PREFIX = "figure:"
 
 
@@ -32,7 +37,9 @@ def find_stored_figure(text: str, *, is_grouped: bool = False) -> StoredFigure |
     """
     try:
         held = json.loads(text)
-    except (TypeError, ValueError):
+    except (TypeError, *REFUSALS):
+        # RecursionError, under RuntimeError, is what the decoder raises for a text of
+        # deeply nested lists. A write reads this answer, so no stored text may fail it.
         return None
     if not isinstance(held, Mapping) or not isinstance(held.get("hash"), str):
         return None
@@ -153,11 +160,78 @@ def _find_other_rows(held: object) -> OtherRows | None:
     return OtherRows(count, float(value))
 
 
+def list_outstanding_figures(
+    metadata: Mapping[str, Any], framework_name: str, *, fills_results: bool
+) -> list[Figure]:
+    """Each figure of the framework that this write must work out.
+
+    Decision 24 of #2801: an entry the metadata already holds under the same definition
+    hash answers its figure, so nothing is worked out and nothing replaces it. A caller
+    reads this before it reads the version's values, because a write with nothing
+    outstanding must read none of them.
+    """
+    return [
+        figure
+        for figure in list_framework_figures(framework_name)
+        if fills_results or not figure.is_result_figure
+        if not _holds_figure_answer(metadata, figure)
+    ]
+
+
+def build_carried_figures(
+    parent_metadata: Mapping[str, Any], framework_name: str, changed: ChangedInputs
+) -> dict[str, str]:
+    """The figure entries of ``parent_metadata`` that ``changed`` cannot have moved, for
+    the document of the change to carry."""
+    carried = {}
+    for figure in list_framework_figures(framework_name):
+        if not _holds_figure_value(parent_metadata, figure):
+            continue
+        inputs = find_figure_inputs(figure, framework_name)
+        if inputs is None or inputs.is_moved_by(changed):
+            continue
+        key = build_figure_key(figure.name)
+        carried[key] = str(parent_metadata[key])
+    return carried
+
+
+def _holds_figure_answer(metadata: Mapping[str, Any], figure: Figure) -> bool:
+    """Whether the metadata already answers the figure, so this write keeps its entry.
+
+    A marker left by a write that could not read the figure's inputs is not an answer: a
+    write that can read them works it out instead of carrying the marker forward.
+    """
+    return _find_held_figure(metadata, figure) is not None
+
+
+def _holds_figure_value(metadata: Mapping[str, Any], figure: Figure) -> bool:
+    """Whether the metadata holds a number for the figure, which a child may carry.
+
+    An entry that holds no number is a refusal of the version that wrote it, such as a
+    reference naming nothing. The child may hold what that version refused, so it works
+    the figure out rather than keeping the refusal for ever.
+    """
+    stored = _find_held_figure(metadata, figure)
+    return stored is not None and stored.value is not None
+
+
+def _find_held_figure(metadata: Mapping[str, Any], figure: Figure) -> StoredFigure | None:
+    held = metadata.get(build_figure_key(figure.name))
+    if not isinstance(held, str):
+        return None
+    stored = find_stored_figure(held, is_grouped=figure.is_grouped)
+    if stored is None or stored.is_fillable:
+        return None
+    return stored if stored.definition_hash == figure.hash_definition() else None
+
+
 __all__ = [
     "FigureRow",
     "OtherRows",
     "StoredFigure",
+    "build_carried_figures",
     "build_figure_key",
     "find_stored_figure",
     "is_a_figure_key",
+    "list_outstanding_figures",
 ]

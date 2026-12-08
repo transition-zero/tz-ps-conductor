@@ -988,6 +988,11 @@
    "is_held": true,
    "value": 0.8261904761904763
   },
+  "mean(where(Link.p > 0, sum(1 / Generator.p, over=time), supply()))": {
+   "end": 30,
+   "position": 29,
+   "refusal": "zero"
+  },
   "mean(where(not Generator.marginal_cost > 0, supply(Generator)))": {
    "is_held": true,
    "value": 4.2
@@ -2227,6 +2232,11 @@
    "refusal": "zero"
   },
   "sum(where(Link.p > 0, sum(1 / Generator.p, over=time), 0))": {
+   "end": 29,
+   "position": 28,
+   "refusal": "zero"
+  },
+  "sum(where(Link.p > 0, sum(1 / Generator.p, over=time), supply()))": {
    "end": 29,
    "position": 28,
    "refusal": "zero"

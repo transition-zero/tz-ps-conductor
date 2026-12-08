@@ -19,12 +19,14 @@ from tz_ps_models.errors import (
 )
 from tz_ps_models.expressions import ConstraintLookup, ValueLookup
 from tz_ps_models.figures import Figure
+from tz_ps_models.framework_guide import FrameworkGuide
 from tz_ps_models.measures import BuiltIn, Measure
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.run_method import MethodPrecondition, RunMethod
+from tz_ps_models.run_warning import RunWarning
 from tz_ps_models.solve_options import SolveOptions
 from tz_ps_models.types import NamedModel
-from tz_ps_models.values import is_series_value
+from tz_ps_models.values import MetadataValue, is_series_value
 from tz_ps_models.view import ViewPreset
 
 if TYPE_CHECKING:
@@ -207,6 +209,11 @@ class Framework(Protocol):
         framework does not check is not met, so a method declaring it is refused."""
         return False
 
+    def list_run_warnings(self, metadata: Mapping[str, MetadataValue]) -> tuple[RunWarning, ...]:
+        """What a run that succeeded reports about its results, read from the metadata its
+        solver wrote."""
+        return ()
+
     @property
     def revision(self) -> str:
         """A digest of everything the framework describes, so a cache keyed on it goes
@@ -288,6 +295,26 @@ class Framework(Protocol):
         return None
 
     @property
+    def is_zero_money_weighting_refused(self) -> bool:
+        """Whether a solve with an objective needs the ``money_weighting_name`` weighting
+        above 0 at every snapshot. Read only where that name is set."""
+        return False
+
+    @property
+    def part_year_cost_attribute(self) -> str | None:
+        """The attribute that holds an investment cost a solve charges for the part of a
+        year the ``money_weighting_name`` weighting sums to, in hours. A slice that leaves
+        less than a year then warns. Read only where ``money_weighting_name`` is set. None
+        where no cost is charged that way."""
+        return None
+
+    @property
+    def has_curve_start_rule(self) -> bool:
+        """Whether a curve's first breakpoint may not be above 0, on a generic component
+        too."""
+        return False
+
+    @property
     def supports_constraints(self) -> bool:
         """Whether a network of this framework may hold custom constraints. A network
         holding any is refused at save while this is False."""
@@ -306,6 +333,12 @@ class Framework(Protocol):
         holds. By default each filter key of ``constraint_vocabulary`` but ``name``, read
         from the field of its own name."""
         return {key: (key,) for key in self.constraint_vocabulary.filter_keys if key != _NAME_KEY}
+
+    @property
+    def location_key(self) -> str | None:
+        """The key that reads where each of a run's values is (the ``bus`` column of
+        ``RUN_VALUES_COLUMNS``), or None where the solver writes no place."""
+        return None
 
     @property
     def measures(self) -> tuple[Measure, ...]:
@@ -334,6 +367,13 @@ class Framework(Protocol):
     def view_presets(self) -> tuple[ViewPreset, ...]:
         """The ready-made panels a view of this framework's networks may add."""
         return ()
+
+    @property
+    def guide(self) -> FrameworkGuide:
+        """Each note is a plain sentence true of this framework at the version it pins, and
+        ``docs_url`` the docs of that version, never of a newer one. A note describes the
+        framework's own models; it never names a Conductor screen, tool or limitation."""
+        return FrameworkGuide()
 
     def find_figure(self, name: str) -> Figure | None:
         return next((figure for figure in self.figures if figure.name == name), None)

@@ -97,7 +97,7 @@ def find_unsupported_value_part(
     This is the shape a query reduces itself, by grouping the components and reducing over
     time. ``find_unsupported_part`` answers the other shape, where the formula states its
     own reduction. A condition stands as a value here, counting 1 where it holds and 0
-    where it does not, as the engine counts one.
+    where it does not.
     """
     if isinstance(expression, Comparison | LogicalOperation | LogicalNot):
         return _find_unsupported_condition(expression, framework)
@@ -126,7 +126,7 @@ def _find_unsupported_operand(node: Expression, framework: Framework) -> Unsuppo
 
 def _find_unsupported_reference(node: Quantity | Selection) -> UnsupportedPart | None:
     """A reference naming one component is compiled: the plan reads its value and every
-    component of the answer shares that one value, as the engine does."""
+    component of the answer shares that one value."""
     if isinstance(node, Selection):
         return _build_part("a selection answers a value only inside a measure", node)
     return None
