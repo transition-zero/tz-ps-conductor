@@ -14,8 +14,18 @@ import { useTypeList } from "@/features/components/use-type-list";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
-import { PanelLeftCloseIcon, PanelLeftIcon, SearchIcon } from "@/ui/icons";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
+import {
+	PanelLeftCloseIcon,
+	PanelLeftIcon,
+	SearchIcon,
+	XIcon,
+} from "@/ui/icons";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@/ui/input-group";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { Skeleton } from "@/ui/skeleton";
 
@@ -109,7 +119,19 @@ export function TypeCardHeader({
 				}}
 				placeholder={t`Filter rows`}
 				aria-label={t`Filter rows`}
+				className="[&::-webkit-search-cancel-button]:hidden"
 			/>
+			{quickFilter !== "" && (
+				<InputGroupAddon align="inline-end">
+					<InputGroupButton
+						size="icon-xs"
+						aria-label={t`Clear filter`}
+						onClick={() => onQuickFilterChange("")}
+					>
+						<XIcon />
+					</InputGroupButton>
+				</InputGroupAddon>
+			)}
 		</InputGroup>
 	);
 	return (
