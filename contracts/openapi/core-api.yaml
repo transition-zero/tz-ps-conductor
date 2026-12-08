@@ -2659,12 +2659,17 @@ components:
 
     CheckedDerivedValue:
       type: object
-      required: [name, problems]
+      required: [name, problems, unit]
       properties:
         name: {type: string}
         problems:
           type: array
           items: {$ref: '#/components/schemas/ConstraintCheckProblem'}
+        unit:
+          type: [string, 'null']
+          description: |
+            The unit a values query of the expression answers; null where none can be
+            worked out.
 
     ConstraintCheckProblem:
       type: object
@@ -6797,8 +6802,9 @@ paths:
       description: |
         Checks each derived value sent against the network's current version, as a
         save would, and answers, per derived value, its errors and warnings with
-        their positions. A save refuses a derived value holding an error and keeps
-        one holding only warnings. Nothing is written.
+        their positions, and the unit a values query of it would answer. A save
+        refuses a derived value holding an error and keeps one holding only
+        warnings. Nothing is written.
       requestBody:
         required: true
         content:

@@ -17,7 +17,11 @@ export function useFormulaCheck(
 	network: Pick<Network, "project" | "name" | "version_id">,
 	expression: string,
 	refusal: (expression: string) => string | undefined,
-): { check: ExpressionCheck; canApply: boolean } {
+): {
+	check: ExpressionCheck;
+	canApply: boolean;
+	unit: string | null | undefined;
+} {
 	const { project, name, version_id: version = null } = network;
 	const [checking, setChecking] = useState(expression);
 	useEffect(() => {
@@ -68,5 +72,7 @@ export function useFormulaCheck(
 		canApply:
 			problems !== undefined &&
 			!problems.some(({ severity }) => severity === "error"),
+		// Undefined until the check of what is typed lands; null where none is worked out.
+		unit: current ? (query.data.derived_values[0]?.unit ?? null) : undefined,
 	};
 }

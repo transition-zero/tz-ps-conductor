@@ -204,8 +204,8 @@ export function CustomisePanel(props: CustomiseProps) {
 	const { t, i18n } = useLingui();
 	const { settings, catalogue, network, readOnly = false, onChange } = props;
 	const solved = network.results_run_id != null;
-	const onApplyFormula = (expression: string, named: string) => {
-		const formula = writtenFormula(expression, named);
+	const onApplyFormula = (expression: string, named: string, unit: string) => {
+		const formula = writtenFormula(expression, named, unit);
 		const choice = formulaChoice(
 			formula,
 			catalogue.descriptions,
@@ -337,7 +337,7 @@ interface CustomiseOptionsProps extends CustomiseProps {
 	tab: CustomiseTab;
 	onTab: (tab: CustomiseTab) => void;
 	// Undefined on an earlier version, whose formula is only read.
-	onApplyFormula?: (expression: string, name: string) => void;
+	onApplyFormula?: (expression: string, name: string, unit: string) => void;
 	refusal: (expression: string) => string | undefined;
 }
 
@@ -362,16 +362,23 @@ function CustomiseOptions({
 	const id = useId();
 	const [writing, setWriting] = useState<string>();
 	const [naming, setNaming] = useState("");
+	const [unitOf, setUnitOf] = useState("");
 	// Each open starts a fresh draft, even a second Write a formula… in a row.
 	const [session, setSession] = useState(0);
 	// Leaving the formula unmounts the focused box, so focus goes back to what opened it:
 	// Edit formula, or the Value list for Write a formula… and for Apply.
 	const opener = useRef(`${id}-value`);
-	const openFormula = (expression: string, from: string, name = "") => {
+	const openFormula = (
+		expression: string,
+		from: string,
+		name = "",
+		unit = "",
+	) => {
 		opener.current = from;
 		setSession((count) => count + 1);
 		setWriting(expression);
 		setNaming(name);
+		setUnitOf(unit);
 	};
 	const closing = useRef(false);
 	const closeFormula = () => {
@@ -552,14 +559,15 @@ function CustomiseOptions({
 				network={network}
 				initial={writing}
 				initialName={naming}
+				initialUnit={unitOf}
 				refusal={refusal}
 				onApply={
 					onApplyFormula &&
-					((expression, name) => {
+					((expression, name, unit) => {
 						opener.current = `${id}-value`;
 						closeFormula();
-						if (expression !== writing || name !== naming)
-							onApplyFormula(expression, name);
+						if (expression !== writing || name !== naming || unit !== unitOf)
+							onApplyFormula(expression, name, unit);
 						setApplied((count) => count + 1);
 					})
 				}
@@ -645,7 +653,15 @@ function CustomiseOptions({
 								className="self-end"
 								id={`${id}-edit`}
 								onClick={() =>
-									openFormula(value.expression, `${id}-edit`, givenName(value))
+									openFormula(
+										value.expression,
+										`${id}-edit`,
+										givenName(value),
+										// A built-in's unit is not a person's, so an edit takes the one worked out.
+										authored(value) || value.id.startsWith("statistic:")
+											? (value.unit ?? "")
+											: "",
+									)
 								}
 							>
 								{readOnly ? t`View formula` : t`Edit formula`}
@@ -885,6 +901,7 @@ export function CustomiseFormula({
 	network,
 	initial,
 	initialName,
+	initialUnit = "",
 	refusal,
 	onApply,
 	onClose,
@@ -895,8 +912,9 @@ export function CustomiseFormula({
 	network: Network;
 	initial: string;
 	initialName: string;
+	initialUnit?: string;
 	refusal: (expression: string) => string | undefined;
-	onApply?: (expression: string, name: string) => void;
+	onApply?: (expression: string, name: string, unit: string) => void;
 	onClose: () => void;
 	onHide: () => void;
 }) {
@@ -932,6 +950,7 @@ export function CustomiseFormula({
 			network={network}
 			initial={initial}
 			initialName={initialName}
+			initialUnit={initialUnit}
 			refusal={refusal}
 			onApply={onApply}
 			onClose={onClose}
@@ -973,6 +992,7 @@ function CustomiseFormulaWrite({
 	network,
 	initial,
 	initialName,
+	initialUnit,
 	refusal,
 	onApply,
 	onClose,
@@ -982,8 +1002,9 @@ function CustomiseFormulaWrite({
 	network: Network;
 	initial: string;
 	initialName: string;
+	initialUnit: string;
 	refusal: (expression: string) => string | undefined;
-	onApply: (expression: string, name: string) => void;
+	onApply: (expression: string, name: string, unit: string) => void;
 	onClose: () => void;
 	box: RefObject<HTMLTextAreaElement | null>;
 	header: ReactNode;
@@ -991,12 +1012,21 @@ function CustomiseFormulaWrite({
 	const { t } = useLingui();
 	const id = useId();
 	const form = useForm({
-		defaultValues: { name: initialName, expression: initial },
-		onSubmit: ({ value }) => onApply(value.expression, value.name.trim()),
+		defaultValues: {
+			name: initialName,
+			expression: initial,
+			unit: initialUnit,
+		},
+		onSubmit: ({ value }) =>
+			onApply(value.expression, value.name.trim(), value.unit.trim()),
 	});
 	const expression = useStore(form.store, (state) => state.values.expression);
 	const preview = useMemo(() => networkPreview(network, "derived"), [network]);
-	const { check, canApply } = useFormulaCheck(network, expression, refusal);
+	const { check, canApply, unit } = useFormulaCheck(
+		network,
+		expression,
+		refusal,
+	);
 	// An unchanged formula keeps the value it opened on, with its name and unit,
 	// unless the place it is written refuses it.
 	const unchanged =
@@ -1047,6 +1077,21 @@ function CustomiseFormulaWrite({
 							/>
 						)}
 					</form.Field>
+					<FloatingField htmlFor={`${id}-unit`} label={t`Unit`} invalid={false}>
+						<form.Field name="unit">
+							{(field) => (
+								<Input
+									id={`${id}-unit`}
+									className="h-11.5 rounded-lg px-3"
+									autoComplete="off"
+									placeholder={unit ?? (unit === null ? t`No unit` : "")}
+									value={field.state.value}
+									onBlur={field.handleBlur}
+									onChange={(event) => field.handleChange(event.target.value)}
+								/>
+							)}
+						</form.Field>
+					</FloatingField>
 				</div>
 			</ScrollArea>
 			<div className="mt-auto flex shrink-0 justify-end gap-2 border-t px-4 py-3">
