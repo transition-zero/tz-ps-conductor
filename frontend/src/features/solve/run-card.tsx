@@ -250,7 +250,7 @@ export function RunCard({
 		return (
 			<section
 				aria-label={t`Run`}
-				className="flex flex-col gap-4 rounded-xl border bg-card px-4 py-16"
+				className="flex flex-col gap-4 rounded-xl border border-transparent bg-card px-4 py-16"
 			>
 				{read.isRefetchError && <RunCardStale />}
 				<Empty className="p-0">

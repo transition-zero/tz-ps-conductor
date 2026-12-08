@@ -468,7 +468,7 @@ export function TableCard({
 			ref={ref}
 			data-slot="table-card"
 			aria-labelledby={titleId}
-			className="@container flex size-full min-w-0 flex-col overflow-hidden rounded-lg border bg-card"
+			className="@container flex size-full min-w-0 flex-col overflow-hidden rounded-lg border border-transparent bg-card"
 		>
 			<header className="flex min-w-0 shrink-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
 				{handle}

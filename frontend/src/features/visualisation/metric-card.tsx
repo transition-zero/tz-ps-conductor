@@ -167,7 +167,7 @@ export function MetricCardFigure({
 			ref={ref}
 			aria-labelledby={id}
 			className={cn(
-				"relative m-0 flex size-full min-w-0 flex-col gap-1 overflow-hidden rounded-lg border bg-card p-5",
+				"relative m-0 flex size-full min-w-0 flex-col gap-1 overflow-hidden rounded-lg border border-transparent bg-card p-5",
 				className,
 			)}
 		>

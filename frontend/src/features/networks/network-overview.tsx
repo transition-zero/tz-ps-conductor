@@ -72,7 +72,7 @@ export function NetworkOverview({
 				<div className="w-full shrink-0 lg:w-96 lg:self-stretch">
 					<aside
 						aria-label={t`Network at a glance`}
-						className="flex flex-col rounded-lg border bg-card p-3 lg:sticky lg:top-4"
+						className="flex flex-col rounded-lg border border-transparent bg-card p-3 lg:sticky lg:top-4"
 					>
 						<NetworkFacts
 							key={`${project}/${name}/${version ?? ""}`}

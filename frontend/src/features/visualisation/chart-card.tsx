@@ -863,7 +863,7 @@ export function ChartCard({
 			data-slot="chart-card"
 			aria-labelledby={titleId}
 			className={cn(
-				"@container flex min-w-0 flex-col rounded-lg border bg-card",
+				"@container flex min-w-0 flex-col rounded-lg border border-transparent bg-card",
 				inGrid && "h-full",
 			)}
 			style={inGrid ? undefined : { minHeight: fullHeight }}

@@ -41,7 +41,7 @@ export function SolvePage({
 			<div className="flex flex-col items-start gap-6 lg:flex-row">
 				<section
 					aria-labelledby="solver-panel-title"
-					className="flex w-full shrink-0 flex-col gap-3 rounded-xl border bg-card px-4 pt-3.5 pb-4 lg:w-100"
+					className="flex w-full shrink-0 flex-col gap-3 rounded-xl border border-transparent bg-card px-4 pt-3.5 pb-4 lg:w-100"
 				>
 					<h2 id="solver-panel-title" className="font-semibold">
 						{t`Solver`}

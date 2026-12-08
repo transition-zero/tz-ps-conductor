@@ -851,7 +851,7 @@ export function DataGrid<TRow>({
 				"overflow-hidden bg-card",
 				!fitRows && "min-h-0 flex-1",
 				sizesToRows && "flex flex-col",
-				framed && "rounded-xl border border-border",
+				framed && "rounded-xl border border-transparent",
 				className,
 			)}
 		>
