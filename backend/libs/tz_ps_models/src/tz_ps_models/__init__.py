@@ -116,6 +116,7 @@ from tz_ps_models.grouped_values import (
     TimeWindow,
     ValueFilter,
     ValueQuery,
+    build_value_query,
 )
 from tz_ps_models.job import (
     FailureReason,
@@ -551,6 +552,7 @@ __all__ = [
     "TimeWindow",
     "ValueFilter",
     "ValueQuery",
+    "build_value_query",
     "RunValueTable",
     "COMPONENT_KEY",
     "COMPONENT_TYPE_KEY",

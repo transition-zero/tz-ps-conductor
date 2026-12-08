@@ -3,13 +3,16 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import overload
+from typing import TYPE_CHECKING, overload
 
 import numpy as np
 import numpy.typing as npt
 
 from tz_ps_models.expressions import FilterOperator
 from tz_ps_models.version import VersionId
+
+if TYPE_CHECKING:
+    from tz_ps_models.view import PanelQuery
 
 TIME_KEY = "time"
 
@@ -91,6 +94,36 @@ class ValueQuery:
     filter: ValueFilter | None = None
     page_conditions: tuple[FilterCondition, ...] = ()
     expressions: tuple[str, ...] = ()
+
+
+def build_value_query(panel: PanelQuery) -> ValueQuery:
+    window = panel.time
+    return ValueQuery(
+        expression=panel.expression,
+        group_by=tuple(panel.group_by),
+        aggregate=panel.aggregate,
+        over_time=panel.over_time,
+        time=TimeWindow()
+        if window is None
+        else TimeWindow(
+            window.offset,
+            window.limit,
+            None if window.bucket_starts is None else tuple(window.bucket_starts),
+        ),
+        limits={key: GroupLimit(held.count, held.other) for key, held in panel.limits.items()},
+        split_by_sign=panel.split_by_sign,
+        filter=None
+        if panel.filter is None
+        else ValueFilter(
+            panel.filter.component_type,
+            panel.filter.match,
+            tuple(
+                FilterCondition(held.key, FilterOperator(held.operator), tuple(held.values))
+                for held in panel.filter.conditions
+            ),
+        ),
+        expressions=tuple(panel.expressions or ()),
+    )
 
 
 @dataclass(frozen=True)
