@@ -475,6 +475,27 @@ def test_a_plain_measure_is_grouped_in_storage_and_not_counted_as_cells(
     _assert_problem(engine, 422, "query-too-large")
 
 
+@pytest.mark.parametrize(("location_key", "other_key"), [("bus", "carrier"), ("carrier", "bus")])
+def test_a_plain_measure_grouped_by_the_framework_s_location_key_goes_to_the_engine(
+    client: TestClient,
+    solved: str,
+    monkeypatch: pytest.MonkeyPatch,
+    location_key: str,
+    other_key: str,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(PyPSAFramework, "location_key", location_key)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
+
+    # Act
+    by_location = _query(client, {"expression": "supply(Generator)", "group_by": [location_key]})
+    by_other = _query(client, {"expression": "supply(Generator)", "group_by": [other_key]})
+
+    # Assert
+    _assert_problem(by_location, 422, "query-too-large")
+    assert by_other.status_code == 200, by_other.text
+
+
 def test_a_scalar_formula_is_worked_out_in_storage_and_not_counted_as_cells(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

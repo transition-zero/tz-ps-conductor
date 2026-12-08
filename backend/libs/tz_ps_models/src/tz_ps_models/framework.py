@@ -334,6 +334,12 @@ class Framework(Protocol):
         return {key: (key,) for key in self.constraint_vocabulary.filter_keys if key != _NAME_KEY}
 
     @property
+    def location_key(self) -> str | None:
+        """The key that reads where each of a run's values is (the ``bus`` column of
+        ``RUN_VALUES_COLUMNS``), or None where the solver writes no place."""
+        return None
+
+    @property
     def measures(self) -> tuple[Measure, ...]:
         """What a solve of this framework's networks computes and stores per component. Its
         solver must compute each one."""

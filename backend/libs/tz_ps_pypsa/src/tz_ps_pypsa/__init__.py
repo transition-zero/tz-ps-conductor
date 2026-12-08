@@ -97,6 +97,10 @@ class PyPSAFramework(Framework):
         return True
 
     @property
+    def location_key(self) -> str:
+        return "bus"
+
+    @property
     def supports_constraints(self) -> bool:
         return True
 
