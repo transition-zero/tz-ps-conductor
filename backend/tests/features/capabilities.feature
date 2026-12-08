@@ -75,12 +75,12 @@ Feature: What this server can do
     And workflow runs are available, because "configured"
     And the workflow runs detail is "This server shows workflow runs, and starts them with the steps that it installs."
 
-  Scenario: A server without the workflow engine says that a run it starts fails
+  Scenario: A server without the workflow engine says that a run it starts waits
     Given a running API against an empty versioned warehouse, with no workflow engine
     When the capabilities are read
     Then the API answers 200
     And workflow runs are not available, because "workflow-engine-not-installed"
-    And the workflow runs detail is "This server installs no workflow engine, so a run that starts here fails. Install the 'tz-ps-workflow' package."
+    And the workflow runs detail is "This server installs no workflow engine, so a run that starts here waits for a server that has one. Install the 'tz-ps-workflow' package."
 
   Scenario: The capabilities are served with an ETag, to be revalidated before reuse
     Given a running API against an empty versioned warehouse
