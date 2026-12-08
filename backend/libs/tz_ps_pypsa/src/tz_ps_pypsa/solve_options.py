@@ -11,6 +11,11 @@ from tz_ps_models import (
 )
 
 HIGHS = "highs"
+HIGHS_LABEL = "HiGHS"
+"""The PyPSA solver replaces this with the name of the HiGHS build the machine installs."""
+
+SOLVER_LABELS = {"gurobi": "Gurobi", "cplex": "CPLEX"}
+"""A client shows a solver this mapping leaves out under its own value."""
 
 SOLVER = "solver"
 ALGORITHM = "algorithm"
@@ -78,6 +83,13 @@ def build_algorithm_choices(offered: Iterable[str]) -> tuple[SolveOptionChoice, 
     )
 
 
+def build_solver_description(highs_label: str) -> str:
+    return (
+        f"{highs_label} comes with Conductor. Another solver is offered only when it is "
+        "installed and licensed."
+    )
+
+
 def build_algorithm_description(offered: Iterable[str]) -> str:
     algorithms = tuple(offered)
     named = [HIGHS_ALGORITHMS[algorithm].listed_as for algorithm in algorithms]
@@ -135,10 +147,7 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             label="Solver",
             value_type=SolveOptionType.STRING,
             default=HIGHS,
-            description=(
-                "HiGHS comes with Conductor. Another solver is offered only when it is "
-                "installed and licensed."
-            ),
+            description=build_solver_description(HIGHS_LABEL),
         ),
         _build_highs_option(
             ALGORITHM,

@@ -351,6 +351,24 @@ def test_the_backend_is_named_tz_highs_when_that_build_is_installed(
     assert label == "TZ-HiGHS"
 
 
+def test_the_backend_description_names_the_installed_highs_build(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(
+        importlib.metadata,
+        "version",
+        _installed_distributions(**{"tz-highspy": "1.0.0+highs1.16.0"}),
+    )
+    declared = Framework.get(FRAMEWORK_NAME).solve_options
+
+    # Act
+    offered = _solver().build_solve_options(declared)
+
+    # Assert
+    assert "Only TZ-HiGHS is accepted." in (offered.get_option("backend").description or "")
+
+
 def test_the_backend_is_named_highs_without_the_tz_build(monkeypatch: pytest.MonkeyPatch) -> None:
     # Arrange
     monkeypatch.setattr(importlib.metadata, "version", _installed_distributions())

@@ -6,7 +6,11 @@ import importlib.util
 
 from tz_ps_calliope import FRAMEWORK_NAME
 from tz_ps_calliope.methods import FIX_OPTIMAL_CAPACITIES
-from tz_ps_calliope.solve_options import BACKEND, DEFAULT_BACKEND
+from tz_ps_calliope.solve_options import (
+    BACKEND,
+    DEFAULT_BACKEND,
+    build_backend_description,
+)
 from tz_ps_models import SolveOptionChoice, SolveOptions
 from tz_ps_ports import (
     MeasuresRequest,
@@ -36,12 +40,13 @@ class CalliopeSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         return _is_calliope_importable()
 
     def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
-        """Calliope's HiGHS backend solves through highspy, so the choice is named for the
-        build this machine has."""
+        """Calliope's HiGHS backend solves through highspy."""
         if declared.find_option(BACKEND) is None:
             return declared
         choice = SolveOptionChoice(value=DEFAULT_BACKEND, label=self._highs_label)
-        return declared.build_with_allowed_values(BACKEND, (choice,))
+        return declared.build_with_allowed_values(
+            BACKEND, (choice,), build_backend_description(self._highs_label)
+        )
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         # Imported here so that discovering the entry point and asking whether the solver

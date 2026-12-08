@@ -8679,8 +8679,8 @@ msgid "Solve time {0}"
 msgstr "Solve time {0}"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Solve with HiGHS or Gurobi"
-msgstr "Solve with HiGHS or Gurobi"
+msgid "Solve with {highs} or Gurobi"
+msgstr "Solve with {highs} or Gurobi"
 
 #: src/features/solve/run-outcome.tsx
 msgid "Solved"

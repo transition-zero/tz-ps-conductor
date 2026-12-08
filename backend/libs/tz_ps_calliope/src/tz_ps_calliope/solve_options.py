@@ -14,8 +14,17 @@ SOLVER_OPTIONS: Final = "solver_options"
 WINDOW: Final = "window"
 HORIZON: Final = "horizon"
 ACCEPTED_BACKENDS: Final = (DEFAULT_BACKEND,)
-BACKEND_CHOICES: Final = (SolveOptionChoice(value=DEFAULT_BACKEND, label="HiGHS"),)
-"""The Calliope solver relabels the choice with the HiGHS build this machine has."""
+HIGHS_LABEL: Final = "HiGHS"
+BACKEND_CHOICES: Final = (SolveOptionChoice(value=DEFAULT_BACKEND, label=HIGHS_LABEL),)
+"""The Calliope solver replaces the label and the description with the name of the HiGHS
+build the machine installs."""
+
+
+def build_backend_description(highs_label: str) -> str:
+    return (
+        f"The backend Calliope builds the optimisation problem on. Only {highs_label} is accepted."
+    )
+
 
 # A closed set: an unknown key fails the run rather than being ignored, so a
 # misspelt option cannot silently solve with the default. ``solver`` and ``solver_io``
@@ -63,8 +72,7 @@ CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
             label="Backend",
             value_type=SolveOptionType.STRING,
             default=DEFAULT_BACKEND,
-            description="The backend Calliope builds the optimisation problem on. Only HiGHS "
-            "is accepted.",
+            description=build_backend_description(HIGHS_LABEL),
             allowed_values=BACKEND_CHOICES,
         ),
         SolveOption(

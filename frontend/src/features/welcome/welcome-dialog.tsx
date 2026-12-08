@@ -358,7 +358,7 @@ function WelcomeStep({
 				}
 			: {
 					icon: <PlayIcon />,
-					title: t`Solve with HiGHS or Gurobi`,
+					title: t`Solve with ${highs} or Gurobi`,
 					text: t`Whichever solvers your Conductor server offers.`,
 				},
 		{

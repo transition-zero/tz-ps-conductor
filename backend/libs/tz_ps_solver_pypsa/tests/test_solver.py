@@ -1495,6 +1495,26 @@ def test_the_installed_build_is_read_once_at_creation(monkeypatch: pytest.Monkey
     assert _find_solver_label(solver, "highs") == "TZ-HiGHS"
 
 
+def test_the_solver_description_names_the_installed_highs_build(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    _install_solvers(monkeypatch, installed=("highs",), licensed=("highs",))
+    monkeypatch.setattr(
+        importlib.metadata,
+        "version",
+        _installed_distributions(**{"tz-highspy": "1.0.0+highs1.16.0"}),
+    )
+    declared = Framework.get(FRAMEWORK_NAME).solve_options
+
+    # Act
+    offered = _solver().build_solve_options(declared)
+
+    # Assert
+    description = offered.get_option("solver").description or ""
+    assert description.startswith("TZ-HiGHS comes with Conductor.")
+
+
 def test_another_solver_is_named_by_the_mapping_the_solver_holds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

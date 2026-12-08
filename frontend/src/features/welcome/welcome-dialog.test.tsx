@@ -1,6 +1,7 @@
 import { onlineManager } from "@tanstack/react-query";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getListFrameworkSolveOptionsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import {
 	act,
@@ -303,6 +304,23 @@ test("the summary shows each choice, and Change goes back to its step", async ()
 	await screen.findByRole("heading", { name: "Connect an AI client" });
 });
 
+test("in the browser, names the solver as the server names its HiGHS build", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkSolveOptionsMockHandler({
+			items: [solverOption("TZ-HiGHS")],
+		}),
+	);
+
+	// Act
+	const { dialog } = await openWelcome();
+
+	// Assert
+	expect(
+		await within(dialog).findByText("Solve with TZ-HiGHS or Gurobi"),
+	).toBeVisible();
+});
+
 test("names the solver as the server names its HiGHS build", async () => {
 	// Arrange
 	inDesktopApp();
@@ -321,9 +339,14 @@ test("names the solver as the server names its HiGHS build", async () => {
 	expect(screen.queryByText("HiGHS")).toBeNull();
 });
 
-test("names the solver HiGHS where the server installs the upstream build", async () => {
+test("names the solver HiGHS where the server offers no PyPSA options", async () => {
 	// Arrange
 	inDesktopApp();
+	server.use(
+		http.get("*/frameworks/pypsa/solve-options", () =>
+			HttpResponse.json({ title: "Not Found", status: 404 }, { status: 404 }),
+		),
+	);
 
 	// Act
 	await openWelcome();

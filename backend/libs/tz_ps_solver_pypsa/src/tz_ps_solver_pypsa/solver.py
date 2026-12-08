@@ -24,8 +24,10 @@ from tz_ps_pypsa.solve_options import (
     HIGHS,
     PYPSA_SOLVE_OPTIONS,
     SOLVER,
+    SOLVER_LABELS,
     build_algorithm_choices,
     build_algorithm_description,
+    build_solver_description,
 )
 from tz_ps_solver_support import highs_build, openblas_core
 
@@ -34,9 +36,6 @@ from tz_ps_solver_pypsa._solve_log import discard_left_scratch_files
 logger = logging.getLogger(__name__)
 
 _GUROBI = "gurobi"
-
-_SOLVER_LABELS = {_GUROBI: "Gurobi", "cplex": "CPLEX"}
-"""A client shows a solver this mapping leaves out under its own value."""
 
 
 def _is_pypsa_importable() -> bool:
@@ -117,7 +116,11 @@ class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         declares no options."""
         narrowed = declared
         if declared.find_option(SOLVER) is not None:
-            narrowed = narrowed.build_with_allowed_values(SOLVER, self._build_solver_choices())
+            narrowed = narrowed.build_with_allowed_values(
+                SOLVER,
+                self._build_solver_choices(),
+                build_solver_description(self._highs_label),
+            )
         if declared.find_option(ALGORITHM) is not None:
             narrowed = narrowed.build_with_allowed_values(
                 ALGORITHM,
@@ -133,7 +136,7 @@ class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         )
 
     def _find_solver_label(self, solver: str) -> str | None:
-        return self._highs_label if solver == HIGHS else _SOLVER_LABELS.get(solver)
+        return self._highs_label if solver == HIGHS else SOLVER_LABELS.get(solver)
 
     def _list_offered_solvers(self) -> tuple[str, ...]:
         if (
