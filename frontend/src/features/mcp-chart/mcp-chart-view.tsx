@@ -1,19 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import { App } from "@modelcontextprotocol/ext-apps";
-import type {
-	ComponentBody,
-	GroupedValues,
-} from "@tz-ps-conductor/sdk/generated/model";
+import type { GroupedValues } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useMemo, useState } from "react";
 import { Chart, type ChartType } from "@/components/chart";
 import { NO_FILTER } from "@/features/visualisation/constants";
 import {
 	type ChartSettings,
 	captionOf,
-	carrierLooks,
 	chartView,
 	type Formula,
 	limitTexts,
+	lookOf,
 	plainAttribute,
 	titleOf,
 } from "@/features/visualisation/utils";
@@ -26,7 +23,13 @@ export interface McpChartData {
 	group_by: string[];
 	values: GroupedValues & { aggregate: ChartSettings["aggregate"] };
 	bucket_labels: string[] | null;
-	carriers: ComponentBody[];
+	/** Absent from a chart an older server answered, which a chat may still hold. */
+	looks?: {
+		key: string;
+		name: string;
+		color: string | null;
+		label: string | null;
+	}[];
 	notes: string[];
 }
 
@@ -82,6 +85,15 @@ function periodOf(data: McpChartData): string[] {
 	return period;
 }
 
+function looksOf({ looks = [] }: McpChartData) {
+	const byKey = new Map<string, Map<string, ReturnType<typeof lookOf>>>();
+	for (const { key, name, color, label } of looks) {
+		const held = byKey.get(key) ?? new Map();
+		byKey.set(key, held.set(name, lookOf(color, label)));
+	}
+	return byKey;
+}
+
 function applyTheme(theme: string | undefined) {
 	const dark =
 		theme === "dark" ||
@@ -122,17 +134,16 @@ export function McpChartView() {
 	const drawn = useMemo(() => {
 		if (data === null) return null;
 		const settings = settingsOf(data);
-		const carriers = carrierLooks(data.carriers);
 		const view = chartView(
 			i18n,
 			data.values,
 			settings,
 			periodOf(data),
-			carriers,
+			looksOf(data),
 		);
 		const title = titleOf(i18n, settings, {
 			descriptions: [],
-			carriers,
+			carriers: new Map(),
 			framework: "",
 			presets: [],
 		});
