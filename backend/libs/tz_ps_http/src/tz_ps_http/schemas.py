@@ -391,7 +391,7 @@ class ConstraintCheckProblem(BaseModel):
 
 
 class QuantityMatchCount(BaseModel):
-    """For a PyPSA capacity, a variable is an extendable component and a constant a fixed
+    """For a capacity, a variable is a component the solve may size and a constant a fixed
     one."""
 
     quantity: str

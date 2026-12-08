@@ -4448,7 +4448,6 @@ def cancel_import(import_id: ImportIdSegment, imports: NetworkImportsDep) -> sch
 # -- exports -----------------------------------------------------------------
 
 OCTET_STREAM_MEDIA_TYPE = "application/octet-stream"
-NETCDF_MEDIA_TYPE = "application/x-netcdf"
 _EXPORT_CHUNK_BYTES = 1024 * 1024
 
 
@@ -4513,12 +4512,8 @@ def cancel_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> sch
     "/exports/{id}/file",
     operation_id="get_export_file",
     responses={
-        200: {
-            "content": {
-                NETCDF_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
-                OCTET_STREAM_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
-            }
-        },
+        # The file format names the extension, and so the type.
+        200: {"content": {"*/*": {"schema": {"type": "string", "format": "binary"}}}},
         **schemas.build_problem_responses(404, 409, 410),
     },
     response_class=StreamingResponse,

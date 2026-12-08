@@ -895,13 +895,13 @@ components:
       properties:
         format:
           type: string
-          description: The format's slug, such as `pypsa-netcdf`. It never changes, so match on it.
+          description: The format's slug. It never changes, so match on it.
         framework:
           type: string
-          description: The framework whose networks the format holds, such as `PyPSA`.
+          description: The framework whose networks the format holds.
         title:
           type: string
-          description: A name a client may show a user, such as `PyPSA NetCDF`.
+          description: A name a client may show a user.
         file_extension:
           type: string
           description: The file extension, with its leading dot, such as `.nc`.
@@ -1317,9 +1317,8 @@ components:
           items: {$ref: '#/components/schemas/GlobalConstraintResult'}
           description: >-
             What the solve made of each of the framework's own constraint
-            components, such as PyPSA's GlobalConstraint, by name; empty where
-            the network holds none. One the solve added no row for is listed
-            as not applied.
+            components, by name; empty where the network holds none. One the
+            solve added no row for is listed as not applied.
 
     ConstraintResult:
       type: object
@@ -2709,15 +2708,15 @@ components:
           type: integer
           description: |
             The components matched that are decision variables of the solve: for a
-            PyPSA capacity, the extendable ones; for a dispatch quantity, every one; for
-            a Calliope variable, each TechNode or transmission Tech holding an index it
+            capacity, the ones the solve may size; for a dispatch quantity, every one;
+            for a variable read by its indices, each component holding an index it
             matches.
         constants:
           type: integer
           description: |
-            The components matched that are fixed numbers: for a PyPSA capacity, the
-            fixed ones; for an input such as `Load.p_set`, every one. Always 0 on
-            Calliope.
+            The components matched that are fixed numbers: for a capacity, the
+            fixed ones; for an input, every one. Always 0 on a framework whose
+            constraints read only variables.
 
     TimestepsSlice:
       type: object
@@ -2847,10 +2846,9 @@ components:
           refused, and the order the keys are written in does not matter.
         * **Port families.** A type with `port_families` also takes, for
           each family whose `input` is true, members: names the family's
-          `pattern` matches in full. PyPSA's members are the family's `name`
-          followed by a port number of 2 or more, such as `bus2` and
-          `efficiency3`; Calliope's are the family's `name` followed by its
-          dimensions in brackets, such as `cost_flow_cap[costs=monetary]`.
+          `pattern` matches in full. The framework decides what follows the
+          family's `name`: a port number, as in `bus2` and `efficiency3`, or
+          dimensions in brackets, as in `cost_flow_cap[costs=monetary]`.
           A member takes what the family's `base` field takes.
         * **`unmapped`** is read-only. An import fills it and a request body
           that names it is refused with 422.
@@ -3215,7 +3213,7 @@ components:
       properties:
         name:
           type: string
-          description: The framework's declared spelling, e.g. `PyPSA`.
+          description: The framework's name, as it declares it.
         version:
           type: [string, 'null']
           description: >-
@@ -3552,8 +3550,8 @@ components:
           type: array
           description: >-
             The families of fields the type grows members of beyond those it
-            declares, e.g. `bus2` on a PyPSA Link or `cost_flow_cap[costs=monetary]`
-            on a Calliope Tech. Empty for a type with no such fields.
+            declares, e.g. `bus2` or `cost_flow_cap[costs=monetary]`. Empty for a
+            type with no such fields.
           items: {$ref: '#/components/schemas/PortFamily'}
         referenced_by:
           type: array
@@ -3701,7 +3699,7 @@ components:
       description: >-
         What a version must hold for a method to run on it, a fixed slug to match on.
         `has_results`: the version holds the results of a run, or a run against it wrote
-        some. Each framework may declare others, such as Calliope's `fixed_capacities`,
+        some. Each framework may declare others, such as `fixed_capacities`,
         where no capacity is left free, and `no_cyclic_storage`, where no storage is
         cyclic.
 
@@ -3812,8 +3810,8 @@ components:
           type: string
           description: >-
             The members as a person reads them, for display only: `bus2, bus3, …`
-            for Link's `bus`, `flow_out[carriers=…, nodes=…]` for a Calliope
-            output, `cost_flow_cap[dimension=label, …]` for a Calliope input,
+            for a numbered port, `flow_out[carriers=…, nodes=…]` for an output
+            with dimensions, `cost_flow_cap[dimension=label, …]` for such an input,
             `none` where the type can hold no member, and `<name>…` from a
             framework that says nothing more. Test a name with `pattern`, never
             with this.
@@ -3825,7 +3823,7 @@ components:
             It reads the same in Python `re` and ECMAScript and is anchored at
             both ends. A name it does not match is not a member. A name it
             matches can still be refused on write by the framework's own rules,
-            such as a Calliope dimension the type may not name.
+            such as a dimension the type may not name.
         base:
           type: string
           description: >-
@@ -4183,7 +4181,7 @@ components:
       type: string
       description: >-
         What a warning is about, a fixed slug to match on, which the run's framework
-        declares. PyPSA's `pf-not-converged`: some timesteps of a power flow did not
+        declares. `pf-not-converged`, where declared: some timesteps of a power flow did not
         converge, which `detail` names, and the version the run wrote names every one in
         its metadata under `pf_not_converged`. `pf_max_error` beside it is the largest
         error of a sub-network at a timestep where that sub-network converged, and is
@@ -4239,7 +4237,7 @@ components:
             What wrote the line. `solver` is the solver's own output. `conductor` marks a
             line Conductor wrote itself: that the attempt restarted after a recovery, or
             how many lines the cap dropped. Any other is the library that wrote the line,
-            as the framework's solver names it, such as `pypsa` or `linopy`.
+            as the framework's solver names it.
         text: {type: string}
 
     RunLogAttempt:
@@ -4311,7 +4309,7 @@ components:
           description: The framework of the file format.
         format:
           type: string
-          description: The file format the import reads, such as `pypsa-netcdf`.
+          description: The slug of the file format the import reads.
         file_name:
           type: string
           description: The name the file was uploaded under, without any directory.
@@ -4427,7 +4425,7 @@ components:
           description: The framework of the file format.
         format:
           type: string
-          description: The file format the export writes, such as `pypsa-netcdf`.
+          description: The slug of the file format the export writes.
         file_name:
           type: string
           description: >-
@@ -4882,7 +4880,7 @@ components:
         framework:
           type: string
           description: >-
-            The framework of the network that a network variable names, such as `pypsa`.
+            The framework of the network that a network variable names.
             Absent for every other variable.
         default:
           $ref: '#/components/schemas/WorkflowValue'
@@ -5475,9 +5473,8 @@ components:
           items: {$ref: '#/components/schemas/GlobalConstraintResult'}
           description: >-
             What the solve made of each of the framework's own constraint
-            components, such as PyPSA's GlobalConstraint, by name; empty where
-            the network holds none. One the solve added no row for is listed
-            as not applied.
+            components, by name; empty where the network holds none. One the
+            solve added no row for is listed as not applied.
 
 paths:
 
@@ -5861,7 +5858,7 @@ paths:
           required: true
           schema: {type: string, minLength: 1}
           description: >-
-            The file format, such as `pypsa-netcdf`: one that `network_files` in
+            The slug of the file format: one that `network_files` in
             `GET /capabilities` lists with `can_import`.
         - name: title
           in: query
@@ -6151,7 +6148,7 @@ paths:
           required: true
           schema: {type: string, minLength: 1}
           description: >-
-            The file format, such as `pypsa-netcdf`: one that `network_files` in
+            The slug of the file format: one that `network_files` in
             `GET /capabilities` lists with `can_export`, for the network's framework.
         - name: version
           in: query
@@ -6249,9 +6246,9 @@ paths:
       summary: Download an export's file.
       description: |
         The file, as an attachment named by the export's `file_name`. The media type
-        follows the file extension: `application/x-netcdf` for `.nc`, and
-        `application/octet-stream` for an extension with no known type. The response
-        streams, so a browser writes the file while it arrives.
+        follows the format's file extension, such as `application/x-netcdf` for `.nc`,
+        and is `application/octet-stream` for an extension with no known type. The
+        response streams, so a browser writes the file while it arrives.
 
         A full download deletes the file, and so does a restart of the server. A
         download that breaks keeps it, so the client can ask again.
@@ -6262,9 +6259,7 @@ paths:
             Content-Disposition:
               schema: {type: string}
           content:
-            application/x-netcdf:
-              schema: {type: string, format: binary}
-            application/octet-stream:
+            '*/*':
               schema: {type: string, format: binary}
         '404':
           description: Export not found (`export-not-found`).
@@ -9326,8 +9321,8 @@ paths:
             count and a curve the framework cannot solve are problems as well. An `If-Match` that is not
             one strong entity-tag is refused here too. A piecewise curve along a
             fraction of a capacity needs that capacity to be a positive number.
-            On PyPSA, that capacity must also be fixed and the curve must reach 1,
-            and no curve may start above 0.
+            A framework may also require that capacity to be fixed, that curve to
+            reach 1, and no curve to start above 0.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
