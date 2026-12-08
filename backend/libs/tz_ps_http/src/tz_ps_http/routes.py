@@ -100,7 +100,6 @@ from tz_ps_models import (
     RunInput,
     SavedStepOutput,
     SeriesAggregate,
-    SeriesIdentity,
     SeriesIndex,
     StepPreview,
     StepRecord,
@@ -221,6 +220,7 @@ from tz_ps_conductor.version_comparison import (
     WeightingSummary,
 )
 from tz_ps_http import schemas
+from tz_ps_http.column_bodies import build_columns_body
 from tz_ps_http.comparisons import RunReading, build_run_comparison
 from tz_ps_http.component_checks import (
     get_held_component,
@@ -3315,20 +3315,7 @@ def get_component_columns(
     # No `immutable` header, although the client names a version: the framework also shapes
     # the body, and its revision moves while the stored version stays.
     response.headers.update(_build_validators(etag))
-    return schemas.ComponentColumns(
-        version_id=columns.version_id,
-        types={
-            section.url_token: schemas.ComponentTypeColumns(
-                name=list(section.names), columns=dict(section.columns), total=section.total
-            )
-            for section in columns.sections
-        },
-        limit=limit,
-        offset=offset,
-        aggregates=(
-            _build_aggregates_body(columns.aggregates, spellings) if request.aggregates else None
-        ),
-    )
+    return build_columns_body(columns, request, spellings)
 
 
 def _build_type_columns(
@@ -3398,26 +3385,6 @@ def _build_columns_etag(record: NetworkRecord, revision: str, request: ColumnsRe
         selection += _build_digest_parts(sorted(columns.attributes))
         selection += _build_digest_parts(sorted(columns.port_patterns))
     return _build_etag(_hash_revisions([_build_version_revision(record), revision, *selection]))
-
-
-_AggregatesBody = dict[str, dict[str, dict[str, dict[str, float | None]]]]
-
-
-def _build_aggregates_body(
-    aggregates: Mapping[SeriesIdentity, Mapping[SeriesAggregate, float | None]],
-    spellings: ComponentTypeSpellings,
-) -> _AggregatesBody:
-    """A series whose component type the framework no longer declares is left out, as the
-    series index leaves it out."""
-    body: _AggregatesBody = {}
-    for identity, found in aggregates.items():
-        declared = spellings.find_declared_type(identity.component_type)
-        if declared is None:
-            continue
-        for aggregate, value in found.items():
-            by_type = body.setdefault(aggregate.value, {}).setdefault(declared.url_token, {})
-            by_type.setdefault(identity.attribute, {})[identity.component_name] = value
-    return body
 
 
 @router.get(

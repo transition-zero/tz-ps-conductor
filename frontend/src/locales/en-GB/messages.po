@@ -781,6 +781,7 @@ msgid "{count, plural, one {# {one}} other {# {other}}}"
 msgstr "{count, plural, one {# {one}} other {# {other}}}"
 
 #: src/features/map/map-page.tsx
+#: src/features/mcp-map/mcp-map-view.tsx
 #: src/features/networks/network-card.tsx
 #: src/features/visualisation/filters.ts
 msgid "{count, plural, one {# bus} other {# buses}}"
@@ -2023,6 +2024,7 @@ msgid "{unchanged, plural, one {# {one} already matches} other {# {other} alread
 msgstr "{unchanged, plural, one {# {one} already matches} other {# {other} already match}}"
 
 #: src/features/map/map-status.tsx
+#: src/features/mcp-map/mcp-map-view.tsx
 msgid "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 msgstr "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 
@@ -6113,6 +6115,7 @@ msgstr "Make a copy…"
 #: src/features/map/map-canvas.tsx
 #: src/features/map/map-controls.tsx
 #: src/features/map/map-pane.tsx
+#: src/features/mcp-map/mcp-map-view.tsx
 #: src/features/shell/network-tabs.tsx
 msgid "Map"
 msgstr "Map"
@@ -9685,6 +9688,10 @@ msgstr "The status could not be refreshed. It shows the last answer."
 msgid "The tool answered no chart data."
 msgstr "The tool answered no chart data."
 
+#: src/features/mcp-map/mcp-map-view.tsx
+msgid "The tool answered no map data."
+msgstr "The tool answered no map data."
+
 #: src/features/statistics/custom-statistic-panel.tsx
 msgid "The value shows after a solve."
 msgstr "The value shows after a solve."
@@ -9815,6 +9822,7 @@ msgid "This deletes {name} and its {networks, plural, one {# network} other {# n
 msgstr "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 
 #: src/features/map/map-status.tsx
+#: src/features/mcp-map/mcp-map-view.tsx
 msgid "This device can't draw the map"
 msgstr "This device can't draw the map"
 
@@ -9856,11 +9864,13 @@ msgid "This network was renamed, so your change was not stored."
 msgstr "This network was renamed, so your change was not stored."
 
 #: src/features/map/map-page.tsx
+#: src/features/mcp-map/mcp-map-view.tsx
 #: src/features/networks/network-card.tsx
 msgid "This network's buses have no coordinates"
 msgstr "This network's buses have no coordinates"
 
 #: src/features/map/map-page.tsx
+#: src/features/mcp-map/mcp-map-view.tsx
 #: src/features/networks/network-card.tsx
 msgid "This network's coordinates are not longitude and latitude"
 msgstr "This network's coordinates are not longitude and latitude"
@@ -10571,6 +10581,10 @@ msgstr "Waiting for output…"
 #: src/features/mcp-chart/mcp-chart-view.tsx
 msgid "Waiting for the chart's data"
 msgstr "Waiting for the chart's data"
+
+#: src/features/mcp-map/mcp-map-view.tsx
+msgid "Waiting for the map's data"
+msgstr "Waiting for the map's data"
 
 #: src/features/solve/solver-log.tsx
 msgid "Waiting for the solver to start."

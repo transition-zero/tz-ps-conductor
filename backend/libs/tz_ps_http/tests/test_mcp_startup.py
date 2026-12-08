@@ -18,6 +18,7 @@ from tz_ps_http.app import build_app
 from tz_ps_http.mcp import config as mcp_settings
 from tz_ps_http.mcp import find_mcp_own_address, is_mcp_on_its_own_port, is_mcp_served
 from tz_ps_http.mcp.chart_tools import CHART_VIEW_URI
+from tz_ps_http.mcp.map_tools import build_map_view_uri
 
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
@@ -137,7 +138,7 @@ def test_mcp_on_its_own_port_answers_there_and_stays_off_the_api(
     assert not _is_listening(port)
 
 
-def test_mcp_on_its_own_port_holds_the_chart_view_the_app_was_given(
+def test_mcp_on_its_own_port_holds_the_views_the_app_was_given(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Arrange
@@ -148,19 +149,25 @@ def test_mcp_on_its_own_port_holds_the_chart_view_the_app_was_given(
     clear_dependencies()
     port = _free_port()
     view = "<!doctype html><title>view</title>"
-    app = build_app(mcp_own_address=("127.0.0.1", port), chart_view=view)
+    map_view = "<!doctype html><title>map</title>"
+    app = build_app(mcp_own_address=("127.0.0.1", port), chart_view=view, map_view=map_view)
 
     async def read() -> Any:
         async with Client(f"http://127.0.0.1:{port}/api/mcp") as client:
-            return (await client.read_resource(CHART_VIEW_URI)).contents
+            return [
+                (await client.read_resource(uri)).contents
+                for uri in (CHART_VIEW_URI, build_map_view_uri(map_view))
+            ]
 
     # Act
     with TestClient(app, base_url="http://127.0.0.1:8080"):
-        (held,) = anyio.run(read)
+        (held,), (held_map,) = anyio.run(read)
 
     # Assert
     assert isinstance(held, TextResourceContents)
     assert held.text == view
+    assert isinstance(held_map, TextResourceContents)
+    assert held_map.text == map_view
 
 
 def test_mcp_on_its_own_port_stops_when_the_server_fails_after_start_up(

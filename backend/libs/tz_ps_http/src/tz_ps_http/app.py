@@ -993,7 +993,9 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         if _app.state.mcp_own_address is not None:
             try:
                 listener = await start_mcp_listener(
-                    *_app.state.mcp_own_address, chart_view=_app.state.mcp_chart_view
+                    *_app.state.mcp_own_address,
+                    chart_view=_app.state.mcp_chart_view,
+                    map_view=_app.state.mcp_map_view,
                 )
             except (InvalidConfigError, McpListenerError, OSError) as exc:
                 _app.state.mcp_failure = str(exc)
@@ -1061,6 +1063,7 @@ def build_app(
     mcp: McpSettings | None = None,
     mcp_own_address: tuple[str, int] | None = None,
     chart_view: str | None = None,
+    map_view: str | None = None,
     cross_site: CrossSitePolicy | None = None,
 ) -> FastAPI:
     """Takes ``allowed_origins`` and ``cross_site`` rather than reading config: the
@@ -1069,8 +1072,8 @@ def build_app(
     them from the config when ``mcp`` is absent. ``mcp_own_address`` serves MCP on a
     listener of its own, opened by the lifespan, and leaves its routes off this app, so
     publishing the API's port does not publish MCP. ``chart_view`` is the HTML of the view
-    show_chart binds, on either of the two; given beside ``mcp``, it takes the place of
-    those settings' own."""
+    show_chart binds, and ``map_view`` of the view show_map binds, on either of the two;
+    given beside ``mcp``, each takes the place of those settings' own."""
     app = FastAPI(
         title="TransitionZero Open Core API",
         version=get_release().version,
@@ -1110,15 +1113,18 @@ def build_app(
     app.state.mcp_failure = None
     if mcp is not None:
         settings = mcp if chart_view is None else replace(mcp, chart_view=chart_view)
+        if map_view is not None:
+            settings = replace(settings, map_view=map_view)
     elif serves_mcp:
         try:
-            settings = build_mcp_settings(chart_view)
+            settings = build_mcp_settings(chart_view, map_view)
         except (InvalidConfigError, OSError) as exc:
             app.state.mcp_failure = str(exc)
     app.state.serves_mcp = settings is not None or mcp_own_address is not None
     app.state.mcp_own_address = mcp_own_address
     app.state.mcp_own_port = None
     app.state.mcp_chart_view = chart_view
+    app.state.mcp_map_view = map_view
     if settings is not None:
         _add_mcp(app, settings)
     return app

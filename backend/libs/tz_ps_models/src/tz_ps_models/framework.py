@@ -21,6 +21,7 @@ from tz_ps_models.expressions import ConstraintLookup, ValueLookup
 from tz_ps_models.figures import Figure
 from tz_ps_models.framework_guide import FrameworkGuide
 from tz_ps_models.measures import BuiltIn, Measure
+from tz_ps_models.network_map import NetworkMap
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.run_method import MethodPrecondition, RunMethod
 from tz_ps_models.run_warning import RunWarning
@@ -367,6 +368,12 @@ class Framework(Protocol):
     def view_presets(self) -> tuple[ViewPreset, ...]:
         """The ready-made panels a view of this framework's networks may add."""
         return ()
+
+    @property
+    def network_map(self) -> NetworkMap | None:
+        """What a map of this framework's networks reads, or None for a framework whose
+        networks no map draws."""
+        return None
 
     @property
     def guide(self) -> FrameworkGuide:
