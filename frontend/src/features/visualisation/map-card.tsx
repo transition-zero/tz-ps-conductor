@@ -55,7 +55,6 @@ import {
 	scaled,
 	scaleOf,
 	valueName,
-	viewReadsResults,
 } from "@/features/visualisation/map-views";
 import type {
 	BranchView,
@@ -75,6 +74,7 @@ import {
 	typesRead,
 } from "@/features/visualisation/utils";
 import { useDarkMode } from "@/hooks/use-dark-mode";
+import { useDebounced } from "@/hooks/use-debounced";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -152,6 +152,20 @@ const at = (series: readonly (number | null)[] | undefined, step: number) =>
 		: series.length === 1
 			? series[0]
 			: series[step];
+
+function highest(
+	keys: Iterable<string>,
+	values: Map<string, (number | null)[]>,
+	step: number,
+): [string, number] | undefined {
+	let top: [string, number] | undefined;
+	for (const key of keys) {
+		const value = at(values.get(key), step);
+		if (value != null && (top === undefined || value > top[1]))
+			top = [key, value];
+	}
+	return top;
+}
 
 function layerData(
 	layer: Layer,
@@ -290,11 +304,7 @@ export function MapCard({
 		setMounted({ key: pageKey, store });
 	}
 	const shownWindow = useStore(store, (state) => state.window);
-	const [asked, setAsked] = useState(shownWindow);
-	useEffect(() => {
-		const pause = setTimeout(() => setAsked(shownWindow), ZOOM_PAUSE);
-		return () => clearTimeout(pause);
-	}, [shownWindow]);
+	const asked = useDebounced(shownWindow, ZOOM_PAUSE);
 
 	const varies = useCallback(
 		(expression: string) =>
@@ -319,7 +329,7 @@ export function MapCard({
 					reads: layerReads(layer, value, card.buses, varies, typeOf),
 					results:
 						"view" in value
-							? viewReadsResults(value.view)
+							? !MAP_VIEWS[value.view].input
 							: readsResults(value.formula.expression, catalogue.descriptions),
 				};
 	const layers = {
@@ -566,10 +576,8 @@ export function MapCard({
 		return key.startsWith("line ") ? t`line ${name}` : t`link ${name}`;
 	};
 	let busiest: { key: string; text: string } | undefined;
-	if (loadingView && branchData?.plays && results?.branches) {
-		let top: [string, number] | undefined;
-		for (const entry of results.branches.values)
-			if (top === undefined || entry[1] > top[1]) top = entry;
+	if (loadingView && branchData?.plays) {
+		const top = highest(branchData.values.keys(), branchData.values, shownStep);
 		if (top) {
 			const branch = branchNoun(top[0]);
 			const value = formatted(branchData, top[0], top[1]);
@@ -1269,6 +1277,10 @@ function MapCardTooltip({
 			const rating = branches.ratings.get(key);
 			const flow = at(branches.flows?.get(key), step);
 			const ends = network?.endsOf.get(key) ?? [];
+			const limit =
+				type === "link" && flow != null && flow < 0
+					? at(branches.backward.get(key), step)
+					: at(branches.limits.get(key), step);
 			if (rating === 0) {
 				rows.push(
 					[valueLabel(branches), t`No capacity`],
@@ -1277,13 +1289,8 @@ function MapCardTooltip({
 				note = t`The solve gave it no capacity, so it carries nothing and has no loading.`;
 			} else if (value != null) {
 				rows.push([valueLabel(branches), formatted(branches, key, value)]);
-			} else if (flowView && rating != null && rating > 0) {
-				const limit =
-					type === "link" && flow != null && flow < 0
-						? at(branches.backward.get(key), step)
-						: at(branches.limits.get(key), step);
-				if (limit == null)
-					rows.push([valueLabel(branches), t`No usable capacity at this step`]);
+			} else if (flowView && rating != null && rating > 0 && limit == null) {
+				rows.push([valueLabel(branches), t`No usable capacity at this step`]);
 			}
 			if (flowView && flow != null && rating !== 0) {
 				rows.push([
@@ -1292,10 +1299,6 @@ function MapCardTooltip({
 				]);
 				const [from = "", to = ""] = flow >= 0 ? ends : [ends[1], ends[0]];
 				if (flow !== 0) rows.push([t`Direction`, `${from} → ${to}`]);
-				const limit =
-					type === "link" && flow < 0
-						? at(branches.backward.get(key), step)
-						: at(branches.limits.get(key), step);
 				if (limit != null)
 					rows.push([t`Limit`, t`${number(Math.abs(limit), 0)} MW`]);
 				const length = network?.branchOf.get(key)?.length;
@@ -1331,15 +1334,15 @@ function MapCardTooltip({
 		} else if (held.length > 0 && branches.merge === "total") {
 			rows.push([t`Total`, formatted(branches, "line ", totalOf(""))]);
 		} else {
-			const top = held.reduce<(typeof held)[number] | undefined>(
-				(most, each) =>
-					most === undefined || each.value > most.value ? each : most,
-				undefined,
+			const top = highest(
+				held.map(({ key }) => key),
+				branches.values,
+				step,
 			);
 			if (top)
 				rows.push([
 					t`Busiest`,
-					t`${branchName(top.key)} at ${formatted(branches, top.key, top.value)}`,
+					t`${branchName(top[0])} at ${formatted(branches, top[0], top[1])}`,
 				]);
 		}
 		if (flowView && held.length > 0) {
@@ -1357,40 +1360,31 @@ function MapCardTooltip({
 				rows.push([t`Direction`, ways.size === 1 ? t`One way` : t`Both ways`]);
 		}
 		note = t`Zoom in to see each line.`;
-	} else if ((layer === "buses" || layer === "bus-dots") && buses) {
-		// A spot holding several buses shows the one whose value colours it.
-		let top: [string, number] | undefined;
-		for (const each of hover.names) {
-			const value = at(buses.values.get(each), step);
-			if (value != null && (top === undefined || value > top[1]))
-				top = [each, value];
-		}
-		if (top) {
+	} else if (
+		(layer === "buses" || layer === "bus-dots" || layer === "bubbles") &&
+		buses
+	) {
+		// A spot or bubble holding several buses shows the one whose value colours it.
+		const top = highest(hover.names, buses.values, step);
+		const token = TYPE_TOKENS[busesType ?? ""];
+		if (layer === "bubbles") {
+			heading = t`${plural(hover.names.length, { one: "# bus", other: "# buses" })}`;
+			if (top)
+				rows.push([
+					t`Highest`,
+					t`${top[0]} at ${formatted(buses, top[0], top[1])}`,
+				]);
+			note = t`Zoom in to see each bus.`;
+		} else if (top) {
 			heading = top[0];
 			rows.push([valueLabel(buses), formatted(buses, top[0], top[1])]);
+			if (token && network) {
+				const count = network.ports[token].filter(({ buses: held }) =>
+					held.includes(heading),
+				).length;
+				rows.push([typeLabel(token), i18n.number(count)]);
+			}
 		}
-		const token = TYPE_TOKENS[busesType ?? ""];
-		if (top && token && network) {
-			const count = network.ports[token].filter(({ buses: held }) =>
-				held.includes(heading),
-			).length;
-			rows.push([typeLabel(token), i18n.number(count)]);
-		}
-	} else if (layer === "bubbles" && buses) {
-		const { names } = hover;
-		heading = t`${plural(names.length, { one: "# bus", other: "# buses" })}`;
-		let top: [string, number] | undefined;
-		for (const each of names) {
-			const value = at(buses.values.get(each), step);
-			if (value != null && (top === undefined || value > top[1]))
-				top = [each, value];
-		}
-		if (top)
-			rows.push([
-				t`Highest`,
-				t`${top[0]} at ${formatted(buses, top[0], top[1])}`,
-			]);
-		note = t`Zoom in to see each bus.`;
 	}
 	const drawsIt =
 		layer === "branch-hits" || layer === "link-hits" || layer === "merged-hits"

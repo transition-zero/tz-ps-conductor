@@ -20,7 +20,7 @@ import {
 	mapTitle,
 	valueKey,
 	viewName,
-	viewReadsResults,
+	viewPlays,
 } from "@/features/visualisation/map-views";
 import {
 	BRANCH_VIEWS,
@@ -110,9 +110,9 @@ export function MapSettings({
 		},
 		result: true,
 		types: [],
-		shape: { components: true, time: MAP_VIEWS[view].plays !== "no" },
+		shape: { components: true, time: viewPlays(view) },
 		...(!solved &&
-			viewReadsResults(view) && {
+			!MAP_VIEWS[view].input && {
 				refused: t`Reads results; solve this version first`,
 			}),
 	});
