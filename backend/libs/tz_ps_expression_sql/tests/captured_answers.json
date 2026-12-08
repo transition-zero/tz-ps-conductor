@@ -173,6 +173,10 @@
    "is_held": true,
    "value": 30.0
   },
+  "max(Link.p + (sum(supply(), over=time) + Generator.marginal_cost))": {
+   "is_held": true,
+   "value": 109.0
+  },
   "max(capacity_factor(Generator))": {
    "is_held": true,
    "value": 0.18
@@ -1178,6 +1182,10 @@
    "is_held": true,
    "value": 20.0
   },
+  "min(Link.p + (sum(supply(), over=time) + Generator.marginal_cost))": {
+   "is_held": true,
+   "value": 106.0
+  },
   "min(Link.p / Generator.p_nom)": {
    "is_held": true,
    "value": 0.025
@@ -1617,6 +1625,10 @@
    "end": 73,
    "position": 72,
    "refusal": "zero"
+  },
+  "sum(Link.p + (sum(supply(), over=time) + Generator.marginal_cost))": {
+   "is_held": true,
+   "value": 755.0
   },
   "sum(abs(((0.5 - Generator.p_max_pu) + supply(Generator[carrier = 'wind']))))": {
    "refusal": "check"

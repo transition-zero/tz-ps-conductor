@@ -609,11 +609,15 @@ MIXED_KEY_FORMULAS = [
     "sum(Generator.p_nom - Link.p_nom)",
     "sum(where(supply() > 0, Generator.p_nom - Link.p_nom))",
     "sum(where(Generator.p_nom > 0, supply() - Link.p_nom))",
+    "sum(Link.p + (sum(supply(), over=time) + Generator.marginal_cost))",
+    "max(Link.p + (sum(supply(), over=time) + Generator.marginal_cost))",
+    "min(Link.p + (sum(supply(), over=time) + Generator.marginal_cost))",
 ]
 """The engine reads each operation's key from its two sides alone, so one formula can pair
 by the type and the name together and then by the name alone. ``supply()`` holds two types
 and pairs by both, which leaves generators; the generators then pair with the links by
-name."""
+name. A reduction over time keeps the generator ``g0``'s supply, 54, not the link
+``g0``'s, 26."""
 
 
 @pytest.mark.parametrize("text", MIXED_KEY_FORMULAS)

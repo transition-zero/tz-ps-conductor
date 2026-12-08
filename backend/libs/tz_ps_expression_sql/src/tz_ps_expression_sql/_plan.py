@@ -1069,7 +1069,7 @@ class _Walk:
         whole version. The conditions a ``where`` inside it states leave out its own cells
         alone, so they travel with it and not with the formula around it."""
         value = node.arguments[0]
-        inner = _build_alignment(value, self.facts, self.axes)
+        inner = self._build_inner_alignment(value, node)
         built, conditions = self._build_inside(value, inner, node)
         self._validate_reduced_sum(node, built)
         reduction = _Reduction(
@@ -1081,6 +1081,15 @@ class _Walk:
         return self._add_reduced(
             reduction, inner, built, self._build_reduced_once(reduction, built)
         )
+
+    def _build_inner_alignment(self, value: Expression, node: Call | None) -> _Alignment:
+        """A reduction that keeps the component axis keeps the type in force, so a measure
+        with no selection reads only that type's rows, as the engine did."""
+        inner = _build_alignment(value, self.facts, self.axes)
+        if self.component_type is None or COMPONENTS in _list_removed_axes(node):
+            return inner
+        kept = [key for key in inner.components if key.component_type == self.component_type]
+        return _Alignment(kept, inner.has_components) if kept else inner
 
     def _build_reduced_once(self, reduction: _Reduction, built: _Built) -> str | None:
         """What each cell of this reduction charges once. A reduction that removes the time
@@ -1157,7 +1166,8 @@ class _Walk:
             self.component_type,
             self.is_in_reduction,
         )
-        self.component_type = None
+        if COMPONENTS in _list_removed_axes(node):
+            self.component_type = None
         self.components = inner.components
         self.has_components = inner.has_components
         self.conditions, self.in_force_floor = [], len(self.in_force)
@@ -1291,7 +1301,7 @@ class _Walk:
         """One measure added up over the horizon, a component that holds no number of it a
         gap."""
         call = _build_measure_call(name, selection, node)
-        inner = _build_alignment(call, self.facts, self.axes)
+        inner = self._build_inner_alignment(call, None)
         built, conditions = self._build_inside(call, inner)
         return self._add_reduced(
             _Reduction(MEASURE_TOTAL, TIME, built.sql, conditions), inner, built
