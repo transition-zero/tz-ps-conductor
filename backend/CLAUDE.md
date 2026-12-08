@@ -240,8 +240,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 
 - **import-linter holds the boundaries** (`[tool.importlinter]` in `pyproject.toml`). The
   `layers` contract is the architecture, and each `forbidden` contract's comment says what
-  it protects. A new package needs a row in the layers contract and a place in each
-  hand-kept list; `tests/test_import_contracts.py` names what is missing.
+  it protects. A new package that is no framework's needs a row in the layers contract;
+  `make member-lists` writes the other lists.
 - **A contract lives with the package that owns the concept,** and is reached by
   depending on that package, never by re-export through a consumer. The storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `RunStore`) live in `tz_ps_datawarehouse`
