@@ -861,6 +861,24 @@ test("a treemap paints a tile for a share of half a percent", () => {
 	expect((gas?.width ?? 0) * (gas?.height ?? 0)).toBeGreaterThan(0);
 });
 
+test("a treemap draws a sliver whose float error would put it past the plot's edge", () => {
+	// Act: at 600px wide, the last tile's row lands a hair outside the plot.
+	const { container } = renderPanel({
+		type: "treemap",
+		positions: { kind: "groups", names: [""] },
+		entries: [1000, 400, 250, 120, 60, 30, 13, 7, 3, 0.01].map(
+			(value, index) => ({
+				...WIND,
+				label: `Unit ${index}`,
+				values: [value],
+			}),
+		),
+	});
+
+	// Assert
+	expect(rectsOf(container, WIND.colour)).toHaveLength(10);
+});
+
 test("a treemap's tile shows its name and share, its share alone, or nothing, by what fits", () => {
 	// Act: Wind fills the left of the plot; the rest share a column 60px wide.
 	renderPanel({

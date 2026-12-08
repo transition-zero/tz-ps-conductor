@@ -51,7 +51,6 @@ from tz_ps_expressions._tree import (
 
 _NAME_KEY = "name"
 _WHERE = "where"
-_RESULT_SUFFIX = "_opt"
 _WEIGHTED = frozenset({"sum", "mean", "count"})
 """The functions that count the hours each timestep stands for when they collapse time."""
 
@@ -671,11 +670,14 @@ def _build_result_error(
     lookup: ExpressionLookup, component_type: str, attribute: str, where: tuple[int, int]
 ) -> ConstraintCheckError:
     name = f"{component_type}.{attribute}"
-    if attribute.endswith(_RESULT_SUFFIX):
-        stem = attribute.removesuffix(_RESULT_SUFFIX)
-        variable = lookup.find_attribute(component_type, stem)
+    result = lookup.find_attribute(component_type, attribute)
+    paired = None if result is None else result.paired_input
+    if paired is not None:
+        variable = lookup.find_attribute(component_type, paired)
         if variable is not None and variable.kind is AttributeKind.VARIABLE:
-            return _build_error("result_of", *where, name=name, variable=f"{component_type}.{stem}")
+            return _build_error(
+                "result_of", *where, name=name, variable=f"{component_type}.{paired}"
+            )
     return _build_error("result", *where, name=name)
 
 

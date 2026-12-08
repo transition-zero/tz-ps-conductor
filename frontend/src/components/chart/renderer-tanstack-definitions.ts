@@ -27,6 +27,7 @@ import { pie, polar, radialArc } from "@tanstack/charts/polar";
 import { scaleBand } from "@tanstack/charts/scales/band";
 import { scaleLinear } from "@tanstack/charts/scales/linear";
 import { scalePoint } from "@tanstack/charts/scales/point";
+import { type HierarchyRectangularNode, treemapSquarify } from "d3-hierarchy";
 import { m4Positions, seriesValues } from "@/components/chart/m4";
 import { finiteSum } from "@/components/chart/range";
 import { entryId } from "@/components/chart/store";
@@ -871,6 +872,28 @@ export function pieDefinition(input: PanelInput) {
 	});
 }
 
+const squarify = treemapSquarify.ratio((1 + Math.sqrt(5)) / 2);
+const within = (value: number, low: number, high: number) =>
+	Math.min(high, Math.max(low, value));
+
+// d3 places a row's last tile by summing, not at the edge, so float error can put it a
+// hair outside its parent, and the library throws on any tile outside the plot.
+function squarifyWithin<T>(
+	node: HierarchyRectangularNode<T>,
+	x0: number,
+	y0: number,
+	x1: number,
+	y1: number,
+) {
+	squarify(node, x0, y0, x1, y1);
+	for (const child of node.children ?? []) {
+		child.x0 = within(child.x0, x0, x1);
+		child.x1 = within(child.x1, x0, x1);
+		child.y0 = within(child.y0, y0, y1);
+		child.y1 = within(child.y1, y0, y1);
+	}
+}
+
 export function treemapDefinition(input: PanelInput) {
 	const tiles = shareTotals(input).sort((a, b) => b.value - a.value);
 	return defineChart({
@@ -882,6 +905,7 @@ export function treemapDefinition(input: PanelInput) {
 						treemap(tiles, {
 							path: (tile) => `all/${tile.key}`,
 							value: "value",
+							method: squarifyWithin,
 							fill: (node) => node.data?.colour ?? "",
 							// The library's inset: wider gaps paint a small share's narrow tile empty.
 							inset: 0.75,

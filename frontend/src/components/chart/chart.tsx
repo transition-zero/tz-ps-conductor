@@ -476,7 +476,7 @@ function ChartLayout({
 				<ChartLegend
 					entries={legendEntries}
 					pie
-					maxHeight={whole ? undefined : (panel.height ?? HEIGHT)}
+					maxHeight={panel.height ?? HEIGHT}
 					dashes={false}
 					whole={whole}
 				/>
