@@ -316,6 +316,7 @@ export * from './seriesWriteTitleParameter.ts';
 export * from './snapshotWeightings.ts';
 export * from './snapshotWeightingsComparison.ts';
 export * from './solveOption.ts';
+export * from './solveOptionChoice.ts';
 export * from './solveOptionCondition.ts';
 export * from './solveOptionGroup.ts';
 export * from './solveOptionPage.ts';

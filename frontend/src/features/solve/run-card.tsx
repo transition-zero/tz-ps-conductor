@@ -8,14 +8,15 @@ import { ReadFailed } from "@/features/networks/read-failed";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
-import { useOptionValueLabel } from "@/features/runs/use-option-value-label";
 import { useRunMethod } from "@/features/runs/use-run-method";
 import type { useRunNextStep } from "@/features/runs/use-run-next-step";
 import {
+	findSolverOption,
 	fullNumber,
 	isInFlight,
 	isPartlyConverged,
 	shortId,
+	valueLabelOf,
 } from "@/features/runs/utils";
 import { tabLinks } from "@/features/shell/tab-links";
 import { CopyButton } from "@/features/solve/copy-button";
@@ -83,12 +84,12 @@ function RunCardOptions({
 }) {
 	const { t, i18n } = useLingui();
 	const method = useRunMethod(run, project, name);
-	const valueLabel = useOptionValueLabel();
-	const solver = method?.options.find((option) => option.name === "solver");
-	const solverValue = run.solve_params.solver ?? solver?.default;
+	const solver = findSolverOption(method?.options ?? []);
+	const solverValue =
+		solver && (run.solve_params[solver.name] ?? solver.default);
 	const namesSolver = solver !== undefined && solverValue != null;
 	const chosen = Object.entries(run.solve_params).filter(
-		([key]) => !namesSolver || key !== "solver",
+		([key]) => !namesSolver || key !== solver?.name,
 	);
 	return (
 		<div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
@@ -96,7 +97,7 @@ function RunCardOptions({
 			{namesSolver && (
 				<>
 					<span aria-hidden>·</span>
-					<span>{valueLabel(String(solverValue))}</span>
+					<span>{valueLabelOf(solver, String(solverValue))}</span>
 				</>
 			)}
 			<span aria-hidden>·</span>
