@@ -63,9 +63,11 @@ export function SeriesCard({
 					style={reading === null ? undefined : { minHeight: held }}
 				>
 					{reading !== null ? (
-						<p className="m-0 mt-0.5 flex flex-wrap items-center gap-x-3 text-xs">
-							<span className="text-foreground-secondary">{reading.title}</span>
-							<span className="break-all tabular-nums">
+						<p className="m-0 mt-0.5 flex items-center gap-3 text-xs">
+							<span className="min-w-0 truncate text-foreground-secondary">
+								{reading.title}
+							</span>
+							<span className="shrink-0 whitespace-nowrap tabular-nums">
 								{reading.value === undefined
 									? "—"
 									: (format?.(reading.value) ??
