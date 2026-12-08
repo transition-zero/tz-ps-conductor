@@ -9,7 +9,13 @@ import tz_ps_pypsa  # noqa: F401  # registers the framework whose measures this 
 from tz_ps_datawarehouse.held_expressions import build_held_rows
 from tz_ps_expression_sql import AggregatePlan, build_aggregate_plan
 from tz_ps_expressions import build_version_values, parse_derived_value
-from tz_ps_models import COMPONENT_KEY, RunValueGroup, RunValuesQuery, RunValueTable
+from tz_ps_models import (
+    COMPONENT_KEY,
+    RunValueGroup,
+    RunValuesQuery,
+    RunValueTable,
+    SeriesSelection,
+)
 
 FRAMEWORK = "pypsa"
 
@@ -86,3 +92,27 @@ def test_a_measure_with_no_selection_reads_every_component_that_holds_it() -> No
     # Assert
     assert rows.measures_over_time is not None
     assert sorted(set(rows.measures_over_time["component_name"])) == list(GENERATORS)
+
+
+def test_a_series_whose_selection_matches_no_component_reads_no_series() -> None:
+    """An empty list of names in a series selection means every component."""
+    # Arrange
+    selections: list[SeriesSelection] = []
+
+    def read_series(selection: SeriesSelection) -> dict[Any, Any]:
+        selections.append(selection)
+        return {}
+
+    values = build_version_values(_build_document(), read_series, _RunValues().read)
+    assert values is not None
+    plan = build_aggregate_plan(
+        parse_derived_value("sum(Generator[name in ('nobody')].p_max_pu)"), values
+    )
+    assert isinstance(plan, AggregatePlan), plan
+    selections.clear()
+
+    # Act
+    build_held_rows(plan, values)
+
+    # Assert
+    assert selections == []

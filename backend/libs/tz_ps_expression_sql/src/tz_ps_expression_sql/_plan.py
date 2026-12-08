@@ -1621,19 +1621,31 @@ class _Walk:
         every component of the answer reads the same value. A name no component holds
         makes every cell a gap, as it does for the engine."""
         names = tuple(self.facts.list_matches(node))
-        if len(names) != 1:
-            return self._build_given_number(None)
         owner, targets = self._read_targets(node, names)
         attribute = find_solved_attribute(self.facts, owner, node.attribute)
         facts = self.facts.find_attribute(owner, attribute)
         assert facts is not None, "the check refuses an attribute the type does not declare"
         if not facts.is_over_time:
-            values, is_held = self.facts.read_values(owner, attribute, list(targets), False)
-            return self._build_given_number(_build_row(values[0], is_held[0])[0])
-        values, is_held = self.facts.read_values(owner, attribute, list(targets), True)
-        alias = self._add_by_timestep(_build_row(values[0], is_held[0]))
+            return self._build_given_number(self._read_one_name_number(owner, attribute, targets))
+        alias = self._add_by_timestep(self._read_one_name_row(owner, attribute, targets))
         name = OBJECTIVE_WEIGHTING if (owner, attribute) == PRICE else self._read_energy_weighting()
         return _Built(alias, POWER_HOURS, name, has_time=True, aliases=frozenset({alias}))
+
+    def _read_one_name_number(
+        self, owner: str, attribute: str, targets: Sequence[str | None]
+    ) -> float | None:
+        if len(targets) != 1:
+            return None
+        values, is_held = self.facts.read_values(owner, attribute, list(targets), False)
+        return _build_row(values[0], is_held[0])[0]
+
+    def _read_one_name_row(
+        self, owner: str, attribute: str, targets: Sequence[str | None]
+    ) -> tuple[float | None, ...]:
+        if len(targets) != 1:
+            return (None,) * self.facts.timestep_count
+        values, is_held = self.facts.read_values(owner, attribute, list(targets), True)
+        return _build_row(values[0], is_held[0])
 
     def _add_by_timestep(self, numbers: tuple[float | None, ...]) -> str:
         leaf = TimestepLeaf(f"by_timestep_{len(self.by_timestep)}", numbers)

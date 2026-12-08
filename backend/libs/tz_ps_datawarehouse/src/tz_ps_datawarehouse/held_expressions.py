@@ -163,10 +163,12 @@ def _build_labels(rows: Sequence[_ValueRows], position: int) -> npt.NDArray[np.o
 
 def _read_series_rows(plan: AggregatePlan, values: VersionValues) -> list[_ValueRows]:
     """Only the series the plan reads. A component that stores none carries its one number
-    in the plan already, so no row stands for it here."""
+    in the plan already, so no row stands for it here. A leaf matching no component reads
+    nothing, because a selection of no names means every component."""
     return [
         _ValueRows((identity.component_type, identity.component_name, identity.attribute), numbers)
         for (component_type, attribute), names in build_series_components(plan).items()
+        if names
         for identity, numbers in values.read_series(
             SeriesSelection(
                 component_types=frozenset({component_type}),

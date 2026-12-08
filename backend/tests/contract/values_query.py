@@ -1111,6 +1111,17 @@ def test_a_zero_divisor_in_one_named_series_refuses_beside_a_part_matching_no_co
     _assert_problem(response, 422, "invalid-derived-values")
 
 
+def test_a_series_of_a_name_no_component_holds_varies_over_time_as_gaps(
+    inputs: TestClient,
+) -> None:
+    # Act
+    answer = _answer(inputs, {"expression": "Generator['missing'].p_max_pu", "group_by": ["time"]})
+
+    # Assert
+    assert answer["varies_over_time"] is True
+    assert _series(answer) == [([], [None] * len(_SNAPSHOTS))]
+
+
 def test_a_formula_no_plan_answers_is_refused_before_any_series_is_read(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1284,15 +1295,21 @@ def test_a_compiled_formula_that_runs_out_of_memory_fails_the_request(
     _assert_problem(response, 422, "query-too-large")
 
 
-def test_a_mean_of_opex_is_answered_in_storage(client: TestClient, solved: str) -> None:
+def test_a_mean_of_opex_is_answered_in_storage(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A start-up is charged once rather than for every hour a plant runs, so a mean of
     opex divides that part of the cost by the cells and the rest by the weighting. Only
     sa_solar runs here, and it costs nothing to run, so the mean is zero."""
+    # Arrange
+    answered = _record_statements(monkeypatch)
+
     # Act
     answer = _answer(client, {"expression": "mean(opex(Generator))"})
 
     # Assert
     assert _series(answer) == [([], [0.0])]
+    assert len(answered) == 1
 
 
 _REDUCED_SHAPES = [
