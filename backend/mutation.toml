@@ -4,7 +4,7 @@
 [run]
 # Runs a command in the project's environment; the kit asks it for the project's Python.
 command = ["uv", "run", "--no-sync"]
-install = "uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras"
+install = "uv sync --locked --all-packages --all-extras"
 # The coverage run takes over three hours whole, so the workflow runs it in parts.
 coverage_shards = 4
 workers = 2

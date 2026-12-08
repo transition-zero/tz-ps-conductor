@@ -54,7 +54,7 @@ jobs:
 
       - name: Sync dependencies
         working-directory: backend
-        run: uv sync --locked --all-packages --all-groups --no-group registry --all-extras
+        run: uv sync --locked --all-packages --all-extras
 
       # `make lint` runs Biome through the SDK's, the frontend's and the desktop's own
       # targets, so the Node toolchain has to be here even though nothing else in this job

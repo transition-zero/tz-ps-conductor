@@ -33,8 +33,8 @@ dependencies = [
 pypsa = ["tz-ps-pypsa", "tz-ps-files-pypsa", "tz-ps-solver-pypsa"]
 # Read and compose a network from a file, without our solver.
 pypsa-import = ["tz-ps-pypsa", "tz-ps-files-pypsa"]
-# The Calliope framework. It is not in the published wheel (_NOT_RELEASED in
-# ci_scripts/generate_release_manifest.py), so only a workspace install has it.
+# The Calliope framework. Its members say `released = false`, so the published
+# wheel leaves them out and only a workspace install has it.
 calliope = ["tz-ps-calliope", "tz-ps-files-calliope", "tz-ps-solver-calliope"]
 # Read a Calliope file without our solver, as pypsa-import does for PyPSA.
 calliope-import = ["tz-ps-calliope", "tz-ps-files-calliope"]

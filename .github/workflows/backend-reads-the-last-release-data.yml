@@ -51,14 +51,9 @@ jobs:
       - name: Set up Python ${{ env.UV_PYTHON }}
         run: uv python install ${{ env.UV_PYTHON }}
 
-      # `--no-group registry` keeps the codegen-only pypsa pin, read by
-      # generate_registry.py, out of CI: installing it makes the solver look provisioned,
-      # silently skipping the tests that assert the un-provisioned path. `--no-group
-      # calliope-registry` does the same for the Calliope pin read by
-      # generate_calliope_registry.py.
       - name: Sync dependencies
         run: >-
-          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          uv sync --locked --all-packages --all-extras
           --no-install-package calliope
 
       - name: Fill a storage root with the last release, then read it with this build

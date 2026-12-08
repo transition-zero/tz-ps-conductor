@@ -61,6 +61,9 @@ tz-ps-local-objectstore = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-runner = { workspace = true }
 
+[tool.tz-ps-conductor]
+released = false
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

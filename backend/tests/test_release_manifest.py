@@ -180,8 +180,16 @@ def test_a_name_two_members_point_at_the_same_target_is_kept_once(
     assert manifest["project"]["entry-points"] == _committed()["project"]["entry-points"]
 
 
+_NOT_RELEASED = {
+    "tz-ps-testing",
+    "tz-ps-calliope",
+    "tz-ps-files-calliope",
+    "tz-ps-solver-calliope",
+}
+
+
 def _not_released_directories() -> set[str]:
-    return {name.replace("-", "_") for name in gen._NOT_RELEASED}
+    return {name.replace("-", "_") for name in _NOT_RELEASED}
 
 
 def test_the_wheel_holds_every_shipped_package_and_the_frontend() -> None:
@@ -196,22 +204,28 @@ def test_the_wheel_holds_every_shipped_package_and_the_frontend() -> None:
     assert hatch["artifacts"] == ["libs/tz_ps_app/src/tz_ps_app/static"]
 
 
-def test_no_package_in_the_not_released_set_is_shipped() -> None:
+def test_the_released_members_listed_are_every_member_but_those_that_say_they_are_not(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert gen.main(["--list-released"]) == 0
+
+    assert set(capsys.readouterr().out.split()) == _workspace_distributions() - _NOT_RELEASED
+
+
+def test_a_member_that_says_it_is_not_released_leaves_the_wheel(tmp_path: Path) -> None:
     # Arrange
-    packages = _committed()["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
-    shipped = {Path(package).name for package in packages}
+    workspace = _copy_workspace(tmp_path)
+    member = workspace / "libs" / "tz_ps_solver_pypsa" / "pyproject.toml"
+    with member.open("a", encoding="utf-8") as file:
+        file.write("\n[tool.tz-ps-conductor]\nreleased = false\n")
+
+    # Act
+    manifest = gen.build_manifest(workspace)
 
     # Assert
-    assert {
-        "tz-ps-testing",
-        "tz-ps-calliope",
-        "tz-ps-files-calliope",
-        "tz-ps-solver-calliope",
-    } == gen._NOT_RELEASED
-    assert shipped & _not_released_directories() == set()
-    assert "tz_ps_calliope" in {
-        path.parent.name for path in _BACKEND.glob("libs/*/pyproject.toml")
-    }, "the set is checked against nothing unless a Calliope member exists"
+    packages = manifest["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
+    assert "libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa" not in packages
+    assert "tz_ps_runner.solvers" not in manifest["project"]["entry-points"]
 
 
 def test_the_committed_manifest_carries_no_version() -> None:

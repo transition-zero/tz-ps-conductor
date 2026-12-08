@@ -32,6 +32,9 @@ calliope-yaml = "tz_ps_files_calliope:CalliopeYaml"
 [project.entry-points."tz_ps_conductor.library_loggers"]
 calliope = "calliope"
 
+[tool.tz-ps-conductor]
+released = false
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

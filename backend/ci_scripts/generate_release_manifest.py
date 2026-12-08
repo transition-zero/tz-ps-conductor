@@ -8,6 +8,7 @@ carries no version; ``--stage`` stamps one into a copy beside the packages.
 Usage:
     uv run python ci_scripts/generate_release_manifest.py
     uv run python ci_scripts/generate_release_manifest.py --check
+    uv run python ci_scripts/generate_release_manifest.py --list-released
     uv run python ci_scripts/generate_release_manifest.py --validate-version X.Y.Z
     uv run python ci_scripts/generate_release_manifest.py --stage build/release --version X.Y.Z
 """
@@ -38,12 +39,7 @@ PyPSA.
 """
 
 DISTRIBUTION = "tz-ps-conductor"
-DESCRIPTION = "Conductor: the app, its API, and the PyPSA framework and solver."
-# tz-ps-testing is dev-only. Calliope ships from a checkout until a published Calliope
-# is decided; tests/test_release_manifest.py reads this set.
-_NOT_RELEASED = frozenset(
-    {"tz-ps-testing", "tz-ps-calliope", "tz-ps-files-calliope", "tz-ps-solver-calliope"}
-)
+DESCRIPTION = "Conductor: the app, its API, and the frameworks and solvers it ships with."
 ROOT_DISTRIBUTION = "tz-ps-conductor-backend"
 PUBLISHED_EXTRAS = ("postgresql",)
 """The root package's extras the wheel offers as its own; every other extra is folded in."""
@@ -65,6 +61,8 @@ class Member:
     directory: Path
     project: dict[str, Any]
     build: dict[str, Any]
+    is_released: bool
+    """False for a member whose ``[tool.tz-ps-conductor]`` table says ``released = false``."""
 
     def paths(self, entries: Iterable[str]) -> list[str]:
         return [(self.directory / entry).as_posix() for entry in entries]
@@ -98,10 +96,12 @@ def read_members(backend: Path) -> dict[str, Member]:
     members = {}
     for directory in directories:
         document = _load(directory / "pyproject.toml")
-        build = document.get("tool", {}).get("hatch", {}).get("build", {})
+        tool = document.get("tool", {})
+        build = tool.get("hatch", {}).get("build", {})
+        is_released = tool.get("tz-ps-conductor", {}).get("released", True)
         project = document["project"]
         members[_normalise(project["name"])] = Member(
-            directory.relative_to(backend), project, build
+            directory.relative_to(backend), project, build, is_released
         )
     return members
 
@@ -156,7 +156,7 @@ def _entry_points(shipped: list[Member]) -> dict[str, dict[str, str]]:
 
 def build_manifest(backend: Path) -> dict[str, Any]:
     members = read_members(backend)
-    shipped = [member for name, member in members.items() if name not in _NOT_RELEASED]
+    shipped = [member for member in members.values() if member.is_released]
     wheel = [path for m in shipped for path in m.paths(m.build["targets"]["wheel"]["packages"])]
     artifacts = [path for m in shipped for path in m.paths(m.build.get("artifacts", []))]
     root = _load(backend / "pyproject.toml")
@@ -246,6 +246,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Generate the release manifest.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="fail if the manifest is stale")
+    mode.add_argument(
+        "--list-released", action="store_true", help="print each distribution the wheel holds"
+    )
     mode.add_argument("--stage", type=Path, metavar="DIR", help="stage the release project")
     mode.add_argument(
         "--validate-version", type=_release_version, metavar="VERSION", help="check a version"
@@ -256,6 +259,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.validate_version is not None:
+        return 0
+
+    if args.list_released:
+        members = read_members(BACKEND_DIR)
+        print("\n".join(name for name, member in members.items() if member.is_released))
         return 0
 
     if args.stage is not None:
