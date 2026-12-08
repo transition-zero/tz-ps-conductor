@@ -1,0 +1,212 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import ExitStack
+from typing import Any
+
+import pytest
+import tz_ps_models.query_answers as query_answers
+from fastapi.testclient import TestClient
+from tz_ps_models import (
+    TIME_KEY,
+    GroupedValues,
+    NetworkKey,
+    OverTime,
+    PanelQuery,
+    ValueQuery,
+    VersionId,
+)
+from tz_ps_models.grouped_values import build_value_query
+from tz_ps_models.query_answers import hash_value_query, parse_stored_grouped_values
+from tz_ps_models.query_body import GroupLimit, TimeWindow
+
+from tests.steps.api_client import (
+    NETWORK,
+    PROJECT,
+    add_components,
+    build_client,
+    create_network,
+    create_project,
+    network_url,
+    patch,
+    use_storage,
+)
+from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_conductor.project import Project
+from tz_ps_conductor.value_queries import PlannedValues
+
+_TIMESTEPS = ("s0", "s1", "s2")
+_GENERATORS = (
+    ("g1", "gas", [1.0, 0.5, 0.5]),
+    ("g2", "wind", [0.5, 0.5, 1.0]),
+)
+_QUERY_PATH = f"{network_url()}/values:query"
+_BARE_BODY = {
+    "expression": "Generator.p_max_pu",
+    "group_by": ["carrier"],
+    "over_time": "sum",
+}
+_BARE_QUERY = ValueQuery(
+    expression="Generator.p_max_pu", group_by=("carrier",), over_time=OverTime.SUM
+)
+"""The query ``_BARE_BODY`` asks for, built as ``hash_value_query``'s own tests build one,
+so a digest the route works out from another canonical form finds no stored answer."""
+
+_SAVED_PANELS = (
+    pytest.param(
+        PanelQuery(
+            component_type="Generator",
+            expression="Generator.p_max_pu",
+            group_by=["carrier"],
+            over_time=OverTime.SUM,
+            limits={"carrier": GroupLimit(count=1, other=True)},
+        ),
+        id="a-chart-by-category-saves-its-group-limit",
+    ),
+    pytest.param(
+        PanelQuery(
+            component_type="Generator",
+            expression="Generator.p_max_pu",
+            group_by=[TIME_KEY, "carrier"],
+            split_by_sign=True,
+            time=TimeWindow(offset=1, limit=2),
+        ),
+        id="a-chart-over-time-saves-its-window",
+    ),
+)
+"""A panel holds a group limit or a saved window, never both: a group limit belongs to a
+chart whose x axis is a category, and such a chart takes its window from the page."""
+
+
+@pytest.fixture
+def api_client(
+    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
+) -> Iterator[TestClient]:
+    use_storage(monkeypatch, default_storage)
+    with ExitStack() as stack:
+        yield build_client(stack)
+
+
+@pytest.fixture
+def formula_reads(monkeypatch: pytest.MonkeyPatch) -> list[PlannedValues]:
+    """Each plan whose formulas were worked out, so a request answered from the store
+    records none."""
+    read = Project.read_planned_values
+    answered: list[PlannedValues] = []
+
+    def record(self: Project, planned: PlannedValues) -> GroupedValues:
+        answered.append(planned)
+        return read(self, planned)
+
+    monkeypatch.setattr(Project, "read_planned_values", record)
+    return answered
+
+
+def test_the_route_stores_its_answer_under_the_digest_of_the_query_it_was_sent(
+    api_client: TestClient,
+) -> None:
+    _create_a_network_with_series(api_client)
+
+    answered = api_client.post(_QUERY_PATH, json=_BARE_BODY)
+
+    assert answered.status_code == 200, answered.text
+    held = _find_stored_answer(_BARE_QUERY, answered.json()["version_id"])
+    assert held is not None, "the version holds no answer under the query's digest"
+    assert parse_stored_grouped_values(held) is not None
+
+
+@pytest.mark.parametrize("panel", _SAVED_PANELS)
+def test_the_route_stores_its_answer_under_the_digest_of_the_panel_a_client_saved(
+    api_client: TestClient, panel: PanelQuery
+) -> None:
+    """The one join the browser cannot prove: the digest of a saved panel, through the
+    shared conversion, is the digest the route files its answer under."""
+    _create_a_network_with_series(api_client)
+
+    answered = api_client.post(_QUERY_PATH, json=_build_sent_body(panel))
+
+    assert answered.status_code == 200, answered.text
+    held = _find_stored_answer(build_value_query(panel), answered.json()["version_id"])
+    assert held is not None, "the route filed its answer under another digest"
+
+
+def test_a_second_request_for_one_query_reads_the_answer_the_first_stored(
+    api_client: TestClient, formula_reads: list[PlannedValues]
+) -> None:
+    _create_a_network_with_series(api_client)
+    first = api_client.post(_QUERY_PATH, json=_BARE_BODY)
+    assert first.status_code == 200, first.text
+    formula_reads.clear()
+
+    second = api_client.post(_QUERY_PATH, json=_BARE_BODY)
+
+    assert not formula_reads, "the second request worked the formula out again"
+    assert second.json() == first.json()
+    assert second.headers["ETag"] == first.headers["ETag"]
+
+
+def test_a_request_with_page_conditions_does_not_read_the_bare_answer(
+    api_client: TestClient, formula_reads: list[PlannedValues]
+) -> None:
+    _create_a_network_with_series(api_client)
+    bare = api_client.post(_QUERY_PATH, json=_BARE_BODY)
+    assert bare.status_code == 200, bare.text
+    formula_reads.clear()
+
+    filtered = api_client.post(_QUERY_PATH, json={**_BARE_BODY, "page_conditions": _WIND_ONLY})
+
+    assert filtered.status_code == 200, filtered.text
+    assert formula_reads, "the filtered request was answered from the bare query's answer"
+    assert filtered.json()["series"] != bare.json()["series"]
+
+
+def test_the_limit_and_not_the_answer_size_keeps_an_answer_out_of_the_store(
+    api_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _create_a_network_with_series(api_client)
+    monkeypatch.setattr(query_answers, "MAX_STORED_ANSWER_NUMBERS", 1)
+
+    answered = api_client.post(_QUERY_PATH, json=_BARE_BODY)
+
+    assert answered.status_code == 200, answered.text
+    assert _find_stored_answer(_BARE_QUERY, answered.json()["version_id"]) is None
+
+
+_WIND_ONLY = [{"key": "carrier", "operator": "in", "values": ["wind"]}]
+
+
+def _create_a_network_with_series(client: TestClient) -> None:
+    assert create_project(client).is_success
+    assert create_network(client, timesteps=_TIMESTEPS).is_success
+    bodies: tuple[dict[str, Any], ...] = (
+        {"component_type": "Bus", "name": "b1"},
+        *(
+            {
+                "component_type": "Generator",
+                "name": name,
+                "carrier": carrier,
+                "bus": "b1",
+                "p_nom": 10.0,
+            }
+            for name, carrier, _ in _GENERATORS
+        ),
+    )
+    for response in add_components(client, bodies):
+        assert response.is_success, response.text
+    series = {name: values for name, _, values in _GENERATORS}
+    written = patch(client, f"{network_url()}/series", {"generators": {"p_max_pu": series}})
+    assert written.is_success, written.text
+
+
+def _build_sent_body(panel: PanelQuery) -> dict[str, Any]:
+    """A saved panel as the client sends it: every part it holds, less the component type a
+    value query reads from the formula."""
+    return panel.model_dump(mode="json", exclude={"component_type"})
+
+
+def _find_stored_answer(query: ValueQuery, version_id: str) -> str | None:
+    return get_warehouse().networks.find_query_answer(
+        NetworkKey(project=PROJECT, name=NETWORK),
+        hash_value_query(query),
+        version_id=VersionId(version_id),
+    )

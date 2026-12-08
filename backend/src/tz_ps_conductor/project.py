@@ -5,6 +5,7 @@ read_limits)``."""
 
 from __future__ import annotations
 
+import logging
 import warnings
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
@@ -85,6 +86,12 @@ from tz_ps_models import (
 )
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.query_answers import (
+    hash_value_query,
+    is_storable_answer,
+    parse_stored_grouped_values,
+    serialize_grouped_values_for_storage,
+)
 from tz_ps_models.snapshot_weightings import (
     build_kept_snapshot_weightings,
 )
@@ -164,6 +171,8 @@ from tz_ps_conductor.value_queries import (
 )
 from tz_ps_conductor.version_comparison import VersionComparison, build_version_comparison
 from tz_ps_conductor.views import NetworkViews, copy_views
+
+logger = logging.getLogger(__name__)
 
 
 class Project:
@@ -1038,6 +1047,32 @@ class Project:
         return read_grouped_values(
             planned, lambda plan: self._read_aggregate_of(planned.record, plan)
         )
+
+    def find_stored_values(self, planned: PlannedValues) -> GroupedValues | None:
+        """The answer stored on the planned version under the plan's query, or None where
+        the version holds none, or holds one in a form this process cannot read. Raises
+        what ``get_network`` raises."""
+        held = self._warehouse.networks.find_query_answer(
+            planned.record.key,
+            hash_value_query(planned.query),
+            version_id=planned.record.version.version_id,
+        )
+        return None if held is None else parse_stored_grouped_values(held)
+
+    def write_stored_values(self, planned: PlannedValues, grouped: GroupedValues) -> None:
+        """Stores ``grouped`` on the planned version under the plan's query, where it holds
+        no more numbers than ``MAX_STORED_ANSWER_NUMBERS``. A storage failure is logged and
+        not raised: a lost answer costs the next reader its read and nothing else."""
+        if not is_storable_answer(grouped):
+            return
+        try:
+            self._warehouse.networks.write_query_answers(
+                planned.record.key,
+                {hash_value_query(planned.query): serialize_grouped_values_for_storage(grouped)},
+                version_id=planned.record.version.version_id,
+            )
+        except Exception:
+            logger.warning("the answer of a value query was not stored", exc_info=True)
 
     def read_reference_preview(
         self,

@@ -1151,19 +1151,34 @@ async def query_network_values(
         return owner, owner.read_value_plan(name, query, version_id=version)
 
     owner, planned = await anyio.to_thread.run_sync(read_plan)
-
-    def read_and_write() -> tuple[bytes, str]:
-        # Under the read's bytes, because the JSON holds every number again.
-        grouped = owner.read_planned_values(planned)
-        return serialize_grouped_values(grouped), grouped.version_id
-
+    stored = await anyio.to_thread.run_sync(_find_stored_values_json, owner, planned)
+    if stored is not None:
+        return _build_values_response(*stored)
     # Async, so a read waits for its bytes holding no thread; a sync route would hold one.
     answered = await run_until_disconnected(
-        request, lambda: read_budget.run_read(planned.reservation_bytes, read_and_write)
+        request,
+        lambda: read_budget.run_read(
+            planned.reservation_bytes, lambda: _read_values_json(owner, planned)
+        ),
     )
     if answered is None:
         return Response(status_code=CLIENT_CLOSED_REQUEST)
-    written_body, version_id = answered
+    return _build_values_response(*answered)
+
+
+def _find_stored_values_json(owner: Project, planned: PlannedValues) -> tuple[bytes, str] | None:
+    stored = owner.find_stored_values(planned)
+    return None if stored is None else (serialize_grouped_values(stored), stored.version_id)
+
+
+def _read_values_json(owner: Project, planned: PlannedValues) -> tuple[bytes, str]:
+    # Under the read's bytes, because the JSON holds every number again.
+    grouped = owner.read_planned_values(planned)
+    owner.write_stored_values(planned, grouped)
+    return serialize_grouped_values(grouped), grouped.version_id
+
+
+def _build_values_response(written_body: bytes, version_id: str) -> Response:
     written = Response(written_body, media_type="application/json")
     _set_etag(written, version_id)
     return written

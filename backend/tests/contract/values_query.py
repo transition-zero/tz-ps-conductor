@@ -121,6 +121,15 @@ class _SolvedTemplate:
     run_id: str = ""
 
 
+@pytest.fixture(autouse=True)
+def no_stored_answer_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """This module compares the ways one answer is worked out, and several tests ask one
+    request twice with the engine switched between them, so a stored answer would answer the
+    second request and the comparison would prove nothing. The store itself is covered by
+    ``tests/contract/test_stored_query_answers.py``, and a request here still fills it."""
+    monkeypatch.setattr(Project, "find_stored_values", lambda self, planned: None)
+
+
 @pytest.fixture(scope="session")
 def solved_template() -> _SolvedTemplate:
     return _SolvedTemplate()
