@@ -1,8 +1,8 @@
 """The proving workflow of milestone 1, run through the HTTP API.
 
-#817 asks that a run in the service give the answer the run from a notebook gives. The two
-runs here are of one workflow on two networks built the same way, because a run pins its
-network's current version and the first run's save would move it.
+A run in the service must give the answer the run from a notebook gives. The two runs here
+are of one workflow on two networks built the same way, because a run pins its network's
+current version and the first run's save would move it.
 """
 
 from __future__ import annotations

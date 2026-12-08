@@ -1,6 +1,6 @@
 # Bound to tests/steps/workflow_runs_over_http.py and run by tests/test_features.py.
 #
-# The proving workflow of milestone 1 (#817), run through the HTTP API. The workflow is the
+# The proving workflow of milestone 1, run through the HTTP API. The workflow is the
 # one of docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible.ipynb, built with
 # the fluent API, so the run in the service and the run from a notebook are of one workflow.
 #
