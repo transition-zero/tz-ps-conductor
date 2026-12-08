@@ -10,17 +10,20 @@ import pytest
 from dbos import DBOS, WorkflowHandle
 from tz_ps_datawarehouse import StorageConfig, WorkflowRunNotFoundError, build_workflow_run_store
 from tz_ps_durable_runner import DbosWorkflowRunExecutor
+from tz_ps_durable_runner.errors import WorkflowRunsNotBoundError
 from tz_ps_durable_runner.runtime import build_run_workflow_id
 from tz_ps_models import WorkflowRunRequest, WorkflowRunStatus
 from tz_ps_ports import InProcessStepRecorder
 from tz_ps_workflow._durable_runs import WorkflowEngine
 
+from tz_ps_conductor import dependencies
 from tz_ps_conductor.dependencies import (
     WORKFLOW_RUNS_ENTRY_POINT_GROUP,
     build_object_store,
     discover_workflow_runs,
     find_workflow_engine,
     get_runner,
+    get_workflow_run_store,
     stop_persistence,
 )
 
@@ -65,6 +68,30 @@ def test_the_durable_runtime_that_get_runner_starts_runs_a_workflow_run_with_the
     handle: WorkflowHandle[None] = DBOS.retrieve_workflow(build_run_workflow_id("no-such-run"))
     with pytest.raises(WorkflowRunNotFoundError):
         handle.get_result()
+
+
+def test_a_run_that_reaches_a_process_with_no_engine_keeps_its_queued_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The run waits rather than ends: a process that installs the engine takes it over once
+    this one stops, and an end written here would leave that run as it is."""
+    # Arrange
+    monkeypatch.setattr(dependencies, "discover_workflow_runs", lambda *_: None)
+    get_runner()
+    store = get_workflow_run_store()
+    request = WorkflowRunRequest(code_hash="0" * 64, values={})
+    store.create("run-with-no-engine", request, executor_id=DBOS.executor_id)
+
+    # Act
+    DbosWorkflowRunExecutor().submit_workflow_run("run-with-no-engine")
+
+    # Assert
+    handle: WorkflowHandle[None] = DBOS.retrieve_workflow(
+        build_run_workflow_id("run-with-no-engine")
+    )
+    with pytest.raises(WorkflowRunsNotBoundError):
+        handle.get_result()
+    assert store.get("run-with-no-engine").status is WorkflowRunStatus.QUEUED
 
 
 def test_the_root_builds_one_engine_for_the_process() -> None:
