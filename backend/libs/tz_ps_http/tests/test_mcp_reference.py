@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -306,3 +307,28 @@ def test_no_framework_s_guide_names_a_conductor_tool_prompt_or_resource(ask_mcp:
 
     # Assert
     assert named == []
+
+
+def test_every_resource_the_instructions_and_a_prompt_name_is_served(ask_mcp: Ask) -> None:
+    # Arrange
+    async def read(client: Client) -> tuple[str, list[str]]:
+        templates = (await client.list_resource_templates()).resource_templates
+        return client.instructions or "", [template.uri_template for template in templates]
+
+    instructions, templates = ask_mcp(read)
+    prompt = _render(ask_mcp, "build_network_from_csvs", {"files": "a.csv", "framework": "PyPSA"})
+    served = [
+        re.compile(re.sub(r"\\\{\w+\\\}", "[^/]+", re.escape(template)) + "$")
+        for template in templates
+    ]
+
+    # Act
+    named = {
+        uri.rstrip(".,;:")
+        for text in (instructions, prompt)
+        for uri in re.findall(r"conductor://[^\s]+", text)
+    }
+
+    # Assert
+    assert named
+    assert [uri for uri in named if not any(pattern.match(uri) for pattern in served)] == []

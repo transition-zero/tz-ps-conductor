@@ -678,8 +678,9 @@ def _build_instructions(settings: McpSettings) -> str:
         "hourly, tell the user what the framework guide says that does, and what they must "
         "set before a solve. "
         "A field whose reference is also_catalogue may name one of the framework's "
-        f"standard types instead of a component; {FRAMEWORKS_URI}/<framework>/standard-types "
-        "lists them, and no component table does. "
+        "standard types of the referenced type instead of a component; "
+        f"{FRAMEWORKS_URI}/<framework>/component-types/<type>/standard-types lists them "
+        "for that type, and no component table does. "
         f"{_build_advanced_types_note()}"
     )
 
