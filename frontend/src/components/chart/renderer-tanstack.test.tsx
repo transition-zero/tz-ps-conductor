@@ -493,7 +493,7 @@ test("a dense column chart sizes its label strip from every name, shown or not",
 	expect(zeroLine(long.container)).toBeLessThan(zeroLine(short.container) - 20);
 });
 
-test("a column chart over 100 groups names every third, evenly, from the first to the last", () => {
+test("a column chart over 100 groups names every other, from the first to the last", () => {
 	// Arrange
 	const names = Array.from({ length: 100 }, (_, index) => `GB${index}`);
 
@@ -507,17 +507,18 @@ test("a column chart over 100 groups names every third, evenly, from the first t
 
 	// Assert
 	const labels = categoryLabels(container);
-	expect(labels).toHaveLength(34);
+	expect(labels).toHaveLength(50);
 	expect(labels[0]?.textContent).toBe("GB0");
 	expect(labels.at(-1)?.textContent).toBe("GB99");
 	const xs = labels.map((text) => Number(text.getAttribute("x")));
 	const gaps = xs.slice(1).map((x, index) => x - (xs[index] ?? 0));
-	expect(Math.min(...gaps)).toBeGreaterThanOrEqual((14 + 4) / Math.SQRT1_2);
+	// Without a canvas a label is as tall as its 11px font; 4px apart across their lines.
+	expect(Math.min(...gaps)).toBeGreaterThanOrEqual((11 + 4) / Math.SQRT1_2);
 });
 
-test("a column chart over 99 groups spreads its labels evenly up to the last", () => {
+test("a column chart over 120 groups spreads its labels evenly up to the last", () => {
 	// Arrange
-	const names = Array.from({ length: 99 }, (_, index) => `GB${index}`);
+	const names = Array.from({ length: 120 }, (_, index) => `GB${index}`);
 
 	// Act
 	const { container } = renderPanel({
@@ -530,11 +531,28 @@ test("a column chart over 99 groups spreads its labels evenly up to the last", (
 	// Assert
 	const labels = categoryLabels(container);
 	expect(labels[0]?.textContent).toBe("GB0");
-	expect(labels.at(-1)?.textContent).toBe("GB98");
+	expect(labels.at(-1)?.textContent).toBe("GB119");
 	const xs = labels.map((text) => Number(text.getAttribute("x")));
 	const gaps = xs.slice(1).map((x, index) => x - (xs[index] ?? 0));
-	expect(Math.min(...gaps)).toBeGreaterThanOrEqual((14 + 4) / Math.SQRT1_2);
+	expect(Math.min(...gaps)).toBeGreaterThanOrEqual((11 + 4) / Math.SQRT1_2);
 	expect(Math.max(...gaps) / Math.min(...gaps)).toBeLessThan(1.4);
+});
+
+test("a narrow column chart over two long names keeps both", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		// Bars 18px apart, under the 20px two turned 10px labels need.
+		width: 100,
+		height: 354,
+		...installed(["Utility Scale Solar", "Combined Cycle Gas"]),
+	});
+
+	// Assert
+	const labels = categoryLabels(container).map((text) => text.textContent);
+	expect(labels).toHaveLength(2);
+	expect(labels[0]).toMatch(/^U/);
+	expect(labels[1]).toMatch(/^C/);
 });
 
 test("a stacked column chart over a week of hours keeps its last label inside the plot", () => {

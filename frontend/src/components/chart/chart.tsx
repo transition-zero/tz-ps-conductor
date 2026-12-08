@@ -18,11 +18,8 @@ import {
 	BAND_PADDING,
 	barLabelRoom,
 	CANVAS_BARS,
-	estimatedWidth,
 	MARGIN,
 	slantedLabelRoom,
-	type TextWidth,
-	textWidthIn,
 } from "@/components/chart/renderer-tanstack-definitions";
 import { ChartShareYAxis } from "@/components/chart/share-y-axis";
 import {
@@ -47,6 +44,7 @@ import type {
 	ChartProps,
 	PlotRect,
 } from "@/components/chart/types";
+import { useMeasureText } from "@/components/chart/use-measure-text";
 import { ChartZoom } from "@/components/chart/zoom";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { cn } from "@/lib/utils";
@@ -276,18 +274,21 @@ function ChartLayout({
 		STACKED.has(type) || (type === "bar" && positions.kind === "groups");
 	const [plotWidth, setPlotWidth] = useState<number>();
 	const [measured, setMeasured] = useState<number>();
-	const [textWidth, setTextWidth] = useState<TextWidth>(() => estimatedWidth);
-	const measure = useCallback((node: HTMLDivElement | null) => {
-		if (!node) return;
-		setTextWidth(() => textWidthIn(node));
-		// Unlaid out, it measures 0, which is no room to judge by.
-		const read = () =>
-			setMeasured(node.getBoundingClientRect().width || undefined);
-		read();
-		const observer = new ResizeObserver(read);
-		observer.observe(node);
-		return () => observer.disconnect();
-	}, []);
+	const [measureText, measureTextOf] = useMeasureText();
+	const measure = useCallback(
+		(node: HTMLDivElement | null) => {
+			if (!node) return;
+			measureTextOf(node);
+			// Unlaid out, it measures 0, which is no room to judge by.
+			const read = () =>
+				setMeasured(node.getBoundingClientRect().width || undefined);
+			read();
+			const observer = new ResizeObserver(read);
+			observer.observe(node);
+			return () => observer.disconnect();
+		},
+		[measureTextOf],
+	);
 	// The panel that last moved the position announces its readout; the rest follow it.
 	const [announcer, setAnnouncer] = useState(0);
 	const store = useContext(ChartStoreContext);
@@ -309,20 +310,17 @@ function ChartLayout({
 	);
 	const facetHeight = panel.height ?? FACET_HEIGHT;
 	const height = facets ? facetHeight : panel.height;
-	// A facet panel's plot, under its labels, turned or level.
 	const facetPlot =
 		facetHeight -
 		MARGIN.top -
 		MARGIN.bottom -
-		(facets &&
-		(type === "column" || type === "stacked-column") &&
-		positions.kind === "groups" &&
-		plotWidth !== undefined
+		(facets && plotWidth !== undefined
 			? slantedLabelRoom(
-					positions.names,
+					type,
+					positions,
 					plotWidth + MARGIN.left + MARGIN.right,
 					facetHeight,
-					textWidth,
+					measureText,
 				)
 			: 0);
 	// Every panel takes the same ticks, so a panel's own tick count cannot round the
@@ -546,6 +544,8 @@ function ChartLayout({
 				<ScrollArea
 					data-slot="chart-scroll-x"
 					orientation="horizontal"
+					// Room for the scrollbar, which would otherwise lie over slanted labels.
+					className="pb-2.5"
 					// The pinned value axis sits at the left, which a fade would hide.
 					style={{ "--scroll-fade-s-size": "0px" } as CSSProperties}
 				>

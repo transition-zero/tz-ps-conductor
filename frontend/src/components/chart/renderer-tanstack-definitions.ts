@@ -28,7 +28,11 @@ import { scaleLinear } from "@tanstack/charts/scales/linear";
 import { scalePoint } from "@tanstack/charts/scales/point";
 import { m4Positions, seriesValues } from "@/components/chart/m4";
 import { finiteSum } from "@/components/chart/range";
-import type { ChartEntry } from "@/components/chart/types";
+import type {
+	ChartEntry,
+	ChartPositions,
+	ChartType,
+} from "@/components/chart/types";
 
 export interface PanelInput {
 	entries: readonly ChartEntry[];
@@ -47,7 +51,7 @@ export interface PanelInput {
 	/** The whole chart's width in pixels; 0 before it is measured. */
 	width: number;
 	height: number;
-	textWidth: TextWidth;
+	measureText: MeasureText;
 }
 
 interface Row {
@@ -78,6 +82,7 @@ const TICK_PADDING = 4;
 // ~160px at 11px
 const MAX_LABEL_EMS = 14.5;
 const MAX_SLANTED_LABEL = 110;
+const LABEL_SPACING = 4;
 const SLANTED_STRIP_SHARE = 0.4;
 const SLANTED_STRIP_GAP = 10;
 export const AREA_OPACITY = 0.35;
@@ -291,41 +296,72 @@ function spillsPastCard(label: string, fontSize: number, bandwidth: number) {
 	return half > bandwidth / 2 + outerPadding + POSITION_LABEL_ROOM;
 }
 
-/** The width of a line of text at a font size, in pixels. */
-export type TextWidth = (text: string, fontSize: number) => number;
+export interface TextSize {
+	width: number;
+	height: number;
+	/** How far the painted text reaches left of its centre, as TanStack centres a label. */
+	left: number;
+}
 
-export const estimatedWidth: TextWidth = (text, fontSize) =>
-	labelEms(text) * fontSize;
+export type MeasureText = (text: string, fontSize: number) => TextSize;
 
-let context: CanvasRenderingContext2D | null | undefined;
+export const estimateText: MeasureText = (text, fontSize) => {
+	const width = labelEms(text) * fontSize;
+	return { width, height: fontSize, left: width / 2 };
+};
+
+let canvas: CanvasRenderingContext2D | null | undefined;
 
 /**
- * Measures text in the font `element`'s text inherits, as TanStack measures its labels,
- * or by the library's estimate where there is no canvas, as under jsdom.
+ * Measures text as @tanstack/charts 1.5.0 dom-text's createDomTextMeasurer does: its
+ * painted bounds in `element`'s computed font, or the library's estimate without a canvas.
  */
-export function textWidthIn(element: Element | null): TextWidth {
-	if (!element) return estimatedWidth;
-	context ??= document.createElement("canvas").getContext("2d");
-	const canvas = context;
-	if (!canvas) return estimatedWidth;
-	const { fontFamily, fontWeight } = getComputedStyle(element);
+// shortcut: font-stretch is left at normal, which the app never changes; set it as
+// dom-text does if a chart ever takes a condensed or expanded font.
+export function measureTextIn(element: Element | null): MeasureText {
+	const view = element?.ownerDocument.defaultView;
+	if (!element || !view?.CanvasRenderingContext2D) return estimateText;
+	if (canvas === undefined)
+		canvas = element.ownerDocument.createElement("canvas").getContext("2d");
+	const context = canvas;
+	if (!context) return estimateText;
+	const style = view.getComputedStyle(element);
+	const letterSpacing = `${Number.parseFloat(style.letterSpacing) || 0}px`;
 	return (text, fontSize) => {
-		canvas.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
-		return canvas.measureText(text).width;
+		context.font = `${style.fontStyle} ${style.fontWeight} ${fontSize}px ${style.fontFamily}`;
+		context.letterSpacing = letterSpacing;
+		context.textAlign = "center";
+		const measured = context.measureText(text);
+		const width =
+			measured.actualBoundingBoxLeft + measured.actualBoundingBoxRight;
+		const height =
+			measured.actualBoundingBoxAscent + measured.actualBoundingBoxDescent;
+		if (!Number.isFinite(width) || width <= 0)
+			return {
+				width: measured.width,
+				height: fontSize,
+				left: measured.width / 2,
+			};
+		return {
+			width,
+			height: Number.isFinite(height) && height > 0 ? height : fontSize,
+			left: measured.actualBoundingBoxLeft,
+		};
 	};
 }
 
-// Cut in the middle until it measures no wider than room, as a real font can run wider
-// than the estimate shortLabel cuts by.
+// A label that measures over room is cut in the middle until it measures within it.
 function cutTo(
 	label: string,
 	room: number,
 	fontSize: number,
-	textWidth: TextWidth,
+	measure: MeasureText,
 ) {
-	let ems = Math.max(3, room / fontSize);
+	const fits = (text: string) => measure(text, fontSize).width <= room;
+	if (fits(label)) return label;
+	let ems = Math.max(3, Math.min(labelEms(label) - 0.5, room / fontSize));
 	let cut = shortLabel(label, ems);
-	while (textWidth(cut, fontSize) > room && ems > 3) {
+	while (!fits(cut) && ems > 3) {
 		ems = Math.max(3, ems - 0.5);
 		cut = shortLabel(label, ems);
 	}
@@ -349,7 +385,7 @@ function slantedLabels(
 	labels: readonly string[],
 	width: number,
 	height: number,
-	textWidth: TextWidth,
+	measure: MeasureText,
 ): SlantedLabels | undefined {
 	const count = labels.length;
 	if (count < 2 || width <= 0) return undefined;
@@ -359,10 +395,10 @@ function slantedLabels(
 	const centre = (index: number) =>
 		MARGIN.left + step * (BAND_PADDING + index) + bandwidth / 2;
 	const level = labels.map((label, index) => {
-		const labelWidth = textWidth(shortLabel(label), fontSize);
+		const { width: labelWidth, left } = measure(shortLabel(label), fontSize);
 		const end =
 			index === count - 1 && spillsPastCard(label, fontSize, bandwidth);
-		const start = centre(index) - (end ? labelWidth : labelWidth / 2);
+		const start = centre(index) - (end ? labelWidth : left);
 		return { start, end: start + labelWidth };
 	});
 	const overlaps = level.some(
@@ -383,18 +419,20 @@ function slantedLabels(
 			label,
 			Math.min(cap, centre(index) / Math.SQRT1_2 - lineHeight),
 			fontSize,
-			textWidth,
+			measure,
 		),
 	);
-	const widest = Math.max(...texts.map((text) => textWidth(text, fontSize)));
-	const every = Math.ceil((lineHeight + 4) / Math.SQRT1_2 / step);
-	const gaps = Math.floor((count - 1) / every);
-	const shown =
-		gaps === 0
-			? [0]
-			: Array.from({ length: gaps + 1 }, (_, gap) =>
-					Math.round((gap * (count - 1)) / gaps),
-				);
+	const widest = Math.max(
+		...texts.map((text) => measure(text, fontSize).width),
+	);
+	// Turned 45°, neighbours sit a step × √½ apart across their lines.
+	const every = Math.ceil(
+		(measure("Hg", fontSize).height + LABEL_SPACING) / Math.SQRT1_2 / step,
+	);
+	const gaps = Math.max(1, Math.floor((count - 1) / every));
+	const shown = Array.from({ length: gaps + 1 }, (_, gap) =>
+		Math.round((gap * (count - 1)) / gaps),
+	);
 	return {
 		texts,
 		shown,
@@ -402,14 +440,20 @@ function slantedLabels(
 	};
 }
 
-/** The height a column chart's turned category labels add to its bottom margin. */
+/** The height a column chart over groups adds under its plot for slanted labels. */
 export function slantedLabelRoom(
-	labels: readonly string[],
+	type: ChartType,
+	positions: ChartPositions,
 	width: number,
 	height: number,
-	textWidth: TextWidth,
+	measure: MeasureText,
 ) {
-	const slanted = slantedLabels(labels, width, height, textWidth);
+	if (
+		(type !== "column" && type !== "stacked-column") ||
+		positions.kind !== "groups"
+	)
+		return 0;
+	const slanted = slantedLabels(positions.names, width, height, measure);
 	return slanted ? slanted.strip - MARGIN.bottom : 0;
 }
 
@@ -460,7 +504,7 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 
 function categoryAxis(input: PanelInput, categories: boolean) {
 	const slanted = categories
-		? slantedLabels(input.labels, input.width, input.height, input.textWidth)
+		? slantedLabels(input.labels, input.width, input.height, input.measureText)
 		: undefined;
 	return {
 		axis: slanted ? slantedAxis(slanted, TICK_PADDING) : positionAxis(input),

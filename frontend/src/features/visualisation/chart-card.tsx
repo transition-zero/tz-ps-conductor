@@ -31,10 +31,10 @@ import {
 	createChartStore,
 	formatWindow,
 	HEIGHT,
+	measureTextIn,
 	openingWindow,
 	sameWindow,
 	slantedLabelRoom,
-	textWidthIn,
 	timeQuery,
 } from "@/components/chart";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
@@ -133,23 +133,19 @@ const MOVED = "@max-md:hidden";
 // too short to draw it yet.
 const STRIP_ROOM = 42;
 
-// What a column chart's turned labels add under the plot it is drawn with now, at the
+// What slanted labels add under the plot of a chart drawn at its width now, at the
 // height a fitted card gives it.
-function turnedLabelRoom(
+function slantedRoomOf(
 	content: HTMLElement,
 	type: ChartType,
 	positions: ChartPositions | undefined,
 ) {
-	if (
-		(type !== "column" && type !== "stacked-column") ||
-		positions?.kind !== "groups"
-	)
-		return 0;
 	const panel = content.querySelector<HTMLElement>('[data-slot="chart-panel"]');
 	const width = Number(panel?.dataset.width ?? 0);
-	const textWidth = textWidthIn(panel);
+	if (!positions || !width) return 0;
+	const measure = measureTextIn(panel);
 	const room = (height: number) =>
-		slantedLabelRoom(positions.names, width, height, textWidth);
+		slantedLabelRoom(type, positions, width, height, measure);
 	return room(PREFERRED_PLOT + room(Number.POSITIVE_INFINITY));
 }
 
@@ -722,7 +718,7 @@ export function ChartCard({
 			if (content === null || header.current === null) return undefined;
 			const chrome =
 				content.offsetHeight - plotNow.current + (stripHidden ? STRIP_ROOM : 0);
-			const labelRoom = turnedLabelRoom(
+			const labelRoom = slantedRoomOf(
 				content,
 				settings.type,
 				chart?.props.facets ? undefined : positions,
