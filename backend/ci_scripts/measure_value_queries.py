@@ -18,12 +18,8 @@ A refusal is a result, not a failure. A read past ``MAX_EXPRESSION_CELLS`` answe
 starts to refuse, or stops refusing, is a change in what a user can ask for.
 
 **At the published shape every read the engine answers over a time-varying attribute is
-refused, so this script times none of them.** The cell count a query is held to counts the
-network's whole time axis, whatever window the request names, and 26,803 generators over
-8,760 snapshots is 234.8 million cells against a limit of 25 million. A higher limit would
-not make the read cheap: ``value_queries`` narrows the values to the window only where the
-answer has no time axis, so the engine would hold that whole grid. The design document's
-"What the build changed" names the reads this leaves unmeasured.
+refused, so this script times none of them.** The design document's "What the build
+changed" says why, and names the reads this leaves unmeasured.
 
 **This script installs an OpenTelemetry tracer provider**, so the three spans
 ``tz_ps_datawarehouse.phases`` names can be read. A provider cannot be replaced once it is

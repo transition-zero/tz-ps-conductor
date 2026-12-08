@@ -200,6 +200,10 @@ def test_the_nightly_release_does_not_wait_on_measuring_the_release_tag() -> Non
         if "formula-query-release-reference" in job.get("needs", [])
     ]
     assert waiting == []
+    # It takes the one self-hosted Mac, so it must queue behind the two legs that need
+    # that runner rather than in front of them.
+    assert "desktop" in jobs["formula-query-release-reference"]["needs"]
+    assert "formula-query-benchmark" in jobs["formula-query-release-reference"]["needs"]
 
 
 def test_the_release_gate_reads_the_verdict_the_benchmark_writes() -> None:

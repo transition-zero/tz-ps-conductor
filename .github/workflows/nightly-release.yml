@@ -33,8 +33,15 @@ defaults:
 # A scheduled run has no inputs, so `!inputs.dry_run` holds and it publishes.
 #
 # Nothing is built unless the backend's drift checks pass and its tests pass first on
-# every platform, with one leg left out: reading a storage root the last published release
-# filled runs its own code, so that leg reports and does not hold a night's release back.
+# every platform. Three legs are left out, and each one reports rather than holding a
+# night's release back:
+#
+#   - reading a storage root the last published release filled, which runs that release's
+#     own code;
+#   - the formula query benchmark, where only a read at least ten times slower than one of
+#     its references stops the night, through the formula-query-regression gate;
+#   - measuring the benchmark's release reference, which no job waits on.
+#
 # The platform tests are: Linux on every Python requires-python admits, with the Calliope
 # tests on the floor Python, and Windows and macOS on the floor (owner, 2026-10-26). The macOS tests
 # run on GitHub's macos-15, and wait for the self-hosted Mac, which signs the app: a Mac
@@ -201,10 +208,11 @@ jobs:
 
   # The reference the benchmark compares against, measured once for each release tag.
   # Nothing waits on it: it takes the one self-hosted Mac for up to five hours to measure a
-  # tag that says nothing about tonight's code. It runs after the benchmark, so the
-  # benchmark reaches that runner first.
+  # tag that says nothing about tonight's code. It waits on the two legs that need that
+  # runner, the benchmark and the desktop build, because a job with no `needs` of its own
+  # would queue in front of them and delay tonight's release by as long as it runs.
   formula-query-release-reference:
-    needs: [plan, mac, formula-query-benchmark]
+    needs: [plan, mac, formula-query-benchmark, desktop]
     if: ${{ !cancelled() && needs.plan.outputs.skip != 'true' && needs.mac.outputs.online == 'true' }}
     permissions:
       contents: read

@@ -54,22 +54,20 @@ class Window:
 
 @dataclass(frozen=True)
 class Reduction:
-    """How one group's cells become its answer."""
-
     across_components: str = SUM
     over_time: str | None = None
-    counts_hours: int | None = _POWER
+    hours: int | None = _POWER
     """0 for a power, 1 for an energy, None where there is no time axis."""
 
     @property
     def reduction_over_time(self) -> str:
         if self.over_time is not None:
             return self.over_time
-        return SUM if self.counts_hours == 1 else MEAN
+        return SUM if self.hours == 1 else MEAN
 
 
 def calculate_scalar(
-    grid: Grid, weights: Sequence[float], reduction: str, counts_hours: int
+    grid: Grid, weights: Sequence[float], reduction: str, hours: int
 ) -> float | None:
     """A formula that states its own reduction, over the components and the time together.
 
@@ -88,7 +86,7 @@ def calculate_scalar(
         return max(value for value, _ in held)
     if reduction == MIN:
         return min(value for value, _ in held)
-    scale = 1.0 if counts_hours == 1 else None
+    scale = 1.0 if hours == 1 else None
     total = math.fsum(value * (scale if scale is not None else weight) for value, weight in held)
     if reduction == SUM:
         return total
@@ -105,7 +103,7 @@ def calculate_series(
 ) -> list[float | None]:
     """One value for each bucket of ``window``, the components combined inside each
     snapshot first and the snapshots reduced after."""
-    if reduction.counts_hours is None:
+    if reduction.hours is None:
         return [_calculate_across_components(grid, 0, reduction.across_components)]
     combined = {
         step: _calculate_across_components(grid, step, reduction.across_components)
@@ -141,12 +139,13 @@ def _calculate_over_time(
     weights: Sequence[float],
     reduction: Reduction,
 ) -> float | None:
-    steps = [step for step in bucket if combined.get(step) is not None]
-    if not steps:
+    held = [(step, value) for step in bucket if (value := combined.get(step)) is not None]
+    if not held:
         return None
-    scale = 1.0 if reduction.counts_hours == 1 else None
+    steps = [step for step, _ in held]
+    scale = 1.0 if reduction.hours == 1 else None
     total = math.fsum(
-        (combined[step] or 0.0) * (scale if scale is not None else weights[step]) for step in steps
+        value * (scale if scale is not None else weights[step]) for step, value in held
     )
     if reduction.reduction_over_time == SUM:
         return total

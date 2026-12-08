@@ -164,6 +164,9 @@ jobs:
           path: ${{ runner.temp }}/release.json
           retention-days: 90
           if-no-files-found: error
+          # A re-run keeps the earlier attempt's artifacts, so an upload of a fixed
+          # name must replace one rather than fail on it.
+          overwrite: true
 
       # An artifact expires 90 days after the run that uploaded it, so a tag that stands
       # for longer than that would lose its reference and be measured again. A night that
@@ -176,3 +179,6 @@ jobs:
           path: references/release/release.json
           retention-days: 90
           if-no-files-found: error
+          # A re-run keeps the earlier attempt's artifacts, so an upload of a fixed
+          # name must replace one rather than fail on it.
+          overwrite: true

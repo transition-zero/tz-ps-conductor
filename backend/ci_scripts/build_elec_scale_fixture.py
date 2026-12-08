@@ -42,6 +42,7 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 from synthetic_inputs import load, solar, wind
+from tz_ps_testing.expression_cases import AVAILABILITY_DEFAULT
 
 if TYPE_CHECKING:
     from duckdb import DuckDBPyConnection
@@ -170,7 +171,7 @@ _SELECT_DISPATCH = """
     SELECT 'Generator' AS component_type, generators.component_name, 'p' AS attribute,
            CAST(steps.range AS INTEGER) AS timestep_index,
            generators.capacity * generators.share
-               * coalesce(availability.value, 1.0) AS value
+               * coalesce(availability.value, {availability_default}) AS value
     FROM generators
     CROSS JOIN range({snapshots}) AS steps
     LEFT JOIN availability
@@ -180,7 +181,7 @@ _SELECT_DISPATCH = """
     SELECT 'Generator', generators.component_name, 'q',
            CAST(steps.range AS INTEGER),
            generators.capacity * generators.share * {reactive_share}
-               * coalesce(availability.value, 1.0)
+               * coalesce(availability.value, {availability_default})
     FROM generators
     CROSS JOIN range({snapshots}) AS steps
     LEFT JOIN availability
@@ -561,6 +562,7 @@ def _build_dispatch_select(shape: Shape) -> str:
         snapshots=shape.snapshots,
         reactive_share=_REACTIVE_SHARE_OF_DISPATCH,
         reactive_step=REACTIVE_GENERATOR_STEP,
+        availability_default=AVAILABILITY_DEFAULT,
     )
 
 

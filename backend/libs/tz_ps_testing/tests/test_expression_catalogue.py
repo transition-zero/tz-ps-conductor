@@ -9,6 +9,7 @@ import pytest
 from tz_ps_models import Framework
 from tz_ps_pypsa import PyPSAFramework
 from tz_ps_testing.expression_cases import (
+    MEASURE_COMPONENT_TYPES,
     RUN_LEVEL_ROW,
     SMALL_INPUTS_GENERATORS,
     SMALL_SOLVED_GENERATORS,
@@ -27,6 +28,8 @@ from tz_ps_testing.expression_catalogue import (
 
 @pytest.fixture
 def framework() -> Framework:
+    """PyPSA, because both fixtures are PyPSA networks. An atom only another framework
+    declares therefore needs no case, and this gate says nothing about it."""
     return PyPSAFramework()
 
 
@@ -56,15 +59,38 @@ def test_every_supported_atom_has_a_benchmark_case(framework: Framework) -> None
     )
 
 
+def test_each_measure_case_reads_a_component_type_its_measure_accepts(
+    framework: Framework,
+) -> None:
+    """A measure refuses a type it does not declare at the shape check, so a case naming
+    the wrong one times that refusal and never reads a measure."""
+    accepted = {measure.name: measure.component_types for measure in framework.measures}
+
+    wrong = {
+        name: component_type
+        for name, component_type in MEASURE_COMPONENT_TYPES.items()
+        if (held := accepted[name]) is not None and component_type not in held
+    }
+
+    assert wrong == {}, f"each measure accepts {accepted}"
+
+
+def test_every_measure_has_a_benchmark_case(framework: Framework) -> None:
+    named = {name for name in MEASURE_COMPONENT_TYPES} | {"supply"}
+
+    assert named == {measure.name for measure in framework.measures}
+
+
 def test_every_case_request_builds_a_value_query() -> None:
-    """The benchmark sends each case in process rather than over HTTP, so it builds a
-    ``ValueQuery`` from the same request. An aggregate or an over-time name no enum holds
-    fails here rather than in the nightly."""
+    """The benchmark sends each case in process rather than over HTTP, so a case whose
+    request `ValueQuery` refuses fails here rather than in the nightly."""
     for case in list_cases():
         query = case.request.build_query(case.expression)
 
         assert query.expression == case.expression, case.case_id
-        assert query.aggregate.value == case.request.aggregate, case.case_id
+        assert query.aggregate is case.request.aggregate, case.case_id
+        assert query.over_time is case.request.over_time, case.case_id
+        assert query.group_by == case.request.group_by, case.case_id
 
 
 def test_each_exclusion_names_an_atom_the_language_still_holds(framework: Framework) -> None:

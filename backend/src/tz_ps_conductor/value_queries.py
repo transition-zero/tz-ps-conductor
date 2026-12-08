@@ -275,17 +275,24 @@ def _read_one_formula(
     )
 
 
+def is_answerable_in_storage(query: ValueQuery) -> bool:
+    """Whether this request's shape admits the compiled path, before the formula is read.
+
+    Only a request for one number does: nothing is grouped, no window narrows the time axis
+    and the query counts nothing. Anything else needs the grid, so it keeps the cell limit
+    and the one-at-a-time lock. A count reads the components the grid holds, which one
+    number does not carry.
+    """
+    return (
+        not query.group_by and query.time == TimeWindow() and query.aggregate is not Aggregate.COUNT
+    )
+
+
 def _find_aggregate_plan(
     expression: Expression, values: VersionValues, query: ValueQuery
 ) -> AggregatePlan | None:
-    """The plan that answers this request in storage, or None where the engine answers it.
-
-    Only a request for one number takes the compiled path: the formula states its own
-    reduction, nothing is grouped, no window narrows the time axis and the query counts
-    nothing. Anything else needs the grid, so it keeps the cell limit and the one-at-a-time
-    lock. A count reads the components the grid holds, which one number does not carry.
-    """
-    if query.group_by or query.time != TimeWindow() or query.aggregate is Aggregate.COUNT:
+    """The plan that answers this request in storage, or None where the engine answers it."""
+    if not is_answerable_in_storage(query):
         return None
     plan = build_aggregate_plan(expression, values)
     return None if isinstance(plan, UnsupportedPart) else plan

@@ -6,37 +6,16 @@ Usage: ``uv run python ci_scripts/compare_value_query_timings.py --current timin
 [--write-release PATH] [--report PATH] [--write-verdict PATH]``
 
 ``--current`` is what ``measure_value_queries.py`` wrote. ``--history`` is the artifact of
-the last nightly, holding up to 30 entries for each runner; ``--release`` is the artifact
-holding the run taken on the last release tag. A reference file that is absent is not a
-failure: the first nightly has neither, and the report says so.
+the last nightly and ``--release`` the artifact of the last release tag. A reference file
+that is absent is not a failure. ``--report`` takes the Markdown report, which is also
+printed. The design is
+``docs/specs/2026-12-07-formula-query-correctness-and-benchmark-design.md``.
 
-The three comparisons:
-
-- the median of the newest 7 history entries, which catches a step regression;
-- the median of the oldest 7 of the 30, about a month back, which catches a creep;
-- the run taken on the last release tag, which does not move between releases, so no creep
-  escapes it however slow.
-
-**A reference is only comparable on a comparable runner.** An entry of another runner class,
-another machine, another DuckDB memory limit or another thread count is left out, and a case
-with no entry left warns rather than failing: a hosted runner's timing compared with a
-self-hosted one's would fail the nightly for the machine it ran on.
-
-The thresholds: each comparison warns at a ratio of 2 or more and fails at 10 or more. The
-exit code is 1 when any comparison fails, so the nightly fails with it.
-
-**``--write-verdict`` is not the exit code.** It holds ``yes`` only where a comparison
-failed, which is the one outcome that stops the nightly release. The exit code is also 1
-where the run proves nothing at all, which fails the benchmark leg and releases anyway, so
-a caller that stops a release reads the file and never the status.
-
-**A reading a reference timed and this run refused fails.** A comparison that only read
-this run's answered readings would pass a run that answered nothing at all. The refusal is
-recorded for each reading, not for the case, so a case whose first read still answers and
-whose repeat reads all refuse fails too. A run with no answered reading, and a run that
-makes no comparison, each fail for the same reason. A case this run did not run, because
-the catalogue no longer holds it, is reported as not compared and fails nothing: a
-reference keeps it for up to thirty nights after the rename.
+**``--write-verdict`` is not the exit code.** The file holds ``yes`` only for a measured
+read at least ten times slower than a measured reference, which is what stops a release.
+The exit code is 1 for that and also for a reading the reference timed and this run
+refused, and for a run that answered no case or made no comparison, each of which fails
+the benchmark leg and releases anyway.
 """
 
 from __future__ import annotations
@@ -145,6 +124,13 @@ class Comparison:
         return self.measured_seconds / self.reference_seconds
 
     @property
+    def is_tenfold_regression(self) -> bool:
+        """A measured read against a measured reference, and no other kind of fail. It is
+        the one verdict that stops a release, so a refusal must not answer True."""
+        ratio = self.ratio
+        return ratio is not None and ratio >= FAIL_RATIO
+
+    @property
     def verdict(self) -> str:
         if self.measured_seconds is None:
             if not self.is_refused:
@@ -160,7 +146,7 @@ class Comparison:
             # is a change in what a user can ask for and not a missing reference. It cannot
             # fail: there is no earlier time to be slower than.
             return "newly answered" if self.was_refused else "no reference"
-        if ratio >= FAIL_RATIO:
+        if self.is_tenfold_regression:
             return "fail"
         return "warn" if ratio >= WARN_RATIO else "ok"
 
@@ -196,20 +182,38 @@ def main(argv: Sequence[str] | None = None) -> int:
     history = _read_history(arguments.history)
     comparisons = list(_compare_everything(entry, history, _read_release(arguments.release)))
     _write_artifacts(arguments, entry, history)
+    _write_report(arguments, entry, comparisons)
+    _write_verdict(arguments, comparisons)
+    return _decide_exit_code(entry, comparisons)
+
+
+def _write_report(
+    arguments: argparse.Namespace, entry: Entry, comparisons: Sequence[Comparison]
+) -> None:
     report = _build_report(entry, comparisons)
     print(report)
     if arguments.report:
         Path(arguments.report).write_text(report)
-    is_stop = any(held.verdict == "fail" for held in comparisons)
-    if arguments.write_verdict:
-        Path(arguments.write_verdict).write_text("yes\n" if is_stop else "no\n")
+
+
+def _write_verdict(arguments: argparse.Namespace, comparisons: Sequence[Comparison]) -> None:
+    """A refusal and a run that proves nothing both write ``no``: only a measured read at
+    least ten times slower than a measured reference stops a release (owner, 2026-12-08),
+    and the exit code fails the leg for the rest."""
+    if not arguments.write_verdict:
+        return
+    is_stop = any(held.is_tenfold_regression for held in comparisons)
+    Path(arguments.write_verdict).write_text("yes\n" if is_stop else "no\n")
+
+
+def _decide_exit_code(entry: Entry, comparisons: Sequence[Comparison]) -> int:
     if not entry.seconds:
         print("no case of this run was answered, so the run proves nothing")
         return 1
     if not comparisons:
         print("no comparison was made, so the run proves nothing")
         return 1
-    return 1 if is_stop else 0
+    return 1 if any(held.verdict == "fail" for held in comparisons) else 0
 
 
 def _parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:

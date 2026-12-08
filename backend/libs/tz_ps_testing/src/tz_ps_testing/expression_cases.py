@@ -91,6 +91,26 @@ def read_cost(name: str) -> float:
     return _BY_NAME[name].cost
 
 
+MEASURE_COMPONENT_TYPES = {
+    "optimal_capacity": "Generator",
+    "installed_capacity": "Generator",
+    "optimal_energy_capacity": "StorageUnit",
+    "installed_energy_capacity": "StorageUnit",
+    "withdrawal": "Generator",
+    "capex": "Generator",
+    "opex": "Generator",
+    "start_up_opex": "Generator",
+    "shut_down_opex": "Generator",
+    "revenue": "Generator",
+    "congestion_rent": "Line",
+    "load_weighted_price": "Bus",
+}
+"""The component type each measure case reads over. A measure that declares the types it
+accepts refuses any other at the shape check, so a case naming ``Generator`` for all of
+them would time that refusal and never read a measure. ``supply`` is left out: it has a
+correctness case of its own above."""
+
+
 def read_emissions(name: str) -> float:
     return SMALL_INPUTS_EMISSIONS[_BY_NAME[name].carrier]
 
@@ -528,7 +548,7 @@ CASES: tuple[ExpressionCase, ...] = (
         case_id="scalar-sum-capital-cost",
         expression="sum(Generator.capital_cost)",
         covers=(build_leaf_kind("input", "none"),),
-        reference=Reference(_read_static_cost, EVERY_GENERATOR, counts_hours=None, reduction="sum"),
+        reference=Reference(_read_static_cost, EVERY_GENERATOR, hours=None, reduction="sum"),
     ),
     ExpressionCase(
         case_id="scalar-sum-carrier-emissions",
@@ -540,7 +560,7 @@ CASES: tuple[ExpressionCase, ...] = (
         case_id="total-timestep-weight",
         expression="total_timestep_weight()",
         covers=(build_function("total_timestep_weight"),),
-        reference=Reference(_read_total_hours, RUN_LEVEL_ROW, counts_hours=None),
+        reference=Reference(_read_total_hours, RUN_LEVEL_ROW, hours=None),
     ),
     ExpressionCase(
         case_id="availability-by-carrier",
@@ -588,7 +608,7 @@ CASES: tuple[ExpressionCase, ...] = (
         covers=(build_leaf_kind("variable", "none"),),
         fixture=Fixture.SMALL_SOLVED,
         reference=Reference(
-            _read_chosen_capacity, EVERY_SOLVED_GENERATOR, counts_hours=None, reduction="sum"
+            _read_chosen_capacity, EVERY_SOLVED_GENERATOR, hours=None, reduction="sum"
         ),
     ),
     ExpressionCase(
@@ -597,7 +617,7 @@ CASES: tuple[ExpressionCase, ...] = (
         covers=(build_leaf_kind("result", "none"),),
         fixture=Fixture.SMALL_SOLVED,
         reference=Reference(
-            _read_optimal_capacity, EVERY_SOLVED_GENERATOR, counts_hours=None, reduction="sum"
+            _read_optimal_capacity, EVERY_SOLVED_GENERATOR, hours=None, reduction="sum"
         ),
     ),
     ExpressionCase(
@@ -612,7 +632,7 @@ CASES: tuple[ExpressionCase, ...] = (
         expression="objective()",
         covers=(build_function("objective"),),
         fixture=Fixture.SMALL_SOLVED,
-        reference=Reference(_read_objective, RUN_LEVEL_ROW, counts_hours=None),
+        reference=Reference(_read_objective, RUN_LEVEL_ROW, hours=None),
     ),
     ExpressionCase(
         case_id="measure-supply",
@@ -622,9 +642,7 @@ CASES: tuple[ExpressionCase, ...] = (
             InventoryEntry(InventoryGroup.MEASURE, "supply"),
         ),
         fixture=Fixture.SMALL_SOLVED,
-        reference=Reference(
-            calculate_supply, EVERY_SOLVED_GENERATOR, counts_hours=1, reduction="sum"
-        ),
+        reference=Reference(calculate_supply, EVERY_SOLVED_GENERATOR, hours=1, reduction="sum"),
     ),
     ExpressionCase(
         case_id="built-in-curtailment",
@@ -639,23 +657,10 @@ CASES: tuple[ExpressionCase, ...] = (
     *(
         ExpressionCase(
             case_id=f"measure-{name}",
-            expression=f"sum({name}(Generator))",
+            expression=f"sum({name}({component_type}))",
             covers=(InventoryEntry(InventoryGroup.MEASURE, name),),
             fixture=Fixture.SMALL_SOLVED,
         )
-        for name in (
-            "optimal_capacity",
-            "installed_capacity",
-            "optimal_energy_capacity",
-            "installed_energy_capacity",
-            "withdrawal",
-            "capex",
-            "opex",
-            "start_up_opex",
-            "shut_down_opex",
-            "revenue",
-            "congestion_rent",
-            "load_weighted_price",
-        )
+        for name, component_type in MEASURE_COMPONENT_TYPES.items()
     ),
 )

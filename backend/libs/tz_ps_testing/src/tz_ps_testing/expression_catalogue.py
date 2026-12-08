@@ -114,8 +114,9 @@ class Reference:
     cell: CellReference
     components: tuple[str, ...]
     """The rows the formula reads, in the fixture's order."""
-    counts_hours: int | None = 0
-    """``Cells.hours``: 0 for a power, 1 for an energy, None where there is no time axis."""
+    hours: int | None = 0
+    """How many times the value counts the hours each timestep stands for, as production's
+    ``Cells.hours`` does: 0 for a power, 1 for an energy, None with no time axis."""
     reduction: str | None = None
     """The reduction the formula states itself, or None where the request reduces it."""
 
@@ -249,6 +250,8 @@ def list_stale_exclusions(framework: Framework) -> frozenset[str]:
 
 
 def list_cases() -> tuple[ExpressionCase, ...]:
+    # Imported here, not at the top: `expression_cases` imports this module for the types
+    # it declares its cases with, so a top-level import would make the pair circular.
     from tz_ps_testing.expression_cases import CASES
 
     return CASES

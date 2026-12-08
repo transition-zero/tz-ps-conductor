@@ -7,7 +7,7 @@ one is a contract: renaming it leaves that caller with no timing for the phase.
 from __future__ import annotations
 
 GIT_EXTRACTION_SPAN = "datawarehouse.git_extraction"
-"""Copying blobs out of a git commit onto the disk. It carries ``entries`` and ``bytes``."""
+"""Copying blobs out of a git commit onto the disk. It carries the two attributes below."""
 
 SERIES_VALIDATION_SPAN = "datawarehouse.series_validation"
 """The shape checks over the series a plan reads, before the aggregate runs."""

@@ -82,7 +82,7 @@ def _run_script_allowing_a_failure(
     )
 
 
-def _find_case(measured: dict[str, Any], case_id: str) -> dict[str, Any]:
+def _get_case(measured: dict[str, Any], case_id: str) -> dict[str, Any]:
     cases = measured["cases"]
     assert isinstance(cases, list)
     found: list[dict[str, Any]] = [case for case in cases if case["case_id"] == case_id]
@@ -125,7 +125,7 @@ def test_the_benchmark_answers_every_case_it_was_given(measured: dict[str, Any])
     # Arrange / Act in the fixture
     # Assert
     for case_id in (_COMPILED_CASE, _ENGINE_CASE):
-        case = _find_case(measured, case_id)
+        case = _get_case(measured, case_id)
         assert case["first"]["outcome"] == "answered"
         assert case["first"]["seconds"] > 0.0
 
@@ -133,7 +133,7 @@ def test_the_benchmark_answers_every_case_it_was_given(measured: dict[str, Any])
 def test_the_benchmark_reads_the_three_phase_spans(measured: dict[str, Any]) -> None:
     # Arrange / Act in the fixture
     # Assert
-    spans = {phase["span"] for phase in _find_case(measured, _COMPILED_CASE)["first"]["phases"]}
+    spans = {phase["span"] for phase in _get_case(measured, _COMPILED_CASE)["first"]["phases"]}
     assert spans == {GIT_EXTRACTION_SPAN, SERIES_VALIDATION_SPAN, ANSWER_SQL_SPAN}
 
 
@@ -208,6 +208,34 @@ def test_a_comparison_reads_each_verdict_on_the_side_of_the_threshold_it_belongs
         assert counts[absent] == 0, completed.stdout
 
 
+def test_a_reading_that_starts_to_refuse_fails_the_leg_and_stops_no_release(
+    measured: dict[str, Any], tmp_path: Path
+) -> None:
+    """A refusal is not a measured ratio, so it is not the tenfold regression the owner
+    rules a release back for. It still fails the leg, which the night reports."""
+    # Arrange
+    history = _build_history_from(measured, tmp_path)
+    refused = deepcopy(measured)
+    case = _get_case(refused, _COMPILED_CASE)
+    case["first"]["outcome"] = "QueryTooLargeError"
+    for reading in case["repeats"]:
+        reading["outcome"] = "QueryTooLargeError"
+    current = tmp_path / "timings.json"
+    current.write_text(json.dumps(refused))
+    held = tmp_path / "verdict.txt"
+
+    # Act
+    completed = _run_script_allowing_a_failure(
+        "compare_value_query_timings.py",
+        ["--current", str(current), "--history", str(history), "--write-verdict", str(held)],
+    )
+
+    # Assert
+    assert completed.returncode == 1, completed.stdout
+    assert _read_counts(completed.stdout)["fail"] > 0
+    assert held.read_text().strip() == "no"
+
+
 @pytest.mark.parametrize("refused_readings", [("first", "repeat"), ("repeat",)])
 def test_a_comparison_fails_a_reading_the_reference_timed_and_this_run_refused(
     measured: dict[str, Any], tmp_path: Path, refused_readings: tuple[str, ...]
@@ -217,7 +245,7 @@ def test_a_comparison_fails_a_reading_the_reference_timed_and_this_run_refused(
     # Arrange
     history = _build_history_from(measured, tmp_path)
     refused = deepcopy(measured)
-    case = _find_case(refused, _COMPILED_CASE)
+    case = _get_case(refused, _COMPILED_CASE)
     if "first" in refused_readings:
         case["first"]["outcome"] = "QueryTooLargeError"
     for reading in case["repeats"]:
@@ -291,7 +319,7 @@ def test_a_reading_the_reference_refused_and_this_run_answered_is_reported_as_ne
     nothing. It must still be told apart from a reading no reference ever timed."""
     # Arrange
     refused = deepcopy(measured)
-    case = _find_case(refused, _ENGINE_CASE)
+    case = _get_case(refused, _ENGINE_CASE)
     case["first"]["outcome"] = "QueryTooLargeError"
     for reading in case["repeats"]:
         reading["outcome"] = "QueryTooLargeError"

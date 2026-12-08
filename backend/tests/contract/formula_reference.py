@@ -25,7 +25,6 @@ from tz_ps_expression_sql import UnsupportedPart, find_unsupported_part
 from tz_ps_expressions import parse_derived_value
 from tz_ps_models import (
     TIME_KEY,
-    Aggregate,
     NetworkKey,
     ObjectKey,
     RunAttempt,
@@ -84,10 +83,10 @@ its grid and the cell limit guards it."""
 
 _TOO_LARGE = "query-too-large"
 
-_COMPILED_FLOOR = 30
-"""How many catalogue cases the compiled aggregate must answer. It is a floor, not the
-count: one case moving to the engine is free, and a batch of them moving unnoticed is what
-this stops."""
+_COMPILED_COUNT = 35
+"""How many catalogue cases the compiled aggregate answers. It is the count and not a
+floor, so a change that moves any case onto the engine fails here and is read rather than
+absorbed."""
 
 
 @pytest.fixture
@@ -245,23 +244,22 @@ def _is_compiled_only(case: ExpressionCase) -> bool:
 
 
 def _calculate_expected(case: ExpressionCase) -> dict[tuple[str | None, ...], list[float | None]]:
-    """The case's expected answer, by group label."""
     reference = case.reference
     assert reference is not None
-    has_time = reference.counts_hours is not None
+    has_time = reference.hours is not None
     fixture_weights = (
         SMALL_SOLVED_WEIGHTS if case.fixture is Fixture.SMALL_SOLVED else SMALL_INPUTS_WEIGHTS
     )
     weights = tuple(fixture_weights) if has_time else (1.0,)
     step_count = len(weights)
-    counts_hours = 1 if reference.counts_hours is None else reference.counts_hours
+    hours = 1 if reference.hours is None else reference.hours
     if _CARRIER in case.request.group_by:
         grouped = build_groups(reference.components, CARRIER_OF)
         return {
             (label,): calculate_series(
                 build_grid(reference.cell, names, step_count),
                 weights,
-                Reduction(case.request.aggregate, case.request.over_time, counts_hours),
+                Reduction(case.request.aggregate, case.request.over_time, hours),
                 _build_window(case),
                 by_time=_is_by_time(case),
             )
@@ -269,12 +267,12 @@ def _calculate_expected(case: ExpressionCase) -> dict[tuple[str | None, ...], li
         }
     grid = build_grid(reference.cell, reference.components, step_count)
     if reference.reduction is not None:
-        return {(): [calculate_scalar(grid, weights, reference.reduction, counts_hours)]}
+        return {(): [calculate_scalar(grid, weights, reference.reduction, hours)]}
     return {
         (): calculate_series(
             grid,
             weights,
-            Reduction(case.request.aggregate, case.request.over_time, counts_hours),
+            Reduction(case.request.aggregate, case.request.over_time, hours),
             _build_window(case),
             by_time=_is_by_time(case),
         )
@@ -315,11 +313,18 @@ def _read_answer(answer: Mapping[str, Any]) -> dict[tuple[str | None, ...], list
         return {(): list(series[0]["values"])}
     labels = keys[0]["values"]
     if answer["time"] is not None and answer["time"]["starts"] is not None:
+        grouped = [(labels[held["groups"][0]],) for held in series if held["groups"]]
+        assert len(set(grouped)) == len(grouped), f"two series carry one group: {grouped}"
         return {
-            (labels[held["groups"][0]],): list(held["values"]) for held in series if held["groups"]
+            label: list(held["values"])
+            for label, held in zip(
+                grouped, [held for held in series if held["groups"]], strict=True
+            )
         }
     assert len(series) == 1, f"an answer with no time axis carries {len(series)} series"
-    return {(label,): [series[0]["values"][position]] for position, label in enumerate(labels)}
+    values = series[0]["values"]
+    assert len(values) == len(labels), f"{len(values)} values carry {len(labels)} labels"
+    return {(label,): [values[position]] for position, label in enumerate(labels)}
 
 
 def _assert_matches(
@@ -391,27 +396,21 @@ def _refuse_every_plan(*_: object) -> UnsupportedPart:
 
 
 def _is_answered_in_storage(case: ExpressionCase) -> bool:
-    """Whether the route answers this case with one streaming aggregate. These are the
-    route's own conditions: the formula states its own reduction, and the request neither
-    groups, windows nor counts."""
-    request = case.request
-    return (
-        _is_compiled_only(case)
-        and not request.group_by
-        and request.aggregate != Aggregate.COUNT.value
-        and request.over_time is None
-        and _build_window(case) == Window(0, None, None)
+    """The route's own two conditions, called rather than copied: a second copy of them
+    would drift, and the list it builds would then name the wrong cases."""
+    return _is_compiled_only(case) and value_queries.is_answerable_in_storage(
+        case.request.build_query(case.expression)
     )
 
 
 _COMPILED_CASES = [case for case in _CASES if _is_answered_in_storage(case)]
 
 
-def test_the_catalogue_holds_a_case_the_compiled_aggregate_answers() -> None:
+def test_the_catalogue_holds_the_cases_the_compiled_aggregate_answers() -> None:
     """The test below is parametrized over these cases, so an empty list would leave the
     compiled path with no test at all and nothing would say so."""
-    assert len(_COMPILED_CASES) >= _COMPILED_FLOOR, (
-        f"only {len(_COMPILED_CASES)} of {len(_CASES)} cases reach the compiled aggregate"
+    assert len(_COMPILED_CASES) == _COMPILED_COUNT, (
+        f"{len(_COMPILED_CASES)} of {len(_CASES)} cases reach the compiled aggregate"
     )
 
 
@@ -440,7 +439,7 @@ def test_a_grid_case_is_refused_rather_than_read_past_the_cell_limit(
     guard: a measure read and a run-level read never reach the check."""
     # Arrange
     monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
-    case = _find_case(_GRID_CASE)
+    case = _get_case(_GRID_CASE)
 
     # Act
     response = _query(small_inputs, case.request.build_body(case.expression))
@@ -450,7 +449,7 @@ def test_a_grid_case_is_refused_rather_than_read_past_the_cell_limit(
     assert response.json()["type"].endswith(_TOO_LARGE), response.text
 
 
-def _find_case(case_id: str) -> ExpressionCase:
+def _get_case(case_id: str) -> ExpressionCase:
     found = [case for case in _CASES if case.case_id == case_id]
     assert found, f"{case_id} is not a correctness case"
     return found[0]

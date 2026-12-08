@@ -105,6 +105,13 @@ jobs:
           github-token: ${{ github.token }}
           path: references/history
 
+      # The history reaches the next night as an artifact that expires 90 days after the
+      # run that uploaded it, and only the comparison writes a new one. Without this copy,
+      # 90 nights that cannot measure lose the whole window rather than one entry.
+      - name: Hold the window the comparison may not reach
+        if: steps.history.outputs.run-id != ''
+        run: cp ../references/history/history.json "$RUNNER_TEMP/history.json"
+
       - name: Find the timing of the last release tag
         id: release
         env:
@@ -146,6 +153,9 @@ jobs:
           path: ${{ runner.temp }}/verdict.txt
           retention-days: 14
           if-no-files-found: error
+          # A re-run keeps the earlier attempt's artifacts, so an upload of a fixed
+          # name must replace one rather than fail on it.
+          overwrite: true
 
       # The report is appended, never written over the summary another step filled.
       - name: Show the report in the run's summary
@@ -162,6 +172,9 @@ jobs:
           # Thirty daily entries must outlive the 14 days the other workflows keep.
           retention-days: 90
           if-no-files-found: error
+          # A re-run keeps the earlier attempt's artifacts, so an upload of a fixed
+          # name must replace one rather than fail on it.
+          overwrite: true
 
       - name: Keep this run's timings
         if: always()
@@ -171,3 +184,6 @@ jobs:
           path: ${{ runner.temp }}/timings.json
           retention-days: 90
           if-no-files-found: error
+          # A re-run keeps the earlier attempt's artifacts, so an upload of a fixed
+          # name must replace one rather than fail on it.
+          overwrite: true

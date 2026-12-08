@@ -583,17 +583,36 @@ the gate downloads it from the run. An absent artifact is a benchmark that could
 and stops nothing. `backend/tests/test_shards.py` pins that the gate reads the name the
 benchmark writes, because the name crosses two workflow files.
 
-**The comparison script's exit code is not its verdict.** The code is 1 for a tenfold
-regression and also for a run that answered no case or made no comparison. Only the first
-stops a release, so `--write-verdict` holds `yes` for that one and the exit code fails the
-leg for all three.
+**The comparison script's exit code is not its verdict.** The code is 1 for three
+different outcomes: a measured read at least ten times slower than a measured reference, a
+reading the reference timed and this run refused, and a run that answered no case or made
+no comparison. Only the first stops a release, so `--write-verdict` holds `yes` for that
+one alone. A refusal is a fault worth a red leg, and it is not the tenfold regression the
+owner rules a release back for. Without that split, a night where every read refuses, which
+is what the published shape does today, wrote `yes` and held the release while the same run
+printed that it proved nothing.
 
 **Measuring the release tag is a workflow of its own, which nothing waits on.** It was one
 job of two in the benchmark workflow. `build` waits on the benchmark through the gate, and
 a `needs` on a called workflow waits on every job in it, so the night's release waited up
 to five hours on a leg that measures a tag and says nothing about tonight's code. It is now
-`formula-query-release-reference.yml`, which the nightly calls after the benchmark so the
-benchmark reaches the one self-hosted Mac first.
+`formula-query-release-reference.yml`.
+
+**That leg waits on the benchmark and on the desktop build, although nothing waits on it.**
+Dropping its `needs` is not enough: all three want the one self-hosted Mac, and a job with
+no `needs` would queue in front of the two that hold a release up. Waiting on both puts it
+last in that queue. `backend/tests/test_shards.py` pins the wait and pins that no job waits
+on this leg.
+
+**Every artifact upload of both workflows sets `overwrite: true`.** A re-run keeps the
+earlier attempt's artifacts, and each of these names is fixed, so without it the second
+attempt's upload fails and the gate reads the first attempt's verdict.
+
+**The benchmark holds the history window a night that cannot measure would lose.** The
+thirty-night window reaches the next night as an artifact that expires 90 days after the run
+that uploaded it, and only the comparison writes a new one. The downloaded window is now
+copied to the upload's path as soon as it is read, so 90 nights that cannot measure lose one
+entry each rather than the whole window.
 
 **The Slack alert waits on the benchmark leg, not on the release comparison.** It fires on
 any need whose result is a failure, and the release leg is best effort, so listing that leg
@@ -619,8 +638,20 @@ separate them: the same change now fails each one.
 labels without reading which key they belong to, and read the first series of an answer that
 carried more than one, so an answer with the right numbers on a wrong axis passed. It now
 checks that the answer's group keys are the ones the case asked for, that a case with no
-time axis is answered with no time starts, and that a single-group answer carries one
-series.
+time axis is answered with no time starts, that a single-group answer carries one series,
+that no two series carry one group label, and that an answer carries one value for each
+label.
+
+**Each measure case reads a component type its measure accepts.** Four of the thirteen
+named `Generator`, which `optimal_energy_capacity`, `installed_energy_capacity`,
+`congestion_rent` and `load_weighted_price` each refuse at the shape check, so those cases
+timed a refusal and never read a measure. `MEASURE_COMPONENT_TYPES` names the pair for each
+measure, and a gate test fails when one names a type its measure does not accept.
+
+**The suite calls the route's own test for the compiled path rather than copying it.**
+`value_queries.is_answerable_in_storage` is the request-shape half of that decision, named
+once and called from both sides. The count of cases the compiled aggregate answers is now
+exact, 35 of 42, where a floor of 30 let up to twelve move onto the engine unseen.
 
 **Each case is answered twice, with the compiled plan refused rather than with the cell
 limit forced to 1.** The design said the second pass forces `MAX_EXPRESSION_CELLS` to 1. A
