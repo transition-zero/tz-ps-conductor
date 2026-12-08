@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import asdict
-from typing import Annotated, Any, Literal, TypedDict, TypeVar
+from typing import Annotated, Any, Literal, TypedDict, TypeVar, get_args
 
 from mcp.server import MCPServer
 from mcp.server.apps import Apps, client_supports_apps
@@ -17,8 +17,10 @@ from tz_ps_models import (
     GroupedValues,
     GroupLimit,
     OverTime,
+    PanelQuery,
     TimeWindow,
     ValueQuery,
+    ViewPreset,
 )
 from tz_ps_models.framework import get_framework_or_fallback
 
@@ -222,15 +224,28 @@ def _list_chart_words(framework: Framework) -> list[str]:
     ]
     if measures:
         words.append(f"measures {', '.join(measures)}")
-        if framework.measure_keys:
-            words.append(f"a measure's group_by keys {', '.join(framework.measure_keys)}")
     charts = [
-        f"{preset.title} = {preset.query.aggregate} of {preset.query.expression} "
-        f"by {', '.join(preset.query.group_by)}"
-        for preset in framework.view_presets
-        if preset.query.expression and preset.query.group_by
+        _build_example(preset) for preset in framework.view_presets if _can_show(preset.query)
     ]
     return [*words, *charts[:_EXAMPLES]]
+
+
+def _can_show(query: PanelQuery) -> bool:
+    return bool(
+        query.expression
+        and query.group_by
+        and query.filter is None
+        and query.aggregate in get_args(ChartAggregate)
+    )
+
+
+def _build_example(preset: ViewPreset) -> str:
+    query = preset.query
+    over_time = "" if query.over_time is None else f", over_time {query.over_time}"
+    return (
+        f"{preset.title} = {query.aggregate} of {query.expression} "
+        f"by {', '.join(query.group_by)}{over_time}"
+    )
 
 
 def _build_window(timestep_count: int, max_points: int) -> TimeWindow:
@@ -268,12 +283,13 @@ def _list_looks(
     looks: list[ChartLook] = []
     for key in grouped.keys:
         look = declared.get(key.by)
-        if look is None:
+        names = frozenset(value for value in key.values if value is not None)
+        if look is None or not names:
             continue
         page = owner.get_network_no_series(
             network,
             version_id=grouped.version_id,
-            components=ComponentSelection(look.component_type),
+            components=ComponentSelection(look.component_type, names=names),
         )
         looks.extend(
             {

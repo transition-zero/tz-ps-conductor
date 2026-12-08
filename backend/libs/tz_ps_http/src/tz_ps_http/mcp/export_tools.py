@@ -52,7 +52,7 @@ def add_export_tools(server: MCPServer, export_folder: Path) -> None:
     @server.tool(annotations=CREATES)
     def export_results(project: str, network: str, version_id: str) -> ExportState:
         """Start an export of one solved version as a file of its own framework, which
-        holds the outputs and the objective but not the cells of a custom constraint.
+        holds the outputs and the objective, and may leave out a custom constraint's cells.
 
         The export runs in the background: pass the ``export_id`` to get_export, which
         waits for it and puts the file in the export folder. The server names the file,
