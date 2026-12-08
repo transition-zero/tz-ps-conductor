@@ -192,11 +192,21 @@ forms. Those exist only as `tz_ps_http.schemas.TimeWindow` and `GroupLimit`, whi
 above `tz_ps_models` in the import layers, and as frozen dataclasses of the same names in
 `tz_ps_models.grouped_values`, which a stored model cannot use.
 
-So the two pydantic classes move into `tz_ps_models.query_body`, named `TimeWindowBody` and
-`GroupLimitBody` after `QueryBody` beside them, and `tz_ps_http.schemas` imports them under
-the names the contract already publishes. One definition then serves the stored panel and
-the request body, so the two cannot drift apart. The two names also stop a reader having to
-ask which of two `TimeWindow`s a line means.
+So the two pydantic classes move into `tz_ps_models.query_body` under the names they
+already have, `TimeWindow` and `GroupLimit`. One definition then serves the stored panel
+and the request body, so the two cannot drift apart.
+
+They keep those names rather than taking a suffix, because the package already answers this
+question. `query_body.py` defines pydantic `FilterCondition` and `ValueFilter`, and
+`grouped_values.py` defines frozen dataclasses under the same two names. A caller that needs
+the pydantic one reaches it through the module, as `routes.py` does with
+`query_body.FilterCondition`. The two new classes follow that, and the published component
+names stay as they are.
+
+A suffix would also break `pickle`, which locates a class by its qualified name. Keeping the
+published name while renaming the class needs the class to lie about its qualified name, and
+a class whose qualified name names nothing in its module cannot be unpickled. DBOS pickles a
+step's arguments, so that would leave a `PanelQuery` no step could carry.
 
 ### 5. An answer above a size limit is not stored
 
@@ -363,8 +373,8 @@ nothing there. Its Map read needs measuring before anyone designs one.
 ### `tz_ps_models`
 
 - `PanelQuery` gains `time`, `limits` and `split_by_sign`, matching `ValueQuery`'s types.
-- `TimeWindowBody` and `GroupLimitBody` move into `query_body.py` from `tz_ps_http.schemas`,
-  which then imports them under its published names.
+- The pydantic `TimeWindow` and `GroupLimit` move into `query_body.py` from
+  `tz_ps_http.schemas`, which then imports them from there.
 - `hash_value_query(query)` beside `ValueQuery`, and `MAX_STORED_ANSWER_NUMBERS`.
 - `build_value_query(panel_query)`, which makes the `ValueQuery` a stored panel asks for.
   `component_type` is dropped, because a value query reads its types from the formula.
