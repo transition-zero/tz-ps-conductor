@@ -3,8 +3,7 @@ import type {
 	RunCreateSolveParams,
 	RunMethod,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { useOptionValueLabel } from "@/features/runs/use-option-value-label";
-import { fullNumber } from "@/features/runs/utils";
+import { fullNumber, valueLabelOf } from "@/features/runs/utils";
 
 export function SolveOptionsSummary({
 	method,
@@ -16,7 +15,6 @@ export function SolveOptionsSummary({
 	labelledBy: string;
 }) {
 	const { t, i18n } = useLingui();
-	const valueLabel = useOptionValueLabel();
 	const solver = method.options.find((option) => option.name === "solver");
 	const solverValue = params.solver ?? solver?.default;
 	const namesSolver = solver !== undefined && solverValue != null;
@@ -41,7 +39,7 @@ export function SolveOptionsSummary({
 				{namesSolver && (
 					<>
 						<span aria-hidden>·</span>
-						<span>{valueLabel(String(solverValue))}</span>
+						<span>{valueLabelOf(solver, String(solverValue))}</span>
 					</>
 				)}
 				{chosen.length > 0 && (

@@ -41,6 +41,7 @@ import type {
 	WelcomeApply,
 	WelcomeChoices,
 } from "./desktop-bridge";
+import { useHighsName } from "./use-highs-name";
 
 const SOLVER = 1;
 const DATA = 2;
@@ -337,6 +338,7 @@ function WelcomeStep({
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
+	const highs = useHighsName();
 	const features = [
 		{
 			icon: <MapIcon />,
@@ -352,7 +354,7 @@ function WelcomeStep({
 			? {
 					icon: <PlayIcon />,
 					title: t`Solve here, no cloud account`,
-					text: t`TZ-HiGHS comes with Conductor. Use Gurobi if you have a licence.`,
+					text: t`${highs} comes with Conductor. Use Gurobi if you have a licence.`,
 				}
 			: {
 					icon: <PlayIcon />,
@@ -434,6 +436,7 @@ function SolverStep({
 	view: WelcomeChoices;
 }) {
 	const { t, i18n } = useLingui();
+	const highs = useHighsName();
 	const queryClient = useQueryClient();
 	const [progress, setProgress] = useState<{
 		shown: GurobiProgress;
@@ -484,9 +487,9 @@ function SolverStep({
 							<CheckIcon className="size-4.5" />
 						</span>
 					}
-					name="TZ-HiGHS"
+					name={highs}
 					badge={t`Included`}
-					text={t`TransitionZero's own build of the open-source HiGHS solver. Ready now, and fast enough for most models.`}
+					text={t`The open-source HiGHS solver, ready now and fast enough for most models.`}
 					status={ready}
 				/>
 				<SolverRow
@@ -799,10 +802,11 @@ function StartStep({
 	onEdit: (step: number) => void;
 }) {
 	const { t } = useLingui();
+	const highs = useHighsName();
 	const rows = [
 		{
 			name: t`Solvers`,
-			value: view.gurobi === "ready" ? "TZ-HiGHS, Gurobi" : "TZ-HiGHS",
+			value: view.gurobi === "ready" ? `${highs}, Gurobi` : highs,
 			step: SOLVER,
 		},
 		{ name: t`Data folder`, value: <code>{view.folder}</code>, step: DATA },

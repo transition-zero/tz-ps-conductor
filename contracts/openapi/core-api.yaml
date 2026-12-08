@@ -3609,10 +3609,10 @@ components:
           description: Present only when the read is sent `descriptions=true`.
         allowed_values:
           type: [array, 'null']
-          items: {type: string}
+          items: {$ref: '#/components/schemas/SolveOptionChoice'}
           description: >-
-            The values the option may take, or null for any value of its type. Empty
-            when the machine offers none.
+            The values the option may take, each with what a client shows for it, or
+            null for any value of its type. Empty when the machine offers none.
         minimum:
           type: [number, 'null']
           description: The least number the option may take, inclusive.
@@ -3631,6 +3631,22 @@ components:
             The option may be chosen only while every condition holds, judged on the
             other option's chosen value or else its default.
         group: {$ref: '#/components/schemas/SolveOptionGroup'}
+
+    SolveOptionChoice:
+      type: object
+      required: [value]
+      description: One value an option may take.
+      properties:
+        value:
+          type: string
+          description: What a run's `solve_params` holds to choose it.
+        label:
+          type: [string, 'null']
+          description: >-
+            What a client shows for the value. Null when nothing names it, and the client
+            shows `value`. A deployment that installs TransitionZero's HiGHS build labels
+            the solver `highs` as TZ-HiGHS, and another labels it HiGHS, so a client must
+            not assume a fixed name for a value.
 
     SolveOptionGroup:
       type: object

@@ -76,6 +76,24 @@ Feature: Choosing how a run is solved
       | mip_gap                    | MIP gap                    |
       | linearized_unit_commitment | Linearised unit commitment |
 
+  Scenario: Each value a choice offers carries the name a client shows
+    Given a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And option "algorithm" names its values as follows
+      | value   | label                      |
+      | simplex | Simplex                    |
+      | ipm     | Interior point (ipm)       |
+      | ipx     | IPX interior point (ipx)   |
+      | hipo    | HiPO interior point (hipo) |
+      | pdlp    | First-order PDLP (pdlp)    |
+
+  Scenario: The solver is named for the HiGHS build this deployment installs
+    Given a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And option "solver" names "highs" for the HiGHS build installed here
+
   Scenario: Each option of a framework names the group a client lists it under
     Given a running API against an empty warehouse
     When the solve options of framework "pypsa" are read

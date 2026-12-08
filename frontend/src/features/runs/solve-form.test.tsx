@@ -70,12 +70,19 @@ const METHODS = [
 		option("solver", "string", {
 			label: "Solver",
 			default: "highs",
-			allowed_values: ["highs", "gurobi"],
+			allowed_values: [
+				{ value: "highs", label: "HiGHS" },
+				{ value: "gurobi", label: "Gurobi" },
+			],
 			description: "The solver linopy hands the model to.",
 		}),
 		option("algorithm", "string", {
 			label: "Algorithm",
-			allowed_values: ["simplex", "ipm", "pdlp"],
+			allowed_values: [
+				{ value: "simplex", label: "Simplex" },
+				{ value: "ipm", label: "Interior point (ipm)" },
+				{ value: "pdlp", label: "First-order PDLP (pdlp)" },
+			],
 			applies_when: HIGHS,
 			description: "The method HiGHS uses to solve the linear programme.",
 			...IN_HIGHS,
@@ -127,7 +134,10 @@ const METHODS = [
 		option("slack_weights", "string", {
 			label: "Slack weights",
 			default: "p_set",
-			allowed_values: ["p_set", "p_nom"],
+			allowed_values: [
+				{ value: "p_set", label: "Set point (p_set)" },
+				{ value: "p_nom", label: "Capacity (p_nom)" },
+			],
 			applies_when: [{ option: "distribute_slack", values: [true] }],
 		}),
 	]),

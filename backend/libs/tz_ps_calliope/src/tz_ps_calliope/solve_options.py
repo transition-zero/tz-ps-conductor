@@ -2,6 +2,7 @@ from typing import Final
 
 from tz_ps_models import (
     SolveOption,
+    SolveOptionChoice,
     SolveOptionGroup,
     SolveOptions,
     SolveOptionType,
@@ -13,6 +14,8 @@ SOLVER_OPTIONS: Final = "solver_options"
 WINDOW: Final = "window"
 HORIZON: Final = "horizon"
 ACCEPTED_BACKENDS: Final = (DEFAULT_BACKEND,)
+BACKEND_CHOICES: Final = (SolveOptionChoice(value=DEFAULT_BACKEND, label="HiGHS"),)
+"""The Calliope solver relabels the choice with the HiGHS build this machine has."""
 
 # A closed set: an unknown key fails the run rather than being ignored, so a
 # misspelt option cannot silently solve with the default. ``solver`` and ``solver_io``
@@ -62,7 +65,7 @@ CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
             default=DEFAULT_BACKEND,
             description="The backend Calliope builds the optimisation problem on. Only HiGHS "
             "is accepted.",
-            allowed_values=ACCEPTED_BACKENDS,
+            allowed_values=BACKEND_CHOICES,
         ),
         SolveOption(
             name=SOLVER_OPTIONS,

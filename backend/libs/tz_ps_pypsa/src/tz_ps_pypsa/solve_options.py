@@ -1,7 +1,9 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 
 from tz_ps_models import (
     SolveOption,
+    SolveOptionChoice,
     SolveOptionCondition,
     SolveOptionGroup,
     SolveOptions,
@@ -50,18 +52,35 @@ reaches HiGHS unchecked, so an addition must meet the same bar."""
 
 HIPO = "hipo"
 
-HIGHS_ALGORITHMS = {
-    "simplex": "simplex",
-    "ipm": "interior point, HiPO where it is installed (ipm)",
-    "ipx": "the IPX interior point (ipx)",
-    HIPO: "the HiPO interior point (hipo)",
-    "pdlp": "first-order PDLP (pdlp)",
+
+@dataclass(frozen=True)
+class HighsAlgorithm:
+    label: str
+    listed_as: str
+    """How ``build_algorithm_description`` names the algorithm inside a sentence."""
+
+
+HIGHS_ALGORITHMS: Mapping[str, HighsAlgorithm] = {
+    "simplex": HighsAlgorithm("Simplex", "simplex"),
+    "ipm": HighsAlgorithm(
+        "Interior point (ipm)", "interior point, HiPO where it is installed (ipm)"
+    ),
+    "ipx": HighsAlgorithm("IPX interior point (ipx)", "the IPX interior point (ipx)"),
+    HIPO: HighsAlgorithm("HiPO interior point (hipo)", "the HiPO interior point (hipo)"),
+    "pdlp": HighsAlgorithm("First-order PDLP (pdlp)", "first-order PDLP (pdlp)"),
 }
+
+
+def build_algorithm_choices(offered: Iterable[str]) -> tuple[SolveOptionChoice, ...]:
+    return tuple(
+        SolveOptionChoice(value=algorithm, label=HIGHS_ALGORITHMS[algorithm].label)
+        for algorithm in offered
+    )
 
 
 def build_algorithm_description(offered: Iterable[str]) -> str:
     algorithms = tuple(offered)
-    named = [HIGHS_ALGORITHMS[algorithm] for algorithm in algorithms]
+    named = [HIGHS_ALGORITHMS[algorithm].listed_as for algorithm in algorithms]
     listed = " or ".join([", ".join(named[:-1]), named[-1]] if len(named) > 1 else named)
     ending = (
         "The default is the HiPO interior point (hipo), except with a quadratic cost, where "
@@ -126,7 +145,7 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             "Algorithm",
             SolveOptionType.STRING,
             build_algorithm_description(HIGHS_ALGORITHMS),
-            allowed_values=tuple(HIGHS_ALGORITHMS),
+            allowed_values=build_algorithm_choices(HIGHS_ALGORITHMS),
         ),
         _build_highs_option(
             THREADS,
@@ -239,7 +258,10 @@ USE_SEED = "use_seed"
 DISTRIBUTE_SLACK = "distribute_slack"
 SLACK_WEIGHTS = "slack_weights"
 
-PF_SLACK_WEIGHTS = ("p_set", "p_nom")
+PF_SLACK_WEIGHTS = (
+    SolveOptionChoice(value="p_set", label="Set point (p_set)"),
+    SolveOptionChoice(value="p_nom", label="Capacity (p_nom)"),
+)
 """PyPSA also takes ``p_nom_opt``, which a version a power flow solves need not hold, and
 refuses weights that are all zero."""
 

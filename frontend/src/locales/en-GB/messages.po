@@ -1262,6 +1262,10 @@ msgstr "{held} is already in use."
 msgid "{held}, or {each}"
 msgstr "{held}, or {each}"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "{highs} comes with Conductor. Use Gurobi if you have a licence."
+msgstr "{highs} comes with Conductor. Use Gurobi if you have a licence."
+
 #: src/features/series/fit.ts
 msgid "{hours}-hourly"
 msgstr "{hours}-hourly"
@@ -5142,10 +5146,6 @@ msgstr "First dashboard"
 msgid "First snapshot"
 msgstr "First snapshot"
 
-#: src/features/runs/use-option-value-label.ts
-msgid "First-order PDLP (pdlp)"
-msgstr "First-order PDLP (pdlp)"
-
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Fit height"
 msgstr "Fit height"
@@ -5434,10 +5434,6 @@ msgstr "Hide settings"
 msgid "Hide the solver log"
 msgstr "Hide the solver log"
 
-#: src/features/runs/use-option-value-label.ts
-msgid "HiPO interior point (hipo)"
-msgstr "HiPO interior point (hipo)"
-
 #: src/features/shell/network-tabs.tsx
 msgid "History"
 msgstr "History"
@@ -5642,10 +5638,6 @@ msgstr "Installed capacity is not worked out yet. A background job is filling it
 #: src/features/statistics/utils.ts
 msgid "Installed energy capacity"
 msgstr "Installed energy capacity"
-
-#: src/features/runs/use-option-value-label.ts
-msgid "Interior point (ipm)"
-msgstr "Interior point (ipm)"
 
 #: src/features/networks/import-tray-row.tsx
 msgid "into {project}"
@@ -8551,10 +8543,6 @@ msgstr "Shunt impedances"
 msgid "Shut-down opex"
 msgstr "Shut-down opex"
 
-#: src/features/runs/use-option-value-label.ts
-msgid "Simplex"
-msgstr "Simplex"
-
 #: src/features/component-panel/form-panel.tsx
 msgid "Single value"
 msgstr "Single value"
@@ -9525,6 +9513,10 @@ msgstr "the new version"
 msgid "The new version was saved after your draft started."
 msgstr "The new version was saved after your draft started."
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "The open-source HiGHS solver, ready now and fast enough for most models."
+msgstr "The open-source HiGHS solver, ready now and fast enough for most models."
+
 #: src/features/runs/solve-options-summary.tsx
 msgid "The options set on the Solve page. Change them there."
 msgstr "The options set on the Solve page. Change them there."
@@ -10125,10 +10117,6 @@ msgstr "Transformers"
 msgid "Transformers between voltage levels"
 msgstr "Transformers between voltage levels"
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "TransitionZero's own build of the open-source HiGHS solver. Ready now, and fast enough for most models."
-msgstr "TransitionZero's own build of the open-source HiGHS solver. Ready now, and fast enough for most models."
-
 #: src/features/runs/use-failure-words.ts
 msgid "transport not configured"
 msgstr "transport not configured"
@@ -10211,10 +10199,6 @@ msgstr "Type or paste to give {name} a series."
 #: src/ui/command.tsx
 msgid "Type to search."
 msgstr "Type to search."
-
-#: src/features/welcome/welcome-dialog.tsx
-msgid "TZ-HiGHS comes with Conductor. Use Gurobi if you have a licence."
-msgstr "TZ-HiGHS comes with Conductor. Use Gurobi if you have a licence."
 
 #: src/features/networks/export-menu-items.tsx
 msgid "Unavailable"

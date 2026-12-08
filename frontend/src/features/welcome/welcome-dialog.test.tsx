@@ -1,5 +1,6 @@
 import { onlineManager } from "@tanstack/react-query";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getListFrameworkSolveOptionsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import {
 	act,
@@ -9,7 +10,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { capabilities, server } from "@/test/server";
+import { capabilities, server, solverOption } from "@/test/server";
 import { WELCOME_SEEN_KEY } from "./constants";
 import type {
 	DesktopWelcome,
@@ -276,6 +277,11 @@ test("walks the five steps, back and forward, and with nothing changed Go to Hom
 test("the summary shows each choice, and Change goes back to its step", async () => {
 	// Arrange
 	inDesktopApp({ gurobi: "ready" });
+	server.use(
+		getListFrameworkSolveOptionsMockHandler({
+			items: [solverOption("TZ-HiGHS")],
+		}),
+	);
 	await openWelcome();
 	const user = await goToStep("You're set up");
 
@@ -295,6 +301,37 @@ test("the summary shows each choice, and Change goes back to its step", async ()
 		"AI clientsOffChange",
 	]);
 	await screen.findByRole("heading", { name: "Connect an AI client" });
+});
+
+test("names the solver as the server names its HiGHS build", async () => {
+	// Arrange
+	inDesktopApp();
+	server.use(
+		getListFrameworkSolveOptionsMockHandler({
+			items: [solverOption("TZ-HiGHS")],
+		}),
+	);
+
+	// Act
+	await openWelcome();
+	await goToStep("Solvers");
+
+	// Assert
+	expect(screen.getByText("TZ-HiGHS")).toBeVisible();
+	expect(screen.queryByText("HiGHS")).toBeNull();
+});
+
+test("names the solver HiGHS where the server installs the upstream build", async () => {
+	// Arrange
+	inDesktopApp();
+
+	// Act
+	await openWelcome();
+	await goToStep("Solvers");
+
+	// Assert
+	expect(screen.getByText("HiGHS")).toBeVisible();
+	expect(screen.queryByText("TZ-HiGHS")).toBeNull();
 });
 
 test("with a change, asks the app to restart, and stays on the summary when the restart is cancelled", async () => {

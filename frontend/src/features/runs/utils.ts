@@ -165,6 +165,21 @@ export type SolveChoice = Record<string, ChoiceValue>;
 
 export type Control = "switch" | "select" | "text" | "number" | "rows";
 
+/** What the server names this value of the option, or the value itself when it names
+ * nothing. The server decides every solver name, so the same value can read "TZ-HiGHS" on
+ * one deployment and "HiGHS" on another.
+ *
+ * @example
+ * valueLabelOf(solverOption, "highs"); // "TZ-HiGHS"
+ */
+export function valueLabelOf(
+	option: SolveOption | undefined,
+	value: string,
+): string {
+	const choice = option?.allowed_values?.find((each) => each.value === value);
+	return choice?.label ?? value;
+}
+
 export function controlOf(option: SolveOption): Control {
 	switch (option.value_type) {
 		case "boolean":

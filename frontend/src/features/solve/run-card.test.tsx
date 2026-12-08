@@ -63,9 +63,17 @@ const METHODS = [
 		options: [
 			option("solver", "string", {
 				default: "highs",
-				allowed_values: ["highs", "gurobi"],
+				allowed_values: [
+					{ value: "highs", label: "HiGHS" },
+					{ value: "gurobi", label: "Gurobi" },
+				],
 			}),
-			option("algorithm", "string", { allowed_values: ["simplex", "ipm"] }),
+			option("algorithm", "string", {
+				allowed_values: [
+					{ value: "simplex", label: "Simplex" },
+					{ value: "ipm", label: "Interior point (ipm)" },
+				],
+			}),
 			option("threads", "integer"),
 		],
 	},

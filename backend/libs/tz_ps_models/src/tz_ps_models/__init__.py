@@ -280,6 +280,7 @@ from tz_ps_models.series_table import (
 from tz_ps_models.snapshot_weightings import PartYearInvestment
 from tz_ps_models.solve_options import (
     SolveOption,
+    SolveOptionChoice,
     SolveOptionCondition,
     SolveOptionGroup,
     SolveOptions,
@@ -438,6 +439,7 @@ __all__ = [
     "InvalidSolveParamsError",
     "SolveParamFailure",
     "SolveOption",
+    "SolveOptionChoice",
     "SolveOptionCondition",
     "SolveOptionGroup",
     "SolveOptions",

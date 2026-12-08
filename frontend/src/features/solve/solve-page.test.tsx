@@ -74,10 +74,16 @@ const PYPSA_METHODS = [
 	method("optimize", "Optimise", [
 		option("solver", "Solver", "string", PYPSA, {
 			default: "highs",
-			allowed_values: ["highs", "gurobi"],
+			allowed_values: [
+				{ value: "highs", label: "HiGHS" },
+				{ value: "gurobi", label: "Gurobi" },
+			],
 		}),
 		option("algorithm", "Algorithm", "string", HIGHS, {
-			allowed_values: ["simplex", "ipm"],
+			allowed_values: [
+				{ value: "simplex", label: "Simplex" },
+				{ value: "ipm", label: "Interior point (ipm)" },
+			],
 			applies_when: WITH_HIGHS,
 		}),
 		option("threads", "Threads", "integer", HIGHS, {
@@ -103,7 +109,7 @@ const CALLIOPE_METHODS = [
 	method("plan", "Plan", [
 		option("backend", "Backend", "string", CALLIOPE, {
 			default: "pyomo",
-			allowed_values: ["pyomo", "gurobi"],
+			allowed_values: [{ value: "pyomo" }, { value: "gurobi" }],
 		}),
 		option("zero_threshold", "Zero threshold", "number", CALLIOPE),
 		option("postprocessing_active", "Postprocessing", "boolean", CALLIOPE, {

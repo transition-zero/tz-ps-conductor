@@ -5,6 +5,7 @@ import importlib.util
 import json
 import math
 import sys
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -12,7 +13,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 from tz_ps_calliope import FRAMEWORK_NAME
-from tz_ps_models import OBJECTIVE, SOLVE_TIME, FailureReason, NetworkModel
+from tz_ps_models import OBJECTIVE, SOLVE_TIME, FailureReason, Framework, NetworkModel
 from tz_ps_ports import NetworkHandover, ObjectNotFoundError, SolveError, SolverDependencies
 from tz_ps_solver_calliope.placement import place_outputs
 from tz_ps_solver_calliope.solver import CalliopeSolver
@@ -316,3 +317,46 @@ def test_running_out_of_memory_in_calliope_is_not_a_solver_error(
 
     with pytest.raises(MemoryError):
         _solver().solve(request)
+
+
+def _installed_distributions(**versions: str) -> Callable[[str], str]:
+    def version(name: str) -> str:
+        if name not in versions:
+            raise importlib.metadata.PackageNotFoundError(name)
+        return versions[name]
+
+    return version
+
+
+def _find_backend_label(solver: CalliopeSolver) -> str | None:
+    declared = Framework.get(FRAMEWORK_NAME).solve_options
+    [choice] = solver.build_solve_options(declared).get_option("backend").allowed_values or ()
+    return choice.label
+
+
+def test_the_backend_is_named_tz_highs_when_that_build_is_installed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(
+        importlib.metadata,
+        "version",
+        _installed_distributions(**{"tz-highspy": "1.0.0+highs1.16.0"}),
+    )
+
+    # Act
+    label = _find_backend_label(_solver())
+
+    # Assert
+    assert label == "TZ-HiGHS"
+
+
+def test_the_backend_is_named_highs_without_the_tz_build(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    monkeypatch.setattr(importlib.metadata, "version", _installed_distributions())
+
+    # Act
+    label = _find_backend_label(_solver())
+
+    # Assert
+    assert label == "HiGHS"
