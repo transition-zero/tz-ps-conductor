@@ -519,8 +519,9 @@ export function MapCard({
 			branchColour: colour(branchData?.scale ?? null),
 			busColour: busColour(busData?.scale ?? null),
 			dots: !still,
+			moving: advancing,
 		};
-	}, [branchData, busData, shownStep, dark, still]);
+	}, [branchData, busData, shownStep, dark, still, advancing]);
 
 	const { resolution } = framed.current;
 	const bucketed = playing !== undefined && framed.current.bucketed;

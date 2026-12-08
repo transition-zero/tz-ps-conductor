@@ -46,6 +46,7 @@ const results = (over: Partial<MapResults> = {}): MapResults => ({
 	branchColour: (value) => `colour ${value}`,
 	busColour: (value) => `bus ${value}`,
 	dots: true,
+	moving: false,
 	...over,
 });
 

@@ -156,7 +156,7 @@ export function MapCanvas({
 		() => (held ? { flow, dots } : undefined),
 		[held, flow, dots],
 	);
-	useMovingDots(map, dots);
+	useMovingDots(map, dots && results?.moving === true);
 	const attach = useCallback(
 		(ref: MapRef | null) => {
 			map.current = ref;

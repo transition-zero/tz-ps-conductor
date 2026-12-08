@@ -28,6 +28,7 @@ const NO_RESULTS: MapResults = {
 	branchColour: () => "",
 	busColour: () => "",
 	dots: false,
+	moving: false,
 };
 const HOVERED = new Set([
 	"branch-hits",

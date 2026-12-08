@@ -31,8 +31,10 @@ export interface MapResults {
 	buses: ReadonlyMap<string, number> | null;
 	branchColour: (value: number) => string;
 	busColour: (value: number) => string;
-	/** Moving dots along the lines; off under reduced motion. */
+	/** Dots along the lines; off under reduced motion. */
 	dots: boolean;
+	/** Whether the dots move, which they do only while the timeline plays. */
+	moving: boolean;
 }
 
 type Drawn = ReturnType<typeof drawZoom>;

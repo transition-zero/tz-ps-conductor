@@ -346,6 +346,28 @@ test("the busiest branch named under the card zooms the map to it", async () => 
 	expect(mapDouble.ref.fitBounds).toHaveBeenCalled();
 });
 
+test("the flow dots stand still while paused and move while playing", async () => {
+	// Arrange
+	show(map({ branches: { view: "power-flow" } }));
+	await screen.findByRole("button", { name: "Play" });
+	await waitFor(() =>
+		expect(mapDouble.layers.get("flow-dots-forward")).toBeDefined(),
+	);
+	const moved = () =>
+		mapDouble.instance.setPaintProperty.mock.calls.filter(
+			([id]) => id === "flow-dots-forward",
+		);
+	// Long enough for paused dots to have stepped, were they moving.
+	await new Promise((resolve) => setTimeout(resolve, 1000));
+	expect(moved()).toHaveLength(0);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Play" }));
+
+	// Assert
+	await waitFor(() => expect(moved()).not.toHaveLength(0));
+});
+
 test("playing steps the map on, and the next step shows its time", async () => {
 	// Arrange
 	show(map({ branches: { view: "power-flow" } }));
