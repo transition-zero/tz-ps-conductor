@@ -5,169 +5,202 @@ import re
 import tomllib
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from tz_ps_testing.paths import BACKEND
 
-_NAME = re.compile(r"pypsa|calliope|linopy", re.IGNORECASE)
 
-_NOMINAL = r"\w*_(nom|pu|extendable|opt)(_(min|max|mod|set|opt|extendable))?"
+def _read_shared_contract() -> dict[str, Any]:
+    with (BACKEND / "pyproject.toml").open("rb") as file:
+        contracts = tomllib.load(file)["tool"]["importlinter"]["contracts"]
+    contract: dict[str, Any] = next(
+        contract
+        for contract in contracts
+        if contract["name"] == "a shared package does not know about frameworks"
+    )
+    return contract
 
-# Matched against a whole string or a whole lower-case identifier. Not every word a framework
-# has: `name`, `objective` and `load` are everyone's.
-_WORD = re.compile(
-    r"bus\d?|buses|carriers?|generators?|storage_?units?|transformers?|tech_?nodes?|techs?"
-    rf"|(marginal|capital|overnight)_cost|marginal_price|flow_(cap|in|out)(_\w+)?|{_NOMINAL}",
+
+_CONTRACT = _read_shared_contract()
+
+_NAME = re.compile(
+    "|".join(sorted({module.rsplit("_", 1)[-1] for module in _CONTRACT["forbidden_modules"]})),
     re.IGNORECASE,
 )
 
-# Looked for inside a longer string, so only what is never English.
-_PART = re.compile(
-    r"\b(StorageUnit|LineType|TransformerType|GlobalConstraint|TechNode|bus\d|overnight_cost"
-    rf"|marginal_(cost|price)|{_NOMINAL})\b"
+# A word of one framework, as a whole part of a snake_case name. Not every word a framework
+# has: `name`, `objective` and `load` are everyone's.
+_WORD = re.compile(
+    r"(?:^|_)(bus\d?|buses|carriers?|generators?|storage_units?|transformers?|tech_nodes?|techs?"
+    r"|(?:marginal|capital|overnight)_cost|marginal_price|flow_(?:cap|in|out)"
+    r"|[pse]_nom|[pse]_(?:min|max)_pu)(?=_|$)"
+    r"|^(_nom|_pu|_opt|_extendable)$"
 )
+
+# Looked for inside a longer text, so only what is never English.
+_PART = re.compile(
+    r"\b(?:StorageUnit|LineType|TransformerType|GlobalConstraint|TechNode|bus\d"
+    r"|overnight_cost|marginal_cost|marginal_price|flow_cap|[pse]_nom|[pse]_(?:min|max)_pu"
+    r"|(?:Bus|Generator|Carrier|Link|buses|generators|carriers|links)\.[a-z])"
+)
+
+# Python's own types.
+_EVERYONES = {"Generator", "AsyncGenerator"}
 
 _WAREHOUSE = "libs/tz_ps_datawarehouse/src/tz_ps_datawarehouse/adapters/outbound"
 _HTTP = "libs/tz_ps_http/src/tz_ps_http"
-_GLYPHS = "libs/tz_ps_models/src/tz_ps_models/component.py"
 _STORED_COLUMN = "the run values column, which an older app must still read"
 _FROZEN = "a migration never changes"
 _HELP = "help text that names an example"
 _SHARED_GLYPH = "a glyph every framework shares"
 _LEAK = "a leak to fix, on #2630"
 
-# By file and the text, why it may stay. A key with a space in it need only be part of the text.
-_ALLOWED = {
-    ("libs/tz_ps_models/src/tz_ps_models/run_values.py", "bus"): _STORED_COLUMN,
-    ("libs/tz_ps_solver_support/src/tz_ps_solver_support/_output_handover.py", "bus"): (
-        _STORED_COLUMN
-    ),
-    (f"{_WAREHOUSE}/_run_values.py", "bus"): _STORED_COLUMN,
-    (f"{_WAREHOUSE}/git_document_store/_expression_aggregates.py", "bus"): _STORED_COLUMN,
-    (
-        f"{_WAREHOUSE}/postgresql/_migrations/versions/0007_name_the_method_a_run_runs.py",
-        "UPDATE runs SET method",
-    ): _FROZEN,
-    (
-        f"{_WAREHOUSE}/sqlite/_migrations/versions/0017_name_the_method_a_run_runs.py",
-        "UPDATE runs SET method",
-    ): _FROZEN,
-    (f"{_HTTP}/routes.py", "such as PyPSA's `solver`"): _HELP,
-    (f"{_HTTP}/mcp/server.py", "a PyPSA Generator's Bus or a Calliope TechNode's"): _HELP,
-    (f"{_HTTP}/mcp/server.py", "does not yet solve PyPSA"): "a limit it names PyPSA for",
-    (f"{_HTTP}/mcp/server.py", "a LineType's own values"): _LEAK,
-    (
-        "libs/tz_ps_expressions/src/tz_ps_expressions/_generated/functions.json",
-        "generators for PyPSA",
-    ): _HELP,
-    (_GLYPHS, "transformer"): _SHARED_GLYPH,
-    (_GLYPHS, "generator"): _SHARED_GLYPH,
-    (_GLYPHS, "storage_unit"): _SHARED_GLYPH,
-    (_GLYPHS, "carrier"): _SHARED_GLYPH,
-    (f"{_HTTP}/mcp/chart_tools.py", "Carrier"): _LEAK,
-    (f"{_HTTP}/mcp/chart_tools.py", "carrier"): _LEAK,
-    (f"{_HTTP}/mcp/chart_tools.py", "carriers"): _LEAK,
-    (f"{_HTTP}/mcp/export_tools.py", "pypsa-netcdf"): _LEAK,
-    ("libs/tz_ps_expressions/src/tz_ps_expressions/_checks.py", "_opt"): _LEAK,
+# By file, the one word or phrase that may stay, and why. The rest of its text is scanned.
+_ALLOWED: dict[str, dict[str, str]] = {
+    "libs/tz_ps_models/src/tz_ps_models/run_values.py": {"bus": _STORED_COLUMN},
+    "libs/tz_ps_solver_support/src/tz_ps_solver_support/_output_handover.py": {
+        "bus": _STORED_COLUMN
+    },
+    f"{_WAREHOUSE}/_run_values.py": {"bus": _STORED_COLUMN},
+    f"{_WAREHOUSE}/git_document_store/_expression_aggregates.py": {"bus": _STORED_COLUMN},
+    f"{_WAREHOUSE}/postgresql/_migrations/versions/0007_name_the_method_a_run_runs.py": {
+        "calliope": _FROZEN
+    },
+    f"{_WAREHOUSE}/sqlite/_migrations/versions/0017_name_the_method_a_run_runs.py": {
+        "calliope": _FROZEN
+    },
+    "libs/tz_ps_models/src/tz_ps_models/component.py": {
+        "transformer": _SHARED_GLYPH,
+        "generator": _SHARED_GLYPH,
+        "storage_unit": _SHARED_GLYPH,
+        "carrier": _SHARED_GLYPH,
+    },
+    "libs/tz_ps_expressions/src/tz_ps_expressions/_generated/functions.json": {
+        "generators for PyPSA": _HELP
+    },
+    f"{_HTTP}/routes.py": {
+        "such as PyPSA's `solver`": _HELP,
+        "buses.x": _HELP,
+        "links.b": _HELP,
+    },
+    f"{_HTTP}/mcp/server.py": {
+        "a PyPSA Generator's Bus or a Calliope TechNode's": _HELP,
+        "Conductor does not yet solve PyPSA multi-investment-period": "a limit, named as PyPSA's",
+        "LineType": _LEAK,
+    },
+    f"{_HTTP}/mcp/chart_tools.py": {"carrier": _LEAK, "carriers": _LEAK},
+    f"{_HTTP}/mcp/export_tools.py": {"pypsa-netcdf": _LEAK},
+    "libs/tz_ps_expressions/src/tz_ps_expressions/_checks.py": {"_opt": _LEAK},
 }
 
 
-def _list_shared_sources() -> list[Path]:
-    with (BACKEND / "pyproject.toml").open("rb") as file:
-        contracts = tomllib.load(file)["tool"]["importlinter"]["contracts"]
-    shared = next(
-        contract
-        for contract in contracts
-        if contract["name"] == "a shared package does not know about frameworks"
-    )
-    sources = [
-        BACKEND / "src" / package
-        if package == "tz_ps_conductor"
-        else BACKEND / "libs" / package / "src" / package
-        for package in [*shared["source_modules"], "tz_ps_app"]
-    ]
-    assert all(source.is_dir() for source in sources), sources
-    return [
-        path
-        for source in sources
-        for path in sorted(source.rglob("*"))
-        if path.suffix in (".py", ".json") and "static" not in path.parts
-    ]
+def _list_shared_files() -> Iterator[Path]:
+    for package in [*_CONTRACT["source_modules"], "tz_ps_app"]:
+        root = BACKEND if package == "tz_ps_conductor" else BACKEND / "libs" / package
+        source = root / "src" / package
+        assert source.is_dir(), source
+        for path in sorted(source.rglob("*")):
+            if path.suffix in (".py", ".json") and "static" not in path.parts:
+                yield path
 
 
-def _is_leak_in_text(text: str) -> bool:
-    return bool(_NAME.search(text) or _WORD.fullmatch(text) or _PART.search(text))
+def _find_in_identifier(name: str) -> set[str]:
+    snake = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()
+    words = {match[1] or match[2] for match in _WORD.finditer(snake)}
+    return words | {found.lower() for found in _NAME.findall(name)}
 
 
-def _is_leak_in_identifier(name: str) -> bool:
-    return bool(_NAME.search(name) or (name.islower() and _WORD.fullmatch(name)))
+def _find_in_text(text: str, allowed: dict[str, str]) -> set[str]:
+    for phrase in allowed:
+        if not phrase.isidentifier():
+            text = text.replace(phrase, "")
+    if re.fullmatch(r"\w+", text):
+        return _find_in_identifier(text)
+    return set(_NAME.findall(text)) | set(_PART.findall(text))
 
 
-def _find_leaks(tree: ast.AST) -> Iterator[tuple[int, str]]:
+def _find_in_code(tree: ast.AST, allowed: dict[str, str]) -> Iterator[tuple[int, str]]:
     """A docstring may name a framework as an example."""
     docstrings = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
     for node in ast.walk(tree):
+        found: set[str] = set()
         if isinstance(node, ast.Constant):
-            if (
-                isinstance(node.value, str)
-                and id(node) not in docstrings
-                and _is_leak_in_text(node.value)
-            ):
-                yield node.lineno, node.value
-            continue
-        for field in ("id", "attr", "arg", "name", "asname"):
-            name = getattr(node, field, None)
-            if isinstance(name, str) and _is_leak_in_identifier(name):
-                yield getattr(node, "lineno", 0), name
+            if isinstance(node.value, str) and id(node) not in docstrings:
+                found = _find_in_text(node.value, allowed)
+        else:
+            for field in ("id", "attr", "arg", "name", "asname"):
+                name = getattr(node, field, None)
+                if isinstance(name, str) and name not in _EVERYONES:
+                    found |= _find_in_identifier(name)
+        for word in sorted(found):
+            yield getattr(node, "lineno", 0), word
 
 
-def _find_file_leaks(path: Path) -> Iterator[tuple[int, str]]:
-    if _NAME.search(path.name):
-        yield 0, path.name
+def _find_in_file(path: Path, relative: str) -> Iterator[tuple[int, str]]:
+    allowed = _ALLOWED.get(relative, {})
+    for name in _NAME.findall(relative):
+        yield 0, name
     text = path.read_text(encoding="utf-8")
     if path.suffix == ".py":
-        yield from _find_leaks(ast.parse(text))
+        yield from _find_in_code(ast.parse(text), allowed)
         return
     for line, held in enumerate(text.splitlines(), start=1):
-        if _NAME.search(held):
-            yield line, held.strip()
-
-
-def _is_allowed(key: tuple[str, str], file: str, text: str) -> bool:
-    return key[0] == file and (key[1] in text if " " in key[1] else key[1] == text)
+        for word in sorted(_find_in_text(held, allowed)):
+            yield line, word
 
 
 def test_no_shared_package_holds_a_framework_s_name_or_words() -> None:
-    leaks = []
-    used = set()
-    for path in _list_shared_sources():
-        relative = path.relative_to(BACKEND).as_posix()
-        for line, text in _find_file_leaks(path):
-            allowed = {key for key in _ALLOWED if _is_allowed(key, relative, text)}
-            used |= allowed
-            if not allowed:
-                leaks.append(f"{relative}:{line}: {text!r}")
+    leaks = [
+        f"{relative}:{line}: {word}"
+        for path in _list_shared_files()
+        for relative in [path.relative_to(BACKEND).as_posix()]
+        for line, word in _find_in_file(path, relative)
+        if word not in _ALLOWED.get(relative, {})
+    ]
 
     assert leaks == [], "declare it on the framework or its component models instead"
-    assert set(_ALLOWED) - used == set(), "no longer needed"
+
+
+def test_every_exception_is_still_needed(monkeypatch: pytest.MonkeyPatch) -> None:
+    unused = []
+    for relative, allowed in list(_ALLOWED.items()):
+        for phrase in allowed:
+            rest = {held: why for held, why in allowed.items() if held != phrase}
+            monkeypatch.setitem(_ALLOWED, relative, rest)
+            found = {word for _, word in _find_in_file(BACKEND / relative, relative)}
+            if found <= set(rest):
+                unused.append(f"{relative}: {phrase}")
+        monkeypatch.setitem(_ALLOWED, relative, allowed)
+
+    assert unused == []
 
 
 @pytest.mark.parametrize(
     ("code", "found"),
     [
         ('if name == "calliope": pass', ["calliope"]),
-        ("PYPSA = 1", ["PYPSA"]),
+        ("from log import PYPSA as source", ["pypsa"]),
+        ("register(pypsa=plugin)", ["pypsa"]),
         ('key = "bus"', ["bus"]),
+        ('key = "Generator"', ["generator"]),
         ('switch = f"{capacity}_extendable"', ["_extendable"]),
         ("class Unit:\n    p_nom: float", ["p_nom"]),
-        ("held = result.p_nom_opt", ["p_nom_opt"]),
-        ("register(pypsa=plugin)", ["pypsa"]),
-        ("from log import PYPSA as source", ["PYPSA"]),
-        ('price = "Bus.marginal_price"', ["Bus.marginal_price"]),
-        ("flow_index = is_opt_in", []),
+        ("held = result.p_nom_opt", ["p_nom"]),
+        ("P_NOM_OPT = 100", ["p_nom"]),
+        ("class StorageUnit: pass", ["storage_unit"]),
+        ("def list_names(by_carrier): pass", ["carrier"]),
+        ('price = "the Bus.marginal_price"', ["Bus.m"]),
         ('def build():\n    """As PyPSA does."""', []),
-        ('key = "name"', []),
+        ("flow_index = is_extendable", []),
+        ("def build() -> Generator[str]: ...", []),
     ],
 )
 def test_the_scan_finds_a_name_or_a_word_outside_a_docstring(code: str, found: list[str]) -> None:
-    assert [text for _, text in _find_leaks(ast.parse(code))] == found
+    assert [word for _, word in _find_in_code(ast.parse(code), {})] == found
+
+
+def test_an_allowed_phrase_leaves_the_rest_of_its_text_scanned() -> None:
+    text = "such as PyPSA's `solver`. Skip this for Calliope."
+
+    assert _find_in_text(text, {"such as PyPSA's": _HELP}) == {"Calliope"}

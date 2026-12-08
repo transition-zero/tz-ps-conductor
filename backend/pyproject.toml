@@ -364,9 +364,7 @@ forbidden_modules = ["tz_ps_datawarehouse"]
 
 # A framework is discovered by entry point, so a shared package works with whichever are
 # installed, and an import here would break every deployment that leaves one out. The layers
-# contract lets a package import a framework below it. tests/test_import_contracts.py fails
-# if a shared or a framework package is missing, and tests/test_framework_leaks.py reads
-# this list for the names an import does not show.
+# contract lets a package import a framework below it.
 [[tool.importlinter.contracts]]
 name = "a shared package does not know about frameworks"
 type = "forbidden"
