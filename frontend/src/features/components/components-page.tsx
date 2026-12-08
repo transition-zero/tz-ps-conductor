@@ -617,7 +617,8 @@ export function ComponentsPageCard({
 		outputs: outputValues,
 		beside: results?.filterColumns,
 	});
-	const filtersRows = only.size > 0 || changedOnly || columnFilters.chips.length > 0;
+	const filtersRows =
+		only.size > 0 || changedOnly || columnFilters.chips.length > 0;
 	const { hidden } = columnFilters;
 	const rowFilter = useCallback(
 		(row: DraftRow) => keeps(row) && !hidden.has(row.key),

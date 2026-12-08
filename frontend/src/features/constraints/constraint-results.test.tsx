@@ -843,6 +843,38 @@ test("Binding sorts per-cell constraints by how many cells bind, and Value leave
 });
 
 test.each([
+	["binding", ["Select all3", "3 of 61", "No1", "Yes1"]],
+	[
+		"expression",
+		[
+			"Select all3",
+			...[PER_ZONE, WIND, BATTERY].map(({ expression }) => `${expression}1`),
+		],
+	],
+])("the checklist of %s lists what its cells read", async (column, entries) => {
+	// Arrange
+	solved([WIND, BATTERY, PER_ZONE], [...SINGLE, CELLS]);
+	await open();
+	await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: `Filter ${column}` }),
+	);
+
+	// Assert
+	const popover = within(
+		await screen.findByRole("dialog", { name: `Filter ${column}` }),
+	);
+	expect(
+		popover
+			.getAllByRole("checkbox")
+			.map((box) => box.closest("label")?.textContent)
+			.sort(),
+	).toEqual([...entries].sort());
+});
+
+test.each([
 	["true", ["battery_ratio", "gas_per_zone"], "3 of 6, No"],
 	["false", ["wind_share", "gas_per_zone"], "3 of 6, Yes"],
 	["3/6", ["wind_share", "battery_ratio"], "No, Yes"],

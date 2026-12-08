@@ -1,9 +1,11 @@
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { readOnlyNames } from "@/features/components/utils";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, field, NETWORK } from "@/test/components";
@@ -16,6 +18,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
+import { server } from "@/test/server";
 
 const CARRIER = {
 	...field("carrier", { value_type: "string", rank: 2 }),
@@ -118,6 +121,11 @@ const entries = (popover: Popover) =>
 
 const toggle = (popover: Popover, name: string | RegExp) =>
 	userEvent.click(popover.getByRole("checkbox", { name }));
+
+const removeFilter = async (column: string) =>
+	userEvent.click(
+		await screen.findByRole("button", { name: `Remove the ${column} filter` }),
+	);
 
 const filterIn = (router: {
 	history: { location: { search: string } };
@@ -252,6 +260,92 @@ describe("the checklist", () => {
 			"Z2 wind1",
 		]);
 		await shows("Z1 coal", "Z2 solar", "Z3 none");
+	});
+
+	test("a search puts what its box does in place of Only selected and Clear filter", async () => {
+		// Arrange
+		await open();
+		const popover = await openFilter("carrier");
+		const hint =
+			"Searching ticks or unticks every value that matches, in one step.";
+		expect(popover.queryByText(hint)).toBeNull();
+
+		// Act
+		await userEvent.type(popover.getByRole("searchbox"), "wind");
+
+		// Assert
+		expect(popover.getByText(hint)).toBeVisible();
+		expect(popover.queryByRole("button", { name: "Clear filter" })).toBeNull();
+	});
+
+	test("a value an edit adds after a filter was set shows", async () => {
+		// Arrange
+		await open(withFilter({ carrier: { not: ["coal"] } }));
+		await shows("Z1 wind", "Z2 wind", "Z2 solar", "Z3 none");
+		const user = userEvent.setup();
+		await user.click(screen.getByTestId(gridTestId.cell("Z3 none", "bus")));
+
+		// Act
+		await user.paste("Z9");
+
+		// Assert
+		const popover = await openFilter("bus");
+		expect(popover.getByRole("checkbox", { name: /^Z9/ })).toBeChecked();
+		expect(shownNames()).toContain("Z3 none");
+	});
+
+	test("the icon is reached with Tab and opened with Enter, without sorting", async () => {
+		// Arrange
+		await open();
+		const header = screen.getByRole("columnheader", { name: /^carrier/ });
+		act(() => header.focus());
+
+		// Act
+		await userEvent.keyboard("{Tab}{Enter}");
+
+		// Assert
+		expect(
+			await screen.findByRole("dialog", { name: "Filter carrier" }),
+		).toBeVisible();
+		expect(header).toHaveAttribute("aria-sort", "none");
+	});
+
+	test("opens inside Full view, where Escape closes only the checklist", async () => {
+		// Arrange
+		await open();
+		await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+		const full = screen.getByRole("dialog", { name: "Generators, full view" });
+		await userEvent.click(
+			await within(full).findByRole("button", { name: "Filter carrier" }),
+		);
+		const popover = await screen.findByRole("dialog", {
+			name: "Filter carrier",
+		});
+		expect(full).toContainElement(popover);
+
+		// Act
+		await userEvent.keyboard("{Escape}");
+
+		// Assert
+		await waitFor(() => expect(popover).not.toBeInTheDocument());
+		expect(full).toBeInTheDocument();
+	});
+
+	test("a text column has no filter of the grid's own, and a number column keeps it", async () => {
+		// Act
+		await open();
+
+		// Assert
+		expect(
+			screen.queryByTestId(gridTestId.headerFilterButton("carrier")),
+		).toBeNull();
+		expect(
+			screen.queryByTestId(gridTestId.headerFilterButton("name")),
+		).toBeNull();
+		expect(
+			screen.getByTestId(gridTestId.headerFilterButton("p_nom")),
+		).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Filter p_nom" })).toBeNull();
 	});
 
 	test("lists at most 200 values, and a search finds and unticks the rest", async () => {
@@ -456,6 +550,95 @@ describe("the counts", () => {
 	});
 });
 
+describe("the rows", () => {
+	test("a value and Empty that a filter names hide their rows without sorting", async () => {
+		// Act
+		await open(withFilter({ carrier: { not: ["wind"], notKind: ["empty"] } }));
+
+		// Assert
+		await shows("Z1 coal", "Z2 solar");
+		expect(
+			screen.getByRole("columnheader", { name: /^carrier/ }),
+		).toHaveAttribute("aria-sort", "none");
+	});
+
+	test.each([
+		[{ notKind: ["default"] }, ["Z1 coal", "Z1 wind"]],
+		[{ not: ["false"] }, ["Z1 coal", "Z2 wind", "Z2 solar", "Z3 none"]],
+	])(
+		"a true/false column tells a default apart from a value set: %o",
+		async (filter, names) => {
+			// Act
+			await open(withFilter({ committable: filter }));
+
+			// Assert
+			await shows(...names);
+		},
+	);
+
+	test.each([
+		[{ not: ["Series"] }, ["Z2 coal", "Z3 coal"]],
+		[{ notKind: ["series"] }, ["Z1 coal", "Z2 coal"]],
+		[{ notKind: ["curve"] }, ["Z1 coal", "Z3 coal"]],
+	])(
+		"a series and a curve are told apart from text that reads the same: %o",
+		async (filter, names) => {
+			// Arrange
+			arrangeGenerators({
+				rows: {
+					generators: [
+						generator("Z1 coal", { note: "Series" }),
+						generator("Z2 coal", { note: { 0: 1, 1: 2 } }),
+						generator("Z3 coal"),
+					],
+				},
+				series: { generators: { note: { "Z3 coal": 24 } } },
+			});
+
+			// Act
+			await open(withFilter({ note: filter }));
+
+			// Assert
+			await shows(...names);
+		},
+	);
+
+	test("a column's filter adds to Changed and Only, and hides a struck row too", async () => {
+		// Arrange
+		storeInIndexedDb("conductor", DRAFT_STORE, DRAFT, {
+			baseVersion: "v7",
+			entries: [
+				{
+					op: "delete",
+					type: "generators",
+					name: "Z1 wind",
+					cascade: false,
+					referrers: [],
+				},
+				...["Z1 coal", "Z2 wind", "Z2 solar"].map((name) => ({
+					op: "update",
+					type: "generators",
+					name,
+					patch: { p_nom: 31 },
+					before: { p_nom: 30 },
+				})),
+			],
+			series: {},
+		});
+
+		// Act
+		await open(
+			withFilter(
+				{ bus: { not: ["Z1"] } },
+				"&changed=true&only=Z1%20coal&only=Z1%20wind&only=Z2%20wind&only=Z3%20none",
+			),
+		);
+
+		// Assert
+		await shows("Z2 wind");
+	});
+});
+
 describe("the URL", () => {
 	test("holds the unticked values and kinds, keeping the other parameters, and Back undoes a tick", async () => {
 		// Arrange
@@ -484,22 +667,46 @@ describe("the URL", () => {
 		await shows("Z1 coal", "Z2 solar", "Z3 none");
 	});
 
-	test("a filter set beside ?only=1e3 keeps that name as written", async () => {
+	test("loses the filter a chip removes, keeps the other parameters, and Back brings it back", async () => {
+		// Arrange
+		const { router } = await open(
+			withFilter({ carrier: { not: ["wind"] }, bus: { not: ["Z1"] } }, "&x=1"),
+		);
+
+		// Act
+		await removeFilter("bus");
+
+		// Assert
+		await waitFor(() =>
+			expect(filterIn(router)).toEqual({ carrier: { not: ["wind"] } }),
+		);
+		expect(router.state.location.search).toMatchObject({ x: 1 });
+
+		// Act
+		act(() => router.history.back());
+
+		// Assert
+		await shows("Z2 solar", "Z3 none");
+	});
+
+	test("a filter changed beside ?only=1e3 keeps that name as written", async () => {
 		// Arrange
 		arrangeGenerators({
 			rows: {
 				generators: [generator("1e3", { carrier: "wind" }), ...GENERATORS],
 			},
 		});
-		await open(`${PAGE}?only=1e3`);
-		const popover = await openFilter("bus");
+		const { router } = await open(
+			withFilter({ carrier: { not: ["coal"] } }, "&only=1e3"),
+		);
+		await shows("1e3");
 
 		// Act
-		await toggle(popover, /^Z1/);
+		await removeFilter("carrier");
 
 		// Assert
-		await waitFor(() => expect(filterButton("bus, filtered")).toBeVisible());
-		await shows("1e3");
+		await waitFor(() => expect(filterIn(router)).toBeNull());
+		expect(readOnlyNames(router.history.location.search)).toEqual(["1e3"]);
 	});
 
 	test("a filter in the URL applies when the page opens, and shows a value it does not name", async () => {
@@ -508,6 +715,38 @@ describe("the URL", () => {
 
 		// Assert
 		await shows("Z1 wind", "Z2 wind", "Z2 solar", "Z3 none");
+	});
+
+	test("keeps the filter while the rows are still being read", async () => {
+		// Arrange
+		let answer = () => {};
+		const held = new Promise<void>((resolve) => {
+			answer = resolve;
+		});
+		server.use(
+			getListComponentsMockHandler(async () => {
+				await held;
+				return {
+					version_id: "v7",
+					items: GENERATORS,
+					total: GENERATORS.length,
+					limit: null,
+					offset: 0,
+				};
+			}),
+		);
+		const { router } = await renderWithRouter({
+			initialLocation: withFilter({ carrier: { not: ["coal"] } }),
+		});
+		await screen.findByRole("heading", { level: 1, name: "Generators" });
+		expect(screen.queryByRole("columnheader", { name: /^carrier/ })).toBeNull();
+
+		// Act
+		answer();
+
+		// Assert
+		await shows("Z1 wind", "Z2 wind", "Z2 solar", "Z3 none");
+		expect(filterIn(router)).toEqual({ carrier: { not: ["coal"] } });
 	});
 
 	test("switching type drops the filter", async () => {
@@ -604,21 +843,20 @@ describe("the URL", () => {
 			vi.stubEnv("BASE_URL", "/tz-ps-conductor/");
 			const { router } = await open(
 				`/tz-ps-conductor${withFilter(
-					{ carrier: { not: ["coal & co", "coal"] } },
+					{ carrier: { not: ["coal & co", "coal"] }, bus: { not: ["Z2"] } },
 					"&only=Z1%20coal&only=Z1%20wind&only=Z2%20solar",
 				)}`,
 			);
-			await shows("Z1 wind", "Z2 solar");
-			const popover = await openFilter("carrier");
+			await shows("Z1 wind");
 
 			// Act
-			await toggle(popover, /^wind/);
+			await removeFilter("bus");
 
 			// Assert
-			await shows("Z2 solar");
+			await shows("Z1 wind", "Z2 solar");
 			expect(router.history.location.pathname).toBe(`/tz-ps-conductor${PAGE}`);
 			expect(filterIn(router)).toEqual({
-				carrier: { not: ["coal & co", "coal", "wind"] },
+				carrier: { not: ["coal & co", "coal"] },
 			});
 			expect(screen.getByText("Only 3 generators")).toBeVisible();
 		});

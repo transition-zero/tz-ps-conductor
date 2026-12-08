@@ -262,6 +262,20 @@ test("a column's help opens inside Full view", async () => {
 	expect(dialog).toContainElement(card as HTMLElement);
 });
 
+test("the Map's table keeps the grid's own text filter", async () => {
+	// Arrange
+	await openSplit();
+
+	// Act
+	act(() => tab(/^Lines/).click());
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.headerFilterButton("bus0")),
+	).toBeInTheDocument();
+	expect(screen.queryByRole("button", { name: "Filter bus0" })).toBeNull();
+});
+
 test("a column's filter opens inside Full view, where Esc closes only the filter and returns to its header", async () => {
 	// Arrange
 	// jsdom has no checkVisibility, and AG Grid's fallback, an offsetParent, is always

@@ -1979,6 +1979,10 @@ msgstr "{to} already had a draft in this browser, so the draft made on {from} wa
 msgid "{to} is already in use, so the rename of {from} was not kept."
 msgstr "{to} is already in use, so the rename of {from} was not kept."
 
+#: src/components/column-filter.tsx
+msgid "{total, plural, one {{count} of # row} other {{count} of # rows}}"
+msgstr "{total, plural, one {{count} of # row} other {{count} of # rows}}"
+
 #: src/features/components/import-dialog.tsx
 msgid "{total, plural, one {# {one} in your draft} other {# {other} in your draft}}"
 msgstr "{total, plural, one {# {one} in your draft} other {# {other} in your draft}}"
@@ -3228,6 +3232,7 @@ msgstr "Clear"
 msgid "Clear all"
 msgstr "Clear all"
 
+#: src/components/column-filter.tsx
 #: src/features/map/map-filter-chip.tsx
 msgid "Clear filter"
 msgstr "Clear filter"
@@ -4919,6 +4924,10 @@ msgstr "Every component needs a name, so it can't be hidden"
 msgid "Every filter must match. Switch to any."
 msgstr "Every filter must match. Switch to any."
 
+#: src/components/value-checklist.tsx
+msgid "Every match for \"{typed}\""
+msgstr "Every match for \"{typed}\""
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "every minute"
 msgstr "every minute"
@@ -5083,6 +5092,14 @@ msgstr "Fill down"
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Fill in the required fields to save."
 msgstr "Fill in the required fields to save."
+
+#: src/components/column-filter.tsx
+msgid "Filter {label}"
+msgstr "Filter {label}"
+
+#: src/components/column-filter.tsx
+msgid "Filter {label}, filtered"
+msgstr "Filter {label}, filtered"
 
 #: src/features/series/series-page-filters.tsx
 msgid "Filter {noun}"
@@ -6815,7 +6832,7 @@ msgstr "No unit into {unit}"
 msgid "No value"
 msgstr "No value"
 
-#: src/components/filter-bar.tsx
+#: src/components/value-checklist.tsx
 #: src/features/visualisation/customise.tsx
 msgid "No value matches."
 msgstr "No value matches."
@@ -7119,6 +7136,10 @@ msgstr "Only a formula that varies over time has a trend."
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Only apps on this computer can connect. Install your AI agent before you turn this on."
 msgstr "Only apps on this computer can connect. Install your AI agent before you turn this on."
+
+#: src/components/column-filter.tsx
+msgid "Only selected"
+msgstr "Only selected"
 
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-tray-row.tsx
@@ -8171,7 +8192,7 @@ msgstr "Saving…"
 msgid "Search"
 msgstr "Search"
 
-#: src/components/filter-bar.tsx
+#: src/components/value-checklist.tsx
 msgid "Search {field} values"
 msgstr "Search {field} values"
 
@@ -8218,7 +8239,11 @@ msgstr "Search networks"
 msgid "Search projects"
 msgstr "Search projects"
 
-#: src/components/filter-bar.tsx
+#: src/components/value-checklist.tsx
+msgid "Search to see more values"
+msgstr "Search to see more values"
+
+#: src/components/value-checklist.tsx
 #: src/features/visualisation/customise.tsx
 msgid "Search values"
 msgstr "Search values"
@@ -8227,10 +8252,15 @@ msgstr "Search values"
 msgid "Search…"
 msgstr "Search…"
 
+#: src/components/value-checklist.tsx
+msgid "Searching ticks or unticks every value that matches, in one step."
+msgstr "Searching ticks or unticks every value that matches, in one step."
+
 #: src/features/welcome/welcome-dialog.tsx
 msgid "See what changed between versions and go back to any earlier one."
 msgstr "See what changed between versions and go back to any earlier one."
 
+#: src/components/value-checklist.tsx
 #: src/features/visualisation/filter-values.tsx
 msgid "Select all"
 msgstr "Select all"
