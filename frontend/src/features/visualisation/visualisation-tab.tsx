@@ -135,9 +135,11 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Editable, EditableInput, EditablePreview } from "@/ui/editable";
 import {
+	CheckIcon,
 	GripVerticalIcon,
 	InfoIcon,
 	LayoutDashboardIcon,
+	MoveIcon,
 	TriangleAlertIcon,
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
@@ -503,6 +505,7 @@ function VisualisationTabCharts({
 		rows: number;
 	}>();
 	const [moving, setMoving] = useState(false);
+	const [arranging, setArranging] = useState(false);
 	// The card the pointer drags, read by the compactor as the grid lays the others out.
 	const dragging = useRef<Drag>(undefined);
 	// The layout as a pointer drag or resize began.
@@ -719,6 +722,15 @@ function VisualisationTabCharts({
 						})
 					}
 				/>
+				{cards.length > 0 && (
+					<VisualisationTabArrange
+						arranging={arranging}
+						onToggle={() => {
+							setHeld(undefined);
+							setArranging((on) => !on);
+						}}
+					/>
+				)}
 				<AddCardMenu triggerRef={addRef} kinds={KINDS} onPick={add} />
 			</div>
 			{children}
@@ -839,7 +851,6 @@ function VisualisationTabCharts({
 			...item,
 			minW: leastColsOf(card),
 			minH: leastRowsOf(card),
-			resizeHandles: CARD_EDGES,
 		};
 	});
 	const words = {
@@ -1201,22 +1212,23 @@ function VisualisationTabCharts({
 			setAnnouncement(t`${title} was put back at position ${at} of ${total}.`);
 		}
 	};
-	const gripOf = (card: Card | ChartSettings, title: string) => (
-		<VisualisationTabGrip
-			title={title}
-			instructions={instructions}
-			onKeyDown={(event) => onGripKey(card.id, event)}
-			onBlur={() => {
-				if (held?.id !== card.id) return;
-				setHeld(undefined);
-				const title = titled(card);
-				const at = placeOf(laid, card.id);
-				setAnnouncement(
-					t`${title} was put back at position ${at} of ${total}.`,
-				);
-			}}
-		/>
-	);
+	const gripOf = (card: Card | ChartSettings, title: string) =>
+		arranging && (
+			<VisualisationTabGrip
+				title={title}
+				instructions={instructions}
+				onKeyDown={(event) => onGripKey(card.id, event)}
+				onBlur={() => {
+					if (held?.id !== card.id) return;
+					setHeld(undefined);
+					const title = titled(card);
+					const at = placeOf(laid, card.id);
+					setAnnouncement(
+						t`${title} was put back at position ${at} of ${total}.`,
+					);
+				}}
+			/>
+		);
 	const itemOfShown = new Map(layout.map((item) => [item.i, item]));
 	const cellProps = (card: Card | ChartSettings) => ({
 		"data-chart-id": card.id,
@@ -1230,6 +1242,7 @@ function VisualisationTabCharts({
 		id: card.id,
 		cols: card.cols,
 		fits,
+		arranging,
 		sizing: resizing?.id === card.id ? resizing : undefined,
 	});
 	const sizing = (card: Card | ChartSettings, least: number) => ({
@@ -1290,13 +1303,13 @@ function VisualisationTabCharts({
 							containerPadding: [0, 0],
 						}}
 						dragConfig={{
-							enabled: !narrow,
+							enabled: arranging && !narrow,
 							handle: "[data-drag-handle]",
 							enableUserSelectHack: false,
 						}}
 						resizeConfig={{
-							enabled: !narrow,
-							handles: CARD_EDGES,
+							enabled: arranging && !narrow,
+							handles: arranging ? CARD_EDGES : [],
 							enableUserSelectHack: false,
 							handleComponent: (axis, ref) => (
 								<CardFrameHandle
@@ -1689,6 +1702,31 @@ function VisualisationTabTitle({
 				</p>
 			)}
 		</Editable>
+	);
+}
+
+function VisualisationTabArrange({
+	arranging,
+	onToggle,
+}: {
+	arranging: boolean;
+	onToggle: () => void;
+}) {
+	const { t } = useLingui();
+	return arranging ? (
+		<Button onClick={onToggle}>
+			<CheckIcon />
+			{t`Done`}
+		</Button>
+	) : (
+		<Button
+			variant="outline"
+			onClick={onToggle}
+			className="bg-card max-sm:px-2"
+		>
+			<MoveIcon />
+			<span className="max-sm:sr-only">{t`Edit layout`}</span>
+		</Button>
 	);
 }
 

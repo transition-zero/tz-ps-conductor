@@ -385,6 +385,12 @@ function stubGridWidth(width: number) {
 	};
 }
 
+async function editLayout() {
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Edit layout" }),
+	);
+}
+
 async function pickUp(title: string) {
 	const handle = within(await card(title)).getByRole("button", {
 		name: `Drag ${title}`,
@@ -2375,6 +2381,7 @@ test("a Markdown card resizes like any other card: every handle, and its height 
 		},
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
+	await editLayout();
 
 	// Act
 	const slot = frameOf(await card("Context")) as HTMLElement;
@@ -2444,6 +2451,7 @@ test("a Markdown card's corner changes its width and height", async () => {
 		},
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
+	await editLayout();
 	const slot = frameOf(await card("Context")) as HTMLElement;
 	const corner = slot.querySelector('[data-resize="se"]') as HTMLElement;
 
@@ -2471,6 +2479,7 @@ test("a card resized to one row reads 1 row", async () => {
 		},
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
+	await editLayout();
 	const slot = frameOf(await card("Context")) as HTMLElement;
 	const corner = slot.querySelector('[data-resize="se"]') as HTMLElement;
 
@@ -2793,6 +2802,7 @@ test("a card moved in one browser is in its new place after a reload in another"
 	serve(INPUT_CARDS);
 	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
+	await editLayout();
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 	await pickUp("Installed capacity by carrier");
 	await announced(
@@ -2831,6 +2841,7 @@ test("moving a card past one the network cannot draw leaves the hidden card in i
 	]);
 	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
+	await editLayout();
 	await screen.findByRole("heading", { name: "Marginal cost by carrier" });
 
 	// Act
@@ -2895,6 +2906,7 @@ test.each([
 	// Arrange
 	serve([presetCard("installed-capacity")]);
 	await renderWithRouter({ initialLocation: PAGE });
+	await editLayout();
 	const installed = await card("Installed capacity by carrier");
 	act(() =>
 		within(installed)
@@ -3174,6 +3186,7 @@ async function resizable(title: string, left = 628) {
 	stubResizable(left);
 	serve([presetCard("installed-capacity", { cols: 6, rows: 7 })]);
 	await renderWithRouter({ initialLocation: PAGE });
+	await editLayout();
 	const slot = frameOf(await card(title)) as HTMLElement;
 	const handle = (edge: string) =>
 		slot.querySelector(`[data-resize="${edge}"]`) as HTMLElement;
@@ -3254,6 +3267,7 @@ test("dragging a card's left edge widens it leftwards, and stops at the grid's l
 		presetCard("marginal-cost", { cols: 6, rows: 7 }),
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
+	await editLayout();
 	const slot = frameOf(await card("Marginal cost by carrier")) as HTMLElement;
 	const edge = slot.querySelector('[data-resize="w"]') as HTMLElement;
 
@@ -3277,6 +3291,7 @@ test("a card made taller pushes the card below it down while it is resized", asy
 		presetCard("marginal-cost", { cols: 12, rows: 7 }),
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
+	await editLayout();
 	const top = frameOf(await card("Installed capacity by carrier"));
 	const below = frameOf(await card("Marginal cost by carrier"));
 	const edge = top?.querySelector('[data-resize="s"]') as HTMLElement;
@@ -3315,6 +3330,7 @@ async function sideBySide(below: Card[] = []) {
 		...below,
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
+	await editLayout();
 	const left = frameOf(await card("Installed capacity by carrier"));
 	const grip = within(left as HTMLElement).getByRole("button", {
 		name: "Drag Installed capacity by carrier",
@@ -3413,6 +3429,7 @@ test("double-clicking a card's bottom edge and Fit height both give the plot its
 	const CONTENT = 600;
 	serve([presetCard("installed-capacity"), presetCard("marginal-cost")]);
 	await renderWithRouter({ initialLocation: PAGE });
+	await editLayout();
 	const fitted = async (title: string) => {
 		const chart = await card(title);
 		await within(chart).findByRole("img", { name: title });
@@ -3468,6 +3485,7 @@ test("a metric card keeps its place at its size and draws its figure", async () 
 		),
 	);
 	expect(metric.dataset.spanRows).toEqual(spans(OBJECTIVE_CARD.rows));
+	await editLayout();
 	expect(
 		within(metric).getByRole("button", { name: "Drag Objective" }),
 	).toBeInTheDocument();
@@ -3697,11 +3715,44 @@ test("a card is drawn at its own width only where the grid is wide enough, and k
 	expect(twoThirds).toHaveAttribute("data-cols", "8");
 });
 
+test("a card has no grip or resize handles until Edit layout, and Done takes them away", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const slot = frameOf(
+		await card("Installed capacity by carrier"),
+	) as HTMLElement;
+	const grip = () =>
+		within(slot).queryByRole("button", {
+			name: "Drag Installed capacity by carrier",
+		});
+
+	// Assert
+	expect(grip()).toBeNull();
+	expect(slot.querySelectorAll("[data-resize]")).toHaveLength(0);
+
+	// Act
+	await editLayout();
+
+	// Assert
+	expect(grip()).toBeVisible();
+	expect(slot.querySelectorAll("[data-resize]")).toHaveLength(8);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Done" }));
+
+	// Assert
+	expect(grip()).toBeNull();
+	expect(slot.querySelectorAll("[data-resize]")).toHaveLength(0);
+	expect(screen.getByRole("button", { name: "Edit layout" })).toBeVisible();
+});
+
 test("a card is moved by keyboard from its drag handle, and each step is announced", async () => {
 	// Arrange
 	serve(INPUT_CARDS);
 	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
+	await editLayout();
 
 	// Act
 	await pickUp("Installed capacity by carrier");
@@ -3732,6 +3783,7 @@ test("Escape puts a dragged card back, and says where", async () => {
 	serve(INPUT_CARDS);
 	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
+	await editLayout();
 	const slot = frameOf(await card("Installed capacity by carrier"));
 	const before = slot?.style.transform;
 	await pickUp("Installed capacity by carrier");
@@ -3756,6 +3808,7 @@ test("a card picked up and dropped where it was saves nothing, on a dashboard sa
 	serve(INPUT_CARDS);
 	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
+	await editLayout();
 	await pickUp("Installed capacity by carrier");
 
 	// Act
@@ -3772,6 +3825,7 @@ test("a card held with the keyboard is put back when its grip loses the focus", 
 	serve(INPUT_CARDS);
 	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
+	await editLayout();
 	await pickUp("Installed capacity by carrier");
 	await userEvent.keyboard("{ArrowDown}");
 	await announced("Installed capacity by carrier is at position 2 of 5.");
@@ -3792,6 +3846,7 @@ test("a drag after Add card and after Remove announces the list as it is then", 
 	serve(INPUT_CARDS);
 	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
+	await editLayout();
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 	await openNew("Markdown");
 	await writeMarkdown("# Notes");

@@ -4410,6 +4410,7 @@ msgstr "Does not equal"
 
 #: src/features/visualisation/card-editor.tsx
 #: src/features/visualisation/filter-values.tsx
+#: src/features/visualisation/visualisation-tab.tsx
 msgid "Done"
 msgstr "Done"
 
@@ -4690,6 +4691,10 @@ msgstr "Edit custom statistic {0}"
 #: src/features/visualisation/customise.tsx
 msgid "Edit formula"
 msgstr "Edit formula"
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Edit layout"
+msgstr "Edit layout"
 
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Edit snapshot weightings"

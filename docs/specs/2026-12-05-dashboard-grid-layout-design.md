@@ -13,6 +13,11 @@ Each card has a cell on a 12-column grid, and the grid packs cards upwards.
 `react-grid-layout` draws the grid. It handles the drag, the resize, the placeholder and
 the packing, and only the cards in a dragged card's path move.
 
+- **Edit layout.** Cards move and resize only while Edit layout is on. Until then a card
+  has no grip, no resize handles and no hover outline, so reading a dashboard cannot
+  shift it. The button turns into Done while it is on. It starts off on every visit and
+  is shown once the dashboard has a card. A card's ⋯ menu still changes its width and
+  height either way.
 - **Swapping.** react-grid-layout's vertical packing pushes a card that is dropped onto
   down, so two cards side by side stack instead of trading places.
   `swappingCompactor` (`layout.ts`) rebuilds the layout from the drag's start instead. A
@@ -27,11 +32,12 @@ the packing, and only the cards in a dragged card's path move.
   cards, and a dashed placeholder shows where the card will land.
 - **Escape.** Escape during a pointer drag or resize puts the card back and saves
   nothing.
-- **Keyboard.** On a card's grip, Space or Enter picks the card up, an arrow key moves it
-  one place along the reading order (top to bottom, then left to right), Space or Enter
-  drops it, and Escape puts it back. Each step is announced. `stepCard` swaps cells with
-  the neighbour, or takes the neighbour's cell and pushes it on. When neither lands the
-  card exactly one place along, the cards flow again in the new order.
+- **Keyboard.** In Edit layout, on a card's grip, Space or Enter picks the card up, an
+  arrow key moves it one place along the reading order (top to bottom, then left to
+  right), Space or Enter drops it, and Escape puts it back. Each step is announced.
+  `stepCard` swaps cells with the neighbour, or takes the neighbour's cell and pushes it
+  on. When neither lands the card exactly one place along, the cards flow again in the
+  new order.
 
 ## Saved format
 
