@@ -237,10 +237,11 @@ runner already drives:
   twice. Each part is a workflow of its own, so the queue frees between parts and an export
   waits for one part, not for a whole firing.
 - DBOS records each finished part, so a restart in the middle of a firing does not repeat
-  the part that finished. DBOS does not catch up a firing missed while the app was closed:
-  `apply_schedules` leaves `automatic_backfill` False, and a start arms each schedule only
-  30 seconds back. The job therefore does its first work at the schedule's next firing,
-  which is within five minutes of a start.
+  the part that finished. It does not catch up the firings of a downtime: `apply_schedules`
+  leaves `automatic_backfill` False. A start arms each schedule about thirty seconds back,
+  so a tick inside that window still fires, and an older tick does not. After a real
+  downtime the job therefore does its first work at the schedule's next firing, which is
+  within five minutes of a start.
 
 **One part is one panel's answer.** A part reads the next network whose current version and
 first view hold a panel with no answer, works that panel out, stores it, and answers True.
