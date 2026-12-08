@@ -567,7 +567,12 @@ test("a preset this build does not know is added as a chart of its query", () =>
 		}),
 	);
 	expect(byCarrier).toEqual(
-		expect.objectContaining({ cols: 6, rows: 7, type: "column", colour: null }),
+		expect.objectContaining({
+			cols: 12,
+			rows: 7,
+			type: "column",
+			colour: null,
+		}),
 	);
 });
 
