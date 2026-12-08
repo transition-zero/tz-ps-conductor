@@ -844,6 +844,22 @@ had this guard; the history did not.
 neither a timing nor a refusal for it answers no median and tells no refusal, so a slot it
 took was a slot the window read as empty.
 
+**A refusal keeps its slot in the window, and no second store holds refusals apart from
+timings.** A review asked for one, so that a case refused all week would still read its
+week reference from a timing further back, and so that a night which answered nothing
+would still leave its refusals behind. Neither is kept, for one reason each.
+
+A case refused for seven nights and answered tonight has no timing from last week, and
+saying it has one would label a reading of three weeks ago "last week". The timing behind
+it is not lost: it falls into the month window, which is the label that is true of it, and
+`test_a_case_refused_all_week_keeps_the_timing_of_the_month_behind_it` holds that.
+
+A night where every case was refused writes nothing, so a case that answers later reports
+"no reference" where it could have reported "newly answered". Both are reported, neither
+fails the leg, and no ratio exists either way, so the difference is one word of a report.
+A second store of refusals would be a second kind of history entry, with its own cap, its
+own window and its own merge, for that word.
+
 ## What merging `main` changed
 
 This work was written while a value query had two paths: the compiled aggregate in storage

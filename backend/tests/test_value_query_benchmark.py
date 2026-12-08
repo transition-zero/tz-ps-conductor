@@ -567,6 +567,35 @@ def test_a_night_that_did_not_read_a_case_takes_no_slot_of_that_case_window(
     )
 
 
+def test_a_case_refused_all_week_keeps_the_timing_of_the_month_behind_it(
+    measured: dict[str, Any], tmp_path: Path
+) -> None:
+    """A case refused for a week while the others answered holds the week window, so the
+    week has no timing for it. The reading it was last timed by is still compared, under
+    the month, which is the label that is true of it."""
+    # Arrange
+    current = tmp_path / "timings.json"
+    current.write_text(json.dumps(measured))
+    history = _build_history_from(measured, tmp_path)
+    held = json.loads(history.read_text())
+    timed = _build_faster_entry(held["entries"][0], 1.0)
+    refusing = _build_entry_refusing(timed, _COMPILED_CASE)
+    held["entries"] = [timed, *[deepcopy(refusing) for _ in range(_SILENT_NIGHTS)]]
+    history.write_text(json.dumps(held))
+
+    # Act
+    completed = _run_script_allowing_a_failure(
+        "compare_value_query_timings.py",
+        ["--current", str(current), "--history", str(history)],
+    )
+
+    # Assert
+    assert _read_reference_seconds(completed.stdout, _COMPILED_CASE, "last week") == "-"
+    assert _read_reference_seconds(completed.stdout, _COMPILED_CASE, "last month") != "-", (
+        completed.stdout
+    )
+
+
 def test_a_fixture_that_writes_other_numbers_over_the_same_counts_is_another_subject(
     measured: dict[str, Any], tmp_path: Path
 ) -> None:
@@ -708,6 +737,14 @@ def test_the_benchmark_refuses_a_case_id_no_case_carries(tmp_path: Path) -> None
     # Assert
     assert completed.returncode == 2, completed.stdout
     assert "scalar-mean-avilability" in completed.stderr
+
+
+def _build_entry_refusing(entry: dict[str, Any], case_id: str) -> dict[str, Any]:
+    """One entry of the history that read every case and was refused this one."""
+    held = deepcopy(entry)
+    readings = held["seconds"].pop(case_id)
+    held["refused"] = {case_id: sorted(readings)}
+    return held
 
 
 def _read_reference_seconds(report: str, case_id: str, reference: str) -> str:
