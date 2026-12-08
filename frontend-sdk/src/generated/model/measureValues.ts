@@ -57,7 +57,7 @@ import type { MeasureValuesDimensionsItem } from './measureValuesDimensionsItem.
 
 export interface MeasureValues {
   name: string;
-  /** The unit the run's framework declares for the measure, such as PyPSA's `MWh` or Calliope's `energy`. The server never converts the values. */
+  /** The unit the run's framework declares for the measure, such as PyPSA's `MWh`. Calliope fixes no units, so it names the quantity, such as `energy`. The server never converts the values. */
   unit: string;
   /** `components` alone for a measure that does not vary over time, and `components` and `time` for one that does. */
   dimensions: MeasureValuesDimensionsItem[];

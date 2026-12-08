@@ -1291,8 +1291,8 @@ export const getListFrameworkSolveOptionsUrl = (framework: string,
 /**
  * In the order the framework declares them. A run chooses among them in
  * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, offers only what
- * this deployment can solve with.
+ * that depends on the machine, such as the solver, is narrowed to what
+ * this deployment can solve with, where its solver says.
  * @summary List the options a run of a network on this framework may choose.
  */
 export const listFrameworkSolveOptions = async (framework: string,
@@ -1345,8 +1345,8 @@ export type ListFrameworkSolveOptionsQueryError = ErrorType<void | Error>
 /**
  * In the order the framework declares them. A run chooses among them in
  * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, offers only what
- * this deployment can solve with.
+ * that depends on the machine, such as the solver, is narrowed to what
+ * this deployment can solve with, where its solver says.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1363,8 +1363,8 @@ export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof l
 /**
  * In the order the framework declares them. A run chooses among them in
  * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, offers only what
- * this deployment can solve with.
+ * that depends on the machine, such as the solver, is narrowed to what
+ * this deployment can solve with, where its solver says.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1381,8 +1381,8 @@ export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof l
 /**
  * In the order the framework declares them. A run chooses among them in
  * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, offers only what
- * this deployment can solve with.
+ * that depends on the machine, such as the solver, is narrowed to what
+ * this deployment can solve with, where its solver says.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1393,8 +1393,8 @@ export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof l
 /**
  * In the order the framework declares them. A run chooses among them in
  * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, offers only what
- * this deployment can solve with.
+ * that depends on the machine, such as the solver, is narrowed to what
+ * this deployment can solve with, where its solver says.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptions<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1441,8 +1441,8 @@ export type ListFrameworkSolveOptionsSuspenseQueryError = ErrorType<void | Error
 /**
  * In the order the framework declares them. A run chooses among them in
  * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, offers only what
- * this deployment can solve with.
+ * that depends on the machine, such as the solver, is narrowed to what
+ * this deployment can solve with, where its solver says.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1453,8 +1453,8 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
 /**
  * In the order the framework declares them. A run chooses among them in
  * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, offers only what
- * this deployment can solve with.
+ * that depends on the machine, such as the solver, is narrowed to what
+ * this deployment can solve with, where its solver says.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1465,8 +1465,8 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
 /**
  * In the order the framework declares them. A run chooses among them in
  * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, offers only what
- * this deployment can solve with.
+ * that depends on the machine, such as the solver, is narrowed to what
+ * this deployment can solve with, where its solver says.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(
@@ -1477,8 +1477,8 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
 /**
  * In the order the framework declares them. A run chooses among them in
  * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the solver, offers only what
- * this deployment can solve with.
+ * that depends on the machine, such as the solver, is narrowed to what
+ * this deployment can solve with, where its solver says.
  * @summary List the options a run of a network on this framework may choose.
  */
 export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<typeof listFrameworkSolveOptions>>, TError = ErrorType<void | Error>>(

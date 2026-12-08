@@ -67,10 +67,10 @@
     "where_arguments": "`where` takes a condition and one or two values.",
     "no_arguments": "`{function}` takes nothing.",
     "energy_and_power": "This adds an energy to a power. A measure over time, such as `supply`, is read as an energy, and an attribute over time as a power.",
-    "hours": "`{function}` over time takes a power or an energy. This value multiplies one measure over time by another, or divides by one.",
+    "hours": "`{function}` over time takes a power or an energy. Multiplying or dividing by a measure over time, such as `supply`, can give neither.",
     "energy_and_power_where": "`where` chooses between an energy and a power. A measure over time, such as `supply`, is read as an energy, and an attribute over time as a power.",
     "energy_and_power_comparison": "This compares an energy with a power. A measure over time, such as `supply`, is read as an energy, and an attribute over time as a power.",
-    "hours_result": "A value over time must be a power or an energy. This value multiplies one measure over time by another, or divides by one.",
+    "hours_result": "A value over time must be a power or an energy. Multiplying or dividing by a measure over time, such as `supply`, can give neither.",
     "measure_type": "`{function}` takes only components of {types}."
   }
 }

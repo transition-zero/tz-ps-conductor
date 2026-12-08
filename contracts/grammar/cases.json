@@ -1857,7 +1857,7 @@
         "refusal": {
           "position": 0,
           "end": 42,
-          "message": "`sum` over time takes a power or an energy. This value multiplies one measure over time by another, or divides by one."
+          "message": "`sum` over time takes a power or an energy. Multiplying or dividing by a measure over time, such as `supply`, can give neither."
         }
       },
       {
@@ -1872,7 +1872,7 @@
         "refusal": {
           "position": 0,
           "end": 37,
-          "message": "A value over time must be a power or an energy. This value multiplies one measure over time by another, or divides by one."
+          "message": "A value over time must be a power or an energy. Multiplying or dividing by a measure over time, such as `supply`, can give neither."
         }
       },
       {
@@ -1880,7 +1880,7 @@
         "refusal": {
           "position": 0,
           "end": 31,
-          "message": "A value over time must be a power or an energy. This value multiplies one measure over time by another, or divides by one."
+          "message": "A value over time must be a power or an energy. Multiplying or dividing by a measure over time, such as `supply`, can give neither."
         }
       },
       {
@@ -1888,7 +1888,7 @@
         "refusal": {
           "position": 0,
           "end": 59,
-          "message": "A value over time must be a power or an energy. This value multiplies one measure over time by another, or divides by one."
+          "message": "A value over time must be a power or an energy. Multiplying or dividing by a measure over time, such as `supply`, can give neither."
         }
       },
       {

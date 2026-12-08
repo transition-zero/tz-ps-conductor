@@ -107,8 +107,8 @@ def test_a_reduction_over_time_refuses_what_is_neither_a_power_nor_an_energy(
 
     # Assert
     assert found == (
-        f"0-{len(text)}: `{function}` over time takes a power or an energy. This value "
-        "multiplies one measure over time by another, or divides by one."
+        f"0-{len(text)}: `{function}` over time takes a power or an energy. Multiplying "
+        "or dividing by a measure over time, such as `supply`, can give neither."
     )
 
 

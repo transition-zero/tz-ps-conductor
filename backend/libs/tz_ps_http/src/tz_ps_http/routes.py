@@ -4099,8 +4099,8 @@ def list_framework_view_presets(
     description=(
         "The options a run of a network on this framework may choose in `solve_params`, "
         "in the order the framework declares them. A choice that depends on the machine, "
-        "such as the solver, offers only what this deployment can solve with. Each "
-        "option's description is left out unless `descriptions=true`."
+        "such as the solver, is narrowed to what this deployment can solve with, where its "
+        "solver says. Each option's description is left out unless `descriptions=true`."
     ),
 )
 def list_framework_solve_options(

@@ -2797,9 +2797,8 @@ components:
     ExtendedFloat:
       description: >-
         A number that may be infinite or NaN. A finite value is a JSON number, and
-        any other is the string "Infinity", "-Infinity" or "NaN". A limit that
-        holds an infinity is no limit, and a field that defaults to "NaN" is unset
-        while it holds it; null is kept for fields that are absent.
+        any other is the string "Infinity", "-Infinity" or "NaN". What such a
+        value means, such as no limit or unset, depends on the field.
       oneOf:
       - type: number
       - type: string
@@ -5369,7 +5368,8 @@ components:
           type: string
           description: >-
             The unit the run's framework declares for the measure, such as PyPSA's
-            `MWh` or Calliope's `energy`. The server never converts the values.
+            `MWh`. Calliope fixes no units, so it names the quantity, such as
+            `energy`. The server never converts the values.
         dimensions:
           type: array
           items:
@@ -9665,8 +9665,8 @@ paths:
       description: |
         In the order the framework declares them. A run chooses among them in
         `solve_params` (create_run); an option left out takes its `default`. A choice
-        that depends on the machine, such as the solver, offers only what
-        this deployment can solve with.
+        that depends on the machine, such as the solver, is narrowed to what
+        this deployment can solve with, where its solver says.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
         - $ref: '#/components/parameters/Descriptions'
