@@ -6880,6 +6880,13 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /projects/{project}/networks/{name}/views:
     parameters:
@@ -7235,6 +7242,13 @@ paths:
             `expressions` together,
             or the formula or its answer is too large (`/problems/query-too-large`):
             narrow it with a selection, fewer keys or a shorter window.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8548,6 +8562,13 @@ paths:
           description: |
             The version carries no results (`/problems/network-not-solved`), as
             `GET …/results` answers.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10084,6 +10105,13 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '501':
           description: |
             The server's storage keeps no measures
@@ -10253,6 +10281,13 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /runs/{id}/derived-values:calculate:
     parameters:
@@ -10298,6 +10333,13 @@ paths:
             A validation error (`validation-failed`): the body names no derived
             values, or names another field, a name is blank or repeated ignoring case,
             an expression is empty, or a derived value names another field.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            The version stores values a formula cannot read, such as a series that
+            holds one timestep twice (`/problems/stored-values-misindexed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

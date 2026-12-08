@@ -7,9 +7,8 @@ import logging
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 
-from tz_ps_datawarehouse import RunValuesNotKeptError, Warehouse
+from tz_ps_datawarehouse import RunValuesNotKeptError, Warehouse, build_document_with_figures
 from tz_ps_expressions import (
-    build_document_with_figures,
     build_figure_key,
     find_stored_figure,
     list_framework_figures,
@@ -101,6 +100,7 @@ class FiguresBackfill:
                 key, query, version_id=version
             ),
             fills_results=record.version.status is NetworkStatus.SUCCEEDED,
+            limits=self._staging_space.limits,
             computed_measures=measures.computed,
         )
         figures = {

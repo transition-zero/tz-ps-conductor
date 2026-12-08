@@ -37,7 +37,6 @@ from tests.support.waits import wait_until
 from tz_ps_conductor import dependencies
 from tz_ps_conductor.dependencies import (
     get_config,
-    get_evaluation_lock,
     get_object_store,
     get_runner,
     get_series_staging_space,
@@ -111,9 +110,7 @@ def _read(runner: Runner, run_id: str, name: str) -> RunValueTable:
 
 @pytest.fixture
 def runner() -> Runner:
-    Project.build_factory(
-        get_warehouse(), get_series_staging_space(), get_evaluation_lock()
-    ).create("acme")
+    Project.build_factory(get_warehouse(), get_series_staging_space()).create("acme")
     return get_runner()
 
 
@@ -180,9 +177,7 @@ def _fail_backfill(
 
 
 def _save_derived_values(name: str, statistic: str = "total") -> None:
-    project = Project.build_factory(
-        get_warehouse(), get_series_staging_space(), get_evaluation_lock()
-    ).get("acme")
+    project = Project.build_factory(get_warehouse(), get_series_staging_space()).get("acme")
     project.update_derived_values(
         name, [DerivedValue(name=statistic, expression="sum(Generator.p)")], title="a statistic"
     )
