@@ -34,6 +34,7 @@ from tz_ps_expressions import (
     parse_derived_value,
 )
 from tz_ps_models import (
+    HAS_RESULTS,
     OBJECTIVE,
     AttributeFailure,
     ComponentKey,
@@ -386,8 +387,7 @@ class Network:
         each series holds one value per timestep and each constant one, that each
         value's kind matches what the framework declares, and that each curve can be
         solved. For a loaded network whose framework is not registered, it checks only
-        the counts and the one curve rule that needs no framework: that a curve does not
-        start above 0.
+        the counts.
 
         Then the snapshot weightings, raising InvalidSnapshotWeightingsError, then the
         custom constraints, raising InvalidConstraintsError, or
@@ -1527,7 +1527,7 @@ class Network:
         return MethodAvailability(method=method.name)
 
     def _is_precondition_met(self, framework: Framework, precondition: MethodPrecondition) -> bool:
-        if precondition is MethodPrecondition.HAS_RESULTS:
+        if precondition.name == HAS_RESULTS.name:
             return not self.has_unsaved_changes and self.has_results()
         return framework.is_precondition_met(precondition, self._model)
 

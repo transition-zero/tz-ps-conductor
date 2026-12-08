@@ -21,6 +21,9 @@ tz-ps-calliope = "tz_ps_calliope:CalliopeFramework"
 [dependency-groups]
 dev = ["numpy>=2"]
 
+[tool.tz-ps-conductor]
+released = false
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

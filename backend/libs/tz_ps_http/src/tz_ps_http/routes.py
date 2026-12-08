@@ -4156,7 +4156,7 @@ def _build_run_method(method: RunMethod, descriptions: bool) -> schemas.RunMetho
         name=method.name,
         label=method.label,
         description=method.description if descriptions else None,
-        preconditions=list(method.preconditions),
+        preconditions=[held.name for held in method.preconditions],
         writes=method.writes,
         has_objective=method.has_objective,
         options=[_build_solve_option(option, descriptions) for option in method.options.options],
@@ -4795,7 +4795,7 @@ def list_network_methods(
             schemas.NetworkMethod(
                 name=availability.method,
                 is_available=availability.is_available,
-                reason=availability.reason,
+                reason=None if availability.reason is None else availability.reason.name,
                 detail=availability.detail,
             )
             for availability in network.list_method_availability()
