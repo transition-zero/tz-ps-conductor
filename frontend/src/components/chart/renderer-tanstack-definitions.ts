@@ -376,22 +376,33 @@ function slantedAxis(input: PanelInput) {
 	const cap = Math.min(110, (0.4 * input.height - 10) / Math.SQRT1_2 - line);
 	const every = Math.ceil((fontSize + 4) / Math.SQRT1_2 / step);
 	const gaps = Math.max(1, Math.floor((count - 1) / every));
+	const cut = (position: number) => {
+		const centre = MARGIN.left + step * (position + (1 + BAND_PADDING) / 2);
+		const room = Math.min(cap, centre / Math.SQRT1_2 - line);
+		return shortLabel(input.labels[position] ?? "", room / fontSize);
+	};
+	const shown = new Set(
+		Array.from({ length: gaps + 1 }, (_, gap) =>
+			Math.round((gap * (count - 1)) / gaps),
+		),
+	);
+	const cuts = input.labels.map((_, position) => labelEms(cut(position)));
+	const widest = cuts.indexOf(cuts.reduce((a, b) => Math.max(a, b), 0));
 	return {
 		line: false,
 		ticks: {
 			size: 0,
 			padding: TICK_PADDING,
-			values: Array.from({ length: gaps + 1 }, (_, gap) =>
-				Math.round((gap * (count - 1)) / gaps),
-			),
-			format: (position: number) => {
-				const centre = MARGIN.left + step * (position + (1 + BAND_PADDING) / 2);
-				const room = Math.min(cap, centre / Math.SQRT1_2 - line);
-				return shortLabel(input.labels[position] ?? "", room / fontSize);
-			},
+			// The widest label, drawn unseen, sizes the strip, so thinning never changes it.
+			values: [...new Set([...shown, widest])].sort((a, b) => a - b),
+			format: cut,
 		},
-		// TanStack's thinning tests a turned label by its upright bounds, far wider than the text.
-		tickLabels: { opacity: 1, rotate: -45, thin: false },
+		tickLabels: {
+			opacity: ({ value }: { value: number }) => (shown.has(value) ? 1 : 0),
+			rotate: -45,
+			// TanStack's thinning tests a turned label by its upright bounds, far wider than the text.
+			thin: false,
+		},
 	} as const;
 }
 

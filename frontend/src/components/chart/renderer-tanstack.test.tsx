@@ -63,15 +63,15 @@ function plot(container: HTMLElement) {
 }
 
 function tickTexts(container: HTMLElement) {
-	return [...plot(container).querySelectorAll("text")].map(
+	return [...plot(container).querySelectorAll('text:not([opacity="0"])')].map(
 		(text) => text.textContent,
 	);
 }
 
 function zeroLine(container: HTMLElement) {
-	const zero = [...plot(container).querySelectorAll("text")].find(
-		(text) => text.textContent === "0",
-	);
+	const zero = [
+		...plot(container).querySelectorAll('text:not([opacity="0"])'),
+	].find((text) => text.textContent === "0");
 	if (!zero) throw new Error("No zero tick");
 	return Number(zero.getAttribute("y"));
 }
@@ -199,9 +199,9 @@ test("a bar chart draws a row below zero leftward with its value at its end", ()
 	});
 
 	// Assert
-	const zero = [...plot(container).querySelectorAll("text")].find(
-		(text) => text.textContent === "0",
-	);
+	const zero = [
+		...plot(container).querySelectorAll('text:not([opacity="0"])'),
+	].find((text) => text.textContent === "0");
 	const below = rectsOf(container, STORAGE.colour).filter(
 		(rect) => rect.width > 0 && rect.x < Number(zero?.getAttribute("x")) - 1,
 	);
@@ -209,9 +209,9 @@ test("a bar chart draws a row below zero leftward with its value at its end", ()
 	for (const rect of below) {
 		expect(rect.x + rect.width).toBeCloseTo(Number(zero?.getAttribute("x")), 1);
 	}
-	const label = [...plot(container).querySelectorAll("text")].find(
-		(text) => text.textContent === "-500",
-	);
+	const label = [
+		...plot(container).querySelectorAll('text:not([opacity="0"])'),
+	].find((text) => text.textContent === "-500");
 	expect(Number(label?.getAttribute("x"))).toBeLessThan(below[0]?.x ?? 0);
 	expect(label).toHaveAttribute("text-anchor", "end");
 });
@@ -261,7 +261,9 @@ test("a line chart over long names shortens them and keeps its end labels inside
 	});
 
 	// Assert
-	const labels = [...plot(container).querySelectorAll("text")];
+	const labels = [
+		...plot(container).querySelectorAll('text:not([opacity="0"])'),
+	];
 	const first = labels.find((text) => text.textContent?.startsWith("expand"));
 	const last = labels.find((text) => text.textContent?.startsWith("gemini"));
 	expect(first?.textContent).toBe("expandable_g…fshore:500_16");
@@ -284,7 +286,9 @@ test("a column chart over long names keeps its end labels centred", () => {
 	});
 
 	// Assert
-	const labels = [...plot(container).querySelectorAll("text")];
+	const labels = [
+		...plot(container).querySelectorAll('text:not([opacity="0"])'),
+	];
 	const first = labels.find((text) => text.textContent?.startsWith("expand"));
 	const last = labels.find((text) => text.textContent?.startsWith("gemini"));
 	expect(first?.textContent).toBe("expandable_g…fshore:500_16");
@@ -316,7 +320,7 @@ test("a narrow column chart over many groups drops labels evenly, keeping the fi
 	expect(shown.length).toBeGreaterThan(2);
 	expect(shown[0]).toBe("GB0");
 	expect(shown.at(-1)).toBe("GB24");
-	const xs = [...plot(container).querySelectorAll("text")]
+	const xs = [...plot(container).querySelectorAll('text:not([opacity="0"])')]
 		.filter((text) => text.textContent?.startsWith("GB"))
 		.map((text) => Number(text.getAttribute("x")));
 	const gaps = xs.slice(1).map((x, index) => x - (xs[index] ?? 0));
@@ -352,9 +356,9 @@ function installed(names: readonly string[] = INSTALLED) {
 
 function categoryLabels(container: HTMLElement) {
 	const zero = zeroLine(container);
-	return [...plot(container).querySelectorAll("text")].filter(
-		(text) => Number(text.getAttribute("y")) > zero + 4,
-	);
+	return [
+		...plot(container).querySelectorAll('text:not([opacity="0"])'),
+	].filter((text) => Number(text.getAttribute("y")) > zero + 4);
 }
 
 test("a column chart whose names would overlap turns every one 45° rather than drop it", () => {
@@ -441,6 +445,32 @@ test("names a last label ended under its bar would overlap are turned, not dropp
 	expect(categoryLabels(container)).toHaveLength(names.length);
 });
 
+test("a dense column chart keeps its label strip when a resize thins its longest label away", () => {
+	// Arrange
+	const names = Array.from({ length: 31 }, (_, index) =>
+		index === 3 ? "Combined Cycle Gas Turbine North" : `GB${index}`,
+	);
+	const strip = (width: number) => {
+		const { container, unmount } = renderPanel({
+			type: "column",
+			width,
+			height: 354,
+			...installed(names),
+		});
+		const height = 354 - zeroLine(container);
+		unmount();
+		return height;
+	};
+
+	// Act
+	const narrow = strip(372);
+	const wide = strip(500);
+
+	// Assert
+	expect(wide).toBeCloseTo(narrow, -1);
+	expect(narrow).toBeGreaterThan(60);
+});
+
 test("a short column chart cuts its turned labels to keep 40% of its height", () => {
 	// Act
 	const { container } = renderPanel({
@@ -518,7 +548,9 @@ test("a stacked column chart over a week of hours keeps its last label inside th
 	});
 
 	// Assert
-	const labels = [...plot(container).querySelectorAll("text")];
+	const labels = [
+		...plot(container).querySelectorAll('text:not([opacity="0"])'),
+	];
 	const first = labels.find((text) => text.textContent === "1 Jan 2013, 00:00");
 	const last = labels.find((text) => text.textContent === "7 Jan 2013, 23:00");
 	expect(first?.getAttribute("text-anchor")).toBe("middle");
@@ -537,9 +569,9 @@ test("a narrow column chart keeps a long last label centred where it fits at 10p
 	});
 
 	// Assert
-	const last = [...plot(container).querySelectorAll("text")].find((text) =>
-		text.textContent?.startsWith("expand"),
-	);
+	const last = [
+		...plot(container).querySelectorAll('text:not([opacity="0"])'),
+	].find((text) => text.textContent?.startsWith("expand"));
 	expect(last?.getAttribute("text-anchor")).toBe("middle");
 });
 
@@ -555,9 +587,9 @@ test("a column chart 400px wide measures its last label at 11px, as TanStack dra
 	});
 
 	// Assert
-	const last = [...plot(container).querySelectorAll("text")].find((text) =>
-		text.textContent?.startsWith("expand"),
-	);
+	const last = [
+		...plot(container).querySelectorAll('text:not([opacity="0"])'),
+	].find((text) => text.textContent?.startsWith("expand"));
 	expect(last?.getAttribute("text-anchor")).toBe("end");
 });
 
@@ -1046,9 +1078,9 @@ test("a bar row whose parts cancel out prints its zero total", () => {
 	});
 
 	// Assert
-	const totals = [...plot(container).querySelectorAll("text")].filter(
-		(text) => !text.getAttribute("data-ts-key")?.includes("tick-label"),
-	);
+	const totals = [
+		...plot(container).querySelectorAll('text:not([opacity="0"])'),
+	].filter((text) => !text.getAttribute("data-ts-key")?.includes("tick-label"));
 	expect(totals.map((text) => text.textContent)).toContain("0");
 });
 
@@ -1073,7 +1105,9 @@ test("a bar row far below zero keeps its value clear of the group names", () => 
 	});
 
 	// Assert
-	const texts = [...plot(container).querySelectorAll("text")];
+	const texts = [
+		...plot(container).querySelectorAll('text:not([opacity="0"])'),
+	];
 	const at = (content: string) =>
 		Number(
 			texts.find((text) => text.textContent === content)?.getAttribute("x"),
@@ -1140,9 +1174,9 @@ test.each(["line", "area", "stacked-area", "stacked-line"])(
 		});
 
 		// Assert
-		const last = [...plot(container).querySelectorAll("text")].find(
-			(text) => text.textContent === "1 Jan 2013, 23:00",
-		);
+		const last = [
+			...plot(container).querySelectorAll('text:not([opacity="0"])'),
+		].find((text) => text.textContent === "1 Jan 2013, 23:00");
 		expect(last?.getAttribute("text-anchor")).toBe("end");
 		expect(Number(last?.getAttribute("x"))).toBeLessThanOrEqual(
 			600 - MARGIN.right,
@@ -1160,9 +1194,9 @@ test("a bar chart keeps its unit inside the panel", () => {
 	});
 
 	// Assert
-	const unit = [...plot(container).querySelectorAll("text")].find(
-		(text) => text.textContent === "MVA",
-	);
+	const unit = [
+		...plot(container).querySelectorAll('text:not([opacity="0"])'),
+	].find((text) => text.textContent === "MVA");
 	expect(Number(unit?.getAttribute("y"))).toBeLessThan(280 - 8);
 });
 
@@ -1173,7 +1207,9 @@ test.each(["column", "bar", "line"])(
 		const { container } = renderPanel({ type: type as ChartType });
 
 		// Assert
-		for (const text of plot(container).querySelectorAll("text")) {
+		for (const text of plot(container).querySelectorAll(
+			'text:not([opacity="0"])',
+		)) {
 			expect(text.getAttribute("fill-opacity") ?? "1").toBe("1");
 		}
 	},
@@ -1263,7 +1299,9 @@ test("a bar row below zero keeps its value clear of its group name beside a larg
 	});
 
 	// Assert
-	const texts = [...plot(container).querySelectorAll("text")];
+	const texts = [
+		...plot(container).querySelectorAll('text:not([opacity="0"])'),
+	];
 	const at = (content: string) =>
 		Number(
 			texts.find((text) => text.textContent === content)?.getAttribute("x"),
@@ -1302,9 +1340,9 @@ test("a bar's value label stays inside the panel", () => {
 	});
 
 	// Assert
-	const label = [...plot(container).querySelectorAll("text")].find(
-		(text) => text.textContent === "9,950,000",
-	);
+	const label = [
+		...plot(container).querySelectorAll('text:not([opacity="0"])'),
+	].find((text) => text.textContent === "9,950,000");
 	// "9,950,000" printed at 11px is about 60px wide, drawn rightward from its anchor.
 	expect(Number(label?.getAttribute("x")) + 60).toBeLessThanOrEqual(600);
 });
