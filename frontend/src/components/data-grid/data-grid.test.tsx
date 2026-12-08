@@ -3052,6 +3052,45 @@ describe("a sheet", () => {
 		await waitFor(() => expect(header.style.width).not.toBe("150px"));
 	});
 
+	test.each([
+		[true, "300px"],
+		[false, "100px"],
+	])(
+		"with fillWidth %s, a column narrower than the grid opens at %s",
+		async (fillWidth, width) => {
+			// Arrange
+			// AG Grid reads the body's computed width, which jsdom takes only from a stylesheet.
+			const style = document.createElement("style");
+			style.textContent = ".ag-root { width: 600px !important; }";
+			document.head.append(style);
+			onTestFinished(() => style.remove());
+
+			// Act
+			render(
+				<DataGrid
+					aria-label="Plants"
+					look="sheet"
+					fillWidth={fillWidth}
+					rowId={plantId}
+					columns={[
+						{ colId: "name", field: "name", headerName: "name", width: 100 },
+						{
+							colId: "technology",
+							field: "technology",
+							headerName: "technology",
+							width: 100,
+						},
+					]}
+					rows={PLANTS}
+				/>,
+			);
+
+			// Assert
+			const header = await screen.findByRole("columnheader", { name: "name" });
+			await waitFor(() => expect(header.style.width).toBe(width));
+		},
+	);
+
 	test("a muted group's header is marked muted", async () => {
 		// Act
 		render(

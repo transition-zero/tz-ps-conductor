@@ -5,7 +5,10 @@ import type {
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { drawGlyph, quietBasemap } from "@/features/map/basemap";
 import {
+	BASEMAP_FALLBACK,
+	BASEMAP_FONT,
 	BASEMAP_INK,
+	DOT_GRID,
 	GLYPH_HALO,
 	MAP_FONT_BOLD,
 	MAP_FONT_BOLD_FACES,
@@ -112,6 +115,15 @@ describe("quietBasemap", () => {
 				type: "line",
 				source: "openmaptiles",
 				"source-layer": "boundary",
+				filter: ["==", ["get", "admin_level"], 2],
+				paint: { "line-color": "#b3b3b3", "line-opacity": 0.4 },
+			},
+			{
+				id: "boundary_state",
+				type: "line",
+				source: "openmaptiles",
+				"source-layer": "boundary",
+				filter: ["==", ["get", "admin_level"], 4],
 			},
 			label("label_state", 5),
 			label("label_town", 6),
@@ -136,7 +148,7 @@ describe("quietBasemap", () => {
 		]);
 		for (const layer of symbols) {
 			expect(JSON.stringify(layer.layout)).not.toContain("nonlatin");
-			expect(layer.layout?.["text-font"]).toEqual(["Noto Sans Regular"]);
+			expect(layer.layout?.["text-font"]).toEqual([BASEMAP_FONT]);
 		}
 		expect(symbols[0]?.layout?.["text-transform"]).toBe("uppercase");
 		expect(symbols[0]?.paint?.["text-color"]).toBe(BASEMAP_INK.light.country);
@@ -154,6 +166,91 @@ describe("quietBasemap", () => {
 		expect(zoom("label_city_capital")).toBe(3);
 		expect(zoom("highway_motorway_subtle")).toBe(7);
 		expect(zoom("boundary_2")).toBeUndefined();
+	});
+
+	test("names a city to the left of its dot", () => {
+		// Act
+		const quiet = quietBasemap(STYLE, BASEMAP_INK.light);
+
+		// Assert
+		for (const id of ["label_city_capital", "label_city"]) {
+			const layer = quiet.layers.find((each) => each.id === id);
+			const layout = layer?.type === "symbol" ? layer.layout : undefined;
+			expect(layout?.["text-anchor"]).toBe("right");
+			expect(layout?.["icon-image"]).toBe(
+				`ring|${BASEMAP_INK.light.cityDot}|fill|${BASEMAP_INK.light.cityDot}`,
+			);
+		}
+	});
+
+	test("names only the largest capitals below zoom 6, whatever the style's own filter", () => {
+		// Act
+		const quiet = quietBasemap(STYLE, BASEMAP_INK.dark);
+
+		// Assert
+		const filter = (id: string) => {
+			const layer = quiet.layers.find((each) => each.id === id);
+			return layer && "filter" in layer ? layer.filter : undefined;
+		};
+		expect(filter("label_city_capital")).toEqual([
+			"step",
+			["zoom"],
+			[
+				"all",
+				["==", ["get", "class"], "city"],
+				["==", ["get", "capital"], 2],
+				["<=", ["to-number", ["get", "rank"], 99], 2],
+			],
+			6,
+			["all", ["==", ["get", "class"], "city"], ["==", ["get", "capital"], 2]],
+		]);
+		expect(filter("label_city")).toEqual([
+			"all",
+			["==", ["get", "class"], "city"],
+			["!", ["==", ["get", "capital"], 2]],
+		]);
+	});
+
+	test("draws only country borders on land, in the theme's faint border ink", () => {
+		// Act
+		const quiet = quietBasemap(STYLE, BASEMAP_INK.dark);
+
+		// Assert
+		const borders = quiet.layers.filter(
+			(layer) =>
+				"source-layer" in layer && layer["source-layer"] === "boundary",
+		);
+		expect(borders).toHaveLength(2);
+		for (const layer of borders) {
+			expect("filter" in layer && layer.filter).toEqual([
+				"all",
+				expect.anything(),
+				[
+					"all",
+					["==", ["get", "admin_level"], 2],
+					["!=", ["get", "maritime"], 1],
+				],
+			]);
+			expect(layer.paint).toMatchObject({
+				"line-color": BASEMAP_INK.dark.border,
+				"line-opacity": 1,
+			});
+		}
+	});
+
+	test("lays the theme's dot grid under a basemap that failed", () => {
+		// Act
+		const quiet = quietBasemap(BASEMAP_FALLBACK, BASEMAP_INK.dark);
+
+		// Assert
+		expect(quiet.layers).toEqual([
+			{
+				id: DOT_GRID.id,
+				type: "fill",
+				source: DOT_GRID.id,
+				paint: { "fill-pattern": `${DOT_GRID.id}|${BASEMAP_INK.dark.dot}` },
+			},
+		]);
 	});
 
 	test("paints land and water in the theme's colours and drops land cover", () => {

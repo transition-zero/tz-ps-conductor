@@ -111,6 +111,7 @@ export interface ComponentGridProps
 		| "scrollTo"
 		| "onScrolledTo"
 		| "compact"
+		| "fillWidth"
 		| "rowClasses"
 		| "foot"
 		| "clearOf"

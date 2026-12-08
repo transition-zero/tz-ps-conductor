@@ -2,10 +2,16 @@ import type {
 	LayerSpecification,
 	StyleSpecification,
 } from "@vis.gl/react-maplibre";
+import type { ExpressionSpecification } from "maplibre-gl";
 import {
+	BASEMAP_CAPITALS,
+	BASEMAP_COUNTRY_TEXT_PX,
 	BASEMAP_DETAIL_MIN_ZOOM,
+	BASEMAP_DOT_PX,
+	BASEMAP_FONT,
 	type BASEMAP_INK,
 	BASEMAP_LABELS,
+	DOT_GRID,
 	GLYPH_HALO,
 	GLYPH_PX,
 	MAP_FONT_BOLD,
@@ -33,6 +39,7 @@ export function haloFor(pixel: Uint8ClampedArray) {
  */
 export function drawGlyph(id: string) {
 	const [glyph = "", color = "", mode, ring] = id.split("|");
+	if (glyph === DOT_GRID.id) return drawDotGrid(color);
 	const d = MAP_GLYPHS[glyph] ?? GLYPHS.get(glyph)?.d;
 	if (d === undefined) return null;
 	const ratio = 2;
@@ -71,7 +78,62 @@ export function drawGlyph(id: string) {
 	};
 }
 
+function drawDotGrid(color: string) {
+	const ratio = 2;
+	const canvas = document.createElement("canvas");
+	canvas.width = DOT_GRID.cellPx * ratio;
+	canvas.height = DOT_GRID.cellPx * ratio;
+	const context = canvas.getContext("2d");
+	if (context === null) return null;
+	context.scale(ratio, ratio);
+	context.fillStyle = color;
+	context.beginPath();
+	context.arc(
+		DOT_GRID.cellPx / 2,
+		DOT_GRID.cellPx / 2,
+		DOT_GRID.dotPx,
+		0,
+		Math.PI * 2,
+	);
+	context.fill();
+	return {
+		image: context.getImageData(0, 0, canvas.width, canvas.height),
+		pixelRatio: ratio,
+	};
+}
+
 const LAND_COVER = new Set(["park", "landcover", "landuse"]);
+
+const COUNTRY_BORDER: ExpressionSpecification = [
+	"all",
+	["==", ["get", "admin_level"], 2],
+	["!=", ["get", "maritime"], 1],
+];
+
+const CITY: ExpressionSpecification = ["==", ["get", "class"], "city"];
+const CAPITAL: ExpressionSpecification = ["==", ["get", "capital"], 2];
+const PLACE_FILTER = {
+	capital: [
+		"step",
+		["zoom"],
+		[
+			"all",
+			CITY,
+			CAPITAL,
+			["<=", ["to-number", ["get", "rank"], 99], BASEMAP_CAPITALS.majorRank],
+		],
+		BASEMAP_CAPITALS.allFromZoom,
+		["all", CITY, CAPITAL],
+	],
+	city: ["all", CITY, ["!", CAPITAL]],
+} satisfies Record<string, ExpressionSpecification>;
+
+const LATIN_NAME: ExpressionSpecification = [
+	"coalesce",
+	["get", "name_en"],
+	["get", "name:latin"],
+	["get", "name"],
+];
 
 export function quietBasemap(
 	style: StyleSpecification,
@@ -85,6 +147,13 @@ export function quietBasemap(
 		},
 		layers: style.layers.flatMap((layer): LayerSpecification[] => {
 			const from = "source-layer" in layer ? layer["source-layer"] : undefined;
+			if (layer.type === "fill" && layer.id === DOT_GRID.id)
+				return [
+					{
+						...layer,
+						paint: { "fill-pattern": `${DOT_GRID.id}|${ink.dot}` },
+					},
+				];
 			if (layer.type === "background")
 				return [
 					{ ...layer, paint: { ...layer.paint, "background-color": ink.land } },
@@ -97,6 +166,21 @@ export function quietBasemap(
 				return [
 					{ ...layer, paint: { ...layer.paint, "line-color": ink.water } },
 				];
+			if (layer.type === "line" && from === "boundary")
+				return [
+					{
+						...layer,
+						filter: layer.filter
+							? ["all", layer.filter as ExpressionSpecification, COUNTRY_BORDER]
+							: COUNTRY_BORDER,
+						paint: {
+							...layer.paint,
+							"line-color": ink.border,
+							"line-opacity": 1,
+							"line-width": ["interpolate", ["linear"], ["zoom"], 3, 1, 6, 1.5],
+						},
+					},
+				];
 			if (layer.type === "fill" && LAND_COVER.has(from ?? "")) return [];
 			if (layer.type === "line" && from === "transportation")
 				return [
@@ -108,35 +192,57 @@ export function quietBasemap(
 			if (layer.type !== "symbol") return [layer];
 			const label = BASEMAP_LABELS[layer.id];
 			if (label === undefined) return [];
+			if (label === "country")
+				return [
+					{
+						...layer,
+						layout: {
+							...layer.layout,
+							"text-field": LATIN_NAME,
+							"text-font": [BASEMAP_FONT],
+							"text-transform": "uppercase",
+							"text-letter-spacing": 0.08,
+							"text-size": [
+								"interpolate",
+								["linear"],
+								["zoom"],
+								...BASEMAP_COUNTRY_TEXT_PX.flat(),
+							],
+						},
+						paint: {
+							...layer.paint,
+							"text-color": ink.country,
+							"text-halo-color": ink.halo,
+							"text-halo-width": 1,
+							"text-halo-blur": 0,
+						},
+					},
+				];
 			return [
 				{
 					...layer,
+					filter: PLACE_FILTER[label],
 					...(label === "city" && {
 						minzoom: Math.max(layer.minzoom ?? 0, BASEMAP_DETAIL_MIN_ZOOM),
 					}),
 					layout: {
 						...layer.layout,
-						"text-field": [
-							"coalesce",
-							["get", "name_en"],
-							["get", "name:latin"],
-							["get", "name"],
-						],
-						"text-font": ["Noto Sans Regular"],
-						...(label === "country"
-							? {
-									"text-transform": "uppercase",
-									"text-letter-spacing": 0.08,
-									"text-size": 11,
-								}
-							: { "text-transform": "none", "text-size": 12 }),
+						"text-field": LATIN_NAME,
+						"text-font": [BASEMAP_FONT],
+						"text-transform": "none",
+						"text-size": 12,
+						"text-anchor": "right",
+						"text-offset": [-0.4, 0],
+						"icon-image": `ring|${ink.cityDot}|fill|${ink.cityDot}`,
+						"icon-size": BASEMAP_DOT_PX / GLYPH_PX,
 					},
 					paint: {
 						...layer.paint,
-						"text-color": label === "country" ? ink.country : ink.city,
-						"text-halo-color": ink.halo,
+						"text-color": ink.city,
+						"text-halo-color": ink.cityHalo,
 						"text-halo-width": 1,
 						"text-halo-blur": 0,
+						"icon-opacity": 1,
 					},
 				},
 			];

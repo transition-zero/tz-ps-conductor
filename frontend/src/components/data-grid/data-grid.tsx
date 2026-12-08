@@ -4,6 +4,7 @@ import type {
 	CellClassParams,
 	CellKeyDownEvent,
 	ColDef,
+	Column,
 	GetRowIdParams,
 	GridApi,
 	IOverlayParams,
@@ -166,6 +167,8 @@ export interface DataGridProps<TRow> {
 	onShownChange?: (count: number, filtered: boolean) => void;
 	// Opens each column at its content's width, and Reset column widths fits them again.
 	fitContent?: boolean;
+	// Stretches the columns to fill the grid's width, never narrower than their own width.
+	fillWidth?: boolean;
 	// Shows only the rows it keeps, as a filter does, so none kept reads as no match. A
 	// row whose cell is being edited stays, whatever filter leaves it out, until its
 	// editor closes. `null` keeps every row, for a grid that filters only some of the
@@ -369,6 +372,7 @@ export function DataGrid<TRow>({
 	quickFilter,
 	onShownChange,
 	fitContent = false,
+	fillWidth = false,
 	rowFilter,
 	onQuickFiltered,
 	filters,
@@ -524,6 +528,25 @@ export function DataGrid<TRow>({
 	// Fitting measures only the columns shown, so one hidden at the time is fitted
 	// when it is next shown.
 	const unfitted = useRef(new Set<string>());
+	// Each column's width before filling: as fitted, or as a person last dragged it.
+	const ownWidths = useRef(new Map<string, number>());
+	const keepWidths = (columns: Column[]) => {
+		for (const column of columns)
+			ownWidths.current.set(column.getColId(), column.getActualWidth());
+	};
+	const fillColumns = (api: GridApi<TRow>) => {
+		if (!fillWidth) return;
+		const shown = api.getAllDisplayedColumns();
+		keepWidths(
+			shown.filter((column) => !ownWidths.current.has(column.getColId())),
+		);
+		api.sizeColumnsToFit({
+			columnLimits: shown.map((column) => ({
+				key: column,
+				minWidth: ownWidths.current.get(column.getColId()),
+			})),
+		});
+	};
 	const fitColumns = (api: GridApi<TRow>) => {
 		api.autoSizeAllColumns();
 		unfitted.current = new Set(
@@ -531,6 +554,8 @@ export function DataGrid<TRow>({
 				.filter((column) => !column.isVisible())
 				.map((column) => column.getColId()),
 		);
+		keepWidths(api.getAllDisplayedColumns());
+		fillColumns(api);
 	};
 	const fitShown = ({ api }: { api: GridApi<TRow> }) => {
 		const shown = [...unfitted.current].filter((id) =>
@@ -539,6 +564,11 @@ export function DataGrid<TRow>({
 		if (shown.length === 0) return;
 		for (const id of shown) unfitted.current.delete(id);
 		api.autoSizeColumns(shown);
+		keepWidths(
+			api
+				.getAllDisplayedColumns()
+				.filter((column) => shown.includes(column.getColId())),
+		);
 	};
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
@@ -1084,13 +1114,19 @@ export function DataGrid<TRow>({
 				onDisplayedColumnsChanged={({ api }) => {
 					range.shownChanged();
 					if (fitContent) fitShown({ api });
+					fillColumns(api);
 					tryFocus(api);
 					fitToRows(api);
 				}}
-				onColumnResized={({ api, finished }) => {
+				onColumnResized={({ api, finished, source, columns }) => {
+					if (finished && source === "uiColumnResized")
+						keepWidths(columns ?? []);
 					if (finished) fitToRows(api);
 				}}
-				onGridSizeChanged={({ api }) => fitToRows(api)}
+				onGridSizeChanged={({ api }) => {
+					fillColumns(api);
+					fitToRows(api);
+				}}
 				columnDefs={columnDefs}
 				context={editorContext}
 				defaultColDef={defaultColumn}

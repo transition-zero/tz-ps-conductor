@@ -2131,6 +2131,53 @@ test("hovering a line, a link or a bus draws it in the selection layers, lighter
 	]);
 });
 
+test("hovering a bus rings it in the foreground over a halo, and only a selection rings it in the accent", async () => {
+	// Arrange
+	const root = document.documentElement.style;
+	root.setProperty("--ring", "#3568d6");
+	root.setProperty("--foreground", "#1c1917");
+	root.setProperty("--card", "#ffffff");
+	onTestFinished(() => {
+		for (const name of ["--ring", "--foreground", "--card"])
+			root.removeProperty(name);
+	});
+	await openMap();
+	const layer = (id: string) =>
+		mapDouble.layers.get(id) as {
+			filter: unknown;
+			paint: Record<string, unknown>;
+		};
+
+	// Act
+	await hoverStack([["buses", named("buses", "North")]]);
+	const casing = layer("bus-hover");
+	const ring = layer("bus-selection");
+	await hoverStack([]);
+
+	// Assert
+	expect(casing.filter).toEqual([
+		"all",
+		["get", "shown"],
+		["!", ["get", "selected"]],
+		["all", ["==", ["get", "name"], "North"]],
+	]);
+	expect(casing.paint).toMatchObject({
+		"circle-radius": ring.paint["circle-radius"],
+		"circle-stroke-color": "#ffffff",
+		"circle-stroke-width": 4,
+	});
+	expect(ring.paint).toMatchObject({
+		"circle-stroke-color": ["case", ["get", "selected"], "#3568d6", "#1c1917"],
+		"circle-stroke-width": 2,
+	});
+	expect(layer("bus-hover").filter).toEqual([
+		"all",
+		["get", "shown"],
+		["!", ["get", "selected"]],
+		false,
+	]);
+});
+
 test("hovering a bubble rings it in the selection colour", async () => {
 	// Arrange
 	mapDouble.camera.zoom = 2;

@@ -12,8 +12,8 @@ const NOTCH =
 
 /**
  * A control with its label in the top-left of its outline and `end` in the top-right.
- * The two share the edge, `end` giving way first. `plain` draws the label as text, for
- * a control a label cannot point at.
+ * The two share the edge, `end` giving way first. `help` sits right after the label.
+ * `plain` draws the label as text, for a control a label cannot point at.
  */
 export function FloatingField({
 	label,
@@ -23,6 +23,7 @@ export function FloatingField({
 	plain = false,
 	required = false,
 	end,
+	help,
 	invalid,
 	disabled = false,
 	below,
@@ -35,6 +36,7 @@ export function FloatingField({
 	plain?: boolean;
 	required?: boolean;
 	end?: ReactNode;
+	help?: ReactNode;
 	invalid: boolean;
 	disabled?: boolean;
 	below?: ReactNode;
@@ -55,7 +57,8 @@ export function FloatingField({
 	// text fades rather than the label: a faded notch lets the outline show through.
 	const start = cn(
 		NOTCH,
-		"min-w-10 gap-0.5 text-xs font-normal text-muted-foreground group-has-[:is(input:focus,textarea:focus,[role=switch]:focus,[role=combobox]:focus)]/float:text-brand group-data-[disabled=true]/field:text-foreground-faint group-data-[disabled=true]/field:opacity-100",
+		help === undefined && "min-w-10",
+		"gap-0.5 text-xs font-normal text-muted-foreground group-has-[:is(input:focus,textarea:focus,[role=switch]:focus,[role=combobox]:focus)]/float:text-brand group-data-[disabled=true]/field:text-foreground-faint group-data-[disabled=true]/field:opacity-100",
 	);
 	const labelElement = plain ? (
 		<span id={labelId} className={start}>
@@ -71,14 +74,22 @@ export function FloatingField({
 			<div className="group/float relative">
 				{children}
 				<div className="pointer-events-none absolute inset-x-2 top-0 flex -translate-y-1/2 items-center justify-between gap-2">
-					{labelTip === undefined ? (
-						labelElement
-					) : (
-						<Tooltip>
-							<TooltipTrigger render={labelElement} />
-							<TooltipContent>{labelTip}</TooltipContent>
-						</Tooltip>
-					)}
+					<span className="flex min-w-0 items-center">
+						{labelTip === undefined ? (
+							labelElement
+						) : (
+							<Tooltip>
+								<TooltipTrigger render={labelElement} />
+								<TooltipContent>{labelTip}</TooltipContent>
+							</Tooltip>
+						)}
+						{help !== undefined && (
+							// Overlaps the label's padding, as the ⓘ's 24px target pads its 14px icon.
+							<span className={cn(NOTCH, "-ms-1.5 shrink-0 ps-0 pe-0.5")}>
+								{help}
+							</span>
+						)}
+					</span>
 					{end !== undefined && (
 						<span className={cn(NOTCH, "min-w-0 shrink-100 gap-1")}>{end}</span>
 					)}

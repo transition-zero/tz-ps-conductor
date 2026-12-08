@@ -547,6 +547,7 @@ export function MapTable({
 							<TooltipButton
 								variant="ghost"
 								size="icon"
+								className="text-muted-foreground"
 								label={t`Close table`}
 								side="top"
 								container={container}
@@ -559,6 +560,7 @@ export function MapTable({
 						<TooltipButton
 							variant="ghost"
 							size="icon"
+							className="text-muted-foreground"
 							label={t`Show table`}
 							side="top"
 							container={container}
@@ -614,6 +616,7 @@ export function MapTable({
 									scrollTo={reveal === null ? null : idOf(reveal)}
 									onScrolledTo={clearReveal}
 									compact
+									fillWidth
 									rowClasses={ROW_CLASSES}
 									noRows={addsRows ? undefined : null}
 								/>

@@ -11,9 +11,12 @@ import type { ResourceType } from "maplibre-gl";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import {
+	BASEMAP_FALLBACK,
 	BASEMAP_INK,
 	BASEMAP_STYLE,
+	BUS_PX,
 	FIT_MAX_ZOOM,
+	GLYPH_PX,
 	MAP_FONT_BOLD,
 	MAPLIBRE_MIN_ZOOM,
 	MAX_ZOOM,
@@ -186,9 +189,9 @@ test("from zoom 7 to 12 a bus and its markers grow up to 1.6 times and the marke
 		["linear"],
 		["zoom"],
 		7,
-		1,
+		BUS_PX / GLYPH_PX,
 		12,
-		1.6,
+		(1.6 * BUS_PX) / GLYPH_PX,
 	]);
 	expect(layer("markers").layout["icon-size"]).toEqual([
 		"interpolate",
@@ -229,7 +232,7 @@ test("from zoom 7 to 12 a bus and its markers grow up to 1.6 times and the marke
 			.slice(4)
 			.filter((_, i) => i % 2 === 0)
 			.map(full),
-	).toEqual([13, 13, 14.2, 19]);
+	).toEqual([17.5, 17.5, 19.2, 26.2]);
 });
 
 test("an earlier version's framework is read at that version", async () => {
@@ -647,7 +650,7 @@ test("a failed read offers Try again, which reads the map again", async () => {
 	expect(reads).toBe(2);
 });
 
-test("a basemap that fails to load leaves the network on a plain background with Retry", async () => {
+test("a basemap that fails to load leaves the network on the dot grid with Retry", async () => {
 	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -658,8 +661,7 @@ test("a basemap that fails to load leaves the network on a plain background with
 
 	// Assert
 	expect(screen.getByRole("status")).toHaveTextContent("Map tiles didn't load");
-	expect(mapDouble.props?.mapStyle).not.toHaveProperty("glyphs");
-	expect(typeof mapDouble.props?.mapStyle).toBe("object");
+	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_FALLBACK);
 	expect(sourceNames("buses")).toEqual(["North", "Capital", "South"]);
 });
 
@@ -829,15 +831,36 @@ test("Full view fills the window under a bar naming the map, and Esc closes it",
 	// Assert
 	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
 	expect(screen.getByRole("button", { name: "Exit full view" })).toBeVisible();
-	expect(screen.queryByRole("button", { name: "Full view" })).toBeNull();
+	expect(
+		screen.getByRole("button", { name: "Full view", pressed: true }),
+	).toBeVisible();
 
 	// Act
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
 	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
-	expect(screen.getByRole("button", { name: "Full view" })).toBeVisible();
+	expect(
+		screen.getByRole("button", { name: "Full view", pressed: false }),
+	).toBeVisible();
 	expect(mapDouble.mounts).toBe(mounts);
+});
+
+test("the pressed Full view button closes Full view", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Full view", pressed: true }),
+	);
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
 });
 
 test("in Full view a file dragged over the window shows no overlay, and a drop does nothing", async () => {
@@ -1098,35 +1121,51 @@ test("Full view takes focus, so Esc closes it when its trigger never took focus"
 	expect(trigger).toHaveFocus();
 });
 
-test.each([
-	"Project gb, switch project",
-	"Network zonal, switch network",
-	"V1, open versions",
-])(
-	"the %s menu opens inside Full view, and Esc closes only the menu",
-	async (crumb) => {
-		// Arrange
-		serveMap(AURELIA);
-		await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-		await userEvent.click(
-			await screen.findByRole("button", { name: "Full view" }),
-		);
-		const view = screen.getByRole("dialog", { name: "Map, full view" });
+test("the version menu opens inside Full view, and Esc closes only the menu", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+	const view = screen.getByRole("dialog", { name: "Map, full view" });
 
-		// Act
-		await userEvent.click(
-			await within(view).findByRole("button", { name: crumb }),
-		);
-		await within(view).findByRole("menu");
-		await userEvent.keyboard("{Escape}");
+	// Act
+	await userEvent.click(
+		await within(view).findByRole("button", { name: "v1, open versions" }),
+	);
+	await within(view).findByRole("menu");
+	await userEvent.keyboard("{Escape}");
 
-		// Assert
-		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-		expect(
-			screen.getByRole("dialog", { name: "Map, full view" }),
-		).toBeVisible();
-	},
-);
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});
+
+test("Full view's bar names the project and the network as plain links", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+
+	// Assert
+	const view = within(screen.getByRole("dialog", { name: "Map, full view" }));
+	expect(view.getByRole("link", { name: "gb" })).toHaveAttribute(
+		"href",
+		"/projects/gb",
+	);
+	expect(view.getByRole("link", { name: "zonal" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/zonal",
+	);
+	expect(
+		view.queryByRole("button", { name: "Network zonal, switch network" }),
+	).toBeNull();
+});
 
 test("Esc closes Full view after a click on its bar's text", async () => {
 	// Arrange
