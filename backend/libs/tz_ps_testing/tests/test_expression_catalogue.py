@@ -21,12 +21,12 @@ from tz_ps_testing.expression_catalogue import (
     EXCLUDED_ENTRIES,
     Fixture,
     Request,
+    build_inventory,
+    build_required_entries,
+    build_stale_exclusions,
+    build_uncovered_entries,
     list_cases,
     list_correctness_cases,
-    list_inventory,
-    list_required_entries,
-    list_stale_exclusions,
-    list_uncovered_entries,
 )
 
 
@@ -42,9 +42,9 @@ def _build_report(missing: frozenset[object]) -> str:
 
 
 def test_every_supported_atom_has_a_correctness_case(framework: Framework) -> None:
-    required = list_required_entries(framework, measures_apart=False)
+    required = build_required_entries(framework, measures_apart=False)
 
-    missing = list_uncovered_entries(list_correctness_cases(), required)
+    missing = build_uncovered_entries(list_correctness_cases(), required)
 
     assert not missing, (
         "these atoms or combination types have no correctness case in "
@@ -53,9 +53,9 @@ def test_every_supported_atom_has_a_correctness_case(framework: Framework) -> No
 
 
 def test_every_supported_atom_has_a_benchmark_case(framework: Framework) -> None:
-    required = list_required_entries(framework, measures_apart=True)
+    required = build_required_entries(framework, measures_apart=True)
 
-    missing = list_uncovered_entries(list_cases(), required)
+    missing = build_uncovered_entries(list_cases(), required)
 
     assert not missing, (
         "these atoms or combination types have no benchmark case in "
@@ -126,7 +126,7 @@ def test_a_request_that_differs_in_one_field_builds_another_workload_key() -> No
 
 def test_each_exclusion_names_an_atom_the_language_still_holds(framework: Framework) -> None:
     """An exclusion for an atom the language dropped would hide, so it fails instead."""
-    stale = list_stale_exclusions(framework)
+    stale = build_stale_exclusions(framework)
 
     assert not stale, (
         f"EXCLUDED_ENTRIES names {sorted(stale)}, which the expression language no longer "
@@ -149,7 +149,7 @@ def test_each_case_id_is_used_once() -> None:
 
 
 def test_each_case_covers_an_entry_the_inventory_holds(framework: Framework) -> None:
-    held = list_inventory(framework, measures_apart=True) | list_inventory(
+    held = build_inventory(framework, measures_apart=True) | build_inventory(
         framework, measures_apart=False
     )
 

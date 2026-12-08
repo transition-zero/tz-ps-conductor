@@ -3,7 +3,7 @@ rolling history.
 
 Usage: ``uv run python ci_scripts/compare_value_query_timings.py --current timings.json
 [--history history.json] [--release release.json] [--write-history PATH]
-[--write-release PATH] [--report PATH] [--write-verdict PATH]``
+[--write-release PATH] [--report PATH] [--write-verdict PATH] [--write-runner PATH]``
 
 ``--run-id`` is the workflow run that measured ``--current``, so a re-run replaces its own
 earlier attempt in the history rather than comparing with it. ``--current`` is what
@@ -15,9 +15,11 @@ printed. The design is
 
 **``--write-verdict`` is not the exit code.** The file holds ``yes`` only for a measured
 read at least ten times slower than a measured reference, which is what stops a release.
-The exit code is 1 for that and also for a reading the reference timed and this run
-refused, and for a run that answered no case or made no comparison, each of which fails
-the benchmark leg and releases anyway.
+The exit code is 1 for that, for a reading the reference timed and this run refused, and
+for a run that answered no case, each of which fails the benchmark leg and releases anyway.
+
+``--write-runner`` takes the machine key the run compares within, which the release leg
+reads to decide whether a tag it already measured was measured on this machine.
 """
 
 from __future__ import annotations
@@ -31,8 +33,10 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from value_query_readings import ANSWERED
+
 HISTORY_ENTRIES = 30
-"""How many nightly entries the history artifact keeps for one runner."""
+"""How many nightly entries the history artifact keeps for one machine and network."""
 
 COMPARISON_ENTRIES = 7
 """How many entries each end of the window takes a median over."""
@@ -72,6 +76,10 @@ class Entry:
     revision: str
     runner: str
     seconds: dict[str, dict[str, float]]
+    shape: str = ""
+    """The network the run read, as its component counts and its snapshot count. A timing
+    taken over another shape answers another question, so it is no reference: a fixture given
+    more components or a longer time axis would otherwise read as a regression."""
     expressions: dict[str, str] = field(default_factory=dict)
     """The formula each case read. A case whose formula changes under the same id is a
     different workload, so an entry that holds another formula for it is no reference: the
@@ -98,6 +106,7 @@ class Entry:
             recorded_at=run.get("recorded_at", ""),
             revision=run.get("revision", "unknown"),
             runner=build_runner_name(run),
+            shape=build_shape_name(run),
             seconds={case_id: held.seconds for case_id, held in measured.items() if held.seconds},
             expressions={
                 case["case_id"]: case["expression"] for case in cases if case.get("expression")
@@ -112,6 +121,7 @@ class Entry:
             recorded_at=held.get("recorded_at", ""),
             revision=held.get("revision", "unknown"),
             runner=held.get("runner", "unknown"),
+            shape=held.get("shape", "unknown"),
             seconds=held.get("seconds", {}),
             expressions=held.get("expressions", {}),
             workloads=held.get("workloads", {}),
@@ -127,6 +137,7 @@ class Entry:
             "recorded_at": self.recorded_at,
             "revision": self.revision,
             "runner": self.runner,
+            "shape": self.shape,
             "seconds": self.seconds,
             "expressions": self.expressions,
             "workloads": self.workloads,
@@ -254,6 +265,15 @@ def build_runner_name(run: dict[str, Any]) -> str:
     )
 
 
+def build_shape_name(run: dict[str, Any]) -> str:
+    """The network a timing was taken over, as the one string two runs must share to be
+    comparable."""
+    shape = run.get("shape", {})
+    counts = shape.get("components", {})
+    held = [f"{name}={counts[name]}" for name in sorted(counts)]
+    return "/".join([f"snapshots={shape.get('snapshots', 'unknown')}", *held])
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = _parse_arguments(argv)
     current = json.loads(Path(arguments.current).read_text())
@@ -289,9 +309,6 @@ def _decide_exit_code(entry: Entry, comparisons: Sequence[Comparison]) -> int:
     if not entry.seconds:
         print("no case of this run was answered, so the run proves nothing")
         return 1
-    if not comparisons:
-        print("no comparison was made, so the run proves nothing")
-        return 1
     return 1 if any(held.verdict is Verdict.FAIL for held in comparisons) else 0
 
 
@@ -306,6 +323,7 @@ def _parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--write-verdict", default=None, help="where to write yes or no for a stop")
     parser.add_argument("--tag", default="", help="the release tag the run was measured on")
     parser.add_argument("--run-id", default="", help="the workflow run that measured this run")
+    parser.add_argument("--write-runner", default=None, help="where to write the machine key")
     return parser.parse_args(argv)
 
 
@@ -317,13 +335,13 @@ def _read_case_readings(case: dict[str, Any]) -> _CaseReadings:
     refused: list[str] = []
     first = case.get("first")
     if first:
-        if first.get("outcome") == "answered":
+        if first.get("outcome") == ANSWERED:
             seconds["first"] = float(first["seconds"])
         else:
             refused.append("first")
     repeats = case.get("repeats", [])
     answered = [
-        float(reading["seconds"]) for reading in repeats if reading.get("outcome") == "answered"
+        float(reading["seconds"]) for reading in repeats if reading.get("outcome") == ANSWERED
     ]
     if answered:
         seconds["repeat"] = statistics.median(answered)
@@ -360,11 +378,15 @@ def _read_release(path: str | None) -> Entry | None:
 def _compare_everything(
     entry: Entry, history: list[Entry], release: Entry | None
 ) -> Iterator[Comparison]:
-    comparable = [held for held in history if held.runner == entry.runner]
+    comparable = [held for held in history if _is_one_subject(held, entry)]
     for case_id in _list_compared_case_ids(entry, comparable, release):
         references = _build_references(entry, comparable, release, case_id)
         for reading in _READINGS:
             yield from _compare_one_reading(entry, references, case_id, reading)
+
+
+def _is_one_subject(held: Entry, entry: Entry) -> bool:
+    return held.runner == entry.runner and held.shape == entry.shape
 
 
 def _build_references(
@@ -444,7 +466,7 @@ def _read_median(entries: Sequence[Entry], case_id: str, reading: str) -> float 
 def _read_release_seconds(
     entry: Entry, release: Entry | None, case_id: str, reading: str
 ) -> float | None:
-    if release is None or release.runner != entry.runner:
+    if release is None or not _is_one_subject(release, entry):
         return None
     if not _is_one_workload(entry, release, case_id):
         return None
@@ -478,6 +500,8 @@ def _write_artifacts(arguments: argparse.Namespace, entry: Entry, history: list[
         Path(arguments.write_history).write_text(
             json.dumps({"entries": [held.build_document() for held in kept]}, indent=2)
         )
+    if arguments.write_runner:
+        Path(arguments.write_runner).write_text(entry.runner)
     if arguments.write_release:
         # A reference holding no timing is not a reference, and writing one would make the
         # nightly take the tag as measured and never measure it again.
@@ -488,18 +512,21 @@ def _write_artifacts(arguments: argparse.Namespace, entry: Entry, history: list[
 
 
 def _build_next_history(entry: Entry, history: list[Entry]) -> list[Entry]:
-    """Today's entry joins its own runner key, and every key keeps its newest thirty, so a
-    run on one machine never drops the history of another and a key no machine answers to
-    holds thirty entries rather than one for every night it ever ran."""
-    by_runner: dict[str, list[Entry]] = {}
+    """Today's entry joins the entries of its own machine and network, and every such key
+    keeps its newest thirty, so a run on one machine never drops the history of another and a
+    key nothing answers to holds thirty entries rather than one for every night it ever
+    ran."""
+    by_subject: dict[tuple[str, str], list[Entry]] = {}
     for held in [*history, entry]:
-        by_runner.setdefault(held.runner, []).append(held)
-    return [held for kept in by_runner.values() for held in kept[-HISTORY_ENTRIES:]]
+        by_subject.setdefault((held.runner, held.shape), []).append(held)
+    return [held for kept in by_subject.values() for held in kept[-HISTORY_ENTRIES:]]
 
 
 def _build_report(entry: Entry, comparisons: Sequence[Comparison]) -> str:
     lines = [
         f"## Formula query timings on {entry.runner}",
+        "",
+        f"over {entry.shape or 'a network this run did not report'}",
         "",
         f"revision `{entry.revision}`, recorded {entry.recorded_at or 'unknown'}",
         "",

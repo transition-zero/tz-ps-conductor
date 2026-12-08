@@ -17,6 +17,9 @@ SERIES_VALIDATION_SPAN = "datawarehouse.series_validation"
 ANSWER_SQL_SPAN = "datawarehouse.answer_sql"
 """DuckDB answering the compiled aggregate."""
 
-ENTRY_COUNT_ATTRIBUTE = "entries"
+ENTRY_COUNT_ATTRIBUTE = "datawarehouse.entries"
+"""How many blobs the extraction copied. Named after the package, as a span is, so a
+tracing backend does not read it as another library's count of its own entries."""
 
-BYTE_COUNT_ATTRIBUTE = "bytes"
+BYTE_COUNT_ATTRIBUTE = "datawarehouse.bytes"
+"""How many bytes the extraction wrote."""

@@ -51,6 +51,7 @@ from tz_ps_testing.expression_cases import (
 )
 from tz_ps_testing.expression_catalogue import ExpressionCase, Fixture, list_correctness_cases
 from tz_ps_testing.expression_reference import (
+    Grid,
     Reduction,
     Window,
     build_grid,
@@ -59,7 +60,6 @@ from tz_ps_testing.expression_reference import (
     calculate_series,
 )
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
-from tz_ps_testing.series_parquet import write_series_parquet
 from tz_ps_testing.solved_handover import write_solved_handover
 
 from tests.steps.api_client import (
@@ -182,15 +182,12 @@ def _write_declared_results() -> None:
             _build_optimal_capacity(held.name, held.optimal_capacity)
             for held in SMALL_SOLVED_GENERATORS
         ],
-        framework_name=_FRAMEWORK.name,
-    )
-    write_series_parquet(
-        handover.series,
-        {
+        series={
             SeriesIdentity("Generator", held.name, attribute): list(values)
             for held in SMALL_SOLVED_GENERATORS
             for attribute, values in (("p", held.dispatch), ("q", held.reactive))
         },
+        framework_name=_FRAMEWORK.name,
     )
     rows = [
         (
@@ -243,37 +240,46 @@ def _is_compiled_only(case: ExpressionCase) -> bool:
 def _calculate_expected(case: ExpressionCase) -> dict[tuple[str | None, ...], list[float | None]]:
     reference = case.reference
     assert reference is not None
-    has_time = reference.hours is not None
-    fixture_weights = (
-        SMALL_SOLVED_WEIGHTS if case.fixture is Fixture.SMALL_SOLVED else SMALL_INPUTS_WEIGHTS
-    )
-    weights = tuple(fixture_weights) if has_time else (1.0,)
-    step_count = len(weights)
+    weights = _read_weights(case) if reference.hours is not None else (1.0,)
     hours = 1 if reference.hours is None else reference.hours
     if _CARRIER in case.request.group_by:
-        grouped = build_groups(reference.components, CARRIER_OF)
-        return {
-            (label,): calculate_series(
-                build_grid(reference.cell, names, step_count),
-                weights,
-                Reduction(case.request.aggregate, case.request.over_time, hours),
-                _build_window(case),
-                by_time=_is_by_time(case),
-            )
-            for label, names in grouped.items()
-        }
-    grid = build_grid(reference.cell, reference.components, step_count)
+        return _calculate_expected_by_carrier(case, weights, hours)
+    grid = build_grid(reference.cell, reference.components, len(weights))
     if reference.reduction is not None:
         return {(): [calculate_scalar(grid, weights, reference.reduction, hours)]}
+    return {(): _calculate_one_series(case, grid, weights, hours)}
+
+
+def _calculate_expected_by_carrier(
+    case: ExpressionCase, weights: tuple[float, ...], hours: int
+) -> dict[tuple[str | None, ...], list[float | None]]:
+    reference = case.reference
+    assert reference is not None
+    grouped = build_groups(reference.components, CARRIER_OF)
     return {
-        (): calculate_series(
-            grid,
-            weights,
-            Reduction(case.request.aggregate, case.request.over_time, hours),
-            _build_window(case),
-            by_time=_is_by_time(case),
+        (label,): _calculate_one_series(
+            case, build_grid(reference.cell, names, len(weights)), weights, hours
         )
+        for label, names in grouped.items()
     }
+
+
+def _calculate_one_series(
+    case: ExpressionCase, grid: Grid, weights: Sequence[float], hours: int
+) -> list[float | None]:
+    return calculate_series(
+        grid,
+        weights,
+        Reduction(case.request.aggregate, case.request.over_time, hours),
+        _build_window(case),
+        by_time=_is_by_time(case),
+    )
+
+
+def _read_weights(case: ExpressionCase) -> tuple[float, ...]:
+    """The snapshot weights of the fixture the case reads."""
+    held = SMALL_SOLVED_WEIGHTS if case.fixture is Fixture.SMALL_SOLVED else SMALL_INPUTS_WEIGHTS
+    return tuple(held)
 
 
 def _is_by_time(case: ExpressionCase) -> bool:
@@ -281,9 +287,7 @@ def _is_by_time(case: ExpressionCase) -> bool:
 
 
 def _count_steps(case: ExpressionCase) -> int:
-    return len(
-        SMALL_SOLVED_WEIGHTS if case.fixture is Fixture.SMALL_SOLVED else SMALL_INPUTS_WEIGHTS
-    )
+    return len(_read_weights(case))
 
 
 def _list_expected_starts(case: ExpressionCase) -> list[int] | None:
@@ -396,7 +400,7 @@ def test_a_catalogue_case_answers_the_reference_with_every_plan_refused(
 def _is_answered_in_storage(case: ExpressionCase) -> bool:
     """The route's own two conditions, called rather than copied: a second copy of them
     would drift, and the list it builds would then name the wrong cases."""
-    return _is_compiled_only(case) and value_queries.is_answerable_in_storage(
+    return _is_compiled_only(case) and value_queries.is_shape_answerable_in_storage(
         case.request.build_query(case.expression)
     )
 

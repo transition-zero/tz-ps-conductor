@@ -205,6 +205,9 @@ jobs:
       contents: read
       actions: read
     uses: ./.github/workflows/formula-query-benchmark.yml
+    # The nightly is the one run that may replace the thirty-entry window.
+    with:
+      write_history: true
 
   # The reference the benchmark compares against, measured once for each release tag.
   # Nothing waits on it: it takes the one self-hosted Mac for up to five hours to measure a
@@ -218,6 +221,10 @@ jobs:
       contents: read
       actions: read
     uses: ./.github/workflows/formula-query-release-reference.yml
+    # A timing taken on another machine is no reference, so the leg measures the tag again
+    # when tonight's machine key differs from the one the stored timing carries.
+    with:
+      runner: ${{ needs.formula-query-benchmark.outputs.runner }}
 
   # Only a read at least ten times slower than its reference stops the night. A benchmark
   # that could not run at all answers no verdict, and this passes: the leg is reported by
@@ -240,7 +247,10 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: formula-query-verdict
+          # The attempt is in the name because a re-run keeps the earlier attempt's
+          # artifacts, and this attempt's verdict is the only one that says anything about
+          # tonight's code.
+          name: formula-query-verdict-${{ github.run_attempt }}
           path: verdict
 
       - name: Stop the release on a tenfold regression

@@ -50,9 +50,13 @@ from tz_ps_datawarehouse import (
     SERIES_VALIDATION_SPAN,
 )
 from tz_ps_testing.expression_catalogue import Request, list_cases
+from value_query_readings import ANSWERED
 
 if TYPE_CHECKING:
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from tz_ps_models import ValueQuery
+
+    from tz_ps_conductor.project import Project
 
 PROJECT = "Demo"
 
@@ -95,7 +99,7 @@ class Reading:
 
     @property
     def is_answered(self) -> bool:
-        return self.outcome == "answered"
+        return self.outcome == ANSWERED
 
 
 @dataclass(frozen=True)
@@ -119,6 +123,7 @@ class Run:
     revision: str
     runner: dict[str, Any]
     settings: dict[str, Any]
+    shape: dict[str, Any]
     storage: dict[str, Any]
     timings: list[CaseTiming]
 
@@ -132,6 +137,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         revision=_read_revision(),
         runner=_read_runner(),
         settings=_read_settings(arguments),
+        shape=_read_network_shape(arguments),
         storage=_read_storage_facts(root),
         timings=_measure_cases(arguments, exporter),
     )
@@ -227,7 +233,10 @@ def _iterate_requests(only: Sequence[str] | None) -> Iterator[tuple[str, str, Re
 
 
 def _read_once(
-    project: Any, arguments: argparse.Namespace, query: Any, exporter: InMemorySpanExporter
+    project: Project,
+    arguments: argparse.Namespace,
+    query: ValueQuery,
+    exporter: InMemorySpanExporter,
 ) -> Reading:
     from tz_ps_models.errors import ModelsError
 
@@ -237,7 +246,7 @@ def _read_once(
     started = time.perf_counter()
     try:
         answered = project.read_grouped_values(arguments.network, query)
-        outcome, rows = "answered", _count_rows(answered)
+        outcome, rows = ANSWERED, _count_rows(answered)
     except (ConductorError, ModelsError) as refusal:
         # Only a typed refusal is a result; any other error is a fault and fails the step.
         outcome, rows = type(refusal).__name__, None
@@ -319,6 +328,18 @@ def _read_duckdb_threads() -> int | None:
     return None if found is None else int(found[0])
 
 
+def _read_network_shape(arguments: argparse.Namespace) -> dict[str, Any]:
+    """What the run read over, which the comparison reads as the subject: a timing taken
+    over more components or a longer time axis answers another question."""
+    from tz_ps_conductor.project import Project
+
+    record = Project.get(arguments.project).get_network_record(arguments.network)
+    return {
+        "snapshots": len(record.timesteps),
+        "components": dict(sorted(record.component_counts.items())),
+    }
+
+
 def _read_storage_facts(root: Path) -> dict[str, Any]:
     """What the read has to get through: how many parquet files the root holds, how many
     row groups they hold between them, and how many bytes they take."""
@@ -377,6 +398,7 @@ def _build_document(run: Run) -> dict[str, Any]:
         "revision": run.revision,
         "runner": run.runner,
         "settings": run.settings,
+        "shape": run.shape,
         "storage": run.storage,
         "cases": [asdict(held) for held in run.timings],
     }

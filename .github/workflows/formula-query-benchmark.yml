@@ -22,7 +22,28 @@ on:
   # workflow output: a called job that fails publishes an empty output, and this job fails
   # on the one verdict the caller must act on.
   workflow_call:
+    inputs:
+      write_history:
+        # Only the nightly may write the window. Every run of this workflow uploads under
+        # one artifact name, and the next night reads the newest of that name, so a run
+        # started by hand would take a slot of the thirty and pull the week's median
+        # towards today.
+        description: Whether this run may replace the thirty-entry timing history.
+        type: boolean
+        default: false
+    outputs:
+      runner:
+        # The release leg measures a tag again when the machine changed, because a timing
+        # of another machine is no reference. A benchmark that failed answers an empty
+        # string, and the release leg then leaves the tag as measured.
+        description: The machine key tonight's timings are comparable within.
+        value: ${{ jobs.benchmark.outputs.runner }}
   workflow_dispatch:
+    inputs:
+      write_history:
+        description: Whether this run may replace the thirty-entry timing history.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,7 +59,10 @@ defaults:
 env:
   HISTORY_ARTIFACT: formula-query-timing-history
   RELEASE_ARTIFACT: formula-query-timing-release
-  VERDICT_ARTIFACT: formula-query-verdict
+  # The attempt is in the name because a re-run keeps the earlier attempt's artifacts. An
+  # attempt that loses its runner uploads nothing, and the gate would read the earlier
+  # attempt's verdict as tonight's and stop a release on a night that measured nothing.
+  VERDICT_ARTIFACT: formula-query-verdict-${{ github.run_attempt }}
   # The roots live outside the workspace, so a checkout does not remove one, and are keyed
   # on the builder's own text: a change to the shape or the series makes a new key.
   ROOTS: ${{ github.workspace }}/../formula-query-roots
@@ -47,6 +71,8 @@ jobs:
   benchmark:
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 300
+    outputs:
+      runner: ${{ steps.runner.outputs.runner }}
     permissions:
       contents: read
       # Reads the artifacts of earlier runs.
@@ -155,6 +181,14 @@ jobs:
           --write-history "$RUNNER_TEMP/history.json"
           --report "$RUNNER_TEMP/report.md"
           --write-verdict "$RUNNER_TEMP/verdict.txt"
+          --write-runner "$RUNNER_TEMP/runner.txt"
+
+      - name: Name the machine tonight's timings compare within
+        id: runner
+        if: always()
+        run: |
+          held=$(cat "$RUNNER_TEMP/runner.txt" 2>/dev/null || true)
+          echo "runner=$held" >>"$GITHUB_OUTPUT"
 
       # The caller reads this to decide whether tonight's release goes out, so it is
       # written whatever the comparison decided. An absent artifact is a benchmark that
@@ -167,9 +201,6 @@ jobs:
           path: ${{ runner.temp }}/verdict.txt
           retention-days: 14
           if-no-files-found: error
-          # A re-run keeps the earlier attempt's artifacts, so an upload of a fixed
-          # name must replace one rather than fail on it.
-          overwrite: true
 
       # The report is appended, never written over the summary another step filled. A night
       # that fails before the comparison has no report, and says so rather than failing a
@@ -188,7 +219,7 @@ jobs:
       # of nothing would fail a second step for the one fault.
       - name: Keep the timing history
         if: >-
-          always() && (steps.window.outcome == 'success'
+          always() && inputs.write_history && (steps.window.outcome == 'success'
           || steps.compare.outcome == 'success' || steps.compare.outcome == 'failure')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

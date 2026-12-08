@@ -496,6 +496,33 @@ def test_a_case_whose_formula_changed_is_not_compared_with_the_formula_it_replac
     assert verdict.read_text().strip() == "no"
 
 
+def test_a_reference_measured_over_another_network_is_no_reference(
+    measured: dict[str, Any], tmp_path: Path
+) -> None:
+    """A fixture given more components or a longer time axis reads more, so a timing taken
+    over it answers another question. Compared across a shape change, the new shape would
+    read as a regression and could stop a release."""
+    # Arrange
+    current = tmp_path / "timings.json"
+    current.write_text(json.dumps(measured))
+    history = _build_history_from(measured, tmp_path)
+    held = _build_faster_history(json.loads(history.read_text()), 10.0)
+    for entry in held["entries"]:
+        entry["shape"] = "snapshots=8760/Generator=26803"
+    history.write_text(json.dumps(held))
+
+    # Act
+    completed = _run_script_allowing_a_failure(
+        "compare_value_query_timings.py",
+        ["--current", str(current), "--history", str(history)],
+    )
+
+    # Assert
+    counts = _read_counts(completed.stdout)
+    assert counts["fail"] == 0, completed.stdout
+    assert counts["no reference"] > 0, completed.stdout
+
+
 def test_the_benchmark_refuses_a_case_id_no_case_carries(tmp_path: Path) -> None:
     """A misspelt id measured nothing and exited 0, so the run looked like a benchmark
     that answered no case. The root is never read: the refusal comes first."""

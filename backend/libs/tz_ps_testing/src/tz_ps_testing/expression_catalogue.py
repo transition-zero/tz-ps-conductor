@@ -171,7 +171,7 @@ def build_leaf_kind(kind: str, series_support: str) -> InventoryEntry:
     return build_leaf(f"{kind}/{series_support}")
 
 
-def list_inventory(framework: Framework, *, measures_apart: bool) -> frozenset[InventoryEntry]:
+def build_inventory(framework: Framework, *, measures_apart: bool) -> frozenset[InventoryEntry]:
     """Every atom and combination type the language supports on ``framework``.
 
     ``measures_apart`` names each measure and each built-in of its own, which the
@@ -234,36 +234,36 @@ EXCLUDED_ENTRIES: Mapping[str, str] = {}
 inventory, so an exclusion for an atom the language dropped fails the gate."""
 
 
-def list_required_entries(
+def build_required_entries(
     framework: Framework, *, measures_apart: bool
 ) -> frozenset[InventoryEntry]:
     excluded = frozenset(EXCLUDED_ENTRIES)
     return frozenset(
         entry
-        for entry in list_inventory(framework, measures_apart=measures_apart)
+        for entry in build_inventory(framework, measures_apart=measures_apart)
         if str(entry) not in excluded
     )
 
 
-def list_stale_exclusions(framework: Framework) -> frozenset[str]:
+def build_stale_exclusions(framework: Framework) -> frozenset[str]:
     """Each key of ``EXCLUDED_ENTRIES`` that the derived inventory does not hold."""
-    held = {str(entry) for entry in list_inventory(framework, measures_apart=True)}
+    held = {str(entry) for entry in build_inventory(framework, measures_apart=True)}
     return frozenset(name for name in EXCLUDED_ENTRIES if name not in held)
 
 
-def list_cases() -> tuple[ExpressionCase, ...]:
+def list_cases() -> list[ExpressionCase]:
     # Imported here, not at the top: `expression_cases` imports this module for the types
     # it declares its cases with, so a top-level import would make the pair circular.
     from tz_ps_testing.expression_cases import CASES
 
-    return CASES
+    return list(CASES)
 
 
-def list_correctness_cases() -> tuple[ExpressionCase, ...]:
-    return tuple(case for case in list_cases() if case.reference is not None)
+def list_correctness_cases() -> list[ExpressionCase]:
+    return [case for case in list_cases() if case.reference is not None]
 
 
-def list_uncovered_entries(
+def build_uncovered_entries(
     cases: Sequence[ExpressionCase], required: frozenset[InventoryEntry]
 ) -> frozenset[InventoryEntry]:
     covered = {entry for case in cases for entry in case.covers}

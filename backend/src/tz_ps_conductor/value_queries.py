@@ -275,8 +275,9 @@ def _read_one_formula(
     )
 
 
-def is_answerable_in_storage(query: ValueQuery) -> bool:
-    """Whether this request's shape admits the compiled path, before the formula is read.
+def is_shape_answerable_in_storage(query: ValueQuery) -> bool:
+    """Whether this request's shape admits the compiled path. The formula is the other
+    half, which ``find_unsupported_part`` answers, so a caller asks both.
 
     Only a request for one number does: nothing is grouped, no window narrows the time axis
     and the query counts nothing. Anything else needs the grid, so it keeps the cell limit
@@ -291,7 +292,7 @@ def is_answerable_in_storage(query: ValueQuery) -> bool:
 def _find_aggregate_plan(
     expression: Expression, values: VersionValues, query: ValueQuery
 ) -> AggregatePlan | None:
-    if not is_answerable_in_storage(query):
+    if not is_shape_answerable_in_storage(query):
         return None
     plan = build_aggregate_plan(expression, values)
     return None if isinstance(plan, UnsupportedPart) else plan

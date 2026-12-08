@@ -13,6 +13,14 @@ name: Formula query release reference
 # the runner first.
 on:
   workflow_call:
+    inputs:
+      runner:
+        # A timing taken on another machine is no reference, so the tag must be measured
+        # again when the machine changed. The benchmark reports the key it measured under,
+        # and an empty one is a benchmark that reported none.
+        description: The machine key tonight's benchmark measured under.
+        type: string
+        default: ""
   workflow_dispatch:
 
 permissions:
@@ -84,12 +92,20 @@ jobs:
           github-token: ${{ github.token }}
           path: references/release
 
+      # A tag is measured once, and measured again when the machine changed: the
+      # comparison reads a timing of another machine as no reference, and the stored timing
+      # would otherwise stand unusable until the next release tag.
       - name: Decide whether this tag is already measured
         id: decide
         if: steps.tag.outputs.tag != ''
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          MACHINE: ${{ inputs.runner }}
         run: |
-          held=$(jq --raw-output '.tag // ""' ../references/release/release.json 2>/dev/null || true)
-          if [ "$held" = "${{ steps.tag.outputs.tag }}" ]; then
+          stored=../references/release/release.json
+          held=$(jq --raw-output '.tag // ""' "$stored" 2>/dev/null || true)
+          measured=$(jq --raw-output '.runner // ""' "$stored" 2>/dev/null || true)
+          if [ "$held" = "$TAG" ] && { [ -z "$MACHINE" ] || [ "$measured" = "$MACHINE" ]; }; then
             echo "measure=" >> "$GITHUB_OUTPUT"
           else
             echo "measure=yes" >> "$GITHUB_OUTPUT"

@@ -230,6 +230,57 @@ def test_the_release_gate_reads_the_verdict_the_benchmark_writes() -> None:
     assert "${{ env.VERDICT_ARTIFACT }}" in written
 
 
+def test_each_attempt_of_the_benchmark_writes_a_verdict_of_its_own() -> None:
+    """A re-run keeps the earlier attempt's artifacts. Under one name for every attempt, an
+    attempt that loses its runner before it uploads leaves the earlier attempt's verdict for
+    the gate, which then stops a release on a night that measured nothing."""
+    # Act
+    held = _load_workflow("formula-query-benchmark.yml")
+
+    # Assert
+    assert "github.run_attempt" in held["env"]["VERDICT_ARTIFACT"]
+
+
+def test_only_the_nightly_replaces_the_timing_history() -> None:
+    """Every run of the benchmark uploads the history under one name, and the next night
+    reads the newest of that name. A run started by hand would take a slot of the thirty and
+    pull the week's median towards today."""
+    # Arrange
+    steps = _load_workflow("formula-query-benchmark.yml")["jobs"]["benchmark"]["steps"]
+
+    # Act
+    uploads = [
+        step
+        for step in steps
+        if step.get("with", {}).get("name") == "${{ env.HISTORY_ARTIFACT }}"
+        and str(step.get("uses", "")).startswith("actions/upload-artifact")
+    ]
+
+    # Assert
+    assert uploads, _list_benchmark_step_names()
+    for step in uploads:
+        assert "inputs.write_history" in str(step["if"]), step["name"]
+    assert _load_jobs("nightly-release.yml")["formula-query-benchmark"]["with"]["write_history"]
+
+
+def test_the_release_leg_measures_a_tag_again_when_the_machine_changed() -> None:
+    """The comparison reads a timing of another machine as no reference. The leg measures a
+    tag once, so a replaced runner would leave the release comparison with no reference of
+    any kind until the next release tag."""
+    # Arrange
+    steps = _load_jobs("formula-query-release-reference.yml")["measure-the-release-tag"]["steps"]
+
+    # Act
+    (decide,) = [step for step in steps if step.get("id") == "decide"]
+
+    # Assert
+    assert _load_jobs("nightly-release.yml")["formula-query-release-reference"]["with"][
+        "runner"
+    ] == ("${{ needs.formula-query-benchmark.outputs.runner }}")
+    assert decide["env"]["MACHINE"] == "${{ inputs.runner }}"
+    assert ".runner" in decide["run"]
+
+
 def test_the_formula_query_benchmark_has_no_schedule_of_its_own() -> None:
     """The nightly release calls it. A schedule as well would take the self-hosted Mac
     twice a night and halve how far back the thirty-entry history reaches."""

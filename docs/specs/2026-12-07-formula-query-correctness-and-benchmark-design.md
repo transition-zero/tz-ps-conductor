@@ -431,7 +431,7 @@ so an answer that put the right values on the wrong buckets passed. The bucket c
 one that could show it.
 
 **The cell-limit refusal is asserted for one grid case, not for each case the compiled path
-refuses.** The design asks for the refusal on that path. Of the seven cases the compiled
+refuses.** The design asks for the refusal on that path. Of the eight cases the compiled
 aggregate refuses, a measure read and a run-level read never reach the cell check, and the
 check is one guard, so one case proves it.
 
@@ -468,10 +468,12 @@ answers `QueryTooLargeError` every night and carries no timing:
 - the catalogue cases `availability-by-carrier`, `availability-by-time-and-carrier`,
   `availability-in-buckets` and `available-cost-in-a-window`;
 - `built-in-curtailment`, which is a scalar: `curtailment` expands to
-  `p_max_pu * p_nom_opt - p`, so it reads two of those grids, or 469.6 million cells.
+  `p_max_pu * p_nom_opt - p`, so it reads two of those grids, or 469.6 million cells;
+- `scalar-count-available-cells`, the count case: a count reads the components the grid
+  holds, so the engine builds the same 234.8 million cell grid for it.
 
-Running `find_unsupported_part` over every case's formula gives the seven the compiled
-aggregate cannot answer. Five of them are the catalogue cases above. The other two,
+Running `find_unsupported_part` over every case's formula gives the eight the compiled
+aggregate cannot answer. Six of them are the catalogue cases above. The other two,
 `solved-objective` and `total-timestep-weight`, are run-level reads over no components, so
 they count almost nothing and are answered.
 
@@ -731,3 +733,48 @@ published shape, because the measures backfill does not fit the runner's memory 
 the job's own limit of 300 minutes is the only bound on the wait. A shorter wait needs
 either a smaller fixture or a gate that reads the verdict of an earlier night, and both are
 the owner's call.
+
+**Each attempt of the benchmark writes a verdict of its own.** A re-run keeps the earlier
+attempt's artifacts, and the verdict was uploaded under one name for every attempt. An
+attempt that loses its runner, or is cancelled, uploads nothing, so the gate read the
+earlier attempt's `yes` and stopped a release on a night that measured nothing. The name now
+carries `github.run_attempt`, and a gate that finds no artifact of this attempt releases.
+
+**Only the nightly replaces the thirty-entry history.** The benchmark can also be started by
+hand, and every run uploaded the history under the one name the next night reads. Seven runs
+by hand in a day would have replaced the whole week's median. The upload now takes the
+`write_history` input, which only the nightly passes.
+
+**A tag is measured again when the machine changed.** The leg measured a tag once and the
+comparison reads a timing of another machine as no reference, so replacing the self-hosted
+Mac would have left the release comparison with no reference of any kind until the next
+release tag. The benchmark now reports the machine key it measured under, the nightly passes
+it to the leg, and the leg measures the tag again when the stored timing carries another
+key. A benchmark that could not run reports an empty key, which leaves the tag as measured.
+
+**A timing is comparable only within the network it was taken over.** The entry carries the
+component counts and the snapshot count of the network the run read, and a reference of
+another shape is no reference. Without that, the first night after the fixture's shape
+changes would compare the new shape against thirty nights of the old one, and a bigger
+fixture would read as a regression. The history keeps its newest thirty for each machine and
+shape together, so a shape change does not drop the old shape's window.
+
+**The word a reading's outcome is spelled with lives in one module.** `answered` is the
+contract between the two scripts, and each held its own copy, so a typo in either would make
+every reading read as a refusal and the night would report a run that answered nothing.
+`ci_scripts/value_query_readings.py` holds it, and both scripts import it.
+
+**A catalogue call that answers a set says `build`, and only a call that answers a list says
+`list`.** `list_inventory`, `list_required_entries`, `list_uncovered_entries` and
+`list_stale_exclusions` each answer a `frozenset`, which the gate does set algebra over, so
+they are `build_inventory`, `build_required_entries`, `build_uncovered_entries` and
+`build_stale_exclusions`. `list_cases` and `list_correctness_cases` answer lists.
+
+**The two span attributes are named after the package, as the spans are.** They were
+`entries` and `bytes`, and the git extraction span opens outside a formula query, so in a
+shared tracing backend those two keys would sit beside every other library's own `bytes`.
+
+**The shape half of the storage test says so in its name.**
+`is_shape_answerable_in_storage` answers whether the request's shape admits the compiled
+path, and the formula is the other half, which `find_unsupported_part` answers. Under the
+shorter name a caller could read it as the whole test.
