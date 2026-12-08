@@ -23,6 +23,7 @@ import {
 } from "react";
 import {
 	type ChartWindow,
+	PART_OF_WHOLE,
 	RESOLUTION_NAMES,
 	type Resolution,
 	resolutionsFor,
@@ -92,6 +93,7 @@ import {
 	CustomSwatchesIcon,
 	Grid2x2,
 	Hash,
+	LayoutPanelLeft,
 	LineChart,
 	PanelRightCloseIcon,
 	RotateCcw,
@@ -160,23 +162,23 @@ function valueChange(
 	choice: ValueChoice,
 ): Partial<ChartSettings> {
 	const { x, colour, facet } = settings;
-	const pie = settings.type === "pie";
-	// A pie needs a grouping; without one the value takes its shape's own chart.
-	const asPie = pie && choice.shape.components;
+	const partOfWhole = PART_OF_WHOLE.has(settings.type);
+	// A pie or treemap needs a grouping; without one the value takes its shape's own chart.
+	const asPartOfWhole = partOfWhole && choice.shape.components;
 	const groupings = choice.shape.components
 		? groupingsOf(i18n, choice.types, descriptions, solved).map(
 				({ key }) => key,
 			)
 		: [];
 	const groups = new Set(groupings);
-	// The chart system draws a pie's slices from a grouping on its x axis alone.
-	const offered = asPie
+	// The chart system draws a pie's slices and a treemap's tiles from a grouping on its x axis alone.
+	const offered = asPartOfWhole
 		? groupings
 		: [...(choice.shape.time ? ["time"] : []), ...groupings, NONE];
 	// A dropped axis falls to None, or to Time for a value over time.
 	const nextX = offered.includes(x)
 		? x
-		: asPie
+		: asPartOfWhole
 			? groups.has("component")
 				? "component"
 				: (offered[0] ?? NONE)
@@ -191,7 +193,8 @@ function valueChange(
 		x: nextX,
 		colour: kept(colour),
 		facet: kept(facet),
-		...(pie && !asPie && { type: choice.shape.time ? "line" : "column" }),
+		...(partOfWhole &&
+			!asPartOfWhole && { type: choice.shape.time ? "line" : "column" }),
 	};
 }
 
@@ -453,16 +456,20 @@ function CustomiseOptions({
 	const current =
 		picked?.formula.expression === value?.expression ? picked : undefined;
 	const none = { value: NONE, label: t`None` };
-	const pie = settings.type === "pie";
-	const axesOf = (shape: Shape, types: readonly string[], asPie = pie) => {
+	const partOfWhole = PART_OF_WHOLE.has(settings.type);
+	const axesOf = (
+		shape: Shape,
+		types: readonly string[],
+		asPartOfWhole = partOfWhole,
+	) => {
 		const groupings = shape.components
 			? groupingsOf(i18n, types, catalogue.descriptions, solved).map(
 					({ key, label }) => ({ value: key, label }),
 				)
 			: [];
 		return {
-			// The chart system draws a pie's slices from a grouping on its x axis alone.
-			x: asPie
+			// The chart system draws a pie's slices and a treemap's tiles from a grouping on its x axis alone.
+			x: asPartOfWhole
 				? groupings
 				: [
 						...(shape.time ? [{ value: "time", label: t`Time` }] : []),
@@ -651,7 +658,7 @@ function CustomiseOptions({
 							items={axes.x}
 							onChange={onX}
 						/>
-						{!pie && (
+						{!partOfWhole && (
 							<>
 								<CustomiseSelect
 									id={`${id}-colour`}
@@ -753,6 +760,12 @@ function CustomiseOptions({
 									icon: <ChartPie />,
 									disabled: axes.groupings.length === 0,
 								},
+								{
+									value: "treemap",
+									label: t`Treemap`,
+									icon: <LayoutPanelLeft />,
+									disabled: axes.groupings.length === 0,
+								},
 								{ value: "line", label: t`Line`, icon: <LineChart /> },
 								{ value: "area", label: t`Area`, icon: <AreaChart /> },
 								{
@@ -769,7 +782,7 @@ function CustomiseOptions({
 							onChange={(next) =>
 								onChange({
 									type: next as ChartSettings["type"],
-									...(next === "pie" && {
+									...(PART_OF_WHOLE.has(next as ChartSettings["type"]) && {
 										x: axes.groupings.some((item) => item.value === x)
 											? x
 											: "component",

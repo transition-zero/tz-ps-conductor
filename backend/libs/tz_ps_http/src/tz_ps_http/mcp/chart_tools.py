@@ -46,10 +46,19 @@ MAX_POINTS = 500
 _X_LIMIT = 100
 _FACET_LIMIT = 12
 _STACKED = frozenset({"stacked-column", "stacked-area", "stacked-line"})
+_PART_OF_WHOLE = frozenset({"pie", "treemap"})
 _EXAMPLES = 10
 
 ChartType = Literal[
-    "column", "stacked-column", "bar", "line", "area", "stacked-area", "stacked-line", "pie"
+    "column",
+    "stacked-column",
+    "bar",
+    "line",
+    "area",
+    "stacked-area",
+    "stacked-line",
+    "pie",
+    "treemap",
 ]
 # Every Aggregate but count, which no chart draws.
 ChartAggregate = Literal["sum", "mean", "max", "min"]
@@ -125,8 +134,8 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         ``time`` (first only), ``component``, ``component_type``, or an attribute of the
         components. A quantity over time split by an attribute is ``["time", attribute]``
         and ``stacked-area``; a total split by one is ``[attribute]`` and ``column``. A
-        ``pie`` takes one key that is not ``time``, and draws one slice for each of its
-        groups.
+        ``pie`` or ``treemap`` takes one key that is not ``time``, and draws one slice or
+        tile for each of its groups.
 
         ``aggregate`` reduces the components of one group, and is ``sum``, ``mean``,
         ``max`` or ``min``. With ``time`` first, the period is cut into at most
@@ -164,10 +173,10 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         def read_plan() -> tuple[Project, NetworkRecord, PlannedValues]:
             held = as_version_id(version_id)
             by_time = bool(group_by) and group_by[0] == TIME_KEY
-            if chart_type == "pie" and (len(group_by) != 1 or by_time):
+            if chart_type in _PART_OF_WHOLE and (len(group_by) != 1 or by_time):
                 raise McpError(
-                    "a pie draws one slice for each group of one key; send one group_by key "
-                    "that is not time, or another chart_type"
+                    f"a {chart_type} draws one part for each group of one key; send one "
+                    "group_by key that is not time, or another chart_type"
                 )
             owner = Project.get(project)
             record = owner.get_network_record(network, version_id=held)

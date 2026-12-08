@@ -4448,6 +4448,58 @@ test("Download SVG saves the chart drawn light, under its title and a subtitle o
 	expect(document.querySelector(".light[inert]")).toBeNull();
 });
 
+test("Download SVG of a treemap holds its tiles and their labels", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity", { type: "treemap" })]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("p_nom by carrier");
+	await within(chart).findByRole("img", {
+		name: "p_nom by carrier",
+	});
+
+	// Act
+	await exportAs(chart, "Download SVG");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const root = new DOMParser().parseFromString(
+		(await downloads[0]?.text) ?? "",
+		"image/svg+xml",
+	).documentElement;
+	const texts = [...root.querySelectorAll(":scope > svg > text")].map(
+		(text) => text.textContent,
+	);
+	expect(texts).toEqual([
+		"p_nom by carrier",
+		"Generators · Sum of p_nom by carrier",
+		"carrier a",
+		"100%",
+	]);
+	expect(root.querySelectorAll("svg.ts-chart rect")).toHaveLength(1);
+});
+
+test.each(["pie", "treemap"] as const)(
+	"Download CSV of a %s gives the same rows",
+	async (type) => {
+		// Arrange
+		serve([presetCard("installed-capacity", { type })]);
+		await renderWithRouter({ initialLocation: PAGE });
+		const chart = await card("p_nom by carrier");
+		await within(chart).findByRole("img", {
+			name: "p_nom by carrier",
+		});
+
+		// Act
+		await exportAs(chart, "Download CSV");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(await downloads[0]?.text).toBe(
+			"carrier,Sum p_nom MW\r\ncarrier a,10",
+		);
+	},
+);
+
 test("Download SVG of a chart over time names its date range on a line of its own", async () => {
 	// Arrange
 	current = { ...current, results_run_id: "run-1" };

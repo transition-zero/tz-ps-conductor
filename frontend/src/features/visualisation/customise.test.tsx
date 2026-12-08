@@ -913,23 +913,26 @@ test("a change of options shows loading, not the last answer, until its own arri
 	await act(async () => release());
 });
 
-test("a pie offers and sends its X axis alone", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: PAGE });
-	const popover = await customise("Capacity by bus, coloured by carrier");
+test.each(["Pie", "Treemap"])(
+	"a %s offers and sends its X axis alone",
+	async (type) => {
+		// Arrange
+		await renderWithRouter({ initialLocation: PAGE });
+		const popover = await customise("Capacity by bus, coloured by carrier");
 
-	// Act
-	await choose(popover, "Chart type", "Pie");
+		// Act
+		await choose(popover, "Chart type", type);
 
-	// Assert
-	expect(within(popover).queryByLabelText("Colour by")).toBeNull();
-	expect(within(popover).queryByLabelText("Facet by")).toBeNull();
-	await waitFor(() =>
-		expect(sent("Generator.p_nom")).toContainEqual(
-			expect.objectContaining({ group_by: ["bus"] }),
-		),
-	);
-});
+		// Assert
+		expect(within(popover).queryByLabelText("Colour by")).toBeNull();
+		expect(within(popover).queryByLabelText("Facet by")).toBeNull();
+		await waitFor(() =>
+			expect(sent("Generator.p_nom")).toContainEqual(
+				expect.objectContaining({ group_by: ["bus"] }),
+			),
+		);
+	},
+);
 
 test("an X axis of None sends the colour alone, for one stacked column", async () => {
 	// Arrange
@@ -1220,22 +1223,25 @@ test("a change of time resolution shows loading, not the answer at the old one",
 	await act(async () => release());
 });
 
-test("a pie over time moves to Each component and offers no Time", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: PAGE });
-	const popover = await customise("Availability over time by carrier");
+test.each(["Pie", "Treemap"])(
+	"a %s over time moves to Each component and offers no Time",
+	async (type) => {
+		// Arrange
+		await renderWithRouter({ initialLocation: PAGE });
+		const popover = await customise("Availability over time by carrier");
 
-	// Act
-	await choose(popover, "Chart type", "Pie");
+		// Act
+		await choose(popover, "Chart type", type);
 
-	// Assert
-	await waitFor(() =>
-		expect(sent("Generator.p_max_pu")).toContainEqual(
-			expect.objectContaining({ group_by: ["component"] }),
-		),
-	);
-	expect(await selectOptions(popover, "X axis")).not.toContain("Time");
-});
+		// Assert
+		await waitFor(() =>
+			expect(sent("Generator.p_max_pu")).toContainEqual(
+				expect.objectContaining({ group_by: ["component"] }),
+			),
+		);
+		expect(await selectOptions(popover, "X axis")).not.toContain("Time");
+	},
+);
 
 test("a statistic of measures alone groups by its type's groupings", async () => {
 	// Arrange
@@ -1318,38 +1324,41 @@ test("a reference with a selection is not taken for a plain one", async () => {
 	);
 });
 
-test("a value with no component axis turns a pie into the chart its shape takes, and offers no pie", async () => {
-	// Arrange
-	current = {
-		...current,
-		derived_values: [
-			{
-				name: "Total availability",
-				expression: "sum(Generator.p_max_pu, over=components)",
-			},
-		],
-	};
-	await renderWithRouter({ initialLocation: PAGE });
-	const popover = await customise("Installed capacity by carrier");
-	await choose(popover, "Chart type", "Pie");
+test.each(["Pie", "Treemap"])(
+	"a value with no component axis turns a %s into the chart its shape takes, and offers none",
+	async (type) => {
+		// Arrange
+		current = {
+			...current,
+			derived_values: [
+				{
+					name: "Total availability",
+					expression: "sum(Generator.p_max_pu, over=components)",
+				},
+			],
+		};
+		await renderWithRouter({ initialLocation: PAGE });
+		const popover = await customise("Installed capacity by carrier");
+		await choose(popover, "Chart type", type);
 
-	// Act
-	await userEvent.click(within(popover).getByLabelText("Value"));
-	await pick(/Total availability/);
+		// Act
+		await userEvent.click(within(popover).getByLabelText("Value"));
+		await pick(/Total availability/);
 
-	// Assert
-	await waitFor(() =>
-		expect(sent("sum(Generator.p_max_pu, over=components)")).toContainEqual(
-			expect.objectContaining({ group_by: ["time"] }),
-		),
-	);
-	await expectSaved({ id: "installed-capacity", type: "line" });
-	await userEvent.click(within(popover).getByLabelText("Chart type"));
-	expect(await screen.findByRole("option", { name: "Pie" })).toHaveAttribute(
-		"aria-disabled",
-		"true",
-	);
-});
+		// Assert
+		await waitFor(() =>
+			expect(sent("sum(Generator.p_max_pu, over=components)")).toContainEqual(
+				expect.objectContaining({ group_by: ["time"] }),
+			),
+		);
+		await expectSaved({ id: "installed-capacity", type: "line" });
+		await userEvent.click(within(popover).getByLabelText("Chart type"));
+		expect(await screen.findByRole("option", { name: type })).toHaveAttribute(
+			"aria-disabled",
+			"true",
+		);
+	},
+);
 
 test("a statistic with a list value's formula is its own choice", async () => {
 	// Arrange

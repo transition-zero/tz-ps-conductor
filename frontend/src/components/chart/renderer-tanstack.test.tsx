@@ -544,6 +544,189 @@ test("a pointer over a pie's slice dims the others and reads out its value and s
 	expect(opacity(GAS.colour)).toBeLessThan(1);
 });
 
+test("a pie's readout keeps a compact card's width over a slice in a narrow pie's middle", () => {
+	// Arrange
+	stubPlotRect(300, 280);
+	const { container } = renderPanel({
+		type: "pie",
+		width: 300,
+		entries: [
+			{ ...WIND, values: [990, 0, 0] },
+			{ ...GAS, values: [10, 0, 0] },
+		],
+	});
+
+	// Act
+	fireEvent.pointerMove(plot(container), { clientX: 150, clientY: 220 });
+
+	// Assert
+	const card = screen
+		.getByRole("status")
+		.closest<HTMLElement>('[data-slot="chart-readout"]');
+	expect(Number.parseFloat(card?.style.maxWidth ?? "")).toBeGreaterThanOrEqual(
+		176,
+	);
+});
+
+test("a treemap tiles each positive entry by its total, largest top-left, with no total", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "treemap",
+		entries: [
+			{ ...GAS, values: [100_000, 100_000, 100_000] },
+			{ ...WIND, values: [400_000, 300_000, 200_000] },
+			{ ...STORAGE, values: [0, 0, 0], negative: [0, 0, 0] },
+		],
+		unit: "MWh",
+	});
+
+	// Assert
+	const [wind] = rectsOf(container, WIND.colour);
+	const [gas] = rectsOf(container, GAS.colour);
+	expect(rectsOf(container, STORAGE.colour)).toEqual([]);
+	if (!wind || !gas) throw new Error("No tiles drawn");
+	// Each tile is painted inset from its cell, so the areas are near 3:1, not exact.
+	expect((wind.width * wind.height) / (gas.width * gas.height)).toBeCloseTo(
+		3,
+		1,
+	);
+	expect(wind.x).toBeLessThanOrEqual(gas.x);
+	expect(wind.y).toBeLessThanOrEqual(gas.y);
+	expect(screen.queryByText("1.2M")).toBeNull();
+});
+
+test("a pointer over a treemap's tile dims the others and reads out its value and share", () => {
+	// Arrange
+	stubPlotRect(600, 280);
+	const { container } = renderPanel({
+		type: "treemap",
+		entries: [
+			{ ...WIND, values: [400_000, 300_000, 200_000] },
+			{ ...GAS, values: [100_000, 100_000, 100_000] },
+		],
+		unit: "MWh",
+	});
+	const [wind] = rectsOf(container, WIND.colour);
+	if (!wind) throw new Error("No tile drawn");
+
+	// Act
+	fireEvent.pointerMove(plot(container), {
+		clientX: wind.x + wind.width / 2,
+		clientY: wind.y + wind.height / 2,
+	});
+
+	// Assert
+	const readout = screen.getByRole("status");
+	expect(readout).toHaveTextContent("Wind");
+	expect(readout).toHaveTextContent("900,000");
+	expect(readout).toHaveTextContent("75%");
+	const opacity = (colour: string) =>
+		Number(
+			plot(container)
+				.querySelector(`rect[fill="${colour}"]`)
+				?.getAttribute("fill-opacity") ?? 1,
+		);
+	expect(opacity(WIND.colour)).toBe(1);
+	expect(opacity(GAS.colour)).toBeLessThan(1);
+});
+
+test("a treemap's readout opens leftward over a tile at the plot's right edge", () => {
+	// Arrange
+	stubPlotRect(600, 280);
+	const { container } = renderPanel({
+		type: "treemap",
+		entries: [
+			{ ...WIND, values: [400_000, 300_000, 200_000] },
+			{ ...GAS, values: [100_000, 100_000, 100_000] },
+		],
+	});
+	const [gas] = rectsOf(container, GAS.colour);
+	if (!gas) throw new Error("No tile drawn");
+
+	// Act
+	fireEvent.pointerMove(plot(container), {
+		clientX: gas.x + gas.width / 2,
+		clientY: gas.y + gas.height / 2,
+	});
+
+	// Assert
+	const card = screen
+		.getByRole("status")
+		.closest<HTMLElement>('[data-slot="chart-readout"]');
+	const right = Number.parseFloat(card?.style.right ?? "");
+	expect(card?.style.left).toBe("");
+	expect(right).toBeGreaterThan(0);
+	expect(Number.parseFloat(card?.style.maxWidth ?? "")).toBeLessThanOrEqual(
+		600 - right,
+	);
+});
+
+test.each([
+	["", "Gas"],
+	["Wind", "Wind"],
+])(
+	"a treemap gives a tile to each entry, labelled %j and %j",
+	(first, second) => {
+		// Act
+		const { container } = renderPanel({
+			type: "treemap",
+			entries: [
+				{ ...WIND, label: first },
+				{ ...GAS, label: second },
+			],
+		});
+
+		// Assert
+		expect(rectsOf(container, WIND.colour)).toHaveLength(1);
+		expect(rectsOf(container, GAS.colour)).toHaveLength(1);
+	},
+);
+
+test("a treemap paints a tile for a share of half a percent", () => {
+	// Act: the small tile's cell is 3px wide.
+	const { container } = renderPanel({
+		type: "treemap",
+		positions: { kind: "groups", names: [""] },
+		entries: [
+			{ ...WIND, values: [995] },
+			{ ...GAS, values: [5] },
+		],
+	});
+
+	// Assert
+	const [gas] = rectsOf(container, GAS.colour);
+	expect((gas?.width ?? 0) * (gas?.height ?? 0)).toBeGreaterThan(0);
+});
+
+test("a treemap's tile shows its name and share, its share alone, or nothing, by what fits", () => {
+	// Act: Wind fills the left of the plot; the rest share a column 60px wide.
+	renderPanel({
+		type: "treemap",
+		positions: { kind: "groups", names: [""] },
+		entries: [
+			{ ...WIND, values: [90] },
+			{ ...GAS, label: "Combined Cycle Gas", values: [9] },
+			{ ...STORAGE, label: "Coal", values: [1], negative: [0] },
+		],
+	});
+
+	// Assert
+	expect(screen.getByText("Wind")).toBeVisible();
+	expect(screen.getByText("90%")).toBeVisible();
+	expect(screen.getByText("9%")).toBeVisible();
+	expect(screen.queryByText("Combined Cycle Gas")).toBeNull();
+	expect(screen.queryByText("Coal")).toBeNull();
+	expect(screen.queryByText("1%")).toBeNull();
+});
+
+test("a treemap of one entry fills the plot with one tile", () => {
+	// Act
+	const { container } = renderPanel({ type: "treemap", entries: [WIND] });
+
+	// Assert
+	expect(rectsOf(container, WIND.colour)).toHaveLength(1);
+});
+
 test("ticks print thousands as k and millions as M", () => {
 	// Act
 	const { container } = renderPanel({
@@ -602,13 +785,16 @@ test.each([
 	expect(tickTexts(container)).toEqual(expect.arrayContaining(["00:00"]));
 });
 
-test("a pie with no entries draws without throwing", () => {
-	// Act
-	renderPanel({ type: "pie", entries: [] });
+test.each(["pie", "treemap"] as const)(
+	"a %s with no entries draws without throwing",
+	(type) => {
+		// Act
+		renderPanel({ type, entries: [] });
 
-	// Assert
-	expect(screen.getByRole("img", { name: "Dispatch" })).toBeVisible();
-});
+		// Assert
+		expect(screen.getByRole("img", { name: "Dispatch" })).toBeVisible();
+	},
+);
 
 test("a given y range is drawn as given", () => {
 	// Act
@@ -935,6 +1121,7 @@ test.each([
 	"stacked-area",
 	"stacked-line",
 	"pie",
+	"treemap",
 ])("a %s chart has no accessibility violations", async (type) => {
 	// Act
 	const { container } = renderPanel({
