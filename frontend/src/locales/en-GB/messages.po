@@ -10308,10 +10308,6 @@ msgstr "Updated {updated}"
 msgid "Updates as you type"
 msgstr "Updates as you type"
 
-#: src/features/statistics/use-built-in-statistics.ts
-msgid "Updating the table…"
-msgstr "Updating the table…"
-
 #: src/features/components/components-page.tsx
 msgid "Updating…"
 msgstr "Updating…"

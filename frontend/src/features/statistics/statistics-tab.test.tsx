@@ -873,7 +873,7 @@ test("a filter that leaves a measure without a total keeps its column, in the ta
 	]);
 });
 
-test("while another grouping is read, the table shown says it is updating", async () => {
+test("while another grouping is read, the table shown is marked busy, with no note saying so", async () => {
 	// Arrange
 	setUpPypsa();
 	let release = () => {};
@@ -894,12 +894,12 @@ test("while another grouping is read, the table shown says it is updating", asyn
 	await choose("Group by", "Bus");
 
 	// Assert
-	const status = screen.getByRole("status", { name: "Table status" });
-	await waitFor(() => expect(status).toHaveTextContent("Updating the table…"));
-	expect(table().closest("[aria-busy]")).toHaveAttribute("aria-busy", "true");
+	await waitFor(() =>
+		expect(table().closest("[aria-busy]")).toHaveAttribute("aria-busy", "true"),
+	);
+	expect(screen.queryByText(/Updating/)).toBeNull();
 	release();
 	await waitFor(() => expect(tableText()[0]?.[0]).toBe("bus"));
-	expect(status).not.toHaveTextContent("Updating");
 	expect(table().closest("[aria-busy]")).toHaveAttribute("aria-busy", "false");
 });
 
