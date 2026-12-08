@@ -70,6 +70,8 @@ function readInk(): MapInk {
 	};
 }
 
+// Only an interactive map takes this floor: a pane the user cannot pan would crop the
+// part of the network the floor stops the fit from showing.
 function capZoomOutToPane(instance: MapLibreMap) {
 	instance.setMinZoom(minZoomForPaneWidth(instance.getContainer().clientWidth));
 }
@@ -123,7 +125,7 @@ export function MapCanvas({
 			map.current = ref;
 			if (ref === null) return;
 			const instance = ref.getMap();
-			capZoomOutToPane(instance);
+			if (interactive) capZoomOutToPane(instance);
 			onZoom(Math.round(instance.getZoom()));
 			instance.keyboard.disableRotation();
 			instance.touchZoomRotate.disableRotation();
@@ -144,7 +146,7 @@ export function MapCanvas({
 				controls?.removeEventListener("contextmenu", keepBrowserMenu);
 			};
 		},
-		[map, onZoom],
+		[interactive, map, onZoom],
 	);
 	return (
 		<MapLibre
@@ -200,7 +202,7 @@ export function MapCanvas({
 			onError={onError}
 			onResize={() => {
 				const instance = map.current?.getMap();
-				if (instance !== undefined) capZoomOutToPane(instance);
+				if (interactive && instance !== undefined) capZoomOutToPane(instance);
 				onResize?.();
 			}}
 		>
