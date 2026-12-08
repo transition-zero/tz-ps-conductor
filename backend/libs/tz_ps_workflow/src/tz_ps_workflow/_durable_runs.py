@@ -15,6 +15,7 @@ from tz_ps_workflow._engine import (
     set_run_in_this_process,
     start_runs_in_this_process,
     stop_runs_in_this_process,
+    validate_the_run_is_not_stopping,
 )
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run_ends import set_run_end
@@ -60,6 +61,9 @@ class WorkflowEngine:
         except StepNotRecordedError:
             raise
         except Exception as fault:
+            # The stop's no-end rule comes first: a run this process stops that holds a
+            # FAILED record has ended, and the next process leaves an ended run as it is.
+            validate_the_run_is_not_stopping(record.run_id)
             # An escape would leave the run queued or running for good.
             _record_fault(self._store, record, fault)
 

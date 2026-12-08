@@ -451,6 +451,12 @@ def start_runs_in_this_process() -> None:
     _RUNS.start_each()
 
 
+def validate_the_run_is_not_stopping(run_id: str) -> None:
+    """Raises ``WorkflowRunStoppedError`` for a run this process stops, so a caller about to
+    record an end for that run records none."""
+    _RUNS.validate_not_stopping(run_id)
+
+
 async def run_in_a_thread(run_id: str, work: Callable[[], T]) -> T:
     """The thread work of a step the engine awaits, such as the solve step, goes through here.
     A step that runs in a thread of its own is already counted."""
