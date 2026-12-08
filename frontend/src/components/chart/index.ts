@@ -8,6 +8,7 @@ export {
 	AREA_OPACITY,
 	POSITION_LABEL_ROOM,
 	slantedLabelRoom,
+	textWidthIn,
 	VALUE_AXIS_ROOM,
 } from "@/components/chart/renderer-tanstack-definitions";
 export {

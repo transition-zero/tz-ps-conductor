@@ -3477,35 +3477,44 @@ test("double-clicking a card's bottom edge and Fit height both give the plot its
 	});
 });
 
-test("Fit height gives a chart with turned category labels room for them under its preferred plot", async () => {
-	// Arrange
-	const HEADER = 45;
-	const CONTENT = 600;
-	const names = [
-		"Coal",
-		"Utility Scale Solar",
-		"Combined Cycle Gas",
-		"Onshore Wind",
-		"Oil",
-		"Hydropower",
-		"Offshore Wind",
-		"Geothermal",
-		"Run of River Hydropower",
-		"Biomass",
-		"Open Cycle Gas",
-	];
+// Eleven carriers whose names overlap level on a chart about 1,150px wide.
+const CARRIER_NAMES = [
+	"Coal",
+	"Utility Scale Solar",
+	"Combined Cycle Gas",
+	"Onshore Wind",
+	"Oil",
+	"Hydropower",
+	"Offshore Wind",
+	"Geothermal",
+	"Run of River Hydropower",
+	"Biomass",
+	"Open Cycle Gas",
+];
+
+function respondWithCarrierNames() {
 	respond = (body) => ({
 		...answer(body),
 		keys: [
 			{
 				by: body.group_by?.[0] ?? "carrier",
-				values: names,
-				total: 11,
+				values: CARRIER_NAMES,
+				total: CARRIER_NAMES.length,
 				has_other: false,
 			},
 		],
-		series: [{ groups: [], values: names.map(() => 5), negative: null }],
+		series: [
+			{ groups: [], values: CARRIER_NAMES.map(() => 5), negative: null },
+		],
 	});
+}
+
+test("Fit height gives a chart with turned category labels room for them under its preferred plot", async () => {
+	// Arrange
+	const HEADER = 45;
+	const CONTENT = 600;
+	respondWithCarrierNames();
+	stubPlotRect(1174, PREFERRED_PLOT);
 	serve([presetCard("installed-capacity")]);
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Installed capacity by carrier");
@@ -3515,29 +3524,59 @@ test("Fit height gives a chart with turned category labels room for them under i
 	Object.defineProperty(chart.querySelector("header"), "offsetHeight", {
 		value: HEADER,
 	});
-	const content = chart.querySelector(
-		'[data-slot="chart-card-body"] [data-slot="scroll-area-viewport"] > div > div',
-	) as HTMLElement;
-	Object.defineProperty(content, "offsetHeight", { value: CONTENT });
-	const measure = Element.prototype.getBoundingClientRect;
-	Element.prototype.getBoundingClientRect = function (this: Element) {
-		return this.parentElement === content
-			? new DOMRect(0, 0, 1174, PREFERRED_PLOT)
-			: measure.call(this);
-	};
-	onTestFinished(() => {
-		Element.prototype.getBoundingClientRect = measure;
-	});
-	// The longest label, cut at 110px, is 104.7px: (104.7 + 14) × 0.7071 + 10 is 94,
-	// 64 more than a level axis takes.
-	const rows = rowsFor(HEADER + CONTENT + 64 + 2, 5);
+	Object.defineProperty(
+		chart.querySelector(
+			'[data-slot="chart-card-body"] [data-slot="scroll-area-viewport"] > div > div',
+		),
+		"offsetHeight",
+		{ value: CONTENT },
+	);
+	// The longest label, cut at 110px, is "Run of Ri…ropower" at 104.7px:
+	// (104.7 + 14) × 0.7071 + 10 is a strip of 94px, where a level axis takes 30.
+	const STRIP = 94;
 
 	// Act
 	await choose("Installed capacity by carrier", "Fit height");
 
 	// Assert
-	expect(rows).not.toBe(rowsFor(HEADER + CONTENT + 2, 5));
-	expect(frameOf(chart)).toHaveAttribute("data-rows", String(rows));
+	const rows = Number(frameOf(chart)?.dataset.rows);
+	const chartHeight =
+		rows * (CARD_ROW + CARD_GAP) -
+		CARD_GAP -
+		HEADER -
+		(CONTENT - PREFERRED_PLOT) -
+		2;
+	const levelPlot = PREFERRED_PLOT - 30;
+	expect(chartHeight - STRIP).toBeGreaterThanOrEqual(levelPlot);
+	expect(chartHeight - STRIP).toBeLessThan(levelPlot + CARD_ROW + CARD_GAP);
+});
+
+test("Download SVG of a column chart whose names overlap keeps every name, turned", async () => {
+	// Arrange
+	respondWithCarrierNames();
+	// The export draws the chart 1,200px wide, a 1,152px plot area.
+	stubPlotRect(1152, PREFERRED_PLOT);
+	serve([presetCard("installed-capacity")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+
+	// Act
+	await exportAs(chart, "Download SVG");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const root = new DOMParser().parseFromString(
+		(await downloads[0]?.text) ?? "",
+		"image/svg+xml",
+	).documentElement;
+	const turned = [...root.querySelectorAll("text[transform^='rotate(-45']")];
+	expect(turned.map((text) => text.textContent)).toHaveLength(
+		CARRIER_NAMES.length,
+	);
+	expect(turned[1]?.textContent).toBe("Utility Scale Solar");
 });
 
 test("a metric card keeps its place at its size and draws its figure", async () => {

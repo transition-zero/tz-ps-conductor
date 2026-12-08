@@ -3,13 +3,21 @@ import type { ChartScene } from "@tanstack/charts";
 import { createChartCursor } from "@tanstack/charts/cursor";
 import { serializeChartSvg } from "@tanstack/charts/export";
 import { Chart } from "@tanstack/charts/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { formatTick, formatValue } from "@/components/chart/format";
 import { ChartPieReadout } from "@/components/chart/readout";
 import {
 	areaDefinition,
 	barDefinition,
 	columnDefinition,
+	estimatedWidth,
 	lineDefinition,
 	type PanelInput,
 	pieDefinition,
@@ -17,6 +25,8 @@ import {
 	stackedAreaDefinition,
 	stackedColumnDefinition,
 	stackedLineDefinition,
+	type TextWidth,
+	textWidthIn,
 } from "@/components/chart/renderer-tanstack-definitions";
 import { timeLabels } from "@/components/chart/time";
 import type {
@@ -219,6 +229,10 @@ export function ChartPanel({
 
 	const columns = Math.round(scene?.chart.width ?? 0);
 	const chartWidth = scene?.width ?? 0;
+	const [textWidth, setTextWidth] = useState<TextWidth>(() => estimatedWidth);
+	const panelRef = useCallback((node: HTMLDivElement | null) => {
+		if (node) setTextWidth(() => textWidthIn(node));
+	}, []);
 	// The pinned axis strip takes its height from the plot, so the panel keeps its own.
 	const chartHeight = pinAxis ? height - PINNED_STRIP : height;
 	const input = useMemo<PanelInput>(
@@ -238,6 +252,7 @@ export function ChartPanel({
 			columns,
 			width: chartWidth,
 			height: chartHeight,
+			textWidth,
 		}),
 		[
 			entries,
@@ -252,6 +267,7 @@ export function ChartPanel({
 			columns,
 			chartWidth,
 			chartHeight,
+			textWidth,
 		],
 	);
 	const overTime = positions.kind === "time";
@@ -292,8 +308,10 @@ export function ChartPanel({
 
 	return (
 		<div
+			ref={panelRef}
 			data-slot="chart-panel"
 			data-state={scene === null ? "drawing" : "drawn"}
+			data-width={chartWidth || undefined}
 			className="relative text-muted-foreground text-xs"
 			style={{ width }}
 			onKeyDownCapture={() => {

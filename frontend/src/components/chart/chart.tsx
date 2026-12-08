@@ -18,7 +18,11 @@ import {
 	BAND_PADDING,
 	barLabelRoom,
 	CANVAS_BARS,
+	estimatedWidth,
 	MARGIN,
+	slantedLabelRoom,
+	type TextWidth,
+	textWidthIn,
 } from "@/components/chart/renderer-tanstack-definitions";
 import { ChartShareYAxis } from "@/components/chart/share-y-axis";
 import {
@@ -272,8 +276,10 @@ function ChartLayout({
 		STACKED.has(type) || (type === "bar" && positions.kind === "groups");
 	const [plotWidth, setPlotWidth] = useState<number>();
 	const [measured, setMeasured] = useState<number>();
+	const [textWidth, setTextWidth] = useState<TextWidth>(() => estimatedWidth);
 	const measure = useCallback((node: HTMLDivElement | null) => {
 		if (!node) return;
+		setTextWidth(() => textWidthIn(node));
 		// Unlaid out, it measures 0, which is no room to judge by.
 		const read = () =>
 			setMeasured(node.getBoundingClientRect().width || undefined);
@@ -303,6 +309,22 @@ function ChartLayout({
 	);
 	const facetHeight = panel.height ?? FACET_HEIGHT;
 	const height = facets ? facetHeight : panel.height;
+	// A facet panel's plot, under its labels, turned or level.
+	const facetPlot =
+		facetHeight -
+		MARGIN.top -
+		MARGIN.bottom -
+		(facets &&
+		(type === "column" || type === "stacked-column") &&
+		positions.kind === "groups" &&
+		plotWidth !== undefined
+			? slantedLabelRoom(
+					positions.names,
+					plotWidth + MARGIN.left + MARGIN.right,
+					facetHeight,
+					textWidth,
+				)
+			: 0);
 	// Every panel takes the same ticks, so a panel's own tick count cannot round the
 	// shared range differently.
 	const yTicks = useMemo(() => {
@@ -314,7 +336,7 @@ function ChartLayout({
 					)
 				: undefined;
 		if (!range) return undefined;
-		const plot = facetHeight - MARGIN.top - MARGIN.bottom;
+		const plot = facetPlot;
 		// A bar chart over groups runs its values across the plot, whose width the first
 		// panel reports.
 		const count =
@@ -339,7 +361,7 @@ function ChartLayout({
 		stacked,
 		type,
 		plotWidth,
-		facetHeight,
+		facetPlot,
 		shownCount,
 	]);
 	// Under one axis, bar panels leave the same room for their totals, so a value draws
@@ -438,7 +460,7 @@ function ChartLayout({
 				zeroRows={zeroRows}
 				compact={panel.compactReadout}
 				announce={index === Math.min(announcer, drawn.length - 1)}
-				room={facets ? facetHeight - MARGIN.top - MARGIN.bottom : undefined}
+				room={facets ? facetPlot : undefined}
 			/>
 		);
 		return pie ? (

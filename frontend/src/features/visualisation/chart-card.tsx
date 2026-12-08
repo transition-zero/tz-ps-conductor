@@ -24,7 +24,9 @@ import {
 import { createPortal } from "react-dom";
 import {
 	Chart,
+	type ChartPositions,
 	ChartStoreContext,
+	type ChartType,
 	type ChartWindow,
 	createChartStore,
 	formatWindow,
@@ -32,6 +34,7 @@ import {
 	openingWindow,
 	sameWindow,
 	slantedLabelRoom,
+	textWidthIn,
 	timeQuery,
 } from "@/components/chart";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
@@ -129,6 +132,26 @@ const MOVED = "@max-md:hidden";
 // The overview strip and the gap above it, which Fit height leaves room for on a chart
 // too short to draw it yet.
 const STRIP_ROOM = 42;
+
+// What a column chart's turned labels add under the plot it is drawn with now, at the
+// height a fitted card gives it.
+function turnedLabelRoom(
+	content: HTMLElement,
+	type: ChartType,
+	positions: ChartPositions | undefined,
+) {
+	if (
+		(type !== "column" && type !== "stacked-column") ||
+		positions?.kind !== "groups"
+	)
+		return 0;
+	const panel = content.querySelector<HTMLElement>('[data-slot="chart-panel"]');
+	const width = Number(panel?.dataset.width ?? 0);
+	const textWidth = textWidthIn(panel);
+	const room = (height: number) =>
+		slantedLabelRoom(positions.names, width, height, textWidth);
+	return room(PREFERRED_PLOT + room(Number.POSITIVE_INFINITY));
+}
 
 // The positions over time a request the server refused as too large asked for.
 const refusedPositions = (error: unknown, sent: ValueQuery) =>
@@ -699,15 +722,11 @@ export function ChartCard({
 			if (content === null || header.current === null) return undefined;
 			const chrome =
 				content.offsetHeight - plotNow.current + (stripHidden ? STRIP_ROOM : 0);
-			const labelRoom =
-				(settings.type === "column" || settings.type === "stacked-column") &&
-				positions?.kind === "groups"
-					? slantedLabelRoom(
-							positions.names,
-							content.firstElementChild?.getBoundingClientRect().width ?? 0,
-							PREFERRED_PLOT,
-						)
-					: 0;
+			const labelRoom = turnedLabelRoom(
+				content,
+				settings.type,
+				chart?.props.facets ? undefined : positions,
+			);
 			// The card's border, top and bottom.
 			const wanted =
 				header.current.offsetHeight + chrome + PREFERRED_PLOT + labelRoom + 2;

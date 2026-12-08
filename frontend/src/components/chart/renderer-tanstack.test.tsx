@@ -383,8 +383,9 @@ test("a column chart whose names would overlap turns every one 45° rather than 
 	]);
 	for (const label of labels)
 		expect(label.getAttribute("transform")).toMatch(/^rotate\(-45 /);
-	// The strip holds the longest label, 110px: (110 + 14) × 0.7071 + 10.
-	expect(zeroLine(container) - MARGIN.top).toBeCloseTo(354 - 24 - 98, -1);
+	// The strip holds the longest label, "Run of Ri…ropower" at 104.7px:
+	// (104.7 + 14) × 0.7071 + 10 is 94px.
+	expect(zeroLine(container) - MARGIN.top).toBeCloseTo(354 - 24 - 94, 0);
 });
 
 test("a column chart whose names fit level draws them level, with the plot as before", () => {
@@ -443,23 +444,25 @@ test("a short column chart cuts its turned labels to keep 40% of its height", ()
 
 test("a turned first label is cut to the room left of its bar", () => {
 	// Arrange
-	const long = "Hornsea Project Three Offshore Wind Farm";
+	// A W is 0.9em by the library's estimate, and the ellipsis 1em.
+	const wide = "W".repeat(30);
 
 	// Act
 	const { container } = renderPanel({
 		type: "column",
 		width: 358,
 		height: 354,
-		// Every other label shows here, so the second shown is the third name.
-		...installed([long, "Gas", `${long} B`, ...INSTALLED]),
+		...installed([wide, ...INSTALLED]),
 	});
 
 	// Assert
-	const [first, second] = categoryLabels(container).map(
-		(text) => text.textContent ?? "",
-	);
-	expect(first).toContain("…");
-	expect(first?.length).toBeLessThan(second?.length ?? 0);
+	const first = categoryLabels(container)[0];
+	const text = first?.textContent ?? "";
+	expect(text).toContain("…");
+	const width = ((text.length - 1) * 0.9 + 1) * 10;
+	expect(
+		Number(first?.getAttribute("x")) - width * Math.SQRT1_2,
+	).toBeGreaterThanOrEqual(0);
 });
 
 test("a dense column chart sizes its label strip from every name, shown or not", () => {
@@ -509,7 +512,29 @@ test("a column chart over 100 groups names every third, evenly, from the first t
 	expect(labels.at(-1)?.textContent).toBe("GB99");
 	const xs = labels.map((text) => Number(text.getAttribute("x")));
 	const gaps = xs.slice(1).map((x, index) => x - (xs[index] ?? 0));
-	expect(Math.min(...gaps)).toBeGreaterThanOrEqual((12 + 4) / Math.SQRT1_2);
+	expect(Math.min(...gaps)).toBeGreaterThanOrEqual((14 + 4) / Math.SQRT1_2);
+});
+
+test("a column chart over 99 groups spreads its labels evenly up to the last", () => {
+	// Arrange
+	const names = Array.from({ length: 99 }, (_, index) => `GB${index}`);
+
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 1174,
+		height: 354,
+		...installed(names),
+	});
+
+	// Assert
+	const labels = categoryLabels(container);
+	expect(labels[0]?.textContent).toBe("GB0");
+	expect(labels.at(-1)?.textContent).toBe("GB98");
+	const xs = labels.map((text) => Number(text.getAttribute("x")));
+	const gaps = xs.slice(1).map((x, index) => x - (xs[index] ?? 0));
+	expect(Math.min(...gaps)).toBeGreaterThanOrEqual((14 + 4) / Math.SQRT1_2);
+	expect(Math.max(...gaps) / Math.min(...gaps)).toBeLessThan(1.4);
 });
 
 test("a stacked column chart over a week of hours keeps its last label inside the plot", () => {
