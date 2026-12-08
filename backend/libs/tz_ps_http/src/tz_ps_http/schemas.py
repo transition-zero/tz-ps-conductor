@@ -1038,6 +1038,39 @@ class StoredWorkflowCreate(BaseModel):
     workflow: WorkflowForm
 
 
+class StoredWorkflowSummary(BaseModel):
+    name: str
+    version: StoredWorkflowVersion
+
+
+class StoredWorkflowPage(BaseModel):
+    items: list[StoredWorkflowSummary]
+
+
+class WorkflowCheckRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    workflow: WorkflowForm
+
+
+class WorkflowRefusal(BaseModel):
+    """``step_id`` and ``parameter`` are the place the builder put on the refusal, and are
+    null where it named neither."""
+
+    message: str
+    location: str
+    step_id: str | None
+    parameter: str | None
+
+
+class WorkflowCheck(BaseModel):
+    """One of the two is null: the builder stops at the first refusal, so a document it
+    refuses has no code."""
+
+    code: str | None
+    refusal: WorkflowRefusal | None
+
+
 class StoredWorkflowUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
