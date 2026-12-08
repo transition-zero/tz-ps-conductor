@@ -1,5 +1,7 @@
 # Component grid filters
 
+The decisions this design cites by number are in epic #3304.
+
 ## Goal and scope
 
 On the Components tab grid, a person filters a column from its header and sees what the column holds. A text or reference column shows a checklist of its values with counts. A number column shows a histogram with a range, plus quick chips for Zero, Not zero and Empty. A column that can hold a series filters on Series, Set or Default. Each active filter shows as a chip in the toolbar beside **Changed** and **Only N**. The filters live in the URL. When no row matches, the grid says which filters cause it and offers to clear them.

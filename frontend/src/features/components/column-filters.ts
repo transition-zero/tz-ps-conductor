@@ -32,6 +32,11 @@ export interface FilterColumn {
 	field?: FieldDescription;
 }
 
+/** The columns drawn beside a field, by the field's name, then column id. */
+export type BesideFilterColumns = Readonly<
+	Record<string, Readonly<Record<string, FilterColumn>>>
+>;
+
 const listOf = <T extends string>(
 	value: unknown,
 	allowed?: readonly T[],
@@ -132,7 +137,7 @@ export interface FilterEntry {
 	label: string;
 }
 
-/** A column's entries: every one a row holds or its filter hides. */
+/** A column's entries, in no order: every one a row holds or its filter hides. */
 export function filterEntries(
 	column: FilterColumn,
 	filter: ColumnFilter,
@@ -140,7 +145,7 @@ export function filterEntries(
 ): FilterEntry[] {
 	const found = new Set(hiddenIds(filter));
 	for (const row of rows) found.add(entryId(column.cell(row)));
-	const entries = [...found].map((id): FilterEntry => {
+	return [...found].map((id): FilterEntry => {
 		const cell = cellOf(id);
 		return {
 			id,
@@ -151,15 +156,21 @@ export function filterEntries(
 					: kindLabel(cell.kind),
 		};
 	});
+}
+
+/** Sorts in the order a person reads them: True, the other values, then the kinds. */
+export function inReadingOrder(
+	{ field }: FilterColumn,
+	entries: readonly FilterEntry[],
+): FilterEntry[] {
+	const trueFirst = field !== undefined && isTrueFalse(field);
 	const rank = ({ cell }: FilterEntry) =>
 		cell.kind !== "value"
 			? 2 + CELL_KINDS.indexOf(cell.kind)
-			: column.field !== undefined &&
-					isTrueFalse(column.field) &&
-					cell.value === "true"
+			: trueFirst && cell.value === "true"
 				? 0
 				: 1;
-	return entries.sort(
+	return [...entries].sort(
 		(a, b) =>
 			rank(a) - rank(b) ||
 			a.label.localeCompare(b.label, undefined, { numeric: true }),
@@ -171,6 +182,7 @@ const NAMED = 2;
 
 /** What a chip says of its filter: the values kept or, when those are many, left out. */
 export function filterSummary(
+	column: FilterColumn,
 	entries: readonly FilterEntry[],
 	filter: ColumnFilter,
 ): string {
@@ -178,7 +190,9 @@ export function filterSummary(
 	const kept = entries.filter(({ id }) => !left.has(id));
 	const hidden = entries.filter(({ id }) => left.has(id));
 	const named = (each: readonly FilterEntry[]) =>
-		each.map(({ label }) => label).join(", ");
+		inReadingOrder(column, each)
+			.map(({ label }) => label)
+			.join(", ");
 	if (kept.length > 0 && kept.length <= NAMED) return named(kept);
 	if (hidden.length <= NAMED) {
 		const values = named(hidden);

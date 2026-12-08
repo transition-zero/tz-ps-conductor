@@ -56,6 +56,7 @@ import { ResultsBanner } from "@/features/components/results-banner";
 import {
 	TypeCard,
 	TypeCardHeader,
+	type TypeCardHeaderHandle,
 	TypeCardSkeleton,
 } from "@/features/components/type-card";
 import { TypeList } from "@/features/components/type-list";
@@ -1094,6 +1095,25 @@ export function ComponentsPageCard({
 		if (shownRows === 0) addTrigger.current?.focus();
 		else grid.current?.focus();
 	};
+	const toolbar = useRef<TypeCardHeaderHandle>(null);
+	// The row filter's text when the last chip went and left focus there, until the grid
+	// has rows to take it.
+	const gridAwaits = useRef<string>(undefined);
+	const focusPastChips = () => {
+		if (grid.current?.hasShownRows()) {
+			grid.current.focus();
+			return;
+		}
+		gridAwaits.current = quickFilter;
+		toolbar.current?.focusFilter();
+	};
+	const focusAwaitingGrid = () => {
+		const awaits = gridAwaits.current;
+		if (awaits === undefined || !grid.current?.hasShownRows()) return;
+		gridAwaits.current = undefined;
+		if (awaits === quickFilter && toolbar.current?.filterHasFocus())
+			grid.current.focus();
+	};
 	const requested = useRef(0);
 	const [addingSeries, setAddingSeries] = useState(false);
 	const startSeries = (next: PanelRequest, token: number) => {
@@ -1648,6 +1668,7 @@ export function ComponentsPageCard({
 							onKeyDownCapture={deleteTicked}
 						>
 							<TypeCardHeader
+								ref={toolbar}
 								titleId={title}
 								project={project}
 								name={name}
@@ -1704,7 +1725,7 @@ export function ComponentsPageCard({
 											chips={columnFilters.chips}
 											onRemove={columnFilters.remove}
 											onClear={() => columnFilters.clear()}
-											onEmptied={focusPastPanel}
+											onEmptied={focusPastChips}
 										/>
 									</>
 								}
@@ -1876,7 +1897,10 @@ export function ComponentsPageCard({
 									{...(globals && { nameNote: globals.nameNote })}
 									quickFilter={quickFilter}
 									rowFilter={filtersRows ? rowFilter : undefined}
-									onShownChange={onShownChange}
+									onShownChange={(count, filtered) => {
+										onShownChange(count, filtered);
+										focusAwaitingGrid();
+									}}
 									noRows={
 										addsRows ? undefined : !summary?.description ? null : (
 											<p className="mx-auto max-w-110 px-6 py-14 text-center text-muted-foreground">

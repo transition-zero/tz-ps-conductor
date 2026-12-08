@@ -740,24 +740,79 @@ test("a version whose solve no longer reads as succeeded drops mu, its results a
 	expect(within(cell("gas_cap", "name")).queryByText("Not applied")).toBeNull();
 });
 
+const filteredBinding = () =>
+	`${PAGE}?filter=${encodeURIComponent(JSON.stringify({ "result:binding": { notKind: ["empty"] } }))}`;
+
 test("the address's filter on binding reads a constraint not applied as Empty", async () => {
 	// Arrange
 	solved();
-	const filter = { "result:binding": { notKind: ["empty"] } };
 
 	// Act
-	await renderWithRouter({
-		initialLocation: `${PAGE}?filter=${encodeURIComponent(JSON.stringify(filter))}`,
-	});
+	await renderWithRouter({ initialLocation: filteredBinding() });
 
 	// Assert
-	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("gas_cap", "name"))).toBeNull(),
-	);
-	expect(
-		await screen.findByTestId(gridTestId.cell("co2_limit", "name")),
-	).toBeVisible();
+	await waitFor(() => {
+		expect(cell("co2_limit", "name")).toBeVisible();
+		expect(screen.queryByTestId(gridTestId.cell("gas_cap", "name"))).toBeNull();
+	});
 	expect(
 		screen.getByRole("button", { name: /^Remove the binding/ }),
 	).toBeVisible();
 });
+
+test("the address's filter on binding is dropped from a version with no solve", async () => {
+	// Arrange
+	arrange({
+		fields: { global_constraints: FIELDS },
+		rows: { global_constraints: ROWS },
+	});
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: filteredBinding(),
+	});
+
+	// Assert
+	await waitFor(() => {
+		expect(cell("co2_limit", "name")).toBeVisible();
+		expect(cell("gas_cap", "name")).toBeVisible();
+	});
+	expect(router.history.location.search).toBe("");
+});
+
+test.each([
+	["shown", showMu],
+	["hidden by the view", hideMu],
+])(
+	"the address's filter on binding, with mu %s, is kept while the results are read",
+	async (_, choose) => {
+		// Arrange
+		solved();
+		choose();
+		let answer = () => {};
+		const held = new Promise<void>((resolve) => {
+			answer = resolve;
+		});
+		server.use(
+			getGetNetworkResultsMockHandler(async () => {
+				await held;
+				return results([APPLIED, NOT_APPLIED]);
+			}),
+		);
+		const path = filteredBinding();
+		const { router } = await renderWithRouter({ initialLocation: path });
+		await screen.findByRole("button", { name: /^Remove the binding/ });
+
+		// Act
+		answer();
+
+		// Assert
+		await waitFor(() => {
+			expect(cell("co2_limit", "name")).toBeVisible();
+			expect(
+				screen.queryByTestId(gridTestId.cell("gas_cap", "name")),
+			).toBeNull();
+		});
+		expect(router.history.location.href).toBe(path);
+	},
+);

@@ -2,6 +2,7 @@ import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo, useRef } from "react";
 import {
+	type BesideFilterColumns,
 	type ColumnFilters,
 	type FilterColumn,
 	fieldFilterColumn,
@@ -32,8 +33,8 @@ export interface ColumnFiltersSource {
 	rows: readonly DraftRow[];
 	series: TypeSeries;
 	outputs: OutputValues;
-	// The text columns drawn beside a field, by column id.
-	beside: Readonly<Record<string, FilterColumn>> | undefined;
+	// Each exists only while `fields` holds the field it is beside.
+	beside: BesideFilterColumns | undefined;
 }
 
 /**
@@ -63,7 +64,7 @@ export function useColumnFilters({
 					.map(
 						(field) => [field.name, fieldFilterColumn(field, series)] as const,
 					),
-				...Object.entries(beside ?? {}),
+				...fields.flatMap(({ name }) => Object.entries(beside?.[name] ?? {})),
 			]),
 		[fields, series, beside],
 	);
@@ -117,6 +118,7 @@ export function useColumnFilters({
 								key,
 								label: column.label,
 								text: filterSummary(
+									column,
 									filterEntries(column, filter, rows),
 									filter,
 								),

@@ -3,8 +3,10 @@ import type { ComponentTypeSummary } from "@tz-ps-conductor/sdk/generated/model"
 import {
 	type ComponentProps,
 	type ReactNode,
+	type Ref,
 	useContext,
 	useEffect,
+	useImperativeHandle,
 	useRef,
 	useState,
 } from "react";
@@ -25,7 +27,14 @@ export function TypeCard({ className, ...props }: ComponentProps<typeof Card>) {
 	);
 }
 
+export interface TypeCardHeaderHandle {
+	// The row filter, or the button that opens it where the bar has folded it away.
+	focusFilter: () => void;
+	filterHasFocus: () => boolean;
+}
+
 export interface TypeCardHeaderProps {
+	ref?: Ref<TypeCardHeaderHandle>;
 	titleId: string;
 	project: string;
 	name: string;
@@ -44,6 +53,7 @@ export interface TypeCardHeaderProps {
 }
 
 export function TypeCardHeader({
+	ref,
 	titleId,
 	project,
 	name,
@@ -61,6 +71,20 @@ export function TypeCardHeader({
 	const container = useContext(PopupContainer);
 	const toolbar = useRef<HTMLDivElement>(null);
 	const searchButton = useRef<HTMLButtonElement>(null);
+	const inlineFilter = useRef<HTMLInputElement>(null);
+	useImperativeHandle(ref, () => {
+		const hasFocus = (element: HTMLElement | null) =>
+			element !== null && element === document.activeElement;
+		return {
+			focusFilter: () => {
+				// Does nothing on an input the fold hides.
+				inlineFilter.current?.focus();
+				if (!hasFocus(inlineFilter.current)) searchButton.current?.focus();
+			},
+			filterHasFocus: () =>
+				hasFocus(inlineFilter.current) || hasFocus(searchButton.current),
+		};
+	}, []);
 	const [searchOpen, setSearchOpen] = useState(false);
 	// A toolbar that widens past the fold shows the inline filter and hides the
 	// pop-out's button, which would leave the pop-out hanging from nothing.
@@ -82,6 +106,7 @@ export function TypeCardHeader({
 				<SearchIcon />
 			</InputGroupAddon>
 			<InputGroupInput
+				ref={autoFocus ? undefined : inlineFilter}
 				type="search"
 				autoFocus={autoFocus}
 				value={quickFilter}
