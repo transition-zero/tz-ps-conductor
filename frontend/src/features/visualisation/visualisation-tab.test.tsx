@@ -261,6 +261,7 @@ const NO_MEASURES: Capabilities = {
 		detail: "",
 		formats: [],
 	},
+	workflow_runs: { is_available: true, reason: "configured", detail: "" },
 	mcp_server: { is_available: false, reason: "configured", detail: "" },
 };
 
@@ -1765,7 +1766,7 @@ test("a card whose answer is cached still draws nothing until it nears the viewp
 	).toBeNull();
 });
 
-test("at most two chart requests run at once, in list order", async () => {
+test("each card sends its own request, all five at once, in list order", async () => {
 	// Arrange
 	const releases: (() => void)[] = [];
 	respond = async (body) => {
@@ -1777,16 +1778,18 @@ test("at most two chart requests run at once, in list order", async () => {
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	await waitFor(() => expect(bodies).toHaveLength(2));
-	await delay(50);
+	await waitFor(() => expect(bodies).toHaveLength(5));
 	expect(bodies.map(({ body }) => body.group_by)).toEqual([
 		["carrier"],
 		["bus", "carrier"],
+		["carrier"],
+		["carrier"],
+		["time", "carrier"],
 	]);
-	await act(async () => releases.shift()?.());
-	await waitFor(() => expect(bodies).toHaveLength(3));
 	for (const release of releases) release();
-	await waitFor(() => expect(bodies).toHaveLength(5));
+	await within(await card("Capital cost by carrier")).findByRole("img", {
+		name: "Capital cost by carrier",
+	});
 });
 
 test("a card sends the filter its applied rows describe, for its type, and says it in its title and caption", async () => {
@@ -2700,6 +2703,87 @@ test("Escape from a metric's formula gives the focus back to Value", async () =>
 	await waitFor(() =>
 		expect(within(panel).getByLabelText("Value")).toHaveFocus(),
 	);
+});
+
+test("a metric's written formula opens again from Edit formula, holding its text", async () => {
+	// Arrange
+	const panel = await writeMetricFormula();
+	await userEvent.type(
+		await within(panel).findByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom * 2",
+	);
+	const apply = within(panel).getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+	await waitFor(() =>
+		expect(within(panel).getByLabelText("Value")).toHaveTextContent("· MW"),
+	);
+
+	// Act
+	await userEvent.click(
+		await within(panel).findByRole("button", { name: "Edit formula" }),
+	);
+
+	// Assert
+	expect(
+		await within(panel).findByRole("textbox", { name: "Expression" }),
+	).toHaveValue("Generator.p_nom * 2");
+});
+
+test("renaming a metric's statistic makes it the card's own formula, keeping its unit and its trend", async () => {
+	// Arrange
+	const expression = "Generator.p_nom * 2";
+	serve([
+		{
+			...FILTERED_METRIC,
+			trend: true,
+			source: {
+				...FILTERED_METRIC.source,
+				value: {
+					id: "statistic:doubled",
+					name: expression,
+					expression,
+					unit: "%",
+				},
+			},
+		} as Card,
+	]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("figure", { name: "Capacity" });
+	await userEvent.click(
+		screen.getByRole("button", { name: "Capacity actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Customise" }),
+	);
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit formula" }),
+	);
+	await userEvent.type(
+		await within(panel).findByRole("textbox", { name: "Name" }),
+		"Doubled",
+	);
+
+	// Act
+	const apply = within(panel).getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Assert
+	await pastSavePause();
+	expect(savedCard("capacity")).toMatchObject({
+		trend: true,
+		source: {
+			value: {
+				id: `formula:${expression}`,
+				name: "Doubled",
+				expression,
+				unit: "%",
+			},
+		},
+	});
 });
 
 test("the Objective figure no longer sits above the cards, and the badges still do", async () => {
@@ -4446,6 +4530,58 @@ test("Download SVG saves the chart drawn light, under its title and a subtitle o
 	expect(root.querySelectorAll(":scope > svg.ts-chart")).toHaveLength(1);
 	expect(document.querySelector(".light[inert]")).toBeNull();
 });
+
+test("Download SVG of a treemap holds its tiles and their labels", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity", { type: "treemap" })]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("p_nom by carrier");
+	await within(chart).findByRole("img", {
+		name: "p_nom by carrier",
+	});
+
+	// Act
+	await exportAs(chart, "Download SVG");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const root = new DOMParser().parseFromString(
+		(await downloads[0]?.text) ?? "",
+		"image/svg+xml",
+	).documentElement;
+	const texts = [...root.querySelectorAll(":scope > svg > text")].map(
+		(text) => text.textContent,
+	);
+	expect(texts).toEqual([
+		"p_nom by carrier",
+		"Generators · Sum of p_nom by carrier",
+		"carrier a",
+		"100%",
+	]);
+	expect(root.querySelectorAll("svg.ts-chart rect")).toHaveLength(1);
+});
+
+test.each(["pie", "treemap"] as const)(
+	"Download CSV of a %s gives the same rows",
+	async (type) => {
+		// Arrange
+		serve([presetCard("installed-capacity", { type })]);
+		await renderWithRouter({ initialLocation: PAGE });
+		const chart = await card("p_nom by carrier");
+		await within(chart).findByRole("img", {
+			name: "p_nom by carrier",
+		});
+
+		// Act
+		await exportAs(chart, "Download CSV");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(await downloads[0]?.text).toBe(
+			"carrier,Sum p_nom MW\r\ncarrier a,10",
+		);
+	},
+);
 
 test("Download SVG of a chart over time names its date range on a line of its own", async () => {
 	// Arrange

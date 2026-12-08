@@ -17,7 +17,9 @@ from tz_ps_http.mcp import McpSettings, build_mcp_server
 from tz_ps_http.mcp.chart_tools import CHART_VIEW_URI
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
 
-from tz_ps_conductor import Network, Project
+from tz_ps_conductor import Network, Project, dependencies
+from tz_ps_conductor.dependencies import get_read_limits
+from tz_ps_conductor.read_limits import ReadBudget
 
 CallTool = Callable[..., CallToolResult]
 _NETWORK = {"project": "aus", "network": "grid"}
@@ -93,6 +95,34 @@ def test_an_input_is_grouped_by_the_first_key(call_tool: CallTool) -> None:
     assert _find_group_values(chart["values"]) == {"gas": 200.0, "solar": 0.0, "wind": 0.0}
     assert chart["bucket_labels"] is None
     assert chart["notes"] == []
+
+
+class _RecordedBudget(ReadBudget):
+    def __init__(self, total_bytes: int) -> None:
+        super().__init__(total_bytes)
+        self.reserved: list[int] = []
+
+    async def run_read[T](self, size_bytes: int, read: Callable[[], T]) -> T:
+        self.reserved.append(size_bytes)
+        return await super().run_read(size_bytes, read)
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_chart_reserves_its_read_from_the_read_budget_as_a_value_query_does(
+    call_tool: CallTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    limits = get_read_limits()
+    budget = _RecordedBudget(limits.budget_bytes)
+    monkeypatch.setattr(dependencies, "_read_budget", budget)
+    arguments = {"expression": "Generator.p_nom", "chart_type": "column", "group_by": ["carrier"]}
+
+    # Act
+    chart = _content(call_tool("show_chart", {**_NETWORK, **arguments}))
+
+    # Assert
+    carriers = len(chart["values"]["keys"][0]["values"])
+    assert budget.reserved == [limits.calculate_reservation_bytes(carriers)]
 
 
 @pytest.mark.usefixtures("three_node")
@@ -285,12 +315,13 @@ def test_the_values_are_what_the_rest_api_answers_for_the_same_query(
 
 
 @pytest.mark.usefixtures("three_node")
+@pytest.mark.parametrize("chart_type", ["pie", "treemap"])
 @pytest.mark.parametrize("group_by", [[], ["carrier", "bus"], ["time"]])
-def test_a_pie_without_exactly_one_key_that_is_not_time_is_refused(
-    call_tool: CallTool, group_by: list[str]
+def test_a_share_chart_without_exactly_one_key_that_is_not_time_is_refused(
+    call_tool: CallTool, chart_type: str, group_by: list[str]
 ) -> None:
     # Arrange
-    arguments = {**_NETWORK, "expression": "Generator.p_nom", "chart_type": "pie"}
+    arguments = {**_NETWORK, "expression": "Generator.p_nom", "chart_type": chart_type}
 
     # Act
     result = call_tool("show_chart", {**arguments, "group_by": group_by})
@@ -298,7 +329,7 @@ def test_a_pie_without_exactly_one_key_that_is_not_time_is_refused(
 
     # Assert
     assert result.is_error
-    assert "a pie draws one slice for each group of one key" in _text(result)
+    assert f"a {chart_type} draws one part for each group of one key" in _text(result)
     assert _find_group_values(by_carrier["values"]) == {"gas": 200.0, "solar": 0.0, "wind": 0.0}
 
 

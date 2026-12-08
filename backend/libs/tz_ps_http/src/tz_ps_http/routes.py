@@ -17,13 +17,12 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractContextManager, ExitStack, contextmanager
-from dataclasses import asdict
 from functools import partial
 from operator import attrgetter
-from threading import Lock
 from typing import Annotated, Any, Final, NamedTuple, TypeVar, override
 from urllib.parse import quote
 
+import anyio
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
 from fastapi import Body as RequestBody
 from fastapi.exceptions import RequestValidationError
@@ -190,9 +189,12 @@ from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     build_capabilities,
     build_network_exports,
-    get_evaluation_lock,
     get_export_executor,
     get_object_store,
+    get_parsed_networks,
+    get_planned_reads,
+    get_read_budget,
+    get_read_limits,
     get_workflow_run_store,
     read_takeover_seconds,
 )
@@ -204,11 +206,15 @@ from tz_ps_conductor.errors import (
 from tz_ps_conductor.expression_checks import validate_constraints
 from tz_ps_conductor.measures_backfill import read_measure_status
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
+from tz_ps_conductor.parsed_networks import ParsedNetworks
+from tz_ps_conductor.planned_reads import PlannedReads
 from tz_ps_conductor.project import run_in_project
+from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_read import NetworkSeriesRead
 from tz_ps_conductor.update_check import UpdatesConfig, find_newer_release
+from tz_ps_conductor.value_queries import PlannedRead, PlannedValues
 from tz_ps_conductor.version_comparison import (
     ComparedComponent,
     ComparedSeries,
@@ -235,6 +241,7 @@ from tz_ps_http.derived_value_results import (
     build_derived_value_results,
     build_expression_preview,
 )
+from tz_ps_http.disconnects import CLIENT_CLOSED_REQUEST, run_until_disconnected
 from tz_ps_http.errors import (
     BatchRefusedError,
     ComponentNameReservedError,
@@ -254,6 +261,7 @@ from tz_ps_http.framework_bodies import (
     build_solve_option,
     build_standard_type_page,
 )
+from tz_ps_http.grouped_values_json import serialize_grouped_values
 from tz_ps_http.measures import (
     build_run_measures,
     build_run_values_query,
@@ -355,12 +363,17 @@ SeriesStagingSpaceDep = Annotated[SeriesStagingSpace, Depends(get_series_staging
 def build_projects_dependency(
     warehouse: WarehouseDep,
     staging_space: SeriesStagingSpaceDep,
-    evaluation_lock: Annotated[Lock, Depends(get_evaluation_lock)],
+    parsed_networks: Annotated[ParsedNetworks, Depends(get_parsed_networks)],
+    planned_reads: Annotated[PlannedReads[PlannedRead], Depends(get_planned_reads)],
+    read_limits: Annotated[ReadLimits, Depends(get_read_limits)],
 ) -> ProjectFactory:
-    return Project.build_factory(warehouse, staging_space, evaluation_lock)
+    return Project.build_factory(
+        warehouse, staging_space, parsed_networks, planned_reads, read_limits
+    )
 
 
 ProjectsDep = Annotated[ProjectFactory, Depends(build_projects_dependency)]
+ReadBudgetDep = Annotated[ReadBudget, Depends(get_read_budget)]
 ImportStoreDep = Annotated[ImportStore, Depends(get_import_store_dependency)]
 ImportStagingSpaceDep = Annotated[ImportStagingSpace, Depends(get_import_staging_space_dependency)]
 ImportExecutorDep = Annotated[ImportExecutor, Depends(get_import_executor_dependency)]
@@ -1065,7 +1078,7 @@ def check_network_derived_values(
     "/projects/{project}/networks/{name}/expressions:preview",
     operation_id="preview_network_expression",
     response_model=schemas.ExpressionPreview,
-    responses=schemas.build_problem_responses(404, 409, 422),
+    responses=schemas.build_problem_responses(404, 409, 422, 500),
     tags=["networks"],
     description=(
         "What the first reference in `reference` reads on the network, as an editor shows "
@@ -1115,7 +1128,7 @@ def _build_draft_network(
     "/projects/{project}/networks/{name}/values:query",
     operation_id="query_network_values",
     response_model=schemas.GroupedValues,
-    responses=schemas.build_problem_responses(404, 409, 422, 501),
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 501),
     tags=["networks"],
     description=(
         "Works `expression` out on the version, combines the components of each group inside "
@@ -1126,16 +1139,43 @@ def _build_draft_network(
         "nothing."
     ),
 )
-def query_network_values(
+async def query_network_values(
     project: ProjectSegment,
     name: NetworkNameSegment,
     body: schemas.ValueQuery,
     projects: ProjectsDep,
-    response: Response,
+    read_budget: ReadBudgetDep,
+    request: Request,
     version: VersionQuery = None,
-) -> schemas.GroupedValues:
+) -> Response:
+    query = _build_value_query(body)
+
+    def read_plan() -> tuple[Project, PlannedValues]:
+        owner = projects.get(project)
+        return owner, owner.read_value_plan(name, query, version_id=version)
+
+    owner, planned = await anyio.to_thread.run_sync(read_plan)
+
+    def read_and_write() -> tuple[bytes, str]:
+        # Under the read's bytes, because the JSON holds every number again.
+        grouped = owner.read_planned_values(planned)
+        return serialize_grouped_values(grouped), grouped.version_id
+
+    # Async, so a read waits for its bytes holding no thread; a sync route would hold one.
+    answered = await run_until_disconnected(
+        request, lambda: read_budget.run_read(planned.reservation_bytes, read_and_write)
+    )
+    if answered is None:
+        return Response(status_code=CLIENT_CLOSED_REQUEST)
+    written_body, version_id = answered
+    written = Response(written_body, media_type="application/json")
+    _set_etag(written, version_id)
+    return written
+
+
+def _build_value_query(body: schemas.ValueQuery) -> ValueQuery:
     window = body.time or schemas.TimeWindow()
-    query = ValueQuery(
+    return ValueQuery(
         expression=body.expression,
         group_by=tuple(body.group_by),
         aggregate=body.aggregate,
@@ -1157,9 +1197,6 @@ def query_network_values(
         page_conditions=_build_filter_conditions(body.page_conditions),
         expressions=tuple(body.expressions or ()),
     )
-    grouped = projects.get(project).read_grouped_values(name, query, version_id=version)
-    _set_etag(response, grouped.version_id)
-    return schemas.GroupedValues.model_validate(asdict(grouped))
 
 
 def _build_filter_conditions(
@@ -3802,7 +3839,7 @@ def get_network_output_series_item(
     "/projects/{project}/networks/{name}/results/derived-values",
     operation_id="get_network_derived_value_results",
     response_model=schemas.DerivedValueResults,
-    responses=schemas.build_problem_responses(404, 409),
+    responses=schemas.build_problem_responses(404, 409, 500),
     tags=["networks"],
     description=(
         "The version's own derived values, worked out from the results of the solve "
@@ -4916,7 +4953,7 @@ def _read_run_measures(
     "/runs/{id}/derived-values",
     operation_id="get_run_derived_values",
     response_model=schemas.DerivedValueResults,
-    responses=schemas.build_problem_responses(404, 409),
+    responses=schemas.build_problem_responses(404, 409, 500),
     tags=["runs"],
     description=(
         "The network's current derived values, worked out from the results of the run, "
@@ -4937,7 +4974,7 @@ def get_run_derived_values(
     "/runs/{id}/derived-values:calculate",
     operation_id="calculate_run_derived_values",
     response_model=schemas.DerivedValueResults,
-    responses=schemas.build_problem_responses(404, 409, 422),
+    responses=schemas.build_problem_responses(404, 409, 422, 500),
     tags=["runs"],
     description=(
         "The derived values sent, worked out from the results of the run as "
@@ -4989,7 +5026,7 @@ def _calculate_run_derived_values(
     "/runs:compare",
     operation_id="compare_runs",
     response_model=schemas.RunComparison,
-    responses=schemas.build_problem_responses(404, 409, 422, 501),
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 501),
     tags=["runs"],
     description=(
         "Reads each run's measures as `POST /runs/{id}/measures:query` does and its "

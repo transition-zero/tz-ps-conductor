@@ -32,6 +32,7 @@ import {
 	type ChartProps,
 	type ChartWindow,
 	entryColours,
+	PART_OF_WHOLE,
 	type Resolution,
 	STACKED,
 } from "@/components/chart";
@@ -320,7 +321,8 @@ const BARS = new Set<ChartSettings["type"]>([
 
 /**
  * The route's answer as the chart system's props: the only place that knows which key
- * is the x axis, which the colour and which the panel. A pie's slices are its x axis.
+ * is the x axis, which the colour and which the panel. A pie's slices, or a treemap's
+ * tiles, are its x axis.
  */
 export function chartView(
 	i18n: I18n,
@@ -375,7 +377,7 @@ export function chartView(
 				drawn(series.negative?.[index]);
 		});
 
-	if (settings.type === "pie" && along) {
+	if (PART_OF_WHOLE.has(settings.type) && along) {
 		const labels = labelsOf(along);
 		const colours = coloursOf(along);
 		const values = numbers(answer.series[0]?.values ?? [], labels.length);
@@ -600,6 +602,12 @@ function readsKnown(
 
 /** Whether a formula was written in the formula panel rather than picked from a list. */
 export const authored = (formula: Formula) => formula.id.startsWith("formula:");
+
+/** The statistic picked, unless it was edited since the card saved it: the card's own formula is then the one to read. */
+export const currentChoice = (
+	picked: ValueChoice | undefined,
+	value: Formula | null,
+) => (picked?.formula.expression === value?.expression ? picked : undefined);
 
 /** A formula written in the formula panel, named by its text where it is given no name. */
 export function writtenFormula(

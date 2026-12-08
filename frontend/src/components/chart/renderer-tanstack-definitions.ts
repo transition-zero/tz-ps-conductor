@@ -22,12 +22,14 @@ import {
 	cursorHost,
 } from "@tanstack/charts/cursor";
 import { focusGroupX, focusGroupY } from "@tanstack/charts/focus";
+import { treemap } from "@tanstack/charts/hierarchy/treemap";
 import { pie, polar, radialArc } from "@tanstack/charts/polar";
 import { scaleBand } from "@tanstack/charts/scales/band";
 import { scaleLinear } from "@tanstack/charts/scales/linear";
 import { scalePoint } from "@tanstack/charts/scales/point";
 import { m4Positions, seriesValues } from "@/components/chart/m4";
 import { finiteSum } from "@/components/chart/range";
+import { entryId } from "@/components/chart/store";
 import type { ChartEntry } from "@/components/chart/types";
 
 export interface PanelInput {
@@ -83,7 +85,7 @@ const ISOLATED_BAND_WIDTH = 2;
 const DASH = "3 3";
 const DASHED_WIDTH = 1.5;
 const MAX_DOTS = 48;
-const DIMMED_OPACITY = 0.35;
+export const DIMMED_OPACITY = 0.35;
 /** Above this many bars, a column chart paints its bars on a canvas; its axes stay SVG. */
 export const CANVAS_BARS = 5000;
 
@@ -774,18 +776,26 @@ export function stackedLineDefinition(input: PanelInput) {
 	});
 }
 
-export function pieTotals({ entries }: PanelInput) {
+export function shareTotals({ entries }: PanelInput) {
+	const seen = new Map<string, number>();
 	return entries
-		.map((entry, index) => ({
-			entry: index,
-			colour: entry.colour,
-			value: Math.max(0, finiteSum(entry.values) + finiteSum(entry.negative)),
-		}))
+		.map((entry, index) => {
+			const id = entryId(entry);
+			const repeat = seen.get(id) ?? 0;
+			seen.set(id, repeat + 1);
+			return {
+				entry: index,
+				// A treemap path segment: never empty, free of its delimiter, unique when labels repeat.
+				key: `${encodeURIComponent(id)}~${repeat}`,
+				colour: entry.colour,
+				value: Math.max(0, finiteSum(entry.values) + finiteSum(entry.negative)),
+			};
+		})
 		.filter((slice) => slice.value > 0);
 }
 
 export function pieDefinition(input: PanelInput) {
-	const slices = pie(pieTotals(input), {
+	const slices = pie(shareTotals(input), {
 		value: "value",
 		orderBy: "value",
 		order: "descending",
@@ -804,6 +814,31 @@ export function pieDefinition(input: PanelInput) {
 				scales: { angle: null, radius: null },
 			}),
 		],
+		scales: { x: null, y: null },
+		guides: false,
+		focusRing: false,
+	});
+}
+
+export function treemapDefinition(input: PanelInput) {
+	const tiles = shareTotals(input).sort((a, b) => b.value - a.value);
+	return defineChart({
+		// The library throws on a treemap of no tiles, as when every entry is hidden.
+		marks:
+			tiles.length > 0
+				? [
+						// Keyed by the entry, so focus stays on its tile when others come or go.
+						treemap(tiles, {
+							path: (tile) => `all/${tile.key}`,
+							value: "value",
+							fill: (node) => node.data?.colour ?? "",
+							// The library's inset: wider gaps paint a small share's narrow tile empty.
+							inset: 0.75,
+							radius: 3,
+							states: DIMMED,
+						}),
+					]
+				: [],
 		scales: { x: null, y: null },
 		guides: false,
 		focusRing: false,

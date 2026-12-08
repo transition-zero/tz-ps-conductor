@@ -176,6 +176,17 @@ test("a map card naming a view this build does not know reads as one that cannot
 	expect(read.kind).toBe("unreadable");
 });
 
+test("a treemap card reads back as a treemap", () => {
+	// Arrange
+	const card = presetCard("generation-share", { type: "treemap" });
+
+	// Act
+	const read = readPanel(writePanel(card));
+
+	// Assert
+	expect(read).toEqual(card);
+});
+
 test("a cell off the grid reads as none", () => {
 	// Arrange
 	const [card] = CARDS;

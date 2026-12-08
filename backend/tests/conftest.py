@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import pytest
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig, WarehouseKind, build_run_store
 from tz_ps_models import Framework, NetworkModel
+from tz_ps_workflow._engine import start_runs_in_this_process
 
 from tests.acceptance.support.server import ConductorServer, start_server
 from tests.support.expected_failures import (
@@ -221,6 +222,10 @@ def isolated_dependencies(
     if default_storage:
         monkeypatch.setenv(ENV_VAR, json.dumps({"storage": default_storage}))
     clear_dependencies()
+    # The clear stops the workflow runs of this process, and a stop refuses every later run
+    # until a start, so a test that builds the engine itself needs this to run as a fresh
+    # process does.
+    start_runs_in_this_process()
 
 
 @pytest.fixture(autouse=True)
