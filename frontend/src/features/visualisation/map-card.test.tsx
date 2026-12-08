@@ -289,6 +289,31 @@ test("power flow reads loading and flow for lines and links, each once for the w
 		expect(inWindow(expression)).toHaveLength(1);
 });
 
+test("power flow on a network of links only reads no line", async () => {
+	// Arrange
+	server.use(
+		...mapHandlers(
+			networkMap({
+				buses: [
+					{ name: "a", x: 1, y: 50 },
+					{ name: "c", x: 5, y: 50 },
+				],
+				links: [{ name: "dc", bus0: "a", bus1: "c", p_nom: 50 }],
+			}),
+		),
+	);
+
+	// Act
+	show(map({ branches: { view: "power-flow" } }));
+
+	// Assert
+	await screen.findByRole("button", { name: "Play" });
+	expect(inWindow(LINK_LOADING)).toHaveLength(1);
+	expect(
+		bodies.filter(({ expression }) => expression?.includes("Line.")),
+	).toEqual([]);
+});
+
 test("a view that plays shows the timeline at the window's first step, paused", async () => {
 	// Act
 	show(map({ branches: { view: "power-flow" } }));

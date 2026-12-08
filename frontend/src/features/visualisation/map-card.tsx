@@ -229,6 +229,13 @@ export function MapCard({
 			? only
 			: undefined;
 	};
+	const typeToken = (type: string) =>
+		catalogue.framework.find(({ component_type }) => component_type === type)
+			?.url_token ?? "";
+	// Counted unfiltered from the map's own data, so reads wait for it.
+	const mapCounts = drawnNetwork?.counts as Record<string, number> | undefined;
+	const series = (read: MapRead) =>
+		mapCounts?.[read.by === "bus" ? "buses" : typeToken(read.type)] ?? 0;
 	const marginalUnit =
 		catalogue.descriptions
 			.find(({ component_type }) => component_type === "Bus")
@@ -244,7 +251,11 @@ export function MapCard({
 								? marginalUnit
 								: answered
 							: (value.formula.unit ?? answered),
-					reads: layerReads(layer, value, card.buses, varies, typeOf),
+					// The server refuses a formula over a type the network holds none of, as
+					// Line on a network of links only.
+					reads: layerReads(layer, value, card.buses, varies, typeOf).filter(
+						(read) => mapCounts === undefined || series(read) > 0,
+					),
 					results:
 						"view" in value
 							? !MAP_VIEWS[value.view].input
@@ -254,13 +265,6 @@ export function MapCard({
 		branches: reads("branches", card.branches),
 		buses: reads("buses", card.buses?.value ?? null),
 	};
-	const typeToken = (type: string) =>
-		catalogue.framework.find(({ component_type }) => component_type === type)
-			?.url_token ?? "";
-	// Counted unfiltered from the map's own data, so reads wait for it.
-	const mapCounts = drawnNetwork?.counts as Record<string, number> | undefined;
-	const series = (read: MapRead) =>
-		mapCounts?.[read.by === "bus" ? "buses" : typeToken(read.type)] ?? 0;
 	const [strip, setStrip] = useState<HTMLDivElement | null>(null);
 	const loaded = useMapReads({
 		network,
