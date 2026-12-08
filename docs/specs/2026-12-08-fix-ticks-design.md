@@ -122,13 +122,16 @@ This reverses "Each method is its own run" in
   - a capacity's bound held on its Node or the Global counts, so Operate's check sees a
     fix written there.
 - `tz_ps_solver_calliope`:
-  - the fix taking this plan's optima as solved, before Calliope's zero threshold, and
-    leaving out a bound the version already holds at the optimum, so a plan on fixed
-    capacities records no fix;
+  - the fix taking this plan's optima as solved, before Calliope's zero threshold;
+  - one value for each capacity, its minimum and maximum alike: a bound the version holds
+    within rounding of the optimum, else the optimum, and the largest of those one bound
+    must hold; a bound already taking that value, its default included, is left out, so a
+    plan on fixed capacities records no fix, in the tick and the fix method alike;
   - each bound written at the level the network holds it: on the Global or a Node when
     one value there holds every optimum beneath it, each Node spelt as it holds the bound,
     or by its own optima where it holds none;
-  - optima equal but for a solver's rounding counted as one, bounded at the largest;
+  - rounding is 1e-6 relative or 1e-6 absolute, and a group one bound holds is judged
+    once on its least and greatest values;
   - a capacity it cannot bound becomes the warning, with no bound written: a bound held on
     the Global or a Node that one value cannot hold, a transmission tech whose optima
     differ by node (a Tech input may not name `nodes`), and a tech bought in integer units,

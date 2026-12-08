@@ -44,6 +44,13 @@ class SharedInputs:
     at_global: tuple[HeldInput, ...] = ()
     at_nodes: Mapping[str, tuple[HeldInput, ...]] = field(default_factory=dict)
 
+    def read_value(self, node: str | None, family: str, labels: _Labels) -> Any:
+        """The value held on ``node``'s Node, or on the Global for no node, else the
+        default."""
+        inputs = self.at_global if node is None else self.at_nodes.get(node, ())
+        found = find_held_value((inputs,), family, labels)
+        return _read_default(family) if found is None else found
+
     def find_level(self, family: str) -> str | None:
         """``GLOBAL`` or ``NODE`` when one holds ``family``; the rules hold a family at one
         level."""

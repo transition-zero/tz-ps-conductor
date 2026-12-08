@@ -193,14 +193,15 @@ def _run_capacity_fix(
     cannot bound keeps the plan's results and fixes nothing."""
     _write_log(request, "Fixing each capacity at the optimum the plan found")
     try:
-        bounds = build_fixed_bounds(model, optima, is_changed_only=True)
+        bounds = build_fixed_bounds(model, optima)
     except UnfixableCapacitiesError as refused:
         _write_log(request, f"Fixed no capacity: {refused}")
         return _FixedCapacities(metadata={CAPACITIES_NOT_FIXED: str(refused)})
     if not bounds:
         _write_log(request, "Fixed no capacity: each was already bounded at its optimum")
         return _FixedCapacities()
-    _write_log(request, f"Wrote {len(bounds)} capacity bounds")
+    noun = "bound" if len(bounds) == 1 else "bounds"
+    _write_log(request, f"Wrote {len(bounds)} capacity {noun}")
     return _FixedCapacities(
         tuple(bounds), {build_fix_applied_key(FIX_OPTIMAL_CAPACITIES): "capacities"}
     )

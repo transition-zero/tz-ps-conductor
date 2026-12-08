@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 import pytest
+from tz_ps_calliope.capacities import is_every_capacity_fixed
 from tz_ps_calliope.run_warnings import CAPACITIES_NOT_FIXED
 from tz_ps_models import (
     OBJECTIVE,
@@ -578,7 +579,7 @@ def test_a_ticked_plan_whose_maximum_already_holds_the_optimum_writes_the_minimu
     # Assert
     document = _read_topology(written)
     bounds = _list_bounds(document)
-    assert bounds[("TechNode", "ccgt@region1", "flow_cap_min")] == pytest.approx(20.0)
+    assert bounds[("TechNode", "ccgt@region1", "flow_cap_min")] == 20.0
     assert ("TechNode", "ccgt@region1", "flow_cap_max") not in bounds
     assert document["metadata"][build_fix_applied_key(FIX_CAPACITIES)] == "capacities"
 
@@ -639,8 +640,34 @@ def test_a_capacity_per_unit_held_on_another_node_leaves_a_tech_fixable(
     }
 
 
-def _build_tiny_plan(*, demand: list[float], ccgt: dict[str, Any] | None = None) -> NetworkModel:
-    """A gas plant whose capacity costs, serving one demand at one node."""
+def _build_tiny_plan(
+    *,
+    demand: list[float],
+    ccgt: dict[str, Any] | None = None,
+    demand_bounds: dict[str, Any] | None = None,
+    spare: dict[str, Any] | None = None,
+) -> NetworkModel:
+    """A gas plant whose capacity costs, serving one demand at one node, and with ``spare``
+    a second plant held to it."""
+    spares: list[dict[str, Any]] = (
+        []
+        if spare is None
+        else [
+            {
+                "component_type": "Tech",
+                "name": "spare",
+                "base_tech": "supply",
+                "carrier_out[carriers=power]": True,
+            },
+            {
+                "component_type": "TechNode",
+                "name": "spare@region1",
+                "tech": "spare",
+                "node": "region1",
+                **spare,
+            },
+        ]
+    )
     return NetworkModel.model_validate(
         {
             "name": "tiny",
@@ -677,7 +704,161 @@ def _build_tiny_plan(*, demand: list[float], ccgt: dict[str, Any] | None = None)
                     "tech": "demand_power",
                     "node": "region1",
                     "sink_use_equals": demand,
+                    **(demand_bounds or {}),
                 },
+                *spares,
             ],
         }
     )
+
+
+def _build_held_supply(held: dict[str, float]) -> list[dict[str, Any]]:
+    return [
+        {"component_type": "Global", "name": "global"},
+        {"component_type": "Node", "name": "region1"},
+        {
+            "component_type": "Tech",
+            "name": "ccgt",
+            "base_tech": "supply",
+            "carrier_out[carriers=power]": True,
+        },
+        {
+            "component_type": "TechNode",
+            "name": "ccgt@region1",
+            "tech": "ccgt",
+            "node": "region1",
+            "source_cap_min": 30.0,
+            "source_cap_max": 30.0,
+            **held,
+        },
+    ]
+
+
+def _apply_bounds(components: list[dict[str, Any]], document: dict[str, Any]) -> NetworkModel:
+    """The version the fix leaves: each bound it wrote laid over the component it names."""
+    by_name = {component["name"]: component for component in components}
+    for parameter in document["parameters"]:
+        by_name[parameter["component_name"]][parameter["attribute"]] = parameter["values"][0]
+    return _build_solved_network(components, [])
+
+
+@pytest.mark.parametrize(
+    ("held", "optimum", "written"),
+    [
+        ({"flow_cap_max": 20.0}, 19.9999999, {"flow_cap_min": 20.0}),
+        ({"flow_cap_min": 100.0, "flow_cap_max": 200.0}, 100.00005, {"flow_cap_max": 100.0}),
+    ],
+    ids=["near-the-maximum", "near-the-minimum"],
+)
+def test_a_fix_bounds_an_optimum_within_rounding_of_a_held_bound_at_that_bound(
+    build_solve_request: Any, held: dict[str, float], optimum: float, written: dict[str, float]
+) -> None:
+    # Arrange
+    components = _build_held_supply(held)
+    model = _build_solved_network(
+        components,
+        [_constant("TechNode", "ccgt@region1", "flow_cap[carriers=power]", optimum)],
+    )
+    request = build_solve_request(model, method=FIX_CAPACITIES)
+    solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
+
+    # Act
+    document = _read_topology(solver.solve(request))
+
+    # Assert
+    assert _list_bounds(document) == {
+        ("TechNode", "ccgt@region1", name): value for name, value in written.items()
+    }
+    assert is_every_capacity_fixed(_apply_bounds(components, document))
+
+
+def _build_three_at_a_node(optima: list[float]) -> NetworkModel:
+    techs = ("a", "b", "c")
+    return _build_solved_network(
+        [
+            {"component_type": "Global", "name": "global"},
+            {"component_type": "Node", "name": "region1", "flow_cap_max": 500.0},
+            *(
+                {
+                    "component_type": "Tech",
+                    "name": tech,
+                    "base_tech": "supply",
+                    "carrier_out[carriers=power]": True,
+                }
+                for tech in techs
+            ),
+            *(
+                {
+                    "component_type": "TechNode",
+                    "name": f"{tech}@region1",
+                    "tech": tech,
+                    "node": "region1",
+                }
+                for tech in techs
+            ),
+        ],
+        [
+            _constant("TechNode", f"{tech}@region1", "flow_cap[carriers=power]", value)
+            for tech, value in zip(techs, optima, strict=True)
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    "optima",
+    [[100.0, 100.00009, 100.00018], [100.00018, 100.00009, 100.0]],
+    ids=["ascending", "descending"],
+)
+def test_a_node_bound_is_refused_whichever_order_holds_optima_further_apart_than_rounding(
+    build_solve_request: Any, optima: list[float]
+) -> None:
+    # Arrange
+    request = build_solve_request(_build_three_at_a_node(optima), method=FIX_CAPACITIES)
+    solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        solver.solve(request)
+
+    # Assert
+    assert "Node 'region1'" in str(raised.value)
+
+
+def test_a_fix_bounds_an_unused_line_whose_ends_differ_by_rounding_near_zero_at_zero(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    request = build_solve_request(_build_solved_line(0.0, 3e-9), method=FIX_CAPACITIES)
+    solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
+
+    # Act
+    written = solver.solve(request)
+
+    # Assert
+    assert _list_bounds(_read_topology(written)) == {("Tech", "ac", "flow_cap_max"): 0.0}
+
+
+def test_a_ticked_plan_on_capacities_bounded_by_default_and_held_values_records_no_fix(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_tiny_plan(
+        ccgt={
+            "flow_cap_min": 20.0,
+            "flow_cap_max": 20.0,
+            "source_cap_min": 50.0,
+            "source_cap_max": 50.0,
+        },
+        demand=[10.0, 20.0],
+        demand_bounds={"flow_cap_min": 20.0, "flow_cap_max": 20.0},
+        spare={"flow_cap_max": 0.0, "source_cap_max": 0.0},
+    )
+    request = build_solve_request(model, {FIX_CAPACITIES: True})
+    solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
+
+    # Act
+    document = _read_topology(solver.solve(request))
+
+    # Assert
+    assert _list_bounds(document) == {}
+    assert build_fix_applied_key(FIX_CAPACITIES) not in document["metadata"]
