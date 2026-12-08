@@ -13,8 +13,12 @@
 #
 # Every package, not a list of the ones that look relevant: the root holds what the
 # builder, the warehouse, the DuckDB bridge, the framework's measure definitions and the
-# expression engine each decide, and a list of those goes stale without failing. Digesting
-# all 620 files costs 0.13s.
+# expression engine each decide, and a list of those goes stale without failing.
+#
+# Every file of those packages, not the Python files alone: the framework's component
+# registry and the expression function table are JSON data files, so a change to either one
+# changes the root the builder writes while every Python file stays as it was.
+# `__pycache__` is left out because the first run creates it, which would move the key.
 #
 # The files are digested, not `git rev-parse HEAD:<path>`: the release-tag leg restores
 # today's scripts over a tag's checkout, which the tag's trees do not show.
@@ -29,7 +33,7 @@ kept=2
 key=$(
   {
     cat ci_scripts/build_elec_scale_fixture.py ci_scripts/synthetic_inputs.py uv.lock
-    find src libs/*/src -type f -name '*.py' -print0 |
+    find src libs/*/src -type f -not -path '*/__pycache__/*' -print0 |
       sort --zero-terminated |
       xargs -0 shasum -a 256
   } | shasum -a 256 | cut -c1-16

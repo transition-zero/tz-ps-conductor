@@ -281,8 +281,23 @@ jobs:
           retention-days: 90
           if-no-files-found: error
 
+      # An artifact expires 90 days after the run that uploaded it, so a tag that stands
+      # for longer than that would lose its reference and be measured again. A night that
+      # measures nothing uploads the reference it read, which restarts those 90 days.
+      - name: Keep the reference of a tag this night did not measure
+        if: steps.decide.outputs.measure == '' && steps.release.outputs.run-id != ''
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v6.0.0
+        with:
+          name: ${{ env.RELEASE_ARTIFACT }}
+          path: references/release/release.json
+          retention-days: 90
+          if-no-files-found: error
+
   alert:
-    needs: [benchmark, measure-the-release-tag]
+    # Only the benchmark. `measure-the-release-tag` is best effort, and the alert fires on
+    # any need whose result is a failure, so listing it here would post to Slack on every
+    # night that the release leg cannot measure its tag.
+    needs: [benchmark]
     if: always() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -223,17 +223,42 @@ class DeclaredSolvedGenerator:
     """``Generator.p``, the variable the solve sets at every snapshot."""
     reactive: tuple[float, ...]
     """``Generator.q``, a result of one number for each snapshot."""
+    supply: tuple[float, ...]
+    """The ``supply`` measure rows the fixture stores, written out as numbers rather than
+    worked out from ``dispatch``: ``calculate_supply`` below states the same numbers as
+    arithmetic, and a fixture that shared that function would compare it against itself."""
 
 
 SMALL_SOLVED_GENERATORS = (
     DeclaredSolvedGenerator(
-        "vic_gas", "gas", "VIC", 40.0, 55.0, (30.0, 50.0, 10.0), (1.0, 2.0, 3.0)
+        "vic_gas",
+        "gas",
+        "VIC",
+        40.0,
+        55.0,
+        (30.0, 50.0, 10.0),
+        (1.0, 2.0, 3.0),
+        (30.0, 150.0, 20.0),
     ),
     DeclaredSolvedGenerator(
-        "vic_wind", "wind", "VIC", 20.0, 25.0, (18.0, 2.0, 12.5), (0.5, 0.0, 1.5)
+        "vic_wind",
+        "wind",
+        "VIC",
+        20.0,
+        25.0,
+        (18.0, 2.0, 12.5),
+        (0.5, 0.0, 1.5),
+        (18.0, 6.0, 25.0),
     ),
     DeclaredSolvedGenerator(
-        "sa_solar", "solar", "SA", 10.0, 30.0, (0.0, 24.0, 18.0), (0.0, 1.0, 2.0)
+        "sa_solar",
+        "solar",
+        "SA",
+        10.0,
+        30.0,
+        (0.0, 24.0, 18.0),
+        (0.0, 1.0, 2.0),
+        (0.0, 72.0, 36.0),
     ),
 )
 

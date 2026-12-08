@@ -121,9 +121,10 @@ _CAPITAL_COST = {
     "oil": 22.0,
     "biomass": 28.0,
 }
-"""The values straddle 20, 25 and 30, the thresholds the catalogue's four cost filters
-compare against, so each of those cases selects part of the generators and not all or
-none."""
+"""The values sit on both sides of 20 and of 30, the two thresholds the catalogue's four
+cost filters compare against, so each of those cases selects part of the generators and not
+all or none. ``OCGT`` is exactly 20.0 and ``lignite`` exactly 30.0, so ``<= 20`` selects a
+different set from ``< 20``, and ``>= 30`` from ``> 30``."""
 
 _CAPACITY = {
     "wind": 150.0,
@@ -537,16 +538,21 @@ def _write_made_up_results(connection: DuckDBPyConnection, key: NetworkKey, shap
     from tz_ps_conductor.dependencies import get_warehouse
 
     handover = _build_solved_handover(shape)
-    _copy_to_series(connection, handover.series, _build_dispatch_select(shape))
-    attempt = _submit_the_run(key)
-    networks = get_warehouse().networks
-    written = networks.update(
-        key,
-        SolveResult(attempt, handover),
-        "made-up results",
-        parent_version_id=networks.get_record(key).version.version_id,
-    )
-    _record_the_outcome(attempt.attempt_id, written.version_id)
+    try:
+        _copy_to_series(connection, handover.series, _build_dispatch_select(shape))
+        attempt = _submit_the_run(key)
+        networks = get_warehouse().networks
+        written = networks.update(
+            key,
+            SolveResult(attempt, handover),
+            "made-up results",
+            parent_version_id=networks.get_record(key).version.version_id,
+        )
+        _record_the_outcome(attempt.attempt_id, written.version_id)
+    finally:
+        # The warehouse keeps its own copy, so the handover would otherwise double the
+        # bytes of the root the benchmark ships.
+        handover.discard()
     return written.version_id
 
 
@@ -561,11 +567,14 @@ def _build_dispatch_select(shape: Shape) -> str:
 def _build_solved_handover(shape: Shape) -> Any:
     from tz_ps_models import ObjectKey
     from tz_ps_ports import NetworkHandover
-    from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
     from tz_ps_testing.solved_handover import write_solved_handover
 
+    from tz_ps_conductor.dependencies import get_object_store
+
+    # The store on disk, never an in-memory one: the dispatch of the published shape is
+    # about 258 million rows, and an in-memory store holds the whole parquet as bytes.
     handover = NetworkHandover(
-        InMemoryObjectStore(),
+        get_object_store(),
         topology=ObjectKey(f"{_HANDOVER_PREFIX}/topology.json"),
         series=ObjectKey(f"{_HANDOVER_PREFIX}/series.parquet"),
     )

@@ -1496,10 +1496,10 @@ def extract_blobs(root: Path, commit_sha: str, destinations: Mapping[str, Path])
         # records the span.
         if span.is_recording():
             span.set_attribute(ENTRY_COUNT_ATTRIBUTE, len(destinations))
-            span.set_attribute(BYTE_COUNT_ATTRIBUTE, _calculate_extracted_bytes(destinations))
+            span.set_attribute(BYTE_COUNT_ATTRIBUTE, _read_extracted_bytes(destinations))
 
 
-def _calculate_extracted_bytes(destinations: Mapping[str, Path]) -> int:
+def _read_extracted_bytes(destinations: Mapping[str, Path]) -> int:
     return sum(
         destination.stat().st_size for destination in destinations.values() if destination.exists()
     )

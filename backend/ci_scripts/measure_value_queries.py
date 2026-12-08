@@ -9,13 +9,20 @@ and the repeat read pays for what a warm cache does not. Both are reported, beca
 regression in either one is a regression a user feels.
 
 The cases are ``tz_ps_testing.expression_catalogue.list_cases``, which is the same
-catalogue the correctness suite of #3135 answers, plus the chart reads #3136 names: a
-whole-year carrier mean of ``Generator.p_max_pu``, the scalar ``mean(Generator.p_max_pu)``,
-and the hourly availability chart over a day, a week and the whole year.
+catalogue the correctness suite of #3135 answers, plus the hourly availability charts
+#3136 names over a day, a week and the whole year.
 
 A refusal is a result, not a failure. A read past ``MAX_EXPRESSION_CELLS`` answers
-``QueryTooLargeError``, and the table records the refusal and its type: a case that starts
-to refuse, or stops refusing, is a change in what a user can ask for.
+``QueryTooLargeError``, and the table records the refusal and its type: a reading that
+starts to refuse, or stops refusing, is a change in what a user can ask for.
+
+**At the published shape every grouped or windowed read of a time-varying attribute is
+refused, so this script times none of them.** The cell count a query is held to counts the
+network's whole time axis, whatever window the request names, and 26,803 generators over
+8,760 snapshots is 234.8 million cells against a limit of 25 million. A higher limit would
+not make the read cheap: ``value_queries`` narrows the values to the window only where the
+answer has no time axis, so the engine would hold that whole grid. The design document's
+"What the build changed" names the reads this leaves unmeasured.
 
 **This script installs an OpenTelemetry tracer provider**, so the three spans
 ``tz_ps_datawarehouse.phases`` names can be read. A provider cannot be replaced once it is
@@ -63,18 +70,14 @@ _SPAN_ATTRIBUTES = (ENTRY_COUNT_ATTRIBUTE, BYTE_COUNT_ATTRIBUTE)
 _AVAILABILITY = "Generator.p_max_pu"
 
 _CHART_CASES = (
-    (
-        "chart-carrier-mean-year",
-        _AVAILABILITY,
-        Request(group_by=("carrier",), aggregate="mean", over_time="mean"),
-    ),
-    ("chart-scalar-mean-year", f"mean({_AVAILABILITY})", Request()),
     ("chart-hourly-day", _AVAILABILITY, Request(group_by=("time",), limit=24)),
     ("chart-hourly-week", _AVAILABILITY, Request(group_by=("time",), limit=168)),
     ("chart-hourly-year", _AVAILABILITY, Request(group_by=("time",))),
 )
-"""The reads #3136 names by hand, which no catalogue case covers: each is a chart a user
-draws, and the whole-year ones are where the cost of an expanded default shows."""
+"""The hourly charts #3136 names, which no catalogue case covers. The whole-year carrier
+mean and the scalar mean it also names are catalogue cases already
+(``availability-by-carrier`` and ``scalar-mean-availability``), and every catalogue case is
+timed on this network, so naming them here would time one request twice."""
 
 
 @dataclass(frozen=True)

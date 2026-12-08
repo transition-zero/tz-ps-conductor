@@ -305,17 +305,18 @@ timing exists on a comparable runner, it warns and does not fail.
 The design above is what was approved. These are the points the implementation had to
 settle differently, with the reason for each.
 
-**The leaf entries are 8, not 10, so the counts are 41 and 53.** The framework declares 6
-combinations of `kind` and `series_support`, not the 8 the inventory table assumes: a
-`result` attribute that holds one number for each component, and a `variable` attribute
-with no time axis, are combinations no `ParameterType` carries. With the number literal and
-the reference step that is 8 leaf entries, so the inventory derives 41 required correctness
-entries and 53 benchmark entries. The catalogue holds 42 and 54, because `count` is
+**The leaf entries are 8, not 10, so the counts are 41 and 53.** Three of the nine
+combinations of `kind` and `series_support` are ones no `ParameterType` of the framework
+carries: an `input` attribute that must hold a series, a `result` attribute that may hold
+one, and a `variable` attribute that may hold one. That leaves 6 declared combinations, not
+the 8 the inventory table assumes. With the number literal and the reference step that is 8
+leaf entries, so the inventory derives 41 required correctness entries and 53 benchmark
+entries. The catalogue holds 42 and 54, because `count` is
 excluded with its reason and one atom is covered twice. The gate compares the derived set
 with the catalogue, so these numbers are never typed in again.
 
 **The worked example of `mean(Generator.p_max_pu)` is 0.675 on the fixture of four
-generators the earlier draft had, not on the `small_inputs` of six.** The reference
+generators the earlier draft had, not on the `small_inputs` of seven.** The reference
 functions in `tz_ps_testing.expression_cases` calculate every expected answer from the
 fixture's declared numbers, so no number in a document is the authority.
 
@@ -382,15 +383,20 @@ warehouse write path, to the DuckDB bridge's parquet options, to a framework's m
 definitions or to the series script leaves the lock file untouched. A key of the builder and
 the lock file alone would read back a root written by code that no longer exists. Every
 package is digested rather than a list of the ones that look relevant, because such a list
-goes stale without failing; the 620 files cost 0.13s.
+goes stale without failing. Every file of those packages is digested, not the Python files
+alone: the framework's component registry and the expression function table are JSON data
+files, so a change to either one changes the root the builder writes while every Python file
+stays as it was.
 
-**A case the reference timed and this run refused fails the comparison.** A comparison over
-this run's answered cases alone reported "fail: 0" for a run that answered nothing at all.
-The comparison now reads the union of this run's cases and the reference's, and a run with
-no answered case, or with no comparison to make, fails. A case this run did not run, because
-the catalogue no longer holds it, is reported as not compared and fails nothing: a reference
-keeps a renamed case for up to thirty nights, and failing on it would fail every one of
-those nights.
+**A reading the reference timed and this run refused fails the comparison.** A comparison
+over this run's answered cases alone reported "fail: 0" for a run that answered nothing at
+all. The comparison now reads the union of this run's cases and the reference's, and a run
+with no answered reading, or with no comparison to make, fails. The refusal is recorded for
+each reading, not for the case, because a case whose first read still answers carries a
+time, so a per-case refusal let a case whose repeat reads all stopped being answered pass.
+A case this run did not run, because the catalogue no longer holds it, is reported as not
+compared and fails nothing: a reference keeps a renamed case for up to thirty nights, and
+failing on it would fail every one of those nights.
 
 **A run that answered no case writes no release reference.** The comparison refused to write
 one, because the workflow takes a tag as measured once the artifact holds its name, so an
@@ -437,6 +443,60 @@ measure case and every solved case would be a line of
 run, and a line for a test that then passes fails the leg as surely as a missing one. The
 work is about 60 lines in that file and one line in the leg's pytest arguments, and it
 belongs with the part that gives the PostgreSQL warehouse its run values.
+
+**At the published shape the benchmark cannot time a grouped or windowed read, and that is
+left for the owner to decide on.** A query is held to a cell count of 25 million
+(`MAX_EXPRESSION_CELLS`). That count is taken over the network's whole time axis, whatever
+window the request names: `value_queries` narrows the values to the window only where the
+answer has no time axis (`is_windowed = not shape.has_time and ...`), and the count is given
+`len(record.timesteps)`. On the published shape that is 26,803 generators over 8,760
+snapshots, or 234.8 million cells, so each of these reads answers `QueryTooLargeError` every
+night and carries no timing:
+
+- the hourly availability charts over a day, a week and the whole year;
+- the catalogue cases `availability-by-carrier`, `availability-by-time-and-carrier`,
+  `availability-in-buckets` and `available-cost-in-a-window`.
+
+The nightly stays green, because a read the reference also refused is reported as not
+answered. It is reported, and a read that starts or stops refusing still fails, so the
+nightly does not hide a change here. What it cannot do is measure the cost of a chart a user
+draws over part of the year, which is what #3136 asks for.
+
+Raising the limit would not give a usable measurement: the values the engine evaluates are
+not narrowed either, so the engine would hold the whole 234.8 million cell grid. The change
+that makes those reads measurable is a change to the product, not to the benchmark: a read
+grouped by time must narrow its values to the requested window before it evaluates. That
+also settles what `limit` means for such a read, so it is the owner's call. It is about 40
+to 80 lines in `value_queries.py` and `grouped_values.py` with its own tests, and it is its
+own ticket.
+
+**The two whole-year chart reads #3136 names by hand are catalogue cases, so the benchmark
+does not name them twice.** `mean(Generator.p_max_pu)` is `scalar-mean-availability` and the
+whole-year carrier mean is `availability-by-carrier`, and every catalogue case is timed on
+the elec-scale network. Only the three hourly windows are reads no catalogue case covers.
+
+**The `supply` measure rows of `small_solved` are declared numbers, not the reference's
+arithmetic.** The fixture wrote each row by calling the same `calculate_supply` the
+reference reads, so the case compared a number against itself: dropping the snapshot weight
+from that one function moved both sides from 357.0 to 164.5 and the case still passed.
+`DeclaredSolvedGenerator` now carries the stored numbers, and `calculate_supply` states the
+same numbers as arithmetic over the dispatch and the weights.
+
+**The fixture builder writes its handover through the store on disk.** It used an in-memory
+object store, which holds the whole parquet as bytes in the builder's process, and the
+dispatch of the published shape is about 258 million rows. The handover is discarded after
+the version is written, because the warehouse keeps its own copy and the root is shipped as
+a cache artifact.
+
+**A night that measures no new tag uploads the release reference it read.** An artifact
+expires 90 days after the run that uploaded it, so a tag that stands for longer than that
+lost its reference and was measured again. Re-uploading it each night restarts those 90
+days.
+
+**The Slack alert waits on the benchmark alone.** It fires on any need whose result is a
+failure, and the release leg is best effort, so listing that leg would post to Slack on
+every night it cannot measure its tag. The benchmark job runs the same scripts, so a real
+fault in them still alerts.
 
 **DuckDB's own memory and spill metrics are not read.** The query runs on a connection the
 warehouse opens and closes inside the call, so the benchmark holds no connection to ask,

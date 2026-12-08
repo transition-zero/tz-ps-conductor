@@ -25,11 +25,13 @@ self-hosted one's would fail the nightly for the machine it ran on.
 The thresholds: each comparison warns at a ratio of 2 or more and fails at 10 or more. The
 exit code is 1 when any comparison fails, so the nightly fails with it.
 
-**A case a reference timed and this run refused fails.** A comparison that only read this
-run's answered cases would pass a run that answered nothing at all. A run with no answered
-case, and a run that makes no comparison, each fail for the same reason. A case this run did
-not run, because the catalogue no longer holds it, is reported as not compared and fails
-nothing: a reference keeps it for up to thirty nights after the rename.
+**A reading a reference timed and this run refused fails.** A comparison that only read
+this run's answered readings would pass a run that answered nothing at all. The refusal is
+recorded for each reading, not for the case, so a case whose first read still answers and
+whose repeat reads all refuse fails too. A run with no answered reading, and a run that
+makes no comparison, each fail for the same reason. A case this run did not run, because
+the catalogue no longer holds it, is reported as not compared and fails nothing: a
+reference keeps it for up to thirty nights after the rename.
 """
 
 from __future__ import annotations
@@ -38,7 +40,7 @@ import argparse
 import json
 import statistics
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +58,12 @@ _READINGS = ("first", "repeat")
 
 
 @dataclass(frozen=True)
+class _CaseReadings:
+    seconds: dict[str, float]
+    refused: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Entry:
     """One nightly's measurement of every case, as the history artifact holds it."""
 
@@ -63,22 +71,23 @@ class Entry:
     revision: str
     runner: str
     seconds: dict[str, dict[str, float]]
-    refused: tuple[str, ...] = ()
-    """The cases that ran and were refused, which carry no time. They are kept apart from
-    the cases that did not run at all, so a case that stops being answered still fails."""
+    refused: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """For each case, the readings that ran and were refused, which carry no time. They are
+    kept apart from the readings that did not run at all, so a reading that stops being
+    answered still fails."""
     tag: str = ""
     """The release tag this entry was measured on, which only the release artifact
     carries: the nightly reads it to tell whether a tag is already measured."""
 
     @classmethod
     def build_from_run(cls, run: dict[str, Any]) -> Entry:
-        measured = {case["case_id"]: _read_case_seconds(case) for case in run.get("cases", [])}
+        measured = {case["case_id"]: _read_case_readings(case) for case in run.get("cases", [])}
         return cls(
             recorded_at=run.get("recorded_at", ""),
             revision=run.get("revision", "unknown"),
             runner=build_runner_name(run),
-            seconds={case_id: held for case_id, held in measured.items() if held},
-            refused=tuple(case_id for case_id, held in measured.items() if not held),
+            seconds={case_id: held.seconds for case_id, held in measured.items() if held.seconds},
+            refused={case_id: held.refused for case_id, held in measured.items() if held.refused},
         )
 
     @classmethod
@@ -88,7 +97,9 @@ class Entry:
             revision=held.get("revision", "unknown"),
             runner=held.get("runner", "unknown"),
             seconds=held.get("seconds", {}),
-            refused=tuple(held.get("refused", ())),
+            refused={
+                case_id: tuple(readings) for case_id, readings in held.get("refused", {}).items()
+            },
             tag=held.get("tag", ""),
         )
 
@@ -98,7 +109,7 @@ class Entry:
             "revision": self.revision,
             "runner": self.runner,
             "seconds": self.seconds,
-            "refused": list(self.refused),
+            "refused": {case_id: list(readings) for case_id, readings in self.refused.items()},
             "tag": self.tag,
         }
 
@@ -114,8 +125,8 @@ class Comparison:
     reference_seconds: float | None
     measured_seconds: float | None
     is_refused: bool = False
-    """Whether this run ran the case and the read was refused. A case this run did not run
-    at all is a case the catalogue no longer holds, which is not a refusal."""
+    """Whether this run made this reading of the case and the read was refused. A reading
+    this run did not make at all is not a refusal."""
 
     @property
     def ratio(self) -> float | None:
@@ -132,7 +143,7 @@ class Comparison:
                 # A case renamed or removed from the catalogue stays in the references for
                 # up to thirty nights, so failing on it would fail every one of them.
                 return "not compared"
-            # A case the reference timed and this run refused is a regression, not a
+            # A reading the reference timed and this run refused is a regression, not a
             # missing reference: the comparison must fail rather than report nothing.
             return "fail" if self.reference_seconds is not None else "not answered"
         ratio = self.ratio
@@ -196,21 +207,27 @@ def _parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _read_case_seconds(case: dict[str, Any]) -> dict[str, float]:
-    """A refused read carries no time, so it answers no seconds. The caller keeps the case
-    id under ``refused``, because a case that stops being answered must fail."""
-    first = case.get("first", {})
-    if first.get("outcome") != "answered":
-        return {}
-    held = {"first": float(first["seconds"])}
-    repeats = [
-        float(reading["seconds"])
-        for reading in case.get("repeats", [])
-        if reading.get("outcome") == "answered"
+def _read_case_readings(case: dict[str, Any]) -> _CaseReadings:
+    """A refused read carries no time, so it answers no seconds under its reading. The
+    reading goes under ``refused`` instead, because a reading that stops being answered
+    must fail even where the case's other reading still answers."""
+    seconds: dict[str, float] = {}
+    refused: list[str] = []
+    first = case.get("first")
+    if first:
+        if first.get("outcome") == "answered":
+            seconds["first"] = float(first["seconds"])
+        else:
+            refused.append("first")
+    repeats = case.get("repeats", [])
+    answered = [
+        float(reading["seconds"]) for reading in repeats if reading.get("outcome") == "answered"
     ]
-    if repeats:
-        held["repeat"] = statistics.median(repeats)
-    return held
+    if answered:
+        seconds["repeat"] = statistics.median(answered)
+    elif repeats:
+        refused.append("repeat")
+    return _CaseReadings(seconds, tuple(refused))
 
 
 def _read_history(path: str | None) -> list[Entry]:
@@ -234,8 +251,9 @@ def _compare_everything(
     newest = comparable[-COMPARISON_ENTRIES:]
     oldest = comparable[:COMPARISON_ENTRIES]
     for case_id in _list_compared_case_ids(entry, comparable, release):
-        is_refused = case_id in entry.refused
+        refused = entry.refused.get(case_id, ())
         for reading in _READINGS:
+            is_refused = reading in refused
             measured = entry.seconds.get(case_id, {}).get(reading)
             references = (
                 ("last week", _read_median(newest, case_id, reading)),

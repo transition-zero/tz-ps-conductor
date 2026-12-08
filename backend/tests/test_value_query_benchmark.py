@@ -32,7 +32,7 @@ _SHAPE = ("--buses", "4", "--generators", "11", "--loads", "2", "--snapshots", "
 """Twenty-four snapshots, because the day-long chart case asks for a window of 24 and a
 shorter axis refuses it."""
 
-_COMPILED_CASE = "chart-scalar-mean-year"
+_COMPILED_CASE = "scalar-mean-availability"
 """A scalar whose formula states its own reduction, so the compiled aggregate answers it
 and the three phase spans are opened. An engine case opens none."""
 
@@ -157,12 +157,26 @@ def test_a_comparison_with_no_reference_warns_and_does_not_fail(
     assert counts["no reference"] > 0
 
 
-@pytest.mark.parametrize(("ratio", "exit_code", "verdict"), [(11.0, 1, "fail"), (9.0, 0, "warn")])
-def test_a_comparison_fails_above_the_threshold_and_warns_below_it(
-    measured: dict[str, Any], tmp_path: Path, ratio: float, exit_code: int, verdict: str
+@pytest.mark.parametrize(
+    ("ratio", "exit_code", "verdict", "absent"),
+    [
+        (11.0, 1, "fail", None),
+        (9.0, 0, "warn", "fail"),
+        (2.5, 0, "warn", "fail"),
+        (1.5, 0, "ok", "warn"),
+    ],
+)
+def test_a_comparison_reads_each_verdict_on_the_side_of_the_threshold_it_belongs_to(
+    measured: dict[str, Any],
+    tmp_path: Path,
+    ratio: float,
+    exit_code: int,
+    verdict: str,
+    absent: str | None,
 ) -> None:
-    """Both sides of the fail threshold, which is ten: a history only twenty times faster
-    would stay green if the threshold moved to eleven."""
+    """Each threshold from both sides. 9 and 11 hold the fail threshold between them, and
+    1.5 and 2.5 hold the warn threshold, so moving either one by a step fails a case here.
+    """
     # Arrange
     current = tmp_path / "timings.json"
     current.write_text(json.dumps(measured))
@@ -176,18 +190,27 @@ def test_a_comparison_fails_above_the_threshold_and_warns_below_it(
     )
 
     # Assert
+    counts = _read_counts(completed.stdout)
     assert completed.returncode == exit_code, completed.stdout
-    assert _read_counts(completed.stdout)[verdict] > 0
+    assert counts[verdict] > 0
+    if absent is not None:
+        assert counts[absent] == 0, completed.stdout
 
 
-def test_a_comparison_fails_a_case_the_reference_timed_and_this_run_refused(
-    measured: dict[str, Any], tmp_path: Path
+@pytest.mark.parametrize("refused_readings", [("first", "repeat"), ("repeat",)])
+def test_a_comparison_fails_a_reading_the_reference_timed_and_this_run_refused(
+    measured: dict[str, Any], tmp_path: Path, refused_readings: tuple[str, ...]
 ) -> None:
+    """The second case is the one a per-case refusal missed: the first read still answers,
+    so the case carries a time, and only its repeat reads stopped being answered."""
     # Arrange
     history = _build_history_from(measured, tmp_path)
     refused = deepcopy(measured)
-    _find_case(refused, _COMPILED_CASE)["first"]["outcome"] = "QueryTooLargeError"
-    _find_case(refused, _COMPILED_CASE)["repeats"] = []
+    case = _find_case(refused, _COMPILED_CASE)
+    if "first" in refused_readings:
+        case["first"]["outcome"] = "QueryTooLargeError"
+    for reading in case["repeats"]:
+        reading["outcome"] = "QueryTooLargeError"
     current = tmp_path / "timings.json"
     current.write_text(json.dumps(refused))
 

@@ -44,7 +44,6 @@ from tz_ps_testing.expression_cases import (
     SMALL_SOLVED_OBJECTIVE,
     SMALL_SOLVED_TIMESTEPS,
     SMALL_SOLVED_WEIGHTS,
-    calculate_supply,
 )
 from tz_ps_testing.expression_catalogue import ExpressionCase, Fixture, list_correctness_cases
 from tz_ps_testing.expression_reference import (
@@ -93,7 +92,7 @@ this stops."""
 
 @pytest.fixture
 def small_inputs(in_process_client: TestClient) -> TestClient:
-    """Six generators over four snapshots of unequal weight: three store an availability,
+    """Seven generators over four snapshots of unequal weight: four store an availability,
     one stores none, one stores a series with a gap, and one stores nothing but gaps."""
     _expect_ok(create_project(in_process_client))
     _expect_ok(create_network(in_process_client, timesteps=SMALL_INPUTS_TIMESTEPS))
@@ -203,7 +202,7 @@ def _write_declared_results() -> None:
             held.name,
             None,
             step,
-            calculate_supply(held.name, step),
+            held.supply[step],
         )
         for held in SMALL_SOLVED_GENERATORS
         for step in range(len(SMALL_SOLVED_TIMESTEPS))
@@ -294,8 +293,7 @@ def _count_steps(case: ExpressionCase) -> int:
 
 def _list_expected_starts(case: ExpressionCase) -> list[int] | None:
     """The timestep each value of a by-time answer belongs to, or None where the answer has
-    no time axis. Without this the suite read the values alone, so an answer that put the
-    right values on the wrong buckets passed."""
+    no time axis."""
     if not _is_by_time(case):
         return None
     window = _build_window(case)
