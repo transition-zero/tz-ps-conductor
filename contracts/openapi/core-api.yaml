@@ -754,7 +754,7 @@ components:
           items: {$ref: '#/components/schemas/WriteWarning'}
           description: |
             What the version answered holds that a solve may not expect.
-            `part-year-investment`, located at `snapshot_weightings.objective`: the
+            On PyPSA, `part-year-investment`, located at `snapshot_weightings.objective`: the
             objective weighting sums to less than a year's 8760 hours while a
             component holds an `overnight_cost`, so a solve charges that cost for
             those hours only.
@@ -9974,8 +9974,8 @@ paths:
             entity-tag, the `method` is not one the framework declares
             (`unknown-method`), or a solve param is not one the method
             offers (`invalid-solve-params`, with one `errors` entry per refused
-            param, located as `body.solve_params.<name>`). An objective weighting of
-            0 at any snapshot is `/problems/invalid-snapshot-weightings`, with one
+            param, located as `body.solve_params.<name>`). On PyPSA, an objective weighting
+            of 0 at any snapshot is `/problems/invalid-snapshot-weightings`, with one
             `errors` entry for each such snapshot, up to 20, located as
             `objective[<index>]` from 0 and naming the snapshot's label.
           content:

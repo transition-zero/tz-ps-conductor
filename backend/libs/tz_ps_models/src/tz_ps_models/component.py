@@ -1129,6 +1129,9 @@ class StandardType(BaseModel):
 
 
 class TypeGlyph(StrEnum):
+    """A vocabulary every framework shares, because a client ships a drawing for each. A new
+    framework uses the members there are, and ``GENERIC`` where none fits."""
+
     NODE = "node"
     LINE = "line"
     LINK = "link"
@@ -1158,6 +1161,8 @@ class TypeVisibility(StrEnum):
 
 
 class TypeSection(StrEnum):
+    """Shared by every framework, as ``TypeGlyph`` is, with ``OTHER`` where none fits."""
+
     NODES = "nodes"
     BRANCHES = "branches"
     SUPPLY_AND_DEMAND = "supply_and_demand"

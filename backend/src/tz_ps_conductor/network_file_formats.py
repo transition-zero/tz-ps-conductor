@@ -109,7 +109,7 @@ def validate_framework_has_a_reader(
 ) -> None:
     """Raises ``ImportError`` when no format reads the framework's files.
     ``Network.load_network_file`` calls it before it checks the path, so a caller that
-    installed no importer is told which extra installs one rather than told about a file
+    installed no importer is told to install one rather than told about a file
     that was never going to be read."""
     if not _list_framework_readers(formats, framework_name):
         raise _build_missing_importer_error(framework_name)
@@ -127,8 +127,8 @@ def _list_framework_readers(
 
 def _build_missing_importer_error(framework_name: str) -> ImportError:
     return ImportError(
-        f"no file importer is installed for framework {framework_name!r}; "
-        f"the '{framework_name}' extra installs it"
+        f"no file importer is installed for framework {framework_name!r}; install its file "
+        "package, which for a framework Conductor ships is in the extra of the same name"
     )
 
 

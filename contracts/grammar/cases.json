@@ -1777,7 +1777,7 @@
         "refusal": {
           "position": 6,
           "end": 24,
-          "message": "`where` takes a condition, such as `Bus.marginal_price > 100`."
+          "message": "`where` takes a condition, a comparison such as `a > b`."
         }
       },
       {
@@ -1785,7 +1785,7 @@
         "refusal": {
           "position": 33,
           "end": 51,
-          "message": "`and` takes a condition, such as `Bus.marginal_price > 100`."
+          "message": "`and` takes a condition, a comparison such as `a > b`."
         }
       },
       {
@@ -1793,7 +1793,7 @@
         "refusal": {
           "position": 10,
           "end": 28,
-          "message": "`not` takes a condition, such as `Bus.marginal_price > 100`."
+          "message": "`not` takes a condition, a comparison such as `a > b`."
         }
       },
       {
