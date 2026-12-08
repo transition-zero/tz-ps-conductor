@@ -512,8 +512,9 @@ read one.
 
 The **Nightly release** workflow (`nightly-release.yml`) runs at 03:00 UTC, or by hand.
 It plans tonight's version from the newest release and skips when `main` has not moved
-since the last nightly. It then runs the backend's tests on Linux with every Python the
-backend supports (3.13 and 3.14), and on Windows and the self-hosted Mac with 3.13; see
+since the last nightly. It then runs the backend's drift checks, its tests on Linux with
+every Python the backend supports (3.13 and 3.14), and on Windows and GitHub's macOS runner
+with 3.13, and the frontend, frontend SDK and end-to-end suites; see
 [Continuous integration](#continuous-integration). Only when every one passes does it build
 the wheel and the desktop app for Windows, Linux and macOS. A failure, or a Mac that is
 offline as the nightly starts, releases nothing that night and opens or updates the issue

@@ -74,5 +74,8 @@ what it does.
   (`frontend.yml`, `frontend-sdk.yml`, `e2e.yml`), and no input skips them; a dry run
   runs the same legs. Checks on `main` do not stand in for them: they are path-filtered,
   a newer push cancels them, and Windows, macOS and the newer Pythons run only nightly.
-  `backend/tests/test_release_workflow.py` fails when the release's `build` needs less
-  than the nightly's, or calls `backend-tests.yml` with other inputs.
+  The nightly's `build` needs the same legs, the frontend suites included, but for the
+  leg above, and its macOS leg also waits on the self-hosted Mac check, so a frontend
+  break fails a night before it blocks a release. `backend/tests/test_release_workflow.py` fails when the two `build`
+  jobs need other legs, a shared leg differs, or the nightly's tracking issue or Slack
+  alert leaves a leg out.

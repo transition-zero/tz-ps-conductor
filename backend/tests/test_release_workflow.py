@@ -1187,14 +1187,14 @@ def test_nothing_is_built_unless_every_test_leg_passed(workflow: str) -> None:
 
 
 # What the nightly's gate holds that a release's does not, and the reverse. Each entry is a
-# known difference; anything else a nightly's leg names, a release's must name the same.
+# known difference; anything else a leg names in one gate, it names the same in the other.
 _NIGHTLY_ONLY = {
     "tests-macos": {
         "needs": {"mac"},
         "if": "${{ needs.mac.outputs.online == 'true' }}",
     },
 }
-_RELEASE_ONLY_NEEDS = {"reads-the-last-release-data", "frontend", "frontend-sdk", "e2e"}
+_RELEASE_ONLY_NEEDS = {"reads-the-last-release-data"}
 
 
 def _builder(jobs: dict[str, Any]) -> str:
@@ -1211,7 +1211,7 @@ def _without_nightly_only(name: str, job: dict[str, Any]) -> dict[str, Any]:
     return leg
 
 
-def test_a_release_builds_only_after_every_leg_the_nightly_builds_after() -> None:
+def test_a_release_and_a_nightly_build_only_after_the_same_legs() -> None:
     nightly = _load("nightly-release.yml")["jobs"]
     release = _load("release.yml")["jobs"]
     nightly_needs = set(_needs(nightly[_builder(nightly)]))
@@ -1219,7 +1219,7 @@ def test_a_release_builds_only_after_every_leg_the_nightly_builds_after() -> Non
 
     assert release_needs - nightly_needs == _RELEASE_ONLY_NEEDS
     assert nightly_needs <= release_needs
-    for name in nightly_needs - {"plan"}:
+    for name in release_needs - {"plan"}:
         assert _without_nightly_only(name, release[name]) == _without_nightly_only(
             name, nightly[name]
         ), name
@@ -1274,6 +1274,23 @@ def test_a_failing_night_files_its_issue_only_from_a_real_run_on_main_that_ran()
         for name, other in jobs.items()
         if name != plan
     )
+
+
+def test_the_nightlys_issue_and_alert_name_every_leg_a_release_waits_on() -> None:
+    jobs = _load("nightly-release.yml")["jobs"]
+    legs = set(_needs(jobs[_builder(jobs)])) - {"plan"} | _RELEASE_ONLY_NEEDS
+    issue = jobs[_job_running(jobs, "ci_scripts/nightly_tests_issue.py")]
+    [step] = [step for step in issue["steps"] if "nightly_tests_issue.py" in step.get("run", "")]
+
+    for leg in legs:
+        [variable] = [
+            name
+            for name, value in step["env"].items()
+            if _compact(value) == f"${{{{needs.{leg}.result}}}}"
+        ]
+        assert f'=${variable}"' in step["run"], leg
+    assert legs <= set(_needs(issue))
+    assert legs <= set(_needs(jobs["alert"]))
 
 
 @pytest.mark.parametrize(("label", "os"), [("windows", "windows-latest"), ("macos", "macos-15")])
