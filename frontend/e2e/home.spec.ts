@@ -38,15 +38,6 @@ async function solvedNetwork(request: APIRequestContext) {
 	return { project, network, run: id as string };
 }
 
-async function waitForRunToSettle(request: APIRequestContext, run: string) {
-	await expect
-		.poll(
-			async () => (await (await request.get(`/api/runs/${run}`)).json()).status,
-			{ timeout: 30_000 },
-		)
-		.toBe("succeeded");
-}
-
 test("a solve shows on Home and settles without a reload, and its project has a card", async ({
 	page,
 	request,
@@ -152,9 +143,7 @@ test("a network is renamed and deleted from its row, and its project deleted fro
 	request,
 }) => {
 	// Arrange
-	const { project, network, run } = await solvedNetwork(request);
-	// A running solve moves Home's layout, so a click can land on a row's link instead.
-	await waitForRunToSettle(request, run);
+	const { project, network } = await solvedNetwork(request);
 	const renamed = `${network}-2030`;
 	await page.goto("/");
 	const networks = page.getByRole("region", { name: "Networks" });
@@ -170,6 +159,8 @@ test("a network is renamed and deleted from its row, and its project deleted fro
 
 	// Assert
 	await expect(networks.getByRole("link", { name: renamed })).toBeVisible();
+	// The dialog gives the page its scroll back as it closes, which moves an open menu.
+	await expect(rename).toBeHidden();
 
 	// Act
 	await networks
