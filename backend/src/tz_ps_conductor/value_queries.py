@@ -219,8 +219,14 @@ class PlannedRead(NamedTuple):
     def can_be_kept(self) -> bool:
         """A measure backfill adds rows to a version's run values under the same id, and
         the plan lists the components those rows name or holds their numbers."""
-        plan = self.compiled if self.grouped is None else self.grouped.plan
-        return plan is not None and not self.has_measure_read
+        return self._find_plan() is not None and not self.has_measure_read
+
+    def count_component_entries(self) -> int:
+        plan = self._find_plan()
+        return 0 if plan is None else plan.count_component_entries()
+
+    def _find_plan(self) -> AggregatePlan | None:
+        return self.compiled if self.grouped is None else self.grouped.plan
 
 
 class _CountedFilter(NamedTuple):

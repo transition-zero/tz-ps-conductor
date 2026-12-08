@@ -381,6 +381,17 @@ class AggregatePlan:
     first_timestep: int = 0
     """As ``AggregateFacts.first_timestep``."""
 
+    def count_component_entries(self) -> int:
+        """How many component keys and group codes the plan holds, which its memory grows
+        with."""
+        leaves: list[Sequence[ComponentKey]] = [
+            *(leaf.components for leaf in self.stored),
+            *(leaf.components for leaf in self.given),
+            *(leaf.components for leaf in self.reduced),
+        ]
+        held = len(self.components) + sum(len(components) for components in leaves)
+        return held + (0 if self.grouping is None else len(self.grouping.codes))
+
 
 GROUPED_AGGREGATES = frozenset({"sum", "max", "min", "count", "mean"})
 """What a grouped plan combines the components of one group with. A mean takes ``sum`` and

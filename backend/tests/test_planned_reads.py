@@ -29,9 +29,13 @@ _QUERY = ValueQuery(expression="Generator.p_nom", group_by=("carrier",))
 @dataclass(eq=False)
 class _Plan:
     is_kept: bool = True
+    entries: int = 1
 
     def can_be_kept(self) -> bool:
         return self.is_kept
+
+    def count_component_entries(self) -> int:
+        return self.entries
 
 
 def _build_document(
@@ -168,3 +172,39 @@ def test_a_new_plan_leaves_the_plans_another_thread_reads_unchanged() -> None:
 
     # Assert
     assert read_by_another_thread == before
+
+
+def test_the_oldest_plans_go_once_the_kept_plans_hold_too_many_components() -> None:
+    # Arrange
+    held: PlannedReads[_Plan] = PlannedReads(largest_entries=10)
+    first = held.read_plan(
+        _build_document(), ValueQuery(expression="Generator.p_nom"), lambda: _Plan(entries=4)
+    )
+    second = held.read_plan(
+        _build_document(),
+        ValueQuery(expression="Generator.marginal_cost"),
+        lambda: _Plan(entries=4),
+    )
+    held.read_plan(
+        _build_document(), ValueQuery(expression="Generator.capital_cost"), lambda: _Plan(entries=4)
+    )
+
+    # Act
+    second_again = _find(held, _build_document(), ValueQuery(expression="Generator.marginal_cost"))
+    first_again = _find(held, _build_document(), ValueQuery(expression="Generator.p_nom"))
+
+    # Assert
+    assert second_again is second
+    assert first_again is not first
+
+
+def test_a_plan_that_holds_more_components_than_the_limit_is_not_kept() -> None:
+    # Arrange
+    held: PlannedReads[_Plan] = PlannedReads(largest_entries=10)
+    large = held.read_plan(_build_document(), _QUERY, lambda: _Plan(entries=11))
+
+    # Act
+    planned_again = _find(held, _build_document())
+
+    # Assert
+    assert planned_again is not large

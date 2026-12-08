@@ -8,8 +8,12 @@ from tz_ps_models import NetworkDocument, ValueQuery
 from tz_ps_conductor.parsed_networks import VersionKey, find_version_key
 
 LARGEST_KEPT_READS = 64
-"""A page of charts asks about twenty formulas. A grouped plan holds one group code for each
-component, so one entry over a network of 43,788 components holds about 1 MB."""
+"""A page of charts asks about twenty formulas."""
+
+LARGEST_KEPT_ENTRIES = 2_000_000
+"""Component keys and group codes over every kept plan. Each costs about 60 to 90 bytes, as
+measured on two plans over 43,788 generators (8.1 MB and 19.1 MB), so the plans hold at most
+about 180 MB."""
 
 _PlanKey = tuple[VersionKey, str]
 
@@ -19,6 +23,8 @@ class KeptRead(Protocol):
         """False where a later write can change what this plan reads under the same
         version id."""
         ...
+
+    def count_component_entries(self) -> int: ...
 
 
 _Read = TypeVar("_Read", bound=KeptRead)
@@ -39,8 +45,11 @@ class PlannedReads(Generic[_Read]):
     plan each, which drops one of the two.
     """
 
-    def __init__(self, largest_count: int = LARGEST_KEPT_READS) -> None:
+    def __init__(
+        self, largest_count: int = LARGEST_KEPT_READS, largest_entries: int = LARGEST_KEPT_ENTRIES
+    ) -> None:
         self._largest_count = largest_count
+        self._largest_entries = largest_entries
         self._held: tuple[_PlanKey, dict[str, _Read]] | None = None
 
     def read_plan(
@@ -68,10 +77,17 @@ class PlannedReads(Generic[_Read]):
         held = self._held
         reads = {} if held is None or held[0] != version else dict(held[1])
         reads.pop(query_key, None)
-        if len(reads) >= self._largest_count:
-            reads.pop(next(iter(reads)))
         reads[query_key] = planned
+        while reads and self._is_over_limit(reads):
+            reads.pop(next(iter(reads)))
         self._held = (version, reads)
+
+    def _is_over_limit(self, reads: dict[str, _Read]) -> bool:
+        if len(reads) > self._largest_count:
+            return True
+        return (
+            sum(read.count_component_entries() for read in reads.values()) > self._largest_entries
+        )
 
 
 def _find_plan_key(stored: NetworkDocument) -> _PlanKey | None:
