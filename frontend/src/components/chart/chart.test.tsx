@@ -1115,7 +1115,7 @@ test("hiding an entry keeps a scrolling column chart its width, so its labels st
 	});
 });
 
-test("a column chart that may not scroll keeps its width however many bars it has", () => {
+test("a column chart that may not scroll draws no scroller however many bars it has", () => {
 	// Act
 	render(
 		<Chart
