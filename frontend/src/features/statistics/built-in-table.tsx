@@ -79,6 +79,7 @@ const SeriesSourceContext = createContext<SeriesSource | null>(null);
 const ColumnNumbersContext = createContext<ReadonlyMap<string, ColumnNumber>>(
 	new Map(),
 );
+const SeriesOnCellClickContext = createContext(false);
 const SeriesOpenContext = createContext<
 	((series: MeasureSeries, byKey: boolean) => void) | undefined
 >(undefined);
@@ -97,6 +98,7 @@ function MeasureCell({
 	const series = seriesOf(source, name, data, t`Not set`);
 	const opens = useContext(SeriesOpenContext);
 	const noise = useContext(ColumnNumbersContext).get(name)?.noise;
+	const opensOnCellClick = useContext(SeriesOnCellClickContext);
 	const onOpen = series && opens;
 	// The gap holds the button's place, so the column's figures line up.
 	if (series === undefined)
@@ -111,6 +113,7 @@ function MeasureCell({
 			<MeasureSeriesCard
 				series={series}
 				noise={noise}
+				opensOnCellClick={opensOnCellClick}
 				onOpen={onOpen && ((byKey) => onOpen(series, byKey))}
 			>
 				{valueFormatted}
@@ -264,23 +267,27 @@ export function BuiltInTable({
 	return (
 		<SeriesSourceContext value={source}>
 			<ColumnNumbersContext value={numbers}>
-				<SeriesOpenContext value={onSeriesOpen}>
-					<div className={cn("flex flex-col", className)}>
-						<DataGrid
-							ref={ref}
-							aria-label={t`Built-in statistics`}
-							look="sheet"
-							compact
-							cellRange
-							fitContent
-							columns={columns}
-							rows={table.rows}
-							rowId={rowId}
-							focusCell={focusCell}
-							onFocusCellUsed={onFocusCellUsed}
-						/>
-					</div>
-				</SeriesOpenContext>
+				<SeriesOnCellClickContext
+					value={onSeriesOpen !== undefined && seriesOnCellClick}
+				>
+					<SeriesOpenContext value={onSeriesOpen}>
+						<div className={cn("flex flex-col", className)}>
+							<DataGrid
+								ref={ref}
+								aria-label={t`Built-in statistics`}
+								look="sheet"
+								compact
+								cellRange
+								fitContent
+								columns={columns}
+								rows={table.rows}
+								rowId={rowId}
+								focusCell={focusCell}
+								onFocusCellUsed={onFocusCellUsed}
+							/>
+						</div>
+					</SeriesOpenContext>
+				</SeriesOnCellClickContext>
 			</ColumnNumbersContext>
 		</SeriesSourceContext>
 	);

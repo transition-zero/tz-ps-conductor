@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { type ChartReading, formatValue } from "@/components/chart";
 import {
 	SeriesChart,
@@ -31,6 +31,15 @@ export function SeriesCard({
 }: SeriesCardProps) {
 	const { t, i18n } = useLingui();
 	const [reading, setReading] = useState<ChartReading | null>(null);
+	// The figures' height, which the reading keeps: figures that wrap onto a second line
+	// would otherwise pull the chart up from under the pointer reading it.
+	const figures = useRef<HTMLDivElement>(null);
+	const [held, setHeld] = useState<number>();
+	const read = (next: ChartReading | null) => {
+		if (reading === null && next !== null)
+			setHeld(figures.current?.offsetHeight);
+		setReading(next);
+	};
 	const figure = (value: number | undefined) =>
 		value === undefined
 			? "—"
@@ -47,7 +56,12 @@ export function SeriesCard({
 		>
 			{heading}
 			{!failed && notice === undefined && (
-				<div aria-live="polite" aria-atomic>
+				<div
+					ref={figures}
+					aria-live="polite"
+					aria-atomic
+					style={reading === null ? undefined : { minHeight: held }}
+				>
 					{reading !== null ? (
 						<p className="m-0 mt-0.5 flex flex-wrap items-center gap-x-3 text-xs">
 							<span className="text-foreground-secondary">{reading.title}</span>
@@ -102,7 +116,7 @@ export function SeriesCard({
 							width={254}
 							height={136}
 							compact
-							onReading={setReading}
+							onReading={read}
 						/>
 					</div>
 				)

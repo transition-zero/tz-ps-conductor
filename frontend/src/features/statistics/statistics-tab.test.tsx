@@ -1303,7 +1303,7 @@ test("a measure over time has a series button in each cell, whose hover reads th
 	});
 });
 
-test("a hover on the value beside a series button charts its series too", async () => {
+test("a hover on a series' value and button charts its series too", async () => {
 	// Arrange
 	setUpPypsa();
 	recordReads(OVER_TIME);
@@ -1388,7 +1388,7 @@ test("reading a series card's chart shows the step's time and value in place of 
 	expect(shown.querySelector('[data-slot="chart-readout"]')).toBeNull();
 });
 
-test("a series card reads solver noise as 0 in its figures and its chart, as the cell does", async () => {
+test("a series card reads solver noise as 0 in its figures and its chart's reading, as the cell does", async () => {
 	// Arrange
 	setUpPypsa();
 	recordReads(overTimeValues([2.74e-14, 2.36e-15]));
@@ -1450,6 +1450,29 @@ test.each([
 		expect(document.querySelector(SERIES_CARD)).toBeNull();
 	},
 );
+
+test("a modified click on a series' value opens no panel and leaves its card open", async () => {
+	// Arrange
+	setUpPypsa();
+	recordReads(OVER_TIME);
+	await open(`${NETWORK}/statistics`);
+	const button = await screen.findByRole("button", {
+		name: "Supply of wind over time",
+	});
+	const value = button.parentElement as HTMLElement;
+	await userEvent.hover(value);
+	await screen.findByRole("img", { name: "Supply of wind" });
+
+	// Act
+	const user = userEvent.setup();
+	await user.keyboard("{Meta>}");
+	await user.click(value);
+	await user.keyboard("{/Meta}");
+
+	// Assert
+	expect(screen.queryByRole("region", { name: "wind" })).toBeNull();
+	expect(document.querySelector(SERIES_CARD)).not.toBeNull();
+});
 
 const OVER_TIME = (query: MeasureQuery): RunMeasures => {
 	const answered = answer(PYPSA_RUN, query);

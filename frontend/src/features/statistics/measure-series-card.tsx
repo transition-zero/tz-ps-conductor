@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useContext, useMemo, useRef, useState } from "react";
+import { isOpeningClick } from "@/components/data-grid";
 import { PopupContainer } from "@/components/popup-container";
 import { SeriesCard } from "@/features/series/series-card";
 import { seriesStatistics } from "@/features/series/series-read";
@@ -23,6 +24,8 @@ export interface MeasureSeriesCardProps {
 	children?: ReactNode;
 	// Below this a total in the cell's column is solver noise.
 	noise?: number;
+	// Set when the grid opens the series from a click on the cell.
+	opensOnCellClick?: boolean;
 }
 
 export function MeasureSeriesCard({
@@ -30,6 +33,7 @@ export function MeasureSeriesCard({
 	onOpen,
 	children,
 	noise = 0,
+	opensOnCellClick = false,
 }: MeasureSeriesCardProps) {
 	const { t } = useLingui();
 	const container = useContext(PopupContainer);
@@ -46,8 +50,14 @@ export function MeasureSeriesCard({
 		>
 			<HoverCardTrigger
 				delay={OPEN_DELAY}
-				onClick={() => {
-					if (onOpen === undefined) return;
+				onClick={(event) => {
+					const onButton =
+						event.target instanceof Element &&
+						event.target.closest("button") !== null;
+					const opensPanel = onButton
+						? onOpen !== undefined
+						: opensOnCellClick && isOpeningClick(event.nativeEvent);
+					if (!opensPanel) return;
 					clicked.current = true;
 					setOpen(false);
 				}}
