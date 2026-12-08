@@ -94,9 +94,9 @@ def add_edit_tools(server: MCPServer) -> None:
     ) -> SavedVersion:
         """Add a batch of components to a network, saved as one version.
 
-        Each component names its ``type`` (``Bus``, ``Generator``, or the plural URL
-        form such as ``generators``), a ``name`` free in that type, and the static
-        ``attributes`` to set. A series goes through write_series once the component
+        Each component names its ``type`` (the type's name or its plural URL token, as
+        the component-types resource lists both), a ``name`` free in that type, and the
+        static ``attributes`` to set. A series goes through write_series once the component
         exists. A refusal of any component writes none of them. A type the UI keeps
         under Show advanced types is one to confirm with the user first when they may have
         meant a field of a type it lists by default.

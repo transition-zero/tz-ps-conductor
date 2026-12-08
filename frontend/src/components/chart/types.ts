@@ -13,7 +13,8 @@ export type ChartType =
 	| "area"
 	| "stacked-area"
 	| "stacked-line"
-	| "pie";
+	| "pie"
+	| "treemap";
 
 /**
  * One legend entry; its `id`, or else its `label`, is its identity, unique across the
