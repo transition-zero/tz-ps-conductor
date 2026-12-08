@@ -163,6 +163,8 @@ window. The weighting still narrows the answer.
 - A division checks only the cells where both sides hold a value, as the engine does.
 - A division inside a reduction refuses only where a branch around that reduction selects
   it. A `where` around a reduction does not remove the cells of the reduction.
+- The branch is judged over the components its own condition lines up on, not over the
+  whole formula's, which the other branch can narrow to none.
 
 Two reads stay wide on purpose:
 

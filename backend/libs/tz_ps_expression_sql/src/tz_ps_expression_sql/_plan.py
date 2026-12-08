@@ -279,7 +279,8 @@ class DivisorCheck:
 @dataclass(frozen=True)
 class DivisorSelection:
     """The branches that select the reductions holding a division, judged over their own
-    cells: the components and the timesteps of the formula outside those reductions.
+    cells: the components their innermost condition lines up on, and the timesteps of the
+    formula outside those reductions.
 
     ``removed`` is every axis those reductions remove, so one reduced value is selected
     where any cell that shares its kept axes is. ``is_in_reduction`` says a reduction
@@ -538,17 +539,17 @@ class _InForce:
 
     aliases: frozenset[str]
     conditions: tuple[str, ...]
+    components: tuple[ComponentKey, ...] | None
+    """The components its condition lines up on, None where it keeps no component axis.
+    The engine judges which cells the branch takes over these, not over the formula's."""
 
 
 @dataclass(frozen=True)
 class _Entered:
-    """A reduction being built, with the branches already in force outside it and the
-    formula's axis outside it."""
+    """A reduction being built, with the branches already in force outside it."""
 
     in_force_start: int
     removed: frozenset[str]
-    components: tuple[ComponentKey, ...]
-    has_components: bool
     is_in_reduction: bool
 
 
@@ -1189,13 +1190,7 @@ class _Walk:
         self, value: Expression, inner: _Alignment, node: Call | None = None
     ) -> tuple[_Built, tuple[str, ...]]:
         self.entered.append(
-            _Entered(
-                len(self.in_force),
-                _list_removed_axes(node),
-                tuple(self.components),
-                self.has_components,
-                self.is_in_reduction,
-            )
+            _Entered(len(self.in_force), _list_removed_axes(node), self.is_in_reduction)
         )
         try:
             return self._build_inside_axis(value, inner, node)
@@ -1405,15 +1400,19 @@ class _Walk:
     def _build_where(self, node: Call) -> _Built:
         condition = self.build(node.arguments[0])
         held = _build_joined_conditions((condition.sql,), condition.conditions)
+        components = self.axes.read_axis(node.arguments[0])
         if len(node.arguments) == _WHERE_ARGUMENTS:
             self._add_condition(condition.sql)
-            chosen = self._build_branch(node.arguments[1], condition.aliases, held)
+            chosen = self._build_branch(
+                node.arguments[1], _InForce(condition.aliases, held, components)
+            )
             return _build_chosen_where(condition, chosen, held)
-        chosen = self._build_branch(node.arguments[1], condition.aliases, held)
+        chosen = self._build_branch(
+            node.arguments[1], _InForce(condition.aliases, held, components)
+        )
+        unheld = _build_joined_conditions((f"NOT ({condition.sql})",), condition.conditions)
         otherwise = self._build_branch(
-            node.arguments[2],
-            condition.aliases,
-            _build_joined_conditions((f"NOT ({condition.sql})",), condition.conditions),
+            node.arguments[2], _InForce(condition.aliases, unheld, components)
         )
         self._record_branch_only(condition, chosen, otherwise, node)
         return _build_either_where(condition, chosen, otherwise)
@@ -1432,10 +1431,8 @@ class _Walk:
             return
         self.conditions.extend(_build_scoped_conditions((sql,), held))
 
-    def _build_branch(
-        self, node: Expression, aliases: frozenset[str], held: tuple[str, ...]
-    ) -> _Built:
-        self.in_force.append(_InForce(aliases, held))
+    def _build_branch(self, node: Expression, force: _InForce) -> _Built:
+        self.in_force.append(force)
         try:
             return self.build(node)
         finally:
@@ -1824,13 +1821,20 @@ def _list_read_names(leaf: StoredLeaf) -> list[str]:
 
 
 def _build_selection(entered: Sequence[_Entered], forces: Sequence[_InForce]) -> DivisorSelection:
-    outermost = entered[0]
     return DivisorSelection(
         _build_joined_conditions(*(force.conditions for force in forces)),
         frozenset().union(*(force.aliases for force in forces)),
-        outermost.components if outermost.has_components else None,
+        _find_branch_components(forces),
         frozenset().union(*(held.removed for held in entered)),
-        outermost.is_in_reduction,
+        entered[0].is_in_reduction,
+    )
+
+
+def _find_branch_components(forces: Sequence[_InForce]) -> tuple[ComponentKey, ...] | None:
+    """The innermost condition that keeps a component axis names the cells, and the
+    branches around it are read over that same axis, as the engine projects them."""
+    return next(
+        (force.components for force in reversed(forces) if force.components is not None), None
     )
 
 
