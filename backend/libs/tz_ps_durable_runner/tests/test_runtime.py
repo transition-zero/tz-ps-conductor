@@ -4,8 +4,10 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from dbos import DBOS
@@ -27,6 +29,7 @@ from tz_ps_durable_runner.runtime import (
     QUEUE_NAME,
     find_solve_queue,
     import_durably,
+    submit_workflow_run,
 )
 from tz_ps_models import (
     ImportFailureReason,
@@ -37,6 +40,7 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
+from tz_ps_ports import StepRecorder, WorkflowRuns
 from tz_ps_testing.dbos_tables import list_dbos_workflow_names
 
 IMPORT_QUEUE_POLL_SECONDS = 0.1
@@ -386,6 +390,55 @@ def test_a_stop_keeps_its_beat_while_other_work_of_this_process_runs(
     assert runtime.heartbeats.list_live_executor_ids(since=0.0) != []
     steps.release.set()
     assert steps.left.wait(timeout=_TIMEOUT_SECONDS)
+
+
+class _BlockingWorkflowRuns:
+    """Holds the run inside the engine, so a stop runs while a workflow run of this process
+    still runs."""
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.left = threading.Event()
+
+    def run(self, run_id: str, recorder: StepRecorder) -> None:
+        self.started.set()
+        self.release.wait(timeout=_TIMEOUT_SECONDS)
+        self.left.set()
+
+    def stop_runs(self, timeout_seconds: float) -> list[str]:
+        return []
+
+    def start_runs(self) -> None:
+        return None
+
+    def discard_unused_outputs(self, unused_since: datetime) -> list[str]:
+        return []
+
+    def find_missing_step_package(self, run_id: str) -> str | None:
+        return None
+
+
+def test_a_stop_after_a_rebind_without_an_engine_keeps_its_beat_while_a_run_runs(
+    runtime_for: Any, recording_work: WorkFactory
+) -> None:
+    """A rebind leaves the earlier engine's run running here, and the stop of the runs asks
+    no engine, so the beat is what stops a second process taking that run over."""
+    # Arrange
+    runs = _BlockingWorkflowRuns()
+    without_an_engine = runtime_for(recording_work())
+    start_durable_runtime(replace(without_an_engine, workflow_runs=cast(WorkflowRuns, runs)))
+    submit_workflow_run("run-1")
+    assert runs.started.wait(timeout=_TIMEOUT_SECONDS)
+    start_durable_runtime(without_an_engine)
+
+    # Act
+    stop_durable_runtime()
+
+    # Assert
+    assert without_an_engine.heartbeats.list_live_executor_ids(since=0.0) != []
+    runs.release.set()
+    assert runs.left.wait(timeout=_TIMEOUT_SECONDS)
 
 
 def test_the_import_queue_is_checked_ten_times_a_second(

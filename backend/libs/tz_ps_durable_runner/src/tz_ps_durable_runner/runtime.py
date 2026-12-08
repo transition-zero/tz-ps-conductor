@@ -305,14 +305,16 @@ def _stop_the_work_of_this_process(runtime: DurableRuntime, dbos: DBOS | None) -
     # between the first stop and the destroy. The later answer replaces the earlier one: a
     # run of the first answer that ended during the destroy holds no work now.
     running = _stop_the_workflow_runs(runtime, executor_id)
-    if not running and not _list_other_running_workflows(dbos, executor_id):
+    if not running and not _list_the_work_the_run_stop_left(runtime, dbos, executor_id):
         _discard_the_beat(runtime, executor_id)
 
 
-def _list_other_running_workflows(dbos: DBOS | None, executor_id: str) -> list[str]:
-    """Each workflow that still runs in this process and is not a workflow run, such as a
-    solve, an import or an export. The stop of the runs does not end one, and a solve runs a
-    child process that outlives the destroy."""
+def _list_the_work_the_run_stop_left(
+    runtime: DurableRuntime, dbos: DBOS | None, executor_id: str
+) -> list[str]:
+    """Each workflow that still runs in this process and that the stop of the runs did not
+    answer for, such as a solve, an import or an export. The stop of the runs does not end
+    one, and a solve runs a child process that outlives the destroy."""
     if dbos is None:
         return []
     # _active_workflows_set is private in DBOS 3.2.0; the test of the beat that other work
@@ -320,7 +322,7 @@ def _list_other_running_workflows(dbos: DBOS | None, executor_id: str) -> list[s
     running = [
         workflow_id
         for workflow_id in dbos._active_workflows_set.activeList()
-        if not workflow_id.startswith(_RUN_WORKFLOW_PREFIX)
+        if not _is_a_run_the_engine_stopped(runtime, workflow_id)
     ]
     if running:
         logger.warning(
@@ -330,6 +332,13 @@ def _list_other_running_workflows(dbos: DBOS | None, executor_id: str) -> list[s
             executor_id,
         )
     return running
+
+
+def _is_a_run_the_engine_stopped(runtime: DurableRuntime, workflow_id: str) -> bool:
+    """A runtime that binds no engine answers for no workflow run: a rebind of the runtime
+    leaves the run of an earlier engine running here, and the stop asks that engine
+    nothing."""
+    return runtime.workflow_runs is not None and workflow_id.startswith(_RUN_WORKFLOW_PREFIX)
 
 
 def _start_the_workflow_runs(runtime: DurableRuntime) -> None:
