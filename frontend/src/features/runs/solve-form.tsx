@@ -87,6 +87,10 @@ import { toast } from "@/ui/toast";
 
 const METHOD_KEY = "method";
 
+// How long a set point notice waits for the save's own notice to land above it, whose read
+// may never settle.
+const ANNOUNCED_WAIT_MS = 2000;
+
 // A run is reported once across every form: a page can claim a run the header started.
 const reportedRuns = new WeakMap<QueryClient, Set<string>>();
 
@@ -413,7 +417,13 @@ function OptionsForm({
 		const { judged } = post;
 		if (judged !== undefined && judged.version === run.network?.version_id) {
 			post.judged = undefined;
-			void Promise.all([judged.methods, judged.announced]).then(([methods]) => {
+			const waited = new Promise((resolve) =>
+				setTimeout(resolve, ANNOUNCED_WAIT_MS),
+			);
+			void Promise.all([
+				judged.methods,
+				Promise.race([judged.announced, waited]),
+			]).then(([methods]) => {
 				if (methods?.version_id !== judged.version) return;
 				const warnings =
 					methods.items.find((each) => each.name === run.method)?.warnings ??

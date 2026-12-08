@@ -1219,6 +1219,36 @@ test("a Save and solve's set point notice stays in front of the saved version's 
 	expect(notice).not.toHaveAttribute("data-behind");
 });
 
+test("a Save and solve says the saved version holds set points although the saved version's number is never read", async () => {
+	// Arrange
+	saves();
+	judgesSetPointsOnV8();
+	runStarts();
+	server.use(
+		getGetNetworkVersionMockHandler(async ({ params }) => {
+			if (params.versionId === "v8") await delay("infinite");
+			return {
+				version_id: String(params.versionId),
+				version_number: NUMBERS[String(params.versionId)] ?? 1,
+				title: "A version",
+				created_at: "2026-11-01T09:30:00Z",
+				copied_from: null,
+				parent_version_id: null,
+				status: "not_run",
+			};
+		}),
+	);
+	await open();
+	const dialog = await openSaveAndSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	expect(await screen.findByRole("dialog", { name: SET_POINTS })).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: /^Saved/ })).toBeNull();
+});
+
 test("a Save and solve whose read of the saved version's methods failed once reads it again and says it holds set points", async () => {
 	// Arrange
 	saves();
