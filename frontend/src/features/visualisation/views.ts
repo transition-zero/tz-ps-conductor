@@ -6,6 +6,8 @@ import type {
 	ViewPreset,
 	ViewWrite,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { settingsOf } from "@/features/visualisation/cards";
+import { FACET_LIMIT, GROUPS_KEPT } from "@/features/visualisation/constants";
 import { CARD_WIDTHS } from "@/features/visualisation/grid";
 import type {
 	Card,
@@ -19,6 +21,7 @@ import type {
 	TableRowCondition,
 } from "@/features/visualisation/model";
 import LAYOUTS from "@/features/visualisation/starting-layouts.json";
+import { openingTime, windowedQuery } from "@/features/visualisation/utils";
 
 // The version of the display this build writes. A display of another version is not
 // read: a card shows that it needs a newer build, and a save writes it back unchanged.
@@ -271,8 +274,15 @@ export function readPanel(panel: Panel): Card {
 const groupBy = (...keys: (string | null)[]) =>
 	keys.filter((key): key is string => key !== null && key !== "");
 
-/** The panel a card is stored as, which reads back as that card. */
-export function writePanel(card: Card): Panel {
+// A table and a metric send no window, no limits and no sign split, and a saved panel
+// holds what it sends.
+const NO_WINDOW = { limits: {}, split_by_sign: false } as const;
+
+/**
+ * The panel a card is stored as, which reads back as that card. `period` is the network's
+ * snapshot labels, which give a chart over time the window it saves.
+ */
+export function writePanel(card: Card, period: readonly string[]): Panel {
 	const { id, cols, rows, cell } = card;
 	const placed = {
 		v: DISPLAY,
@@ -286,7 +296,8 @@ export function writePanel(card: Card): Panel {
 			return cell && isFields(card.panel.display)
 				? { ...card.panel, id, display: { ...card.panel.display, cell } }
 				: { ...card.panel, id };
-		case "chart":
+		case "chart": {
+			const settings = settingsOf(card);
 			return {
 				id,
 				query: {
@@ -295,6 +306,12 @@ export function writePanel(card: Card): Panel {
 					group_by: groupBy(card.x, card.colour, card.facet),
 					aggregate: card.aggregate,
 					filter: card.filter,
+					...windowedQuery(
+						settings,
+						openingTime(settings, period),
+						FACET_LIMIT,
+						GROUPS_KEPT[card.cols],
+					),
 				},
 				display: {
 					...placed,
@@ -309,6 +326,7 @@ export function writePanel(card: Card): Panel {
 					formula: card.value && named(card.value),
 				},
 			};
+		}
 		case "table": {
 			const expressions = card.columns.map(({ expression }) => expression);
 			return {
@@ -321,6 +339,7 @@ export function writePanel(card: Card): Panel {
 					group_by: groupBy(card.group_by),
 					...(card.aggregate && { aggregate: card.aggregate }),
 					filter: card.filter,
+					...NO_WINDOW,
 				},
 				display: {
 					...placed,
@@ -349,6 +368,7 @@ export function writePanel(card: Card): Panel {
 							expression: source.value.expression,
 							aggregate: source.aggregate,
 							filter: source.filter,
+							...NO_WINDOW,
 						},
 						display: {
 							...placed,
@@ -386,6 +406,7 @@ export function writeView(
 		Dashboard,
 		"name" | "needs_results" | "layout" | "cards" | "unread"
 	>,
+	period: readonly string[],
 ): ViewWrite {
 	return {
 		name: dashboard.name,
@@ -394,7 +415,7 @@ export function writeView(
 			needs_results: dashboard.needs_results,
 			layout: dashboard.layout,
 		},
-		panels: dashboard.cards.map(writePanel),
+		panels: dashboard.cards.map((card) => writePanel(card, period)),
 	};
 }
 
@@ -792,5 +813,6 @@ export const holdsDefault = (
 	cards: readonly Card[],
 	restored: readonly Card[],
 ) =>
-	JSON.stringify(cards.map(writePanel)) ===
-	JSON.stringify(restored.map(writePanel));
+	// Both sides take no period: this compares the cards, not the windows they save.
+	JSON.stringify(cards.map((card) => writePanel(card, []))) ===
+	JSON.stringify(restored.map((card) => writePanel(card, [])));

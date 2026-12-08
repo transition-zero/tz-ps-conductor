@@ -29,7 +29,6 @@ import {
 	createChartStore,
 	formatWindow,
 	HEIGHT,
-	openingWindow,
 	sameWindow,
 	timeQuery,
 } from "@/components/chart";
@@ -92,6 +91,7 @@ import {
 	dataTable,
 	limitTexts,
 	nameOf,
+	openingChartWindow,
 	shapeOf,
 	titleOf,
 	typesRead,
@@ -331,11 +331,8 @@ export function ChartCard({
 	// The chart whose first week held no values, which opens on the whole period instead.
 	const [emptyWeek, setEmptyWeek] = useState<string>();
 	const firstWeek = useMemo(
-		() =>
-			overTime && settings.resolution === "as-modelled"
-				? openingWindow(period)
-				: null,
-		[overTime, settings.resolution, period],
+		() => openingChartWindow(settings, period),
+		[settings, period],
 	);
 	const opening =
 		overTime && pageWindow
