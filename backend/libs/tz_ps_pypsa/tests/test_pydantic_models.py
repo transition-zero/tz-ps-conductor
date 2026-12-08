@@ -791,14 +791,7 @@ def test_a_curve_on_a_component_stored_with_an_undeclared_field_starts_at_0() ->
                     "component_type": "Generator",
                     "name": "x",
                     "my_field": 1.0,
-                    "parameters": [
-                        {
-                            "attribute": "capital_cost",
-                            "value_kind": "curve",
-                            "x_values": [100.0, 500.0],
-                            "values": [0.0, 4.0],
-                        }
-                    ],
+                    "capital_cost": {"100": 0.0, "500": 4.0},
                 }
             ],
         }
