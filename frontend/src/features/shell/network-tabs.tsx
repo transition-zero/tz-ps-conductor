@@ -9,6 +9,7 @@ import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { RunControls } from "@/features/runs/run-controls";
 import { useLandingToast } from "@/features/runs/use-landing-toast";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
+import { NetworkDetails } from "@/features/shell/network-details";
 import { NetworkMenu } from "@/features/shell/network-menu";
 import { RestoreVersion } from "@/features/shell/restore-version";
 import { tabLinks } from "@/features/shell/tab-links";
@@ -51,7 +52,7 @@ export function NetworkTabs() {
 				{tabs.map(({ label, Icon, link }) => (
 					<TabLink key={label} {...link}>
 						<Icon
-							className="size-4 shrink-0 @max-xl:hidden"
+							className="size-3.75 shrink-0 @max-xl:hidden"
 							strokeWidth={1.75}
 						/>
 						{label}
@@ -59,28 +60,39 @@ export function NetworkTabs() {
 				))}
 			</nav>
 			<div className="flex shrink-0 items-center gap-2">
-				{access === "writer" && (
-					<DraftHeaderControls project={project} name={name} />
-				)}
-				{access === "reader" && <ReaderBanner project={project} name={name} />}
-				{!readOnly ? (
-					<RunControls
-						key={`${project}/${name}`}
-						project={project}
-						name={name}
-					/>
-				) : (
-					keepsHistory && (
-						<RestoreVersion
-							// Its confirmation belongs to the version it was opened on.
-							key={`${project}/${name}/${readOnly.version_id}`}
+				<NetworkDetails
+					project={project}
+					name={name}
+					version={readOnly?.version_id}
+				/>
+				<NetworkMenu />
+				<span aria-hidden className="mx-1 h-5 w-px bg-border" />
+				{/* Undo hands focus to the first control left in its parent once it goes. */}
+				<div className="flex items-center gap-2">
+					{access === "writer" && (
+						<DraftHeaderControls project={project} name={name} />
+					)}
+					{access === "reader" && (
+						<ReaderBanner project={project} name={name} />
+					)}
+					{!readOnly ? (
+						<RunControls
+							key={`${project}/${name}`}
 							project={project}
 							name={name}
-							version={readOnly.version_id}
 						/>
-					)
-				)}
-				<NetworkMenu />
+					) : (
+						keepsHistory && (
+							<RestoreVersion
+								// Its confirmation belongs to the version it was opened on.
+								key={`${project}/${name}/${readOnly.version_id}`}
+								project={project}
+								name={name}
+								version={readOnly.version_id}
+							/>
+						)
+					)}
+				</div>
 			</div>
 		</div>
 	);

@@ -39,7 +39,6 @@ import { componentTypeLink, tabLinks } from "@/features/shell/tab-links";
 import { isApiNotFound } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 import {
 	Blocks,
 	CalendarClock,
@@ -84,7 +83,6 @@ function Row({
 	link,
 	onClick,
 	muted = false,
-	plainValue = false,
 	className,
 }: {
 	icon: ReactNode;
@@ -93,11 +91,8 @@ function Row({
 	link?: LinkOptions;
 	onClick?: () => void;
 	muted?: boolean;
-	// Keeps a linked row's value out of the link colour.
-	plainValue?: boolean;
 	className?: string;
 }) {
-	const linked = link !== undefined || onClick !== undefined;
 	const body = (
 		<>
 			<span
@@ -109,12 +104,7 @@ function Row({
 				{icon}
 			</span>
 			<span className="shrink-0 text-foreground">{label}</span>{" "}
-			<span
-				className={cn(
-					"ms-auto flex min-w-0 items-center justify-end gap-1.5 text-end tabular-nums",
-					linked && !plainValue ? "text-brand" : "text-foreground-secondary",
-				)}
-			>
+			<span className="ms-auto flex min-w-0 items-center justify-end gap-1.5 text-end text-foreground-secondary tabular-nums">
 				{value}
 			</span>
 			<Chevron shown={link !== undefined || onClick !== undefined} />
@@ -178,14 +168,8 @@ function ComponentRows({
 	const counts = network.component_counts ?? {};
 	const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
 	const links = tabLinks(project, name, version ?? null);
-	const [expanded, setExpanded] = useState(false);
 	const declared = types.isError ? undefined : types.data?.items;
-	const rows =
-		declared === undefined ? [] : componentRows(declared, counts, expanded);
-	const hides =
-		declared !== undefined &&
-		componentRows(declared, counts).length <
-			componentRows(declared, counts, true).length;
+	const rows = declared === undefined ? [] : componentRows(declared, counts);
 	return (
 		<>
 			{types.isError ? (
@@ -211,7 +195,6 @@ function ComponentRows({
 							label={typeLabel(token)}
 							value={i18n.number(count)}
 							link={componentTypeLink(project, name, version ?? null, token)}
-							plainValue
 						/>
 					</li>
 				))}
@@ -235,15 +218,6 @@ function ComponentRows({
 					</Link>
 				</li>
 			</ul>
-			{hides && (
-				<Button
-					variant="link"
-					size="xs"
-					onClick={() => setExpanded((shown) => !shown)}
-				>
-					{expanded ? t`Show fewer` : t`Show all types`}
-				</Button>
-			)}
 		</>
 	);
 }
@@ -464,15 +438,18 @@ function WeightingsRow({
 }
 
 // `newestRun` reads only the newest run, as a networks table row's Last solve does, so
-// a Quick look over the row shares its read rather than polling beside it.
+// a Quick look over the row shares its read rather than polling beside it. `compact`
+// keeps the component box and the rows the Network details popover shows.
 export function NetworkFacts({
 	network,
 	version,
 	newestRun = false,
+	compact = false,
 }: {
 	network: Network;
 	version?: string;
 	newestRun?: boolean;
+	compact?: boolean;
 }) {
 	const { t } = useLingui();
 	const relative = useRelativeTime();
@@ -497,19 +474,27 @@ export function NetworkFacts({
 
 	return (
 		<>
-			<div className="mx-1 rounded-xl bg-background p-1">
+			<div className="mx-1 rounded-inset bg-background p-1">
 				<ComponentRows network={network} version={version} />
 			</div>
-			<div aria-hidden className="-mx-3 mt-4 border-t" />
-			<ul aria-label={t`Facts`} className="mt-3 flex flex-col gap-0.5 px-1">
-				<li>
-					<Row
-						icon={<FolderOpen className={ROW_ICON} />}
-						label={t`Project`}
-						value={<span className="truncate">{project}</span>}
-						link={{ to: "/projects/$project", params: { project } }}
-					/>
-				</li>
+			{!compact && <div aria-hidden className="-mx-3 mt-4 border-t" />}
+			<ul
+				aria-label={t`Facts`}
+				className={cn(
+					"flex flex-col gap-0.5 px-1",
+					compact ? "mt-1.5" : "mt-3",
+				)}
+			>
+				{!compact && (
+					<li>
+						<Row
+							icon={<FolderOpen className={ROW_ICON} />}
+							label={t`Project`}
+							value={<span className="truncate">{project}</span>}
+							link={{ to: "/projects/$project", params: { project } }}
+						/>
+					</li>
+				)}
 				{copiedFrom && (
 					<li>
 						<Row
@@ -527,9 +512,11 @@ export function NetworkFacts({
 						/>
 					</li>
 				)}
-				<li>
-					<VersionRow network={network} versions={versions} />
-				</li>
+				{!compact && (
+					<li>
+						<VersionRow network={network} versions={versions} />
+					</li>
+				)}
 				<li>
 					<Row
 						icon={<CalendarClock className={ROW_ICON} />}
@@ -538,18 +525,14 @@ export function NetworkFacts({
 						onClick={edits ? () => setEditingAxis(true) : undefined}
 						value={
 							count === 0 ? (
-								version === undefined ? (
-									t`Not set`
-								) : (
-									<span className="text-muted-foreground">{t`Not set`}</span>
-								)
+								<span className="text-muted-foreground">{t`Not set`}</span>
 							) : (
 								t`${plural(count, { one: "# snapshot", other: "# snapshots" })}`
 							)
 						}
 					/>
 				</li>
-				{first !== undefined && last !== undefined && (
+				{!compact && first !== undefined && last !== undefined && (
 					<>
 						<li>
 							<Row

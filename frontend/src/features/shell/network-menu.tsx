@@ -227,12 +227,17 @@ export function NetworkMenu() {
 					onPointerEnter={keepsHistory ? readVersions : undefined}
 					onFocus={keepsHistory ? readVersions : undefined}
 					render={
-						<Button variant="ghost" size="icon" aria-label={t`Network menu`} />
+						<Button
+							variant="ghost"
+							size="icon"
+							aria-label={t`Network menu`}
+							className="text-muted-foreground"
+						/>
 					}
 				>
-					<EllipsisIcon strokeWidth={1.75} />
+					<EllipsisIcon className="size-3.75" strokeWidth={1.75} />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-84">
+				<DropdownMenuContent align="end" className="w-55">
 					{writes && (
 						<DropdownMenuItem onClick={() => void rename()}>
 							<PencilIcon />
@@ -256,6 +261,7 @@ export function NetworkMenu() {
 						framework={framework}
 						version={readOnly?.version_id}
 						drafted={drafted}
+						extension={false}
 					/>
 					{keepsHistory && (
 						<CompareVersionsItem

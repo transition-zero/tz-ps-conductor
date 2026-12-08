@@ -127,6 +127,11 @@
 		&.lucide-custom-folder {
 			animation: icon-tilt 0.5s ease-in-out;
 		}
+		/* 48 is the length of the Σ's one path, which it writes out again. */
+		&.lucide-sigma path {
+			stroke-dasharray: 48;
+			animation: icon-write 0.7s ease-in-out;
+		}
 		&.lucide-history path:nth-child(3) {
 			animation: icon-turn-back 1.6s cubic-bezier(0.4, 0, 0.2, 1);
 		}
@@ -204,6 +209,11 @@
 @keyframes icon-turn-back {
 	to {
 		rotate: -360deg;
+	}
+}
+@keyframes icon-write {
+	from {
+		stroke-dashoffset: 48;
 	}
 }
 @keyframes icon-wiggle {

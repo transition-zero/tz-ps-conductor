@@ -6454,6 +6454,10 @@ msgstr "Network {name}, switch network"
 msgid "Network at a glance"
 msgstr "Network at a glance"
 
+#: src/features/shell/network-details.tsx
+msgid "Network details"
+msgstr "Network details"
+
 #: src/features/map/map-pane.tsx
 msgid "Network map"
 msgstr "Network map"
@@ -8484,10 +8488,6 @@ msgstr "Show all {label} columns"
 msgid "Show all {total}"
 msgstr "Show all {total}"
 
-#: src/features/networks/network-facts.tsx
-msgid "Show all types"
-msgstr "Show all types"
-
 #: src/features/components/type-card.tsx
 msgid "Show components list"
 msgstr "Show components list"
@@ -8499,7 +8499,6 @@ msgstr "Show every row"
 #: src/components/chart/legend.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/networks/installed-capacity.tsx
-#: src/features/networks/network-facts.tsx
 msgid "Show fewer"
 msgstr "Show fewer"
 

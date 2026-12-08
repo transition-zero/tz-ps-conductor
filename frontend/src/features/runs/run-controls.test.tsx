@@ -755,7 +755,7 @@ test("the ⋯ menu lists the network's actions, all enabled", async () => {
 	expect(items.map((item) => item.textContent)).toEqual([
 		"Rename…",
 		"Make a copy…",
-		"Export as PyPSA NetCDF.nc",
+		"Export as PyPSA NetCDF",
 		"Delete…",
 	]);
 	expect(items.map((item) => item.getAttribute("aria-disabled"))).toEqual([
