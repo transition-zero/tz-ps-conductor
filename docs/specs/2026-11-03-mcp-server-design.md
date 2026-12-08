@@ -417,9 +417,9 @@ storage root's `mcp-exports` folder when that is unset. The server creates the d
 folder at start-up and never a configured one, as for the import folder. It may not be,
 hold or sit inside the `imports` staging folder or the import folder.
 
-The server names the file `<project>/<network>-v<version number>-<export id>.nc`, with
-each character of the two names outside letters, digits, `.`, `_` and `-` written as
-`_`. So no argument of a tool is part of a path. Two names can share one safe name, so a
+The server names the file `<project>/<network>-v<version number>-<export id>.<extension>`,
+with the format's own extension and each character of the two names outside letters,
+digits, `.`, `_` and `-` written as `_`. So no argument of a tool is part of a path. Two names can share one safe name, so a
 file is an export's by the export id its name ends in, never by the rest. `get_export`
 copies to `<file>.part`, opened exclusively, and renames it, so a file that exists is
 whole. A copy that outlasts its call goes on: that call, and any call during the copy,
