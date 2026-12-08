@@ -69,7 +69,8 @@ import type {
   FrameworkMeasures,
   FrameworkPage,
   SolveOptionPage,
-  StandardTypePage
+  StandardTypePage,
+  WorkflowStepPage
 } from '../model';
 
 import {
@@ -80,11 +81,24 @@ import {
   getListFrameworkComponentTypesResponseMock,
   getListFrameworkSolveOptionsResponseMock,
   getListFrameworkStandardTypesResponseMock,
-  getListFrameworksResponseMock
+  getListFrameworksResponseMock,
+  getListWorkflowStepsResponseMock
 } from './registry.faker.ts';
 
-export { getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock, getListFrameworkStandardTypesResponseMock, getListFrameworkSolveOptionsResponseMock, getGetFrameworkConstraintVocabularyResponseMock, getGetFrameworkMeasuresResponseMock } from './registry.faker.ts';
+export { getListWorkflowStepsResponseMock, getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock, getListFrameworkStandardTypesResponseMock, getListFrameworkSolveOptionsResponseMock, getGetFrameworkConstraintVocabularyResponseMock, getGetFrameworkMeasuresResponseMock } from './registry.faker.ts';
 
+
+export const getListWorkflowStepsMockHandler = (overrideResponse?: WorkflowStepPage | ((info: Parameters<HttpResponseResolver>[0]) => Promise<WorkflowStepPage> | WorkflowStepPage), options?: RequestHandlerOptions) => {
+  return http.get('*/workflow-steps', async (info: Parameters<HttpResponseResolver>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListWorkflowStepsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 
 export const getListFrameworksMockHandler = (overrideResponse?: FrameworkPage | ((info: Parameters<HttpResponseResolver>[0]) => Promise<FrameworkPage> | FrameworkPage), options?: RequestHandlerOptions) => {
   return http.get('*/frameworks', async (info: Parameters<HttpResponseResolver>[0]) => {
@@ -182,6 +196,7 @@ export const getGetFrameworkMeasuresMockHandler = (overrideResponse?: FrameworkM
   }, options)
 }
 export const getRegistryMock = () => [
+  getListWorkflowStepsMockHandler(),
   getListFrameworksMockHandler(),
   getGetFrameworkMockHandler(),
   getListFrameworkComponentTypesMockHandler(),

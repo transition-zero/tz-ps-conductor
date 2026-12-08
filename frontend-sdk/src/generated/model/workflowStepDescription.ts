@@ -52,8 +52,12 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { WorkflowStepParameter } from './workflowStepParameter.ts';
+import type { WorkflowStepValueType } from './workflowStepValueType.ts';
 
 export interface WorkflowStepDescription {
+  /** The name of the step, such as `workflow.solve`. */
+  name: string;
   /** The version of the step that this server installs. */
   version: number;
   /**
@@ -71,4 +75,11 @@ export interface WorkflowStepDescription {
      * @nullable
      */
   description: string | null;
+  /** The distribution whose entry point announced the step's module. */
+  package: string;
+  /** False while a parameter or the output holds a type outside the step vocabulary, which is `unknown`. An editor lists such a step and cannot build a call to it. */
+  is_editable: boolean;
+  /** Each parameter of the step, in the order of its signature. */
+  parameters: WorkflowStepParameter[];
+  output: WorkflowStepValueType;
 }
