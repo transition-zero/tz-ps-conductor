@@ -189,10 +189,40 @@ jobs:
     with:
       python: ${{ needs.versions.outputs.version }}
 
+  # Times every formula query against the elec-scale network. It runs on the self-hosted
+  # Mac, so it waits for the same online check the signing does.
+  formula-query-benchmark:
+    needs: [plan, mac]
+    if: ${{ needs.plan.outputs.skip != 'true' && needs.mac.outputs.online == 'true' }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/formula-query-benchmark.yml
+
+  # Only a read at least ten times slower than its reference stops the night. A benchmark
+  # that could not run at all answers no verdict, and this passes: the leg is reported by
+  # the tracking issue and the Slack alert, as reading the last release's data is, rather
+  # than holding a release back for something that measured nothing (owner, 2026-12-08).
+  formula-query-regression:
+    needs: [plan, formula-query-benchmark]
+    if: ${{ !cancelled() && needs.plan.outputs.skip != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Stop the release on a tenfold regression
+        env:
+          REGRESSION: ${{ needs.formula-query-benchmark.outputs.regression }}
+        run: |
+          if [ "$REGRESSION" = "yes" ]; then
+            echo "::error::a formula query is at least ten times slower than its reference, so nothing is released tonight"
+            exit 1
+          fi
+          echo "no formula query regressed tenfold (verdict: ${REGRESSION:-none})"
+
   # A job runs only when every job it needs succeeded, so a failed or skipped leg, an
   # offline Mac's included, stops the release here.
   build:
-    needs: [plan, drift, tests-linux, tests-windows, tests-macos]
+    needs: [plan, drift, tests-linux, tests-windows, tests-macos, formula-query-regression]
     if: ${{ needs.plan.outputs.skip != 'true' }}
     uses: ./.github/workflows/build-wheel.yml
     with:
@@ -331,7 +361,9 @@ jobs:
           done
 
   tracking-issue:
-    needs: [plan, mac, drift, tests-linux, tests-windows, tests-macos, reads-the-last-release-data]
+    needs:
+      [plan, mac, drift, tests-linux, tests-windows, tests-macos, reads-the-last-release-data,
+      formula-query-benchmark]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.skip != 'true' && !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -382,7 +414,10 @@ jobs:
           esac
 
   alert:
-    needs: [plan, versions, mac, drift, tests-linux, tests-windows, tests-macos, reads-the-last-release-data, build, desktop, publish, tracking-issue]
+    needs:
+      [plan, versions, mac, drift, tests-linux, tests-windows, tests-macos,
+      reads-the-last-release-data, formula-query-benchmark, build, desktop, publish,
+      tracking-issue]
     if: ${{ always() && !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -42,10 +42,15 @@ def test_the_shards_of_a_suite_together_collect_each_of_its_tests_once() -> None
     assert sorted(first + second) == sorted(whole)
 
 
+def _load_workflow(workflow: str) -> dict[Any, Any]:
+    """The `on` key reads back as the boolean True, because YAML 1.1 reads `on` as a
+    boolean."""
+    document: dict[Any, Any] = yaml.safe_load((_WORKFLOWS / workflow).read_text(encoding="utf-8"))
+    return document
+
+
 def _load_jobs(workflow: str) -> dict[str, Any]:
-    jobs: dict[str, Any] = yaml.safe_load((_WORKFLOWS / workflow).read_text(encoding="utf-8"))[
-        "jobs"
-    ]
+    jobs: dict[str, Any] = _load_workflow(workflow)["jobs"]
     return jobs
 
 
@@ -140,6 +145,31 @@ def test_the_nightly_release_does_not_wait_on_reading_the_last_release_data() ->
     assert "reads-the-last-release-data" not in jobs["build"]["needs"]
     assert "reads-the-last-release-data" in jobs["tracking-issue"]["needs"]
     assert "reads-the-last-release-data" in jobs["alert"]["needs"]
+
+
+def test_only_a_tenfold_formula_query_regression_stops_the_nightly_release() -> None:
+    """A benchmark that could not run measured nothing, so it must not hold a release back.
+    The release waits on the verdict job, never on the benchmark itself (owner,
+    2026-12-08)."""
+    # Act
+    jobs = _load_jobs("nightly-release.yml")
+
+    # Assert
+    assert "formula-query-benchmark" not in jobs["build"]["needs"]
+    assert "formula-query-regression" in jobs["build"]["needs"]
+    assert "formula-query-benchmark" in jobs["tracking-issue"]["needs"]
+    assert "formula-query-benchmark" in jobs["alert"]["needs"]
+
+
+def test_the_formula_query_benchmark_has_no_schedule_of_its_own() -> None:
+    """The nightly release calls it. A schedule as well would take the self-hosted Mac
+    twice a night and halve how far back the thirty-entry history reaches."""
+    # Act
+    held = _load_workflow("formula-query-benchmark.yml")
+
+    # Assert
+    assert "schedule" not in held[True], held[True]
+    assert "workflow_call" in held[True]
 
 
 def test_every_test_in_a_file_named_for_calliope_is_a_calliope_test() -> None:

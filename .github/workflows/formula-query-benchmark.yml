@@ -10,13 +10,17 @@ name: Formula query benchmark
 # The timings live in two artifacts and never in the Actions cache or a committed file:
 # formula-query-timing-history holds the last 30 nightlies, and
 # formula-query-timing-release holds the run taken on the last release tag. A run warns at
-# a ratio of 2 and fails at 10. `alert` posts a failure, and the first good run after one,
-# to Slack through .github/actions/ci-alert.
+# a ratio of 2 and fails at 10. The nightly release calls this workflow and stops the
+# night's release on a fail, and its tracking issue and Slack alert report this leg.
 on:
-  schedule:
-    # 02:30 UTC, half an hour before the nightly release starts. The release does not take
-    # this runner until its desktop build, which waits on the wheel and on every test leg.
-    - cron: "30 2 * * *"
+  # The nightly release calls this, so a tenfold regression can stop the night. There is no
+  # schedule of its own: a second run each night would take the self-hosted Mac twice and
+  # halve how far back the thirty-entry history reaches.
+  workflow_call:
+    outputs:
+      regression:
+        description: yes when a read is at least ten times slower than one of its references
+        value: ${{ jobs.benchmark.outputs.regression }}
   workflow_dispatch:
 
 permissions:
@@ -41,6 +45,8 @@ jobs:
   benchmark:
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 300
+    outputs:
+      regression: ${{ steps.compare.outputs.regression }}
     permissions:
       contents: read
       # Reads the artifacts of earlier runs.
@@ -116,14 +122,25 @@ jobs:
           github-token: ${{ github.token }}
           path: references/release
 
+      # The verdict is recorded before the step fails on it, because the caller stops the
+      # night on this output alone: a benchmark that could not run at all answers nothing
+      # here, and the release goes out while the tracking issue and Slack report the leg.
       - name: Compare with the three references
-        run: >-
-          uv run --no-sync python ci_scripts/compare_value_query_timings.py
-          --current "$RUNNER_TEMP/timings.json"
-          --history ../references/history/history.json
-          --release ../references/release/release.json
-          --write-history "$RUNNER_TEMP/history.json"
-          --report "$RUNNER_TEMP/report.md"
+        id: compare
+        run: |
+          status=0
+          uv run --no-sync python ci_scripts/compare_value_query_timings.py \
+            --current "$RUNNER_TEMP/timings.json" \
+            --history ../references/history/history.json \
+            --release ../references/release/release.json \
+            --write-history "$RUNNER_TEMP/history.json" \
+            --report "$RUNNER_TEMP/report.md" || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "regression=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "regression=yes" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
 
       # The report is appended, never written over the summary another step filled.
       - name: Show the report in the run's summary
@@ -295,30 +312,3 @@ jobs:
           path: references/release/release.json
           retention-days: 90
           if-no-files-found: error
-
-  alert:
-    # Only the benchmark. `measure-the-release-tag` is best effort, and the alert fires on
-    # any need whose result is a failure, so listing it here would post to Slack on every
-    # night that the release leg cannot measure its tag.
-    needs: [benchmark]
-    if: always() && github.event_name == 'schedule'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/ci-alert
-        with:
-          workflow: Formula query benchmark
-          file: formula-query-benchmark.yml
-          needs: ${{ toJSON(needs) }}
-          webhook: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
-          token: ${{ github.token }}
-          # The benchmark is the only job this alert waits on, so it is also the job that
-          # says whether the run had work to do.
-          real-job: benchmark

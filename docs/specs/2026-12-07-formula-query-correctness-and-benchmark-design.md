@@ -282,12 +282,14 @@ timing exists on a comparable runner, it warns and does not fail.
 - **The pull request gate** runs the correctness suite on Git and on PostgreSQL, the two
   inventory checks, and the one test of the benchmark script over a small fixture. It
   builds no large network.
-- **The nightly** builds the elec-scale network, runs the full benchmark and compares each
-  timing with the three references. It runs on the self-hosted macOS ARM64 runner, which
-  `backend-tests.yml` already reaches through its `os` input, because the comparison needs
-  a stable machine and a hosted runner's variance would make a 2 times warning noise. The
-  generated root stays on that runner under a key digesting the script's constants and its
-  revision, and is built again when that key changes.
+- **The nightly release** calls the benchmark, which builds the elec-scale network, runs
+  every case and compares each timing with the three references. A read at least ten times
+  slower than a reference stops the release. A warning does not. The benchmark runs on the
+  self-hosted macOS ARM64 runner, which `backend-tests.yml` already reaches through its `os`
+  input, because the comparison needs a stable machine and a hosted runner's variance would
+  make a 2 times warning noise. The generated root stays on that runner under a key
+  digesting the script's constants and its revision, and is built again when that key
+  changes.
 - **On demand**, a `workflow_dispatch` runs the same nightly legs, and the documented
   command runs both scripts on a developer's machine.
 
@@ -551,10 +553,31 @@ expires 90 days after the run that uploaded it, so a tag that stands for longer 
 lost its reference and was measured again. Re-uploading it each night restarts those 90
 days.
 
-**The Slack alert waits on the benchmark alone.** It fires on any need whose result is a
-failure, and the release leg is best effort, so listing that leg would post to Slack on
-every night it cannot measure its tag. The benchmark job runs the same scripts, so a real
-fault in them still alerts.
+**The nightly release calls the benchmark, and only a tenfold regression stops the
+release** (owner, 2026-12-08). The design above said the benchmark runs nightly and left the
+release out of it. A tenfold regression is a fault large enough to hold the night back, and
+a warning is not, so the benchmark is now a leg of `nightly-release.yml`:
+
+- the benchmark workflow has `workflow_call` and `workflow_dispatch` and no schedule of its
+  own, because a second run each night would take the self-hosted Mac twice and halve how
+  far back the thirty-entry history reaches;
+- it answers one output, `regression`, which is `yes` when the comparison script exits
+  non-zero and `no` when it exits zero. The compare step records the output before it
+  re-exits with the script's status, so a failing step still answers;
+- a small `formula-query-regression` job reads that output and fails only when it is
+  exactly `yes`. `build` waits on that job, never on the benchmark itself. A skipped need
+  skips its dependent job, and GitHub counts a skipped job as passed, so the gate always
+  runs and fails conditionally;
+- a benchmark that could not run answers no verdict, and the gate then passes. The
+  tracking issue and the Slack alert both wait on the benchmark leg, so a night that
+  measured nothing is reported rather than held back. This is the shape
+  `backend-reads-the-last-release-data.yml` already has, and `backend/tests/test_shards.py`
+  pins both.
+
+**The Slack alert waits on the benchmark leg, not on the release comparison.** It fires on
+any need whose result is a failure, and the release leg is best effort, so listing that leg
+would post to Slack on every night it cannot measure its tag. The benchmark job runs the
+same scripts, so a real fault in them still alerts.
 
 **DuckDB's own memory and spill metrics are not read.** The query runs on a connection the
 warehouse opens and closes inside the call, so the benchmark holds no connection to ask,
