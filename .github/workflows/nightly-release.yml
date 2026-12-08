@@ -396,7 +396,7 @@ jobs:
   tracking-issue:
     needs:
       [plan, mac, drift, tests-linux, tests-windows, tests-macos, reads-the-last-release-data,
-      formula-query-benchmark]
+      formula-query-benchmark, formula-query-regression]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.skip != 'true' && !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -423,6 +423,11 @@ jobs:
           READS_THE_LAST_RELEASE_DATA_LEG: Linux, reading the last release's data
           FORMULA_QUERY_BENCHMARK: ${{ needs.formula-query-benchmark.result }}
           FORMULA_QUERY_BENCHMARK_LEG: macOS ARM64, the formula query benchmark
+          # The benchmark fails on any verdict it must report, and the release waits on
+          # none of that. The gate fails on the one verdict that stops the night, so it is
+          # the leg that says whether a formula query held the release back.
+          FORMULA_QUERY_REGRESSION: ${{ needs.formula-query-regression.result }}
+          FORMULA_QUERY_REGRESSION_LEG: The formula query release gate
         run: |
           gh label create "$LABEL" --force --color D93F0B \
             --description "A failure of the nightly backend tests"
@@ -433,6 +438,7 @@ jobs:
             --leg "Linux=$LINUX" --leg "Windows=$WINDOWS" --leg "macOS=$MACOS" \
             --leg "Drift checks=$DRIFT" --leg "$READS_THE_LAST_RELEASE_DATA_LEG=$READS_THE_LAST_RELEASE_DATA" \
             --leg "$FORMULA_QUERY_BENCHMARK_LEG=$FORMULA_QUERY_BENCHMARK" \
+            --leg "$FORMULA_QUERY_REGRESSION_LEG=$FORMULA_QUERY_REGRESSION" \
             --leg-the-release-does-not-wait-on "$READS_THE_LAST_RELEASE_DATA_LEG" \
             --leg-the-release-does-not-wait-on "$FORMULA_QUERY_BENCHMARK_LEG"
           number=$(cat "$plan/number" 2>/dev/null || true)

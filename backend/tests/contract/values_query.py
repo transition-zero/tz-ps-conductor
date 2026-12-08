@@ -18,7 +18,6 @@ from jsonschema import Draft202012Validator
 from tz_ps_datawarehouse import SolveResult
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
-from tz_ps_expression_sql import UnsupportedPart
 from tz_ps_expressions import (
     MAX_EXPRESSION_CELLS,
     VersionValues,
@@ -58,6 +57,10 @@ from tests.steps.api_client import (
     post,
     put,
     use_storage,
+)
+from tests.support.value_queries import (
+    refuse_every_aggregate_plan,
+    write_snapshot_weightings,
 )
 from tests.support.waits import wait_until
 from tz_ps_conductor import Network, Project, grouped_values, value_queries
@@ -181,7 +184,7 @@ def inputs(client: TestClient) -> TestClient:
         _expect_ok(response)
     series = {name: values for name, _, _, _, values in _GENERATORS if values is not None}
     _expect_ok(patch(client, f"{network_url()}/series", {"generators": {"p_max_pu": series}}))
-    _write_weightings(client, _WEIGHTS)
+    write_snapshot_weightings(client, _WEIGHTS)
     return client
 
 
@@ -213,15 +216,10 @@ def _build_solved(client: TestClient) -> str:
     for response in add_components(client, tuple(bodies)):
         _expect_ok(response)
     _expect_ok(patch(client, f"{network_url()}/series", series))
-    _write_weightings(client, _THREE_NODE_WEIGHTS)
+    write_snapshot_weightings(client, _THREE_NODE_WEIGHTS)
     run_id: str = post(client, f"{network_url()}/runs", {}).json()["id"]
     assert poll_until_terminal(client, run_id).json()["status"] == "succeeded"
     return run_id
-
-
-def _write_weightings(client: TestClient, weights: list[float]) -> None:
-    body = {"weightings": {name: weights for name in ("objective", "generators", "stores")}}
-    _expect_ok(put(client, f"{network_url()}/snapshot-weightings", body))
 
 
 def _query(client: TestClient, body: Mapping[str, Any], version: str | None = None) -> Any:
@@ -498,12 +496,9 @@ def test_a_scalar_formula_answers_what_the_engine_answers(
     # Arrange
     body = {"expression": f"sum({_AVAILABLE})"}
 
-    def refuse_every_plan(*_: object) -> UnsupportedPart:
-        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
-
     # Act
     compiled = _query_in_storage(inputs, body, monkeypatch)
-    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_aggregate_plan)
     engine = _query(inputs, body)
 
     # Assert
@@ -528,12 +523,9 @@ def test_a_share_of_hours_is_worked_out_in_storage(
     monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
     body = {"expression": "mean(Generator.p_max_pu > 0.4)"}
 
-    def refuse_every_plan(*_: object) -> UnsupportedPart:
-        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
-
     # Act
     compiled = _query(inputs, body)
-    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_aggregate_plan)
     engine = _query(inputs, body)
 
     # Assert
@@ -570,12 +562,9 @@ def test_a_scalar_formula_whose_where_leaves_the_zero_divisor_out_answers_both_w
     # Arrange
     body = {"expression": f"sum(where(Generator.p_max_pu > 0, {_DIVIDED}))"}
 
-    def refuse_every_plan(*_: object) -> UnsupportedPart:
-        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
-
     # Act
     compiled = _query_in_storage(inputs, body, monkeypatch)
-    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_aggregate_plan)
     engine = _query(inputs, body)
 
     # Assert
@@ -603,12 +592,9 @@ def test_a_scalar_formula_over_a_measure_answers_what_the_engine_answers(
     # Arrange
     body = {"expression": text}
 
-    def refuse_every_plan(*_: object) -> UnsupportedPart:
-        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
-
     # Act
     compiled = _query_in_storage(client, body, monkeypatch)
-    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_aggregate_plan)
     engine = _query(client, body)
 
     # Assert
@@ -2978,7 +2964,7 @@ def every_preset(client: TestClient) -> TestClient:
     for response in add_components(client, bodies):
         _expect_ok(response)
     _expect_ok(patch(client, f"{network_url()}/series", series))
-    _write_weightings(client, _THREE_NODE_WEIGHTS)
+    write_snapshot_weightings(client, _THREE_NODE_WEIGHTS)
     run_id: str = post(client, f"{network_url()}/runs", {}).json()["id"]
     assert poll_until_terminal(client, run_id).json()["status"] == "succeeded"
     return client

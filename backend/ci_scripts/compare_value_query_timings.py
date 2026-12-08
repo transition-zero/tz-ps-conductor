@@ -25,8 +25,9 @@ from __future__ import annotations
 import argparse
 import json
 import statistics
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,20 @@ WARN_RATIO = 2.0
 FAIL_RATIO = 10.0
 
 _READINGS = ("first", "repeat")
+
+
+class Verdict(StrEnum):
+    """What the report says about one comparison, and what the exit code and the verdict
+    file read. ``FAIL`` is the only one the exit code fails on, and only the tenfold
+    regression inside it stops a release."""
+
+    FAIL = "fail"
+    WARN = "warn"
+    NO_REFERENCE = "no reference"
+    NEWLY_ANSWERED = "newly answered"
+    NOT_ANSWERED = "not answered"
+    NOT_COMPARED = "not compared"
+    OK = "ok"
 
 
 @dataclass(frozen=True)
@@ -61,6 +76,9 @@ class Entry:
     """The formula each case read. A case whose formula changes under the same id is a
     different workload, so an entry that holds another formula for it is no reference: the
     change would otherwise read as a regression and could stop a release."""
+    workloads: dict[str, str] = field(default_factory=dict)
+    """The request's shape for each case, which decides how much the formula reads. A case
+    edited from a day to a year carries the same formula and is not comparable."""
     run_id: str = ""
     """The workflow run that measured this entry. A re-run of one night must neither
     compare with its own earlier attempt nor leave two entries in the window."""
@@ -84,6 +102,7 @@ class Entry:
             expressions={
                 case["case_id"]: case["expression"] for case in cases if case.get("expression")
             },
+            workloads={case["case_id"]: case["workload"] for case in cases if case.get("workload")},
             refused={case_id: held.refused for case_id, held in measured.items() if held.refused},
         )
 
@@ -95,6 +114,7 @@ class Entry:
             runner=held.get("runner", "unknown"),
             seconds=held.get("seconds", {}),
             expressions=held.get("expressions", {}),
+            workloads=held.get("workloads", {}),
             run_id=held.get("run_id", ""),
             refused={
                 case_id: tuple(readings) for case_id, readings in held.get("refused", {}).items()
@@ -109,6 +129,7 @@ class Entry:
             "runner": self.runner,
             "seconds": self.seconds,
             "expressions": self.expressions,
+            "workloads": self.workloads,
             "run_id": self.run_id,
             "refused": {case_id: list(readings) for case_id, readings in self.refused.items()},
             "tag": self.tag,
@@ -116,6 +137,44 @@ class Entry:
 
     def list_case_ids(self) -> list[str]:
         return [*self.seconds, *self.refused]
+
+
+@dataclass(frozen=True)
+class _Reference:
+    label: str
+    seconds: float | None
+    was_refused: bool
+    """Whether every reference entry that made this reading was refused, so the reading
+    became possible between then and now."""
+
+
+@dataclass(frozen=True)
+class _References:
+    """The three references one reading is compared with: this runner's last week and last
+    month, and the run taken on the last release tag."""
+
+    newest: tuple[Entry, ...]
+    oldest: tuple[Entry, ...]
+    release: Entry | None
+
+    def list_references(self, entry: Entry, case_id: str, reading: str) -> list[_Reference]:
+        return [
+            _Reference(
+                "last week",
+                _read_median(self.newest, case_id, reading),
+                _holds_refusal(self.newest, case_id, reading),
+            ),
+            _Reference(
+                "last month",
+                _read_median(self.oldest, case_id, reading),
+                _holds_refusal(self.oldest, case_id, reading),
+            ),
+            _Reference(
+                _build_release_label(self.release),
+                _read_release_seconds(entry, self.release, case_id, reading),
+                _holds_release_refusal(entry, self.release, case_id, reading),
+            ),
+        ]
 
 
 @dataclass(frozen=True)
@@ -148,24 +207,24 @@ class Comparison:
         return ratio is not None and ratio >= FAIL_RATIO
 
     @property
-    def verdict(self) -> str:
+    def verdict(self) -> Verdict:
         if self.measured_seconds is None:
             if not self.is_refused:
                 # A case renamed or removed from the catalogue stays in the references for
                 # up to thirty nights, so failing on it would fail every one of them.
-                return "not compared"
+                return Verdict.NOT_COMPARED
             # A reading the reference timed and this run refused is a regression, not a
             # missing reference: the comparison must fail rather than report nothing.
-            return "fail" if self.reference_seconds is not None else "not answered"
+            return Verdict.FAIL if self.reference_seconds is not None else Verdict.NOT_ANSWERED
         ratio = self.ratio
         if ratio is None:
             # A reading the reference refused and this run answered became possible, which
             # is a change in what a user can ask for and not a missing reference. It cannot
             # fail: there is no earlier time to be slower than.
-            return "newly answered" if self.was_refused else "no reference"
+            return Verdict.NEWLY_ANSWERED if self.was_refused else Verdict.NO_REFERENCE
         if self.is_tenfold_regression:
-            return "fail"
-        return "warn" if ratio >= WARN_RATIO else "ok"
+            return Verdict.FAIL
+        return Verdict.WARN if ratio >= WARN_RATIO else Verdict.OK
 
 
 def build_runner_name(run: dict[str, Any]) -> str:
@@ -233,7 +292,7 @@ def _decide_exit_code(entry: Entry, comparisons: Sequence[Comparison]) -> int:
     if not comparisons:
         print("no comparison was made, so the run proves nothing")
         return 1
-    return 1 if any(held.verdict == "fail" for held in comparisons) else 0
+    return 1 if any(held.verdict is Verdict.FAIL for held in comparisons) else 0
 
 
 def _parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -274,12 +333,14 @@ def _read_case_readings(case: dict[str, Any]) -> _CaseReadings:
 
 
 def _drop_this_run(history: list[Entry], entry: Entry) -> list[Entry]:
-    """A re-run of one night reads the history its own earlier attempt uploaded. Keeping
-    that attempt would compare the re-run with the reading it exists to replace, and would
-    leave two entries of one night in the window."""
-    if not entry.run_id:
-        return history
-    return [held for held in history if held.run_id != entry.run_id]
+    """A re-run of one night reads the history its own earlier attempt uploaded, and keeps
+    the run id of that attempt, so the entry it must replace is in the history it compares
+    against."""
+    return [held for held in history if not _is_the_same_run(held, entry)]
+
+
+def _is_the_same_run(held: Entry, entry: Entry) -> bool:
+    return bool(entry.run_id) and held.runner == entry.runner and held.run_id == entry.run_id
 
 
 def _read_history(path: str | None) -> list[Entry]:
@@ -301,49 +362,52 @@ def _compare_everything(
 ) -> Iterator[Comparison]:
     comparable = [held for held in history if held.runner == entry.runner]
     for case_id in _list_compared_case_ids(entry, comparable, release):
-        matching = [held for held in comparable if _is_one_workload(entry, held, case_id)]
-        newest = matching[-COMPARISON_ENTRIES:]
-        # The two windows must not overlap: a history of fewer than 14 entries would
-        # otherwise give both the same median, and the report would show a month-old
-        # reference that is this week's. With too few entries the month has no reference,
-        # which it says.
-        oldest = matching[:-COMPARISON_ENTRIES][:COMPARISON_ENTRIES]
-        refused = entry.refused.get(case_id, ())
+        references = _build_references(entry, comparable, release, case_id)
         for reading in _READINGS:
-            is_refused = reading in refused
-            measured = entry.seconds.get(case_id, {}).get(reading)
-            references = (
-                (
-                    "last week",
-                    _read_median(newest, case_id, reading),
-                    _holds_refusal(newest, case_id, reading),
-                ),
-                (
-                    "last month",
-                    _read_median(oldest, case_id, reading),
-                    _holds_refusal(oldest, case_id, reading),
-                ),
-                (
-                    _build_release_label(release),
-                    _read_release_seconds(entry, release, case_id, reading),
-                    _holds_release_refusal(release, entry.runner, case_id, reading),
-                ),
-            )
-            is_retired = measured is None and not is_refused
-            if is_retired and all(seconds is None for _, seconds, _ in references):
-                continue
-            for reference, seconds, refused_before in references:
-                yield Comparison(
-                    case_id, reading, reference, seconds, measured, is_refused, refused_before
-                )
+            yield from _compare_one_reading(entry, references, case_id, reading)
+
+
+def _build_references(
+    entry: Entry, comparable: Sequence[Entry], release: Entry | None, case_id: str
+) -> _References:
+    matching = [held for held in comparable if _is_one_workload(entry, held, case_id)]
+    # The two windows must not overlap: a history of fewer than 14 entries would otherwise
+    # give both the same median, and the report would show a month-old reference that is
+    # this week's. With too few entries the month has no reference, which it says.
+    return _References(
+        newest=tuple(matching[-COMPARISON_ENTRIES:]),
+        oldest=tuple(matching[:-COMPARISON_ENTRIES][:COMPARISON_ENTRIES]),
+        release=release,
+    )
+
+
+def _compare_one_reading(
+    entry: Entry, references: _References, case_id: str, reading: str
+) -> Iterator[Comparison]:
+    is_refused = reading in entry.refused.get(case_id, ())
+    measured = entry.seconds.get(case_id, {}).get(reading)
+    listed = references.list_references(entry, case_id, reading)
+    is_retired = measured is None and not is_refused
+    if is_retired and all(held.seconds is None for held in listed):
+        return
+    for held in listed:
+        yield Comparison(
+            case_id, reading, held.label, held.seconds, measured, is_refused, held.was_refused
+        )
 
 
 def _is_one_workload(entry: Entry, reference: Entry, case_id: str) -> bool:
-    """Whether the reference read the same formula for this case. An entry that recorded no
-    formula, which every entry written before the field did, is taken as the same."""
-    held = reference.expressions.get(case_id)
-    mine = entry.expressions.get(case_id)
-    return held is None or mine is None or held == mine
+    """Whether the reference read the same formula with the same request for this case. An
+    entry that recorded neither, which every entry written before the two fields did, is
+    taken as the same."""
+    return _is_the_same_record(entry.expressions, reference.expressions, case_id) and (
+        _is_the_same_record(entry.workloads, reference.workloads, case_id)
+    )
+
+
+def _is_the_same_record(mine: Mapping[str, str], theirs: Mapping[str, str], case_id: str) -> bool:
+    held, other = mine.get(case_id), theirs.get(case_id)
+    return held is None or other is None or held == other
 
 
 def _list_compared_case_ids(
@@ -400,8 +464,10 @@ def _holds_refusal(entries: Sequence[Entry], case_id: str, reading: str) -> bool
     return bool(made) and all(reading in entry.refused.get(case_id, ()) for entry in made)
 
 
-def _holds_release_refusal(release: Entry | None, runner: str, case_id: str, reading: str) -> bool:
-    if release is None or release.runner != runner:
+def _holds_release_refusal(entry: Entry, release: Entry | None, case_id: str, reading: str) -> bool:
+    if release is None or release.runner != entry.runner:
+        return False
+    if not _is_one_workload(entry, release, case_id):
         return False
     return _holds_refusal([release], case_id, reading)
 
@@ -422,12 +488,13 @@ def _write_artifacts(arguments: argparse.Namespace, entry: Entry, history: list[
 
 
 def _build_next_history(entry: Entry, history: list[Entry]) -> list[Entry]:
-    """Today's entry is appended and the oldest of this runner is dropped. Another
-    runner's entries are kept as they are, so a run on one machine never drops the
-    history of another."""
-    others = [held for held in history if held.runner != entry.runner]
-    mine = [held for held in history if held.runner == entry.runner]
-    return others + [*mine, entry][-HISTORY_ENTRIES:]
+    """Today's entry joins its own runner key, and every key keeps its newest thirty, so a
+    run on one machine never drops the history of another and a key no machine answers to
+    holds thirty entries rather than one for every night it ever ran."""
+    by_runner: dict[str, list[Entry]] = {}
+    for held in [*history, entry]:
+        by_runner.setdefault(held.runner, []).append(held)
+    return [held for kept in by_runner.values() for held in kept[-HISTORY_ENTRIES:]]
 
 
 def _build_report(entry: Entry, comparisons: Sequence[Comparison]) -> str:
@@ -451,16 +518,7 @@ def _build_report(entry: Entry, comparisons: Sequence[Comparison]) -> str:
 
 def _build_counts(comparisons: Sequence[Comparison]) -> str:
     counts = {
-        verdict: sum(1 for held in comparisons if held.verdict == verdict)
-        for verdict in (
-            "fail",
-            "warn",
-            "no reference",
-            "newly answered",
-            "not answered",
-            "not compared",
-            "ok",
-        )
+        verdict: sum(1 for held in comparisons if held.verdict is verdict) for verdict in Verdict
     }
     return ", ".join(f"{verdict}: {count}" for verdict, count in counts.items())
 

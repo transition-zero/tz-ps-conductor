@@ -316,15 +316,15 @@ timing exists on a comparable runner, it warns and does not fail.
 The design above is what was approved. These are the points the implementation had to
 settle differently, with the reason for each.
 
-**The leaf entries are 8, not 10, so the counts are 41 and 53.** Three of the nine
+**The leaf entries are 8, not 10, so the counts are 42 and 54.** Three of the nine
 combinations of `kind` and `series_support` are ones no `ParameterType` of the framework
 carries: an `input` attribute that must hold a series, a `result` attribute that may hold
 one, and a `variable` attribute that may hold one. That leaves 6 declared combinations, not
 the 8 the inventory table assumes. With the number literal and the reference step that is 8
-leaf entries, so the inventory derives 41 required correctness entries and 53 benchmark
-entries. The catalogue holds 42 and 54, because `count` is
-excluded with its reason and one atom is covered twice. The gate compares the derived set
-with the catalogue, so these numbers are never typed in again.
+leaf entries, so the inventory derives 42 required correctness entries and 54 benchmark
+entries. The catalogue holds 43 and 55, because one atom is covered twice, and the exclusion
+map is empty. The gate compares the derived set with the catalogue, so these numbers are
+never typed in again.
 
 **The worked example of `mean(Generator.p_max_pu)` is 0.675 on the fixture of four
 generators the earlier draft had, not on the `small_inputs` of seven.** The reference
@@ -710,3 +710,24 @@ holds a repeat.
 **The last release tag is read by version order, not by `git describe`.** Two release tags
 on one commit made `git describe` answer the older of them, and the reference then named a
 tag that was not the last one.
+
+**`count` needs a case, and a count answers the weight of the cells it counted.** The
+exclusion map held `count` under the reason that a formula cannot answer one. That reason
+was wrong. The engine answers `count(Generator.p_max_pu > 0.4)`, and only the compiled
+aggregate refuses it, as it refuses every root reduction but `sum`, `mean`, `max` and `min`.
+The map is now empty and the catalogue holds the case. The engine adds the weight of each
+snapshot a counted cell sits in, so over the small inputs fixture, whose weights are 2, 1, 3
+and 5, that formula answers 41 for the 15 cells that hold the condition. The independent
+reference states that rule, because a count of the cells answers 15 and would read the
+engine as wrong.
+
+**The release waits up to five hours for the benchmark, and nobody has measured the build
+it waits on.** The gate that can stop the release reads the benchmark's verdict, so the gate
+waits for the benchmark job and the release's build waits for the gate. The benchmark builds
+the elec-scale root before it measures anything. The root is kept under a key that digests
+every file of every workspace package, which is 642 files today, so a change to any one of
+them builds the root again, and most nights change one. The build is not measured at the
+published shape, because the measures backfill does not fit the runner's memory there, and
+the job's own limit of 300 minutes is the only bound on the wait. A shorter wait needs
+either a smaller fixture or a gate that reads the verdict of an earlier night, and both are
+the owner's call.

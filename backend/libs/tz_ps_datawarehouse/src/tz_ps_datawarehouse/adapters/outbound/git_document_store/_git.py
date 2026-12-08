@@ -1499,12 +1499,6 @@ def extract_blobs(root: Path, commit_sha: str, destinations: Mapping[str, Path])
             span.set_attribute(BYTE_COUNT_ATTRIBUTE, _read_extracted_bytes(destinations))
 
 
-def _read_extracted_bytes(destinations: Mapping[str, Path]) -> int:
-    return sum(
-        destination.stat().st_size for destination in destinations.values() if destination.exists()
-    )
-
-
 def _extract_blobs_into(root: Path, commit_sha: str, destinations: Mapping[str, Path]) -> None:
     for destination in destinations.values():
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -1544,6 +1538,12 @@ def _extract_blobs_into(root: Path, commit_sha: str, destinations: Mapping[str, 
         # Read once the process block has waited: git writes its last word as it stops.
         errors.seek(0)
         _raise_when_git_failed(["cat-file", "--batch"], process.returncode, errors.read())
+
+
+def _read_extracted_bytes(destinations: Mapping[str, Path]) -> int:
+    return sum(
+        destination.stat().st_size for destination in destinations.values() if destination.exists()
+    )
 
 
 def _add_git_errors(message: str, errors: IO[bytes]) -> str:

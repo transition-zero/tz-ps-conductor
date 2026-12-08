@@ -211,6 +211,13 @@ def _calculate_conditional_marginal_cost(name: str, step: int) -> float | None:
     return read_marginal_cost(name) / held
 
 
+def _calculate_counted_cell(name: str, step: int) -> float | None:
+    """One where the condition holds and nothing where it does not, so a count over these
+    cells answers the weight of the snapshots the condition held in."""
+    held = read_availability(name, step)
+    return 1.0 if held is not None and held > 0.4 else None
+
+
 def _build_availability_of(names: tuple[str, ...]) -> CellReference:
     def read(name: str, step: int) -> float | None:
         return read_availability(name, step) if name in names else None
@@ -571,6 +578,12 @@ CASES: tuple[ExpressionCase, ...] = (
         expression="sum(Generator.capital_cost)",
         covers=(build_leaf_kind("input", "none"),),
         reference=Reference(_read_capital_cost, EVERY_GENERATOR, hours=None, reduction="sum"),
+    ),
+    ExpressionCase(
+        case_id="scalar-count-available-cells",
+        expression="count(Generator.p_max_pu > 0.4)",
+        covers=(build_function("count"),),
+        reference=Reference(_calculate_counted_cell, EVERY_GENERATOR, hours=1, reduction="count"),
     ),
     ExpressionCase(
         case_id="scalar-sum-carrier-emissions",

@@ -248,7 +248,7 @@ def _list_benchmark_step_names() -> list[str]:
     ]
 
 
-def _find_benchmark_step(holds: str) -> int:
+def _get_benchmark_step(holds: str) -> int:
     """Where one step of the benchmark job sits, by a phrase of its own run or name."""
     steps = _load_workflow("formula-query-benchmark.yml")["jobs"]["benchmark"]["steps"]
     found = [
@@ -273,10 +273,10 @@ def test_the_benchmark_writes_a_verdict_before_it_can_fail() -> None:
     ]
 
     # Act
-    written = _find_benchmark_step("Hold a verdict")
+    written = _get_benchmark_step("Hold a verdict")
 
     # Assert
-    assert written < _find_benchmark_step("build_benchmark_root.sh")
+    assert written < _get_benchmark_step("build_benchmark_root.sh")
     assert PurePosixPath(uploaded).name in str(steps[written]["run"])
 
 
@@ -285,11 +285,11 @@ def test_the_benchmark_holds_the_timing_window_before_it_measures() -> None:
     taken after the measurement is never made on a night that cannot measure, and the
     window then expires 90 days after the last night that could."""
     # Act
-    held = _find_benchmark_step("Hold the window")
+    held = _get_benchmark_step("Hold the window")
 
     # Assert
-    assert held < _find_benchmark_step("build_benchmark_root.sh")
-    assert held < _find_benchmark_step("measure_value_queries.py")
+    assert held < _get_benchmark_step("build_benchmark_root.sh")
+    assert held < _get_benchmark_step("measure_value_queries.py")
 
 
 def test_the_benchmark_names_its_run_to_the_comparison() -> None:

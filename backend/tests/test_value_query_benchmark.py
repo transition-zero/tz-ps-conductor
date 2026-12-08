@@ -434,7 +434,7 @@ def test_a_rerun_replaces_its_own_entry_and_does_not_compare_with_it(
     attempt = json.loads(history.read_text())
     for entry in attempt["entries"]:
         entry["run_id"] = "99"
-    attempt["entries"] = [_build_slower_entry(entry, 10.0) for entry in attempt["entries"]]
+    attempt["entries"] = [_build_faster_entry(entry, 10.0) for entry in attempt["entries"]]
     history.write_text(json.dumps(attempt))
     written = tmp_path / "next-history.json"
 
@@ -470,7 +470,7 @@ def test_a_case_whose_formula_changed_is_not_compared_with_the_formula_it_replac
     current.write_text(json.dumps(measured))
     history = _build_history_from(measured, tmp_path)
     held = json.loads(history.read_text())
-    held["entries"] = [_build_slower_entry(entry, 10.0) for entry in held["entries"]]
+    held["entries"] = [_build_faster_entry(entry, 10.0) for entry in held["entries"]]
     for entry in held["entries"]:
         entry["expressions"] = {case_id: "sum(Generator.p_nom)" for case_id in entry["seconds"]}
     history.write_text(json.dumps(held))
@@ -510,9 +510,9 @@ def test_the_benchmark_refuses_a_case_id_no_case_carries(tmp_path: Path) -> None
     assert "scalar-mean-avilability" in completed.stderr
 
 
-def _build_slower_entry(entry: dict[str, Any], ratio: float) -> dict[str, Any]:
+def _build_faster_entry(entry: dict[str, Any], ratio: float) -> dict[str, Any]:
     """One entry of the history whose every reading is ``ratio`` times faster than this
-    run, so a comparison that reads it answers that ratio."""
+    run's, so a comparison that reads it answers that ratio."""
     held = deepcopy(entry)
     for case in held["seconds"].values():
         for reading, seconds in case.items():
@@ -521,9 +521,5 @@ def _build_slower_entry(entry: dict[str, Any], ratio: float) -> dict[str, Any]:
 
 
 def _build_faster_history(held: dict[str, Any], ratio: float) -> dict[str, Any]:
-    """Every reference faster by ``ratio``, so each comparison reads that ratio."""
-    for entry in held["entries"]:
-        for case in entry["seconds"].values():
-            for reading, seconds in case.items():
-                case[reading] = seconds / ratio
+    held["entries"] = [_build_faster_entry(entry, ratio) for entry in held["entries"]]
     return held

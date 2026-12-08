@@ -161,7 +161,7 @@ jobs:
 
       - name: Keep the timing of the release tag
         if: always() && steps.measured.outputs.held == 'yes'
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.RELEASE_ARTIFACT }}
           path: ${{ runner.temp }}/release.json
@@ -176,7 +176,7 @@ jobs:
       # measures nothing uploads the reference it read, which restarts those 90 days.
       - name: Keep the reference of a tag this night did not measure
         if: steps.decide.outputs.measure == '' && steps.release.outputs.run-id != ''
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.RELEASE_ARTIFACT }}
           path: references/release/release.json

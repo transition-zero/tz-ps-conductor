@@ -10,7 +10,7 @@ built-ins and parameter types.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from enum import StrEnum
 
 from tz_ps_expressions import Comparator, LogicalOperator, Operator, list_functions
@@ -73,6 +73,13 @@ class Request:
     offset: int = 0
     limit: int | None = None
     bucket_starts: tuple[int, ...] | None = None
+
+    def build_workload_key(self) -> str:
+        """Every field of the request, so the benchmark can tell a case that reads more
+        than it did from a case that reads the same and got slower. A field added here
+        joins the key and makes every reference read as no reference until the thirty-night
+        window rolls, which is the cheaper fault: the other one stops a release."""
+        return ";".join(f"{held.name}={getattr(self, held.name)}" for held in fields(self))
 
     def build_body(self, expression: str) -> dict[str, object]:
         time: dict[str, object] = {}
@@ -222,12 +229,7 @@ def _list_measure_entries(
     )
 
 
-EXCLUDED_ENTRIES: Mapping[str, str] = {
-    "function:count": (
-        "count is the query's own aggregate, which takes no formula of its own; the "
-        "language refuses count inside a derived value"
-    ),
-}
+EXCLUDED_ENTRIES: Mapping[str, str] = {}
 """Each entry that needs no case, with its reason. Every key must also be in the derived
 inventory, so an exclusion for an atom the language dropped fails the gate."""
 

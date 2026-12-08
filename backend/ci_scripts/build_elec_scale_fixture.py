@@ -247,7 +247,9 @@ def build_load_name(index: int) -> str:
     return f"load {index:05d}"
 
 
-def read_availability(shape: Shape, index: int, times: pd.DatetimeIndex) -> npt.NDArray[np.float64]:
+def calculate_availability(
+    shape: Shape, index: int, times: pd.DatetimeIndex
+) -> npt.NDArray[np.float64]:
     """One renewable generator's hourly availability, from the shared synthetic series: a
     solar profile on ``solar`` and a wind profile on the rest."""
     carrier = build_carrier_name(index)
@@ -257,7 +259,7 @@ def read_availability(shape: Shape, index: int, times: pd.DatetimeIndex) -> npt.
     return np.asarray(wind(times, shape.seed + index, level=level), dtype=np.float64)
 
 
-def read_demand(shape: Shape, index: int, times: pd.DatetimeIndex) -> npt.NDArray[np.float64]:
+def calculate_demand(shape: Shape, index: int, times: pd.DatetimeIndex) -> npt.NDArray[np.float64]:
     return np.asarray(load(times, shape.seed + 1_000_000 + index, mean=120.0), dtype=np.float64)
 
 
@@ -321,13 +323,13 @@ def write_fixture(shape: Shape) -> FixtureReport:
     return FixtureReport(
         version_id,
         input_values,
-        _count_result_values(shape),
+        _calculate_result_value_count(shape),
         written,
         time.monotonic() - started,
     )
 
 
-def _count_result_values(shape: Shape) -> int:
+def _calculate_result_value_count(shape: Shape) -> int:
     """The dispatch of every generator, and the reactive power of one in ten."""
     reactive = len(range(0, shape.generators, REACTIVE_GENERATOR_STEP))
     return (shape.generators + reactive) * shape.snapshots
@@ -456,13 +458,13 @@ def _insert_input_series(connection: DuckDBPyConnection, shape: Shape) -> int:
         connection,
         "availability",
         renewables,
-        lambda index: read_availability(shape, index, times),
+        lambda index: calculate_availability(shape, index, times),
     )
     return written + _insert_series_parts(
         connection,
         "demand",
         list(range(shape.loads)),
-        lambda index: read_demand(shape, index, times),
+        lambda index: calculate_demand(shape, index, times),
     )
 
 

@@ -6,7 +6,9 @@ either cannot reach an expected answer. It states the rules the language gives:
 - a cell that holds no value is left out of every reduction;
 - a sum over time multiplies a power by the weight of its snapshot and an energy by one;
 - a mean over time divides by the weight of the snapshots whose cells it counted, never by
-  how many snapshots there are.
+  how many snapshots there are;
+- a count answers the weight of the cells it counted, not how many cells there are, so one
+  snapshot that stands for ten hours counts ten.
 """
 
 from __future__ import annotations
@@ -26,6 +28,8 @@ MEAN = "mean"
 MAX = "max"
 
 MIN = "min"
+
+COUNT = "count"
 
 _POWER = 0
 
@@ -56,8 +60,9 @@ class Window:
 class Reduction:
     across_components: str = SUM
     over_time: str | None = None
-    hours: int | None = _POWER
-    """0 for a power, 1 for an energy, None where there is no time axis."""
+    hours: int = _POWER
+    """0 for a power, 1 for an energy. A case with no time axis is reduced over one step of
+    weight 1, so it reaches here as an energy."""
 
     @property
     def reduction_over_time(self) -> str:
@@ -72,7 +77,8 @@ def calculate_scalar(
     """A formula that states its own reduction, over the components and the time together.
 
     ``sum`` and ``mean`` scale a power by the weight of its snapshot; ``max`` and ``min``
-    read the values as they stand.
+    read the values as they stand; ``count`` answers the weight of the cells that carried a
+    value, which is the same number a mean divides by.
     """
     held = [
         (value, weights[step])
@@ -86,8 +92,9 @@ def calculate_scalar(
         return max(value for value, _ in held)
     if reduction == MIN:
         return min(value for value, _ in held)
-    scale = 1.0 if hours == 1 else None
-    total = math.fsum(value * (scale if scale is not None else weight) for value, weight in held)
+    if reduction == COUNT:
+        return math.fsum(weight for _, weight in held)
+    total = math.fsum(value * (1.0 if hours == 1 else weight) for value, weight in held)
     if reduction == SUM:
         return total
     return total / math.fsum(weight for _, weight in held)
@@ -103,15 +110,14 @@ def calculate_series(
 ) -> list[float | None]:
     """One value for each bucket of ``window``, the components combined inside each
     snapshot first and the snapshots reduced after."""
-    if reduction.hours is None:
-        return [_calculate_across_components(grid, 0, reduction.across_components)]
+    step_count = len(grid[0]) if grid else 0
     combined = {
         step: _calculate_across_components(grid, step, reduction.across_components)
-        for step in window.build_step_range(len(grid[0]) if grid else 0)
+        for step in window.build_step_range(step_count)
     }
     return [
         _calculate_over_time(combined, bucket, weights, reduction)
-        for bucket in window.list_buckets(len(grid[0]) if grid else 0, by_time=by_time)
+        for bucket in window.list_buckets(step_count, by_time=by_time)
     ]
 
 
@@ -143,9 +149,8 @@ def _calculate_over_time(
     if not held:
         return None
     steps = [step for step, _ in held]
-    scale = 1.0 if reduction.hours == 1 else None
     total = math.fsum(
-        value * (scale if scale is not None else weights[step]) for step, value in held
+        value * (1.0 if reduction.hours == 1 else weights[step]) for step, value in held
     )
     if reduction.reduction_over_time == SUM:
         return total

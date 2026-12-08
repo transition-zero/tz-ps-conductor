@@ -4,9 +4,11 @@ has a case, and every case is one the suite and the benchmark can send."""
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Mapping
+from dataclasses import fields
 
 import pytest
-from tz_ps_models import Framework
+from tz_ps_models import Aggregate, Framework, OverTime
 from tz_ps_pypsa import PyPSAFramework
 from tz_ps_testing.expression_cases import (
     MEASURE_COMPONENT_TYPES,
@@ -18,6 +20,7 @@ from tz_ps_testing.expression_cases import (
 from tz_ps_testing.expression_catalogue import (
     EXCLUDED_ENTRIES,
     Fixture,
+    Request,
     list_cases,
     list_correctness_cases,
     list_inventory,
@@ -92,6 +95,33 @@ def test_every_case_request_builds_a_value_query() -> None:
         assert query.aggregate is case.request.aggregate, case.case_id
         assert query.over_time is case.request.over_time, case.case_id
         assert query.group_by == case.request.group_by, case.case_id
+
+
+ANOTHER_REQUEST: Mapping[str, Request] = {
+    "group_by": Request(group_by=("carrier",)),
+    "aggregate": Request(aggregate=Aggregate.MEAN),
+    "over_time": Request(over_time=OverTime.SUM),
+    "offset": Request(offset=3),
+    "limit": Request(limit=5),
+    "bucket_starts": Request(bucket_starts=(0, 4)),
+}
+"""One request for each field, each differing from the plain request in that field alone."""
+
+
+def test_a_request_that_differs_in_one_field_builds_another_workload_key() -> None:
+    """The benchmark reads a case id as the name of a workload, and compares tonight's
+    reading of a case with the last reading of the same workload. A key that leaves a field
+    out would compare a reading of one request with a reading of another."""
+    # Arrange
+    plain = Request()
+    assert set(ANOTHER_REQUEST) == {held.name for held in fields(Request)}
+
+    # Act
+    keys = {request.build_workload_key() for request in ANOTHER_REQUEST.values()}
+
+    # Assert
+    assert len(keys) == len(ANOTHER_REQUEST)
+    assert plain.build_workload_key() not in keys
 
 
 def test_each_exclusion_names_an_atom_the_language_still_holds(framework: Framework) -> None:

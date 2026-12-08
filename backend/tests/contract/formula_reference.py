@@ -22,7 +22,7 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from tz_ps_datawarehouse import SolveResult
-from tz_ps_expression_sql import UnsupportedPart, find_unsupported_part
+from tz_ps_expression_sql import find_unsupported_part
 from tz_ps_expressions import parse_derived_value
 from tz_ps_models import (
     RUN_VALUES_COLUMNS,
@@ -70,7 +70,10 @@ from tests.steps.api_client import (
     create_project,
     network_url,
     patch,
-    put,
+)
+from tests.support.value_queries import (
+    refuse_every_aggregate_plan,
+    write_snapshot_weightings,
 )
 from tz_ps_conductor import grouped_values, value_queries
 from tz_ps_conductor.dependencies import get_warehouse
@@ -128,7 +131,7 @@ def small_inputs(in_process_client: TestClient) -> TestClient:
     _expect_ok(
         patch(in_process_client, f"{network_url()}/series", {"generators": {"p_max_pu": stored}})
     )
-    _write_weightings(in_process_client, SMALL_INPUTS_WEIGHTS)
+    write_snapshot_weightings(in_process_client, SMALL_INPUTS_WEIGHTS)
     return in_process_client
 
 
@@ -155,14 +158,9 @@ def small_solved(in_process_client: TestClient) -> TestClient:
     )
     for response in add_components(in_process_client, (*buses, *carriers, *generators)):
         _expect_ok(response)
-    _write_weightings(in_process_client, SMALL_SOLVED_WEIGHTS)
+    write_snapshot_weightings(in_process_client, SMALL_SOLVED_WEIGHTS)
     _write_declared_results()
     return in_process_client
-
-
-def _write_weightings(client: TestClient, weights: Sequence[float]) -> None:
-    body = {"weightings": {name: list(weights) for name in ("objective", "generators", "stores")}}
-    _expect_ok(put(client, f"{network_url()}/snapshot-weightings", body))
 
 
 def _write_declared_results() -> None:
@@ -208,7 +206,7 @@ def _write_declared_results() -> None:
         for step in range(len(SMALL_SOLVED_TIMESTEPS))
     ]
     write_run_values(
-        handover, pd.DataFrame(rows, columns=list(RUN_VALUES_COLUMNS)), ["supply"], None
+        handover, pd.DataFrame(rows, columns=list(RUN_VALUES_COLUMNS)), ["supply"], limits=None
     )
     networks.update(
         key,
@@ -311,12 +309,17 @@ def _read_answer(answer: Mapping[str, Any]) -> dict[tuple[str | None, ...], list
         assert len(series) == 1, f"a grouped answer carries {len(series)} series and no key"
         return {(): list(series[0]["values"])}
     labels = keys[0]["values"]
+    assert len(set(labels)) == len(labels), f"the answer names one group twice: {labels}"
     if answer["time"] is not None and answer["time"]["starts"] is not None:
         for held in series:
             assert len(held["groups"]) == len(keys), (
                 f"a series names {len(held['groups'])} groups and the answer carries "
                 f"{len(keys)} keys"
             )
+            index = held["groups"][0]
+            # Read rather than indexed: a negative index would answer the label at the
+            # other end of the list, and the series would compare against the wrong group.
+            assert 0 <= index < len(labels), f"a series names the group at {index}"
         grouped = [(labels[held["groups"][0]],) for held in series]
         assert len(set(grouped)) == len(grouped), f"two series carry one group: {grouped}"
         return {label: list(held["values"]) for label, held in zip(grouped, series, strict=True)}
@@ -384,14 +387,10 @@ def test_a_catalogue_case_answers_the_reference_with_every_plan_refused(
     """The engine answers each case, including the scalar formulas storage would compile."""
     # Arrange
     client = request.getfixturevalue(case.fixture.value)
-    monkeypatch.setattr(value_queries, "build_aggregate_plan", _refuse_every_plan)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_aggregate_plan)
 
     # Act and assert
     _expect_the_reference(client, case)
-
-
-def _refuse_every_plan(*_: object) -> UnsupportedPart:
-    return UnsupportedPart("this test sends the formula to the engine", 0, 0)
 
 
 def _is_answered_in_storage(case: ExpressionCase) -> bool:

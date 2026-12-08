@@ -52,15 +52,17 @@ jobs:
       # Reads the artifacts of earlier runs.
       actions: read
     steps:
+      # The caller reads the verdict artifact, and a re-run keeps the earlier attempt's
+      # artifacts. Without this, an attempt that fails before the comparison leaves the
+      # earlier attempt's verdict in place, and the gate reads it as tonight's. It runs
+      # before the checkout, because a checkout that fails leaves the same stale verdict.
+      - name: Hold a verdict that stops no release
+        working-directory: ${{ runner.temp }}
+        run: echo no >"$RUNNER_TEMP/verdict.txt"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      # The caller reads the verdict artifact, and a re-run keeps the earlier attempt's
-      # artifacts. Without this, an attempt that fails before the comparison leaves the
-      # earlier attempt's verdict in place, and the gate reads it as tonight's.
-      - name: Hold a verdict that stops no release
-        run: echo no >"$RUNNER_TEMP/verdict.txt"
 
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -107,6 +109,7 @@ jobs:
       # night that cannot measure re-uploads the window and loses one entry, where a copy
       # taken after the measurement would lose the window itself.
       - name: Hold the window the comparison may not reach
+        id: window
         if: steps.history.outputs.run-id != ''
         run: cp ../references/history/history.json "$RUNNER_TEMP/history.json"
 
@@ -132,6 +135,7 @@ jobs:
         run: ci_scripts/build_benchmark_root.sh "$ROOTS"
 
       - name: Time every catalogue case
+        id: measure
         run: >-
           uv run --no-sync python ci_scripts/measure_value_queries.py
           --root "${{ steps.root.outputs.root }}"
@@ -141,6 +145,7 @@ jobs:
       # answers the caller. The verdict holds yes for a tenfold regression alone: a run
       # that proves nothing fails this leg and releases anyway.
       - name: Compare with the three references
+        id: compare
         run: >-
           uv run --no-sync python ci_scripts/compare_value_query_timings.py
           --current "$RUNNER_TEMP/timings.json"
@@ -156,7 +161,7 @@ jobs:
       # could not run, which stops no release.
       - name: Keep the verdict for the caller
         if: always()
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.VERDICT_ARTIFACT }}
           path: ${{ runner.temp }}/verdict.txt
@@ -166,15 +171,26 @@ jobs:
           # name must replace one rather than fail on it.
           overwrite: true
 
-      # The report is appended, never written over the summary another step filled.
+      # The report is appended, never written over the summary another step filled. A night
+      # that fails before the comparison has no report, and says so rather than failing a
+      # second step for the one fault.
       - name: Show the report in the run's summary
         if: always()
-        run: cat "$RUNNER_TEMP/report.md" >>"$GITHUB_STEP_SUMMARY"
+        run: |
+          if [ -f "$RUNNER_TEMP/report.md" ]; then
+            cat "$RUNNER_TEMP/report.md" >>"$GITHUB_STEP_SUMMARY"
+          else
+            echo "the comparison wrote no report" >>"$GITHUB_STEP_SUMMARY"
+          fi
 
       # Written whatever the comparison decided, so one bad night does not lose the window.
+      # A night with no window to hold and no comparison has nothing to keep, and an upload
+      # of nothing would fail a second step for the one fault.
       - name: Keep the timing history
-        if: always()
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v6.0.0
+        if: >-
+          always() && (steps.window.outcome == 'success'
+          || steps.compare.outcome == 'success' || steps.compare.outcome == 'failure')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.HISTORY_ARTIFACT }}
           path: ${{ runner.temp }}/history.json
@@ -185,9 +201,11 @@ jobs:
           # name must replace one rather than fail on it.
           overwrite: true
 
+      # The measurement writes the file once it has timed every case, so a night that could
+      # not measure has no timings to keep.
       - name: Keep this run's timings
-        if: always()
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v6.0.0
+        if: always() && steps.measure.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: formula-query-timings
           path: ${{ runner.temp }}/timings.json

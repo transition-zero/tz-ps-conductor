@@ -34,12 +34,14 @@ import json
 import os
 import platform
 import statistics
+import subprocess
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import duckdb
 from tz_ps_datawarehouse import (
     ANSWER_SQL_SPAN,
     BYTE_COUNT_ATTRIBUTE,
@@ -100,6 +102,9 @@ class Reading:
 class CaseTiming:
     case_id: str
     expression: str
+    workload: str
+    """The request's shape, from ``Request.build_workload_key``. The comparison reads it to
+    tell a case that was edited from a case that got slower."""
     first: Reading
     repeats: list[Reading]
 
@@ -204,7 +209,9 @@ def _measure_cases(
             _read_once(project, arguments, query, exporter)
             for _ in range(1 + max(arguments.repeats, 0))
         ]
-        timings.append(CaseTiming(case_id, expression, readings[0], readings[1:]))
+        timings.append(
+            CaseTiming(case_id, expression, request.build_workload_key(), readings[0], readings[1:])
+        )
         print(f"  {case_id}: {readings[0].outcome} in {readings[0].seconds:.3f}s")
     return timings
 
@@ -247,20 +254,26 @@ def _list_phases(exporter: InMemorySpanExporter) -> list[Phase]:
     for span in exporter.get_finished_spans():
         if span.name not in _PHASE_SPANS or span.end_time is None or span.start_time is None:
             continue
-        held = span.attributes or {}
         phases.append(
             Phase(
                 span.name,
                 (span.end_time - span.start_time) / 1e9,
-                {name: int(held[name]) for name in _SPAN_ATTRIBUTES if name in held},
+                _read_span_counts(span.attributes or {}),
             )
         )
     return phases
 
 
-def _read_revision() -> str:
-    import subprocess
+def _read_span_counts(attributes: Mapping[str, object]) -> dict[str, int]:
+    counts = {}
+    for name in _SPAN_ATTRIBUTES:
+        held = attributes.get(name)
+        if isinstance(held, int):
+            counts[name] = held
+    return counts
 
+
+def _read_revision() -> str:
     try:
         found = subprocess.run(
             ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
@@ -289,8 +302,6 @@ def _read_memory_bytes() -> int | None:
 
 
 def _read_settings(arguments: argparse.Namespace) -> dict[str, Any]:
-    import duckdb
-
     return {
         "backend": "GIT",
         "duckdb_version": duckdb.__version__,
@@ -303,8 +314,6 @@ def _read_settings(arguments: argparse.Namespace) -> dict[str, Any]:
 def _read_duckdb_threads() -> int | None:
     """What DuckDB decides for itself. The warehouse has no thread setting, so a timing
     taken on a machine of another core count is not comparable."""
-    import duckdb
-
     with duckdb.connect() as connection:
         found = connection.execute("SELECT current_setting('threads')").fetchone()
     return None if found is None else int(found[0])
@@ -323,8 +332,6 @@ def _read_storage_facts(root: Path) -> dict[str, Any]:
 
 
 def _count_row_groups(files: Sequence[Path]) -> int | None:
-    import duckdb
-
     if not files:
         return 0
     try:
