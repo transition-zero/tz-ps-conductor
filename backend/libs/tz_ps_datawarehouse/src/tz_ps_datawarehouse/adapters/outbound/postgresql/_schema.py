@@ -188,6 +188,22 @@ def _removal(name: str, removed: str) -> Table:
     )
 
 
+VERSION_QUERY_ANSWER = Table(
+    "version_query_answer",
+    METADATA,
+    Column("network_id", BigInteger, primary_key=True),
+    Column("version_number", Integer, primary_key=True),
+    Column("digest", Text, primary_key=True),
+    # Text, not JSONB: a read must answer the bytes a write received, and JSONB reorders keys
+    # and drops spacing.
+    Column("answer", Text, nullable=False),
+    ForeignKeyConstraint(
+        ["network_id", "version_number"],
+        ["version.network_id", "version.version_number"],
+        ondelete="CASCADE",
+    ),
+)
+
 NETWORK_VIEWS = Table(
     "network_views",
     METADATA,

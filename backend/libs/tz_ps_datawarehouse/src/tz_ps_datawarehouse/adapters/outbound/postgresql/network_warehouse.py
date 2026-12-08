@@ -21,6 +21,7 @@ from typing import Any, NamedTuple, NoReturn
 from sqlalchemy import Row, Select, cast, insert, select, text, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
+from sqlalchemy.dialects.postgresql import insert as insert_or_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_expression_sql import AggregatePlan, build_series_components
@@ -164,6 +165,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     NETWORK,
     PROJECT,
     VERSION,
+    VERSION_QUERY_ANSWER,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._series import discard_staged_rows
 from tz_ps_datawarehouse.adapters.outbound.postgresql._statistics import (
@@ -1048,6 +1050,36 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             key.project,
         )
 
+    async def write_query_answers(
+        self, key: NetworkKey, answers: Mapping[str, str], *, version_id: VersionId
+    ) -> None:
+        async with self._engine.begin() as connection:
+            network = await _lock_network(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            if answers:
+                await _upsert_query_answers(connection, found, answers)
+        logger.info(
+            "stored %d query answer(s) on version %s of network %r (project %r)",
+            len(answers),
+            version_id,
+            key.name,
+            key.project,
+        )
+
+    async def find_query_answer(
+        self, key: NetworkKey, digest: str, *, version_id: VersionId
+    ) -> str | None:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            statement = select(VERSION_QUERY_ANSWER.c.answer).where(
+                VERSION_QUERY_ANSWER.c.network_id == found.row.network_id,
+                VERSION_QUERY_ANSWER.c.version_number == found.row.version_number,
+                VERSION_QUERY_ANSWER.c.digest == digest,
+            )
+            answer: str | None = (await connection.execute(statement)).scalar_one_or_none()
+        return answer
+
     async def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
     ) -> None:
@@ -1472,6 +1504,31 @@ async def _find_attempt_version(
         VERSION.c.network_id == network_id, VERSION.c.authoring_attempt_id == attempt_id
     )
     return (await connection.execute(statement)).first()
+
+
+async def _upsert_query_answers(
+    connection: AsyncConnection, found: VersionAt, answers: Mapping[str, str]
+) -> None:
+    rows = [
+        {
+            "network_id": found.row.network_id,
+            "version_number": found.row.version_number,
+            "digest": digest,
+            "answer": answer,
+        }
+        for digest, answer in answers.items()
+    ]
+    statement = insert_or_update(VERSION_QUERY_ANSWER).values(rows)
+    await connection.execute(
+        statement.on_conflict_do_update(
+            index_elements=[
+                VERSION_QUERY_ANSWER.c.network_id,
+                VERSION_QUERY_ANSWER.c.version_number,
+                VERSION_QUERY_ANSWER.c.digest,
+            ],
+            set_={"answer": statement.excluded.answer},
+        )
+    )
 
 
 async def _get_version_at(
