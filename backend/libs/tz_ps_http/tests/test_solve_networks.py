@@ -11,7 +11,7 @@ import pytest
 import tz_ps_pypsa
 from mcp import Client
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult, TextContent, Tool
 from tz_ps_http.mcp import McpSettings, build_mcp_server, run_tools, tool_support
 from tz_ps_models import (
     JobAttempt,
@@ -606,3 +606,101 @@ def test_get_run_refuses_a_log_page_the_run_s_own_state_leaves_no_room_for(
     assert "log_limit 0" in _text(refused)
     assert without_its_log["log"] is None
     assert without_its_log["status"] == "succeeded"
+
+
+def test_get_run_refuses_a_log_attempt_that_holds_no_line(
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
+) -> None:
+    # Arrange
+    run_id = solve(three_node)["run_id"]
+    held = _content(call_tool("get_run", {"run_id": run_id}))["log"]["attempt"]
+    absent = {**held, "attempt": held["attempt"] + 1}
+
+    # Act
+    refused = call_tool("get_run", {"run_id": run_id, "log_attempt": absent})
+
+    # Assert
+    assert refused.is_error
+    assert _text(refused).endswith(
+        f"run {run_id!r} holds no log line of attempt {absent['attempt']} of job "
+        f"{held['job_id']!r}; send no log_attempt to read the newest attempt, whose "
+        "log.attempt names it"
+    )
+
+
+def test_get_run_refuses_a_log_attempt_that_holds_no_line_when_it_reads_after_a_seq(
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
+) -> None:
+    # Arrange
+    run_id = solve(three_node)["run_id"]
+    held = _content(call_tool("get_run", {"run_id": run_id}))["log"]["attempt"]
+    absent = {**held, "job_id": "no-such-job"}
+
+    # Act
+    refused = call_tool("get_run", {"run_id": run_id, "log_attempt": absent, "log_after": 0})
+
+    # Assert
+    assert refused.is_error
+    assert "holds no log line of attempt" in _text(refused)
+
+
+def test_get_run_answers_no_line_after_the_last_line_of_an_attempt_that_holds_lines(
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
+) -> None:
+    # Arrange
+    run_id = solve(three_node)["run_id"]
+    last = _content(call_tool("get_run", {"run_id": run_id}))["log"]
+
+    # Act
+    read = _content(
+        call_tool(
+            "get_run",
+            {"run_id": run_id, "log_attempt": last["attempt"], "log_after": last["next_after"]},
+        )
+    )
+
+    # Assert
+    assert read["log"]["lines"] == []
+    assert read["log"]["is_complete"] is True
+
+
+def test_get_run_waits_for_no_time_unless_the_client_asks(tools: dict[str, Tool]) -> None:
+    # Act
+    wait = tools["get_run"].input_schema["properties"]["wait_seconds"]
+
+    # Assert
+    assert wait["default"] == 0.0
+
+
+def test_the_solve_tools_say_that_a_run_continues_in_the_background(
+    tools: dict[str, Tool],
+) -> None:
+    # Act
+    solve_network = " ".join((tools["solve_network"].description or "").split())
+    get_run = " ".join((tools["get_run"].description or "").split())
+
+    # Assert
+    assert (
+        "The run continues in the background while Conductor runs, and a quit of Conductor "
+        "stops it: tell the user both, then leave the run. Read its state with get_run when "
+        "the user asks." in solve_network
+    )
+    assert get_run.startswith("Read a run's state at once.")
+    assert "Call again" not in get_run
+
+
+def test_the_instructions_tell_the_client_to_leave_a_solve_in_the_background(
+    mcp_settings: McpSettings,
+) -> None:
+    # Arrange
+    async def read() -> str:
+        async with Client(build_mcp_server(mcp_settings)) as client:
+            return client.instructions or ""
+
+    # Act
+    instructions = anyio.run(read)
+
+    # Assert
+    assert "a quit of Conductor stops the solve" in instructions
+    assert "call get_run only when the user asks for the status" in instructions
+    assert "get_run until its status" not in instructions

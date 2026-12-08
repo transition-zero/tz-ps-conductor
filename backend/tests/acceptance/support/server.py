@@ -77,13 +77,16 @@ def _parse_listening_url(line: str) -> str | None:
 
 
 @contextmanager
-def start_server(storage: Mapping[str, str]) -> Iterator[ConductorServer]:
+def start_server(
+    storage: Mapping[str, str], config: Mapping[str, Any] | None = None
+) -> Iterator[ConductorServer]:
     """Starts `tz-ps-conductor serve` on the warehouse `storage` names, on a free port, and
-    stops it by closing its standard input, so it exits as the desktop app stops it."""
+    stops it by closing its standard input, so it exits as the desktop app stops it.
+    `config` adds top-level keys to the server's config document."""
     process = subprocess.Popen(
         [_find_executable(), "serve", "--no-open", "--stop-on-stdin-close"],
         cwd=BACKEND,
-        env=_build_environment(storage),
+        env=_build_environment(storage, config or {}),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -158,7 +161,7 @@ def _find_executable() -> str:
     return found
 
 
-def _build_environment(storage: Mapping[str, str]) -> dict[str, str]:
+def _build_environment(storage: Mapping[str, str], config: Mapping[str, Any]) -> dict[str, str]:
     environment = {
         name: value
         for name, value in os.environ.items()
@@ -170,6 +173,7 @@ def _build_environment(storage: Mapping[str, str]) -> dict[str, str]:
             "http_server": {"host": "127.0.0.1", "port": 0},
             "logging": {"file": None},
             "updates": {"check_releases": False},
+            **config,
         }
     )
     environment.update(_build_coverage_environment())

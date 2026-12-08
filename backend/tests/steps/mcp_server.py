@@ -294,6 +294,21 @@ def _(mcp_context: McpContext, network: str, project: str) -> None:
     wait_until(has_ended, "the run to end")
 
 
+@when(
+    parsers.parse(
+        'an MCP client solves network "{network}" of "{project}" and reads the run one time'
+    )
+)
+def _(mcp_context: McpContext, network: str, project: str) -> None:
+    current = _call(mcp_context, "get_network", {"project": project, "network": network})
+    started = _call(
+        mcp_context,
+        "solve_network",
+        {"project": project, "network": network, "version_id": current["version_id"]},
+    )
+    mcp_context.run = _call(mcp_context, "get_run", {"run_id": started["run_id"]})
+
+
 @when("an MCP client exports the version the run wrote and waits for the file")
 def _(mcp_context: McpContext) -> None:
     run = mcp_context.run
@@ -328,6 +343,11 @@ def _(mcp_context: McpContext, network: str, project: str) -> None:
     assert run["writes"] == "results"
     assert run["output_version_id"] != run["input_version_id"]
     assert Project.get(project).has_results(network)
+
+
+@then("the MCP run has not ended")
+def _(mcp_context: McpContext) -> None:
+    assert mcp_context.run["status"] not in _ENDED_RUNS, mcp_context.run
 
 
 @then("the MCP summary names the version the run wrote, and holds an objective")

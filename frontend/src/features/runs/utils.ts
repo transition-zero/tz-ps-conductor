@@ -1,6 +1,6 @@
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { hashKey, type QueryClient, queryOptions } from "@tanstack/react-query";
 import type {
 	ExtendedFloat,
 	Run,
@@ -71,6 +71,10 @@ export const hasSettled = (was: readonly Run[] = [], now: readonly Run[]) =>
 			!now.some((each) => each.id === run.id && isInFlight(each)),
 	);
 
+const hasStarted = (was: readonly Run[] | undefined, now: readonly Run[]) =>
+	was !== undefined &&
+	now.some((run) => isInFlight(run) && !was.some((each) => each.id === run.id));
+
 const runsRefetchInterval = ({
 	state,
 }: {
@@ -120,9 +124,10 @@ export const recentRunsQueryOptions = (project: string, network: string) => {
 
 /**
  * The newest runs on any network, for the activity tray. `GET /runs` has no status
- * filter, so a run in flight beyond these is not seen.
+ * filter, so a run in flight beyond these is not seen. `polls` keeps the read going with
+ * no run in flight, for a server whose MCP client can start one at any time.
  */
-export const activityRunsQueryOptions = () => {
+export const activityRunsQueryOptions = (polls = false) => {
 	const params = { limit: RUNS_PER_PAGE };
 	return queryOptions({
 		queryKey: getListRunsQueryKey(params),
@@ -130,6 +135,12 @@ export const activityRunsQueryOptions = () => {
 			const was = client.getQueryData<RunPage>(queryKey)?.items;
 			const page = await listRuns(params, { signal });
 			if (hasSettled(was, page.items)) void refreshAfterRun(client);
+			// Not this read: an invalidation of a read in flight cancels it and reads again.
+			if (hasStarted(was, page.items))
+				void client.invalidateQueries({
+					queryKey: getListRunsQueryKey(),
+					predicate: (query) => query.queryHash !== hashKey(queryKey),
+				});
 			return page;
 		},
 		staleTime: 0,
@@ -140,7 +151,9 @@ export const activityRunsQueryOptions = () => {
 		// A read that failed is tried again, so the tray can say when it cannot check.
 		refetchInterval: ({ state }) =>
 			!isClientError(state.error) &&
-			(state.error !== null || state.data?.items.some(isInFlight) === true)
+			(polls ||
+				state.error !== null ||
+				state.data?.items.some(isInFlight) === true)
 				? RUN_POLL_MS
 				: false,
 	});

@@ -1,3 +1,4 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getGetImportResponseMock } from "@tz-ps-conductor/sdk/generated/imports/imports.msw";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import {
@@ -17,7 +18,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { server } from "@/test/server";
+import { capabilities, server } from "@/test/server";
 
 const minutesAgo = (minutes: number) =>
 	new Date(Date.now() - minutes * 60_000).toISOString();
@@ -437,6 +438,71 @@ test("after three failed reads the tray says it cannot check on solves, and keep
 		await tray.findByText("Can't check on solves. Trying again."),
 	).toBeVisible();
 	expect(tray.getByText("Solving base-2030")).toBeVisible();
+});
+
+async function showIdleTray({ mcp }: { mcp: boolean }) {
+	vi.useFakeTimers({
+		shouldAdvanceTime: true,
+		toFake: ["setInterval", "clearInterval"],
+	});
+	server.use(getGetCapabilitiesMockHandler(capabilities({ mcp })));
+	await showTray();
+	await screen.findByRole("button", { name: "Activity" });
+	// The poll starts once the capabilities are read.
+	await act(async () => vi.advanceTimersByTimeAsync(0));
+	server.use(getListRunsMockHandler(page(aRun({ status: "queued" }))));
+}
+
+test("while the MCP server is served, a solve started elsewhere shows with no run in flight before it", async () => {
+	// Arrange
+	await showIdleTray({ mcp: true });
+
+	// Act
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Activity: 1 running" }),
+	).toBeVisible();
+});
+
+test("a solve the MCP server's client started shows each status it moves to", async () => {
+	// Arrange
+	await showIdleTray({ mcp: true });
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+	const tray = await openTray("Activity: 1 running");
+	expect(await tray.findByText(/^Queued · /)).toBeVisible();
+
+	// Act
+	server.use(getListRunsMockHandler(page(aRun())));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(await tray.findByText("Solving base-2030")).toBeVisible();
+
+	// Act
+	server.use(
+		getListRunsMockHandler(
+			page(aRun({ status: "failed", finished_at: minutesAgo(0) })),
+		),
+	);
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Activity: 1 failed" }),
+	).toBeVisible();
+});
+
+test("without the MCP server, the tray reads no runs while none is in flight", async () => {
+	// Arrange
+	await showIdleTray({ mcp: false });
+
+	// Act
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Activity" })).toBeVisible();
 });
 
 const northSea = { project: "North Sea", name: "base-2030", id: "run-1" };
