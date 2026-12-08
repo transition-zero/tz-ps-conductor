@@ -52,11 +52,19 @@ class StepInvocation:
 
 @dataclass(frozen=True)
 class CurrentStep:
+    """``is_cancel_requested`` lets a long step, such as a solve, stop the work it waits
+    on."""
+
     workflow_run_id: str
     step_key: str
     solve_params: SolveParamsByFramework
     object_store: ObjectStore
     workflow_run_store: WorkflowRunStore
+    is_cancel_requested: Callable[[], bool]
+
+
+# None where the step records no status, so no write of it can report an ended run.
+type StepWriter = Callable[[], Awaitable[RecordResult | None]]
 
 
 @dataclass(frozen=True)
@@ -111,16 +119,22 @@ class _ActiveRun:
                 self.solve_params,
                 self.object_store,
                 self.workflow_run_store,
+                self.report.is_cancel_requested,
             )
         )
         write_steps = self._build_step_writer(invocation.definition)
         self.report.record_step_started(step_key)
         try:
-            await write_steps()
+            await self._validate_run_is_live(write_steps, step_key)
             output = await self._run_step_function(step_key, invocation)
         except StepNotRecordedError:
             raise
         except asyncio.CancelledError:
+            self.report.record_step_cancelled(step_key)
+            raise
+        except RunCancelledError:
+            # No write here: the run's end writes this record, and a store that failed here
+            # would end a cancelled run as failed.
             self.report.record_step_cancelled(step_key)
             raise
         except Exception as error:
@@ -137,18 +151,26 @@ class _ActiveRun:
         return self.outputs.normalise_output(step_key, output)
 
     async def _validate_not_cancelled(self, step_key: str) -> None:
-        """A step that runs when the cancel comes, such as a solve, runs to its end and keeps
-        its output; the run stops before the next step."""
+        """A step that runs when the cancel comes keeps its output, and the run stops before
+        the next step. The solve step is the exception: it stops the network run it waits on."""
         if await asyncio.to_thread(self.report.is_cancel_requested):
             raise RunCancelledError(f"the run was cancelled before the step {step_key!r}")
 
-    def _build_step_writer(self, definition: StepDefinition) -> Callable[[], Awaitable[None]]:
+    async def _validate_run_is_live(self, write_steps: StepWriter, step_key: str) -> None:
+        """A cancel that lands after ``_validate_not_cancelled`` read the store ends an unheld
+        run, and the step's own write is where this process learns that. It must learn it
+        there: another process may hold the run, so a step that ran on would write a version
+        of a network beside that process."""
+        if await write_steps() is RecordResult.CONFLICT:
+            raise RunCancelledError(f"the run ended before the step {step_key!r}")
+
+    def _build_step_writer(self, definition: StepDefinition) -> StepWriter:
         if definition.recovery is Recovery.RECORD:
             return self._write_steps
         return _write_no_steps
 
-    async def _write_steps(self) -> None:
-        await asyncio.to_thread(self.report.write_steps)
+    async def _write_steps(self) -> RecordResult:
+        return await asyncio.to_thread(self.report.write_steps)
 
     def _write_preview(self, step_key: str, output: object) -> None:
         """A step that answered must not fail because its preview could not be built or
@@ -250,8 +272,9 @@ async def _run_invocation(invocation: StepInvocation) -> object:
     return await asyncio.to_thread(function, *arguments, **keywords)
 
 
-async def _write_no_steps() -> None:
+async def _write_no_steps() -> RecordResult | None:
     """A RECOMPUTE step leaves its status in the batch, for the next write."""
+    return None
 
 
 _ACTIVE_RUN: Final[ContextVar[_ActiveRun]] = ContextVar("tz_ps_workflow_active_run")

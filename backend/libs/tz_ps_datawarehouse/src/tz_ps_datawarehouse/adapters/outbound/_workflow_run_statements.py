@@ -147,16 +147,17 @@ class WorkflowRunStatements:
 
     def build_unowned_query(self, since: float) -> Select[Any]:
         runs = self._runs
-        beats = self._heartbeats
-        # A run that names no executor matches no beat, so it is unowned too.
-        has_a_live_owner = exists().where(
-            beats.c.executor_id == runs.c.executor_id, beats.c.beat_at >= since
-        )
         return (
             select(runs)
-            .where(runs.c.status.in_(_LIVE_STATUSES), ~has_a_live_owner)
+            .where(runs.c.status.in_(_LIVE_STATUSES), ~self._build_live_owner_test(since))
             .order_by(runs.c.created_at, runs.c.run_id)
         )
+
+    def _build_live_owner_test(self, since: float) -> ColumnElement[bool]:
+        """True where an executor with a beat at or after ``since`` holds the run. A run that
+        names no executor matches no beat, so it is unowned too."""
+        runs, beats = self._runs, self._heartbeats
+        return exists().where(beats.c.executor_id == runs.c.executor_id, beats.c.beat_at >= since)
 
     def build_start(self, run_id: str) -> Update:
         # A repeated start must not move the time the run first started.
@@ -167,6 +168,26 @@ class WorkflowRunStatements:
 
     def build_cancel_request(self, run_id: str) -> Update:
         return self._build_run_update(run_id, {"is_cancel_requested": True})
+
+    def build_unheld_cancel(self, run_id: str, since: float) -> Update:
+        """Ends a live run that no executor with a beat at or after ``since`` holds. It
+        clears the note and starts the output cache, as the end of a held run does."""
+        now = self._build_now()
+        ended = {
+            "status": WorkflowRunStatus.CANCELLED.value,
+            "finished_at": now,
+            "note": None,
+            "outputs_used_at": self._build_later_use(now),
+        }
+        return self._build_run_update(run_id, ended, ~self._build_live_owner_test(since))
+
+    def build_running_steps_cancel(self, run_id: str) -> Update:
+        steps = self._steps
+        return (
+            steps.update()
+            .where(steps.c.run_id == run_id, steps.c.status == StepStatus.RUNNING.value)
+            .values(status=StepStatus.CANCELLED.value, finished_at=self._build_now())
+        )
 
     def build_takeover(self, run_id: str, held_by: str | None, executor_id: str) -> Update:
         return self._build_held_update(run_id, held_by, {"executor_id": executor_id, "note": None})

@@ -663,8 +663,8 @@ class SyncWorkflowRunStore:
     def mark_running(self, run_id: str) -> WorkflowRunStatus:
         return self._loop_thread.run_until_complete(self._store.mark_running(run_id))
 
-    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
-        self._loop_thread.run_until_complete(self._store.record_steps(run_id, steps))
+    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult:
+        return self._loop_thread.run_until_complete(self._store.record_steps(run_id, steps))
 
     def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
         return self._loop_thread.run_until_complete(self._store.list_unowned_runs(since))
@@ -677,8 +677,8 @@ class SyncWorkflowRunStore:
     def record_note(self, run_id: str, held_by: str | None, note: str) -> RecordResult:
         return self._loop_thread.run_until_complete(self._store.record_note(run_id, held_by, note))
 
-    def record_cancel_request(self, run_id: str) -> RecordResult:
-        return self._loop_thread.run_until_complete(self._store.record_cancel_request(run_id))
+    def record_cancel(self, run_id: str, since: float) -> RecordResult:
+        return self._loop_thread.run_until_complete(self._store.record_cancel(run_id, since))
 
     def record_outcome(
         self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None

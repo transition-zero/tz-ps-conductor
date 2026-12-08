@@ -5,7 +5,7 @@ import functools
 import logging
 import math
 import operator
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, ClassVar, Final
@@ -22,6 +22,7 @@ from tz_ps_models import (
     UnpinnedNetworkError,
 )
 from tz_ps_models.values import is_series_value
+from tz_ps_runner import RunFinishedError, RunWritingResultsError, SolveRun
 
 from tz_ps_conductor import ComponentHandle, Network, Project
 from tz_ps_workflow._changes import AttributeChange
@@ -32,7 +33,7 @@ from tz_ps_workflow._constraints import (
     get_bound,
     get_constraint_index,
 )
-from tz_ps_workflow._engine import get_current_step
+from tz_ps_workflow._engine import CurrentStep, RunCancelledError, get_current_step
 from tz_ps_workflow._expressions import OneNumberOver, calculate_one_number
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_solve_params import build_step_solve_params
@@ -57,6 +58,9 @@ from tz_ps_workflow.errors import (
 logger = logging.getLogger(__name__)
 
 _SAVE_TITLE: Final = "workflow save"
+
+# How often a solve step looks for a cancel of its run while it waits.
+_CANCEL_POLL_SECONDS: Final = 1.0
 
 
 @dataclass(frozen=True)
@@ -249,7 +253,7 @@ async def solve(
     solve_params = await asyncio.to_thread(
         build_step_solve_params, current.solve_params, net.framework_name, params or {}
     )
-    run_id, outcome = await _run_solve(net, handovers, solve_params)
+    run_id, outcome = await _run_solve(net, handovers, solve_params, current)
     try:
         result = await asyncio.to_thread(
             _build_solve_result, run_id, outcome, handovers.target, on_infeasible
@@ -265,7 +269,7 @@ async def solve(
 
 
 async def _run_solve(
-    net: Network, handovers: SolveHandovers, params: dict[str, JsonValue]
+    net: Network, handovers: SolveHandovers, params: dict[str, JsonValue], current: CurrentStep
 ) -> tuple[str, Outcome]:
     submit = functools.partial(
         net.solve_into_handover,
@@ -278,7 +282,15 @@ async def _run_solve(
     except IdempotencyConflictError:
         # A process from before a solve's target named run values submitted this step's run.
         run = await asyncio.to_thread(submit, target=handovers.target_without_run_values)
-    outcome = (await run).find_outcome()
+    try:
+        await _solve_unless_cancelled(run, current)
+    except RunCancelledError:
+        # Frees the input now rather than at the step output sweep, as the path that
+        # answers does: the runner's own cancel frees the objects under `handover/` alone,
+        # and a cancelled job's publish writes no target.
+        await asyncio.to_thread(discard_solve_handover, handovers.input, current.object_store)
+        raise
+    outcome = run.find_outcome()
     # Awaiting a run returns once it has an outcome.
     assert outcome is not None
     return run.run_id, outcome
@@ -326,6 +338,65 @@ def _record_the_save_of_a_step(
             saved.name,
             error,
         )
+
+
+async def _solve_unless_cancelled(run: SolveRun, current: CurrentStep) -> None:
+    solving = asyncio.ensure_future(run)
+    try:
+        while True:
+            await asyncio.wait({solving}, timeout=_CANCEL_POLL_SECONDS)
+            if solving.done():
+                await solving
+                return
+            if not await asyncio.to_thread(_is_cancel_requested, current):
+                continue
+            await _cancel_the_solve(solving, run, current.step_key)
+    finally:
+        # ``asyncio.wait`` does not stop the task it watches, so a cancel of this step from
+        # outside, such as a take-over, would leave the solve task polling the runner.
+        solving.cancel()
+
+
+def _is_cancel_requested(current: CurrentStep) -> bool:
+    """The read reaches the workflow run store, so a failed read answers False: a store that
+    cannot answer must not fail a step whose solve still runs, because the solve would then
+    run on with nothing to take its result. The next poll reads the cancel again."""
+    try:
+        return current.is_cancel_requested()
+    except Exception:
+        logger.warning(
+            "could not read whether the run of the step %r is cancelled",
+            current.step_key,
+            exc_info=True,
+        )
+        return False
+
+
+async def _cancel_the_solve(solving: Awaitable[SolveRun], run: SolveRun, step_key: str) -> None:
+    """Raises RunCancelledError when the network run takes the cancel. It raises nothing when
+    the run refuses the cancel and keeps its result, nor when the store could not record the
+    cancel: the solve runs on, and the caller's next poll waits for its result or asks again.
+    A raise there would end the run as failed while its solve kept running."""
+    try:
+        await asyncio.to_thread(run.cancel)
+    except (RunWritingResultsError, RunFinishedError) as refusal:
+        logger.info("the run refused the cancel, so its result stands: %s", refusal)
+        await solving
+        return
+    except Exception:
+        logger.warning("could not cancel the run of the step %r", step_key, exc_info=True)
+        return
+    await _run_the_cancelled_solve_to_its_end(solving, step_key)
+    raise RunCancelledError(f"the run was cancelled while the step {step_key!r} was solving")
+
+
+async def _run_the_cancelled_solve_to_its_end(solving: Awaitable[SolveRun], step_key: str) -> None:
+    """The cancel is recorded and stands, so a failure to read the end of the cancelled run
+    must not end the step, and the run, as failed."""
+    try:
+        await solving
+    except Exception:
+        logger.exception("the cancelled solve of the step %r did not report its end", step_key)
 
 
 def _build_solve_result(

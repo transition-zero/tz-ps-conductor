@@ -413,7 +413,7 @@ def build_runner(*, submits_the_backfills: bool = True) -> Runner:
 def build_object_store(storage: StorageConfig) -> ObjectStore:
     """The one store the warehouse, the runner and every solver read and write through.
 
-    This is the only package that may name an object store adapter (#208 §5).
+    This is the only package that may name an object store adapter.
     """
     return LocalObjectStore(storage.object_store_path)
 
@@ -466,6 +466,12 @@ def build_memory_limits() -> MemoryLimits:
     return get_config(ComputeConfig).calculate_memory_limits(
         get_config(DurableConfig).worker_concurrency, read_visible_memory_bytes()
     )
+
+
+def read_takeover_seconds() -> float:
+    """How long a process's work waits for it after its last beat. A caller below the root
+    takes this value, never the config it comes from."""
+    return get_config(DurableConfig).takeover_seconds
 
 
 def _build_durable_runner_dependencies(

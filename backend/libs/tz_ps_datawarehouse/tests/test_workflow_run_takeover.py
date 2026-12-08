@@ -20,6 +20,8 @@ _STEP = RequiredStep(name="costs.set_fuel_cost", version=2, module="costs.steps"
 
 _REQUEST = WorkflowRunRequest(code_hash="abc", values={"step_mw": 20.0}, steps=(_STEP,))
 
+_NOW = 1_800_000_000.0
+
 
 @pytest.fixture
 def store(workflow_run_store: WorkflowRunStore) -> WorkflowRunStore:
@@ -186,15 +188,17 @@ def test_the_beats_before_a_time_are_discarded(heartbeats: ExecutorHeartbeatStor
 
 
 def test_a_cancel_request_marks_a_live_run_and_leaves_an_ended_one(
-    store: WorkflowRunStore,
+    store: WorkflowRunStore, heartbeats: ExecutorHeartbeatStore
 ) -> None:
     # Arrange
     store.create("live", _REQUEST, executor_id="alive")
     store.create("ended", _REQUEST, executor_id="alive")
     store.record_outcome("ended", "alive", WorkflowRunStatus.SUCCEEDED)
+    # The process holds the run, so the cancel marks it rather than ending it here.
+    heartbeats.record_beat("alive", _NOW)
 
     # Act
-    results = (store.record_cancel_request("live"), store.record_cancel_request("ended"))
+    results = (store.record_cancel("live", _NOW - 1.0), store.record_cancel("ended", _NOW - 1.0))
 
     # Assert
     assert results == (RecordResult.APPLIED, RecordResult.CONFLICT)
