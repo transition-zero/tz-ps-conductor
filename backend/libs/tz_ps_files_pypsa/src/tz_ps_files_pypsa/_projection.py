@@ -21,6 +21,9 @@ _SNAPSHOT_WEIGHTINGS = ("objective", "stores", "generators")
 _LEGACY_SNAPSHOT_WEIGHTING = "weightings"
 # numpy's `datetime64` and `timedelta64`, the two dtypes a snapshot index may hold.
 _DATE_DTYPE_KINDS = frozenset({"M", "m"})
+# How pypsa spells the two numbers a solve wrote about the whole network.
+_OBJECTIVE = "network__objective"
+_OBJECTIVE_CONSTANT = "network__objective_constant"
 _INVESTMENT_PERIODS = "investment_periods"
 _INVESTMENT_PERIOD_WEIGHTINGS = ("objective", "years")
 _WEIGHTS_SHOWN = 5
@@ -53,6 +56,8 @@ class ReadNetwork:
     snapshots: pd.Index | None
     snapshot_weightings: pd.DataFrame
     meta: dict[str, Any]
+    objective: float | None = None
+    objective_constant: float | None = None
 
 
 def build_network(dataset: xr.Dataset, registry: dict[str, Any]) -> ReadNetwork:
@@ -78,7 +83,16 @@ def build_network(dataset: xr.Dataset, registry: dict[str, Any]) -> ReadNetwork:
         snapshots=snapshots,
         snapshot_weightings=_read_snapshot_weightings(dataset, snapshots),
         meta=_read_meta(dataset),
+        objective=_read_number(dataset, _OBJECTIVE),
+        objective_constant=_read_number(dataset, _OBJECTIVE_CONSTANT),
     )
+
+
+def _read_number(dataset: xr.Dataset, attribute: str) -> float | None:
+    held = dataset.attrs.get(attribute)
+    if not isinstance(held, (int, float)) or isinstance(held, bool) or pd.isna(held):
+        return None
+    return float(held)
 
 
 def _read_meta(dataset: xr.Dataset) -> dict[str, Any]:

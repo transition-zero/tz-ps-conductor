@@ -89,3 +89,20 @@ Feature: Importing a network from a NetCDF file
     Given a NetCDF file written by PyPSA whose snapshots are the text "2013-01-01T00:00" and "2013-01-01T01:00"
     When the file is passed to the file-import entrypoint
     Then the returned Network's timesteps are "2013-01-01T00:00" and "2013-01-01T01:00"
+
+  # A PyPSA file can hold the numbers a solve produced beside the inputs it produced
+  # them from. The import used to keep the inputs and drop every result, so a solved
+  # file opened as a network nobody had solved.
+  Scenario: A solved file keeps the results of its solve
+    Given a NetCDF file written by PyPSA holding a solved network
+    When the file is passed to the file-import entrypoint for the "pypsa" framework
+    Then the returned Network reports that it succeeded
+    And the generator holds the capacity the solver chose
+    And the generator holds the output the solver gave it for each hour
+    And the returned Network reports the objective the file held
+
+  Scenario: A file nobody solved reports that it never ran
+    Given a NetCDF file written by PyPSA
+    When the file is passed to the file-import entrypoint
+    Then the returned Network reports that it never ran
+    And the generator holds no result

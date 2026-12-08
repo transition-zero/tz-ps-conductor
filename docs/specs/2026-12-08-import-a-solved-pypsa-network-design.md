@@ -130,12 +130,20 @@ The reader leaves it out and reports it as a column it could not carry, through
 already follows for a value the framework refuses, and for a per-hour column it cannot
 read.
 
-Four cases take this path:
+Five cases take this path:
 
 - The attribute is not a declared result of that component type.
 - A per-hour result does not hold one number for each timestep in the file.
 - A value is not the kind the registry declares, such as text where a number belongs.
-- The result names a component the file does not hold.
+- The registry types the whole result as text, such as a bus's `control`. A parameter
+  carries numbers, so no stored network can hold one of these. PyPSA keeps such a column
+  on every network, so only a value the file would not hold unsolved is reported.
+- The result names a component the file does not hold. The component pass has already
+  reported such a row, so the results pass adds nothing.
+
+A result that no reading could place is not by itself evidence of a solve. A file whose
+only result is one the reader must leave out therefore imports as a network that never
+ran, and reports nothing: the import lost no result it recognised.
 
 ### 6. A warning while this work is unfinished: **Decided**
 
@@ -159,6 +167,14 @@ The reader decides that the file holds a result when either of these is true:
 
 The objective is not the test. A power flow writes results and no objective, so a test on
 the objective alone would read such a file as unsolved.
+
+A per-hour frame indexed by other timesteps does not count, because no reading could place
+it. Decision 5 says the same in the other direction.
+
+The reader makes this decision before it reads one value, and only then walks the columns
+again to attach what it found. A file nobody solved holds a result column for each
+component, so a reader that built an entry for each value first would hold about a million
+of them for the largest network the suite measures, and release every one.
 
 ### 9. A result that equals its registry default: **Decided**
 
@@ -192,6 +208,14 @@ measured rather than assumed.
   the same two.
 - The import sets the status from what it read.
 
+### `tz_ps_files_pypsa`
+
+The reader of a `.nc` file does not hand the import a PyPSA network. It hands a projection
+of the file, `ReadNetwork`, which carries only the fields the import reads. That
+projection has no objective, so the objective reached the import only when a caller passed
+a live PyPSA network. It gains the two numbers, read from the file's own
+`network__objective` and `network__objective_constant`.
+
 ### `tz_ps_models`
 
 Nothing. The model already keeps a result entry while the status is not `not_run`.
@@ -207,7 +231,7 @@ Nothing.
   success, holds the chosen capacity and the series, and reports the objective.
 - Two scenarios of `tests/features/pypsa_time_series.feature` invert: "Solved output
   series is not imported" and "An extra port's solved flow is left out of the import".
-- One scenario for each of the four cases of decision 5. Each proves that the file
+- One scenario for each case of decision 5. Each proves that the file
   imports, that the result is absent, and that the import reports the column.
 - A file with no result imports as it does today, and reports `not_run`. The file holds a
   result column for every component, so this scenario proves decision 8.
