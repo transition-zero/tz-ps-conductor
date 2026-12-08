@@ -9,12 +9,11 @@ from typing import Any
 import pytest
 import tz_ps_calliope
 import tz_ps_pypsa
-from dbos import DBOS, WorkflowStatusString
+from dbos import DBOS
 from tz_ps_datawarehouse import RunRequest, StorageConfig, build_solved_network_writer
 from tz_ps_durable_runner import (
     APPLICATION_VERSION,
     get_measures_backfill_result,
-    submit_measures_backfill,
 )
 from tz_ps_durable_runner.runtime import write_missing_measures_durably
 from tz_ps_models import (
@@ -34,14 +33,12 @@ from tz_ps_ports import NetworkHandover
 from tz_ps_runner import HandoverSpace, LocalProcessSolver, Runner, UnknownSolverError
 
 from tests.support.waits import wait_until
-from tz_ps_conductor import dependencies
 from tz_ps_conductor.dependencies import (
     get_config,
     get_object_store,
     get_runner,
     get_series_staging_space,
     get_warehouse,
-    run_measures_backfill,
     stop_runner,
 )
 from tz_ps_conductor.measures_backfill import (
@@ -484,45 +481,6 @@ def test_starting_the_runner_queues_a_backfill_that_gives_an_old_run_its_measure
     written = get_measures_backfill_result(queued[0].workflow_id)
     assert [result.run_id for result in written if result.measures] == [old_run]
     assert set(_list_measures(restarted, old_run)) == set(EVERY_MEASURE)
-
-
-def test_a_backfill_run_by_hand_answers_what_each_run_gained(old_run: str) -> None:
-    written = run_measures_backfill()
-
-    assert [(result.run_id, set(result.measures)) for result in written] == [
-        (old_run, set(EVERY_MEASURE))
-    ]
-
-
-def test_a_backfill_run_by_hand_answers_for_the_runs_it_finds_when_it_starts(
-    old_run: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Arrange
-    stop_runner()
-
-    def submit_once_no_backfill_waits() -> str:
-        wait_until(
-            lambda: (
-                not DBOS.list_workflows(
-                    name=write_missing_measures_durably.__qualname__,
-                    status=WorkflowStatusString.ENQUEUED.value,
-                    load_input=False,
-                    load_output=False,
-                )
-            ),
-            "the queued backfill to start",
-        )
-        return submit_measures_backfill()
-
-    monkeypatch.setattr(dependencies, "submit_measures_backfill", submit_once_no_backfill_waits)
-
-    # Act
-    written = run_measures_backfill()
-
-    # Assert
-    assert [(result.run_id, set(result.measures)) for result in written] == [
-        (old_run, set(EVERY_MEASURE))
-    ]
 
 
 CALLIOPE_MEASURES = ("optimal_capacity", "supply", "withdrawal", "capex", "opex")

@@ -186,8 +186,8 @@ and ignores the rest; a key no package claims is ignored.
 A `tz-ps-conductor` command exits with:
 
 - **2** when the config or the flags are refused;
-- **4** when another process holds the storage root, for `serve`, `seed` and
-  `backfill-measures`, which open it.
+- **4** when another process holds the storage root, for `serve` and `seed`,
+  which open it.
 
 ### Checking for a newer release
 
@@ -693,15 +693,6 @@ When it cannot work out a run's measures, it records the reason on the run's ver
 does not try that run again until a release of the service changes how measures are
 worked out. A PostgreSQL warehouse keeps no measures, so
 there the server queues no backfill.
-
-To run it by hand, with no server running on the same storage root:
-
-```bash
-tz-ps-conductor backfill-measures [--root <path>]
-```
-
-It prints how many runs gained measures, names each run that failed on standard error,
-and exits 1 when any failed.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's

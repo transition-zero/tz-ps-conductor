@@ -265,7 +265,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `storage.warehouse_settings.limits` sizes one pool for the process. `stop_persistence()` runs
   after `stop_runner()`, because the runner holds the warehouse and the run store.
 - **One process owns a storage root,** through `start_root_lock()`. `serve`, the HTTP
-  lifespan, `seed` and `backfill-measures` take it; a notebook does not.
+  lifespan and `seed` take it; a notebook does not.
 - **`serve`'s standard streams and exit codes are the desktop app's contract:** the
   `{"event": "listening", "url": …}` line, `--stop-on-stdin-close`, and exit code 4 for a
   root another process holds. `desktop/src/supervisor.ts` reads them; change both

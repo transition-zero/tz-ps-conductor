@@ -31,8 +31,6 @@ from tz_ps_durable_runner import (
     DbosImportExecutor,
     DbosWorkflowRunExecutor,
     DurableConfig,
-    get_measures_backfill_result,
-    submit_measures_backfill,
 )
 from tz_ps_local_objectstore import LocalObjectStore
 from tz_ps_models import Config
@@ -41,7 +39,6 @@ from tz_ps_ports import (
     ExportExecutor,
     ImportExecutor,
     ImportSteps,
-    MeasuresWritten,
     NetworkFileFormat,
     ObjectStore,
     ScheduledJobs,
@@ -258,15 +255,6 @@ def start_runner(*, submits_the_backfills: bool) -> Runner:
         if _runner is None:
             _runner = build_runner(submits_the_backfills=submits_the_backfills)
         return _runner
-
-
-def run_measures_backfill() -> list[MeasuresWritten]:
-    """Gives each run the measures its framework declares and its version lacks, and
-    answers what each run gained. A runner this starts queues no backfill of its own, so
-    the one this waits for is the one that does the work. On a runner already started,
-    it waits for the one that lists the runs after the call."""
-    start_runner(submits_the_backfills=False)
-    return get_measures_backfill_result(submit_measures_backfill())
 
 
 def stop_runner() -> None:
