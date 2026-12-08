@@ -246,9 +246,7 @@ def build_runner_name(run: dict[str, Any]) -> str:
 
     Never the runner's name, so one runner replaced by another of the same class still
     compares. The architecture alone does not say which machine ran the read, because every
-    Apple Silicon Mac answers ``arm64``, so the physical memory stands in for the machine:
-    two Macs of different generations and the same core count would otherwise compare, and
-    a step change between them would read as a regression.
+    Apple Silicon Mac answers ``arm64``, so the physical memory stands in for the machine.
     """
     runner = run.get("runner", {})
     settings = run.get("settings", {})

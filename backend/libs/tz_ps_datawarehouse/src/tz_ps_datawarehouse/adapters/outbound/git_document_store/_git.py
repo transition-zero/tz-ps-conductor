@@ -1493,7 +1493,7 @@ def extract_blobs(root: Path, commit_sha: str, destinations: Mapping[str, Path])
     with _tracer.start_as_current_span(GIT_EXTRACTION_SPAN) as span:
         _extract_blobs_into(root, commit_sha, destinations)
         # The byte count stats every extracted file, so it is read only where a provider
-        # records the span.
+        # records the span, and its own cost then falls inside that span's time.
         if span.is_recording():
             span.set_attribute(ENTRY_COUNT_ATTRIBUTE, len(destinations))
             span.set_attribute(BYTE_COUNT_ATTRIBUTE, _read_extracted_bytes(destinations))

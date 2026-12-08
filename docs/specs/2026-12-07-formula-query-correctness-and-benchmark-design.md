@@ -334,9 +334,10 @@ carries: an `input` attribute that must hold a series, a `result` attribute that
 one, and a `variable` attribute that may hold one. That leaves 6 declared combinations, not
 the 8 the inventory table assumes. With the number literal and the reference step that is 8
 leaf entries, so the inventory derives 42 required correctness entries and 54 benchmark
-entries. The catalogue holds 43 and 55, because one atom is covered twice, and the exclusion
-map is empty. The gate compares the derived set with the catalogue, so these numbers are
-never typed in again.
+entries. The catalogue holds 43 correctness cases and 58 benchmark cases: one atom is
+covered twice, the three hourly chart reads cover no atom, and the exclusion map is empty.
+The gate compares the derived set with the catalogue, so these numbers are never typed in
+again.
 
 **The worked example of `mean(Generator.p_max_pu)` is 0.675 on the fixture of four
 generators the earlier draft had, not on the `small_inputs` of seven.** The reference
@@ -553,10 +554,13 @@ architecture together did not say which machine ran the read: two Macs of differ
 generations and the same core count compared, and the step between them would read as a
 regression.
 
-**The two whole-year chart reads #3136 names by hand are catalogue cases, so the benchmark
-does not name them twice.** `mean(Generator.p_max_pu)` is `scalar-mean-availability` and the
-whole-year carrier mean is `availability-by-carrier`, and every catalogue case is timed on
-the elec-scale network. Only the three hourly windows are reads no catalogue case covers.
+**Every chart read #3136 names by hand is a catalogue case.** `mean(Generator.p_max_pu)` is
+`scalar-mean-availability` and the whole-year carrier mean is `availability-by-carrier`, so
+naming either again would time one request twice. The three hourly windows cover no atom and
+carry no reference, and they are cases of the same list: the benchmark then reads one list,
+and the gate that keeps a case id unique covers them. Held in the measurement script, as an
+earlier round had them, a catalogue case given one of their ids would have replaced their
+timing without saying so.
 
 **The `supply` measure rows of `small_solved` are declared numbers, not the reference's
 arithmetic.** The fixture wrote each row by calling the same `calculate_supply` the
@@ -808,3 +812,14 @@ and the leg compares both against the stored timing.
 network decides whether a read is refused at all, because the cell limit counts the cells of
 the network. Read across a shape change, a refusal of the bigger network would have made
 tonight's answer look like a read that became possible tonight.
+
+**The reference suite's first test takes the in-process client, which that fixture is not
+for.** `in_process_client` exists for a test that changes a module global the route reads,
+and two of the three tests do. The third, which only asks for the answer, shares the fixture
+because splitting it in two would build each fixture network twice.
+
+**The name of each half of the storage test says which half it is.**
+`_is_formula_answerable_in_storage` reads the formula and
+`is_shape_answerable_in_storage` reads the request's shape. The formula half was
+`_is_compiled_only`, which states the opposite of what it answers: every case it admits is
+one the engine answers as well.

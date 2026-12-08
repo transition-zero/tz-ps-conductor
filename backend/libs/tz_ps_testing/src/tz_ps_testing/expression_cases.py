@@ -38,8 +38,7 @@ SMALL_INPUTS_WEIGHTS = (2.0, 1.0, 3.0, 5.0)
 """Unequal on purpose: a mean that divides by the snapshot count answers a number that
 looks like an availability, which is the fault #3131 and #3132 describe. These four
 numbers are also chosen so that the weighted answer differs from the unweighted one for
-every case that reads a weight: with (1, 2, 3, 2) the mean of the availabilities and the
-share of hours each answered the same number either way."""
+every case that reads a weight."""
 
 AVAILABILITY_DEFAULT = 1.0
 """The registry's static default for ``Generator.p_max_pu``. A component storing no series
@@ -236,7 +235,7 @@ _WIND_OR_SOLAR = tuple(name for name, carrier in CARRIER_OF.items() if carrier i
 _NEITHER = tuple(name for name, carrier in CARRIER_OF.items() if carrier not in {"wind", "solar"})
 
 
-def _read_total_hours(name: str, step: int) -> float | None:
+def _calculate_total_hours(name: str, step: int) -> float | None:
     return sum(SMALL_INPUTS_WEIGHTS)
 
 
@@ -595,7 +594,7 @@ CASES: tuple[ExpressionCase, ...] = (
         case_id="total-timestep-weight",
         expression="total_timestep_weight()",
         covers=(build_function("total_timestep_weight"),),
-        reference=Reference(_read_total_hours, RUN_LEVEL_ROW, hours=None),
+        reference=Reference(_calculate_total_hours, RUN_LEVEL_ROW, hours=None),
     ),
     ExpressionCase(
         case_id="availability-by-carrier",
@@ -697,5 +696,16 @@ CASES: tuple[ExpressionCase, ...] = (
             fixture=Fixture.SMALL_SOLVED,
         )
         for name, component_type in MEASURE_COMPONENT_TYPES.items()
+    ),
+    *(
+        # The hourly charts #3136 names by hand. They cover no atom another case does not,
+        # and they carry no reference: a chart's cost is what the benchmark reads them for.
+        ExpressionCase(
+            case_id=f"chart-hourly-{window}",
+            expression="Generator.p_max_pu",
+            covers=(),
+            request=Request(group_by=("time",), limit=limit),
+        )
+        for window, limit in (("day", 24), ("week", 168), ("year", None))
     ),
 )

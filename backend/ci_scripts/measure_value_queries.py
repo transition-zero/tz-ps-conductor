@@ -49,7 +49,7 @@ from tz_ps_datawarehouse import (
     GIT_EXTRACTION_SPAN,
     SERIES_VALIDATION_SPAN,
 )
-from tz_ps_testing.expression_catalogue import Request, list_cases
+from tz_ps_testing.expression_catalogue import ExpressionCase, list_cases
 from value_query_readings import ANSWERED
 
 if TYPE_CHECKING:
@@ -69,18 +69,6 @@ timing: a timing read under another limit is not comparable with it."""
 _PHASE_SPANS = (GIT_EXTRACTION_SPAN, SERIES_VALIDATION_SPAN, ANSWER_SQL_SPAN)
 
 _SPAN_ATTRIBUTES = (ENTRY_COUNT_ATTRIBUTE, BYTE_COUNT_ATTRIBUTE)
-
-_AVAILABILITY = "Generator.p_max_pu"
-
-_CHART_CASES = (
-    ("chart-hourly-day", _AVAILABILITY, Request(group_by=("time",), limit=24)),
-    ("chart-hourly-week", _AVAILABILITY, Request(group_by=("time",), limit=168)),
-    ("chart-hourly-year", _AVAILABILITY, Request(group_by=("time",))),
-)
-"""The hourly charts #3136 names, which no catalogue case covers. The whole-year carrier
-mean and the scalar mean it also names are catalogue cases already
-(``availability-by-carrier`` and ``scalar-mean-availability``), and every catalogue case is
-timed on this network, so naming them here would time one request twice."""
 
 
 @dataclass(frozen=True)
@@ -167,7 +155,7 @@ def _validate_case_ids(parser: argparse.ArgumentParser, only: Sequence[str] | No
     like a benchmark that answered no case."""
     if only is None:
         return
-    known = {case.case_id for case in list_cases()} | {case_id for case_id, _, _ in _CHART_CASES}
+    known = {case.case_id for case in list_cases()}
     unknown = sorted(set(only) - known)
     if unknown:
         parser.error(f"no case carries the id {', '.join(unknown)}")
@@ -209,27 +197,30 @@ def _measure_cases(
     # part of a query, and it would otherwise land on the first case's first read.
     project = Project.get(arguments.project)
     timings = []
-    for case_id, expression, request in _iterate_requests(arguments.only):
-        query = request.build_query(expression)
+    for case in _iterate_requests(arguments.only):
+        query = case.request.build_query(case.expression)
         readings = [
             _read_once(project, arguments, query, exporter)
             for _ in range(1 + max(arguments.repeats, 0))
         ]
         timings.append(
-            CaseTiming(case_id, expression, request.build_workload_key(), readings[0], readings[1:])
+            CaseTiming(
+                case.case_id,
+                case.expression,
+                case.request.build_workload_key(),
+                readings[0],
+                readings[1:],
+            )
         )
-        print(f"  {case_id}: {readings[0].outcome} in {readings[0].seconds:.3f}s")
+        print(f"  {case.case_id}: {readings[0].outcome} in {readings[0].seconds:.3f}s")
     return timings
 
 
-def _iterate_requests(only: Sequence[str] | None) -> Iterator[tuple[str, str, Request]]:
+def _iterate_requests(only: Sequence[str] | None) -> Iterator[ExpressionCase]:
     kept = None if only is None else frozenset(only)
     for case in list_cases():
         if kept is None or case.case_id in kept:
-            yield case.case_id, case.expression, case.request
-    for case_id, expression, request in _CHART_CASES:
-        if kept is None or case_id in kept:
-            yield case_id, expression, request
+            yield case
 
 
 def _read_once(

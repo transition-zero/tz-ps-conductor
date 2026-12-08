@@ -232,8 +232,9 @@ def _query(client: TestClient, body: Mapping[str, Any]) -> Any:
     return client.post(f"{network_url()}/values:query", json=body)
 
 
-def _is_compiled_only(case: ExpressionCase) -> bool:
-    """Whether one streaming aggregate can answer the case's formula at all."""
+def _is_formula_answerable_in_storage(case: ExpressionCase) -> bool:
+    """Whether the compiled aggregate can answer the case's formula. The request's shape is
+    the other half, which ``is_shape_answerable_in_storage`` answers."""
     return find_unsupported_part(parse_derived_value(case.expression), _FRAMEWORK) is None
 
 
@@ -400,7 +401,7 @@ def test_a_catalogue_case_answers_the_reference_with_every_plan_refused(
 def _is_answered_in_storage(case: ExpressionCase) -> bool:
     """The route's own two conditions, called rather than copied: a second copy of them
     would drift, and the list it builds would then name the wrong cases."""
-    return _is_compiled_only(case) and value_queries.is_shape_answerable_in_storage(
+    return _is_formula_answerable_in_storage(case) and value_queries.is_shape_answerable_in_storage(
         case.request.build_query(case.expression)
     )
 
