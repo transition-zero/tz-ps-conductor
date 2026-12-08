@@ -12,10 +12,16 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, NoReturn
 
+import duckdb
 import numpy as np
 import numpy.typing as npt
 import pytest
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _mirrored_series
+from tz_ps_datawarehouse import AggregateOutOfMemoryError
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _expression_aggregates,
+    _git,
+    _mirrored_series,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
     MirroredSeries,
     MirrorReads,
@@ -382,3 +388,19 @@ def test_a_change_to_one_lookups_document_does_not_reach_the_next(tmp_path: Path
 
     # Assert
     assert _ADDED_BUS not in _list_component_names(mirrored)
+
+
+def test_a_check_of_the_series_that_outgrows_its_memory_cap_is_refused_as_too_large(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse = _build_warehouse(tmp_path)
+
+    def run_out_of_memory(*arguments: Any) -> NoReturn:
+        raise duckdb.OutOfMemoryException("the check outgrew its memory limit")
+
+    monkeypatch.setattr(_expression_aggregates, "_validate_series_shape", run_out_of_memory)
+
+    # Act / Assert
+    with pytest.raises(AggregateOutOfMemoryError, match="outgrew its memory limit"):
+        _read_sum(warehouse)

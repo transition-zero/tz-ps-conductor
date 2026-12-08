@@ -53,7 +53,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates
     read_proven_series,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
-from tz_ps_datawarehouse.errors import MisindexedMeasureError
+from tz_ps_datawarehouse.errors import AggregateOutOfMemoryError, MisindexedMeasureError
 
 if TYPE_CHECKING:
     import duckdb
@@ -112,7 +112,22 @@ def read_expression_aggregate_in(
     files: VersionFiles,
 ) -> AggregateAnswer:
     """Every table and view this makes is temporary, so two cursors of one database each
-    read their own."""
+    read their own. A check of the files that outgrows the memory cap is refused as the
+    statement itself is, as AggregateOutOfMemoryError."""
+    import duckdb
+
+    try:
+        return _read_aggregate_in(connection, plan, document, files)
+    except duckdb.OutOfMemoryException as error:
+        raise AggregateOutOfMemoryError(str(error)) from error
+
+
+def _read_aggregate_in(
+    connection: duckdb.DuckDBPyConnection,
+    plan: AggregatePlan,
+    document: Mapping[str, Any],
+    files: VersionFiles,
+) -> AggregateAnswer:
     statement = build_aggregate_statement(plan)
     named = _NamedSeries.build(plan, document)
     proven = read_proven_series(connection, files.aggregates, named.held_apart)

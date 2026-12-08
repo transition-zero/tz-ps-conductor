@@ -19,12 +19,12 @@ import yaml
 from dbos import DBOS, WorkflowStatusString
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
+from starlette.types import Message, Scope
 from tz_ps_datawarehouse import AggregateOutOfMemoryError, ExpressionAggregate, SolveResult
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_statement
 from tz_ps_expressions import parse_derived_value
-from tz_ps_http import routes
 from tz_ps_http.disconnects import CLIENT_CLOSED_REQUEST
 from tz_ps_models import (
     TIME_KEY,
@@ -2325,6 +2325,47 @@ def test_the_read_cap_counts_the_numbers_of_every_formula_of_a_query(
     # Assert
     assert alone.status_code == 200, alone.text
     _assert_problem(both, 422, "query-too-large")
+
+
+_CAPACITY_BY_COMPONENT_AND_BUS = {"expression": "Generator.p_nom", "group_by": ["component", "bus"]}
+"""An answer of two keys with no time key lays each bus out over every generator, so it
+holds more numbers than the groups storage answers."""
+
+
+def _calculate_grid_numbers(client: TestClient, body: Mapping[str, Any]) -> int:
+    answer = _answer(client, body)
+    return len(answer["keys"][0]["values"]) * len(answer["series"])
+
+
+def test_an_answer_whose_grid_is_over_the_cap_is_refused_before_any_statement_runs(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    grid = _calculate_grid_numbers(inputs, _CAPACITY_BY_COMPONENT_AND_BUS)
+    assert grid > 4, "the grid holds more numbers than the four generators"
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", grid - 1)
+    answered = _record_statements(monkeypatch)
+
+    # Act
+    response = _query(inputs, _CAPACITY_BY_COMPONENT_AND_BUS)
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+    assert answered == []
+
+
+def test_the_read_cap_counts_a_grid_wider_than_the_read(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    grid = _calculate_grid_numbers(inputs, _CAPACITY_BY_COMPONENT_AND_BUS)
+    _set_largest_read(monkeypatch, grid - 1)
+
+    # Act
+    response = _query(inputs, _CAPACITY_BY_COMPONENT_AND_BUS)
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
 
 
 def test_an_answer_of_more_numbers_than_the_cap_is_refused(
@@ -4675,18 +4716,45 @@ def test_a_planned_value_query_holds_no_stored_document(
 def test_a_value_query_whose_client_has_gone_runs_no_read(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The client sends its body and leaves before the route reads anything."""
     # Arrange
-    async def leave(request: object, work: object) -> None:
-        return None
-
-    monkeypatch.setattr(routes, "run_until_disconnected", leave)
     answered = _record_statements(monkeypatch)
+    body = json.dumps(_CAPACITY_BY_CARRIER).encode()
+    messages: list[Message] = [{"type": "http.request", "body": body, "more_body": False}]
+    sent: list[Message] = []
+
+    async def receive() -> Message:
+        return messages.pop(0) if messages else {"type": "http.disconnect"}
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    path = f"{network_url()}/values:query"
+    scope: Scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "root_path": "",
+        "query_string": b"",
+        "headers": [(b"host", b"testserver"), (b"content-type", b"application/json")],
+        "client": ("testclient", 50000),
+        "server": ("testserver", 80),
+    }
+    assert inputs.portal is not None
+
+    async def send_request() -> None:
+        await inputs.app(scope, receive, send)
 
     # Act
-    response = _query(inputs, _CAPACITY_BY_CARRIER)
+    inputs.portal.call(send_request)
 
     # Assert
-    assert response.status_code == CLIENT_CLOSED_REQUEST
+    started = next(message for message in sent if message["type"] == "http.response.start")
+    assert started["status"] == CLIENT_CLOSED_REQUEST
     assert answered == []
 
 

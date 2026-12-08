@@ -362,8 +362,12 @@ def get_read_budget() -> ReadBudget:
     limits = get_read_limits()
     with _lock:
         if _read_budget is None:
-            _read_budget = ReadBudget(limits.budget_bytes)
+            _read_budget = build_read_budget(limits)
         return _read_budget
+
+
+def build_read_budget(limits: ReadLimits) -> ReadBudget:
+    return ReadBudget(limits.budget_bytes)
 
 
 def get_series_staging_space() -> SeriesStagingSpace:

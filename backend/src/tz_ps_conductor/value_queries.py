@@ -263,9 +263,14 @@ def _locate_formula(position: int | None) -> Iterator[None]:
 
 
 def _validate_grouped_answer_size(found: _GroupedRead, query: ValueQuery) -> None:
-    validate_answer_size(
-        _calculate_answer_groups(found, query), _calculate_answer_columns(found.plan, query)
-    )
+    grid = _find_grid_shape(found, query)
+    if grid is None:
+        validate_answer_size(
+            _calculate_answer_groups(found, query), _calculate_answer_columns(found.plan, query)
+        )
+        return
+    rows, width = grid
+    validate_answer_size(rows, width * _calculate_sign_factor(query))
 
 
 def _calculate_formula_numbers(formula: _PlannedFormula) -> int:
@@ -278,9 +283,31 @@ def _calculate_formula_numbers(formula: _PlannedFormula) -> int:
         return 1
     grouping = planned.grouped.plan.grouping
     assert grouping is not None, "a grouped read carries its grouping"
-    return calculate_read_numbers(
+    read = calculate_read_numbers(
         grouping.count, _build_read_axis(planned.grouped.plan, grouping).width
     )
+    return read + _calculate_grid_numbers(planned.grouped, formula.query)
+
+
+def _calculate_grid_numbers(found: _GroupedRead, query: ValueQuery) -> int:
+    grid = _find_grid_shape(found, query)
+    if grid is None:
+        return 0
+    rows, width = grid
+    return rows * width * _calculate_sign_factor(query)
+
+
+def _find_grid_shape(found: _GroupedRead, query: ValueQuery) -> tuple[int, int] | None:
+    """The most rows and columns of the grid an answer of two or more keys and no time key
+    is laid out as: each combination of the later keys across every value of the first."""
+    keys = _list_keys(query)
+    if TIME_KEY in query.group_by or len(keys) < 2:
+        return None
+    first, *later = keys
+    combinations = len(set(zip(*(found.key_values[key] for key in later), strict=True)))
+    bound = math.prod(_calculate_key_width(found, query, key) for key in later)
+    width = _calculate_key_width(found, query, first)
+    return min(combinations, bound), width
 
 
 def _read_formula(
@@ -931,14 +958,17 @@ def _calculate_answer_groups(found: _GroupedRead, query: ValueQuery) -> int:
     """The most groups the answer can hold: each key's values, cut to its limit and its
     ``other``, crossed, and never more than the groups the statement answers."""
     assert found.plan.grouping is not None, "a grouped read carries its grouping"
-    bound = 1
-    for key, values in found.key_values.items():
-        distinct = len(set(values))
-        limit = query.limits.get(key)
-        if limit is not None and distinct > limit.count:
-            distinct = limit.count + int(limit.other)
-        bound *= distinct
+    bound = math.prod(_calculate_key_width(found, query, key) for key in found.key_values)
     return min(found.plan.grouping.count, bound)
+
+
+def _calculate_key_width(found: _GroupedRead, query: ValueQuery, key: str) -> int:
+    """The key's distinct values, cut to its limit and its ``other``."""
+    distinct = len(set(found.key_values[key]))
+    limit = query.limits.get(key)
+    if limit is not None and distinct > limit.count:
+        return limit.count + int(limit.other)
+    return distinct
 
 
 def _calculate_answer_columns(plan: AggregatePlan, query: ValueQuery) -> int:
@@ -947,7 +977,11 @@ def _calculate_answer_columns(plan: AggregatePlan, query: ValueQuery) -> int:
     columns = 1
     if plan.has_time and TIME_KEY in query.group_by:
         columns = len(build_time_window(query.time, plan.timestep_count, True)[2])
-    return columns * (2 if query.split_by_sign else 1)
+    return columns * _calculate_sign_factor(query)
+
+
+def _calculate_sign_factor(query: ValueQuery) -> int:
+    return 2 if query.split_by_sign else 1
 
 
 def _build_empty_answer(query: ValueQuery, group_count: int, width: int) -> _Answered:

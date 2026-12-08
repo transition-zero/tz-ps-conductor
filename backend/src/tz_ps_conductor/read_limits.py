@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -84,11 +85,18 @@ class ReadBudget:
         ``ReadLimits.validate_read_size`` holds."""
         assert size_bytes <= self._total_bytes, "a read larger than the budget never starts"
         await self._add_reservation(size_bytes)
-        running = asyncio.ensure_future(anyio.to_thread.run_sync(read))
+        abandoned = threading.Event()
+        running = asyncio.ensure_future(
+            anyio.to_thread.run_sync(partial(_run_unless_abandoned, read, abandoned))
+        )
         running.add_done_callback(partial(self._remove_finished_read, size_bytes))
         # Shielded, so a cancelled caller stops waiting but the bytes stay held until the
         # thread ends.
-        return await asyncio.shield(running)
+        try:
+            return await asyncio.shield(running)
+        except asyncio.CancelledError:
+            abandoned.set()
+            raise
 
     def _remove_finished_read(self, size_bytes: int, running: asyncio.Future[object]) -> None:
         if not running.cancelled():
@@ -126,3 +134,13 @@ class ReadBudget:
             waiter = self._waiting.popleft()
             self._free_bytes -= waiter.size_bytes
             waiter.granted.set()
+
+
+class _AbandonedReadError(Exception):
+    """A read whose caller left before a thread took it."""
+
+
+def _run_unless_abandoned[T](read: Callable[[], T], abandoned: threading.Event) -> T:
+    if abandoned.is_set():
+        raise _AbandonedReadError
+    return read()
