@@ -329,23 +329,8 @@ option 1 of issue #3013.
 - **The JSON write runs in a thread outside the reservation.** On the event loop it would
   stop every other request.
 
-## Two wrong answers with one cause, in how a branch scopes its conditions
-
-The owner must decide what the first formula answers.
-
-- `mean(where(1 > 2, Generator['missing'].p_max_pu, Generator['g2'].p_max_pu))` answers
-  nothing. `mean(Generator['g2'].p_max_pu)` answers 0.75.
-- `mean(where(1 > 0, where(Generator['g1'].p_max_pu > 0, 1, 2), 3))` answers 2.0. g1
-  holds only gaps. The inner `where` alone answers nothing, which is the engine's answer.
-
-The cause: a condition raised inside a branch does not reach the cell around it. The fix
-belongs in `_build_branch`. A missing number must still gap every cell it reaches through
-arithmetic. The conformance generator cannot find these, because no condition it writes
-reads a one-name reference.
-
 ## What this part leaves to a later one
 
-- The two wrong answers above, once the owner decides the first. About 40 to 80 lines.
 - A mean, a maximum or a minimum by two keys still reads one row for each timestep, because
   the fold of the caller needs the cells (section 14).
 - A check that both reads of a request met one network, through the record
