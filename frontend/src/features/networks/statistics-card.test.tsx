@@ -16,6 +16,7 @@ import {
 	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getGetRunQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
 	getGetRunMockHandler,
 	getGetRunResponseMock,
@@ -821,6 +822,67 @@ test("a failed read of the solve's record says so in the objective's row, keeps 
 
 	// Assert
 	await waitFor(async () => expect(await builtInText()).toEqual(PYPSA_TOTALS));
+});
+
+test("a successful Try again on the objective from the keyboard hands the focus to the objective's row", async () => {
+	// Arrange
+	setUp();
+	let failing = true;
+	server.use(
+		getGetRunMockHandler(() => {
+			if (failing)
+				throw problem(500, "/problems/internal", "The runs did not answer.");
+			return getGetRunResponseMock({
+				id: "run-1",
+				status: "succeeded",
+				objective: OBJECTIVES["run-1"],
+				facts: [],
+			});
+		}),
+	);
+	await open();
+	const list = within(await builtIn());
+	const retry = await list.findByRole("button", {
+		name: "Try again to read the objective",
+	});
+	act(() => retry.focus());
+	failing = false;
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(async () =>
+		expect((await builtInText())[0]).toBe("Objective9,038,530"),
+	);
+	await waitFor(() =>
+		expect(list.getByRole("link", { name: /^Objective/ })).toHaveFocus(),
+	);
+});
+
+test("a run record cached while the solve ran is read again when the Overview opens", async () => {
+	// Arrange
+	setUp();
+	const { router, queryClient } = await renderWithRouter({
+		initialLocation: "/projects",
+	});
+	queryClient.setQueryData(
+		getGetRunQueryKey("run-1"),
+		getGetRunResponseMock({
+			id: "run-1",
+			status: "running",
+			objective: null,
+			facts: [],
+		}),
+	);
+
+	// Act
+	await act(async () => router.navigate({ href: NETWORK }));
+
+	// Assert
+	await waitFor(async () =>
+		expect((await builtInText())[0]).toBe("Objective9,038,530"),
+	);
 });
 
 test("Try again on the objective from the keyboard keeps the focus on it while it reads, and after it fails again", async () => {

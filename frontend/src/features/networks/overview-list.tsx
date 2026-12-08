@@ -1,5 +1,5 @@
 import { Link, type LinkOptions } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { ArrowRight, ChevronRight } from "@/ui/icons";
 
 export function OverviewList({
@@ -56,11 +56,13 @@ export function OverviewListMore({
 
 export function OverviewListRow({
 	link,
+	linkRef,
 	name,
 	value,
 	help,
 }: {
 	link: LinkOptions;
+	linkRef?: Ref<HTMLAnchorElement>;
 	name: string;
 	value?: ReactNode;
 	help?: ReactNode;
@@ -68,6 +70,7 @@ export function OverviewListRow({
 	return (
 		<li className="group flex items-center gap-1 pe-3 transition-colors hover:bg-foreground/5">
 			<Link
+				ref={linkRef}
 				{...link}
 				className="flex min-w-0 flex-1 items-center gap-3 py-2.5 ps-3"
 			>

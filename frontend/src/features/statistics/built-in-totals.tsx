@@ -5,7 +5,7 @@ import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/c
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkMeasuresQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { FieldHelp } from "@/features/forms/field-help";
 import {
 	OverviewList,
@@ -14,7 +14,7 @@ import {
 	OverviewListValue,
 } from "@/features/networks/overview-list";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { formatObjective } from "@/features/runs/utils";
+import { formatObjective, isInFlight } from "@/features/runs/utils";
 import { ResultsExpired } from "@/features/statistics/results-expired";
 import {
 	cardMeasures,
@@ -42,7 +42,20 @@ export function BuiltInTotals({
 	const { t, i18n } = useLingui();
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const runMeasures = capabilities.data?.run_measures;
-	const run = useQuery(getGetRunQueryOptions(runId));
+	const run = useQuery({
+		...getGetRunQueryOptions(runId),
+		// A record cached while the solve ran predates the objective it reached.
+		refetchOnMount: ({ state }) => (isInFlight(state.data) ? "always" : true),
+	});
+	// The retry button leaves once the objective arrives, so the focus it held goes to the row.
+	const retryFocused = useRef(false);
+	const objectiveLink = useRef<HTMLAnchorElement>(null);
+	const objectiveRead = run.data !== undefined;
+	useEffect(() => {
+		if (!objectiveRead || !retryFocused.current) return;
+		retryFocused.current = false;
+		objectiveLink.current?.focus();
+	}, [objectiveRead]);
 	const totals = useQuery({
 		...measuresQueryOptions(runId, { group_by: [] }),
 		enabled: runMeasures?.is_available === true,
@@ -129,6 +142,12 @@ export function BuiltInTotals({
 					size="xs"
 					aria-label={t`Try again to read the objective`}
 					aria-busy={retrying}
+					onFocus={() => {
+						retryFocused.current = true;
+					}}
+					onBlur={() => {
+						retryFocused.current = false;
+					}}
 					aria-disabled={retrying}
 					onClick={() => {
 						if (!retrying) void run.refetch();
@@ -173,6 +192,7 @@ export function BuiltInTotals({
 			<OverviewList label={t({ message: "Built-in", context: "statistics" })}>
 				<OverviewListRow
 					link={link}
+					linkRef={objectiveLink}
 					name={t`Objective`}
 					value={objectiveValue}
 					help={objectiveAside}
