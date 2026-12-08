@@ -603,6 +603,12 @@ function readsKnown(
 /** Whether a formula was written in the formula panel rather than picked from a list. */
 export const authored = (formula: Formula) => formula.id.startsWith("formula:");
 
+/** The statistic picked, unless it was edited since the card saved it: the card's own formula is then the one to read. */
+export const currentChoice = (
+	picked: ValueChoice | undefined,
+	value: Formula | null,
+) => (picked?.formula.expression === value?.expression ? picked : undefined);
+
 /** A formula written in the formula panel, named by its text where it is given no name. */
 export function writtenFormula(
 	expression: string,

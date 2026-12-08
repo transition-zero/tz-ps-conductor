@@ -2703,6 +2703,87 @@ test("Escape from a metric's formula gives the focus back to Value", async () =>
 	);
 });
 
+test("a metric's written formula opens again from Edit formula, holding its text", async () => {
+	// Arrange
+	const panel = await writeMetricFormula();
+	await userEvent.type(
+		await within(panel).findByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom * 2",
+	);
+	const apply = within(panel).getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+	await waitFor(() =>
+		expect(within(panel).getByLabelText("Value")).toHaveTextContent("· MW"),
+	);
+
+	// Act
+	await userEvent.click(
+		await within(panel).findByRole("button", { name: "Edit formula" }),
+	);
+
+	// Assert
+	expect(
+		await within(panel).findByRole("textbox", { name: "Expression" }),
+	).toHaveValue("Generator.p_nom * 2");
+});
+
+test("renaming a metric's statistic makes it the card's own formula, keeping its unit and its trend", async () => {
+	// Arrange
+	const expression = "Generator.p_nom * 2";
+	serve([
+		{
+			...FILTERED_METRIC,
+			trend: true,
+			source: {
+				...FILTERED_METRIC.source,
+				value: {
+					id: "statistic:doubled",
+					name: expression,
+					expression,
+					unit: "%",
+				},
+			},
+		} as Card,
+	]);
+	server.use(getPreviewNetworkExpressionMockHandler());
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("figure", { name: "Capacity" });
+	await userEvent.click(
+		screen.getByRole("button", { name: "Capacity actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Customise" }),
+	);
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit formula" }),
+	);
+	await userEvent.type(
+		await within(panel).findByRole("textbox", { name: "Name" }),
+		"Doubled",
+	);
+
+	// Act
+	const apply = within(panel).getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Assert
+	await pastSavePause();
+	expect(savedCard("capacity")).toMatchObject({
+		trend: true,
+		source: {
+			value: {
+				id: `formula:${expression}`,
+				name: "Doubled",
+				expression,
+				unit: "%",
+			},
+		},
+	});
+});
+
 test("the Objective figure no longer sits above the cards, and the badges still do", async () => {
 	// Arrange
 	withFacts();
