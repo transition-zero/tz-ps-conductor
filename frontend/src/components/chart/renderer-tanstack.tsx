@@ -34,6 +34,7 @@ import type {
 	ChartType,
 	PlotRect,
 } from "@/components/chart/types";
+import { useDarkMode } from "@/hooks/use-dark-mode";
 
 export { serializeChartSvg };
 
@@ -191,6 +192,8 @@ export function ChartPanel({
 	const sliceEntry = slice && entries[slice.entry];
 	const readoutRef = useRef<HTMLDivElement>(null);
 	const panelRef = useRef<HTMLDivElement>(null);
+	// Re-renders on a theme change, so a tile label picks its colour again.
+	useDarkMode();
 	const [readoutHeight, setReadoutHeight] = useState(0);
 	const horizontal = type === "bar" && positions.kind === "groups";
 	// Only a horizontal bar chart places its readout by its height; a read elsewhere
@@ -450,17 +453,17 @@ export function ChartPanel({
 								color: readableOn(
 									resolve(entry.colour),
 									resolve("var(--card)"),
-								),
-								// A label fades with its tile while another tile is hovered.
-								opacity:
 									sliceEntry && sliceEntry !== entry ? DIMMED_OPACITY : 1,
+								),
 							}}
 						>
-							{textWidth(entry.label, labelFont(600)) <= room && lines >= 2 && (
-								<span data-export-text className="font-semibold">
-									{entry.label}
-								</span>
-							)}
+							{entry.label &&
+								textWidth(entry.label, labelFont(600)) <= room &&
+								lines >= 2 && (
+									<span data-export-text className="font-semibold">
+										{entry.label}
+									</span>
+								)}
 							<span data-export-text>{share}</span>
 						</div>
 					);
@@ -549,7 +552,6 @@ function readoutAnchor(
 	return { left, top: chart.y, width };
 }
 
-// Opens on the side of the point with more room, no wider than that room.
 function readoutBeside(
 	{ x, y }: { x: number; y: number },
 	scene: ChartScene | null,
@@ -570,13 +572,16 @@ function readoutBeside(
 }
 
 let canvas: CanvasRenderingContext2D | null | undefined;
-const canvasContext = () =>
-	(canvas ??=
-		typeof CanvasRenderingContext2D === "undefined"
-			? null
-			: document
-					.createElement("canvas")
-					.getContext("2d", { willReadFrequently: true }));
+function canvasContext() {
+	if (canvas === undefined)
+		canvas =
+			typeof CanvasRenderingContext2D === "undefined"
+				? null
+				: document
+						.createElement("canvas")
+						.getContext("2d", { willReadFrequently: true });
+	return canvas;
+}
 
 function textWidth(text: string, font: string) {
 	const context = canvasContext();
@@ -585,14 +590,16 @@ function textWidth(text: string, font: string) {
 	return context.measureText(text).width;
 }
 
-// Black on a tile, as painted over the card, lighter than luminance 0.179, white on a
-// darker one: there the two contrasts meet, so every tile keeps at least 4.58:1.
-function readableOn(colour: string, card: string) {
+// Black on a tile, as painted over the card at `opacity`, lighter than luminance 0.179,
+// white on a darker one: there the two contrasts meet, so every tile keeps at least 4.58:1.
+function readableOn(colour: string, card: string, opacity: number) {
 	const context = canvasContext();
 	if (!context) return undefined;
 	context.clearRect(0, 0, 1, 1);
+	context.globalAlpha = 1;
 	context.fillStyle = card;
 	context.fillRect(0, 0, 1, 1);
+	context.globalAlpha = opacity;
 	context.fillStyle = colour;
 	context.fillRect(0, 0, 1, 1);
 	const [r = 0, g = 0, b = 0] = context.getImageData(0, 0, 1, 1).data;

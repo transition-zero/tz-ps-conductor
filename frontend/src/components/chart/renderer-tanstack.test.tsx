@@ -604,9 +604,6 @@ test("a pointer over a treemap's tile dims the others and reads out its value an
 		);
 	expect(opacity(WIND.colour)).toBe(1);
 	expect(opacity(GAS.colour)).toBeLessThan(1);
-	expect(Number(screen.getByText("25%").parentElement?.style.opacity)).toBe(
-		opacity(GAS.colour),
-	);
 });
 
 test("a treemap's readout opens leftward over a tile at the plot's right edge", () => {
