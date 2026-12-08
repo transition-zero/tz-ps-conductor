@@ -713,17 +713,6 @@ class TestFindScheduledJobs:
         assert SERIES_AGGREGATES_JOB in names
         assert "repair-network-index" in names
 
-    def test_a_name_no_provider_claims_is_listed_by_none_of_them(self) -> None:
-        """The runtime refuses such a name, by asking every provider which jobs it holds."""
-        # Arrange
-        start_root_lock()
-
-        # Act
-        names = {job.name for job in _list_composed_scheduled_jobs()}
-
-        # Assert
-        assert "not-a-job" not in names
-
     def test_every_conductor_job_fires_every_fifth_minute(self) -> None:
         """Six fields, seconds first. Another valid cron would pass every other test."""
         # Arrange

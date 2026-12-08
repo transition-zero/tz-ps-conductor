@@ -18,7 +18,6 @@ def iterate_network_keys(projects: ProjectWarehouse) -> Iterator[NetworkKey]:
 
 
 def iterate_current_network_records(projects: ProjectWarehouse) -> Iterator[NetworkRecord]:
-    """Each network of each project, as its record at its current version."""
     for project in _list_project_names(projects):
         # A project the pass listed can be gone before it reads that project's networks,
         # and one missing project must not cost the pass the rest.

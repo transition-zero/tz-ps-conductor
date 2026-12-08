@@ -12,6 +12,7 @@ from tz_ps_durable_runner.runtime import (
     SCHEDULED_JOB_QUEUE_NAME,
     DurableRuntime,
     _build_scheduled_part_workflow_id,
+    _get_scheduled_jobs,
     run_scheduled_job,
 )
 from tz_ps_ports import ScheduledJob, SolveSteps, UnknownScheduledJobError
@@ -438,3 +439,20 @@ def test_a_job_name_that_two_providers_hold_ends_with_a_warning_naming_it(
         repr(JOB.name) in record.getMessage() and "claim" in record.getMessage()
         for record in caplog.records
     )
+
+
+def test_the_routing_refuses_a_job_name_no_provider_claims(
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
+) -> None:
+    """The first provider answers any name it is given, so a routing that fell back to it
+    would run the wrong work."""
+    # Arrange
+    start_with_jobs((OtherJobs(), CountedJobs(parts=1)))
+
+    # Act, Assert
+    try:
+        assert _get_scheduled_jobs(JOB.name).run_scheduled_job(JOB.name) is False
+        with pytest.raises(UnknownScheduledJobError):
+            _get_scheduled_jobs("not-a-job")
+    finally:
+        stop_durable_runtime()

@@ -285,10 +285,18 @@ Two mechanisms together, because each covers what the other does not.
   through a `LocalProcess…` in `tz_ps_runner` that owns the spawn, the pipe and the cancel
   watch. A value query needs none of that: it is a warehouse read, not a solve. Adding one
   would be about 200 lines of process plumbing to buy the same pacing a thread gives.
-- **A pause after each panel, sized from the panel.** The part sleeps for
-  `compute.tidy_up_pause_multiple` times the seconds the panel took. At the default of 1.0
-  the job never takes more than half of one core, whatever the priority does. This bounds
-  the memory and disk pressure that priority does not touch.
+- **A pause the firing takes by ending early, not by sleeping.** One firing works for
+  `compute.tidy_up_seconds` divided by one plus `compute.tidy_up_pause_multiple`. At the
+  default of 1.0 the job works for half of the window, so it never takes more than half of
+  one core, whatever the priority does. This bounds the memory and disk pressure that
+  priority does not touch. The part never sleeps: the scheduled jobs' queue runs one part
+  at a time and the exports share that queue, so a part that slept would make an export
+  wait for the sleeping as well as for the work.
+- **Every read goes through the one `ReadBudget` the requests use.** The part reserves
+  `PlannedValues.reservation_bytes` on the calling thread
+  (`ReadBudget.run_read_in_this_thread`), so the job and the requests together can never
+  hold more than `storage.read_memory_budget_bytes`. The job is refused rather than made to
+  wait, because it holds the queue's one slot, and the firing then ends.
 
 Rejected: reading the load average. `os.getloadavg()` reports the host's load, because
 Linux does not namespace it. The release image runs in a container, so the job would stall
@@ -297,9 +305,8 @@ on a busy host while its own container sat idle, and run flat out on a busy cont
 **A firing is bounded in time, not only in parts.** At two seconds a panel and a two second
 pause, 100 parts is about 400 seconds, which is longer than a sensible schedule, and
 firings would queue behind each other during a backfill. So the part-runner answers False
-once the firing has spent `compute.tidy_up_seconds` (default 120.0), and the next firing
-carries on where it stopped. The pause happens inside the conductor's own part, not in
-engine code, so DBOS records the work and not the waiting.
+once the firing has worked its share of `compute.tidy_up_seconds` (default 120.0), and the
+next firing carries on where it stopped.
 
 The schedule is `0 */5 * * * *`, every fifth minute, as the index repair job already uses.
 

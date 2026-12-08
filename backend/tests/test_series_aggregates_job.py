@@ -25,6 +25,7 @@ from tz_ps_conductor.dependencies import (
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project, ProjectFactory
 from tz_ps_conductor.query_answers import SERIES_AGGREGATES_JOB, QueryAnswers, TidyUpPace
+from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
 
 FRAMEWORK = "pypsa"
 KEY = NetworkKey(project="acme", name="baseline")
@@ -54,14 +55,14 @@ def unversioned_projects(unversioned: None) -> ProjectFactory:
     return Project.build_factory(get_warehouse(), get_series_staging_space())
 
 
-def _sleep_nothing(seconds: float) -> None:
-    return None
+def _build_budget() -> ReadBudget:
+    return ReadBudget(ReadLimits().budget_bytes)
 
 
 def _build_job(
     projects: ProjectFactory, aggregates_writer: SeriesAggregatesWriter | None = None
 ) -> QueryAnswers:
-    return QueryAnswers(projects, TidyUpPace(sleep=_sleep_nothing), aggregates_writer)
+    return QueryAnswers(projects, _build_budget(), TidyUpPace(), aggregates_writer)
 
 
 def _a_writer_that_fails(*given: object) -> bool:
@@ -162,7 +163,7 @@ def test_a_part_answers_false_once_the_firing_has_spent_its_time(
 ) -> None:
     # Arrange
     _create_a_network_saved_before_the_means_file(projects)
-    job = QueryAnswers(projects, TidyUpPace(firing_seconds=0.0, sleep=_sleep_nothing))
+    job = QueryAnswers(projects, _build_budget(), TidyUpPace(firing_seconds=0.0))
 
     # Act, Assert
     assert job.run_scheduled_job(SERIES_AGGREGATES_JOB) is False

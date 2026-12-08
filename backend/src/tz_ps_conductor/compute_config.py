@@ -82,12 +82,14 @@ class ComputeConfig(Config):
     ``solve_memory_fraction`` is ignored."""
 
     tidy_up_pause_multiple: float = Field(default=1.0, ge=0.0)
-    """How long a tidy-up job's part waits after the work it did, as a multiple of the time
-    that work took. At 1.0 the job uses half of one core."""
+    """How long a tidy-up job's firing leaves its queue slot free, as a multiple of the
+    time it works. At 1.0 the job works for half of ``tidy_up_seconds`` and uses half of
+    one core."""
 
     tidy_up_seconds: float = Field(default=120.0, gt=0.0)
-    """How long one firing of a tidy-up job keeps taking parts. Below the five minutes
-    between firings, so one firing's parts do not queue in front of the next firing."""
+    """The window one firing of a tidy-up job takes parts in, which the pause multiple
+    narrows. Below the five minutes between firings, so one firing's parts do not queue in
+    front of the next firing."""
 
     @model_validator(mode="after")
     def _validate_no_limit_without_a_solve_limit(self) -> ComputeConfig:

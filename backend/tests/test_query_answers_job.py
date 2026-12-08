@@ -7,28 +7,31 @@ from __future__ import annotations
 import os
 import sys
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import pytest
 import tz_ps_models.query_answers as query_answers
 from tz_ps_models import TIME_KEY, NetworkKey, Panel, PanelQuery, TimeWindow, ViewContent
 from tz_ps_models.grouped_values import build_value_query
-from tz_ps_ports import UnknownScheduledJobError
+from tz_ps_ports import UnknownScheduledJobError, build_log_context
 
 # Discovery is off in the test process, so without this import the framework is registered
 # only if another test imported it first.
 from tz_ps_pypsa import PyPSAFramework  # noqa: F401
 
 from tz_ps_conductor.dependencies import get_series_staging_space, get_warehouse
+from tz_ps_conductor.errors import ReadBudgetFullError
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project, ProjectFactory
 from tz_ps_conductor.query_answers import (
     _LOWEST_PRIORITY,
     QUERY_ANSWERS_JOB,
+    SERIES_AGGREGATES_JOB,
     MissingAnswer,
     QueryAnswers,
     TidyUpPace,
 )
+from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
 from tz_ps_conductor.views import NetworkViews
 
 FRAMEWORK = "pypsa"
@@ -63,12 +66,47 @@ def _save_the_network_again(project: Project) -> None:
 _NO_TIME = 0.0
 
 
-def _sleep_nothing(seconds: float) -> None:
-    return None
+class _ReadingBudget(ReadBudget):
+    """Records what each read reserved, so a test can compare it with what a request for
+    the same panel reserves."""
+
+    def __init__(self) -> None:
+        super().__init__(ReadLimits().budget_bytes)
+        self.reserved: list[int] = []
+
+    def run_read_in_this_thread[T](self, size_bytes: int, read: Callable[[], T]) -> T:
+        self.reserved.append(size_bytes)
+        return super().run_read_in_this_thread(size_bytes, read)
 
 
-def _build_job(projects: ProjectFactory, pace: TidyUpPace | None = None) -> QueryAnswers:
-    return QueryAnswers(projects, TidyUpPace(sleep=_sleep_nothing) if pace is None else pace)
+class _FullBudget(ReadBudget):
+    def __init__(self) -> None:
+        super().__init__(ReadLimits().budget_bytes)
+
+    def run_read_in_this_thread[T](self, size_bytes: int, read: Callable[[], T]) -> T:
+        raise ReadBudgetFullError("the budget holds no free bytes")
+
+
+class _Clock:
+    """Answers each of ``seconds`` in turn, and the last one for ever after."""
+
+    def __init__(self, seconds: Sequence[float]) -> None:
+        self._seconds = list(seconds)
+
+    def __call__(self) -> float:
+        return self._seconds.pop(0) if len(self._seconds) > 1 else self._seconds[0]
+
+
+def _build_job(
+    projects: ProjectFactory,
+    pace: TidyUpPace | None = None,
+    budget: ReadBudget | None = None,
+) -> QueryAnswers:
+    return QueryAnswers(
+        projects,
+        ReadBudget(ReadLimits().budget_bytes) if budget is None else budget,
+        TidyUpPace() if pace is None else pace,
+    )
 
 
 def _panel(panel_id: str, expression: str) -> Panel:
@@ -269,26 +307,31 @@ def test_a_part_answers_false_once_the_firing_has_spent_its_time(
 ) -> None:
     # Arrange
     _save_a_view("Overview", [_panel("p1", DEMAND), _panel("p2", CAPACITY)])
-    job = _build_job(projects, TidyUpPace(firing_seconds=_NO_TIME, sleep=_sleep_nothing))
+    job = _build_job(projects, TidyUpPace(firing_seconds=_NO_TIME))
 
     # Act, Assert
     assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is False
 
 
-def test_a_part_pauses_for_a_multiple_of_the_time_the_panel_took(
+def test_a_firing_stops_taking_parts_once_it_has_worked_its_share_of_the_window(
     projects: ProjectFactory,
 ) -> None:
+    """The firing takes its pause by ending, and never by sleeping: a part that slept would
+    hold the one queue slot the exports share. A multiple of 4.0 over a window of 10.0
+    seconds leaves the firing 2.0 seconds of work."""
     # Arrange
-    slept: list[float] = []
-    _save_a_view("Overview", [_panel("p1", DEMAND)])
-    job = _build_job(projects, TidyUpPace(pause_multiple=2.0, sleep=slept.append))
+    _save_a_view("Overview", [_panel("p1", DEMAND), _panel("p2", CAPACITY)])
+    clock = _Clock([0.0, 1.0, 3.0])
+    pace = TidyUpPace(firing_seconds=10.0, pause_multiple=4.0, read_seconds=clock)
+    job = _build_job(projects, pace)
 
     # Act
-    job.run_scheduled_job(QUERY_ANSWERS_JOB)
+    first = job.run_scheduled_job(QUERY_ANSWERS_JOB)
+    second = job.run_scheduled_job(QUERY_ANSWERS_JOB)
 
     # Assert
-    assert len(slept) == 1
-    assert slept[0] > 0.0
+    assert first is True
+    assert second is False
 
 
 def test_a_part_of_an_unknown_name_is_refused(projects: ProjectFactory) -> None:
@@ -328,7 +371,7 @@ def test_a_part_runs_on_a_thread_of_its_own_and_not_the_caller_s(
     # Arrange
     threads: list[int] = []
     _save_a_view("Overview", [_panel("p1", DEMAND)])
-    job = _build_job(projects, TidyUpPace(sleep=_sleep_nothing, record_thread=threads.append))
+    job = _build_job(projects, TidyUpPace(record_thread=threads.append))
 
     # Act
     job.run_scheduled_job(QUERY_ANSWERS_JOB)
@@ -348,7 +391,7 @@ def test_the_part_s_thread_asks_for_the_lowest_priority_on_linux(
     monkeypatch.setattr(
         os, "setpriority", lambda which, who, value: asked.append((which, who, value))
     )
-    job = _build_job(projects, TidyUpPace(sleep=_sleep_nothing))
+    job = _build_job(projects, TidyUpPace())
 
     # Act
     job.run_scheduled_job(QUERY_ANSWERS_JOB)
@@ -366,7 +409,7 @@ def test_the_part_asks_for_no_priority_change_on_a_mac(
     _save_a_view("Overview", [_panel("p1", DEMAND)])
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(os, "setpriority", lambda *given: asked.append(given))
-    job = _build_job(projects, TidyUpPace(sleep=_sleep_nothing))
+    job = _build_job(projects, TidyUpPace())
 
     # Act
     job.run_scheduled_job(QUERY_ANSWERS_JOB)
@@ -387,3 +430,128 @@ def test_a_panel_whose_answer_is_too_large_is_not_tried_by_a_later_firing(
 
     # Act, Assert
     assert job.find_next_missing_answer() is None
+
+
+def test_a_part_reserves_the_bytes_a_request_for_the_same_panel_reserves(
+    projects: ProjectFactory,
+) -> None:
+    """The job reads under the budget every request obeys, so two charts and the job
+    together can never hold more than the budget allows."""
+    # Arrange
+    panel = _panel("p1", DEMAND)
+    _save_a_view("Overview", [panel])
+    assert panel.query is not None
+    budget = _ReadingBudget()
+
+    # Act
+    _build_job(projects, budget=budget).run_scheduled_job(QUERY_ANSWERS_JOB)
+
+    # Assert
+    planned = projects.get(KEY.project).read_value_plan(KEY.name, build_value_query(panel.query))
+    assert budget.reserved == [planned.reservation_bytes]
+
+
+def test_a_firing_stops_and_reads_nothing_while_the_read_budget_is_full(
+    projects: ProjectFactory,
+) -> None:
+    """A request waits for its bytes; the job must not, because it holds the scheduled
+    jobs' one queue slot while it waits."""
+    # Arrange
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+    job = _build_job(projects, budget=_FullBudget())
+
+    # Act
+    answered = job.run_scheduled_job(QUERY_ANSWERS_JOB)
+
+    # Assert
+    assert answered is False
+    job.clear_the_walk()
+    assert job.find_next_missing_answer() is not None
+
+
+def test_a_panel_a_storage_failure_touched_is_tried_by_a_later_firing(
+    projects: ProjectFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A record lock, a full disk or a DuckDB spill failure can succeed on the next firing,
+    so such a panel must not be filed as tried."""
+    # Arrange
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+
+    def fail(self: Project, planned: object) -> object:
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr(Project, "read_planned_values", fail)
+    job = _build_job(projects)
+    assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is True
+
+    # Act
+    monkeypatch.undo()
+    job.clear_the_walk()
+
+    # Assert
+    assert job.find_next_missing_answer() is not None
+
+
+@pytest.mark.parametrize("job_name", [QUERY_ANSWERS_JOB, SERIES_AGGREGATES_JOB])
+def test_the_part_s_thread_holds_the_name_of_the_job_it_runs(
+    projects: ProjectFactory, job_name: str
+) -> None:
+    """Every warning the part writes names its job, so an operator finds the job's failures
+    in the log."""
+    # Arrange
+    held: list[dict[str, str]] = []
+
+    def record(thread_id: int) -> None:
+        held.append(build_log_context())
+
+    job = _build_job(projects, TidyUpPace(record_thread=record))
+
+    # Act
+    job.run_scheduled_job(job_name)
+
+    # Assert
+    assert held == [{"job": job_name}]
+
+
+def test_the_part_s_thread_does_not_hold_a_stop_back(projects: ProjectFactory) -> None:
+    """A daemon thread, so a process that stops does not wait on the part's read."""
+    # Arrange
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+    made: list[threading.Thread] = []
+    build_thread = threading.Thread
+
+    def record(**given: object) -> threading.Thread:
+        made.append(build_thread(**given))  # type: ignore[arg-type]
+        return made[-1]
+
+    # Act
+    with pytest.MonkeyPatch.context() as patching:
+        patching.setattr(threading, "Thread", record)
+        _build_job(projects).run_scheduled_job(QUERY_ANSWERS_JOB)
+
+    # Assert
+    assert [thread.daemon for thread in made] == [True]
+
+
+def test_a_firing_whose_part_raised_is_cleared_for_the_next_firing(
+    projects: ProjectFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The window would otherwise stay open, and the next firing would answer False at once
+    and lose its five minutes."""
+    # Arrange
+    _save_a_view("Overview", [_panel("p1", DEMAND)])
+    clock = _Clock([0.0, 1.0, 5.0, 6.0])
+    job = _build_job(
+        projects, TidyUpPace(firing_seconds=10.0, pause_multiple=4.0, read_seconds=clock)
+    )
+
+    def fail(self: QueryAnswers) -> object:
+        raise RuntimeError("the walk failed")
+
+    monkeypatch.setattr(QueryAnswers, "find_next_missing_answer", fail)
+    with pytest.raises(RuntimeError):
+        job.run_scheduled_job(QUERY_ANSWERS_JOB)
+    monkeypatch.undo()
+
+    # Act, Assert
+    assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is True

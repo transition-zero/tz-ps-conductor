@@ -542,18 +542,18 @@ def _build_tidy_up_jobs(
     return (
         MeasuresBackfill(get_warehouse(), solvers, handover),
         FiguresBackfill(get_warehouse(), get_series_staging_space()),
-        QueryAnswers(build_project_factory(), _build_tidy_up_pace()),
+        QueryAnswers(_build_project_factory(), get_read_budget(), _build_tidy_up_pace()),
     )
 
 
 def _build_tidy_up_pace() -> TidyUpPace:
-    from tz_ps_conductor.query_answers import TidyUpPace as Pace
+    from tz_ps_conductor.query_answers import TidyUpPace
 
     held = get_config(ComputeConfig)
-    return Pace(held.tidy_up_seconds, held.tidy_up_pause_multiple)
+    return TidyUpPace(held.tidy_up_seconds, held.tidy_up_pause_multiple)
 
 
-def build_project_factory() -> ProjectFactory:
+def _build_project_factory() -> ProjectFactory:
     # Imported here because project.py imports this module.
     from tz_ps_conductor.project import Project
 
@@ -580,7 +580,7 @@ def _build_import_steps() -> ImportSteps:
 
     store = get_import_store()
     return NetworkImports(
-        projects=build_project_factory(),
+        projects=_build_project_factory(),
         store=store,
         staging=get_import_staging_space(),
         executor=DbosImportExecutor(store),
@@ -592,7 +592,7 @@ def build_network_exports(executor: ExportExecutor) -> NetworkExports:
     from tz_ps_conductor.network_exports import NetworkExports
 
     return NetworkExports(
-        projects=build_project_factory(),
+        projects=_build_project_factory(),
         networks=get_warehouse().networks,
         store=get_export_store(),
         space=get_export_space(),
