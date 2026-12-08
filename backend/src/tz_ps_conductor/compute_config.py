@@ -29,8 +29,8 @@ SOLVE_LIMIT_FLOOR_BYTES = 4_294_967_296
 memory. The 80% is fixed, whatever ``solve_memory_fraction`` is."""
 
 MEASURES_BACKFILL_PROCESSES = 1
-"""The solve-sized process the measures backfill runs beside the solves, on a queue of its
-own, which each derived solve limit leaves room for."""
+"""The one solve-sized process the scheduled jobs' queue runs beside the solves, which
+each derived solve limit leaves room for."""
 
 SPILL_DIRECTORY = "solve-spill"
 SOLVE_PROCESS_DIRECTORY = "solve-processes"

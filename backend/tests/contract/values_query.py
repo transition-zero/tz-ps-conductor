@@ -136,7 +136,7 @@ def client(
     if "solved" in request.fixturenames:
         request.getfixturevalue("seeded_run_id")
     use_storage(monkeypatch, default_storage)
-    _start_runner_without_backfills()
+    start_runner()
     with ExitStack() as stack:
         yield build_client(stack)
 
@@ -158,7 +158,7 @@ def seeded_run_id(
             template_patch.setenv("HOME", str(template_home))
             template_patch.setenv("USERPROFILE", str(template_home))
             clear_dependencies()
-            _start_runner_without_backfills()
+            start_runner()
             with ExitStack() as stack:
                 solved_template.run_id = _build_solved(build_client(stack))
                 # A workflow still pending in the copied system database would run again
@@ -168,14 +168,6 @@ def seeded_run_id(
         solved_template.root = template_home / _ROOT_FOLDER
     shutil.copytree(solved_template.root, isolated_home / _ROOT_FOLDER)
     return solved_template.run_id
-
-
-def _start_runner_without_backfills() -> None:
-    # A fresh solve holds every measure and figure, so the start-up's backfills would only
-    # read the warehouse to find that, which takes minutes on a loaded Windows runner. One
-    # still running when its test ends outlives the runner's stop, and builds storage again
-    # under the next test's home, where a seeded root is then copied.
-    start_runner(submits_the_backfills=False)
 
 
 def _has_no_unfinished_workflow() -> bool:

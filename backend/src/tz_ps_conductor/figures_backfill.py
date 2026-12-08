@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from tz_ps_datawarehouse import RunValuesNotKeptError, Warehouse, build_document_with_figures
 from tz_ps_expressions import (
@@ -16,13 +17,24 @@ from tz_ps_expressions import (
 from tz_ps_models import Figure, NetworkKey, NetworkRecord, NetworkStatus, VersionId
 from tz_ps_models.run_values import RunValueKind
 from tz_ps_models.values import MetadataValue
-from tz_ps_ports import FiguresWritten, set_log_context
+from tz_ps_ports import ScheduledJob, UnknownScheduledJobError, set_log_context
 
 from tz_ps_conductor.derived_value_results import read_version_series
 from tz_ps_conductor.network_walk import iterate_network_keys, list_version_ids
 from tz_ps_conductor.series_patch import SeriesStagingSpace
 
 logger = logging.getLogger(__name__)
+
+FIGURES_JOB = ScheduledJob("write-missing-figures", "0 */5 * * * *")
+
+
+class FiguresWritten(NamedTuple):
+    project: str
+    name: str
+    figure_count: int
+    """How many figures the network's versions gained; 0 when they lacked none, or on a
+    failure."""
+    failure: str | None = None
 
 
 @dataclass(frozen=True)
@@ -48,13 +60,36 @@ class FiguresBackfill:
         self._networks = warehouse.networks
         self._projects = warehouse.projects
         self._staging_space = staging_space
+        self._attempted: set[NetworkKey] = set()
+        """What this firing already tried, which the walk leaves out, so one network no
+        write can fill does not hold up every other network."""
 
-    def list_networks_missing_figures(self) -> list[tuple[str, str]]:
-        return [
-            (key.project, key.name)
-            for key in iterate_network_keys(self._projects)
-            if self._is_missing_any(key)
-        ]
+    def list_scheduled_jobs(self) -> list[ScheduledJob]:
+        return [FIGURES_JOB]
+
+    def run_scheduled_job(self, name: str) -> bool:
+        if name != FIGURES_JOB.name:
+            raise UnknownScheduledJobError(name)
+        return self._write_figures_of_next_network()
+
+    def find_next_network_missing_figures(self) -> NetworkKey | None:
+        return next(
+            (
+                key
+                for key in iterate_network_keys(self._projects)
+                if key not in self._attempted and self._is_missing_any(key)
+            ),
+            None,
+        )
+
+    def _write_figures_of_next_network(self) -> bool:
+        found = self.find_next_network_missing_figures()
+        if found is None:
+            self._attempted.clear()
+            return False
+        self._attempted.add(found)
+        self.write_missing_figures(found.project, found.name)
+        return True
 
     def write_missing_figures(self, project: str, name: str) -> FiguresWritten:
         key = NetworkKey(project=project, name=name)

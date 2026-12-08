@@ -31,11 +31,7 @@ from tz_ps_models import (
 )
 from tz_ps_ports import (
     ExportSteps,
-    FiguresSteps,
-    FiguresWritten,
     ImportSteps,
-    MeasuresSteps,
-    MeasuresWritten,
     Published,
     ScheduledJobs,
     SolveAttempt,
@@ -51,9 +47,7 @@ from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import (
     DurableRuntimeNotLaunchedError,
     ExportStepsNotBoundError,
-    FiguresStepsNotBoundError,
     ImportStepsNotBoundError,
-    MeasuresStepsNotBoundError,
     PublishFailedError,
     SystemDatabaseMismatchError,
     WorkflowRunsNotBoundError,
@@ -71,12 +65,10 @@ IMPORT_QUEUE_NAME = "tz-ps-import"
 # Each process takes workflow runs from a run queue of its own, so a run reaches only the
 # process that started it or a process that took it over with its step packages.
 _RUN_QUEUE_PREFIX = "tz-ps-workflow-run"
-# One worker: the backfill works out one version's measures at a time, beside the solves.
-MEASURES_QUEUE_NAME = "tz-ps-measures"
-# On the backfill's queue, so the one solve-sized process the memory limits leave beside the
-# solves is never two.
-EXPORT_QUEUE_NAME = MEASURES_QUEUE_NAME
 SCHEDULED_JOB_QUEUE_NAME = "tz-ps-scheduled-job"
+# On the scheduled jobs' queue, which runs one part at a time across every process, so the
+# one solve-sized process the memory limits leave beside the solves is never two.
+EXPORT_QUEUE_NAME = SCHEDULED_JOB_QUEUE_NAME
 # About a minute of PostgreSQL deletes; the schedule's next run takes what is left, so one job
 # cannot hold the queue's only slot.
 MAX_PARTS_PER_SCHEDULED_RUN = 100
@@ -112,7 +104,9 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 27: write_missing_figures_durably joins, which a process on 26 has not registered.
 # 28: write_missing_measures_durably walks networks rather than runs, so its steps take and
 #     answer other types.
-APPLICATION_VERSION = "28"
+# 29: write_missing_measures_durably and write_missing_figures_durably go, and a process on
+#     28 can still be offered one of them.
+APPLICATION_VERSION = "29"
 
 _SUFFIX_LENGTH = 8
 
@@ -163,19 +157,12 @@ class DurableRuntime:
     """``None`` for a runtime that runs no imports; one recovered into it fails."""
     workflow_runs: WorkflowRuns | None = None
     """``None`` for a runtime that runs no workflow runs; one recovered into it fails."""
-    figures: FiguresSteps | None = None
-    """``None`` for a runtime that fills no figure; a job recovered into it fails rather
-    than filling none."""
-
-    measures: MeasuresSteps | None = None
-    """``None`` for a runtime that backfills no measures; a backfill recovered into it
-    fails."""
     exports: ExportSteps | None = None
     """``None`` for a runtime that runs no exports; one recovered into it fails."""
     scheduled_jobs: tuple[ScheduledJobs, ...] = ()
     """The providers whose jobs run on a schedule. An empty tuple means a runtime that runs
-    no scheduled job, which then takes none from their queue. Two providers must not hold one
-    job name. Read at launch only: a later start that rebinds the runtime changes neither."""
+    no scheduled job, which then takes none from their queue. Read at launch only: a later
+    start that rebinds the runtime changes neither."""
 
 
 _lock = threading.Lock()
@@ -276,8 +263,8 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
 
 def _list_listened_queues(runtime: DurableRuntime, executor_id: str) -> list[str]:
     # A new queue goes here too, or no process takes its work.
-    queues = [QUEUE_NAME, IMPORT_QUEUE_NAME, MEASURES_QUEUE_NAME, build_run_queue_name(executor_id)]
-    if runtime.scheduled_jobs:
+    queues = [QUEUE_NAME, IMPORT_QUEUE_NAME, build_run_queue_name(executor_id)]
+    if runtime.scheduled_jobs or runtime.exports is not None:
         queues.append(SCHEDULED_JOB_QUEUE_NAME)
     return queues
 
@@ -414,7 +401,6 @@ def _register_queues(config: DurableConfig, executor_id: str) -> None:
     DBOS.register_queue(
         build_run_queue_name(executor_id), worker_concurrency=config.worker_concurrency
     )
-    DBOS.register_queue(MEASURES_QUEUE_NAME, worker_concurrency=1)
     # One run at a time across every process, so a long run never overlaps the next.
     DBOS.register_queue(SCHEDULED_JOB_QUEUE_NAME, global_concurrency=1)
 
@@ -523,13 +509,6 @@ def _get_workflow_runs() -> WorkflowRuns:
     if workflow_runs is None:
         raise WorkflowRunsNotBoundError
     return workflow_runs
-
-
-def _get_measures_steps() -> MeasuresSteps:
-    measures = _get_runtime().measures
-    if measures is None:
-        raise MeasuresStepsNotBoundError
-    return measures
 
 
 def _get_export_steps() -> ExportSteps:
@@ -739,52 +718,6 @@ def run_workflow_durably(run_id: str) -> None:
     """Takes the run id alone: the engine reads the run and its code from storage again, and
     each recorded step answers from its record."""
     _get_workflow_runs().run(run_id, DbosStepRecorder())
-
-
-@DBOS.workflow()
-def write_missing_figures_durably() -> list[FiguresWritten]:
-    """Lists the networks once, then a step per network, so a replay after a restart reads
-    each finished network's result and fills only the networks still to do."""
-    return [
-        _write_missing_figures(project, name) for project, name in _list_networks_missing_figures()
-    ]
-
-
-@DBOS.step()
-def _list_networks_missing_figures() -> list[tuple[str, str]]:
-    return _get_figures_steps().list_networks_missing_figures()
-
-
-@DBOS.step()
-def _write_missing_figures(project: str, name: str) -> FiguresWritten:
-    return _get_figures_steps().write_missing_figures(project, name)
-
-
-def _get_figures_steps() -> FiguresSteps:
-    figures = _get_runtime().figures
-    if figures is None:
-        raise FiguresStepsNotBoundError
-    return figures
-
-
-@DBOS.workflow()
-def write_missing_measures_durably() -> list[MeasuresWritten]:
-    """Lists the networks once, then a step per network, so a replay after a restart reads
-    each finished network's result and works out only the networks still to do."""
-    return [
-        _write_missing_measures(project, name)
-        for project, name in _list_networks_missing_measures()
-    ]
-
-
-@DBOS.step()
-def _list_networks_missing_measures() -> list[tuple[str, str]]:
-    return _get_measures_steps().list_networks_missing_measures()
-
-
-@DBOS.step()
-def _write_missing_measures(project: str, name: str) -> MeasuresWritten:
-    return _get_measures_steps().write_missing_measures(project, name)
 
 
 @DBOS.workflow()

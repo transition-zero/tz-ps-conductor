@@ -22,8 +22,16 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
 )
 from tz_ps_datawarehouse import build_persistence as build_real_persistence
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.scheduled_jobs import (
+    COLLECT_GARBAGE_JOB,
+    PACK_REFS_JOB,
+    REPAIR_INDEX_JOB,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
     NonVersionedSettings,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql.scheduled_jobs import (
+    DELETED_NETWORKS_JOB,
 )
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_datawarehouse.errors import GitNotInstalledError
@@ -55,6 +63,7 @@ from tz_ps_conductor.dependencies import (
     build_solver_dependencies,
     clear_dependencies,
     get_config,
+    get_object_store,
     get_persistence,
     get_read_limits,
     get_runner,
@@ -65,7 +74,9 @@ from tz_ps_conductor.dependencies import (
     stop_runner,
 )
 from tz_ps_conductor.errors import InvalidConfigError
+from tz_ps_conductor.figures_backfill import FIGURES_JOB
 from tz_ps_conductor.logging_config import FileLoggingConfig, configure_logging
+from tz_ps_conductor.measures_backfill import MEASURES_JOB
 from tz_ps_conductor.project import Project
 from tz_ps_conductor.read_limits import BYTES_PER_HELD_NUMBER, ReadLimits
 
@@ -531,8 +542,9 @@ class TestGetRunner:
     def test_stop_runner_is_harmless_before_anything_is_built(self) -> None:
         stop_runner()
 
-    def test_a_runner_started_without_the_backfills_queues_no_workflow(self) -> None:
-        runner = start_runner(submits_the_backfills=False)
+    def test_a_started_runner_queues_no_workflow(self) -> None:
+        """The tidy-up jobs run on their schedule, so a start-up submits none of them."""
+        runner = start_runner()
 
         assert get_runner() is runner
         assert DBOS.list_workflows(load_input=False, load_output=False) == []
@@ -609,10 +621,10 @@ class TestGetRunner:
         assert after.runs.get_job(job_id).job_id == job_id
 
 
-def _slow_build_runner(*, submits_the_backfills: bool) -> Runner:
+def _slow_build_runner() -> Runner:
     """Widen the build window so an unguarded get_runner() would race."""
     time.sleep(0.01)
-    return build_runner(submits_the_backfills=submits_the_backfills)
+    return build_runner()
 
 
 def test_get_runner_builds_one_runner_under_concurrent_first_calls(
@@ -652,7 +664,11 @@ class TestScheduledJobs:
         get_runner()
 
         # Assert
-        assert [schedule["schedule_name"] for schedule in DBOS.list_schedules()] == ["stub-job"]
+        assert {schedule["schedule_name"] for schedule in DBOS.list_schedules()} == {
+            "stub-job",
+            MEASURES_JOB.name,
+            FIGURES_JOB.name,
+        }
 
     def test_a_process_that_does_not_hold_the_root_lock_saves_none(self) -> None:
         # Act
@@ -668,15 +684,35 @@ class TestFindScheduledJobs:
         start_root_lock()
 
         # Act
+        names = [job.name for job in _list_composed_scheduled_jobs()]
+
+        # Assert
+        assert {MEASURES_JOB.name, FIGURES_JOB.name} <= set(names)
+        assert len(names) == len(set(names))
+
+    def test_no_job_name_of_another_warehouse_backend_clashes_with_a_conductor_job(
+        self,
+    ) -> None:
+        """The composed providers cover the backend this test runs on alone."""
+        # Act
         names = [
-            job.name
-            for provider in dependencies._find_scheduled_jobs()
-            for job in provider.list_scheduled_jobs()
+            DELETED_NETWORKS_JOB,
+            PACK_REFS_JOB,
+            REPAIR_INDEX_JOB,
+            COLLECT_GARBAGE_JOB,
+            MEASURES_JOB.name,
+            FIGURES_JOB.name,
         ]
 
         # Assert
-        assert names
         assert len(names) == len(set(names))
+
+
+def _list_composed_scheduled_jobs() -> list[ScheduledJob]:
+    composed = dependencies._build_durable_runner_dependencies(
+        get_config(StorageConfig), get_object_store()
+    )
+    return [job for provider in composed.scheduled_jobs for job in provider.list_scheduled_jobs()]
 
 
 class TestGetWarehouse:

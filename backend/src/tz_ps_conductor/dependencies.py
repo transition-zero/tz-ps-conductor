@@ -25,6 +25,7 @@ from tz_ps_datawarehouse import (
     Warehouse,
     WarehouseKind,
     WorkflowRunStore,
+    build_solved_network_writer,
 )
 from tz_ps_durable_runner import (
     DbosExportExecutor,
@@ -47,6 +48,7 @@ from tz_ps_ports import (
     WorkflowRuns,
 )
 from tz_ps_runner import (
+    HandoverSpace,
     LocalProcessExporter,
     LocalProcessSolver,
     Runner,
@@ -75,6 +77,7 @@ from tz_ps_conductor.figures_backfill import FiguresBackfill
 from tz_ps_conductor.gurobi_config import GurobiConfig, configure_gurobi
 from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
+from tz_ps_conductor.measures_backfill import MeasuresBackfill
 from tz_ps_conductor.network_file_formats import discover_network_file_formats
 from tz_ps_conductor.parsed_networks import ParsedNetworks
 from tz_ps_conductor.planned_reads import PlannedReads
@@ -238,12 +241,10 @@ Framework.set_discovery(_discover_on_first_lookup)
 
 
 def get_runner() -> Runner:
-    return start_runner(submits_the_backfills=True)
+    return start_runner()
 
 
-def start_runner(*, submits_the_backfills: bool) -> Runner:
-    """``submits_the_backfills`` counts only on the call that builds the runner; a runner
-    already started is answered as it is."""
+def start_runner() -> Runner:
     global _runner
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
@@ -253,7 +254,7 @@ def start_runner(*, submits_the_backfills: bool) -> Runner:
     # cold-start requests each build a Runner and one of them loses its jobs.
     with _lock:
         if _runner is None:
-            _runner = build_runner(submits_the_backfills=submits_the_backfills)
+            _runner = build_runner()
         return _runner
 
 
@@ -436,12 +437,9 @@ def build_logging_config() -> LoggingConfig:
     return config.model_copy(update={"file": named.model_copy(update={"path": str(path)})})
 
 
-def build_runner(*, submits_the_backfills: bool = True) -> Runner:
+def build_runner() -> Runner:
     storage = get_config(StorageConfig)
-    return start_durable_runner(
-        _build_durable_runner_dependencies(storage, get_object_store()),
-        submits_the_backfills=submits_the_backfills,
-    )
+    return start_durable_runner(_build_durable_runner_dependencies(storage, get_object_store()))
 
 
 def build_object_store(storage: StorageConfig) -> ObjectStore:
@@ -512,12 +510,16 @@ def _build_durable_runner_dependencies(
     storage: StorageConfig, object_store: ObjectStore
 ) -> DurableRunnerDependencies:
     config = get_config(DurableConfig)
+    figures = FiguresBackfill(get_warehouse(), get_series_staging_space())
+    solvers = build_solvers(storage, object_store)
+    handover = HandoverSpace(object_store, build_solved_network_writer(storage))
+    measures = MeasuresBackfill(get_warehouse(), solvers, handover)
     return DurableRunnerDependencies(
         storage=storage,
         object_store=object_store,
         runs=get_persistence().run_store,
         warehouse=get_warehouse(),
-        solvers=build_solvers(storage, object_store),
+        solvers=solvers,
         config=config,
         imports=_build_import_steps(),
         import_store=get_import_store(),
@@ -527,17 +529,16 @@ def _build_durable_runner_dependencies(
         workflow_runs=discover_workflow_runs(get_workflow_run_store(), object_store),
         workflow_run_store=get_workflow_run_store(),
         heartbeats=get_persistence().heartbeat_store,
-        figures=FiguresBackfill(get_warehouse(), get_series_staging_space()),
-        scheduled_jobs=_find_scheduled_jobs(),
+        scheduled_jobs=_find_scheduled_jobs(measures, figures),
     )
 
 
-def _find_scheduled_jobs() -> tuple[ScheduledJobs, ...]:
+def _find_scheduled_jobs(*conductor_jobs: ScheduledJobs) -> tuple[ScheduledJobs, ...]:
     # Only the process that owns the storage root runs them: a notebook's run stops with it.
     if _root_lock is None:
         return ()
-    storage_jobs = get_persistence().scheduled_jobs
-    return () if storage_jobs is None else (storage_jobs,)
+    providers = (get_persistence().scheduled_jobs, *conductor_jobs)
+    return tuple(provider for provider in providers if provider is not None)
 
 
 def _build_import_steps() -> ImportSteps:

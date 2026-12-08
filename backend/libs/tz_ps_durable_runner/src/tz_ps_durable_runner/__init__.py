@@ -17,10 +17,6 @@ from tz_ps_durable_runner.executor import (
     DbosExportExecutor,
     DbosImportExecutor,
     DbosWorkflowRunExecutor,
-    get_figures_backfill_result,
-    get_measures_backfill_result,
-    submit_figures_backfill,
-    submit_measures_backfill,
 )
 from tz_ps_durable_runner.runtime import (
     APP_NAME,
@@ -57,13 +53,9 @@ __all__ = [
     "WORKFLOWS_DATABASE",
     "build_workflows_url",
     "discard_networks_of_cancelled_imports",
-    "get_figures_backfill_result",
-    "get_measures_backfill_result",
     "mark_stranded_jobs_failed",
     "start_durable_runtime",
     "stop_durable_runtime",
-    "submit_figures_backfill",
-    "submit_measures_backfill",
     "submit_stranded_exports",
     "submit_stranded_imports",
 ]
