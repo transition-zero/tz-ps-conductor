@@ -1847,8 +1847,8 @@ msgid "{size} · Not sent"
 msgstr "{size} · Not sent"
 
 #: src/features/networks/import-queue.tsx
-msgid "{size} · Over 1 GiB, the most the server takes"
-msgstr "{size} · Over 1 GiB, the most the server takes"
+msgid "{size} · Over 4 GiB, the most the server takes"
+msgstr "{size} · Over 4 GiB, the most the server takes"
 
 #: src/features/components/import-dialog.tsx
 msgid "{skipped, plural, one {# {one} already in the table skipped} other {# {other} already in the table skipped}}"
@@ -9397,8 +9397,8 @@ msgid "The file holds no values."
 msgstr "The file holds no values."
 
 #: src/features/networks/import-network-panel.tsx
-msgid "The file is larger than 1 GiB, the most the server takes."
-msgstr "The file is larger than 1 GiB, the most the server takes."
+msgid "The file is larger than 4 GiB, the most the server takes."
+msgstr "The file is larger than 4 GiB, the most the server takes."
 
 #: src/features/components/import-dialog.tsx
 msgid "The file is larger than 5 MB, the most an import takes."

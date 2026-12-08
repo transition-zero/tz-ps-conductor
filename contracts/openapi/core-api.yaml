@@ -5942,7 +5942,7 @@ paths:
 
         A missing project, a name the project already holds, and a format this
         deployment cannot import are refused before the file is kept, and so is a
-        file over the server's size limit (`http_server.max_import_bytes`, 1 GiB
+        file over the server's size limit (`http_server.max_import_bytes`, 4 GiB
         by default). Each refusal keeps nothing.
       parameters:
         - name: name

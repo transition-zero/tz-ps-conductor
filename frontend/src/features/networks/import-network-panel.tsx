@@ -475,7 +475,7 @@ export function ImportNetworkPanel({
 		: !file.name.toLowerCase().endsWith(".nc")
 			? t`${file.name} is not a .nc file.`
 			: file.size > MAX_IMPORT_BYTES
-				? t`The file is larger than 1 GiB, the most the server takes.`
+				? t`The file is larger than 4 GiB, the most the server takes.`
 				: undefined;
 	const fileFormat = file
 		? findImportFormat(
