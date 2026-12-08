@@ -86,12 +86,12 @@ MAX_SERIES_SUMMARY_PAGE = 500
 whatever the page."""
 _FILE_CHUNK_BYTES = 1 << 20
 _FOLLOW_UP = (
-    "The network has no components. Set its timesteps, then add components, a bus "
-    "before any load, generator or line that names it."
+    "The network has no components. Set its timesteps, then add components, each "
+    "one in the same batch as, or before, any that requires it."
 )
 _FOLLOW_UP_READY = (
-    "The network has no components. Add components, a bus "
-    "before any load, generator or line that names it."
+    "The network has no components. Add components, each one in the same batch "
+    "as, or before, any that requires it."
 )
 _ENDED_IMPORTS = frozenset({ImportStatus.SUCCEEDED, ImportStatus.FAILED, ImportStatus.CANCELLED})
 
