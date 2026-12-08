@@ -15,7 +15,6 @@ from tz_ps_models import (
     ComponentSelection,
     ComponentType,
     ExtendedFloat,
-    Framework,
     NetworkModel,
     NetworkRecord,
     NetworkStatus,
@@ -28,6 +27,7 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.float_array import NON_FINITE_BY_SPELLING, serialize_json_number
+from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_runner.fold import build_run_result
 
 from tz_ps_conductor import NetworkNotSolvedError, Project
@@ -591,11 +591,7 @@ def _build_row_identity(group: RunValueGroup) -> dict[str, str | None]:
 
 
 def _list_row_keys(framework_name: str) -> tuple[str, ...]:
-    location_key = (
-        Framework.get(framework_name).location_key
-        if Framework.is_registered(framework_name)
-        else None
-    )
+    location_key = get_framework_or_fallback(framework_name).location_key
     keys = (COMPONENT_TYPE_KEY, COMPONENT_KEY)
     return keys if location_key is None else (*keys, location_key)
 

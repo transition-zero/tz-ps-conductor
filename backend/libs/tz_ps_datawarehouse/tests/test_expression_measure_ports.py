@@ -43,7 +43,7 @@ _COLUMN_TYPES = {
     "name": "VARCHAR",
     "component_type": "VARCHAR",
     "component_name": "VARCHAR",
-    "location": "VARCHAR",
+    "bus": "VARCHAR",
     "timestep_index": "INTEGER",
     "value": "DOUBLE",
 }
@@ -233,34 +233,6 @@ def test_a_component_holding_two_port_rows_reads_their_sum(tmp_path: Path) -> No
 
     assert is_held
     assert value == pytest.approx(5.0)
-
-
-def test_the_port_rows_of_a_file_whose_location_column_is_named_bus_are_added(
-    tmp_path: Path,
-) -> None:
-    # Arrange
-    import duckdb
-
-    newer = _write_run_values(tmp_path, ports=2)
-    older = tmp_path / "older.parquet"
-    with duckdb.connect() as connection:
-        connection.execute(
-            f"COPY (SELECT * RENAME (location AS bus) FROM '{newer.as_posix()}') "
-            f"TO '{older.as_posix()}' (FORMAT parquet)"
-        )
-    limits = DuckdbLimits(256 * 1024 * 1024, tmp_path / "tmp")
-
-    # Act
-    answer = read_expression_aggregate(
-        _build_plan("max(revenue(Line))"),
-        {},
-        StoredSeries(tmp_path / "series", limits),
-        older,
-        limits,
-    )
-
-    # Assert
-    assert answer.value == pytest.approx(5.0)
 
 
 def test_a_component_holding_one_row_reads_that_row(tmp_path: Path) -> None:

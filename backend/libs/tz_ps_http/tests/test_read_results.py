@@ -322,6 +322,20 @@ def test_each_constraint_cell_equals_the_cell_the_results_hold(
     assert {row["location"] for row in cells["rows"]} == {"SA", "VIC"}
 
 
+def test_a_constraint_of_a_framework_with_no_location_key_answers_no_location(
+    call_tool: CallTool, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(tz_ps_pypsa.PyPSAFramework, "location_key", None)
+
+    # Act
+    cells = _content(_read_cells(call_tool, solved))
+
+    # Assert
+    assert {row["component"] for row in cells["rows"]} >= {"sa_solar", "vic_gas"}
+    assert {row["location"] for row in cells["rows"]} == {None}
+
+
 def test_only_binding_keeps_the_timesteps_at_which_a_row_read_binds(
     call_tool: CallTool, solved: str
 ) -> None:

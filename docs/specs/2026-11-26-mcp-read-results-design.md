@@ -150,7 +150,7 @@ A constraint with a row for each cell returns three facts in place of its cells:
 - `binding_count`: how many cells bind.
 - `top_rows`: the 5 rows with the most cells that bind.
 
-One `RunValuesQuery(kind=BINDING, is_over_time=False)`, grouped by component type, component and bus, gives all three.
+One `RunValuesQuery(kind=BINDING, is_over_time=False)`, grouped by component type, component and the framework's `location_key` (`bus` on PyPSA), gives all three.
 Value is the left-hand side as stored, constants included. Slack is positive for an inequality that holds.
 A binding flag does not show a dual that is not zero. A dual can be absent for a MILP.
 Older results can hold no value or slack. A GlobalConstraint also returns `is_applied` and `detail`.
@@ -172,7 +172,7 @@ It reads `Project.read_run_values` once for each field in `fields`, with:
 
 - `names`: the one constraint;
 - `filters`: `component_type` and `component_names`;
-- `group_by`: component type, component and bus;
+- `group_by`: component type, component and the framework's `location_key`, answered as `location`;
 - `is_over_time=True`.
 
 Each group is then one row of the constraint, so the sum over a group is the stored cell.

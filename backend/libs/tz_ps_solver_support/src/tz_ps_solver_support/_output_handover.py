@@ -35,7 +35,7 @@ _RUN_VALUE_TYPES = {
     "name": "VARCHAR",
     "component_type": "VARCHAR",
     "component_name": "VARCHAR",
-    "location": "VARCHAR",
+    "bus": "VARCHAR",
     "timestep_index": "INTEGER",
     "value": "DOUBLE",
 }

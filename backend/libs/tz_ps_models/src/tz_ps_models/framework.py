@@ -301,8 +301,8 @@ class Framework(Protocol):
 
     @property
     def location_key(self) -> str | None:
-        """The key that reads the ``location`` of a run's values, as PyPSA's ``bus`` does,
-        or None where the solver writes no location."""
+        """The key that reads where each of a run's values is (the ``bus`` column of
+        ``RUN_VALUES_COLUMNS``), or None where the solver writes no place."""
         return None
 
     @property

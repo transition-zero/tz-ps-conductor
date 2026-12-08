@@ -233,7 +233,7 @@ def _build_frame(
             "name": _build_repeated(name, count),
             "component_type": np.repeat([holder[0] for holder in holders], repeats),
             "component_name": np.repeat([holder[1] for holder in holders], repeats),
-            "location": pd.Categorical.from_codes(
+            "bus": pd.Categorical.from_codes(
                 np.full(count, -1, dtype=np.int8), categories=pd.Index([], dtype=str)
             ),
             "timestep_index": timesteps,

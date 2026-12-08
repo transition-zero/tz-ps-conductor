@@ -218,13 +218,10 @@ MEASURED_ROWS = [
     ("measure", "capex", "Generator", "gas_south", "south", None, 50.0),
 ]
 
-COLUMNS_WITHOUT_A_LOCATION = tuple(column for column in RUN_VALUES_COLUMNS if column != "location")
+COLUMNS_WITHOUT_A_BUS = tuple(column for column in RUN_VALUES_COLUMNS if column != "bus")
+"""As every solve on main before this column wrote them."""
 
-COLUMNS_WITH_A_BUS = tuple(
-    "bus" if column == "location" else column for column in RUN_VALUES_COLUMNS
-)
-
-ROWS_WITHOUT_A_LOCATION = [
+ROWS_WITHOUT_A_BUS = [
     ("measure", "supply", "Generator", "gas_north", None, 40.0),
     ("measure", "supply", "Generator", "gas_south", None, 6.0),
     ("measure", "supply", "Link", "north_south", None, 1.0),
@@ -380,49 +377,27 @@ class TestAReadOfTheRunValues:
         )
         assert by_bus == (RunValueGroup("supply", (None,), 1.0, None),)
 
-    def test_a_file_whose_location_column_is_named_bus_reads_the_same(
-        self,
-        stored: NetworkWarehouse,
-        measured: VersionInfo,
-        build_solved_handover: Callable[..., Any],
+    def test_a_filter_on_the_framework_s_location_key_keeps_the_rows_at_that_place(
+        self, stored: NetworkWarehouse, measured: VersionInfo, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # Arrange
-        query = RunValuesQuery(names=frozenset({"supply"}), group_by=("bus",), is_over_time=True)
-        expected = stored.read_run_values(KEY, query, version_id=measured.version_id)
-        stored.update(KEY, _measured_network(), "the input the second solve read")
-        older = _solve(stored, build_solved_handover, MEASURED_ROWS, COLUMNS_WITH_A_BUS)
+        monkeypatch.setattr(
+            "tz_ps_models.framework._frameworks", {"pypsa": _LocatedFramework("zone")}
+        )
 
         # Act
-        table = stored.read_run_values(KEY, query, version_id=older.version_id)
+        table = stored.read_run_values(
+            KEY,
+            RunValuesQuery(
+                names=frozenset({"supply"}),
+                filters={"component_type": frozenset({"Link"}), "zone": frozenset({"south"})},
+                group_by=("component",),
+            ),
+            version_id=measured.version_id,
+        )
 
         # Assert
-        assert table.groups == expected.groups
-
-    def test_measures_added_to_a_file_whose_location_column_is_named_bus_keep_its_locations(
-        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
-    ) -> None:
-        # Arrange
-        stored.update(KEY, _measured_network(), "the input the solve read")
-        older = _solve(stored, build_solved_handover, MEASURED_ROWS, COLUMNS_WITH_A_BUS)
-        added = build_solved_handover(
-            run_values=[("measure", "revenue", "Link", "north_south", "south", None, 7.0)],
-            prefix="measures/run-1",
-        ).handover.run_values
-
-        # Act
-        stored.update_run_values(KEY, added, version_id=older.version_id)
-
-        # Assert
-        query = RunValuesQuery(
-            names=frozenset({"supply", "revenue"}),
-            filters={"component_type": frozenset({"Link"})},
-            group_by=("bus",),
-        )
-        assert stored.read_run_values(KEY, query, version_id=older.version_id).groups == (
-            RunValueGroup("revenue", ("south",), 7.0, None),
-            RunValueGroup("supply", ("north",), 0.4, None),
-            RunValueGroup("supply", ("south",), 0.6, None),
-        )
+        assert table.groups == (RunValueGroup("supply", ("north_south",), 0.6, None),)
 
     def test_a_branch_s_ports_sum_to_its_own_total(
         self, stored: NetworkWarehouse, measured: VersionInfo
@@ -437,14 +412,12 @@ class TestAReadOfTheRunValues:
 
         assert table.groups == (RunValueGroup("supply", ("Link", "north_south"), 1.0, (0.5, 0.5)),)
 
-    def test_a_file_written_without_a_location_column_reads_each_component_s_own_bus(
+    def test_a_file_written_without_a_bus_column_reads_each_component_s_own_bus(
         self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
     ) -> None:
         # Arrange
         stored.update(KEY, _measured_network(), "the input the solve read")
-        solved = _solve(
-            stored, build_solved_handover, ROWS_WITHOUT_A_LOCATION, COLUMNS_WITHOUT_A_LOCATION
-        )
+        solved = _solve(stored, build_solved_handover, ROWS_WITHOUT_A_BUS, COLUMNS_WITHOUT_A_BUS)
         query = RunValuesQuery(names=frozenset({"supply"}), group_by=("bus",))
 
         # Act

@@ -45,7 +45,7 @@ _RUN_VALUE_TYPES = {
     "name": "VARCHAR",
     "component_type": "VARCHAR",
     "component_name": "VARCHAR",
-    "location": "VARCHAR",
+    "bus": "VARCHAR",
     "timestep_index": "INTEGER",
     "value": "DOUBLE",
 }
@@ -53,9 +53,7 @@ _RUN_VALUE_TYPES = {
 
 _IDENTITY_FIELDS = {COMPONENT_TYPE_KEY: ("component_type",), COMPONENT_KEY: ("name",)}
 
-_LOCATION = "location"
-
-_OLDER_LOCATION = "bus"
+_LOCATION = "bus"
 
 
 def copy_run_values(source: StoredObject | Path | None, destination: Path) -> bool:
@@ -331,25 +329,14 @@ def _read_key_text(component: Mapping[str, Any], fields: tuple[str, ...]) -> str
 
 
 def _build_held_source(connection: duckdb.DuckDBPyConnection, path: Path) -> str:
+    """A file solved before rows carried a location reads as if each row's were NULL."""
     literal = encode_sql_literal(path.as_posix())
-    column = find_location_column(connection, path)
-    if column == _LOCATION:
+    (held,) = connection.execute(
+        "SELECT count(*) FROM parquet_schema(?) WHERE name = ?", [path.as_posix(), _LOCATION]
+    ).fetchone() or (0,)
+    if held:
         return f"read_parquet({literal})"
-    if column is None:
-        return f"(SELECT *, NULL::VARCHAR AS {_LOCATION} FROM read_parquet({literal}))"
-    return f"(SELECT * RENAME ({column} AS {_LOCATION}) FROM read_parquet({literal}))"
-
-
-def find_location_column(connection: duckdb.DuckDBPyConnection, path: Path) -> str | None:
-    """What the file calls its ``location`` column, or None for one written before rows
-    carried a location."""
-    held = {
-        str(name)
-        for (name,) in connection.execute(
-            "SELECT name FROM parquet_schema(?)", [path.as_posix()]
-        ).fetchall()
-    }
-    return next((name for name in (_LOCATION, _OLDER_LOCATION) if name in held), None)
+    return f"(SELECT *, NULL::VARCHAR AS {_LOCATION} FROM read_parquet({literal}))"
 
 
 def _read_key_column(key: str, columns: Mapping[str, str], location_key: str | None) -> str:

@@ -24,7 +24,7 @@ _BUS_TYPE = "Bus"
 
 _LOAD_WEIGHTED_PRICE = "load_weighted_price"
 
-_IDENTITY_COLUMNS = ("component_type", "component_name", "location")
+_IDENTITY_COLUMNS = ("component_type", "component_name", "bus")
 
 _GROUPS = [_NAME, _BUS]
 """PyPSA attributes a branch's flow to the bus of each port, so a branch can have a row
