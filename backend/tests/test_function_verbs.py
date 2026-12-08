@@ -28,6 +28,7 @@ _MIGRATION_HOOKS = frozenset({"upgrade", "downgrade"})
 _STEP_DECORATOR = "step"
 _STEP_MODULES = frozenset({"tz_ps_workflow", "tz_ps_workflow._step"})
 # Each is recorded under 'The exceptions to every rule above' in backend/CLAUDE.md.
+# `extra_functionality` is PyPSA's own hook name.
 _EXCEPTIONS = frozenset(
     {
         "tz_ps_workflow._step:step",
