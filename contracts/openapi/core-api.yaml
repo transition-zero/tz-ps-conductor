@@ -754,10 +754,10 @@ components:
           items: {$ref: '#/components/schemas/WriteWarning'}
           description: |
             What the version answered holds that a solve may not expect.
-            On PyPSA, `part-year-investment`, located at `snapshot_weightings.objective`: the
-            objective weighting sums to less than a year's 8760 hours while a
-            component holds an `overnight_cost`, so a solve that charges that cost
-            charges it for those hours only.
+            `part-year-investment`, located at `snapshot_weightings.<name>`, the
+            weighting that counts money: it sums to less than a year's 8760 hours
+            while a component holds an investment cost that the framework charges
+            for those hours only.
 
     NetworkSeriesWrite:
       type: object
@@ -3020,11 +3020,10 @@ components:
             write created, changed or renamed, and those that name a
             component the write deleted. One an earlier version already held
             is not listed again.
-            On PyPSA, a component the write created or changed that sets a
-            capacity or a bound on one below zero (`p_nom`, `s_nom`, `e_nom` and
-            their `_min`, `_max`, `_set` and `_mod`, and a carrier's
-            `max_growth`) is listed as `negative-capacity`, located at the
-            attribute. The value is saved as sent.
+            A component the write created or changed that sets below zero an
+            attribute its framework declares as a capacity, or a bound on one, is
+            listed as `negative-capacity`, located at the attribute. The value is
+            saved as sent.
         removed:
           type: array
           items: {$ref: '#/components/schemas/RemovedComponent'}
@@ -3140,9 +3139,9 @@ components:
           items: {$ref: '#/components/schemas/WriteWarning'}
           description: >-
             The network's advisory references that name nothing, as a single
-            component write lists them, and, on PyPSA, each capacity or bound on
-            one below zero of a component the batch created or changed and kept,
-            as `negative-capacity`.
+            component write lists them, and each capacity or bound on one below
+            zero of a component the batch created or changed and kept, as
+            `negative-capacity`.
         removed:
           type: array
           items: {$ref: '#/components/schemas/RemovedComponent'}
@@ -5367,9 +5366,9 @@ components:
         unit:
           type: string
           description: >-
-            The unit the run's framework declares for the measure, such as PyPSA's
-            `MWh`. Calliope fixes no units, so it names the quantity, such as
-            `energy`. The server never converts the values.
+            The unit the run's framework declares for the measure, such as `MWh`,
+            or the quantity, such as `energy`, where the framework fixes no units.
+            The server never converts the values.
         dimensions:
           type: array
           items:
@@ -7257,8 +7256,8 @@ paths:
         whatever `If-Match` says. A network holding no series is sliced the same way.
 
         Each snapshot weighting keeps the value of each kept snapshot. `warnings`
-        says what the version answered holds that a solve may not expect, such as, on
-        PyPSA, investment costs charged for part of a year (`part-year-investment`).
+        says what the version answered holds that a solve may not expect, such as
+        investment costs charged for part of a year (`part-year-investment`).
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -9665,8 +9664,8 @@ paths:
       description: |
         In the order the framework declares them. A run chooses among them in
         `solve_params` (create_run); an option left out takes its `default`. Some
-        frameworks narrow a choice that depends on the machine, such as PyPSA's
-        `solver`, to what this deployment can solve with.
+        frameworks narrow a choice that depends on the machine, such as the solver,
+        to what this deployment can solve with.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
         - $ref: '#/components/parameters/Descriptions'
@@ -9973,10 +9972,12 @@ paths:
             entity-tag, the `method` is not one the framework declares
             (`unknown-method`), or a solve param is not one the method
             offers (`invalid-solve-params`, with one `errors` entry per refused
-            param, located as `body.solve_params.<name>`). On PyPSA, for a method that has
-            an objective, an objective weighting of 0 at any snapshot is
-            `/problems/invalid-snapshot-weightings`, with one `errors` entry
-            for each such snapshot, up to 20, located as `objective[<index>]` from 0 and naming the snapshot's label.
+            param, located as `body.solve_params.<name>`). Where the framework
+            refuses it, for a method that has an objective, a 0 at any snapshot in
+            the weighting that counts money is
+            `/problems/invalid-snapshot-weightings`, with one `errors` entry for each
+            such snapshot, up to 20, located as `<weighting>[<index>]` from 0 and
+            naming the snapshot's label.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
