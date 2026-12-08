@@ -32,7 +32,7 @@ export function NewNetworkButton({
 						project,
 					)
 				}
-				className="rounded-e-none"
+				className="rounded-e-none bg-clip-border"
 			>
 				<PlusIcon />
 				{t`New network`}
@@ -43,7 +43,7 @@ export function NewNetworkButton({
 						<Button
 							size={size === "lg" ? "icon-lg" : "icon"}
 							aria-label={t`More ways to create a network`}
-							className="rounded-s-none border-s-primary-foreground/25"
+							className="w-8 rounded-s-none border-s-primary-foreground/25 bg-clip-border"
 						/>
 					}
 				>
