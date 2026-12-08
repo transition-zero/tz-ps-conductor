@@ -31,6 +31,7 @@ import {
 	HEIGHT,
 	openingWindow,
 	sameWindow,
+	slantedLabelRoom,
 	timeQuery,
 } from "@/components/chart";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
@@ -698,8 +699,18 @@ export function ChartCard({
 			if (content === null || header.current === null) return undefined;
 			const chrome =
 				content.offsetHeight - plotNow.current + (stripHidden ? STRIP_ROOM : 0);
+			const labelRoom =
+				(settings.type === "column" || settings.type === "stacked-column") &&
+				positions?.kind === "groups"
+					? slantedLabelRoom(
+							positions.names,
+							content.firstElementChild?.getBoundingClientRect().width ?? 0,
+							PREFERRED_PLOT,
+						)
+					: 0;
 			// The card's border, top and bottom.
-			const wanted = header.current.offsetHeight + chrome + PREFERRED_PLOT + 2;
+			const wanted =
+				header.current.offsetHeight + chrome + PREFERRED_PLOT + labelRoom + 2;
 			return Math.max(
 				rowsFor(wanted, SMALLEST_CHART.rows),
 				overTime ? ZOOM_STRIP_ROWS : 0,

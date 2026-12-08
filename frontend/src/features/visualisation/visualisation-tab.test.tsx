@@ -3477,6 +3477,69 @@ test("double-clicking a card's bottom edge and Fit height both give the plot its
 	});
 });
 
+test("Fit height gives a chart with turned category labels room for them under its preferred plot", async () => {
+	// Arrange
+	const HEADER = 45;
+	const CONTENT = 600;
+	const names = [
+		"Coal",
+		"Utility Scale Solar",
+		"Combined Cycle Gas",
+		"Onshore Wind",
+		"Oil",
+		"Hydropower",
+		"Offshore Wind",
+		"Geothermal",
+		"Run of River Hydropower",
+		"Biomass",
+		"Open Cycle Gas",
+	];
+	respond = (body) => ({
+		...answer(body),
+		keys: [
+			{
+				by: body.group_by?.[0] ?? "carrier",
+				values: names,
+				total: 11,
+				has_other: false,
+			},
+		],
+		series: [{ groups: [], values: names.map(() => 5), negative: null }],
+	});
+	serve([presetCard("installed-capacity")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+	Object.defineProperty(chart.querySelector("header"), "offsetHeight", {
+		value: HEADER,
+	});
+	const content = chart.querySelector(
+		'[data-slot="chart-card-body"] [data-slot="scroll-area-viewport"] > div > div',
+	) as HTMLElement;
+	Object.defineProperty(content, "offsetHeight", { value: CONTENT });
+	const measure = Element.prototype.getBoundingClientRect;
+	Element.prototype.getBoundingClientRect = function (this: Element) {
+		return this.parentElement === content
+			? new DOMRect(0, 0, 1174, PREFERRED_PLOT)
+			: measure.call(this);
+	};
+	onTestFinished(() => {
+		Element.prototype.getBoundingClientRect = measure;
+	});
+	// The longest label, cut at 110px, is 104.7px: (104.7 + 14) × 0.7071 + 10 is 94,
+	// 64 more than a level axis takes.
+	const rows = rowsFor(HEADER + CONTENT + 64 + 2, 5);
+
+	// Act
+	await choose("Installed capacity by carrier", "Fit height");
+
+	// Assert
+	expect(rows).not.toBe(rowsFor(HEADER + CONTENT + 2, 5));
+	expect(frameOf(chart)).toHaveAttribute("data-rows", String(rows));
+});
+
 test("a metric card keeps its place at its size and draws its figure", async () => {
 	// Arrange
 	withFacts();

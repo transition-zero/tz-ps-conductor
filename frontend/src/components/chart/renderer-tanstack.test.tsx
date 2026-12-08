@@ -323,6 +323,195 @@ test("a narrow column chart over many groups drops labels evenly, keeping the fi
 	expect(Math.min(...gaps)).toBeGreaterThanOrEqual(24);
 });
 
+const INSTALLED = [
+	"Coal",
+	"Utility Scale Solar",
+	"Combined Cycle Gas",
+	"Onshore Wind",
+	"Oil",
+	"Hydropower",
+	"Offshore Wind",
+	"Geothermal",
+	"Run of River Hydropower",
+	"Biomass",
+	"Open Cycle Gas",
+];
+
+function installed(names: readonly string[] = INSTALLED) {
+	return {
+		entries: [
+			{
+				...WIND,
+				values: names.map((_, index) => 1000 * (names.length - index)),
+				negative: names.map(() => 0),
+			},
+		],
+		positions: { kind: "groups", names },
+	} as const;
+}
+
+function categoryLabels(container: HTMLElement) {
+	const zero = zeroLine(container);
+	return [...plot(container).querySelectorAll("text")].filter(
+		(text) => Number(text.getAttribute("y")) > zero + 4,
+	);
+}
+
+test("a column chart whose names would overlap turns every one 45° rather than drop it", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 1174,
+		height: 354,
+		...installed(),
+	});
+
+	// Assert
+	const labels = categoryLabels(container);
+	expect(labels.map((text) => text.textContent)).toEqual([
+		"Coal",
+		"Utility Scale Solar",
+		"Combined Cycle Gas",
+		"Onshore Wind",
+		"Oil",
+		"Hydropower",
+		"Offshore Wind",
+		"Geothermal",
+		"Run of Ri…ropower",
+		"Biomass",
+		"Open Cycle Gas",
+	]);
+	for (const label of labels)
+		expect(label.getAttribute("transform")).toMatch(/^rotate\(-45 /);
+	// The strip holds the longest label, 110px: (110 + 14) × 0.7071 + 10.
+	expect(zeroLine(container) - MARGIN.top).toBeCloseTo(354 - 24 - 98, -1);
+});
+
+test("a column chart whose names fit level draws them level, with the plot as before", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		height: 354,
+		positions: CARRIERS,
+		entries: [WIND],
+	});
+
+	// Assert
+	const labels = categoryLabels(container);
+	expect(labels.map((text) => text.textContent)).toEqual([
+		"wind",
+		"gas",
+		"coal",
+	]);
+	for (const label of labels)
+		expect(label.hasAttribute("transform")).toBe(false);
+	expect(zeroLine(container)).toBeCloseTo(354 - MARGIN.bottom, 0);
+});
+
+test.each([
+	["half", 562],
+	["third", 358],
+])("a %s-width column chart over 11 carriers names every bar", (_, width) => {
+	// Act
+	const { container } = renderPanel({
+		type: "stacked-column",
+		width,
+		height: 354,
+		...installed(),
+	});
+
+	// Assert
+	expect(categoryLabels(container)).toHaveLength(INSTALLED.length);
+});
+
+test("a short column chart cuts its turned labels to keep 40% of its height", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 1174,
+		height: 180,
+		...installed(),
+	});
+
+	// Assert
+	const labels = categoryLabels(container);
+	expect(labels).toHaveLength(INSTALLED.length);
+	expect(labels[1]?.textContent).toContain("…");
+	expect(180 - zeroLine(container)).toBeLessThanOrEqual(0.4 * 180);
+	expect(zeroLine(container) - MARGIN.top).toBeCloseTo(84, -1);
+});
+
+test("a turned first label is cut to the room left of its bar", () => {
+	// Arrange
+	const long = "Hornsea Project Three Offshore Wind Farm";
+
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 358,
+		height: 354,
+		// Every other label shows here, so the second shown is the third name.
+		...installed([long, "Gas", `${long} B`, ...INSTALLED]),
+	});
+
+	// Assert
+	const [first, second] = categoryLabels(container).map(
+		(text) => text.textContent ?? "",
+	);
+	expect(first).toContain("…");
+	expect(first?.length).toBeLessThan(second?.length ?? 0);
+});
+
+test("a dense column chart sizes its label strip from every name, shown or not", () => {
+	// Arrange
+	const names = Array.from({ length: 100 }, (_, index) => `GB${index}`);
+	const longer = names.map((name, index) =>
+		index === 1 ? "Hornsea Project Three Offshore Wind Farm" : name,
+	);
+
+	// Act
+	const short = renderPanel({
+		type: "column",
+		width: 1174,
+		height: 354,
+		...installed(names),
+	});
+	const long = renderPanel({
+		type: "column",
+		width: 1174,
+		height: 354,
+		...installed(longer),
+	});
+
+	// Assert
+	expect(
+		categoryLabels(long.container).map((text) => text.textContent),
+	).toEqual(categoryLabels(short.container).map((text) => text.textContent));
+	expect(zeroLine(long.container)).toBeLessThan(zeroLine(short.container) - 20);
+});
+
+test("a column chart over 100 groups names every third, evenly, from the first to the last", () => {
+	// Arrange
+	const names = Array.from({ length: 100 }, (_, index) => `GB${index}`);
+
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 1174,
+		height: 354,
+		...installed(names),
+	});
+
+	// Assert
+	const labels = categoryLabels(container);
+	expect(labels).toHaveLength(34);
+	expect(labels[0]?.textContent).toBe("GB0");
+	expect(labels.at(-1)?.textContent).toBe("GB99");
+	const xs = labels.map((text) => Number(text.getAttribute("x")));
+	const gaps = xs.slice(1).map((x, index) => x - (xs[index] ?? 0));
+	expect(Math.min(...gaps)).toBeGreaterThanOrEqual((12 + 4) / Math.SQRT1_2);
+});
+
 test("a stacked column chart over a week of hours keeps its last label inside the plot", () => {
 	// Arrange
 	const snapshots = Array.from({ length: 168 }, (_, index) => ({
