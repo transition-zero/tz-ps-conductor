@@ -4193,7 +4193,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.142.2" },
     { name = "mcp", specifier = "==2.3.0" },
     { name = "numpy", specifier = ">=2" },
-    { name = "orjson", specifier = ">=3.11" },
+    { name = "orjson", specifier = ">=3.13" },
     { name = "python-multipart", specifier = ">=0.0.20" },
     { name = "tz-ps-conductor-backend", editable = "." },
     { name = "tz-ps-conductor-backend", extras = ["calliope"], marker = "extra == 'calliope'", editable = "." },
