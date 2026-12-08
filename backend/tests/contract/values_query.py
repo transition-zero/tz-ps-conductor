@@ -1327,6 +1327,39 @@ _REDUCED_SHAPES = [
         {"group_by": ["time", "carrier"], "time": {"bucket_starts": [0, 2]}},
         id="buckets",
     ),
+    pytest.param(
+        "inputs",
+        {"group_by": ["time", "carrier", "bus"], "time": {"bucket_starts": [0, 2]}},
+        id="buckets-and-two-keys",
+    ),
+    pytest.param(
+        "inputs",
+        {
+            "group_by": ["time", "carrier", "bus"],
+            "aggregate": "mean",
+            "time": {"bucket_starts": [0, 2]},
+        },
+        id="buckets-and-two-keys-and-a-mean-of-cells",
+    ),
+    pytest.param(
+        "inputs",
+        {
+            "group_by": ["time", "carrier", "bus"],
+            "aggregate": "max",
+            "time": {"bucket_starts": [0, 2]},
+        },
+        id="buckets-and-two-keys-and-a-max-of-cells",
+    ),
+    pytest.param(
+        "inputs",
+        {
+            "group_by": ["time", "bus", "carrier"],
+            "aggregate": "mean",
+            "time": {"bucket_starts": [0, 2]},
+            "limits": {"carrier": {"count": 2}},
+        },
+        id="buckets-and-two-keys-and-a-limit-that-drops-groups",
+    ),
     pytest.param("solved", {"group_by": ["carrier"]}, id="a-measure-by-carrier"),
     pytest.param(
         "solved", {"group_by": ["carrier"], "over_time": "sum"}, id="a-measure-summed-over-time"
@@ -1428,17 +1461,24 @@ def test_a_statement_that_reduces_over_time_answers_what_the_caller_answers(
     _assert_same_series(in_storage, in_the_caller)
 
 
+@pytest.mark.parametrize(
+    "time",
+    [
+        pytest.param({"group_by": ["carrier", "bus"]}, id="whole"),
+        pytest.param(
+            {"group_by": ["time", "carrier", "bus"], "time": {"bucket_starts": [0]}},
+            id="one-bucket",
+        ),
+    ],
+)
 def test_two_keys_reduced_over_time_in_storage_rank_each_key_by_its_own_figure(
-    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch, time: Mapping[str, Any]
 ) -> None:
     """By bus, b1's figure is the mean over time of g1 and g2 added up at each snapshot,
     20.625, and b2's is 12.5. The ``where`` leaves each group gaps at other snapshots, so
     adding each group's own mean up would rank b2 first, at 35.0 against 22.08."""
     # Arrange
-    body = {
-        "expression": f"where(Generator.p_max_pu > 0.45, {_AVAILABLE})",
-        "group_by": ["carrier", "bus"],
-    }
+    body = {"expression": f"where(Generator.p_max_pu > 0.45, {_AVAILABLE})", **time}
     plans = _record_statements(monkeypatch)
 
     # Act

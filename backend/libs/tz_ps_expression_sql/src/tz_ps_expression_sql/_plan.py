@@ -446,7 +446,7 @@ def build_grouped_plan(
         "a count answers one row for each group already"
     )
     assert bucket_starts is None or over_time is not None, "only a reduction has buckets"
-    _validate_key_groups(key_groups, count, over_time is not None and bucket_starts is None)
+    _validate_key_groups(key_groups, count, over_time is not None)
     return replace(
         plan,
         grouping=AggregateGrouping(
@@ -463,11 +463,11 @@ def build_grouped_plan(
 
 
 def _validate_key_groups(
-    key_groups: Sequence[Sequence[int]], count: int, is_reduced_whole: bool
+    key_groups: Sequence[Sequence[int]], count: int, is_reduced_over_time: bool
 ) -> None:
     if not key_groups:
         return
-    assert is_reduced_whole, "a key group ranks a reduction over the whole window alone"
+    assert is_reduced_over_time, "a key group ranks a reduction over time alone"
     assert all(len(groups) == count for groups in key_groups), "a key group for each group"
     held = sorted({group for groups in key_groups for group in groups})
     assert held == list(range(count, count + len(held))), "key groups follow the groups"

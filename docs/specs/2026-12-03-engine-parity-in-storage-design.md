@@ -250,7 +250,8 @@ time.
 For every other pair, a request of two or more keys asks for **key groups**
 (`AggregateGrouping.key_groups`): each value of each key is a group of its own after the
 groups, and the statement answers its figure from the cells of every group it holds. The
-caller ranks each key by those figures. A limit that keeps `other` still leaves the
+caller ranks each key by those figures. A reduction over buckets of a time key takes key
+groups too, and each key group then answers one figure for each bucket. A limit that keeps `other` still leaves the
 reduction to the caller, because `other` holds groups that only the rank decides.
 **`cell_count` carries 1 for this shape**, because one answered row is one group.
 

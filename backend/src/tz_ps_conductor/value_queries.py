@@ -1027,6 +1027,8 @@ def _read_bucketed_plan(
     assert grouping.over_time is not None, "only a reduction over time has buckets"
     starts = grouping.bucket_starts
     answered = _read_answered(found, query, read_aggregate)
+    key_weights = _build_key_weights(answered, found)
+    answered = answered.build_rows(grouping.count)
     cells = Cells(answered.numbers, answered.is_held, None, (), True, 1, None)
     each_bucket = replace(
         query,
@@ -1034,9 +1036,8 @@ def _read_bucketed_plan(
         time=TimeWindow(0, len(starts), tuple(range(len(starts)))),
     )
     read = _build_read_axis(plan, grouping)
-    groups = build_grouped_values(
-        cells, found.key_values, each_bucket, answered.build_pre_combined(read)
-    )
+    pre = answered.build_pre_combined(read)._replace(key_weights=key_weights)
+    groups = build_grouped_values(cells, found.key_values, each_bucket, pre)
     start, stop = grouping.window or (0, plan.timestep_count)
     time = ReducedTime(start, stop - start, OverTime(grouping.over_time), starts)
     return groups._replace(time=time), found.component_types, True
@@ -1156,7 +1157,7 @@ def _build_bucket_slices(plan: AggregatePlan) -> list[AggregatePlan]:
     starts = grouping.bucket_starts
     stop = plan.timestep_count if grouping.window is None else grouping.window[1]
     bounds = (*starts, stop)
-    widest = max(1, _SLICE_ROWS // max(grouping.count, 1))
+    widest = max(1, _SLICE_ROWS // max(grouping.answered_count, 1))
     slices, first = [], 0
     while first < len(starts):
         last = first + 1
