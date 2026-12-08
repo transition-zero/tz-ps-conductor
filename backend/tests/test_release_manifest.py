@@ -228,6 +228,18 @@ def test_a_member_that_says_it_is_not_released_leaves_the_wheel(tmp_path: Path) 
     assert "tz_ps_runner.solvers" not in manifest["project"]["entry-points"]
 
 
+def test_a_released_value_that_is_not_a_boolean_is_refused(tmp_path: Path) -> None:
+    # Arrange
+    workspace = _copy_workspace(tmp_path)
+    member = workspace / "libs" / "tz_ps_solver_pypsa" / "pyproject.toml"
+    with member.open("a", encoding="utf-8") as file:
+        file.write('\n[tool.tz-ps-conductor]\nreleased = "false"\n')
+
+    # Act / Assert
+    with pytest.raises(ValueError, match="tz-ps-solver-pypsa: released"):
+        gen.build_manifest(workspace)
+
+
 def test_the_committed_manifest_carries_no_version() -> None:
     assert "version" not in _committed()["project"]
 

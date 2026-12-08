@@ -30,7 +30,6 @@ defaults:
   run:
     working-directory: backend
 
-
 jobs:
   # backend/pyproject.toml's requires-python is the only place that names a
   # Python version: bumping it moves every job together.

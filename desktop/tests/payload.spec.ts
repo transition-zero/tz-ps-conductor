@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { fetchPinned } from "../scripts/payload.ts";
+import { fetchPinned, listExportedPackages } from "../scripts/payload.ts";
 
 let cache: string;
 
@@ -29,4 +29,26 @@ test("refuses an archive whose SHA-256 is not its pin, and drops it", async () =
 	// Assert
 	await expect(fetched).rejects.toThrow(/SHA-256/);
 	expect(existsSync(archive)).toBe(false);
+});
+
+test("exports every member the release manifest lists", () => {
+	test.skip(process.platform === "win32", "the stand-in is a shell script");
+	// Arrange
+	const python = path.join(cache, "python3");
+	writeFileSync(
+		python,
+		`#!/bin/sh\n[ "$3" = --list-released ] && printf 'tz-ps-app\\r\\ntz-ps-other\\r\\n'\n`,
+		{ mode: 0o755 },
+	);
+
+	// Act
+	const packages = listExportedPackages(python, "backend");
+
+	// Assert
+	expect(packages).toEqual([
+		"--package",
+		"tz-ps-app",
+		"--package",
+		"tz-ps-other",
+	]);
 });

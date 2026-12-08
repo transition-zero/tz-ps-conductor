@@ -62,7 +62,6 @@ class Member:
     project: dict[str, Any]
     build: dict[str, Any]
     is_released: bool
-    """False for a member whose ``[tool.tz-ps-conductor]`` table says ``released = false``."""
 
     def paths(self, entries: Iterable[str]) -> list[str]:
         return [(self.directory / entry).as_posix() for entry in entries]
@@ -100,6 +99,8 @@ def read_members(backend: Path) -> dict[str, Member]:
         build = tool.get("hatch", {}).get("build", {})
         is_released = tool.get("tz-ps-conductor", {}).get("released", True)
         project = document["project"]
+        if not isinstance(is_released, bool):
+            raise ValueError(f"{project['name']}: released must be true or false")
         members[_normalise(project["name"])] = Member(
             directory.relative_to(backend), project, build, is_released
         )
