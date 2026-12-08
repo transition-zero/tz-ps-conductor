@@ -82,9 +82,10 @@ def run_workflow_from(
 ) -> WorkflowRun:
     store = get_workflow_run_store()
     record = _get_ended_record(store, earlier)
-    _record_the_earlier_outputs_used(store, record.run_id)
     step_key = validate_start_key(graph, arguments.step_key)
+    _record_the_earlier_outputs_used(store, record.run_id)
     start = load_run_start(store, graph, earlier_run_id=record.run_id, step_key=step_key)
+    start.validate_passes_ran(step_key, "the run starts from")
     outputs = StepOutputs(record.run_id, get_object_store(), build_output_types(graph))
     start.validate_earlier_outputs(graph, outputs)
     request = record.request
@@ -146,6 +147,8 @@ def run_workflow(
         _validate_retry_matches(held, graph, arguments, idempotency_key)
         return _build_handle(get_workflow_run_store(), held)
     up_to_step_key = validate_stop_key(graph, arguments.up_to)
+    if up_to_step_key is not None:
+        arguments.start.validate_passes_ran(up_to_step_key, "the run stops after")
     steps = build_required_steps(graph)
     values = _build_values(graph, arguments)
     run_params = build_run_solve_params(arguments.solve_params)

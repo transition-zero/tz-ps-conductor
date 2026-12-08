@@ -54,9 +54,28 @@ def build_recording_run_finder(
     store: WorkflowRunStore,
 ) -> Callable[[str], str] | None:
     """``None`` for a run that is not from a step, because it reuses no output."""
+    runs = _build_recording_runs(record, list_own_steps, store)
+    return None if runs is None else runs.read_recording_run_id
+
+
+def build_recording_row_finder(
+    record: WorkflowRunRecord,
+    list_own_steps: Callable[[], Iterable[StepRecord]],
+    store: WorkflowRunStore,
+) -> Callable[[str], StepRecord | None] | None:
+    """``None`` for a run that is not from a step, because it reuses no row."""
+    runs = _build_recording_runs(record, list_own_steps, store)
+    return None if runs is None else runs.find_recording_row
+
+
+def _build_recording_runs(
+    record: WorkflowRunRecord,
+    list_own_steps: Callable[[], Iterable[StepRecord]],
+    store: WorkflowRunStore,
+) -> RecordingRuns | None:
     if record.request.from_run_id is None:
         return None
-    return RecordingRuns(record.run_id, list_own_steps, store).read_recording_run_id
+    return RecordingRuns(record.run_id, list_own_steps, store)
 
 
 def _find_reused_from(steps: Iterable[StepRecord], step_key: str) -> str | None:

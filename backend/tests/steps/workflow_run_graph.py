@@ -32,6 +32,7 @@ from tests.steps.framework_description import FrameworkReadContext, _first_etag,
 from tests.steps.workflow_run_reads import (
     WorkflowRunReadsContext,
     _build_run_url,
+    _get_run_id,
     _read_item,
     _read_rows,
     create_workflow_run,
@@ -77,6 +78,8 @@ class _StoredRun:
     workflow_name: str
     code: str
     values: dict[str, JsonValue]
+    from_run_id: str | None = None
+    from_step_key: str | None = None
 
 
 def _store_run(
@@ -87,6 +90,8 @@ def _store_run(
         workflow_name=stored.workflow_name,
         code_hash=write_run_code(get_object_store(), stored.code),
         values=stored.values,
+        from_run_id=stored.from_run_id,
+        from_step_key=stored.from_step_key,
     )
     reads.run_ids[stored.label] = create_workflow_run(request)
     graphs.code_by_label[stored.label] = stored.code
@@ -117,6 +122,33 @@ def _(
 ) -> None:
     code = _build_code(build_raise_gas_workflow(), tmp_path)
     stored = _StoredRun(label, project, "raise-gas", code, _RAISE_GAS_VALUES)
+    _store_run(workflow_run_reads_context, workflow_run_graph_context, stored)
+
+
+@given(
+    parsers.parse(
+        'workflow run "{label}" of the raise-gas workflow is stored from step "{step_key}" of '
+        'workflow run "{earlier}" in project "{project}"'
+    )
+)
+def _(
+    workflow_run_reads_context: WorkflowRunReadsContext,
+    workflow_run_graph_context: WorkflowRunGraphContext,
+    tmp_path: Path,
+    label: str,
+    step_key: str,
+    earlier: str,
+    project: str,
+) -> None:
+    stored = _StoredRun(
+        label,
+        project,
+        "raise-gas",
+        _build_code(build_raise_gas_workflow(), tmp_path),
+        _RAISE_GAS_VALUES,
+        from_run_id=_get_run_id(workflow_run_reads_context, earlier),
+        from_step_key=step_key,
+    )
     _store_run(workflow_run_reads_context, workflow_run_graph_context, stored)
 
 

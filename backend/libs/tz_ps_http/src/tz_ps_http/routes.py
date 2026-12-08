@@ -147,7 +147,9 @@ from tz_ps_workflow import (
 from tz_ps_workflow.graph import (
     NodeState,
     PassState,
+    RecordingRowFinder,
     WorkflowGraph,
+    build_recording_row_finder,
     list_node_statuses,
     list_pass_statuses,
     read_run_code,
@@ -5291,7 +5293,9 @@ def list_workflow_run_nodes(
     record = store.get(run_id)
     with _validate_readable_run():
         graph = read_run_graph(record, object_store)
-    body = _build_workflow_run_nodes(record, graph, store.list_steps(run_id))
+    steps = store.list_steps(run_id)
+    find_recording_row = build_recording_row_finder(record, lambda: steps, store)
+    body = _build_workflow_run_nodes(record, graph, steps, find_recording_row)
     etag = _build_etag(_hash_revisions([body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
@@ -5472,17 +5476,20 @@ def _build_workflow_run_graph(
 
 
 def _build_workflow_run_nodes(
-    record: WorkflowRunRecord, graph: WorkflowGraph, steps: list[StepRecord]
+    record: WorkflowRunRecord,
+    graph: WorkflowGraph,
+    steps: list[StepRecord],
+    find_recording_row: RecordingRowFinder | None,
 ) -> schemas.WorkflowRunNodes:
     return schemas.WorkflowRunNodes(
         status=record.status,
         nodes=[
             _build_workflow_run_node(node)
-            for node in list_node_statuses(graph, steps, record.status)
+            for node in list_node_statuses(graph, steps, record.status, find_recording_row)
         ],
         passes=[
             _build_workflow_run_pass(loop_pass)
-            for loop_pass in list_pass_statuses(graph, steps, record.status)
+            for loop_pass in list_pass_statuses(graph, steps, record.status, find_recording_row)
         ],
     )
 

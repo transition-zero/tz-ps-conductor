@@ -25,8 +25,13 @@ from tz_ps_conductor import Network
 from tz_ps_conductor.project import ProjectFactory
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._loops import LoopResult
-from tz_ps_workflow._node_statuses import NodeState, list_node_statuses
+from tz_ps_workflow._node_statuses import (
+    NodeState,
+    RecordingRowFinder,
+    list_node_statuses,
+)
 from tz_ps_workflow._pass_statuses import PassState, list_pass_statuses
+from tz_ps_workflow._recording_runs import build_recording_row_finder
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow._step_previews import StepPreviews
@@ -229,12 +234,14 @@ class WorkflowRun:
 
     def _read_status_inputs(
         self,
-    ) -> tuple[WorkflowGraph, list[StepRecord], WorkflowRunStatus]:
+    ) -> tuple[WorkflowGraph, list[StepRecord], WorkflowRunStatus, RecordingRowFinder | None]:
         graph = self._get_contents().graph
-        # The status goes first: a run that ends between the reads then shows as running, not
+        # The record goes first: a run that ends between the reads then shows as running, not
         # as ended without its last step records.
-        status = self.get_status().status
-        return graph, self.list_step_statuses(), status
+        record = self._store.get(self._run_id)
+        steps = self.list_step_statuses()
+        finder = build_recording_row_finder(record, lambda: steps, self._store)
+        return graph, steps, record.status, finder
 
     def _get_contents(self) -> RunContents:
         if self._contents is None:
