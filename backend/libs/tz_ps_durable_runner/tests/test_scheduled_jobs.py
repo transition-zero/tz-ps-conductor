@@ -40,8 +40,6 @@ class CountedJobs:
 
 
 class OtherJobs:
-    """A second provider, holding a job of its own."""
-
     def __init__(self, job: ScheduledJob = OTHER_JOB) -> None:
         self.job = job
         self.runs: list[str] = []
@@ -236,6 +234,33 @@ def test_a_run_goes_to_the_provider_that_holds_the_job(
 
     # Assert
     assert (first.runs, second.runs) == expected_runs
+
+
+def test_a_run_of_a_job_no_provider_holds_ends_with_a_warning(
+    start_with_jobs: Callable[[tuple[CountedJobs | OtherJobs, ...]], None],
+    run_through_dbos: Callable[..., None],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Two providers, so the lookup itself refuses the name. The first one answers any
+    name it is given, so a lookup that fell back to it would run the wrong work."""
+    # Arrange
+    first = OtherJobs()
+    second = CountedJobs(parts=1)
+    start_with_jobs((first, second))
+
+    # Act
+    with caplog.at_level(logging.WARNING, logger="tz_ps_durable_runner.runtime"):
+        try:
+            run_through_dbos(run_scheduled_job, FIRED_AT, "no-such-job")
+        finally:
+            stop_durable_runtime()
+
+    # Assert
+    assert (first.runs, second.runs) == ([], [])
+    assert any(
+        "no-such-job" in record.getMessage() and "no scheduled job" in record.getMessage()
+        for record in caplog.records
+    )
 
 
 def test_a_job_name_that_two_providers_hold_ends_with_a_warning_naming_it(
