@@ -170,7 +170,7 @@ export function ColumnFilterChips({
 		<>
 			<ul
 				aria-label={t`Column filters`}
-				className="scroll-fade-x flex min-w-24 items-center gap-1.5 overflow-x-auto"
+				className="no-scrollbar scroll-fade-x flex min-w-24 items-center gap-1.5 overflow-x-auto"
 			>
 				{chips.map(({ key, label, text }) => (
 					<li

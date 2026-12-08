@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { createContext, use } from "react";
+import { createContext, use, useRef } from "react";
 import {
 	ColumnFilterButton,
 	ColumnFilterChecklist,
@@ -10,6 +10,7 @@ import {
 	type FilterColumn,
 	type FilterEntry,
 	filterOf,
+	inReadingOrder,
 	ticksOf,
 } from "@/features/components/column-filters";
 import {
@@ -58,12 +59,13 @@ export function ColumnChecklist({ colId }: { colId: string }) {
 function Checklist({
 	source,
 	colId,
-	column: { label, field },
+	column,
 }: {
 	source: ColumnChecklistSource;
 	colId: string;
 	column: FilterColumn;
 }) {
+	const { label, field } = column;
 	const { project, name, version, filters } = source;
 	const ofCarriers = field !== undefined && namesCarrier(field);
 	const draft = useDraft(project, name, !source.earlier);
@@ -80,17 +82,29 @@ function Checklist({
 		return colour === undefined ? undefined : cssColour(colour);
 	};
 	const filter = filterOf(filters, colId);
+	const entries = source.entriesOf(colId);
+	// Sorted again only for a new entry: a column of 20,000 values takes most of a second.
+	const order = useRef<ReadonlyMap<string, number>>(new Map());
+	if (entries.some(({ id }) => !order.current.has(id)))
+		order.current = new Map(
+			inReadingOrder(column, entries).map(({ id }, at) => [id, at]),
+		);
+	const at = ({ id }: FilterEntry) => order.current.get(id) ?? 0;
 	return (
 		<ColumnFilterChecklist
 			label={label}
-			options={source.entriesOf(colId).map((entry) => ({
-				value: entry.id,
-				label: entry.label,
-				count: entry.count,
-				swatch:
-					entry.cell.kind === "value" ? swatchOf(entry.cell.value) : undefined,
-				special: entry.cell.kind !== "value",
-			}))}
+			options={entries
+				.sort((a, b) => at(a) - at(b))
+				.map((entry) => ({
+					value: entry.id,
+					label: entry.label,
+					count: entry.count,
+					swatch:
+						entry.cell.kind === "value"
+							? swatchOf(entry.cell.value)
+							: undefined,
+					special: entry.cell.kind !== "value",
+				}))}
 			shown={source.shown}
 			total={source.total}
 			ticked={ticksOf(filter)}

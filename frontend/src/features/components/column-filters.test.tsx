@@ -39,7 +39,11 @@ const FIELDS: FieldDescription[] = [
 	field("committable", { value_type: "bool", default: false, rank: 4 }),
 	field("note", { value_type: "string", series: "optional", rank: 5 }),
 	field("hidden_text", { value_type: "string" }),
-	field("status_out", { value_type: "string", pairedInput: null }),
+	field("status_out", {
+		value_type: "string",
+		default: "1",
+		pairedInput: null,
+	}),
 ];
 
 const generator = (name: string, body: Record<string, unknown> = {}) =>
@@ -933,6 +937,48 @@ describe("the header icon and the chips", () => {
 		// Assert
 		await shows(...ALL);
 		expect(document.activeElement?.closest("[role=grid]")).not.toBeNull();
+	});
+
+	const HIDES_ALL = {
+		carrier: { not: ["coal", "wind", "solar"], notKind: ["empty"] },
+	};
+
+	test("on an earlier version, the last chip of a filter that hid every row hands focus to the grid", async () => {
+		// Arrange
+		arrangeGenerators({ versionRows: { generators: GENERATORS } });
+		await open(
+			withFilter(HIDES_ALL).replace("/components", "/versions/v3/components"),
+		);
+		await shows();
+
+		// Act
+		await removeFilter("carrier");
+
+		// Assert
+		await shows(...ALL);
+		await waitFor(() =>
+			expect(document.activeElement?.closest("[role=grid]")).not.toBeNull(),
+		);
+	});
+
+	test("the last chip hands focus to the search while no row matches it, where typing keeps it", async () => {
+		// Arrange
+		await open(withFilter(HIDES_ALL));
+		const search = screen.getByRole("searchbox", { name: "Filter rows" });
+		await userEvent.type(search, "nothing");
+
+		// Act
+		await removeFilter("carrier");
+
+		// Assert
+		await waitFor(() => expect(search).toHaveFocus());
+
+		// Act
+		await userEvent.clear(search);
+
+		// Assert
+		await shows(...ALL);
+		expect(search).toHaveFocus();
 	});
 
 	test("Clear all removes every column filter and leaves Only", async () => {
