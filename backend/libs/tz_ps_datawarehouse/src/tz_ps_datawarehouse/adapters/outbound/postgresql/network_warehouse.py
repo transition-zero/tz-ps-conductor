@@ -1058,7 +1058,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         async with self._engine.begin() as connection:
             network = await _lock_network(connection, key)
             found = await _get_version_at(connection, key, network, version_id)
-            await _upsert_query_answers(connection, found, answers)
+            await _write_query_answer_rows(connection, found, answers)
         logger.info(
             "stored %d query answer(s) on version %s of network %r (project %r)",
             len(answers),
@@ -1507,7 +1507,7 @@ async def _find_attempt_version(
     return (await connection.execute(statement)).first()
 
 
-async def _upsert_query_answers(
+async def _write_query_answer_rows(
     connection: AsyncConnection, found: VersionAt, answers: Mapping[str, str]
 ) -> None:
     rows = [
