@@ -367,20 +367,32 @@ def test_an_unticked_optimise_writes_no_set_point_and_no_fixed_capacity(network:
     assert _read_values(written, "Generator", "wind", "p_nom_extendable") == [1.0]
 
 
-def test_a_capacities_fix_on_a_power_flow_s_version_fixes_no_capacity() -> None:
-    """A power flow solves no capacity, so the version holds no optimum to fix."""
-    # Arrange
+def _build_power_flow_version() -> Network:
+    """A power flow solves no capacity, so its version holds no optimum, only a dispatch. Gas
+    runs at its set point, and the slack, set to 0, takes the 20 MW left of the load."""
     network = Network(name="flowed", framework=tz_ps_pypsa.FRAMEWORK_NAME)
     network.timesteps = ["t0", "t1"]
     network.add_component("Bus", "b0")
     network.add_component("Load", "demand", bus="b0", p_set=50.0)
     network.add_component(
-        "Generator", "gas", bus="b0", p_nom=100.0, p_nom_extendable=True, marginal_cost=50.0
+        "Generator",
+        "gas",
+        bus="b0",
+        p_nom=100.0,
+        p_nom_extendable=True,
+        p_set=30.0,
+        marginal_cost=50.0,
     )
+    network.add_component("Generator", "slack", bus="b0", p_nom=100.0, p_set=0.0, control="Slack")
     Project.create("acme").save_network(network, title="v1")
     flowed = _settled(network.solve(method=PF))
     assert flowed.output_version_id is not None
-    solved = Project.get("acme").get_network("flowed", version_id=flowed.output_version_id)
+    return Project.get("acme").get_network("flowed", version_id=flowed.output_version_id)
+
+
+def test_a_capacities_fix_on_a_power_flow_s_version_fixes_no_capacity() -> None:
+    # Arrange
+    solved = _build_power_flow_version()
 
     # Act
     run = _settled(solved.solve(method=FIX_CAPACITIES))
@@ -390,3 +402,17 @@ def test_a_capacities_fix_on_a_power_flow_s_version_fixes_no_capacity() -> None:
     written = Project.get("acme").get_network("flowed", version_id=run.output_version_id)
     assert _read_values(written, "Generator", "gas", "p_nom") == [100.0]
     assert _read_values(written, "Generator", "gas", "p_nom_extendable") == [1.0]
+
+
+def test_a_dispatch_fix_on_a_power_flow_s_version_sets_each_set_point_to_its_dispatch() -> None:
+    # Arrange
+    solved = _build_power_flow_version()
+
+    # Act
+    run = _settled(solved.solve(method=FIX_DISPATCH))
+
+    # Assert
+    assert run.output_version_id is not None
+    written = Project.get("acme").get_network("flowed", version_id=run.output_version_id)
+    assert _read_values(solved, "Generator", "slack", "p") == pytest.approx([20.0, 20.0])
+    assert _read_values(written, "Generator", "slack", "p_set") == pytest.approx([20.0, 20.0])
