@@ -1,4 +1,6 @@
 import logging
+import math
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, NamedTuple
 
@@ -15,6 +17,7 @@ from tz_ps_models import (
     NetworkFileWarning,
     NetworkModel,
     StructuredTimestepsError,
+    ValueKind,
     list_negative_capacities,
 )
 from tz_ps_models.network_import import (
@@ -728,6 +731,28 @@ def _log_negative_capacities(model: NetworkModel) -> None:
             )
 
 
+def _log_non_finite_values(model: NetworkModel) -> None:
+    """One line for each type and attribute, however many components hold such a value."""
+    counts: Counter[tuple[str, str]] = Counter()
+    for component in model.components:
+        for attribute, value in component.metadata.items():
+            if isinstance(value, float) and not math.isfinite(value):
+                counts[component.component_type, attribute] += 1
+        for parameter in component.parameters:
+            if parameter.value_kind is not ValueKind.CURVE:
+                counts[component.component_type, parameter.attribute] += int(
+                    np.count_nonzero(~np.isfinite(parameter.values))
+                )
+    for (component_type, attribute), count in sorted(counts.items()):
+        if count:
+            logger.warning(
+                "%s not finite (NaN or infinite). The import kept %s.",
+                "1 value is" if count == 1 else f"{count} values are",
+                "it" if count == 1 else "them",
+                extra=NetworkFileWarning.build_log_extra(component_type, attribute=attribute),
+            )
+
+
 def _build_network_components(pypsa_network: Any) -> tuple[Any, ...]:
     raw_components = getattr(pypsa_network, "components", None)
     if raw_components is None:
@@ -865,6 +890,7 @@ def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> Netw
     import_derived_values(base_model, meta)
     import_constraints(base_model, meta)
     _log_negative_capacities(base_model)
+    _log_non_finite_values(base_model)
     problems = kept.list_problems()
     if problems:
         raise InvalidNetworkFileError(problems)

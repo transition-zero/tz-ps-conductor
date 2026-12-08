@@ -78,6 +78,8 @@ from tz_ps_models import (
     SeriesSelection,
     TimestepWindow,
     UnresolvedReference,
+    UnscaledInvestment,
+    UnscaledInvestmentWarning,
     ValueQuery,
     VersionId,
     VersionInfo,
@@ -159,7 +161,12 @@ from tz_ps_conductor.series_read import (
     build_selection,
     read_series_value_differences,
 )
-from tz_ps_conductor.timestep_slices import build_kept_indices
+from tz_ps_conductor.timestep_slices import (
+    TimestepGaps,
+    TimestepGapsWarning,
+    build_kept_indices,
+    find_gaps,
+)
 from tz_ps_conductor.value_queries import (
     PlannedRead,
     PlannedValues,
@@ -1946,24 +1953,31 @@ class Project:
         Raises TimestepsSliceRefusedError, before anything is written, for a label not on
         the axis, a repeated or out-of-order label, or an empty ``keep``. Warns
         PartYearInvestmentWarning when ``NetworkModel.find_part_year_investment`` finds one
-        in the sliced network, worked out from the parent before the write and reading no
-        series, and answers it as ``part_year_investment``.
+        in the sliced network, UnscaledInvestmentWarning when
+        ``NetworkModel.find_unscaled_investment`` finds one there, and TimestepGapsWarning
+        when ``keep`` leaves a gap. Each is worked out from the parent before the write,
+        reading no series, and answered in the summary.
         """
         record = self.get_network_record(name)
         current = record.version.version_id
         if keep and tuple(keep) == record.timesteps:
-            held = self._find_sliced_part_year_investment(record, range(len(record.timesteps)))
+            held, _ = self._find_sliced_investments(record, range(len(record.timesteps)))
             if held is not None:
                 warnings.warn(held.message, PartYearInvestmentWarning, stacklevel=2)
             return TimestepsSliceSummary(record.version, part_year_investment=held)
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(record.key, expected_version_id, current)
         kept = build_kept_indices(record.timesteps, keep)
-        found = self._find_sliced_part_year_investment(record, kept)
-        # Before the write, so a warning filter that raises it writes nothing rather than
+        found, unscaled = self._find_sliced_investments(record, kept)
+        gaps = find_gaps(kept)
+        # Before the write, so a warning filter that raises one writes nothing rather than
         # failing after the version is saved.
         if found is not None:
             warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
+        if unscaled is not None:
+            warnings.warn(unscaled.message, UnscaledInvestmentWarning, stacklevel=2)
+        if gaps is not None:
+            warnings.warn(gaps.message, TimestepGapsWarning, stacklevel=2)
         sliced = self._warehouse.networks.update(
             NetworkKey(project=self.name, name=name),
             TimestepsChange(kept),
@@ -1971,14 +1985,20 @@ class Project:
             description=description,
             expected_version_id=current,
         )
-        return TimestepsSliceSummary(sliced, part_year_investment=found)
+        return TimestepsSliceSummary(
+            sliced, part_year_investment=found, unscaled_investment=unscaled, gaps=gaps
+        )
 
-    def _find_sliced_part_year_investment(
+    def _find_sliced_investments(
         self, record: NetworkRecord, kept: Sequence[int]
-    ) -> PartYearInvestment | None:
+    ) -> tuple[PartYearInvestment | None, UnscaledInvestment | None]:
         framework = get_framework_or_fallback(record.framework_name)
-        if framework.money_weighting_name is None or framework.part_year_cost_attribute is None:
-            return None
+        charges_part_of_a_year = (
+            framework.money_weighting_name is not None
+            and framework.part_year_cost_attribute is not None
+        )
+        if not charges_part_of_a_year and framework.unscaled_cost_attribute is None:
+            return None, None
         stored = self._warehouse.networks.get_document(
             record.key, version_id=record.version.version_id
         )
@@ -1991,7 +2011,10 @@ class Project:
                 ),
             }
         )
-        return sliced.find_part_year_investment()
+        return (
+            sliced.find_part_year_investment(),
+            sliced.find_unscaled_investment(parent.calculate_money_hours()),
+        )
 
     def _build_staging(self, framework_name: str, staging_id: str | None) -> SeriesChangeStaging:
         return self._projects.staging_space.build_staging(
@@ -2309,6 +2332,8 @@ def _create_the_project_if_unassigned(projects: ProjectFactory, name: str) -> No
 class TimestepsSliceSummary:
     version: VersionInfo
     part_year_investment: PartYearInvestment | None
+    unscaled_investment: UnscaledInvestment | None = None
+    gaps: TimestepGaps | None = None
 
 
 @dataclass(frozen=True)

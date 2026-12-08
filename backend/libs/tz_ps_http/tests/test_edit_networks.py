@@ -219,6 +219,38 @@ def test_slice_timesteps_keeps_only_the_labels_named(
     assert held_network.get_network_record("zonal").timesteps == ("t1", "t3")
 
 
+def test_slice_timesteps_warns_of_a_gap_and_of_a_capital_cost_charged_in_full(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    _edit(
+        call_tool,
+        "update_components",
+        {
+            **_NETWORK,
+            "components": [
+                {
+                    "type": "Generator",
+                    "name": "solar",
+                    "attributes": {"p_nom_extendable": True, "capital_cost": 90_000.0},
+                }
+            ],
+        },
+    )
+
+    # Act
+    sliced = _content(_edit(call_tool, "slice_timesteps", {**_NETWORK, "keep": ["t1", "t3"]}))
+
+    # Assert
+    assert sliced["warnings"] == [
+        "investment costs are charged in full, and the timesteps now stand for 2 hours, "
+        "down from 3",
+        "the kept timesteps leave a gap at 1 place, so a limit that links one timestep to "
+        "the next, such as a storage level or a ramp limit, links timesteps that were not "
+        "next to each other",
+    ]
+
+
 def test_update_constraints_adds_a_constraint_one_time(
     call_tool: CallTool, held_network: Project
 ) -> None:
