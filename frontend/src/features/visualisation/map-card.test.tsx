@@ -391,11 +391,23 @@ test("a new page window replaces the window the card read", async () => {
 });
 
 test("a read that would pass the answer cap steps to daily means", async () => {
-	// Arrange: 5,000 lines × 168 hours is over 200,000 numbers
-	network = {
-		...network,
-		component_counts: { ...network.component_counts, lines: 5_000 },
-	};
+	// Arrange: 5,000 lines in the map's own data × 168 hours is over 200,000 numbers
+	server.use(
+		...mapHandlers(
+			networkMap({
+				buses: [
+					{ name: "a", x: 1, y: 50 },
+					{ name: "b", x: 3, y: 50 },
+				],
+				lines: Array.from({ length: 5_000 }, (_, at) => ({
+					name: `l${at}`,
+					bus0: "a",
+					bus1: "b",
+					s_nom: 100,
+				})),
+			}),
+		),
+	);
 
 	// Act
 	show(map({ branches: { view: "power-flow" } }));
@@ -496,7 +508,7 @@ test("with one layer reading only inputs, that layer draws and the caption names
 	// Assert
 	expect(
 		await screen.findByText(
-			"Price needs results: solve this version to see it",
+			"Price needs results. Solve the latest version to see results",
 		),
 	).toBeVisible();
 	await waitFor(() => expect(sent("Line.s_nom")).toHaveLength(1));
@@ -905,12 +917,14 @@ test("a link flowing from bus1 to bus0 says so, with its backward limit as a pos
 });
 
 test("a branch with a rating but no usable limit at the step shown says so", async () => {
-	// Arrange: line 2's loading is empty at every step; its rating is not.
+	// Arrange: line 2's loading and usable limit are empty at every step; its rating is not.
 	server.use(
 		getQueryNetworkValuesMockHandler(async ({ request }) => {
 			const body = (await request.clone().json()) as ValueQuery;
 			const held = answer(body);
-			return body.expression === LINE_LOADING
+			return body.expression === LINE_LOADING ||
+				body.expression ===
+					"where(Line.s_nom_opt * Line.s_max_pu > 0, Line.s_nom_opt * Line.s_max_pu)"
 				? {
 						...held,
 						series: held.series.map((series, at) =>
@@ -950,4 +964,50 @@ test("Demand reads an input, so it draws on a version with no results", async ()
 	// Assert
 	await waitFor(() => expect(sent("Load.p_set")).not.toHaveLength(0));
 	expect(screen.queryByText("No results to show")).toBeNull();
+});
+
+test("a still branch view reads lines and links apart, each grouped by component", async () => {
+	// Act
+	show(map({ branches: { view: "peak-loading" } }));
+
+	// Assert
+	await waitFor(() =>
+		expect(sent(`max(${LINK_LOADING}, over=time)`)).toHaveLength(1),
+	);
+	for (const loading of [LINE_LOADING, LINK_LOADING])
+		expect(sent(`max(${loading}, over=time)`)[0]).toMatchObject({
+			group_by: ["component"],
+			time: { offset: 0, limit: 168 },
+		});
+});
+
+test("every read carries the page's filter, and a key a type does not hold is named under the card", async () => {
+	// Arrange
+	const conditions = [
+		{ key: "carrier", operator: "in" as const, values: ["AC"] },
+	];
+	server.use(
+		getQueryNetworkValuesMockHandler(async ({ request }) => {
+			const body = (await request.clone().json()) as ValueQuery;
+			bodies.push(body);
+			return { ...answer(body), ignored_page_keys: ["carrier"] };
+		}),
+	);
+
+	// Act
+	renderWithQuery(
+		<PageFilterContext value={{ conditions, window: null }}>
+			<MapCard
+				network={network}
+				card={map({ branches: { view: "peak-loading" } })}
+				catalogue={catalogue()}
+			/>
+		</PageFilterContext>,
+	);
+
+	// Assert
+	expect(await screen.findByText("Not filtered by carrier")).toBeVisible();
+	expect(
+		bodies.every((body) => body.page_conditions?.[0]?.key === "carrier"),
+	).toBe(true);
 });

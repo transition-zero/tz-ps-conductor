@@ -94,8 +94,8 @@ export function withResults(drawn: Drawn, results: MapResults) {
 				? each.geometry.coordinates
 				: each.geometry.coordinates[0];
 		const [from, to] = line ?? [];
+		if (flow !== undefined) flowing.add(key);
 		if (direction !== 0 && from && to) {
-			flowing.add(key);
 			arrows.push(
 				arrowAt(
 					each.properties.name,
@@ -131,8 +131,8 @@ export function withResults(drawn: Drawn, results: MapResults) {
 				? values.reduce((sum, each) => sum + each, 0)
 				: Math.max(...values);
 		const signs = new Set(
-			held.map(({ flow, forward }) =>
-				flow === undefined ? 0 : along(flow, !forward),
+			held.flatMap(({ flow, forward }) =>
+				flow ? [along(flow, !forward)] : [],
 			),
 		);
 		const [only] = signs;

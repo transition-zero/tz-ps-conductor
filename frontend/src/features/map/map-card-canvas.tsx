@@ -87,15 +87,17 @@ export function MapCardCanvas({
 	const merging = drawn.merged.features.length > 0;
 	useEffect(() => onMerging(merging), [merging, onMerging]);
 	const [opened] = useState(() => view.current);
-	const fit = () => ({
-		padding: opened
-			? 0
-			: fitPadding(
-					pane.current?.clientWidth ?? 0,
-					pane.current?.clientHeight ?? 0,
-				),
-		maxZoom: FIT_MAX_ZOOM,
-	});
+	// A map opened again where it was moved to keeps its zoom, however close.
+	const fit = () =>
+		opened
+			? { padding: 0 }
+			: {
+					padding: fitPadding(
+						pane.current?.clientWidth ?? 0,
+						pane.current?.clientHeight ?? 0,
+					),
+					maxZoom: FIT_MAX_ZOOM,
+				};
 	const events = useMemo(
 		() => ({
 			onMouseMove: ({ features, point }: MapLayerMouseEvent) => {

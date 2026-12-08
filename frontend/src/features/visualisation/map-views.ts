@@ -1,9 +1,6 @@
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
-import type {
-	ComponentTypeDescription,
-	GroupedValues,
-} from "@tz-ps-conductor/sdk/generated/model";
+import type { GroupedValues } from "@tz-ps-conductor/sdk/generated/model";
 import type {
 	BranchView,
 	BusView,
@@ -11,7 +8,7 @@ import type {
 	MapCard,
 	MapValue,
 } from "@/features/visualisation/model";
-import { answeredNumber, readsResults } from "@/features/visualisation/utils";
+import { answeredNumber } from "@/features/visualisation/utils";
 
 /** Line loading against the usable limit; a line with no limit is left without a value. */
 export const LINE_LOADING =
@@ -57,6 +54,8 @@ interface ViewSpec {
 	merge: "total" | "highest";
 	plays: Plays;
 	unit: string | null;
+	/** Whether it reads what only a solve writes; Demand alone reads an input. */
+	results: boolean;
 	reads: (aggregate: MapBuses["aggregate"]) => MapRead[];
 }
 
@@ -106,6 +105,7 @@ export const MAP_VIEWS: Record<BranchView | BusView, ViewSpec> = {
 		merge: "highest",
 		plays: "yes",
 		unit: "%",
+		results: true,
 		reads: () => [
 			...branchReads(LINE_LOADING, LINK_LOADING, "yes"),
 			{
@@ -153,6 +153,7 @@ export const MAP_VIEWS: Record<BranchView | BusView, ViewSpec> = {
 		merge: "highest",
 		plays: "no",
 		unit: "%",
+		results: true,
 		reads: () => [
 			...branchReads(
 				`max(${LINE_LOADING}, over=time)`,
@@ -169,6 +170,7 @@ export const MAP_VIEWS: Record<BranchView | BusView, ViewSpec> = {
 		merge: "highest",
 		plays: "no",
 		unit: "%",
+		results: true,
 		reads: () => [
 			...branchReads(
 				`mean(${LINE_LOADING}, over=time)`,
@@ -185,6 +187,7 @@ export const MAP_VIEWS: Record<BranchView | BusView, ViewSpec> = {
 		merge: "highest",
 		plays: "no",
 		unit: "h",
+		results: true,
 		reads: () => [
 			...branchReads(atLimit(LINE_LOADING), atLimit(LINK_LOADING), "no"),
 			...ratings,
@@ -197,6 +200,7 @@ export const MAP_VIEWS: Record<BranchView | BusView, ViewSpec> = {
 		merge: "total",
 		plays: "no",
 		unit: "MWh",
+		results: true,
 		reads: () =>
 			branchReads(
 				"sum(abs(Line.p0), over=time)",
@@ -211,6 +215,7 @@ export const MAP_VIEWS: Record<BranchView | BusView, ViewSpec> = {
 		merge: "total",
 		plays: "no",
 		unit: null,
+		results: true,
 		reads: () =>
 			branchReads(
 				"Line.s_nom_opt - Line.s_nom",
@@ -226,6 +231,7 @@ export const MAP_VIEWS: Record<BranchView | BusView, ViewSpec> = {
 		merge: "highest",
 		plays: "yes",
 		unit: null,
+		results: true,
 		reads: busRead("Bus", "Bus.marginal_price", "yes"),
 	},
 	"average-price": {
@@ -236,6 +242,7 @@ export const MAP_VIEWS: Record<BranchView | BusView, ViewSpec> = {
 		merge: "highest",
 		plays: "no",
 		unit: null,
+		results: true,
 		reads: busRead("Bus", "mean(Bus.marginal_price, over=time)", "no"),
 	},
 	"net-import-export": {
@@ -246,6 +253,7 @@ export const MAP_VIEWS: Record<BranchView | BusView, ViewSpec> = {
 		merge: "highest",
 		plays: "yes",
 		unit: "MW",
+		results: true,
 		reads: busRead("Bus", "Bus.p", "yes"),
 	},
 	generation: {
@@ -256,6 +264,7 @@ export const MAP_VIEWS: Record<BranchView | BusView, ViewSpec> = {
 		merge: "highest",
 		plays: "yes",
 		unit: "MW",
+		results: true,
 		reads: busRead("Generator", "Generator.p", "yes"),
 	},
 	"installed-capacity": {
@@ -266,6 +275,7 @@ export const MAP_VIEWS: Record<BranchView | BusView, ViewSpec> = {
 		merge: "highest",
 		plays: "no",
 		unit: "MW",
+		results: true,
 		reads: busRead("Generator", "Generator.p_nom_opt", "no"),
 	},
 	demand: {
@@ -276,6 +286,7 @@ export const MAP_VIEWS: Record<BranchView | BusView, ViewSpec> = {
 		merge: "highest",
 		plays: "check",
 		unit: "MW",
+		results: false,
 		reads: busRead("Load", "Load.p_set", "check"),
 	},
 	"storage-level": {
@@ -286,6 +297,7 @@ export const MAP_VIEWS: Record<BranchView | BusView, ViewSpec> = {
 		merge: "highest",
 		plays: "yes",
 		unit: "MWh",
+		results: true,
 		reads: busRead("StorageUnit", "StorageUnit.state_of_charge", "yes"),
 	},
 };
@@ -295,14 +307,8 @@ export const busViewsOf = (type: string) =>
 		(id) => MAP_VIEWS[id].layer === "buses" && MAP_VIEWS[id].type === type,
 	) as BusView[];
 
-/** Whether a view reads what only a solve writes: all but Demand, which reads an input. */
-export const viewReadsResults = (
-	view: BranchView | BusView,
-	descriptions: readonly ComponentTypeDescription[],
-) =>
-	MAP_VIEWS[view]
-		.reads("sum")
-		.some(({ expression }) => readsResults(expression, descriptions));
+export const viewReadsResults = (view: BranchView | BusView) =>
+	MAP_VIEWS[view].results;
 
 /** The mean of every series with a value at each step, unweighted. */
 export function meanPerStep(answers: readonly Answered[]): number[] {
@@ -365,6 +371,17 @@ export interface Answered {
  * time, one series runs along the names in `keys[0].values`.
  */
 export function answered(answer: GroupedValues): Answered {
+	const held = ANSWERED.get(answer);
+	if (held) return held;
+	const made = readAnswer(answer);
+	ANSWERED.set(answer, made);
+	return made;
+}
+
+// An answer is read once however often the card draws, so a step only restyles the map.
+const ANSWERED = new WeakMap<GroupedValues, Answered>();
+
+function readAnswer(answer: GroupedValues): Answered {
 	const names = answer.keys[0]?.values ?? [];
 	const values = new Map<string, (number | null)[]>();
 	const starts = answer.time?.starts ?? null;
@@ -504,5 +521,5 @@ export function busValueName(
 	const { aggregate } = buses;
 	if (aggregate === null || (!legend && aggregate === "sum")) return name;
 	const how = i18n._(AT_BUS[aggregate]);
-	return `${name} (${how})`;
+	return i18n._(msg`${name} (${how})`);
 }

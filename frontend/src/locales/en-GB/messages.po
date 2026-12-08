@@ -1590,6 +1590,10 @@ msgstr "{n, plural, one {every # month} other {every # months}}"
 msgid "{n, plural, one {every # year} other {every # years}}"
 msgstr "{n, plural, one {every # year} other {every # years}}"
 
+#: src/features/visualisation/map-views.ts
+msgid "{name} ({how})"
+msgstr "{name} ({how})"
+
 #: src/features/visualisation/table-card.tsx
 msgid "{name} ({unit})"
 msgstr "{name} ({unit})"
@@ -1727,6 +1731,10 @@ msgstr "{named} is too much to read"
 #: src/features/visualisation/map-card.tsx
 msgid "{named} needs results: solve this version to see it"
 msgstr "{named} needs results: solve this version to see it"
+
+#: src/features/visualisation/map-card.tsx
+msgid "{named} needs results. Solve the latest version to see results"
+msgstr "{named} needs results. Solve the latest version to see results"
 
 #: src/features/constraints/use-constraint-edit-scope.ts
 msgid "{named} was not added: {why}"
@@ -6140,6 +6148,10 @@ msgid "Line"
 msgstr "Line"
 
 #: src/features/visualisation/map-card.tsx
+msgid "line {name}"
+msgstr "line {name}"
+
+#: src/features/visualisation/map-card.tsx
 msgid "Line {name}"
 msgstr "Line {name}"
 
@@ -6191,6 +6203,10 @@ msgstr "link"
 #: src/features/visualisation/markdown-card.tsx
 msgid "Link"
 msgstr "Link"
+
+#: src/features/visualisation/map-card.tsx
+msgid "link {name}"
+msgstr "link {name}"
 
 #: src/features/visualisation/map-card.tsx
 msgid "Link {name}"

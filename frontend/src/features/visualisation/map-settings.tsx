@@ -93,6 +93,7 @@ export function MapSettings({
 	const [pending, setPending] = useState<Omit<MapBuses, "value">>();
 	const busType =
 		card.buses?.component_type ?? pending?.component_type ?? "Bus";
+	const aggregate = card.buses?.aggregate ?? pending?.aggregate ?? "sum";
 	const tokenOf = (type: string) =>
 		catalogue.framework.find(({ component_type }) => component_type === type)
 			?.url_token ?? "";
@@ -111,7 +112,7 @@ export function MapSettings({
 		types: [],
 		shape: { components: true, time: MAP_VIEWS[view].plays !== "no" },
 		...(!solved &&
-			viewReadsResults(view, descriptions) && {
+			viewReadsResults(view) && {
 				refused: t`Reads results; solve this version first`,
 			}),
 	});
@@ -287,8 +288,7 @@ export function MapSettings({
 						setBuses({
 							component_type: busType,
 							value,
-							aggregate:
-								card.buses?.aggregate ?? (busType === "Bus" ? null : "sum"),
+							aggregate: busType === "Bus" ? null : aggregate,
 						});
 				}}
 				onClose={() => setWriting(undefined)}
@@ -297,7 +297,6 @@ export function MapSettings({
 		);
 
 	const busValue = card.buses?.value ?? null;
-	const aggregate = card.buses?.aggregate ?? pending?.aggregate ?? "sum";
 	return (
 		<>
 			<CustomiseHeader onHide={onHide}>

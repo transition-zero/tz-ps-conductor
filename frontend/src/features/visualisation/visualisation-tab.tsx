@@ -614,10 +614,10 @@ function VisualisationTabCharts({
 		adding !== undefined ||
 		cards.some(({ kind }) => kind !== "unreadable" && kind !== "markdown");
 	const holdsCarriers = active && (counts.carriers ?? 0) > 0;
-	const summaries = useQuery({
-		...getListFrameworkComponentTypesQueryOptions(framework),
-		enabled: active,
-	});
+	// Read on every dashboard: Add card offers Map only where the framework has buses.
+	const summaries = useQuery(
+		getListFrameworkComponentTypesQueryOptions(framework),
+	);
 	// The run the summary reads, whose facts a metric shows.
 	const run = useQuery({
 		...getGetRunQueryOptions(network.results_run_id ?? ""),

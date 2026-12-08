@@ -295,7 +295,8 @@ export function drawZoom(
 			leg.from.names.includes(bus0 ?? "") && leg.to.names.includes(bus1 ?? "");
 		for (const leg of branch.legs) {
 			if (!gathered.has(leg.from.id) && !gathered.has(leg.to.id)) {
-				if (primary(leg)) primaryLegs.set(branch.name, real.length);
+				if (branch.type === "link" && primary(leg))
+					primaryLegs.set(branch.name, real.length);
 				real.push(leg);
 				continue;
 			}

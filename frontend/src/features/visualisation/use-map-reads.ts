@@ -80,6 +80,8 @@ export function useMapReads({
 		offset: window?.offset ?? 0,
 		limit: window?.length ?? period.length,
 	};
+	// A network with no snapshots sends no window, which the server would refuse empty.
+	const timed = period.length > 0;
 	const readable = (layer: MapLayerInput | null) =>
 		layer !== null && (solved || !layer.results);
 	const planned = LAYERS.flatMap((layer) =>
@@ -91,7 +93,7 @@ export function useMapReads({
 		expression: read.expression,
 		group_by: [read.by],
 		...(read.aggregate && { aggregate: read.aggregate }),
-		time: span,
+		...(timed && { time: span }),
 		...pageConditions(conditions),
 	});
 	const options = (body: ValueQuery) =>
@@ -132,6 +134,7 @@ export function useMapReads({
 	const starts = resolution && bucketStarts(period, window, resolution);
 	const steps = starts?.length ?? span.limit;
 	const fits =
+		timed &&
 		resolution !== undefined &&
 		(resolution === "as-modelled" || starts !== undefined) &&
 		widest * steps <= ANSWER_CAP;

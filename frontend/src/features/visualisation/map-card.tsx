@@ -97,6 +97,14 @@ const MapCardCanvas = lazy(() =>
 );
 
 const STEP_MS = 250;
+// A legend over lines and links together, which Capacity added gives in both units.
+const BOTH = "both";
+const unitKey = ({ values }: { values: Map<string, unknown> }) => {
+	const keys = [...values.keys()];
+	const lines = keys.some((key) => key.startsWith("line "));
+	const links = keys.some((key) => key.startsWith("link "));
+	return lines && links ? BOTH : lines ? "line " : "link ";
+};
 // How many colours a bus can take, each drawn once as an image.
 const BUS_COLOURS = 64;
 
@@ -193,9 +201,11 @@ function layerData(
 		merge: view?.merge ?? "highest",
 		unit: (key) =>
 			capacity
-				? key.startsWith("line ")
-					? "MVA"
-					: "MW"
+				? key === BOTH
+					? "MVA / MW"
+					: key.startsWith("line ")
+						? "MVA"
+						: "MW"
 				: (view?.unit ?? unitOf(answeredUnit)),
 		ignored: [...new Set(status.reads.flatMap(({ answer }) => answer.ignored))],
 		largestFlow,
@@ -309,7 +319,7 @@ export function MapCard({
 					reads: layerReads(layer, value, card.buses, varies, typeOf),
 					results:
 						"view" in value
-							? viewReadsResults(value.view, catalogue.descriptions)
+							? viewReadsResults(value.view)
 							: readsResults(value.formula.expression, catalogue.descriptions),
 				};
 	const layers = {
@@ -319,8 +329,10 @@ export function MapCard({
 	const typeToken = (type: string) =>
 		catalogue.framework.find(({ component_type }) => component_type === type)
 			?.url_token ?? "";
+	// Counted unfiltered from the map's own data, so reads wait for it.
+	const mapCounts = drawnNetwork?.counts as Record<string, number> | undefined;
 	const series = (read: MapRead) =>
-		counts[read.by === "bus" ? "buses" : typeToken(read.type)] ?? 0;
+		mapCounts?.[read.by === "bus" ? "buses" : typeToken(read.type)] ?? 0;
 	const [strip, setStrip] = useState<HTMLDivElement | null>(null);
 	const loaded = useMapReads({
 		network,
@@ -328,7 +340,7 @@ export function MapCard({
 		window: asked,
 		conditions,
 		series,
-		enabled: near && mapped,
+		enabled: near && mapped && mapCounts !== undefined,
 		stripWidth: strip?.clientWidth || 600,
 	});
 
@@ -364,9 +376,33 @@ export function MapCard({
 			?.fields.find(({ name }) => name === "marginal_price")?.unit ?? null;
 	const formulaUnit = (value: MapValue<BranchView | BusView> | null) =>
 		value && "formula" in value ? value.formula.unit : null;
+	// Worked out again only when an answer or the value changes, not on each step.
+	const drawn = useRef(
+		new Map<Layer, { answers: unknown[]; key: string; data?: LayerData }>(),
+	);
+	const dataOf = (
+		layer: Layer,
+		value: MapValue<BranchView | BusView>,
+		status: LayerStatus,
+		unitOf: (answered: string | null) => string | null,
+	) => {
+		const answers =
+			status.status === "ready" ? status.reads.map(({ answer }) => answer) : [];
+		const key = JSON.stringify([status.status, value, unitOf(null)]);
+		const held = drawn.current.get(layer);
+		if (
+			held?.key === key &&
+			held.answers.length === answers.length &&
+			held.answers.every((answer, at) => answer === answers[at])
+		)
+			return held.data;
+		const data = layerData(layer, value, status, unitOf);
+		drawn.current.set(layer, { answers, key, data });
+		return data;
+	};
 	const branchData =
 		card.branches &&
-		layerData(
+		dataOf(
 			"branches",
 			card.branches,
 			branchStatus,
@@ -375,23 +411,45 @@ export function MapCard({
 	const busValue = card.buses?.value ?? null;
 	const busData =
 		busValue &&
-		layerData("buses", busValue, busStatus, (answered) =>
+		dataOf("buses", busValue, busStatus, (answered) =>
 			"view" in busValue && busValue.view === "average-price"
 				? marginalUnit
 				: (formulaUnit(busValue) ?? answered),
 		);
 	const playing = [branchData, busData].find((data) => data?.plays);
+	const playingNow = playing !== undefined;
 	const starts = playing?.starts ?? [];
 	const stepCount = starts.length;
 
 	const [step, setStep] = useState(0);
 	const [running, setRunning] = useState(false);
+	// A new window pauses at once, and goes back to its first step once its frame shows.
 	const windowKey = JSON.stringify(asked);
-	const [stepKey, setStepKey] = useState(windowKey);
-	if (stepKey !== windowKey) {
-		setStepKey(windowKey);
-		setStep(0);
+	const [askedKey, setAskedKey] = useState(windowKey);
+	if (askedKey !== windowKey) {
+		setAskedKey(windowKey);
 		setRunning(false);
+	}
+	const framed = useRef({
+		key: windowKey,
+		resolution: loaded.resolution,
+		bucketed: loaded.bucketed,
+		silhouette: loaded.silhouette,
+	});
+	if (!holding)
+		framed.current = {
+			key: windowKey,
+			resolution: loaded.resolution,
+			bucketed: loaded.bucketed,
+			silhouette:
+				loaded.silhouette.length > 0 || !playingNow
+					? loaded.silhouette
+					: framed.current.silhouette,
+		};
+	const [stepKey, setStepKey] = useState(framed.current.key);
+	if (stepKey !== framed.current.key) {
+		setStepKey(framed.current.key);
+		setStep(0);
 	}
 	const shownStep = Math.min(step, Math.max(0, stepCount - 1));
 	const [hidden, setHidden] = useState(
@@ -453,8 +511,8 @@ export function MapCard({
 		};
 	}, [branchData, busData, shownStep, dark, still]);
 
-	const resolution = loaded.resolution;
-	const bucketed = playing !== undefined && loaded.bucketed;
+	const { resolution } = framed.current;
+	const bucketed = playing !== undefined && framed.current.bucketed;
 	const hourly = snapshotStep(period) === HOUR;
 	const stepWords: Record<Resolution, string> = {
 		"as-modelled": hourly
@@ -490,9 +548,10 @@ export function MapCard({
 		const unit = data.unit(key);
 		return unit ? `${number(value)} ${unit}` : number(value);
 	};
-	const branchName = (key: string) => {
+	// Inside a sentence, as "Busiest now: link 6640 at 100.0 %".
+	const branchNoun = (key: string) => {
 		const name = key.slice(5);
-		return key.startsWith("line ") ? t`Line ${name}` : t`Link ${name}`;
+		return key.startsWith("line ") ? t`line ${name}` : t`link ${name}`;
 	};
 	let busiest: string | undefined;
 	if (loadingView && branchData?.plays && results?.branches) {
@@ -500,7 +559,7 @@ export function MapCard({
 		for (const entry of results.branches.values)
 			if (top === undefined || entry[1] > top[1]) top = entry;
 		if (top) {
-			const branch = branchName(top[0]);
+			const branch = branchNoun(top[0]);
 			const value = formatted(branchData, top[0], top[1]);
 			busiest = !bucketed
 				? t`Busiest now: ${branch} at ${value}`
@@ -572,20 +631,32 @@ export function MapCard({
 				className="items-center"
 			/>
 		);
-	else
-		for (const { value, status } of statuses) {
-			const named = valueName(i18n, value);
-			if (status.status === "no-results")
-				reasons.push(t`${named} needs results: solve this version to see it`);
-			else if (status.status === "refused")
-				reasons.push(
-					status.detail
-						? t`${named}: ${status.detail}`
-						: t`${named} is too much to read`,
-				);
-			else if (status.status === "failed")
-				reasons.push(t`${named} could not be read`);
-		}
+	const covered =
+		overlay === null
+			? undefined
+			: noResults.length === statuses.length
+				? "no-results"
+				: refused
+					? "refused"
+					: "failed";
+	for (const { value, status } of statuses) {
+		const named = valueName(i18n, value);
+		if (status.status === covered) continue;
+		if (status.status === "no-results")
+			reasons.push(
+				solve
+					? t`${named} needs results: solve this version to see it`
+					: t`${named} needs results. Solve the latest version to see results`,
+			);
+		else if (status.status === "refused")
+			reasons.push(
+				status.detail
+					? t`${named}: ${status.detail}`
+					: t`${named} is too much to read`,
+			);
+		else if (status.status === "failed")
+			reasons.push(t`${named} could not be read`);
+	}
 
 	const missing = drawnNetwork
 		? (["line", "link"] as const).flatMap((type) => {
@@ -646,7 +717,7 @@ export function MapCard({
 			bucketed={bucketed}
 			formatted={formatted}
 			number={number}
-			branchName={branchName}
+			branchName={branchNoun}
 		/>
 	);
 
@@ -765,7 +836,7 @@ export function MapCard({
 						<div ref={setStrip}>
 							<ChartOverviewStrip
 								labels={period}
-								silhouette={loaded.silhouette}
+								silhouette={framed.current.silhouette}
 							/>
 						</div>
 					)}
@@ -915,9 +986,8 @@ function MapCardLegend({
 		const zero =
 			scale !== null &&
 			!data.loading &&
-			scale.low < scale.high &&
-			scale.low <= 0 &&
-			scale.high >= 0 &&
+			scale.low < 0 &&
+			scale.high > 0 &&
 			scaled(scale, 0);
 		const net = "view" in data.value && data.value.view === "net-import-export";
 		const capacity =
@@ -985,7 +1055,12 @@ function MapCardLegend({
 			)}
 		>
 			{branches &&
-				block(branches, "branches", valueName(i18n, branches.value), "line ")}
+				block(
+					branches,
+					"branches",
+					valueName(i18n, branches.value),
+					unitKey(branches),
+				)}
 			{buses &&
 				busesValue &&
 				block(buses, "buses", busValueName(i18n, busesValue, true), "")}
@@ -1179,8 +1254,14 @@ function MapCardTooltip({
 				note = t`The solve gave it no capacity, so it carries nothing and has no loading.`;
 			} else if (value != null) {
 				rows.push([valueLabel(branches), formatted(branches, key, value)]);
-			} else if (branches.loading && rating != null && rating > 0)
-				rows.push([valueLabel(branches), t`No usable capacity at this step`]);
+			} else if (flowView && rating != null && rating > 0) {
+				const limits = [
+					at(branches.limits.get(key), step),
+					...(type === "link" ? [at(branches.backward.get(key), step)] : []),
+				];
+				if (limits.every((limit) => limit == null))
+					rows.push([valueLabel(branches), t`No usable capacity at this step`]);
+			}
 			if (flowView && flow != null && rating !== 0) {
 				rows.push([
 					bucketed ? t`Mean net flow` : t`Flow`,
@@ -1267,8 +1348,8 @@ function MapCardTooltip({
 		}
 		const token = TYPE_TOKENS[busesType ?? ""];
 		if (token && network) {
-			const count = network.ports[token].filter(({ buses: at }) =>
-				at.includes(heading),
+			const count = network.ports[token].filter(({ buses: held }) =>
+				held.includes(heading),
 			).length;
 			rows.push([typeLabel(token), i18n.number(count)]);
 		}
