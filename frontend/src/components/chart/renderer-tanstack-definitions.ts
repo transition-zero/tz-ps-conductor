@@ -776,7 +776,7 @@ export function stackedLineDefinition(input: PanelInput) {
 	});
 }
 
-export function pieTotals({ entries }: PanelInput) {
+export function shareTotals({ entries }: PanelInput) {
 	const seen = new Map<string, number>();
 	return entries
 		.map((entry, index) => {
@@ -795,7 +795,7 @@ export function pieTotals({ entries }: PanelInput) {
 }
 
 export function pieDefinition(input: PanelInput) {
-	const slices = pie(pieTotals(input), {
+	const slices = pie(shareTotals(input), {
 		value: "value",
 		orderBy: "value",
 		order: "descending",
@@ -821,7 +821,7 @@ export function pieDefinition(input: PanelInput) {
 }
 
 export function treemapDefinition(input: PanelInput) {
-	const tiles = pieTotals(input).sort((a, b) => b.value - a.value);
+	const tiles = shareTotals(input).sort((a, b) => b.value - a.value);
 	return defineChart({
 		// The library throws on a treemap of no tiles, as when every entry is hidden.
 		marks:

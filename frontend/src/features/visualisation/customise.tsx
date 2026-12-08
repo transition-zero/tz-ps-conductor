@@ -162,23 +162,23 @@ function valueChange(
 	choice: ValueChoice,
 ): Partial<ChartSettings> {
 	const { x, colour, facet } = settings;
-	const pie = PART_OF_WHOLE.has(settings.type);
-	// A pie needs a grouping; without one the value takes its shape's own chart.
-	const asPie = pie && choice.shape.components;
+	const partOfWhole = PART_OF_WHOLE.has(settings.type);
+	// A pie or treemap needs a grouping; without one the value takes its shape's own chart.
+	const asPartOfWhole = partOfWhole && choice.shape.components;
 	const groupings = choice.shape.components
 		? groupingsOf(i18n, choice.types, descriptions, solved).map(
 				({ key }) => key,
 			)
 		: [];
 	const groups = new Set(groupings);
-	// The chart system draws a pie's slices from a grouping on its x axis alone.
-	const offered = asPie
+	// The chart system draws a pie's slices and a treemap's tiles from a grouping on its x axis alone.
+	const offered = asPartOfWhole
 		? groupings
 		: [...(choice.shape.time ? ["time"] : []), ...groupings, NONE];
 	// A dropped axis falls to None, or to Time for a value over time.
 	const nextX = offered.includes(x)
 		? x
-		: asPie
+		: asPartOfWhole
 			? groups.has("component")
 				? "component"
 				: (offered[0] ?? NONE)
@@ -193,7 +193,8 @@ function valueChange(
 		x: nextX,
 		colour: kept(colour),
 		facet: kept(facet),
-		...(pie && !asPie && { type: choice.shape.time ? "line" : "column" }),
+		...(partOfWhole &&
+			!asPartOfWhole && { type: choice.shape.time ? "line" : "column" }),
 	};
 }
 
@@ -455,16 +456,20 @@ function CustomiseOptions({
 	const current =
 		picked?.formula.expression === value?.expression ? picked : undefined;
 	const none = { value: NONE, label: t`None` };
-	const pie = PART_OF_WHOLE.has(settings.type);
-	const axesOf = (shape: Shape, types: readonly string[], asPie = pie) => {
+	const partOfWhole = PART_OF_WHOLE.has(settings.type);
+	const axesOf = (
+		shape: Shape,
+		types: readonly string[],
+		asPartOfWhole = partOfWhole,
+	) => {
 		const groupings = shape.components
 			? groupingsOf(i18n, types, catalogue.descriptions, solved).map(
 					({ key, label }) => ({ value: key, label }),
 				)
 			: [];
 		return {
-			// The chart system draws a pie's slices from a grouping on its x axis alone.
-			x: asPie
+			// The chart system draws a pie's slices and a treemap's tiles from a grouping on its x axis alone.
+			x: asPartOfWhole
 				? groupings
 				: [
 						...(shape.time ? [{ value: "time", label: t`Time` }] : []),
@@ -653,7 +658,7 @@ function CustomiseOptions({
 							items={axes.x}
 							onChange={onX}
 						/>
-						{!pie && (
+						{!partOfWhole && (
 							<>
 								<CustomiseSelect
 									id={`${id}-colour`}

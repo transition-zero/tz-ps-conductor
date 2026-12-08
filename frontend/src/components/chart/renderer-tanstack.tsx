@@ -22,7 +22,7 @@ import {
 	lineDefinition,
 	type PanelInput,
 	pieDefinition,
-	pieTotals,
+	shareTotals,
 	stackedAreaDefinition,
 	stackedColumnDefinition,
 	stackedLineDefinition,
@@ -30,6 +30,7 @@ import {
 } from "@/components/chart/renderer-tanstack-definitions";
 import { timeLabels } from "@/components/chart/time";
 import type {
+	ChartEntry,
 	ChartPanelProps,
 	ChartType,
 	PlotRect,
@@ -49,11 +50,16 @@ const COMPACT_READOUT_WIDTH = 176;
 // Plot left beside a readout that opens to the side, so it can flip at either edge.
 const FLIP_ROOM = 40;
 const DOT_RADIUS = 3.5;
-// A tile's label sits this far inside its corner, in lines this tall.
+// A tile's label sits this far inside its corner.
 const TILE_PADDING = 8;
-const TILE_LINE = 16;
-// jsdom has no canvas to measure with: there a character of 12px text is taken as 0.6em.
-const TILE_CHAR = 7.2;
+// `text-xs` at the default root size, and its line height, where the computed font or line
+// height is unknown (jsdom, or `normal`).
+const TILE_FONT = 12;
+const TILE_LEADING = 4 / 3;
+// jsdom has no canvas to measure with: there a character is taken as 0.6em.
+const TILE_CHAR = 0.6;
+// Read back unchanged when a canvas refuses the colour assigned after it.
+const UNREAD = "#010203";
 export const CROSSHAIR_TYPES = new Set<ChartType>([
 	"line",
 	"area",
@@ -66,10 +72,10 @@ interface Surface {
 	width?: number;
 	height: number;
 	onRender: (context: { scene: ChartScene }) => void;
-	onSlice: (slice: PieSlice | null) => void;
+	onSlice: (slice: ShareSlice | null) => void;
 }
 
-interface PieSlice {
+interface ShareSlice {
 	entry: number;
 	value: number;
 	fraction: number;
@@ -146,7 +152,7 @@ function chartFor(
 }
 
 const totalOf = (input: PanelInput) =>
-	pieTotals(input).reduce((sum, slice) => sum + slice.value, 0);
+	shareTotals(input).reduce((sum, slice) => sum + slice.value, 0);
 
 // Made outside ChartPanel on purpose: a closure made inside it shares the scope that holds
 // the last scene, and a definition keeps its closures, so each scene would keep the one
@@ -160,7 +166,7 @@ const formatters = (
 
 const surfaceCallbacks = (
 	setScene: (scene: ChartScene) => void,
-	setSlice: (slice: PieSlice | null) => void,
+	setSlice: (slice: ShareSlice | null) => void,
 ): Pick<Surface, "onRender" | "onSlice"> => ({
 	onRender: (context) => setScene(context.scene),
 	onSlice: setSlice,
@@ -188,12 +194,10 @@ export function ChartPanel({
 	const { i18n } = useLingui();
 	const [cursor] = useState(() => createChartCursor<number, number>());
 	const [scene, setScene] = useState<ChartScene | null>(null);
-	const [slice, setSlice] = useState<PieSlice | null>(null);
+	const [slice, setSlice] = useState<ShareSlice | null>(null);
 	const sliceEntry = slice && entries[slice.entry];
 	const readoutRef = useRef<HTMLDivElement>(null);
 	const panelRef = useRef<HTMLDivElement>(null);
-	// Re-renders on a theme change, so a tile label picks its colour again.
-	useDarkMode();
 	const [readoutHeight, setReadoutHeight] = useState(0);
 	const horizontal = type === "bar" && positions.kind === "groups";
 	// Only a horizontal bar chart places its readout by its height; a read elsewhere
@@ -320,23 +324,6 @@ export function ChartPanel({
 			? hoverDots(scene, hovered)
 			: [];
 
-	// Read from the drawn panel, so an export frame's own font and theme are the ones used.
-	const panelStyle =
-		type === "treemap" && panelRef.current
-			? getComputedStyle(panelRef.current)
-			: null;
-	const labelFont = (weight: number) =>
-		`${weight} 12px ${panelStyle?.fontFamily ?? "sans-serif"}`;
-	const resolve = (colour: string) =>
-		colour.replace(/var\((--[\w-]+)\)/g, (_, name: string) =>
-			(panelStyle?.getPropertyValue(name) ?? "").trim(),
-		);
-	const tileEntries = new Map(
-		type === "treemap"
-			? pieTotals(input).map((tile) => [tile.key, entries[tile.entry]])
-			: [],
-	);
-
 	return (
 		<div
 			ref={panelRef}
@@ -429,45 +416,15 @@ export function ChartPanel({
 					</span>
 				)
 			)}
-			{type === "treemap" &&
-				tilesOf(scene).map((tile) => {
-					const entry = tileEntries.get(tile.key);
-					if (!entry) return null;
-					const share = i18n.number(tile.value / total, {
-						style: "percent",
-						maximumFractionDigits: 1,
-					});
-					const room = tile.width - 2 * TILE_PADDING;
-					const lines = (tile.height - 2 * TILE_PADDING) / TILE_LINE;
-					if (textWidth(share, labelFont(400)) > room || lines < 1) return null;
-					return (
-						<div
-							key={tile.key}
-							aria-hidden
-							// The foreground colour stands in where there is no canvas to choose with.
-							className="pointer-events-none absolute flex flex-col overflow-hidden whitespace-nowrap text-foreground text-xs leading-4"
-							style={{
-								left: tile.x + TILE_PADDING,
-								top: tile.y + TILE_PADDING,
-								maxWidth: room,
-								color: readableOn(
-									resolve(entry.colour),
-									resolve("var(--card)"),
-									sliceEntry && sliceEntry !== entry ? DIMMED_OPACITY : 1,
-								),
-							}}
-						>
-							{entry.label &&
-								textWidth(entry.label, labelFont(600)) <= room &&
-								lines >= 2 && (
-									<span data-export-text className="font-semibold">
-										{entry.label}
-									</span>
-								)}
-							<span data-export-text>{share}</span>
-						</div>
-					);
-				})}
+			{type === "treemap" && (
+				<TreemapLabels
+					scene={scene}
+					input={input}
+					total={total}
+					hovered={sliceEntry}
+					panel={panelRef.current}
+				/>
+			)}
 			{PART_OF_WHOLE.has(type) && slice && sliceEntry && (
 				<div
 					data-slot="chart-readout"
@@ -567,8 +524,88 @@ function readoutBeside(
 		...(y > height / 2
 			? { bottom: height - y + READOUT_GAP }
 			: { top: y + READOUT_GAP }),
-		maxWidth: Math.max(0, Math.min(READOUT_WIDTH, room)),
+		maxWidth: Math.max(COMPACT_READOUT_WIDTH, Math.min(READOUT_WIDTH, room)),
 	};
+}
+
+function TreemapLabels({
+	scene,
+	input,
+	total,
+	hovered,
+	panel,
+}: {
+	scene: ChartScene | null;
+	input: PanelInput;
+	total: number;
+	hovered: ChartEntry | null | undefined;
+	panel: HTMLElement | null;
+}) {
+	const { i18n } = useLingui();
+	// Re-renders on a theme change, so a label picks its colour again.
+	useDarkMode();
+	// Read from the drawn panel, so an export frame's own font and theme are the ones used.
+	const style = panel ? getComputedStyle(panel) : null;
+	const size = Number.parseFloat(style?.fontSize ?? "") || TILE_FONT;
+	const line =
+		Number.parseFloat(style?.lineHeight ?? "") || size * TILE_LEADING;
+	const font = (weight: number) =>
+		`${weight} ${size}px ${style?.fontFamily || "sans-serif"}`;
+	const resolve = (colour: string) =>
+		colour.replace(/var\((--[\w-]+)\)/g, (_, name: string) =>
+			(style?.getPropertyValue(name) ?? "").trim(),
+		);
+	const backdrop = backdropOf(panel);
+	const entries = new Map(
+		shareTotals(input).map((tile) => [tile.key, input.entries[tile.entry]]),
+	);
+	return tilesOf(scene).map((tile) => {
+		const entry = entries.get(tile.key);
+		if (!entry) return null;
+		const share = i18n.number(tile.value / total, {
+			style: "percent",
+			maximumFractionDigits: 1,
+		});
+		const room = tile.width - 2 * TILE_PADDING;
+		const height = tile.height - 2 * TILE_PADDING;
+		const lines = height / line;
+		if (textWidth(share, font(400), size) > room || lines < 1) return null;
+		return (
+			<div
+				key={tile.key}
+				aria-hidden
+				// The foreground colour stands in where there is no canvas to choose with.
+				className="pointer-events-none absolute flex flex-col overflow-hidden whitespace-nowrap text-foreground"
+				style={{
+					left: tile.x + TILE_PADDING,
+					top: tile.y + TILE_PADDING,
+					maxWidth: room,
+					maxHeight: height,
+					color: backdrop && readableOn(resolve(entry.colour), backdrop),
+					opacity: hovered && hovered !== entry ? DIMMED_OPACITY : undefined,
+				}}
+			>
+				{entry.label &&
+					textWidth(entry.label, font(600), size) <= room &&
+					lines >= 2 && (
+						<span data-export-text className="font-semibold">
+							{entry.label}
+						</span>
+					)}
+				<span data-export-text>{share}</span>
+			</div>
+		);
+	});
+}
+
+// The nearest painted background behind the panel: a card, or the assistant's page.
+function backdropOf(element: Element | null) {
+	for (let node = element; node; node = node.parentElement) {
+		const colour = getComputedStyle(node).backgroundColor;
+		if (colour && colour !== "transparent" && colour !== "rgba(0, 0, 0, 0)")
+			return colour;
+	}
+	return undefined;
 }
 
 let canvas: CanvasRenderingContext2D | null | undefined;
@@ -583,25 +620,25 @@ function canvasContext() {
 	return canvas;
 }
 
-function textWidth(text: string, font: string) {
+function textWidth(text: string, font: string, size: number) {
 	const context = canvasContext();
-	if (!context) return text.length * TILE_CHAR;
+	if (!context) return text.length * TILE_CHAR * size;
 	context.font = font;
 	return context.measureText(text).width;
 }
 
-// Black on a tile, as painted over the card at `opacity`, lighter than luminance 0.179,
-// white on a darker one: there the two contrasts meet, so every tile keeps at least 4.58:1.
-function readableOn(colour: string, card: string, opacity: number) {
+// Black on a tile, as painted over its backdrop, lighter than luminance 0.179, white on a
+// darker one: there the two contrasts meet, so every tile keeps at least 4.58:1.
+function readableOn(colour: string, backdrop: string) {
 	const context = canvasContext();
 	if (!context) return undefined;
 	context.clearRect(0, 0, 1, 1);
-	context.globalAlpha = 1;
-	context.fillStyle = card;
-	context.fillRect(0, 0, 1, 1);
-	context.globalAlpha = opacity;
-	context.fillStyle = colour;
-	context.fillRect(0, 0, 1, 1);
+	for (const fill of [backdrop, colour]) {
+		context.fillStyle = UNREAD;
+		context.fillStyle = fill;
+		if (context.fillStyle === UNREAD) return undefined;
+		context.fillRect(0, 0, 1, 1);
+	}
 	const [r = 0, g = 0, b = 0] = context.getImageData(0, 0, 1, 1).data;
 	const linear = (channel: number) => {
 		const value = channel / 255;

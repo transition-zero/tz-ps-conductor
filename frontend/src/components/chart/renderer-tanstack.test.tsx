@@ -544,6 +544,30 @@ test("a pointer over a pie's slice dims the others and reads out its value and s
 	expect(opacity(GAS.colour)).toBeLessThan(1);
 });
 
+test("a pie's readout keeps a compact card's width over a slice in a narrow pie's middle", () => {
+	// Arrange
+	stubPlotRect(300, 280);
+	const { container } = renderPanel({
+		type: "pie",
+		width: 300,
+		entries: [
+			{ ...WIND, values: [990, 0, 0] },
+			{ ...GAS, values: [10, 0, 0] },
+		],
+	});
+
+	// Act
+	fireEvent.pointerMove(plot(container), { clientX: 150, clientY: 220 });
+
+	// Assert
+	const card = screen
+		.getByRole("status")
+		.closest<HTMLElement>('[data-slot="chart-readout"]');
+	expect(Number.parseFloat(card?.style.maxWidth ?? "")).toBeGreaterThanOrEqual(
+		176,
+	);
+});
+
 test("a treemap tiles each positive entry by its total, largest top-left, with no total", () => {
 	// Act
 	const { container } = renderPanel({
