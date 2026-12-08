@@ -15,7 +15,11 @@ from tz_ps_ports import (
     NetworkLoadError,
 )
 
-from tz_ps_conductor.errors import UnknownExportFormatError, UnknownFileFormatError
+from tz_ps_conductor.errors import (
+    NoResultsFormatError,
+    UnknownExportFormatError,
+    UnknownFileFormatError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +101,20 @@ def get_exportable_format(
         ):
             return found
     raise UnknownExportFormatError(slug, framework_name)
+
+
+def get_results_format(
+    formats: Iterable[NetworkFileFormat], framework_name: str
+) -> NetworkFileWriter:
+    """Raises ``NoResultsFormatError`` when no writer of the framework holds results."""
+    for found in formats:
+        if (
+            isinstance(found, NetworkFileWriter)
+            and found.holds_results
+            and is_of_framework(found, framework_name)
+        ):
+            return found
+    raise NoResultsFormatError(framework_name)
 
 
 def is_of_framework(file_format: NetworkFileFormat, framework_name: str) -> bool:
