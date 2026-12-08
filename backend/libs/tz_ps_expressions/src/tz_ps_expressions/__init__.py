@@ -39,9 +39,6 @@ from tz_ps_expressions._tree import (
 )
 from tz_ps_expressions.cell_counts import MAX_EXPRESSION_CELLS, calculate_cell_count
 from tz_ps_expressions.evaluation import (
-    OBJECTIVE_WEIGHTING,
-    PRICE,
-    SOLVED_SUFFIX,
     FigureAnswer,
     ValueSource,
     calculate_derived_value,
@@ -88,9 +85,6 @@ from tz_ps_expressions.version_values import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
-    "OBJECTIVE_WEIGHTING",
-    "PRICE",
-    "SOLVED_SUFFIX",
     "list_run_level_built_ins",
     "is_measure",
     "iterate_built_in_expansions",

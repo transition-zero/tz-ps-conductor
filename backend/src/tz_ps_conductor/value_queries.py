@@ -77,7 +77,6 @@ from tz_ps_models.expressions import (
 )
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.grouped_values import GroupedValues
-from tz_ps_models.snapshot_weightings import OBJECTIVE_WEIGHTING
 
 from tz_ps_conductor.errors import (
     ConductorError,
@@ -838,14 +837,16 @@ def _read_measure_groups(
         grid = np.vstack([grid, np.full((len(held), grid.shape[1]), np.nan)])
         for column, key in enumerate(keys):
             key_values[key].extend(combination[column] for combination in held)
-    weighting = OBJECTIVE_WEIGHTING if measure.is_money else values.energy_weighting_name
+    weighting = (
+        values.framework.money_weighting_name if measure.is_money else values.energy_weighting_name
+    )
     cells = Cells(
         grid,
         ~np.isnan(grid),
         None,
         has_time=by_step,
         hours=1 if by_step else None,
-        weighting=Weighting(weighting, values.build_snapshot_weighting(weighting))
+        weighting=Weighting(weighting, values.build_snapshot_weighting(weighting), measure.is_money)
         if by_step
         else None,
     )

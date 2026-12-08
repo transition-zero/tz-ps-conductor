@@ -36,8 +36,23 @@ def test_the_expression_package_holds_no_framework_s_name_in_a_string(framework:
 
 
 @pytest.mark.inspects_code
-@pytest.mark.parametrize("name", ["Generator", "Link", "Store", "p_max_pu", "p_nom_opt", "p"])
-def test_the_expression_package_holds_no_name_a_built_in_of_pypsa_reads(name: str) -> None:
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Bus",
+        "Generator",
+        "Link",
+        "Store",
+        "marginal_price",
+        "opex",
+        "p",
+        "p_max_pu",
+        "p_nom_opt",
+        "shut_down",
+        "start_up",
+    ],
+)
+def test_the_expression_package_holds_no_name_pypsa_declares(name: str) -> None:
     # Act
     found = [
         f"{path.relative_to(_PACKAGE)}: {text!r}"
