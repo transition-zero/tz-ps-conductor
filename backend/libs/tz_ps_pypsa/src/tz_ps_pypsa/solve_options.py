@@ -105,7 +105,8 @@ def build_algorithm_description(offered: Iterable[str]) -> str:
 
 _WITH_HIGHS = (SolveOptionCondition(option=SOLVER, values=(HIGHS,)),)
 
-_HIGHS_GROUP = SolveOptionGroup(slug="highs", label="HiGHS")
+HIGHS_GROUP_SLUG = "highs"
+_HIGHS_GROUP = SolveOptionGroup(slug=HIGHS_GROUP_SLUG, label=HIGHS_LABEL)
 _PYPSA_GROUP = SolveOptionGroup(slug="pypsa", label="PyPSA")
 
 

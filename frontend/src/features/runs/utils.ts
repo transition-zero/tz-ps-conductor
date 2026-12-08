@@ -166,8 +166,7 @@ export type SolveChoice = Record<string, ChoiceValue>;
 export type Control = "switch" | "select" | "text" | "number" | "rows";
 
 /** What the server names this value of the option, or the value itself when it names
- * nothing. The server decides every solver name, so the same value can read "TZ-HiGHS" on
- * one deployment and "HiGHS" on another.
+ * nothing.
  *
  * @example
  * valueLabelOf(solverOption, "highs"); // "TZ-HiGHS"

@@ -22,6 +22,7 @@ from tz_ps_pypsa.methods import PF
 from tz_ps_pypsa.solve_options import (
     ALGORITHM,
     HIGHS,
+    HIGHS_GROUP_SLUG,
     PYPSA_SOLVE_OPTIONS,
     SOLVER,
     SOLVER_LABELS,
@@ -127,7 +128,7 @@ class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
                 build_algorithm_choices(self._highs_algorithms),
                 build_algorithm_description(self._highs_algorithms),
             )
-        return narrowed
+        return narrowed.build_with_group_label(HIGHS_GROUP_SLUG, self._highs_label)
 
     def _build_solver_choices(self) -> tuple[SolveOptionChoice, ...]:
         return tuple(

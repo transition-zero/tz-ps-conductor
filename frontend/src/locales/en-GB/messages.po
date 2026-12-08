@@ -9514,8 +9514,8 @@ msgid "The new version was saved after your draft started."
 msgstr "The new version was saved after your draft started."
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "The open-source HiGHS solver, ready now and fast enough for most models."
-msgstr "The open-source HiGHS solver, ready now and fast enough for most models."
+msgid "The open-source {highs} solver, ready now and fast enough for most models."
+msgstr "The open-source {highs} solver, ready now and fast enough for most models."
 
 #: src/features/runs/solve-options-summary.tsx
 msgid "The options set on the Solve page. Change them there."

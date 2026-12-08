@@ -234,13 +234,20 @@ def _(lifecycle_context: LifecycleContext, slug: str, label: str) -> None:
     assert groups == {(slug, label)}, groups
 
 
+_INSTALLED_HIGHS = "<the installed HiGHS build>"
+
+
 @then("the options are grouped as follows")
 def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
     grouped = [
         [option["name"], option["group"]["slug"], option["group"]["label"]]
         for option in _body(lifecycle_context)["items"]
     ]
-    assert grouped == datatable[1:], grouped
+    expected = [
+        [name, slug, highs_build.build_highs_label() if label == _INSTALLED_HIGHS else label]
+        for name, slug, label in datatable[1:]
+    ]
+    assert grouped == expected, grouped
 
 
 @when(

@@ -101,15 +101,15 @@ Feature: Choosing how a run is solved
     And the options are grouped as follows
       | name                       | slug  | label |
       | solver                     | pypsa | PyPSA |
-      | algorithm                  | highs | HiGHS |
-      | threads                    | highs | HiGHS |
-      | crossover                  | highs | HiGHS |
-      | time_limit                 | highs | HiGHS |
-      | mip_gap                    | highs | HiGHS |
-      | solver_options             | highs | HiGHS |
-      | pass_names_to_solver       | highs | HiGHS |
-      | limits_as_bounds           | highs | HiGHS |
-      | sparse_kirchhoff           | highs | HiGHS |
+      | algorithm                  | highs | <the installed HiGHS build> |
+      | threads                    | highs | <the installed HiGHS build> |
+      | crossover                  | highs | <the installed HiGHS build> |
+      | time_limit                 | highs | <the installed HiGHS build> |
+      | mip_gap                    | highs | <the installed HiGHS build> |
+      | solver_options             | highs | <the installed HiGHS build> |
+      | pass_names_to_solver       | highs | <the installed HiGHS build> |
+      | limits_as_bounds           | highs | <the installed HiGHS build> |
+      | sparse_kirchhoff           | highs | <the installed HiGHS build> |
       | include_objective_constant | pypsa | PyPSA |
       | linearized_unit_commitment | pypsa | PyPSA |
       | transmission_losses        | pypsa | PyPSA |

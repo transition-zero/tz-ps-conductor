@@ -135,6 +135,20 @@ class SolveOptions(BaseModel):
             }
         )
 
+    def build_with_group_label(self, slug: str, label: str) -> SolveOptions:
+        """Renames the group every option of ``slug`` is listed under, so that a solver can
+        name it for the build the machine installs."""
+        return self.model_copy(
+            update={
+                "options": tuple(
+                    option.model_copy(update={"group": SolveOptionGroup(slug=slug, label=label)})
+                    if option.group.slug == slug
+                    else option
+                    for option in self.options
+                )
+            }
+        )
+
     def build_merged_params(
         self, defaults: Mapping[str, JsonValue], chosen: Mapping[str, JsonValue]
     ) -> dict[str, JsonValue]:
