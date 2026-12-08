@@ -221,7 +221,7 @@ export function newCard(
 				trend: false,
 			};
 		case "markdown":
-			return { kind, id, cols: 12, rows: 1, markdown: "" };
+			return { kind, id, cols: 6, rows: 7, markdown: "" };
 		case "table":
 			return {
 				kind,

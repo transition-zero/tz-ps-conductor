@@ -126,8 +126,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   own (owner, 2026-11-03). Its deadline only catches a hang, so a test never asserts that
   something did not happen by waiting it out.
 - **A client of a server `start_server` started is built with `build_server_client`**
-  (`tests/acceptance/support/server.py`; owner, 2026-11-20), never with httpx's own client
-  or its module calls (`httpx.get`, `httpx.request`), whose five-second default fails a
+  (`tests/acceptance/support/server.py`; owner, 2026-11-20), never with httpx2's own client
+  or its module calls (`httpx2.get`, `httpx2.request`), whose five-second default fails a
   test on a stalled runner.
 - **A test reaches a file outside its own `tests/` folder through `tz_ps_testing.paths`,
   never by counting the parents of `__file__`.** mutmut runs a suite from a copy one
@@ -205,8 +205,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **The demo project a start-up writes lives in a package the `pypsa` extra of
   `tz-ps-http` installs,** and the conductor reads it under the `tz_ps_conductor.demo_data`
   entry point. It cannot live in `tz-ps-app`: `scripts/serve.sh` syncs `--package
-  tz-ps-http --no-dev`, which uninstalls `tz-ps-app`, so `make serve` would then write no
-  demo project (owner, 2026-11-19).
+  tz-ps-http --no-dev` into `.venv-serve`, which then holds no `tz-ps-app`, so `make
+  serve` would write no demo project (owner, 2026-11-19).
 - **A plug-in package declares each third-party library that logs in its process under
   `tz_ps_conductor.library_loggers`** (`LIBRARY_LOGGER_ENTRY_POINT_GROUP`). An undeclared
   library reaches the file through the root, so when a solver lowers its logger for the

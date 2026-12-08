@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import IO, Any, override
 
 import coverage
-import httpx
+import httpx2
 from tz_ps_testing.paths import BACKEND
 
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
@@ -102,11 +102,11 @@ def start_server(storage: Mapping[str, str]) -> Iterator[ConductorServer]:
             raise ServerStartError(
                 f"tz-ps-conductor serve exited with {process.returncode}:\n{output.text}"
             )
-        _OUTPUT_BY_ORIGIN[_build_origin(httpx.URL(output.url))] = output
+        _OUTPUT_BY_ORIGIN[_build_origin(httpx2.URL(output.url))] = output
         yield ConductorServer(url=output.url, pid=process.pid, storage=storage)
     finally:
         if output.url is not None:
-            _OUTPUT_BY_ORIGIN.pop(_build_origin(httpx.URL(output.url)), None)
+            _OUTPUT_BY_ORIGIN.pop(_build_origin(httpx2.URL(output.url)), None)
         _stop(process, output)
     # After the finally, so it never hides an error the scenario raised. A stop that
     # overran its deadline exits non-zero and would otherwise pass as a clean stop.
@@ -116,34 +116,34 @@ def start_server(storage: Mapping[str, str]) -> Iterator[ConductorServer]:
         )
 
 
-def build_server_client(base_url: str) -> httpx.Client:
-    """Its timeout is the suite's hang guard, not httpx's five seconds, and a timeout of a
+def build_server_client(base_url: str) -> httpx2.Client:
+    """Its timeout is the suite's hang guard, not httpx2's five seconds, and a timeout of a
     request that is not streamed carries the tail of the server's output."""
     return _ServerClient(base_url=base_url, timeout=TIMEOUT_SECONDS)
 
 
-class _ServerClient(httpx.Client):
+class _ServerClient(httpx2.Client):
     @override
-    def send(self, request: httpx.Request, **arguments: Any) -> httpx.Response:
+    def send(self, request: httpx2.Request, **arguments: Any) -> httpx2.Response:
         try:
             return super().send(request, **arguments)
-        except httpx.TimeoutException as error:
+        except httpx2.TimeoutException as error:
             url = error.request.url
             error.add_note(_build_request_timeout_note(_find_output(url), url))
             raise
 
 
-def _build_origin(url: httpx.URL) -> str:
+def _build_origin(url: httpx2.URL) -> str:
     return str(url.join("/"))
 
 
-def _build_request_timeout_note(output: _Output | None, url: httpx.URL) -> str:
+def _build_request_timeout_note(output: _Output | None, url: httpx2.URL) -> str:
     if output is None:
         return f"no server started by start_server answers {url}"
     return _build_output_note(output)
 
 
-def _find_output(url: httpx.URL) -> _Output | None:
+def _find_output(url: httpx2.URL) -> _Output | None:
     return _OUTPUT_BY_ORIGIN.get(_build_origin(url))
 
 
