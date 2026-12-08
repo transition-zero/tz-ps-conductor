@@ -203,7 +203,7 @@ def test_the_nightly_tests_every_python_on_linux_and_the_floor_elsewhere() -> No
     assert by_os == {
         "ubuntu-latest": "${{needs.versions.outputs.all}}",
         "windows-latest": "${{format('[\"{0}\"]',needs.versions.outputs.version)}}",
-        "macos-self-hosted": "${{format('[\"{0}\"]',needs.versions.outputs.version)}}",
+        "macos-15": "${{format('[\"{0}\"]',needs.versions.outputs.version)}}",
     }
 
 

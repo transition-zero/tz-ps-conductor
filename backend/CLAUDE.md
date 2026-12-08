@@ -35,8 +35,8 @@ A rule that only a change inside one package can break lives in that package's
 stays here.
 
 - `libs/tz_ps_datawarehouse/CLAUDE.md`: root exports, a folder per database kind, the
-  wrappers, the locks and their order, git, the JSON mirror, PostgreSQL rows, guarded SQL
-  writes, the log `seq`.
+  wrappers, the locks and their order, the figures a write carries, git, the JSON mirror,
+  PostgreSQL rows, guarded SQL writes, the log `seq`.
 - `libs/tz_ps_runner/CLAUDE.md`: the solve process's pipe and parent watch, the worker's
   record read, no handover for a failed solve, `memory_limit` on a Mac.
 - `libs/tz_ps_http/CLAUDE.md`: problem documents and `build_problem_responses`.
@@ -126,8 +126,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   own (owner, 2026-11-03). Its deadline only catches a hang, so a test never asserts that
   something did not happen by waiting it out.
 - **A client of a server `start_server` started is built with `build_server_client`**
-  (`tests/acceptance/support/server.py`; owner, 2026-11-20), never with httpx's own client
-  or its module calls (`httpx.get`, `httpx.request`), whose five-second default fails a
+  (`tests/acceptance/support/server.py`; owner, 2026-11-20), never with httpx2's own client
+  or its module calls (`httpx2.get`, `httpx2.request`), whose five-second default fails a
   test on a stalled runner.
 - **A test reaches a file outside its own `tests/` folder through `tz_ps_testing.paths`,
   never by counting the parents of `__file__`.** mutmut runs a suite from a copy one
@@ -202,11 +202,16 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **A framework package advertises itself under the `tz_ps_conductor.frameworks` entry
   point,** and nothing imports it by name. A kind of warehouse does the same under
   `tz_ps_datawarehouse.warehouses`.
+- **A framework's guide note (`Framework.guide`) describes that framework's own models,
+  and never names a Conductor screen, tool or limitation.** What Conductor cannot do is
+  said by Conductor's own code, such as a refusal or a `MethodPrecondition`'s
+  `unmet_detail`. `test_mcp_reference.py` fails on a note that names a tool, a prompt or
+  Conductor.
 - **The demo project a start-up writes lives in a package the `pypsa` extra of
   `tz-ps-http` installs,** and the conductor reads it under the `tz_ps_conductor.demo_data`
   entry point. It cannot live in `tz-ps-app`: `scripts/serve.sh` syncs `--package
-  tz-ps-http --no-dev`, which uninstalls `tz-ps-app`, so `make serve` would then write no
-  demo project (owner, 2026-11-19).
+  tz-ps-http --no-dev` into `.venv-serve`, which then holds no `tz-ps-app`, so `make
+  serve` would write no demo project (owner, 2026-11-19).
 - **A plug-in package declares each third-party library that logs in its process under
   `tz_ps_conductor.library_loggers`** (`LIBRARY_LOGGER_ENTRY_POINT_GROUP`). An undeclared
   library reaches the file through the root, so when a solver lowers its logger for the
@@ -220,7 +225,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   are then generic `ComponentModel`s. A load also keeps a component of an undeclared type,
   or one holding an undeclared attribute, as a generic `ComponentModel` with
   `UndeclaredComponentWarning`; building one is refused. A test that needs a framework
-  name no package owns uses the `register_stub_framework` fixture in `tests/conftest.py`.
+  name no package owns uses the `register_stub_framework` fixture of `tz_ps_testing`.
 - **Every registry read discovers first.** `tz_ps_models` loads no entry points, so
   importing `tz_ps_conductor.dependencies` installs discovery through
   `Framework.set_discovery`. The first registry read in a process therefore configures
@@ -274,9 +279,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and `Network.solve`. A
   caller with its own instance goes through a factory holding it,
-  `Project.build_factory(warehouse, staging_space, evaluation_lock)`, which a `Network`
-  read through it keeps. Everything deeper takes what it needs as constructor arguments,
-  so a test never has to mutate process state.
+  `Project.build_factory(warehouse, staging_space, parsed_networks, planned_reads,
+  read_limits)`, which a `Network` read through it keeps. Everything deeper takes what it
+  needs as constructor arguments, so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** `Runner` requires each
   collaborator the root derives from config, and defaults only `solvers`, because an empty
   registry is a working one.
@@ -327,10 +332,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   rest, because every package depends on that one and none may import a sibling for an
   error type. The four a formula refuses with sit there: `ConstraintError`,
   `ConstraintSyntaxError`, `ConstraintCheckError` and `DivisionByZeroError`. The parser and
-  the engine in `tz_ps_expressions` raise the first three, and both `tz_ps_expressions` and
-  `tz_ps_datawarehouse` raise `DivisionByZeroError`, because a formula is worked out in
-  either place (owner, 2026-12-01). Callers catch them as one family, so they keep one base
-  class and the same `message`, `position` and `end`.
+  the checks in `tz_ps_expressions` raise the first three, and `tz_ps_datawarehouse` raises
+  `DivisionByZeroError`, because one statement works every formula out. Callers catch them
+  as one family, so they keep one base class and the same `message`, `position` and `end`.
 - **A library turns a third-party error into its own typed error,** as `Network` turns the
   framework's `pydantic.ValidationError` into `InvalidComponentAttributesError`. An error
   no transport maps is a 500.
@@ -349,9 +353,9 @@ section keeps only what none of them states.
 - **A project name is checked by `validate_project_name` (tz_ps_models `project.py`)
   alone.** `ProjectModel`, the warehouse's `validate_renameable` and
   `tz_ps_http.schemas.ProjectName` call it; do not copy it.
-- **A response that answers a network's version carries `version_id` in the body as well
-  as in the `ETag`,** and a component is never the bare body, because the SDK cannot read
-  headers.
+- **A response that answers a network's version carries `version_id` in its body,**
+  because the SDK cannot read headers, and a component is never the bare body. The
+  response's `ETag` is a digest and is not that id.
 - **Nothing can hang below a component's path.** The name is the rest of the path
   (`{component_name:name_path}`), so it may hold `/` and `:`. A verb on one component goes
   on the network, as `components:referrers` does.
@@ -390,6 +394,11 @@ section keeps only what none of them states.
   framework name, because tests register stub frameworks under the same name.
 - **A framework read's `ETag` moves whenever its body would.** The headers are set by
   hand, so a new framework read answers through `_respond_unless_unchanged`.
+- **A conditional read of a stored version digests `_build_version_revision`, never the
+  bare `version_id`,** and the route adds every parameter the body moves with. A
+  PostgreSQL warehouse gives a network created again under a name it held before the
+  version ids of the network before it, so a tag of the version id alone would answer 304
+  for another network's body.
 - **A part of a body that few readers need is opt-in through a boolean query parameter
   named for it,** as `?descriptions=true` is. Without it the property is left out of the
   body, never sent as null, and the contract makes it optional. The read's `ETag` digests
@@ -723,9 +732,11 @@ agreement on the parquet; the solver's use of DuckDB binds that solver alone.
   and `string_agg(... ORDER BY)` hold every value of every group and do not spill, so a
   statement that groups a whole object must take it in batches sized from the memory limit,
   as `postgresql._crossings` does. The one that does not is
-  `series_read._build_series_query`, which a window of timesteps bounds instead. An
-  aggregate that spills, such as the `count(DISTINCT ...)` in
-  `ParquetSeriesReader.read_lengths`, is safe over a whole object.
+  `series_read._build_series_query`, which the read's own selection and timestep window
+  bound instead: the warehouse narrows the staged object to both before the query runs. A
+  read that names no series and no window is bounded by nothing. An aggregate that spills, such
+  as the `count(DISTINCT ...)` in `ParquetSeriesReader.read_lengths`, is safe over a whole
+  object.
 - **Do not cap `threads` to make a write fit its limit.** It works, and it is DuckDB's own
   first suggestion, but it leaves a grouped aggregate fewer partitions, each then too large
   for the limit, which fails the PostgreSQL staging write.
@@ -1020,7 +1031,7 @@ found nothing, which is every storage read: `NetworkNotFoundError`,
 `ProjectNotFoundError`, `VersionNotFoundError`, `ComponentNotFoundError`,
 `RunNotFoundError`.
 
-**The slug is the check on that pair.** A class in `_PROBLEM_BY_ERROR` named
+**The slug is the check on that pair.** A class in `PROBLEM_BY_ERROR` named
 `Unknown...` must not publish `...-not-found`, nor a `...NotFound...` class `unknown-...`.
 Other classes and slugs may use different words (`DuplicateComponentError` publishes
 `component-exists`). Do not fix a mismatch by changing the slug, which clients match on;
@@ -1123,6 +1134,9 @@ above and stand as they are.
 - **`get_framework_or_fallback` keeps `get_`.** It answers a generic framework rather than
   raising. The name says the fallback, so no caller is surprised. Do not read it as
   licence for a second `get_` that answers `None`.
+- **`GroupPlan.get_group_or_zero` keeps `get_` for the same reason.** A series the plan
+  does not name goes in group 0, which the name says, and `find_group` beside it is the
+  one that answers `None`.
 - **`RunResult.attribute(name)` keeps a noun name.** It reads one solved scalar and raises
   `UnknownAttributeError` when the run produced none, so it behaves as a `get_`. Do not
   read it as licence for a second noun-named call.

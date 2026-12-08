@@ -286,7 +286,7 @@ def _build_run_state(view: RunView) -> RunState:
             failure.detail or (reason.value if reason is not None else "unknown error")
         ),
         "warnings": [
-            {"type": warning.type.value, "detail": _build_shortened_detail(warning.detail)}
+            {"type": warning.type, "detail": _build_shortened_detail(warning.detail)}
             for warning in run.warnings
         ],
         "objective": run.objective,
@@ -389,7 +389,7 @@ def _list_lines_within_cap(
         logged: LoggedLine = {
             "seq": line.seq,
             "at": line.at.isoformat(),
-            "source": line.source.value,
+            "source": line.source,
             "text": line.text,
         }
         if not kept:

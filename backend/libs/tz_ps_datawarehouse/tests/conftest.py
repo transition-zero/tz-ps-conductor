@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
@@ -26,6 +27,7 @@ from tz_ps_datawarehouse import (
     PostgresqlLimits,
     ProjectWarehouse,
     StorageConfig,
+    ViewWarehouse,
     WarehouseKind,
     WorkflowRunStore,
     WorkflowWarehouse,
@@ -36,6 +38,7 @@ from tz_ps_datawarehouse import (
     build_warehouse,
     build_workflow_run_store,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_files import calculate_group, find_group_file
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
@@ -61,6 +64,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_view_warehouse import (
+    JsonViewWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
     JsonWorkflowWarehouse,
@@ -102,6 +108,7 @@ from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncImportStore,
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
+    SyncViewWarehouse,
     SyncWorkflowRunStore,
     SyncWorkflowWarehouse,
 )
@@ -111,6 +118,7 @@ from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedImportStore,
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
+    ThreadedViewWarehouse,
     ThreadedWorkflowWarehouse,
 )
 from tz_ps_models import RUN_VALUES_COLUMNS, NetworkKey, NetworkStatus, ObjectKey
@@ -490,6 +498,7 @@ class _Warehouses(NamedTuple):
     networks: NetworkWarehouse
     projects: ProjectWarehouse
     workflows: WorkflowWarehouse
+    views: ViewWarehouse
 
     keeps_every_version: bool
     """False for a backend storing one version and no genealogy, which the contract
@@ -501,6 +510,10 @@ class _Warehouses(NamedTuple):
 
     open_projects_again: Callable[[], ProjectWarehouse]
     """Opens the same warehouse again through its factory, as a new process would."""
+
+    open_views_again: Callable[[], ViewWarehouse]
+    """A second view warehouse over the same storage, for a save that overtakes
+    another's."""
 
     writes_json_records: bool = True
     """True for a backend that writes each network's current version under its root as
@@ -519,7 +532,9 @@ class _Warehouses(NamedTuple):
 
     writes_series_inline: bool = True
     """False for a backend whose stored document holds every series apart, as its length,
-    however short."""
+    however short. Every backend here does, because ``max_inline_series_length`` keeps
+    none by default; a deployment that raises it keeps a short series in the document, which
+    ``test_series_codec`` covers."""
 
     keeps_run_values: bool = True
     """False for a backend that keeps no run values, which the run values tests assert."""
@@ -564,12 +579,15 @@ def _json_warehouses(root: Path) -> _Warehouses:
         projects,
         workflows,
         keeps_every_version=False,
+        writes_series_inline=False,
         records_a_rename_version=False,
         open_projects_again=partial(
             _open_projects, _build_file_storage(root, WarehouseKind.NON_VERSIONED)
         ),
         corrupt_a_network=partial(_corrupt_a_json_network, root),
         overwrite_a_network_document=partial(_overwrite_a_json_network_document, root),
+        views=JsonViewWarehouse(root, networks),
+        open_views_again=lambda: JsonViewWarehouse(root, networks),
     )
 
 
@@ -611,11 +629,14 @@ def _git_warehouses(root: Path) -> _Warehouses:
         projects,
         workflows,
         keeps_every_version=True,
+        writes_series_inline=False,
         records_a_rename_version=True,
         open_projects_again=partial(_open_projects, _build_file_storage(root, WarehouseKind.GIT)),
         corrupt_a_network=partial(_corrupt_a_git_network, root),
         overwrite_a_network_document=partial(_overwrite_a_git_network_document, root),
         update_index=networks.update_index,
+        views=JsonViewWarehouse(root, networks),
+        open_views_again=lambda: JsonViewWarehouse(root, networks),
     )
 
 
@@ -639,9 +660,17 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         record_run=request.getfixturevalue("record_postgresql_run"),
         writes_series_inline=False,
         keeps_run_values=False,
+        views=warehouse.views,
+        open_views_again=partial(_open_postgresql_views, storage, request),
         stores_series_aggregates=False,
         reads_a_series_at_a_write=False,
     )
+
+
+def _open_postgresql_views(storage: StorageConfig, request: pytest.FixtureRequest) -> ViewWarehouse:
+    warehouse = build_warehouse(build_warehouse_dependencies(storage))
+    request.addfinalizer(warehouse.stop)
+    return warehouse.views
 
 
 def _open_postgresql_projects(
@@ -661,10 +690,12 @@ def _through_the_async_form(
         networks = SyncNetworkWarehouse(ThreadedNetworkWarehouse(built.networks), loop_thread)
         projects = SyncProjectWarehouse(ThreadedProjectWarehouse(built.projects), loop_thread)
         workflows = SyncWorkflowWarehouse(ThreadedWorkflowWarehouse(built.workflows), loop_thread)
+        views = SyncViewWarehouse(ThreadedViewWarehouse(built.views), loop_thread)
         return built._replace(
             networks=networks,
             projects=projects,
             workflows=workflows,
+            views=views,
             open_projects_again=partial(
                 _open_projects_through_the_async_form, _build_file_storage(root, kind), loop_thread
             ),
@@ -719,6 +750,17 @@ def projects(_both_warehouses: _Warehouses) -> ProjectWarehouse:
 def workflows(_both_warehouses: _Warehouses) -> WorkflowWarehouse:
     """The workflow warehouse matching `networks` and `projects`."""
     return _both_warehouses.workflows
+
+
+@pytest.fixture()
+def views(_both_warehouses: _Warehouses) -> ViewWarehouse:
+    """The view warehouse matching `networks` and `projects`."""
+    return _both_warehouses.views
+
+
+@pytest.fixture()
+def open_views_again(_both_warehouses: _Warehouses) -> Callable[[], ViewWarehouse]:
+    return _both_warehouses.open_views_again
 
 
 @pytest.fixture()
@@ -911,3 +953,48 @@ def build_solved_handover() -> Callable[..., SolvedFixture]:
     the bare module ``tests``.
     """
     return _build_solved_handover
+
+
+@pytest.fixture()
+def extracted(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every entry the git backend extracts out of a commit from now on."""
+    names: list[str] = []
+    extract = _git.extract_blobs
+
+    def _record(root: Path, commit_sha: str, destinations: dict[str, Path]) -> None:
+        names.extend(destinations)
+        extract(root, commit_sha, destinations)
+
+    monkeypatch.setattr(_git, "extract_blobs", _record)
+    return names
+
+
+def _is_in_the_group_of(file: str, component_name: str) -> bool:
+    found = find_group_file(file)
+    return found is not None and found.group == calculate_group(component_name, found.count)
+
+
+@pytest.fixture()
+def is_in_the_group_of() -> Callable[[str, str], bool]:
+    """Whether a file's name puts it in the group the component hashes to."""
+    return _is_in_the_group_of
+
+
+@pytest.fixture()
+def corrupt_every_file_of_another_group(tmp_path: Path) -> Callable[[str, str], int]:
+    """Writes over each file of an attribute's partition that the component's group does not
+    name, and answers how many. Each file keeps its mtime, so the git mirror still holds the
+    version it published."""
+
+    def _corrupt(attribute: str, component_name: str) -> int:
+        corrupted = 0
+        for file in tmp_path.rglob(f"attribute={attribute}/*.parquet"):
+            if ".git" in file.parts or _is_in_the_group_of(file.name, component_name):
+                continue
+            held = file.stat()
+            file.write_bytes(b"not a parquet file")
+            os.utime(file, ns=(held.st_atime_ns, held.st_mtime_ns))
+            corrupted += 1
+        return corrupted
+
+    return _corrupt

@@ -60,6 +60,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const MAP = networkMap({
 	buses: [
@@ -623,7 +624,9 @@ test("Map | Split carries across networks and versions", async () => {
 	await screen.findByRole("grid", { name: "Buses" });
 
 	// Act
-	await act(() => router.navigate({ href: "/projects/gb/networks/other/map" }));
+	await act(async () =>
+		router.navigate({ href: "/projects/gb/networks/other/map" }),
+	);
 
 	// Assert
 	expect(
@@ -631,7 +634,9 @@ test("Map | Split carries across networks and versions", async () => {
 	).toBeInTheDocument();
 
 	// Act
-	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
+	await act(async () =>
+		router.navigate({ href: `${NETWORK}/versions/v1/map` }),
+	);
 
 	// Assert
 	expect(
@@ -648,7 +653,7 @@ test("a selection carried between the current map and a version's scrolls the ne
 	let scrolled = watchScroll();
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			href: `${NETWORK}/versions/v1/map?selected=buses/South`,
 		}),
@@ -665,7 +670,7 @@ test("a selection carried between the current map and a version's scrolls the ne
 
 	// Act
 	scrolled = watchScroll();
-	await act(() =>
+	await act(async () =>
 		router.navigate({ href: `${NETWORK}/map?selected=buses/South` }),
 	);
 
@@ -680,7 +685,7 @@ test("Split chosen in an earlier visit opens as Split", async () => {
 		"conductor:map-layout",
 		JSON.stringify({ state: { split: true, height: 400 }, version: 0 }),
 	);
-	await act(() => useMapLayout.persist.rehydrate());
+	await act(async () => useMapLayout.persist.rehydrate());
 
 	// Act
 	await openMap();
@@ -846,7 +851,7 @@ test("Back moves the table to the earlier selection's tab", async () => {
 	expect(await row("Lines", "n-c")).toHaveAttribute("aria-selected", "true");
 
 	// Act
-	await act(() => router.history.back());
+	await act(async () => router.history.back());
 
 	// Assert
 	await waitFor(() =>
@@ -861,7 +866,7 @@ test("a shared link opens Split on its selection's tab, highlights and scrolls t
 		"conductor:map-layout",
 		JSON.stringify({ state: { split: true, height: 260 }, version: 0 }),
 	);
-	await act(() => useMapLayout.persist.rehydrate());
+	await act(async () => useMapLayout.persist.rehydrate());
 	const scrolled = watchScroll();
 
 	// Act
@@ -1100,7 +1105,7 @@ test("unticking every column the table lists leaves it without them", async () =
 	const header = (name: RegExp) =>
 		within(grid).queryByRole("columnheader", { name });
 	await waitFor(() => expect(header(/^v_nom/)).toBeInTheDocument());
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 
 	// Act
 	await userEvent.click(
@@ -1120,7 +1125,7 @@ test("a column toggled on the table's defaults keeps the outputs the Components 
 	await openSplit();
 	const grid = await screen.findByRole("grid", { name: "Buses" });
 	await within(grid).findByRole("columnheader", { name: /^x/ });
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 
 	// Act
 	await userEvent.click(
@@ -1147,7 +1152,7 @@ test("unticking every column the table lists over the Components grid's Results 
 	const header = (name: RegExp) =>
 		within(grid).queryByRole("columnheader", { name });
 	await waitFor(() => expect(header(/^x/)).toBeInTheDocument());
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 
 	// Act
 	await userEvent.click(
@@ -1171,7 +1176,7 @@ test("Columns hides and shows a column", async () => {
 	await waitFor(() => expect(vNom()).toBeInTheDocument());
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 	await userEvent.click(
 		await screen.findByRole("checkbox", { name: "Show v_nom" }),
 	);
@@ -1243,7 +1248,7 @@ test("a reveal waiting for its tab's rows is dropped when Back clears the select
 	const scrolled = watchScroll();
 
 	// Act
-	await act(() => router.history.back());
+	await act(async () => router.history.back());
 	await waitFor(() => expect(router.state.location.search).toEqual({}));
 	release();
 
@@ -1324,7 +1329,7 @@ test("a type's rows wait for its columns", async () => {
 
 	// Act
 	await userEvent.click(tab(/^Lines/));
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
 	expect(screen.queryByText("n-c")).not.toBeInTheDocument();
@@ -1515,7 +1520,7 @@ test("a filter on a bus the next version drops is gone", async () => {
 
 	// Act
 	current = "v3";
-	await act(() =>
+	await act(async () =>
 		queryClient.invalidateQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
@@ -1600,7 +1605,7 @@ test("Back to a selection outside the filter clears it", async () => {
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ selected: "buses/Capital" }),
 	);
-	await act(() => useInspector.getState().close());
+	await act(async () => useInspector.getState().close());
 	await showNorthInTable();
 	click("buses", named("buses", "North"));
 	await waitFor(() =>
@@ -1609,7 +1614,7 @@ test("Back to a selection outside the filter clears it", async () => {
 	expect(chipOf().getByText("North bus")).toBeInTheDocument();
 
 	// Act
-	await act(() => router.history.back());
+	await act(async () => router.history.back());
 
 	// Assert
 	await waitFor(() =>
@@ -1648,7 +1653,7 @@ test("a filter dropped with its bus does not come back with it", async () => {
 	await showNorthInTable();
 	const moveTo = async (version: string) => {
 		current = version;
-		await act(() =>
+		await act(async () =>
 			queryClient.invalidateQueries({
 				queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			}),
@@ -1701,7 +1706,7 @@ test("Back from one version to another in Split lands the scroll on the earlier 
 		`${NETWORK}/versions/v1/map?selected=buses/South`,
 	);
 	expect(await row("Buses", "South")).toHaveAttribute("aria-selected", "true");
-	await act(() =>
+	await act(async () =>
 		router.navigate({
 			href: `${NETWORK}/versions/v3/map?selected=buses/North`,
 		}),
@@ -1716,7 +1721,7 @@ test("Back from one version to another in Split lands the scroll on the earlier 
 	watchScroll();
 
 	// Act
-	await act(() => router.history.back());
+	await act(async () => router.history.back());
 
 	// Assert
 	const scrolled = (table: HTMLElement) =>
@@ -1809,7 +1814,7 @@ describe("the draft", () => {
 		await userEvent.type(input, "900{Enter}");
 
 		// Assert
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 		expect(
 			await storedInIndexedDb(
 				"conductor",
@@ -1883,7 +1888,7 @@ describe("the draft", () => {
 		const input = await screen.findByRole("textbox", { name: /of n-c$/ });
 		await userEvent.clear(input);
 		await userEvent.type(input, "900{Enter}");
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 
 		// Act
 		await userEvent.click(
@@ -1969,7 +1974,7 @@ describe("the draft", () => {
 
 		// Act
 		current = "v3";
-		await act(() =>
+		await act(async () =>
 			queryClient.invalidateQueries({
 				queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			}),
@@ -1993,7 +1998,7 @@ describe("the draft", () => {
 		const input = await screen.findByRole("textbox", { name: /of n-c$/ });
 		await userEvent.clear(input);
 		await userEvent.type(input, `${value}{Enter}`);
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 	};
 
 	test("⌘S in Full view opens Save a new version", async () => {
@@ -2397,7 +2402,7 @@ describe("the draft", () => {
 		await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
 
 		// Assert
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 		expect(
 			await storedInIndexedDb(
 				"conductor",
@@ -2429,7 +2434,7 @@ describe("the draft", () => {
 
 		// Assert
 		expect(await cell("Coast", "name")).toBeInTheDocument();
-		await act(() => draftsSettled());
+		await act(async () => draftsSettled());
 		expect(
 			JSON.stringify(
 				await storedInIndexedDb(
@@ -2480,6 +2485,21 @@ describe("the draft", () => {
 	test("an earlier version's table edits nothing", async () => {
 		// Arrange
 		await openSplit(`${NETWORK}/versions/v1/map`);
+		await userEvent.click(tab(/^Lines/));
+		const power = await cell("n-c", "s_nom");
+
+		// Act
+		await userEvent.dblClick(power);
+
+		// Assert
+		expect(screen.queryByRole("textbox")).toBeNull();
+	});
+
+	test("a reader's table edits nothing", async () => {
+		// Arrange
+		holdElsewhere("conductor.draft/gb/zonal");
+		await openSplit();
+		await screen.findByText("Editing in another tab");
 		await userEvent.click(tab(/^Lines/));
 		const power = await cell("n-c", "s_nom");
 
@@ -2633,7 +2653,7 @@ describe("the draft", () => {
 		act(() => {
 			writeDraft("gb", "zonal", { baseVersion: "v2", entries: [RENAME_NORTH] });
 		});
-		await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
 
 		// Assert
 		expect(

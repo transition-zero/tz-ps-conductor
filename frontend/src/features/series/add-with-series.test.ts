@@ -9,6 +9,7 @@ import {
 } from "@/features/drafts/store";
 import "@/i18n";
 import { storeInIndexedDb } from "@/test/indexed-db";
+import { withoutWebLocks } from "@/test/web-locks";
 import { addWithSeries } from "./add-with-series";
 
 const A = axisFingerprint(["a", "b", "c"]);
@@ -44,6 +45,11 @@ async function add(
 }
 
 let network = "";
+// These write with no claim of the draft, as a tab without Web Locks does.
+beforeEach(() => {
+	withoutWebLocks();
+});
+
 beforeEach(() => {
 	network = `zonal-${++networks}`;
 });

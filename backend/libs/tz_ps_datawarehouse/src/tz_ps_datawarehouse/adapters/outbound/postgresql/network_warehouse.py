@@ -24,7 +24,6 @@ from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_expression_sql import AggregatePlan, build_series_components
-from tz_ps_expressions import build_figure_metadata
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -80,6 +79,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLIN
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
+    build_window,
     parse_stored_network_awaiting_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql import _references
@@ -194,6 +194,7 @@ from tz_ps_datawarehouse.errors import (
     VersionConflictError,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.figure_metadata import build_figure_metadata
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     ComponentsChange,
@@ -300,12 +301,13 @@ def _list_series_rows(parameters: list[Row[Any]], *, are_outputs: bool) -> list[
 
 
 def _build_held_series(parameters: list[Row[Any]], *, are_outputs: bool) -> tuple[HeldSeries, ...]:
+    return _build_held_series_from_rows(_list_series_rows(parameters, are_outputs=are_outputs))
+
+
+def _build_held_series_from_rows(rows: Sequence[Row[Any]]) -> tuple[HeldSeries, ...]:
+    """A series of no value is left out, because the copy writes no row for it."""
     return tuple(
-        sorted(
-            HeldSeries(_build_series_identity(row), row.length)
-            for row in _list_series_rows(parameters, are_outputs=are_outputs)
-            if row.length
-        )
+        sorted(HeldSeries(_build_series_identity(row), row.length) for row in rows if row.length)
     )
 
 
@@ -322,6 +324,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> None:
         self._engine = engine
         self._attempt_locks = attempt_locks
+        self._limits = limits
         self._attachment = PostgresqlAttachment.build(engine.url, limits)
         self._keyframe_interval = keyframe_interval
 
@@ -350,7 +353,9 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         validate_version_text(title, description)
         incoming = await asyncio.to_thread(build_incoming_model, network)
         # Off the loop, as the parse above is: this reads every series of the model.
-        metadata = await asyncio.to_thread(_build_metadata_with_figures, network, incoming.document)
+        metadata = await asyncio.to_thread(
+            _build_metadata_with_figures, network, incoming.document, self._limits
+        )
         fields = replace(
             build_fields(incoming.document, title, description),
             copied_from=copied_from,
@@ -467,7 +472,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             )
         _validate_expected_version(request.key, request.expected_version_id, network)
         written = await create_version(
-            connection, request.key, parent, against.fields, against.change
+            connection, request.key, parent, against.fields, against.change, limits=self._limits
         )
         if not await update_current_version(
             connection, network, written, network.current_version_number
@@ -529,7 +534,9 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             at_start = await read_inserted_row_counts(connection)
             network = await _lock_network(connection, request.key)
             parent = await _get_version_at(connection, request.key, network, parent_version_id)
-            written = await _write_version(connection, network, parent, request, staged, prepared)
+            written = await _write_version(
+                connection, network, parent, request, staged, prepared, limits=self._limits
+            )
             if self._is_keyframe_due(written):
                 lineage = build_child_lineage(parent.lineage, written.row)
                 await write_keyframe(connection, written.row, lineage)
@@ -588,7 +595,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return await self._write_selected_series(
             key, target, version_id, selection, are_outputs=False
         )
@@ -614,7 +621,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         )
         await self._validate_still_held(key, rows.found)
         validate_no_zero_divisor(plan, answer)
-        return ExpressionAggregate(rows.build_record(key), answer.value, answer.is_held)
+        return ExpressionAggregate(rows.build_record(key), answer.cells)
 
     async def write_output_series(
         self,
@@ -623,7 +630,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return await self._write_selected_series(
             key, target, version_id, selection, are_outputs=True
         )
@@ -636,23 +643,26 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         selection: SeriesSelection | None,
         *,
         are_outputs: bool,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         rows = await self._read_series_rows(key, version_id, selection)
         held = rows.list_series(are_outputs=are_outputs)
         if not are_outputs and selection is not None and selection.includes_results:
             held = [*held, *rows.list_series(are_outputs=True)]
         selected = [
-            row.row_id
+            row
             for row in held
             if selection is None or selection.is_selected(_build_series_identity(row))
         ]
+        window = build_window(selection)
         try:
-            await asyncio.to_thread(copy_series, self._attachment, target, selected)
+            await asyncio.to_thread(
+                copy_series, self._attachment, target, [row.row_id for row in selected], window
+            )
             await self._validate_still_held(key, rows.found)
         except Exception:
             target.discard()
             raise
-        return rows.build_record(key)
+        return SeriesIndex(rows.build_record(key), _build_held_series_from_rows(selected))
 
     async def _validate_still_held(self, key: NetworkKey, found: VersionAt) -> None:
         """A copy runs after its read's transaction ends, so a delete in between takes rows
@@ -1241,7 +1251,7 @@ async def _read_values(
 
 
 def _build_metadata_with_figures(
-    network: NetworkModel, document: Mapping[str, Any]
+    network: NetworkModel, document: Mapping[str, Any], limits: DuckdbLimits
 ) -> dict[str, Any]:
     """A first version's metadata with each figure the model answers (#2801). The model
     holds its own series here, and no run values, so a measure reads none."""
@@ -1255,6 +1265,7 @@ def _build_metadata_with_figures(
             read_series=series.read,
             read_run_values=None,
             fills_results=network.status is NetworkStatus.SUCCEEDED,
+            limits=limits,
         ),
     }
 
@@ -1283,14 +1294,16 @@ async def _write_version(
     request: UpdateRequest,
     staged: Staged | None,
     prepared: _PreparedChange | None,
+    *,
+    limits: DuckdbLimits,
 ) -> _Written:
     if isinstance(request.content, SolveResult | InputsChange):
-        return await _write_run_version(connection, network, parent, request, staged)
+        return await _write_run_version(connection, network, parent, request, staged, limits=limits)
     if isinstance(request.content, StepSave):
-        return await _write_step_version(connection, network, parent, request)
+        return await _write_step_version(connection, network, parent, request, limits=limits)
     change, fields = await _build_person_change(connection, parent, request, staged, prepared)
     fields = replace(fields, restored_from=request.restored_from)
-    written = await create_version(connection, request.key, parent, fields, change)
+    written = await create_version(connection, request.key, parent, fields, change, limits=limits)
     expected = _build_expected_number(request.expected_version_id, network)
     if not await update_current_version(connection, network, written, expected):
         _raise_version_conflict(request.key, request.expected_version_id, network)
@@ -1386,6 +1399,8 @@ async def _write_run_version(
     parent: VersionAt,
     request: UpdateRequest,
     staged: Staged | None,
+    *,
+    limits: DuckdbLimits,
 ) -> _Written:
     """A run's save never conflicts: it takes the current version only while its parent
     still holds it, and otherwise stays in the history."""
@@ -1401,13 +1416,18 @@ async def _write_run_version(
         authoring_attempt_id=attempt.attempt_id,
         restored_from=request.restored_from,
     )
-    written = await create_version(connection, request.key, parent, authored, change)
+    written = await create_version(connection, request.key, parent, authored, change, limits=limits)
     await update_current_version(connection, network, written, parent.row.version_number)
     return _Written(written, is_new=True)
 
 
 async def _write_step_version(
-    connection: AsyncConnection, network: HeldNetwork, parent: VersionAt, request: UpdateRequest
+    connection: AsyncConnection,
+    network: HeldNetwork,
+    parent: VersionAt,
+    request: UpdateRequest,
+    *,
+    limits: DuckdbLimits,
 ) -> _Written:
     """Follows the rule of a run's save, with the step in place of the attempt."""
     assert isinstance(request.content, StepSave)
@@ -1417,7 +1437,7 @@ async def _write_step_version(
         return _Written(replayed, is_new=False)
     change, fields = await build_model_change(connection, parent, request, request.content.network)
     authored = replace(fields, authoring_step=step, restored_from=request.restored_from)
-    written = await create_version(connection, request.key, parent, authored, change)
+    written = await create_version(connection, request.key, parent, authored, change, limits=limits)
     await update_current_version(connection, network, written, parent.row.version_number)
     return _Written(written, is_new=True)
 

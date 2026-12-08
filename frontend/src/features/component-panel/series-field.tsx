@@ -1,9 +1,13 @@
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { BOXED } from "@/features/component-panel/constants";
+import {
+	SeriesChipButton,
+	SeriesChipFace,
+} from "@/features/components/component-grid";
+import { seriesLabel, seriesStepsLabel } from "@/features/components/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
-import { ChartLineIcon, XIcon } from "@/ui/icons";
+import { XIcon } from "@/ui/icons";
 
 export function SeriesField({
 	steps,
@@ -21,47 +25,42 @@ export function SeriesField({
 	onRemove?: () => void;
 }) {
 	const { t } = useLingui();
+	const stepsText = seriesStepsLabel(steps);
 	return (
 		<div
 			className={cn(
-				"flex items-center gap-2 rounded-lg border px-3",
+				// Clear of the floating label's strip over the top edge.
+				"flex items-center gap-2 rounded-lg border px-3 pt-1",
 				BOXED,
 				loaded && "bg-warning/10",
 			)}
 		>
-			<ChartLineIcon className="size-3.5 shrink-0 text-muted-foreground" />
-			<span className="min-w-0 truncate text-sm">
-				{Number.isFinite(steps)
-					? plural(steps, {
-							one: "Time series · # step",
-							other: "Time series · # steps",
-						})
-					: t`Time series`}
-			</span>
-			<span className="ms-auto flex gap-0.5">
-				{onOpen !== undefined && (
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						aria-label={t`Open ${label}`}
-						onClick={onOpen}
-					>
-						{t`Open`}
-					</Button>
-				)}
-				{onRemove !== undefined && (
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon-sm"
-						aria-label={t`Remove the ${label} series`}
-						onClick={onRemove}
-					>
-						<XIcon />
-					</Button>
-				)}
-			</span>
+			{onOpen === undefined ? (
+				<SeriesChipFace
+					text={seriesLabel(steps)}
+					short={stepsText}
+					draft={loaded}
+				/>
+			) : (
+				<SeriesChipButton
+					label={t`Open ${label}, ${stepsText}`}
+					short={stepsText}
+					draft={loaded}
+					onOpen={onOpen}
+				/>
+			)}
+			{onRemove !== undefined && (
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-xs"
+					className="ms-auto"
+					aria-label={t`Remove the ${label} series`}
+					onClick={onRemove}
+				>
+					<XIcon />
+				</Button>
+			)}
 		</div>
 	);
 }

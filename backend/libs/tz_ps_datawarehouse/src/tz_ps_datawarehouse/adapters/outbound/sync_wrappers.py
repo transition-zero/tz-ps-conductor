@@ -54,6 +54,7 @@ from tz_ps_models import (
     UnresolvedReference,
     VersionId,
     VersionInfo,
+    View,
     WorkflowCopiedFrom,
     WorkflowKey,
     WorkflowRecord,
@@ -75,6 +76,11 @@ from tz_ps_datawarehouse.run_store import (
     RunFilter,
     RunRequest,
     RunSubmission,
+)
+from tz_ps_datawarehouse.view_warehouse import (
+    AsyncViewWarehouse,
+    ViewGuard,
+    ViewsChange,
 )
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
@@ -231,7 +237,7 @@ class SyncNetworkWarehouse:
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return self._loop_thread.run_until_complete(
             self._networks.write_input_series(
                 key, target, version_id=version_id, selection=selection
@@ -273,7 +279,7 @@ class SyncNetworkWarehouse:
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return self._loop_thread.run_until_complete(
             self._networks.write_output_series(
                 key, target, version_id=version_id, selection=selection
@@ -657,8 +663,8 @@ class SyncWorkflowRunStore:
     def mark_running(self, run_id: str) -> WorkflowRunStatus:
         return self._loop_thread.run_until_complete(self._store.mark_running(run_id))
 
-    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
-        self._loop_thread.run_until_complete(self._store.record_steps(run_id, steps))
+    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult:
+        return self._loop_thread.run_until_complete(self._store.record_steps(run_id, steps))
 
     def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
         return self._loop_thread.run_until_complete(self._store.list_unowned_runs(since))
@@ -731,6 +737,27 @@ class SyncExecutorHeartbeatStore:
 
     def discard_beats_before(self, before: float) -> None:
         self._loop_thread.run_until_complete(self._store.discard_beats_before(before))
+
+
+class SyncViewWarehouse:
+    def __init__(self, views: AsyncViewWarehouse, loop_thread: EventLoopThread) -> None:
+        self._views = views
+        self._loop_thread = loop_thread
+
+    def find(self, key: NetworkKey) -> Sequence[View] | None:
+        return self._loop_thread.run_until_complete(self._views.find(key))
+
+    def save(
+        self,
+        key: NetworkKey,
+        change: ViewsChange,
+        *,
+        seed: Sequence[View],
+        guard: ViewGuard | None = None,
+    ) -> Sequence[View]:
+        return self._loop_thread.run_until_complete(
+            self._views.save(key, change, seed=seed, guard=guard)
+        )
 
 
 class SyncWorkflowWarehouse:

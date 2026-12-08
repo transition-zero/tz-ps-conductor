@@ -1,6 +1,6 @@
 from typing import Final
 
-from tz_ps_models import MethodPrecondition, MethodWrites, RunMethod
+from tz_ps_models import HAS_RESULTS, MethodWrites, RunMethod
 
 from tz_ps_pypsa.solve_options import PF_SOLVE_OPTIONS, PYPSA_SOLVE_OPTIONS
 
@@ -40,7 +40,7 @@ PYPSA_METHODS: Final = (
             "Each extendable capacity takes the optimum that run found, and stops being "
             "extendable, on a new version with no results."
         ),
-        preconditions=(MethodPrecondition.HAS_RESULTS,),
+        preconditions=(HAS_RESULTS,),
         writes=MethodWrites.INPUTS,
         has_objective=False,
     ),
@@ -51,7 +51,7 @@ PYPSA_METHODS: Final = (
             "Each set-point takes the dispatch that run found, on a new version with no "
             "results, ready for a power flow."
         ),
-        preconditions=(MethodPrecondition.HAS_RESULTS,),
+        preconditions=(HAS_RESULTS,),
         writes=MethodWrites.INPUTS,
         has_objective=False,
     ),

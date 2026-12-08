@@ -33,3 +33,21 @@ def _(
 ) -> None:
     etag = _as_form(_first_etag(framework_read_context), form)
     _send(lifecycle_context, components_url(segment, project, network), etag)
+
+
+@when(
+    parsers.parse(
+        'the "{segment}" of "{project}"/"{network}" are listed with "{query}" '
+        "and the strong remembered ETag"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    framework_read_context: FrameworkReadContext,
+    segment: str,
+    project: str,
+    network: str,
+    query: str,
+) -> None:
+    url = f"{components_url(segment, project, network)}?{query}"
+    _send(lifecycle_context, url, _first_etag(framework_read_context))

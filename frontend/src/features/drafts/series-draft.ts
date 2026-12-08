@@ -230,6 +230,47 @@ export function removeSeries(
 	};
 }
 
+/** As `removeSeries` at each address with its `heldAtBase`, rebuilding each map once. */
+export function removeSeriesEach(
+	draft: SeriesDraft,
+	removals: readonly (readonly [SeriesAddress, boolean])[],
+): SeriesDraft {
+	const keyOf = ({ type, attribute, component }: SeriesAddress) =>
+		JSON.stringify([type, attribute, component]);
+	const wanted = new Map(
+		removals
+			.filter(([address]) => seriesAt(draft.removed, address) === undefined)
+			.map((removal) => [keyOf(removal[0]), removal] as const),
+	);
+	const held = [...wanted.values()].filter(
+		([address]) =>
+			seriesAt(draft.changes, address) !== undefined ||
+			(draft.values !== undefined &&
+				seriesAt(draft.values, address) !== undefined),
+	);
+	const marked = [...wanted.values()].filter(([, atBase]) => atBase);
+	if (held.length === 0 && marked.length === 0) return draft;
+	const kept = <T>(
+		byType: Readonly<Record<string, Record<string, Record<string, T>>>>,
+	) =>
+		byComponent(
+			[...addressed(byType)].filter(([address]) => !wanted.has(keyOf(address))),
+		);
+	return {
+		...draft,
+		changes: kept(draft.changes),
+		...(draft.values === undefined ? {} : { values: kept(draft.values) }),
+		...(marked.length === 0
+			? {}
+			: {
+					removed: byComponent([
+						...addressed(draft.removed ?? {}),
+						...marked.map(([address]) => [address, true as const] as const),
+					]),
+				}),
+	};
+}
+
 /**
  * The draft without the removal marker at `address` once it holds a cell or a whole
  * series there: a write over a removal takes its place, as a marker left beside it

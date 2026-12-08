@@ -109,14 +109,16 @@ class WorkflowRunStore(Protocol):
         and a repeated start keeps the first ``started_at``."""
         ...
 
-    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
+    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult:
         """Adds each step that the store does not hold, and replaces each step that it holds
         as running, keeping its first ``started_at``. A step that ended is never replaced,
         so a replay of the run writes again only what the store does not hold as ended.
 
-        A write for a run that ended writes nothing: a process that stalled past its beat
-        reaches the store after a cancel ended its run, and a step added then would stay
-        running for ever, because no take-over of an ended run ends it."""
+        A write for a run that ended writes nothing and answers CONFLICT: a process that
+        stalled past its beat reaches the store after a cancel ended its run, and a step
+        added then would stay running for ever, because no take-over of an ended run ends
+        it. The caller must run no further step of a run that answers CONFLICT, because
+        another process may hold it."""
         ...
 
     def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
@@ -225,7 +227,7 @@ class AsyncWorkflowRunStore(Protocol):
 
     async def mark_running(self, run_id: str) -> WorkflowRunStatus: ...
 
-    async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None: ...
+    async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> RecordResult: ...
 
     async def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]: ...
 

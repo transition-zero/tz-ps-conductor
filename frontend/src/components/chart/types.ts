@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
 
+export interface ChartReading {
+	title: string;
+	value: number | undefined;
+}
+
 export type ChartType =
 	| "column"
 	| "stacked-column"
@@ -80,6 +85,11 @@ interface PanelProps {
 	 * again only when the rectangle changes.
 	 */
 	onPlot?: (plot: PlotRect) => void;
+	/**
+	 * A one-line readout of the position and the first solid entry's value there, or a
+	 * dashed one's where every entry is dashed, for a chart of one series in a narrow place.
+	 */
+	compactReadout?: boolean;
 }
 
 export interface ChartProps extends PanelProps {
@@ -100,6 +110,11 @@ export interface ChartProps extends PanelProps {
 	/** The position under the pointer or chosen by key, as an index into `positions`. */
 	onHover?: (position: number | null) => void;
 	/**
+	 * Set, the chart draws no readout of its own and hands the compact one's reading here
+	 * instead, for a host to show beside the chart; null once nothing is hovered.
+	 */
+	onReading?: (reading: ChartReading | null) => void;
+	/**
 	 * False leaves out the chart's own time window control, for a caller that places
 	 * `ChartTimeWindow` beside the chart under one `ChartStoreContext`.
 	 */
@@ -119,6 +134,8 @@ export interface ChartProps extends PanelProps {
 	facets?: { panels: readonly ChartFacet[]; total: number };
 	/** A time chart shows it under the overview strip, beside Reset zoom. */
 	caption?: string;
+	/** Draws the legend and the caption whole, wrapped, for a container that scrolls. */
+	whole?: boolean;
 }
 
 export interface ChartPanelProps extends PanelProps {
@@ -131,6 +148,8 @@ export interface ChartPanelProps extends PanelProps {
 	labelRoom?: readonly [number, number];
 	/** Draws a bar chart's value axis in a strip that stays in view while the plot scrolls. */
 	pinAxis?: boolean;
+	/** Draws the value axis in a strip that stays at the left while the plot scrolls sideways. */
+	pinYAxis?: boolean;
 	/** The position under the pointer or chosen by key, as an index into `positions`. */
 	hovered?: number | null;
 	onHover?: (position: number | null) => void;

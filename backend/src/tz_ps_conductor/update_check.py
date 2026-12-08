@@ -5,8 +5,6 @@ import json
 import logging
 import os
 import re
-import shutil
-import subprocess
 import threading
 import time
 import urllib.request
@@ -21,9 +19,7 @@ from tz_ps_conductor.release import Release, ReleaseChannel
 logger = logging.getLogger(__name__)
 
 REPOSITORY = "transition-zero/tz-ps-conductor"
-RELEASES_PATH = f"repos/{REPOSITORY}/releases?per_page=100"
-RELEASES_URL = f"https://api.github.com/{RELEASES_PATH}"
-GH_EXECUTABLE = "gh"
+RELEASES_URL = f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=100"
 CHECK_RELEASES_ENV_VAR = "TZ_PS_CONDUCTOR_CHECK_RELEASES"
 
 LOOKUP_TIMEOUT_SECONDS = 3.0
@@ -159,7 +155,7 @@ def _look_up_releases() -> tuple[list[NewerRelease], float]:
     global _has_warned
     try:
         entries = _read_release_entries()
-    except (OSError, http.client.HTTPException, subprocess.SubprocessError, ValueError) as error:
+    except (OSError, http.client.HTTPException, ValueError) as error:
         if not _has_warned:
             logger.warning(
                 "could not look up newer releases of %s, so none is offered: %s",
@@ -173,38 +169,15 @@ def _look_up_releases() -> tuple[list[NewerRelease], float]:
 
 
 def _read_release_entries() -> list[object]:
-    text = _read_through_gh() or _read_through_rest()
-    entries = json.loads(text)
-    if not isinstance(entries, list):
-        raise ValueError("GitHub did not answer a list of releases")
-    return entries
-
-
-def _read_through_gh() -> str | None:
-    executable = shutil.which(GH_EXECUTABLE)
-    if executable is None:
-        return None
-    try:
-        completed = subprocess.run(
-            [executable, "api", RELEASES_PATH],
-            capture_output=True,
-            text=True,
-            timeout=LOOKUP_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return completed.stdout if completed.returncode == 0 else None
-
-
-def _read_through_rest() -> str:
     request = urllib.request.Request(
         RELEASES_URL,
         headers={"Accept": "application/vnd.github+json", "User-Agent": "tz-ps-conductor"},
     )
     with urllib.request.urlopen(request, timeout=LOOKUP_TIMEOUT_SECONDS) as response:
-        body: str = response.read().decode("utf-8")
-    return body
+        entries = json.loads(response.read().decode("utf-8"))
+    if not isinstance(entries, list):
+        raise ValueError("GitHub did not answer a list of releases")
+    return entries
 
 
 def _parse_releases(entries: list[object]) -> list[NewerRelease]:

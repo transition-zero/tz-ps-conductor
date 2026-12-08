@@ -174,6 +174,22 @@ test("times parsed once give the buckets and the Automatic pick their labels giv
 	expect(bucketStartsOf(undefined, null, "daily")).toBeUndefined();
 });
 
+// A card over time asks for its window on every render, and a dashboard draws every card
+// again on each change: a year of hours read again each time held the page for seconds.
+test("a period's labels are read once, however often they are asked for", () => {
+	// Arrange
+	const labels = hourly("2013-01-01T00:00", 8760);
+	const times = parseLabels(labels);
+
+	// Act
+	timeQuery(labels, "as-modelled", { offset: 0, length: 168 }, 600);
+
+	// Assert
+	expect(parseLabels(labels)).toBe(times);
+	expect(parseLabels([...labels])).toEqual(times);
+	expect(parseLabels([...labels])).not.toBe(times);
+});
+
 test("a set resolution never steps finer", () => {
 	// Arrange
 	const labels = hourly("2011-01-01T00:00", 8760);

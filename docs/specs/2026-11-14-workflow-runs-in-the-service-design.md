@@ -514,6 +514,13 @@ This refines decision 29 of #956.
   time for such a run, and keeps its beat when the run outlives that wait, so the next process
   waits `takeover_seconds` for it, as it does after a crash.
 
+  The count covers every thread the engine starts, and the `@step` contract makes a step's own
+  thread work go through the public `run_in_a_thread`, which counts it too. A thread a step
+  starts by any other means is not counted, so the stop reports that run as stopped and the
+  next process replays its step while that thread still runs here. A step of this repository
+  starts no such thread, and a counting executor on the engine's loop would not catch one
+  either, because a step may start a thread without the loop.
+
   The beat answers for every workflow of the executor, not for its runs alone: the take-over
   recovers each PENDING workflow of an executor whose beat has gone. A solve, an import, an
   export and a figures backfill all outlive `DBOS.destroy()`, and this part stops none of them,
@@ -555,6 +562,15 @@ workflow for good.
 **Decided:** B, by Claude. A modeller in the service expects a cancel to stop the work, and
 the runner already does it for a network run. `backend/CLAUDE.md` records the old rule under
 **Workflow runs**, and this milestone rewrites that sentence.
+
+A cancel can also land after the engine read the mark, and it then ends a run that this
+process still runs. So `record_steps` answers `CONFLICT` for a run that ended, and the
+engine runs no step whose write gets that answer. Without the answer, a process that
+stalled past its beat would run its next step beside the process that holds the run now,
+and a `workflow.save` step would write a version of a network minutes after the modeller
+read the run as `cancelled`. A run that another process took over but did not end is live,
+so the answer is `APPLIED` and this guard does not reach it; the guard for that is the
+executor's own id on each step write, which no part of this milestone builds.
 
 ### 7. How the service gets a step package — **Decided**
 
@@ -752,7 +768,8 @@ The draft of this epic proposed `WorkflowVersionRef`, with `key: WorkflowKey` an
 - `backend/CLAUDE.md`: the sentence under **Workflow runs** that says a solve in progress runs
   to its end is rewritten for decision 6; the guard, the version id and the clean stop are
   added.
-- `README.md`: a note on an image with a step package (decision 7), beside the image's other build notes.
+- `backend/README.md`: a note on an image with a step package (decision 7), beside the image's
+  other build notes.
 - `docs/examples/workflow`: the notebook that runs the workflow of milestone 1 in the service.
 - `backend/tests/features`: the workflow run start and cancel scenarios over HTTP.
 - `docs/specs/2026-11-14-workflow-runs-in-the-service-design.md`: this design, committed by

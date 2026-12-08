@@ -1,3 +1,5 @@
+export { isOpeningClick } from "@/components/data-grid/cell-control";
+export { OUTPUT_CELL_CLASS } from "@/components/data-grid/cell-range";
 export type {
 	DataGridCellProps,
 	DataGridColumn,
@@ -6,6 +8,8 @@ export type {
 } from "@/components/data-grid/columns";
 export {
 	DataGrid,
+	type DataGridColumnFilter,
+	type DataGridFilters,
 	type DataGridHandle,
 	type DataGridProps,
 	type DataGridSort,

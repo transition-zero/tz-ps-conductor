@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
-import { useContext, useRef } from "react";
+import { type ReactNode, useContext, useRef } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import { BOXED } from "@/features/component-panel/constants";
 import type { ReferenceNames } from "@/features/component-panel/use-reference-names";
@@ -10,6 +10,7 @@ import {
 	resetLabel,
 	shownDefault,
 } from "@/features/components/utils";
+import { cssColour } from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
@@ -23,6 +24,7 @@ import {
 } from "@/ui/combobox";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
 import { Switch } from "@/ui/switch";
+import { Textarea } from "@/ui/textarea";
 
 export interface PanelControlProps {
 	id: string;
@@ -42,6 +44,11 @@ export interface PanelControlProps {
 	curve?: unknown;
 	// The plain size, for a control among several in one outline.
 	compact?: boolean;
+	multiline?: boolean;
+	autoFocus?: boolean;
+	// Drawn inside the control's box at its end, such as an action on the field, a little
+	// below centre to clear the floating label's strip.
+	end?: ReactNode;
 }
 
 const numericOf = (field: FieldDescription) =>
@@ -73,6 +80,9 @@ export function PanelControl({
 	series = false,
 	curve,
 	compact = false,
+	multiline = false,
+	autoFocus = false,
+	end,
 }: PanelControlProps) {
 	// A control the row's label names takes the field's display name, which the label
 	// holds only in its tooltip, as its description.
@@ -82,6 +92,7 @@ export function PanelControl({
 			.join(" ") || undefined;
 	const { t, i18n } = useLingui();
 	const shown = useShownValue();
+	const dot = field.name === "color" ? cssColour(text) : colour;
 	const measure = { numeric: numericOf(field), unit: field.unit };
 	const toggle = useRef<HTMLDivElement>(null);
 	if (series)
@@ -139,6 +150,9 @@ export function PanelControl({
 						className="text-muted-foreground text-sm"
 					>{t`Not set`}</span>
 				)}
+				{end !== undefined && (
+					<span className="ms-auto flex translate-y-1">{end}</span>
+				)}
 				{!readOnly && !required && text !== "" && (
 					<Button
 						type="button"
@@ -171,11 +185,31 @@ export function PanelControl({
 			: readOnly
 				? t`none`
 				: undefined;
+	if (multiline)
+		return (
+			<Textarea
+				id={id}
+				autoFocus={autoFocus}
+				readOnly={readOnly}
+				value={text}
+				placeholder={fallback}
+				aria-label={label}
+				aria-invalid={invalid}
+				aria-required={field.required === true || undefined}
+				aria-describedby={describedBy}
+				onChange={(event) => onText?.(event.target.value)}
+				className={cn(
+					"placeholder:text-foreground-faint/70 placeholder:italic",
+					compact ? "min-h-8" : "min-h-11.5 rounded-lg px-3 py-3",
+				)}
+			/>
+		);
 	return (
 		<InputGroup className={compact ? undefined : BOXED}>
-			{colour !== undefined && <ColourDot colour={colour} />}
+			{dot !== undefined && <ColourDot colour={dot} />}
 			<InputGroupInput
 				id={id}
+				autoFocus={autoFocus}
 				readOnly={readOnly}
 				value={curve === undefined ? text : shown(curve, measure)}
 				placeholder={fallback}
@@ -189,6 +223,11 @@ export function PanelControl({
 					!compact && "px-3",
 				)}
 			/>
+			{end !== undefined && (
+				<InputGroupAddon align="inline-end" className="translate-y-1">
+					{end}
+				</InputGroupAddon>
+			)}
 		</InputGroup>
 	);
 }

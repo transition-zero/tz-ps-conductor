@@ -9,6 +9,7 @@ import {
 	nounFor,
 	valueFilter,
 } from "@/features/visualisation/filters";
+import { usePageFilter } from "@/features/visualisation/use-page-filter";
 import {
 	answeredNumber,
 	type ChartSettings,
@@ -33,6 +34,8 @@ export interface FilterValuesProps {
 	// The type's plural name in lower case, as "generators".
 	typeNoun: string;
 	disabled: boolean;
+	/** A page filter's row, counted under the page's other conditions. */
+	page?: boolean;
 	onChange: (values: (string | null)[]) => void;
 }
 
@@ -44,6 +47,7 @@ export function FilterValues({
 	carriers,
 	typeNoun,
 	disabled,
+	page = false,
 	onChange,
 }: FilterValuesProps) {
 	const { t, i18n } = useLingui();
@@ -95,12 +99,16 @@ export function FilterValues({
 				network.framework,
 			) ?? every);
 	const { project, name } = network;
+	const { conditions } = usePageFilter();
+	const paged = page
+		? conditions.filter(({ key }) => key !== condition.key)
+		: conditions;
 	const listed = useQuery({
 		...countQueryOptions(project, name, network, every, [field.key]),
 		enabled: open,
 	});
 	const counted = useQuery({
-		...countQueryOptions(project, name, network, others, [field.key]),
+		...countQueryOptions(project, name, network, others, [field.key], paged),
 		enabled: open,
 		placeholderData: keepPreviousData,
 	});

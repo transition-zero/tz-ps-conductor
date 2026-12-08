@@ -37,6 +37,7 @@ const writes: {
 	abort: boolean | string;
 	failOpens: boolean;
 	failReads: boolean;
+	failKeyReads: boolean;
 	refused: number;
 	reads: number;
 } = {
@@ -44,6 +45,7 @@ const writes: {
 	abort: false,
 	failOpens: false,
 	failReads: false,
+	failKeyReads: false,
 	refused: 0,
 	reads: 0,
 };
@@ -242,7 +244,17 @@ function connect(name: string, named: Named) {
 							request(transaction, () => (store.has(key) ? key : undefined)),
 						getAll: () =>
 							request(transaction, () => structuredClone([...store.values()])),
-						getAllKeys: () => request(transaction, () => [...store.keys()]),
+						getAllKeys: (range?: FakeKeyRange) =>
+							writes.failKeyReads
+								? refusal(
+										transaction,
+										new DOMException("Read failed", "UnknownError"),
+									)
+								: request(transaction, () =>
+										[...store.keys()].filter(
+											(key) => range === undefined || range.includes(key),
+										),
+									),
 						clear: () =>
 							writes.refuse
 								? refusal(transaction)
@@ -369,6 +381,10 @@ export function storedInIndexedDb(
 	return structuredClone(databases.get(name)?.stores.get(store)?.get(key));
 }
 
+export function indexedDbKeys(name: string, store: string): IDBValidKey[] {
+	return [...(databases.get(name)?.stores.get(store)?.keys() ?? [])];
+}
+
 // As a tab from an earlier build does, which never closes its connection for an
 // upgrade. Returns that tab's close.
 export function openInAnotherTab(name: string, version: number): () => void {
@@ -384,7 +400,18 @@ export function openInAnotherTab(name: string, version: number): () => void {
 	};
 }
 
+// Only the bound ranges the app asks for, over string keys.
+interface FakeKeyRange {
+	includes: (key: IDBValidKey) => boolean;
+}
+
 export function installIndexedDb(): void {
+	globalThis.IDBKeyRange = {
+		bound: (lower: string, upper: string): FakeKeyRange => ({
+			includes: (key) =>
+				typeof key === "string" && key >= lower && key <= upper,
+		}),
+	} as unknown as typeof IDBKeyRange;
 	globalThis.indexedDB = {
 		open: (name: string, version = 1) => {
 			const named = databaseNamed(name);
@@ -546,6 +573,14 @@ export function failIndexedDbReads(): () => void {
 	};
 }
 
+// Fails the read of every key, which `failIndexedDbReads` leaves answering. Returns the stop.
+export function failIndexedDbKeyReads(): () => void {
+	writes.failKeyReads = true;
+	return () => {
+		writes.failKeyReads = false;
+	};
+}
+
 export function refusedIndexedDbWrites(): number {
 	return writes.refused;
 }
@@ -564,6 +599,7 @@ export function clearIndexedDb(): void {
 	writes.abort = false;
 	writes.failOpens = false;
 	writes.failReads = false;
+	writes.failKeyReads = false;
 	writes.refused = 0;
 	writes.reads = 0;
 	for (const { stores } of databases.values()) {

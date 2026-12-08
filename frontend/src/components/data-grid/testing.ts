@@ -44,6 +44,10 @@ export function configureGridForTests(): void {
 	});
 }
 
+/**
+ * Records every scrollTop written inside a grid. Other scroll areas are left out: an
+ * inspector opening beside the grid puts its own form back at the top.
+ */
 export function watchScroll() {
 	const scrolled: number[] = [];
 	const at = new WeakMap<object, number>();
@@ -52,9 +56,9 @@ export function watchScroll() {
 		get() {
 			return at.get(this) ?? 0;
 		},
-		set(value: number) {
+		set(this: HTMLElement, value: number) {
 			at.set(this, value);
-			scrolled.push(value);
+			if (this.closest(".ag-root-wrapper")) scrolled.push(value);
 		},
 	});
 	onTestFinished(() => {

@@ -16,6 +16,7 @@ import { useImportTray } from "@/features/networks/use-import-tray";
 import { isFinished } from "@/features/networks/utils";
 import { RunTrayRow } from "@/features/runs/run-tray-row";
 import { useDismissedRuns } from "@/features/runs/use-dismissed-runs";
+import { useEndingNotices } from "@/features/runs/use-ending-notices";
 import { activityRunsQueryOptions, isInFlight } from "@/features/runs/utils";
 import { Button } from "@/ui/button";
 import {
@@ -53,6 +54,8 @@ export function ActivityTray() {
 	const { data, dataUpdatedAt, errorUpdateCount, refetch } = useQuery(
 		activityRunsQueryOptions(),
 	);
+
+	useEndingNotices(data?.items);
 
 	useEffect(() => {
 		if (open) void refetch();

@@ -1,5 +1,6 @@
 import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
+import type { MessageBoxOptions } from "electron";
 import {
 	applyChanges,
 	type ConfigDocument,
@@ -42,6 +43,7 @@ import {
 } from "../supervisor.ts";
 import type {
 	FileManager,
+	GurobiInstall,
 	GurobiOffer,
 	GurobiView,
 	Pending,
@@ -146,6 +148,15 @@ interface PendingRestart {
 	/** What the last waiting save wrote. */
 	readonly written: ConfigDocument;
 	readonly shown: Pending;
+}
+
+/** The native dialogs and progress target of the window that asked. */
+export interface GurobiPrompts {
+	/** A native message box; resolves the index of the button pressed. */
+	ask(options: MessageBoxOptions): Promise<number>;
+	/** `undefined` when cancelled, or when the window has closed. */
+	chooseLicence(): Promise<string | undefined>;
+	onProgress(progress: InstallProgress): void;
 }
 
 type WritableSource = Extract<ConfigSource, { kind: "file" }>;
@@ -271,34 +282,87 @@ export class SettingsController {
 			: `This downloads Gurobi (gurobipy ${pin.version}, about ${Math.round(pin.sizeBytes / 1e6)} MB) from PyPI. Your Gurobi licence and Gurobi's terms apply.`;
 	}
 
+	async addGurobi(
+		prompts: GurobiPrompts,
+		signal: AbortSignal,
+	): Promise<GurobiInstall> {
+		if (this.#installing) {
+			return ALREADY_INSTALLING;
+		}
+		this.#installing = true;
+		try {
+			return await this.#addGurobi(prompts, signal);
+		} finally {
+			this.#installing = false;
+		}
+	}
+
+	async #addGurobi(
+		prompts: GurobiPrompts,
+		signal: AbortSignal,
+	): Promise<GurobiInstall> {
+		const terms = this.gurobiTerms();
+		if (terms === undefined) {
+			return { outcome: "refused", message: CANNOT_ADD };
+		}
+		const response = await prompts.ask({
+			type: "question",
+			message: "Add Gurobi?",
+			detail: terms,
+			buttons: ["Cancel", "Choose licence file…"],
+			defaultId: 1,
+			cancelId: 0,
+		});
+		if (response !== 1) {
+			return { outcome: "cancelled" };
+		}
+		const licenceFile = await prompts.chooseLicence();
+		if (licenceFile === undefined) {
+			return { outcome: "cancelled" };
+		}
+		const refusal = this.gurobiLicenceError(licenceFile);
+		if (refusal !== undefined) {
+			return { outcome: "refused", message: refusal };
+		}
+		const result = await this.#install(prompts.onProgress, signal);
+		return result.outcome === "installed" ? { ...result, licenceFile } : result;
+	}
+
 	async installGurobi(
+		onProgress: (progress: InstallProgress) => void,
+		signal: AbortSignal,
+	): Promise<InstallResult> {
+		if (this.#installing) {
+			return ALREADY_INSTALLING;
+		}
+		this.#installing = true;
+		try {
+			return await this.#install(onProgress, signal);
+		} finally {
+			this.#installing = false;
+		}
+	}
+
+	async #install(
 		onProgress: (progress: InstallProgress) => void,
 		signal: AbortSignal,
 	): Promise<InstallResult> {
 		const gurobi = this.#installable();
 		if (gurobi === undefined) {
-			return {
-				outcome: "refused",
-				message: "Gurobi cannot be added on this computer",
-			};
+			return { outcome: "refused", message: CANNOT_ADD };
 		}
 		if (this.#saves > 0 || this.#pending !== undefined) {
 			return { outcome: "refused", message: APPLY_FIRST };
 		}
-		this.#installing = true;
-		try {
-			onProgress({ receivedBytes: 0, totalBytes: gurobi.pin.sizeBytes });
-			return await gurobi.install({
-				pin: gurobi.pin,
-				solversFolder: gurobi.solversFolder,
-				python: gurobi.python,
-				fetch: globalThis.fetch,
-				signal,
-				onProgress,
-			});
-		} finally {
-			this.#installing = false;
-		}
+		onProgress({ receivedBytes: 0, totalBytes: gurobi.pin.sizeBytes });
+		return gurobi.install({
+			pin: gurobi.pin,
+			solversFolder: gurobi.solversFolder,
+			python: gurobi.python,
+			fetch: globalThis.fetch,
+			signal,
+			onProgress,
+		});
 	}
 
 	/** Refused unless Gurobi is installed at a version other than the pinned one. */
@@ -707,6 +771,11 @@ export class SettingsController {
 
 const POLL_MS = 10_000;
 const APPLY_FIRST = "Apply the waiting change first";
+const CANNOT_ADD = "Gurobi cannot be added on this computer";
+const ALREADY_INSTALLING = {
+	outcome: "refused",
+	message: "Gurobi is already being installed",
+} as const;
 const INSTALLING: SaveResult = { outcome: "installing" };
 const ROLLED_BACK = "so Conductor went back to the previous settings.";
 

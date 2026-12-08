@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from tz_ps_models import ComponentModel, NetworkModel
+from tz_ps_models import ComponentModel, NetworkModel, PanelQuery, ViewPreset
 from tz_ps_models.component import (
     ComponentType,
     ComponentTypeDisplay,
@@ -566,3 +566,17 @@ def test_an_output_family_member_is_not_writable_outside_a_solve() -> None:
     assert not is_writable_outside_a_solve("Generator", "flow[carriers=power]", "pypsa")
     assert not is_writable_outside_a_solve("Generator", "flow", "pypsa")
     assert is_writable_outside_a_solve("Generator", "flow[carriers=Power]", "pypsa")
+
+
+def test_a_framework_offers_no_view_preset_unless_it_declares_one() -> None:
+    assert MockFramework("stub").view_presets == ()
+
+
+class _FrameworkWithAPreset(MockFramework):
+    @property
+    def view_presets(self) -> tuple[ViewPreset, ...]:
+        return (ViewPreset(id="p", title="P", query=PanelQuery(expression="Generator.p_nom")),)
+
+
+def test_the_revision_moves_with_the_view_presets() -> None:
+    assert MockFramework("stub").revision != _FrameworkWithAPreset("stub").revision

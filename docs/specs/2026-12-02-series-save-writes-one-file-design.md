@@ -34,14 +34,17 @@ component keeps its group when another component is added or renamed, while `gro
 stays the same, which is why the owner chose a hash over a name order (decision 2 of the
 issue).
 
-`group_count` comes from the partition's size, so each group holds about 32 MB:
+`group_count` comes from the partition's size, so each group holds about
+`TARGET_FILE_BYTES`:
 
 ```
 group_count = clamp(ceil(value_count * BYTES_PER_VALUE / TARGET_FILE_BYTES), 1, series_count)
 ```
 
-`BYTES_PER_VALUE` is 8, measured over the partitions this change writes. `TARGET_FILE_BYTES`
-is 32 MB, the middle of the 16 MB to 64 MB the owner asked for.
+`BYTES_PER_VALUE` is 8, the width of one float64 value, so the target counts value bytes
+and not stored bytes. `TARGET_FILE_BYTES` was 32 MB, the middle of the 16 MB to 64 MB the
+owner asked for. #3082 lowered it to 6 MB, and
+`docs/specs/2026-12-06-smaller-series-files-design.md` says why.
 
 `group_count` is a function of the partition's series count and its value count. A
 partition that holds the same series, each of the same length, therefore keeps its count. A
@@ -53,15 +56,18 @@ reads the document, where a length is cheap to compare, and not the stored files
 ## The file name
 
 A group's file is `group_{group}_of_{count}_{part}.parquet`, beside the partition's other
-files. The part number is there because a write holds one part of `PART_VALUE_COUNT`
-values, which is about 8 MB, so a group of 32 MB is written as about four files. The group,
-not the file, is the 16 MB to 64 MB unit the owner asked for, and the group is what a save
-carries or writes again. A part of 32 MB, one file for each group, costs 21.3 to 22.4 bytes
-of memory for each stored value, over the 20 bytes `test_warehouse_memory` allows, so the
-part stays as it is. The count is there because two counts give the same groups for
-different series: a file written under one count holds other rows than the same group under
-another count, so a save reads the count from the name and carries no file of another
-count.
+files. The part number is there because a write that copies nothing, such as an import,
+holds one part of `PART_VALUE_COUNT` values and writes a file for each part. At the 32 MB
+target of #2969 an import wrote a group as about four files, and the group, not the file,
+was the 16 MB to 64 MB unit the owner asked for. #3082 lowered the target below one part,
+so an import now writes a group of about the mean size as one file. A save copies the
+unchanged series of each group it rewrites through one partitioned `COPY`, which holds a
+writer open for each file that plan asks for, so each group is one file (#3155). A plan
+above the process's descriptor budget keeps the budget, and some of its groups are then
+more than one file. The group is what a save carries or writes again, whichever it is.
+The count is there because two counts give the same groups for different series: a file
+written under one count holds other rows than the same group under another count, so a save
+reads the count from the name and carries no file of another count.
 
 The name is new. An older file is `data_{part}.parquet`, and a partition holding one is
 read exactly as before, because every reader takes `{partition}/**/*.parquet` and reads
@@ -120,13 +126,45 @@ and one a components change rewrote.
   write splits a group into a different number of files, after which no save could carry
   any of them.
 
+## Which files a read opens
+
+Issue #3001. A read that names its series opens only the files of their groups: a series
+read, a series aggregate, and a formula aggregate over the components its plan names. Each
+file's name gives the count its partition was split into, so the read hashes the wanted
+component names under that count and needs nothing more from the document. A partition
+holding a file not named `group_{group}_of_{count}_{part}.parquet`, or files of two
+counts, is read whole. A read from disk also opens each file outside the hive layout,
+because no partition names it.
+
+A read checks the narrowed files before it trusts them. For each wanted series, they must
+hold as many rows with a value as the length the document gives, under as many indexes,
+from index 0 to that length less one, and no index that is not a whole number. Those five
+numbers prove that the narrowed files hold every index of the series. If they do not match,
+that partition's read goes to every file of the partition. The check reads the name, index
+and value columns of the narrowed files.
+
+The distinct count holds every index of every wanted series, so a small memory limit can
+refuse it where the read itself fits. A check that outgrows its memory limit sends every
+narrowed partition of that read to the whole partition, so the read answers as it does
+today and never from files it could not prove. Measured on 20 million values: the check
+runs in about 2 seconds at a limit of 128 MB, and fails at 64 MB.
+
+The check does not open the other groups' files, so it does not find a second copy of a
+series in another group's file, which no writer makes.
+
+When a formula wants most groups of a partition, the check and the read each open those
+files, so the read can cost almost two passes of the partition.
+
+The git backend narrows by file name before it extracts a version's files from a commit.
+It extracts the rest of a partition only when that check fails. It extracts no file
+outside the hive layout, as before this change.
+
 ## What this leaves out
 
-- The git store still grows by the size of each rewritten file at each save, because a
-  partition is stored uncompressed. Part 2 makes that file small.
+- The git store still grows by each rewritten file whose bytes are new, because that file
+  is a new blob. Part 2 makes that file small.
 - The time to read a series. #2941 covers it.
-- A file is about 8 MB, not the 16 MB to 64 MB of a group, because a part bounds what a
-  write holds in memory. One file for each group needs a write that does not hold the
-  file's values at once.
-- A read still opens every file of a partition it needs. A read of one series could open
-  the one file that holds it. That is a further change, and this one does not make it.
+- An imported group of more than `PART_VALUE_COUNT` values is more than one file, because
+  a part bounds what a write holds in memory. Under #2969's 32 MB target that made a file
+  about 8 MB and a group about four files. #3082 lowered the target below one part instead
+  of changing the write.

@@ -8,8 +8,10 @@ import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSnapshotWeightingsMockHandler,
+	getGetNetworkVersionResponseMock,
 	getListAllNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
+	getWriteNetworkTimestepsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectResponseMock,
@@ -31,6 +33,8 @@ import {
 } from "vitest";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { isActivityRead } from "@/test/activity";
+import { heardElsewhere } from "@/test/other-tabs";
+import { overviewReads } from "@/test/overview-reads";
 import {
 	act,
 	renderWithRouter,
@@ -40,6 +44,7 @@ import {
 	within,
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const minutesAgo = (minutes: number) =>
 	new Date(Date.now() - minutes * 60_000).toISOString();
@@ -195,7 +200,7 @@ test("recent runs show the latest first, and a running one settles without more 
 	answer = [run("r1", "succeeded", 1), run("r2", "succeeded", 10)];
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	expect(
@@ -204,7 +209,7 @@ test("recent runs show the latest first, and a running one settles without more 
 		}),
 	).toBeVisible();
 	const settled = requests;
-	await act(() => vi.advanceTimersByTimeAsync(20_000));
+	await act(async () => vi.advanceTimersByTimeAsync(20_000));
 	expect(requests).toBe(settled);
 });
 
@@ -241,7 +246,7 @@ test("while MCP is served, the project list picks up a project saved while Home 
 	projects = [project("gb"), project("fr")];
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
 
 	// Assert
 	expect(
@@ -249,9 +254,9 @@ test("while MCP is served, the project list picks up a project saved while Home 
 	).toBeVisible();
 	expect(reads).toBeGreaterThan(first);
 	refused = true;
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
 	const stopped = reads;
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
 	expect(reads).toBe(stopped);
 });
 
@@ -270,7 +275,7 @@ test("while MCP is not served, Home does not poll the project list", async () =>
 	const first = reads;
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
 
 	// Assert
 	expect(reads).toBe(first);
@@ -308,11 +313,11 @@ test("while MCP is served, a failed read of the capabilities stops the project l
 	unavailable = true;
 
 	// Act
-	await act(() =>
+	await act(async () =>
 		queryClient.refetchQueries({ queryKey: getGetCapabilitiesQueryKey() }),
 	);
 	const stopped = reads;
-	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
+	await act(async () => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
 
 	// Assert
 	expect(reads).toBe(stopped);
@@ -398,7 +403,7 @@ test("a run that lands reads the projects again", async () => {
 	answer = [run("r1", "succeeded", 1)];
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	await (await section("Recent runs")).findByRole("link", {
@@ -424,7 +429,7 @@ test("a run that lands and leaves the latest four reads the projects again", asy
 	answer = ["r2", "r3", "r4", "r5"].map((id) => run(id, "succeeded", 0));
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	await (await section("Recent runs")).findByRole("link", {
@@ -458,8 +463,8 @@ test("a poll answered 4xx keeps the cards and stops polling", async () => {
 	const before = requests;
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
-	await act(() => vi.advanceTimersByTimeAsync(20_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(20_000));
 
 	// Assert
 	expect(requests).toBe(before + 1);
@@ -699,6 +704,7 @@ test("a network's bus count opens its buses, and the rest of its row opens the n
 		getGetNetworkMockHandler(),
 		declared("buses", "lines", "generators"),
 	);
+	overviewReads();
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const networks = await section("Networks");
 	expect(await networks.findByRole("link", { name: "3" })).toHaveAttribute(
@@ -742,7 +748,7 @@ test("a network the list reports queued reads Running from its own run, and its 
 	const projectReads = listProjectsUrls.length;
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	await waitFor(async () =>
@@ -751,7 +757,7 @@ test("a network the list reports queued reads Running from its own run, and its 
 	expect(served.networkReads).toBe(2);
 	expect(listProjectsUrls).toHaveLength(projectReads + 1);
 	const settled = served.runReads.length;
-	await act(() => vi.advanceTimersByTimeAsync(20_000));
+	await act(async () => vi.advanceTimersByTimeAsync(20_000));
 	expect(served.runReads).toHaveLength(settled);
 	expect(new Set(served.runReads)).toEqual(new Set(["gb/solving"]));
 	expect(served.networkReads).toBe(2);
@@ -765,7 +771,7 @@ test("a network solved again reads Running, and its earlier run's end does not r
 	await networkRows();
 	served.networks = [network("solving", { status: "succeeded" })];
 	served.latest = run("first", "succeeded", 1);
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	await waitFor(async () => expect(await lastSolves()).toEqual(["Succeeded"]));
 	served.networks = [
 		network("solving", {
@@ -776,12 +782,12 @@ test("a network solved again reads Running, and its earlier run's end does not r
 	served.latest = run("second", "running", 0);
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(60_000));
-	await act(() => window.dispatchEvent(new Event("visibilitychange")));
+	await act(async () => vi.advanceTimersByTimeAsync(60_000));
+	await act(async () => window.dispatchEvent(new Event("visibilitychange")));
 
 	// Assert
 	await waitFor(async () => expect(await lastSolves()).toEqual(["Running"]));
-	await act(() => vi.advanceTimersByTimeAsync(4_000));
+	await act(async () => vi.advanceTimersByTimeAsync(4_000));
 	expect(served.networkReads).toBe(3);
 });
 
@@ -792,14 +798,14 @@ test("a run that starts as the last one ends keeps its row polled until it too e
 	await renderWithRouter({ initialLocation: "/" });
 	await networkRows();
 	served.latest = run("first", "succeeded", 1);
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	served.latest = run("second", "running", 0);
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 	served.networks = [network("solving", { status: "failed" })];
 	served.latest = run("second", "failed", 0);
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Assert
 	await waitFor(async () => expect(await lastSolves()).toEqual(["Failed"]));
@@ -815,7 +821,7 @@ test("a list that still reports a run that ended is read again once, not on ever
 	const projectReads = listProjectsUrls.length;
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(30_000));
+	await act(async () => vi.advanceTimersByTimeAsync(30_000));
 
 	// Assert
 	expect(served.networkReads).toBe(2);
@@ -838,10 +844,10 @@ test("a list re-read slower than the poll still lands its outcome", async () => 
 	served.latest = run("first", "failed", 1);
 	served.networks = [network("solving", { status: "failed" })];
 	slow = true;
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(7_000));
+	await act(async () => vi.advanceTimersByTimeAsync(7_000));
 
 	// Assert
 	expect(await lastSolves()).toEqual(["Failed"]);
@@ -1094,6 +1100,139 @@ test("Snapshots in Quick look opens Edit time axis for that network", async () =
 	).toBeVisible();
 });
 
+test("Snapshots in Quick look writes nothing while another tab has the network open, and says so", async () => {
+	// Arrange
+	serveQuickLook();
+	let written = 0;
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			written += 1;
+			return getGetNetworkVersionResponseMock({ version_id: "v3" });
+		}),
+	);
+	holdElsewhere("conductor.draft/gb/base");
+	await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+	await userEvent.click(
+		await drawer.findByRole("button", { name: /^Snapshots/ }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+	await userEvent.click(await dialog.findByRole("button", { name: "None" }));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	expect(await dialog.findByText("Another tab has base open.")).toBeVisible();
+	expect(written).toBe(0);
+});
+
+test("a slow Quick look write answers another tab's Take over, hands the lock over once it lands, and is saved", async () => {
+	// Arrange
+	serveQuickLook();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let sent = false;
+	server.use(
+		getWriteNetworkTimestepsMockHandler(async () => {
+			sent = true;
+			await answered;
+			return getGetNetworkVersionResponseMock({ version_id: "v3" });
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+	await userEvent.click(
+		await drawer.findByRole("button", { name: /^Snapshots/ }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+	await userEvent.click(await dialog.findByRole("button", { name: "None" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Save time axis" }));
+	await waitFor(() => expect(sent).toBe(true));
+	const heard = heardElsewhere();
+	let taken = false;
+	void anotherTab()
+		.locks.request("conductor.draft/gb/base", () => {
+			taken = true;
+			return new Promise<void>(() => {});
+		})
+		.catch(() => undefined);
+
+	// Act
+	const taker = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => taker.close());
+	taker.postMessage({ kind: "release", key: "gb/base", id: "t1" });
+
+	// Assert
+	await waitFor(() =>
+		expect(heard).toContainEqual({
+			kind: "releasing",
+			key: "gb/base",
+			id: "t1",
+		}),
+	);
+	expect(taken).toBe(false);
+	await act(async () => answer());
+	expect(await screen.findByText("Time axis saved")).toBeVisible();
+	await waitFor(() => expect(taken).toBe(true));
+	expect(heard).toContainEqual({ kind: "released", key: "gb/base", id: "t1" });
+});
+
+test("a Quick look write whose lock another tab steals while it is sent is still reported as saved", async () => {
+	// Arrange
+	serveQuickLook();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let sent = false;
+	server.use(
+		getWriteNetworkTimestepsMockHandler(async () => {
+			sent = true;
+			await answered;
+			return getGetNetworkVersionResponseMock({ version_id: "v3" });
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+	await userEvent.click(
+		await drawer.findByRole("button", { name: /^Snapshots/ }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+	await userEvent.click(await dialog.findByRole("button", { name: "None" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Save time axis" }));
+	await waitFor(() => expect(sent).toBe(true));
+	const thief = anotherTab();
+	const heldWhileSent = (await navigator.locks.query()).held ?? [];
+
+	// Act
+	let stolen = false;
+	await act(async () => {
+		void thief.locks
+			.request("conductor.draft/gb/base", { steal: true }, () => {
+				stolen = true;
+				return new Promise<void>(() => {});
+			})
+			.catch(() => undefined);
+	});
+	await waitFor(() => expect(stolen).toBe(true));
+	await act(async () => answer());
+
+	// Assert
+	expect(heldWhileSent).toContainEqual(
+		expect.objectContaining({ name: "conductor.draft/gb/base" }),
+	);
+	expect(await screen.findByText("Time axis saved")).toBeVisible();
+});
+
 test("Make a copy in Quick look closes it and opens Make a copy for the network", async () => {
 	// Arrange
 	serveQuickLook();
@@ -1118,6 +1257,7 @@ test("Make a copy in Quick look closes it and opens Make a copy for the network"
 test("Open in Quick look goes to the network, and Open map to its map", async () => {
 	// Arrange
 	serveQuickLook();
+	overviewReads();
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const drawer = await quickLookFromInfo();
 	expect(drawer.getByRole("link", { name: "Open map" })).toHaveAttribute(
@@ -1206,10 +1346,6 @@ test("A Ctrl-click on a link in Quick look leaves it open", async () => {
 	await renderWithRouter({ initialLocation: "/" });
 	const drawer = await quickLookFromInfo();
 	const buses = await drawer.findByRole("link", { name: /^Buses/ });
-	// jsdom cannot open a new tab, so it would try to load the link as a document.
-	const openInNewTab = (event: MouseEvent) => event.preventDefault();
-	window.addEventListener("click", openInNewTab);
-	onTestFinished(() => window.removeEventListener("click", openInNewTab));
 
 	// Act
 	const user = userEvent.setup();

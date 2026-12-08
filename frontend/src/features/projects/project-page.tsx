@@ -299,8 +299,9 @@ function ProjectTitle({
 
 	const rename = async (to: string) => {
 		setRefusal(undefined);
+		let refused: string | undefined;
 		try {
-			await renameProject(name, to, onFollow);
+			refused = await renameProject(name, to, onFollow);
 		} catch (error) {
 			const page = router.state.matches.find(
 				(match) => match.routeId === "/_shell/projects/$project/",
@@ -310,6 +311,10 @@ function ProjectTitle({
 				problemOf(error)?.detail ?? t`Could not rename the project. Try again.`,
 			);
 			throw error;
+		}
+		if (refused !== undefined) {
+			setRefusal(refused);
+			throw new Error(refused);
 		}
 	};
 

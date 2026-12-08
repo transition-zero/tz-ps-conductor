@@ -80,6 +80,9 @@ from tz_ps_conductor.gurobi_config import GurobiConfig, configure_gurobi
 from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 from tz_ps_conductor.network_file_formats import discover_network_file_formats
+from tz_ps_conductor.parsed_networks import ParsedNetworks
+from tz_ps_conductor.planned_reads import PlannedReads
+from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
 from tz_ps_conductor.root_lock import RootLock
 from tz_ps_conductor.series_patch import SeriesStagingSpace
 from tz_ps_conductor.telemetry import stop_telemetry
@@ -87,6 +90,7 @@ from tz_ps_conductor.visible_memory import read_visible_memory_bytes
 
 if TYPE_CHECKING:
     from tz_ps_conductor.network_exports import NetworkExports
+    from tz_ps_conductor.value_queries import PlannedRead
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +111,10 @@ _sections: dict[str, object] | None = None
 _runner: Runner | None = None
 _persistence: Persistence | None = None
 _object_store: ObjectStore | None = None
-_evaluation_lock: threading.Lock | None = None
+_parsed_networks: ParsedNetworks | None = None
+_planned_reads: PlannedReads[PlannedRead] | None = None
+_read_limits: ReadLimits | None = None
+_read_budget: ReadBudget | None = None
 _root_lock: RootLock | None = None
 _network_file_formats: tuple[NetworkFileFormat, ...] | None = None
 _workflow_engine: WorkflowRuns | None = None
@@ -170,8 +177,8 @@ def _register_installed_frameworks() -> None:
             "no framework packages found under %r: stored networks will load with "
             "every component degraded to a generic one and no value kind checked, "
             "and any series written afterwards will be refused as not "
-            "series-capable. Install a framework package; the 'pypsa' extra "
-            "installs the default one.",
+            "series-capable. Install the package of each framework "
+            "your networks use.",
             FRAMEWORK_ENTRY_POINT_GROUP,
         )
 
@@ -249,10 +256,12 @@ Framework.set_discovery(_discover_on_first_lookup)
 
 
 def get_runner() -> Runner:
-    return _start_runner(submits_the_backfills=True)
+    return start_runner(submits_the_backfills=True)
 
 
-def _start_runner(*, submits_the_backfills: bool) -> Runner:
+def start_runner(*, submits_the_backfills: bool) -> Runner:
+    """``submits_the_backfills`` counts only on the call that builds the runner; a runner
+    already started is answered as it is."""
     global _runner
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
@@ -271,7 +280,7 @@ def run_measures_backfill() -> list[MeasuresWritten]:
     answers what each run gained. A runner this starts queues no backfill of its own, so
     the one this waits for is the one that does the work. On a runner already started,
     it waits for the one that lists the runs after the call."""
-    _start_runner(submits_the_backfills=False)
+    start_runner(submits_the_backfills=False)
     return get_measures_backfill_result(submit_measures_backfill())
 
 
@@ -335,13 +344,49 @@ def get_object_store() -> ObjectStore:
         return _object_store
 
 
-def get_evaluation_lock() -> threading.Lock:
-    """Held while a formula is worked out in memory, so one runs at a time in the process."""
-    global _evaluation_lock
+def get_parsed_networks() -> ParsedNetworks:
+    """One per process, so a page of charts against one version parses it once."""
+    global _parsed_networks
     with _lock:
-        if _evaluation_lock is None:
-            _evaluation_lock = threading.Lock()
-        return _evaluation_lock
+        if _parsed_networks is None:
+            _parsed_networks = ParsedNetworks()
+        return _parsed_networks
+
+
+def get_planned_reads() -> PlannedReads[PlannedRead]:
+    """One per process, so a page of charts asked again plans none of its formulas."""
+    global _planned_reads
+    with _lock:
+        if _planned_reads is None:
+            _planned_reads = PlannedReads()
+        return _planned_reads
+
+
+def get_read_limits() -> ReadLimits:
+    global _read_limits
+    with _lock:
+        if _read_limits is None:
+            _read_limits = build_read_limits(get_config(StorageConfig))
+        return _read_limits
+
+
+def build_read_limits(storage: StorageConfig) -> ReadLimits:
+    return ReadLimits(storage.read_memory_budget_bytes, storage.duckdb_memory_limit_bytes)
+
+
+def get_read_budget() -> ReadBudget:
+    """One per process. A value query waits here for its bytes before its storage reads, so
+    a read that does not fit waits without holding a thread."""
+    global _read_budget
+    limits = get_read_limits()
+    with _lock:
+        if _read_budget is None:
+            _read_budget = build_read_budget(limits)
+        return _read_budget
+
+
+def build_read_budget(limits: ReadLimits) -> ReadBudget:
+    return ReadBudget(limits.budget_bytes)
 
 
 def get_series_staging_space() -> SeriesStagingSpace:
@@ -390,7 +435,8 @@ def get_export_space() -> ExportSpace:
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _object_store, _frameworks_discovered, _network_file_formats
-    global _evaluation_lock, _workflow_engine, _workflow_engine_discovered
+    global _parsed_networks, _planned_reads, _read_limits, _read_budget
+    global _workflow_engine, _workflow_engine_discovered
     with _lock:
         try:
             stop_runner()
@@ -404,7 +450,10 @@ def clear_dependencies() -> None:
                 _network_file_formats = None
                 _sections = None
                 _object_store = None
-                _evaluation_lock = None
+                _parsed_networks = None
+                _planned_reads = None
+                _read_limits = None
+                _read_budget = None
                 _workflow_engine = None
                 _workflow_engine_discovered = False
 
@@ -432,7 +481,7 @@ def build_runner(*, submits_the_backfills: bool = True) -> Runner:
 def build_object_store(storage: StorageConfig) -> ObjectStore:
     """The one store the warehouse, the runner and every solver read and write through.
 
-    This is the only package that may name an object store adapter (#208 §5).
+    This is the only package that may name an object store adapter.
     """
     return LocalObjectStore(storage.object_store_path)
 
@@ -533,7 +582,11 @@ def _build_import_steps() -> ImportSteps:
     store = get_import_store()
     return NetworkImports(
         projects=Project.build_factory(
-            get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+            get_warehouse(),
+            get_series_staging_space(),
+            get_parsed_networks(),
+            get_planned_reads(),
+            get_read_limits(),
         ),
         store=store,
         staging=get_import_staging_space(),
@@ -548,7 +601,11 @@ def build_network_exports(executor: ExportExecutor) -> NetworkExports:
 
     return NetworkExports(
         projects=Project.build_factory(
-            get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+            get_warehouse(),
+            get_series_staging_space(),
+            get_parsed_networks(),
+            get_planned_reads(),
+            get_read_limits(),
         ),
         networks=get_warehouse().networks,
         store=get_export_store(),
@@ -600,7 +657,7 @@ def _is_git_fallback(storage: StorageConfig) -> bool:
 
 
 def build_capabilities(
-    *, serves_mcp: bool = False, mcp_own_port: int | None = None
+    *, serves_mcp: bool = False, mcp_own_port: int | None = None, mcp_failure: str | None = None
 ) -> Capabilities:
     reason = (
         CapabilityReason.GIT_NOT_INSTALLED
@@ -613,7 +670,7 @@ def build_capabilities(
         run_measures=build_run_measures(networks.keeps_run_values),
         network_files=build_network_files(get_network_file_formats()),
         workflow_runs=build_workflow_runs(_has_a_workflow_engine()),
-        mcp_server=build_mcp_server_capability(serves_mcp, mcp_own_port),
+        mcp_server=build_mcp_server_capability(serves_mcp, mcp_own_port, mcp_failure),
     )
 
 

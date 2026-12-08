@@ -8,8 +8,8 @@ Feature: Reading and building networks through the MCP server
 
   Scenario: An AI client finds every tool, and the read tools change nothing
     When an MCP client lists the tools
-    Then the MCP tools are "add_components, cancel_run, compare_versions, copy_component_values, copy_network, create_network, create_project, export_results, get_export, get_import, get_network, get_results_summary, get_run, import_network_file, list_components, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_output_series, remove_components, restore_version, set_timesteps, slice_timesteps, solve_network, summarise_series, update_components, update_constraints, write_series"
-    And the MCP tools "compare_versions, get_import, get_network, get_results_summary, get_run, list_components, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_output_series, summarise_series" are read-only and publish their output shape
+    Then the MCP tools are "add_components, cancel_run, compare_versions, copy_component_values, copy_network, create_network, create_project, export_results, get_export, get_import, get_network, get_results_summary, get_run, import_network_file, list_components, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_output_series, remove_components, restore_version, set_timesteps, show_chart, slice_timesteps, solve_network, summarise_series, update_components, update_constraints, write_series"
+    And the MCP tools "compare_versions, get_import, get_network, get_results_summary, get_run, list_components, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_output_series, show_chart, summarise_series" are read-only and publish their output shape
 
   Scenario: An AI client lists the projects a modeller keeps
     Given the MCP storage holds project "gb" with network "zonal"

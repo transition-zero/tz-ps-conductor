@@ -126,6 +126,9 @@ def _build_component_type(
         url_token=url_token,
         description=description,
         display=DISPLAY_BY_URL_TOKEN[url_token],
+        # A TechNode inherits its Tech's attributes, and an unset lookup such as
+        # ``source_unit`` reads as nothing, not as its default.
+        has_resolved_attributes=True,
         parameter_types=tuple(
             build_group_order(
                 parameter_types,

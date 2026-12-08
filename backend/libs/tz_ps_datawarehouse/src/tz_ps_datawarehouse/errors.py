@@ -29,14 +29,27 @@ class NetworkRenameNotSupportedError(RuntimeError):
         self.key = key
 
 
-class MisindexedMeasureError(ValueError):
-    """Stored measure rows of a shape the engine reads another way: a component that holds
-    a measure's total over the horizon and none of its rows over time, or two rows of one
-    component, bus and timestep that nothing adds up.
+class MisindexedValuesError(ValueError):
+    """Stored rows of a version that a formula read refuses, because the rows do not hold
+    one value at each index."""
 
-    The engine's own read adds a component's rows up and pads the timesteps it holds none
-    at, so rows of either shape answer one number there and another through one aggregate.
-    A read refuses them rather than answering either.
+
+class MisindexedMeasureError(MisindexedValuesError):
+    """Stored measure rows of a shape one aggregate cannot read as a formula means them: a
+    component that holds a measure's total over the horizon and none of its rows over time,
+    or two rows of one component, bus and timestep that nothing adds up.
+
+    A formula adds a component's rows up and repeats a total at every timestep, so rows of
+    either shape mean one number there and answer another through one aggregate. A read
+    refuses them rather than answering either.
+    """
+
+
+class AggregateOutOfMemoryError(RuntimeError):
+    """One compiled formula needed more memory than this warehouse's DuckDB cap allows.
+
+    A formula whose two values both vary over time joins them on the component and the
+    timestep, and that join is what runs out at a small cap.
     """
 
 
@@ -124,6 +137,18 @@ class WorkflowChangedError(RuntimeError):
     def __init__(self, key: WorkflowKey, expected: VersionId, found: VersionId) -> None:
         super().__init__(_build_workflow_changed_detail(key, expected, found))
         self.key = key
+        self.expected = expected
+        self.found = found
+
+
+class ViewChangedError(RuntimeError):
+    def __init__(self, key: NetworkKey, view_id: str, expected: str, found: str) -> None:
+        super().__init__(
+            f"the view {view_id!r} of the network {key.name!r} changed after "
+            f"revision {expected!r} was read; it is now at revision {found!r}"
+        )
+        self.key = key
+        self.view_id = view_id
         self.expected = expected
         self.found = found
 

@@ -28,6 +28,10 @@ const PLUGIN = {
 		"Wait on the event, not a longer timeout: src/test/setup.ts sets the one limit.",
 	viWait:
 		"Wait with waitFor from @/test/render, which takes the one limit src/test/setup.ts sets.",
+	syncAct:
+		"Give an awaited act an async callback, so React flushes with the act flag still set.",
+	reactAct:
+		"Take act from @/test/render: React's own act never sets the act flag.",
 	hook: "A hook's file is use-<name>.ts: move it to a file of its own.",
 	lingui: "Pass this text through Lingui: t`…` from useLingui().",
 	logical:
@@ -362,6 +366,24 @@ test.each([
 		PLUGIN.timeout,
 	],
 	[
+		"an awaited act with a sync callback",
+		"src/features/x.test.tsx",
+		`import { act } from "@/test/render";\nexport const x = async (f: () => void) => {\n\tawait act(() => f());\n};`,
+		PLUGIN.syncAct,
+	],
+	[
+		"act imported from react",
+		"src/features/x.test.tsx",
+		`import { act } from "react";\nexport const x = act;`,
+		PLUGIN.reactAct,
+	],
+	[
+		"act renamed on import from react",
+		"src/features/x.test.tsx",
+		`import { act as reactAct } from "react";\nexport const x = reactAct;`,
+		PLUGIN.reactAct,
+	],
+	[
 		"a hook outside a use-<name> file",
 		"src/features/shell/tab-links.ts",
 		`export function useTab(): string {\n\treturn "";\n}`,
@@ -581,6 +603,16 @@ test.each([
 		"an empty alt",
 		"src/features/x.tsx",
 		`export const X = () => <img alt="" src="/a.png" />;`,
+	],
+	[
+		"an awaited act with an async callback",
+		"src/features/x.test.tsx",
+		`import { act } from "@/test/render";\nexport const x = async (f: () => void) => {\n\tawait act(async () => f());\n};`,
+	],
+	[
+		"an act that is not awaited",
+		"src/features/x.test.tsx",
+		`import { act } from "@/test/render";\nexport const x = (f: () => void) => act(() => f());`,
 	],
 	[
 		"logical classes",

@@ -54,6 +54,7 @@
  */
 import type { ExtendedFloat } from './extendedFloat.ts';
 import type { FailureReason } from './failureReason.ts';
+import type { RunFact } from './runFact.ts';
 import type { RunNetwork } from './runNetwork.ts';
 import type { RunSolveParams } from './runSolveParams.ts';
 import type { RunStatus } from './runStatus.ts';
@@ -101,4 +102,6 @@ export interface Run {
   output_version_id?: string | null;
   /** What a run that succeeded reports about its results, such as a power flow's timesteps that did not converge. Empty until the run succeeds, for a run that failed, and for a run that succeeded before runs kept warnings. */
   warnings: RunWarning[];
+  /** The numbers the run holds of its own, which cost nothing to read. Empty until the run succeeds; a run that succeeded lists `objective` and `solve_seconds`. Names are added over time, so a client reads a fact by its `name`, never by its place, and ignores one it does not know. */
+  facts: RunFact[];
 }
