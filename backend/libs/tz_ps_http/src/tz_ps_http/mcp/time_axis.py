@@ -176,6 +176,18 @@ def build_span_labels(span: TimeSpan) -> list[str]:
 
 
 def read_csv_labels(file: Path, column: str | int) -> list[str]:
+    rows = read_csv_rows(file)
+    if not rows:
+        raise TimeAxisError("The file holds no labels.")
+    index = _get_column_index(rows[0][1], column, max(len(cells) for _, cells in rows))
+    labels = _parse_column_labels(rows, index, is_named=not _is_column_number(column))
+    if len(labels) > MAX_TIMESTEPS:
+        raise TimeAxisError(f"At most {MAX_TIMESTEPS:,} timesteps; the file has {len(labels):,}.")
+    return labels
+
+
+def read_csv_rows(file: Path) -> list[tuple[int, list[str]]]:
+    """Each row with its number in the file, from 1, less the blank rows at its end."""
     path = str(file)
     if not file.is_file():
         raise TimeAxisError(f"no CSV file at {path}")
@@ -188,14 +200,7 @@ def read_csv_labels(file: Path, column: str | int) -> list[str]:
         raise TimeAxisError(f"This server cannot read {path}.") from failure
     if len(lines) > _MAX_CSV_LINES:
         raise TimeAxisError(f"At most {MAX_TIMESTEPS:,} timesteps; the file has more rows.")
-    rows = _parse_csv_rows("".join(lines))
-    if not rows:
-        raise TimeAxisError("The file holds no labels.")
-    index = _get_column_index(rows[0][1], column, max(len(cells) for _, cells in rows))
-    labels = _parse_column_labels(rows, index, is_named=not _is_column_number(column))
-    if len(labels) > MAX_TIMESTEPS:
-        raise TimeAxisError(f"At most {MAX_TIMESTEPS:,} timesteps; the file has {len(labels):,}.")
-    return labels
+    return _parse_csv_rows("".join(lines))
 
 
 def _parse_step(span: TimeSpan) -> tuple[int, StepUnit]:
@@ -389,7 +394,7 @@ def _parse_delimiter(text: str) -> str:
 
 
 def _parse_cell(row: list[str], index: int) -> str:
-    return _normalise_cell(row[index].strip()) if index < len(row) else ""
+    return normalise_cell(row[index].strip()) if index < len(row) else ""
 
 
 def _is_header(first: str, second: str | None) -> bool:
@@ -466,5 +471,5 @@ def _parse_column_labels(
     return labels
 
 
-def _normalise_cell(text: str) -> str:
+def normalise_cell(text: str) -> str:
     return text[1:] if _GUARDED.match(text) else text

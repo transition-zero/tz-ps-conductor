@@ -21,7 +21,11 @@ from tz_ps_models import (
 )
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
-from tz_ps_conductor.series_patch import SeriesChangeStaging, open_limited_connection
+from tz_ps_conductor.series_patch import (
+    SeriesChangeStaging,
+    SeriesItem,
+    open_limited_connection,
+)
 
 if TYPE_CHECKING:
     from duckdb import DuckDBPyConnection
@@ -236,6 +240,102 @@ class NetworkSeriesRead:
 
     def discard(self) -> None:
         self.staging.discard()
+
+
+@dataclass(frozen=True)
+class SeriesValueDifference:
+    """One series two versions both hold, with a value that differs at one timestep or
+    more. Each index counts from the start of the window the two reads share."""
+
+    item: SeriesItem
+    changed_count: int
+    first_changed_index: int
+    last_changed_index: int
+    max_absolute_difference: float | None
+    """Over the timesteps at which both versions hold a finite value, as
+    ``mean_difference`` is, which is the second version's value less the first's. None
+    when no timestep holds two."""
+
+    mean_difference: float | None
+
+
+_AFTER_OBJECT = "series_after"
+
+
+def read_series_value_differences(
+    before: NetworkSeriesRead, after: NetworkSeriesRead
+) -> tuple[SeriesValueDifference, ...]:
+    """Each series both reads staged whose values differ, sorted by url token, attribute
+    and component, matched by timestep index and by the spelling of the type each version
+    stores. Two NaN are the same value. DuckDB compares the values where they are staged,
+    so only the numbers of a series that differs become Python floats. Both reads are
+    discarded."""
+    from tz_ps_duckdb_filesystem import StoredObjectFileSystem
+
+    try:
+        if not before.has_series or not after.has_series:
+            return ()
+        with open_limited_connection(after.staging.limits) as connection:
+            connection.register_filesystem(
+                StoredObjectFileSystem(
+                    series=before.staging.staged_parquet,
+                    named={_AFTER_OBJECT: after.staging.staged_parquet},
+                )
+            )
+            found = connection.execute(_build_difference_query()).fetchall()
+    finally:
+        before.discard()
+        after.discard()
+    spellings = after.staging.spellings
+    differences = []
+    for component_type, component_name, attribute, *numbers in found:
+        declared = spellings.find_declared_type(component_type)
+        if declared is None:
+            continue
+        changed_count, first, last, maximum, mean = numbers
+        differences.append(
+            SeriesValueDifference(
+                SeriesItem(declared.url_token, attribute, component_name),
+                changed_count,
+                first,
+                last,
+                _as_finite(maximum),
+                _as_finite(mean),
+            )
+        )
+    return tuple(
+        sorted(
+            differences,
+            key=lambda difference: (
+                difference.item.url_token,
+                difference.item.attribute,
+                difference.item.component_name,
+            ),
+        )
+    )
+
+
+def _build_difference_query() -> str:
+    from tz_ps_duckdb_filesystem import SERIES_URL, build_url
+
+    differs = "before.value IS DISTINCT FROM after.value"
+    both_finite = "isfinite(before.value) AND isfinite(after.value)"
+    return f"""
+    SELECT before.component_type, before.component_name, before.attribute,
+        count(*) FILTER (WHERE {differs}),
+        min(before.timestep_index) FILTER (WHERE {differs}),
+        max(before.timestep_index) FILTER (WHERE {differs}),
+        max(abs(after.value - before.value)) FILTER (WHERE {both_finite}),
+        avg(after.value - before.value) FILTER (WHERE {both_finite})
+    FROM read_parquet('{SERIES_URL}') AS before
+    JOIN read_parquet('{build_url(_AFTER_OBJECT)}') AS after
+        ON after.component_type = before.component_type
+       AND after.component_name = before.component_name
+       AND after.attribute = before.attribute
+       AND after.timestep_index = before.timestep_index
+    GROUP BY before.component_type, before.component_name, before.attribute
+    HAVING count(*) FILTER (WHERE {differs}) > 0
+    """
 
 
 def _query_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> DuckDBPyConnection:

@@ -153,7 +153,12 @@ from tz_ps_conductor.series_patch import (
     SeriesWriteSummary,
     build_series_change,
 )
-from tz_ps_conductor.series_read import NetworkSeriesRead, build_selection
+from tz_ps_conductor.series_read import (
+    NetworkSeriesRead,
+    SeriesValueDifference,
+    build_selection,
+    read_series_value_differences,
+)
 from tz_ps_conductor.timestep_slices import build_kept_indices
 from tz_ps_conductor.value_queries import (
     PlannedRead,
@@ -363,6 +368,41 @@ class Project:
         before = self._warehouse.networks.get_document(key, version_id=from_version_id)
         after = self._warehouse.networks.get_document(key, version_id=to_version_id)
         return build_version_comparison(before, after)
+
+    def read_series_value_differences(
+        self,
+        name: str,
+        from_version_id: VersionId,
+        to_version_id: VersionId,
+        *,
+        url_tokens: Collection[str] = (),
+        attributes: Collection[str] = (),
+        component_names: Collection[str] = (),
+    ) -> tuple[SeriesValueDifference, ...]:
+        """Each input series two versions of the network both hold whose values differ, by
+        timestep index, which ``compare_versions`` does not read. ``url_tokens``,
+        ``attributes`` and ``component_names`` narrow it as they narrow ``read_series``:
+        the read stages every series they keep, of both versions. Raises what
+        ``read_series`` raises."""
+        before = self.read_series(
+            name,
+            version_id=from_version_id,
+            url_tokens=url_tokens,
+            attributes=attributes,
+            component_names=component_names,
+        )
+        try:
+            after = self.read_series(
+                name,
+                version_id=to_version_id,
+                url_tokens=url_tokens,
+                attributes=attributes,
+                component_names=component_names,
+            )
+        except BaseException:
+            before.discard()
+            raise
+        return read_series_value_differences(before, after)
 
     def restore_version(
         self,

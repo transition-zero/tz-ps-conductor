@@ -386,7 +386,4 @@ Run only the affected tests locally. CI runs the full suite.
 
 - **ENG-8530, diagnostics.** A diagnostic of a run, an export or an import is an optional field of `get_run`, `get_export` or `get_import`.
   It gets a tool of its own only when it holds its own pages, as a diagnostic archive does.
-- **The companion input reads.** `update_constraints` replaces the whole list, so a safe partial edit needs the complete definitions at a pinned version.
-  `summarise_series` cannot answer a question about one input timestep.
-  The weights of a version with no results belong here too.
 - **A cancel of an export**, and a user's own file name for it.
